@@ -372,6 +372,16 @@
        ,or64
        nil)
 
+     (defun rec-guard-begin-slot32-xor-mask (off expected mask)
+       "start a link guard with ((slot32[OFF] ^ EXPECTED) & MASK) in the accumulator"
+       (declare (type u32 off expected mask))
+       (,ctx 4 1 ,acc off)
+       (unless (= expected 0)
+         (rec-mov-imm ,tmp expected)
+         ,xor64)
+       (rec-emit-mask-u32 ,acc ,acc mask)
+       nil)
+
      (defun rec-guard-or-slot32-mask (off mask)
        "OR (slot32[OFF] & MASK) into the link-guard accumulator"
        (declare (type u32 off mask))

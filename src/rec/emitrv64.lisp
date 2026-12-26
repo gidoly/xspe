@@ -467,6 +467,85 @@
   (rec-rv64 (rv64-branch beq +rv64-ip0+ +rv64-zr+ 0))
   *rec-pos*)
 
+(defun rec-mov-u32 (dst src)
+  "zero-extend low 32 bits of SRC into DST"
+  (declare (type u8 dst src))
+  (rec-rv64 (rv64w slli :rd dst :rs1 src :shamtd 32))
+  (rec-rv64 (rv64w srli :rd dst :rs1 dst :shamtd 32))
+  nil)
+
+(defun rec-emit-mask-u32 (dst src mask)
+  "DST = (u32)SRC & MASK (zero-extended to 64 bits)"
+  (declare (type u8 dst src) (type u32 mask))
+  (cond ((= mask #xFFFFFFFF) (rec-mov-u32 dst src))
+        ((<= mask #x7FF) (rec-rv64 (rv64w andi :rd dst :rs1 src :imm12 mask)))
+        (t (rec-mov-imm +rv64-ip0+ mask)
+           (rec-rv64 (rv64w and :rd dst :rs1 src :rs2 +rv64-ip0+))))
+  nil)
+
+(defun rec-emit-cmp-u32-branch (r limit mode)
+  "compare 32-bit R against unsigned LIMIT and branch: MODE 0: <, 1: >=, 2: > -> patch pos"
+  (declare (type u8 r mode) (type u32 limit))
+  (rec-mov-imm +rv64-ip0+ limit)
+  (cond ((= mode 0) (rec-rv64 (rv64-branch bltu r +rv64-ip0+ 0)))
+        ((= mode 1) (rec-rv64 (rv64-branch bgeu r +rv64-ip0+ 0)))
+        (t (rec-rv64 (rv64-branch bltu +rv64-ip0+ r 0))))
+  *rec-pos*)
+
+(defun rec-emit-stack-add (r imm32)
+  "R += (u32)IMM32 (signed 32-bit delta)"
+  (declare (type u8 r) (type u32 imm32))
+  (rec-mov-imm +rv64-ip0+ (sext 32 imm32))
+  (rec-rv64 (rv64w add :rd r :rs1 r :rs2 +rv64-ip0+))
+  nil)
+
+(define-rec-guest-guards
+  :ctx rec-rv64-ctx :ip0 +rv64-ip0+ :acc 30 :tmp 31 :a0 +rv64-a0+ :a1 +rv64-a1+
+  :sub-imm32-in-place (unless (= base 0)
+                        (rec-mov-imm +rv64-ip0+ base)
+                        (rec-rv64 (rv64w sub :rd dst :rs1 dst :rs2 +rv64-ip0+))
+                        (rec-mov-u32 dst dst))
+  :sub-imm32-copy (if (= base 0)
+                      (rec-mov-u32 dst src)
+                      (progn (rec-mov-imm +rv64-ip0+ base)
+                             (rec-rv64 (rv64w sub :rd dst :rs1 src :rs2 +rv64-ip0+))
+                             (rec-mov-u32 dst dst)))
+  :sub-imm32-gpr (unless (= base 0)
+                   (rec-mov-imm +rv64-ip0+ base)
+                   (rec-rv64 (rv64w sub :rd 31 :rs1 31 :rs2 +rv64-ip0+)))
+  :add-base-u32 (rec-rv64 (rv64w add :rd h :rs1 base :rs2 +rv64-ip0+))
+  :code-line-sub (progn (rec-mov-imm l base)
+                        (rec-rv64 (rv64w sub :rd k :rs1 addr :rs2 l))
+                        (rec-mov-u32 k k))
+  :code-line-shr (rec-rv64 (rv64w srli :rd k :rs1 k :shamtd shift))
+  :code-line-load-bnz (progn (rec-rv64 (rv64w add :rd +rv64-ip0+ :rs1 l :rs2 k))
+                             (rec-rv64 (rv64w lbu :rd +rv64-ip0+ :rs1 +rv64-ip0+ :imm12 0))
+                             (rec-rv64 (rv64-branch bne +rv64-ip0+ +rv64-zr+ 0))
+                             *rec-pos*)
+  :stack-sub64 (rec-rv64 (rv64w sub :rd k :rs1 h :rs2 membase))
+  :stack-shr64 (rec-rv64 (rv64w srli :rd k :rs1 k :shamtd shift))
+  :stack-load-bnz (progn (rec-rv64 (rv64w add :rd +rv64-ip0+ :rs1 l :rs2 k))
+                         (rec-rv64 (rv64w lbu :rd +rv64-ip0+ :rs1 +rv64-ip0+ :imm12 0))
+                         (rec-rv64 (rv64-branch bne +rv64-ip0+ +rv64-zr+ 0))
+                         *rec-pos*)
+  :xor64 (rec-rv64 (rv64w xor :rd 30 :rs1 30 :rs2 31))
+  :or64 (rec-rv64 (rv64w or :rd 30 :rs1 30 :rs2 31))
+  :guard-finish (progn (rec-rv64 (rv64-branch bne 30 +rv64-zr+ 0))
+                       *rec-pos*)
+  :save-cell-chain (progn
+                     (rec-rv64 (rv64w addi :rd +rv64-sp+ :rs1 +rv64-sp+ :imm12 (ldb (byte 12 0) (- +rv64-arg-frame-size+))))
+                     (rec-rv64 (rv64-store sd 7 +rv64-sp+ +rv64-arg-save-base+))
+                     (rec-rv64 (rv64-store sd 28 +rv64-sp+ (+ +rv64-arg-save-base+ 8))))
+  :cell-index-shift (progn (rec-rv64 (rv64w sub :rd +rv64-a1+ :rs1 28 :rs2 +rv64-ip0+))
+                           (rec-rv64 (rv64w srli :rd +rv64-a1+ :rs1 +rv64-a1+ :shamtd 5)))
+  :restore-cell-chain (progn
+                        (rec-rv64 (rv64w ld :rd 7 :rs1 +rv64-sp+ :imm12 +rv64-arg-save-base+))
+                        (rec-rv64 (rv64w ld :rd 28 :rs1 +rv64-sp+ :imm12 (+ +rv64-arg-save-base+ 8)))
+                        (rec-rv64 (rv64w addi :rd +rv64-sp+ :rs1 +rv64-sp+ :imm12 +rv64-arg-frame-size+)))
+  :guard-call-bnz (progn (rec-rv64 (rv64w andi :rd +rv64-ip0+ :rs1 +rv64-ret0+ :imm12 #xFF))
+                         (rec-rv64 (rv64-branch bne +rv64-ip0+ +rv64-zr+ 0))
+                         *rec-pos*))
+
 (define-rec-call-helpers
   :ctx rec-rv64-ctx :ip0 +rv64-ip0+ :ip1 +rv64-ip1+
   :save-args-fn rec-rv64-save-args :restore-args-fn rec-rv64-restore-args

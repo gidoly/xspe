@@ -946,6 +946,15 @@
   (rec-x86 (rec-form or.r64.r/m64) 0 (x86-guard-tmp) 0 0)
   nil)
 
+(defun rec-guard-begin-slot32-xor-mask (off expected mask)
+  "start a link guard with ((slot32[OFF] ^ EXPECTED) & MASK) in the accumulator"
+  (declare (type u32 off expected mask))
+  (rec-x86-ctx (rec-form mov.r32.r/m32) 0 off)
+  (unless (= expected 0)
+    (rec-x86 (rec-form xor.r/m32.imm32) 0 0 0 expected))
+  (rec-x86 (rec-form and.r/m32.imm32) 0 0 0 mask)
+  nil)
+
 (defun rec-guard-or-slot32-mask (off mask)
   "OR (slot32[OFF] & MASK) into the link-guard accumulator"
   (declare (type u32 off mask))

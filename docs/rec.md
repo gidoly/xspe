@@ -1162,13 +1162,18 @@ written only under a test of it or nothing is supported without it
 list has no plan: it writes more than `*a32-max-writes*` registers, each
 under a test of its bit.
 
-**The run loop.** `src/sys/vita/cpu.lisp` runs the instructions at the pc
-through `cpu-steps`, which `a32.lisp` redefines: a block when it fits in
-what is left of the run's budget, else one interpreted step. The HLE's
-thunks are addresses the loop dispatches before it runs a block, so their
-calls and the scheduler's thread switches (which copy the state struct)
-see an exact state, and a run gives the same instruction count as the
-interpreter.
+**The run loop.** `src/sys/vita/cpu.lisp` and `src/sys/ctr/cpu.lisp` run
+the instructions at the pc through `cpu-steps`, which `a32.lisp` redefines
+to call `rec-run-chain`: a block and the blocks its 2-way exits link to
+within what is left of the run's budget, else one interpreted step. Each
+normal exit guards live mode (`CPSR.T`) and carried state (`ITSTATE == 0`)
+inline (`rec-emit-link-guard`) against the block's mode before probing its
+link cells, and `rec-run-chain` only fills a cell when the target block's
+mode matches and its carried state is 0, so cross-mode `BX`/`BLX` and
+mid-`IT` exits bail cleanly back to the run loop. The HLE's thunks are
+addresses the loop dispatches before it runs a block, so their calls and
+the scheduler's thread switches (which copy the state struct) see an exact
+state, and a run gives the same instruction count as the interpreter.
 
 **The GBA's board.** The GBA (`src/sys/gbads`, the a32-bus switch) counts
 the cycles of every access of its CPU, its fetches too, and runs its events

@@ -2116,7 +2116,8 @@
                             (setq m (logior m (if f (ash (1- (ash 1 (third f))) (second f)) mask)))))
                         (list c (if (zerop m) mask m)))))))
 
-(defmacro define-rec-sets-guest (guest &key (prefix 'rec) read begin refuse-p done outside-p ends-p before after counted)
+(defmacro define-rec-sets-guest (guest &key (prefix 'rec) read begin refuse-p done outside-p ends-p before after counted
+                                       (chain nil))
   "derive from GUEST's DEFCONTROL :sets, DEFPREDICATE and bodies the emitters, block.lisp's hooks and the run of one
    block (above)"
   (let* ((context (guest-context guest)) (state (getf context :state)) (pkg (symbol-package state))
@@ -2150,11 +2151,33 @@
                (entry (s i) (rec-guest-name prefix (format nil "STEP/~A/~A" (symbol-name (first s)) (symbol-name (insn-name i)))))
                (code (bits addr) (if read `(,read ,bits ,addr) `(mem-read ,bits ,addr ,order)))
                (cpu-mode () `(ldb (byte ,mbits ,mpos) (,(intern (format nil "~A-~A" state (first field)) pkg) cpu)))
-               (pc () (values (rec-step-facts state 4))))
-        (let ((mode (var "MODE")) (set-of (n "SET-OF")) (decoder (n "DECODE")) (native (n "SET-NATIVE"))
-              (now (n "PRED-NOW")) (kept (n "PRED-SLOT")) (sync (n "CARRIED-SYNC")) (cond-now (var "INSN-COND"))
-              (last-native (var "LAST-NATIVE")) (count-i (var "COUNT-I")) (block-n (var "BLOCK-N"))
-              (words (var "WORDS-AT")) (pcs (var "PCS-AT")) (states (var "CARRIED-AT")))
+               (pc () (values (rec-step-facts state 4)))
+               (exc () (nth-value 1 (rec-step-facts state 4))))
+        (let* ((mode (var "MODE")) (set-of (n "SET-OF")) (decoder (n "DECODE")) (native (n "SET-NATIVE"))
+               (now (n "PRED-NOW")) (kept (n "PRED-SLOT")) (sync (n "CARRIED-SYNC")) (cond-now (var "INSN-COND"))
+               (last-native (var "LAST-NATIVE")) (count-i (var "COUNT-I")) (block-n (var "BLOCK-N"))
+               (words (var "WORDS-AT")) (pcs (var "PCS-AT")) (states (var "CARRIED-AT"))
+               (has-carried (some (lambda (s) (and (key-of s :carried t)
+                                                   (some (lambda (i) (isel::guest-predicate-carried-written (first s) i))
+                                                         (isa-insn-list (first s)))))
+                                  sets))
+               (max-unit (reduce #'max (mapcar (lambda (s) (key-of s :bytes)) sets)))
+               (mode-slot (first field))
+               (mode-mask (ash (1- (ash 1 mbits)) mpos))
+               (carry-masks (let ((al nil))
+                              (when has-carried
+                                (dolist (cf (getf carried :fields))
+                                  (multiple-value-bind (cbits cpos)
+                                      (isel::field-position (first lead) (list :flag (first cf) (second cf)))
+                                    (let* ((cslot (first cf))
+                                           (cm (ash (1- (ash 1 cbits)) cpos))
+                                           (cell (assoc cslot al)))
+                                      (if cell
+                                          (setf (cdr cell) (logior (cdr cell) cm))
+                                          (push (cons cslot cm) al))))))
+                              (nreverse al)))
+               (mode-slot-mask (logior mode-mask (or (cdr (assoc mode-slot carry-masks)) 0)))
+               (extra-carry-masks (remove mode-slot carry-masks :key #'car)))
           `(progn
              (declaim (type u32 ,mode ,cond-now ,count-i ,block-n) (type u8 ,last-native)
                       (type (simple-array u32 (,+rec-max-insns+)) ,words ,states)
@@ -2383,15 +2406,12 @@
                             (rec-emit-fallback at i insn)
                             nil))))
 
-             ;; the run of one block
+              ;; the run of one block (and chained runs when :chain t)
              (defun rec-key (cpu)
                "the key of the block at CPU's pc: the pc, what picks its instruction sets, the carried state"
                (declare (type ,state cpu))
                (logior ,(pc) (ash ,(cpu-mode) ,aw)
-                       ,(if (some (lambda (s) (and (key-of s :carried t)
-                                                   (some (lambda (i) (isel::guest-predicate-carried-written (first s) i))
-                                                         (isa-insn-list (first s)))))
-                                  sets)
+                       ,(if has-carried
                             `(ash (,(n "CARRIED-READ") cpu) ,(+ aw mbits))
                             0)))          ; a model none of whose instructions sets it
              ;; a block's code: uint32_t (*)(state *cpu, uint8_t *mem) -> the instructions run. A Lisp runs no machine
@@ -2399,6 +2419,113 @@
              (defhost host-code-run ((entry u32) (cpu ,state)) u32
                (rec-reference-run entry cpu))
              (define-rec-reference-run ,state ,(pc) (rec-key cpu) (rec-step cpu 0))
+             ,@(when chain
+                 `((defun rec-links-p () t)
+                   (defun rec-link-ways () (if (= *rec-aot* 1) 1 ,(if (rec-i386-p) 1 2)))
+                   (defun rec-link-pc-only-p () nil)
+                   (defun rec-link-guard-regs () (rec-guard-scratch-mask))
+                   (defun rec-emit-link-guard ()
+                     ;; inline guard: live mode must match this block's mode and carried state must be 0
+                     (rec-guard-begin-slot32-xor-mask
+                       (slot-offset ,state ,(intern (symbol-name mode-slot) pkg))
+                       (ash ,mode ,mpos)
+                       ,mode-slot-mask)
+                     ,@(loop for (cslot . cmask) in extra-carry-masks
+                             collect `(rec-guard-or-slot32-mask (slot-offset ,state ,(intern (symbol-name cslot) pkg)) ,cmask))
+                     (rec-guard-finish))
+                   (declaim (type u32 *rec-pend-mode*))
+                   (define-tls *rec-pend-mode*)
+                   (defparameter *rec-pend-mode* 0 "the mode of the block whose exit left *rec-pend-cell*")
+                   (defhost host-code-run-chain ((entry u32) (cpu ,state) (left u32)) u32
+                     (rec-reference-chain entry cpu left))
+                   (defun rec-reference-chain (entry cpu left)
+                     (declare (type u32 entry left) (type ,state cpu))
+                     (setq *ref-chain-total* 0 *ref-chain-left* left *ref-chain-last* +code-full+ *ref-chain-native* 0
+                           *ref-chain-probed* 0)
+                     (let ((start-mode ,(cpu-mode)) (slot (rec-slot (rec-key cpu))))
+                       (declare (type u32 start-mode slot))
+                       (unless (= (aref *rec-entry* slot) entry)
+                         (error "no block at ~X has entry ~D" ,(pc) entry))
+                       (loop
+                         (let ((len (aref *rec-len* slot)) (mask (aref *rec-mask* slot)) (k 0) (early nil))
+                           (declare (type u32 len k) (type u64 mask))
+                           (loop
+                             (when (or early (>= k len)) (return))
+                             (let ((leave (rec-step cpu 0)))
+                               (setq k (+ k 1))
+                               (when (and leave (or (< k len) (not (logbitp (- k 1) mask))))
+                                 (setq early t))))
+                           (if early
+                               (progn (setq *ref-chain-native*
+                                            (+ *ref-chain-native* (logcount (logand mask (- (ash 1 (- k 1)) 1)))))
+                                      (return (+ *ref-chain-total* k)))
+                               (setq *ref-chain-native*
+                                     (+ *ref-chain-native* (logcount (if (>= k 64) mask (logand mask (- (ash 1 k) 1)))))
+                                     *ref-chain-total* (+ *ref-chain-total* k)
+                                     *ref-chain-left* (- *ref-chain-left* k)))
+                           (let* ((cell (aref *rec-cell* slot)) (e (aref *ref-link-entry* cell))
+                                  (pc ,(pc)) (m ,(cpu-mode))
+                                  (c ,(if has-carried `(,(n "CARRIED-READ") cpu) 0)))
+                             (declare (type u32 cell e m c))
+                             (cond
+                               ((or (/= m start-mode) (/= c 0))
+                                (setq *ref-chain-last* cell) (return *ref-chain-total*))
+                               ((= e 0) (setq *ref-chain-last* cell) (return *ref-chain-total*))
+                               ((= (aref *ref-link-pc* cell) pc)
+                                (if (<= (aref *ref-link-len* cell) *ref-chain-left*)
+                                    (setq slot (rec-slot (rec-key cpu)))
+                                    (progn (setq *ref-chain-last* cell) (return *ref-chain-total*))))
+                               ((= (rec-link-ways) 2)
+                                (let* ((c1 (+ cell 1)) (e1 (aref *ref-link-entry* c1)))
+                                  (if (and (/= e1 0) (= (aref *ref-link-pc* c1) pc)
+                                           (<= (aref *ref-link-len* c1) *ref-chain-left*))
+                                      (setq slot (rec-slot (rec-key cpu)))
+                                      (progn (setq *ref-chain-last* c1) (return *ref-chain-total*)))))
+                               (t (setq *ref-chain-last* cell) (return *ref-chain-total*))))))))
+                   (defun rec-run-chain (cpu max)
+                     "run the block at the pc and the blocks its exits link to, within MAX (> 0) instructions -> the
+                      instructions run"
+                     (declare (type ,state cpu) (type u64 max))
+                     (let ((pc ,(pc)) (m ,(cpu-mode)))
+                       (declare (type u32 m))
+                       (if (/= (logand pc ,(pick 'm (mapcar (lambda (v) (list v (1- (unit v)))) (modes)))) 0)
+                           (progn (rec-link-forget) (,step cpu) 1)
+                           (let* ((c ,(if has-carried `(,(n "CARRIED-READ") cpu) 0))
+                                  (key (rec-key cpu)) (slot (rec-lookup-key pc key)) (len (aref *rec-len* slot)))
+                             (declare (type u32 c slot len) (type u64 key))
+                             (if (and (> len 0) (<= len max))
+                                 (progn
+                                   (if (and (= m *rec-pend-mode*) (= c 0))
+                                       (rec-link-after key slot len key)
+                                       (rec-link-forget))
+                                   (let ((ran (host-code-run-chain (aref *rec-entry* slot) cpu (wrap 32 (min #xFFFFFFFF max)))))
+                                     (declare (type u32 ran))
+                                     (setq *rec-pend-mode* m)
+                                     (rec-count-chain len ran (rec-key cpu))))
+                                 (progn (rec-link-forget) (,step cpu) 1))))))
+                   (defun rec-run (cpu stop max)
+                     "run until pc = STOP (#xFFFFFFFFFFFFFFFF: none), an exception is pending, or MAX instructions ran ->
+                      the instructions run"
+                     (declare (type ,state cpu) (type u64 stop max))
+                     (let ((total 0))
+                       (declare (type u64 total))
+                       (loop
+                         (when (or (>= total max) (= ,(pc) stop) (/= ,(exc) 0)) (return total))
+                         (let ((rem (- max total)))
+                           (declare (type u64 rem))
+                           (if (= stop #xFFFFFFFFFFFFFFFF)
+                               (setq total (+ total (rec-run-chain cpu rem)))
+                               (let ((pc ,(pc)) (m ,(cpu-mode)))
+                                 (declare (type u32 m))
+                                 (if (/= (logand pc ,(pick 'm (mapcar (lambda (v) (list v (1- (unit v)))) (modes)))) 0)
+                                     (progn (rec-link-forget) (,step cpu) (setq total (+ total 1)))
+                                     (let* ((key (rec-key cpu)) (slot (rec-lookup-key pc key)) (len (aref *rec-len* slot)))
+                                       (declare (type u64 key) (type u32 slot len))
+                                       (rec-link-forget)
+                                       (if (and (> len 0) (<= len rem)
+                                                (not (and (> stop pc) (< stop (+ (the u64 pc) (* ,max-unit len))))))
+                                           (setq total (+ total (rec-count-run slot (host-code-run-chain (aref *rec-entry* slot) cpu len))))
+                                           (progn (,step cpu) (setq total (+ total 1))))))))))))))
              (defun rec-run-one (cpu max)
                "run the block at the pc when it fits in MAX (> 0) instructions, else one instruction -> the instructions
                 run"
@@ -2408,9 +2535,13 @@
                      (progn (,step cpu) 1) ; the step raises the pc's alignment fault
                      (let* ((slot (rec-lookup-key pc (rec-key cpu))) (len (aref *rec-len* slot)))
                        (if (and (> len 0) (<= len max))
-                           (progn
-                             (setq *rec-entered* (+ *rec-entered* 1))
-                             (rec-count-run slot (host-code-run (aref *rec-entry* slot) cpu)))
+                           ,(if chain
+                                `(progn
+                                   (rec-link-forget)
+                                   (rec-count-run slot (host-code-run-chain (aref *rec-entry* slot) cpu len)))
+                                `(progn
+                                   (setq *rec-entered* (+ *rec-entered* 1))
+                                   (rec-count-run slot (host-code-run (aref *rec-entry* slot) cpu))))
                            (progn (,step cpu) 1))))))))))))
 
 (defmacro define-rec-auto-guest (guest &optional (host :x86) &key (prefix 'rec) (chain t))

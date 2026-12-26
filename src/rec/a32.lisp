@@ -370,10 +370,14 @@
   "INSN has internal cycles and a condition C: whether they pass is known as it runs, so its step counts them"
   (if (build-has :a32-cycles) `(and (< ,c 14) (/= (rec-insn-idle ,insn) 0)) nil))
 
-(define-rec-sets-guest :a32
-  :read rec-code-read :begin rec-idle-begin :refuse-p rec-idle-unknown-p :done rec-idle-note
-  :outside-p rec-board-outside-p :ends-p rec-board-ends-p
-  :before rec-board-step-before :after rec-board-step-after :counted isa.a32::a32-counted)
+(defmacro define-a32-guest ()
+  `(define-rec-sets-guest :a32
+     :read rec-code-read :begin rec-idle-begin :refuse-p rec-idle-unknown-p :done rec-idle-note
+     :outside-p rec-board-outside-p :ends-p rec-board-ends-p
+     :before rec-board-step-before :after rec-board-step-after :counted isa.a32::a32-counted
+     :chain ,(and (not (rec-board "CPU-BLOCK")) (not (rec-a32-watch "*CODE-STORED*")))))
+
+(define-a32-guest)
 
 ;;; ---- running --------------------------------------------------------------------------------
 
@@ -381,7 +385,7 @@
 (defparameter *rec-enabled* 1 "0: the machine interprets, as without src/rec")
 
 ;; the machine's step (the CPU-STEPS of src/sys/vita/cpu.lisp or src/sys/ctr/cpu.lisp: the ordinary
-;; instructions at the pc) runs a block
+;; instructions at the pc) runs a block (and the blocks its exits link to)
 (defmacro define-cpu-steps ()
   (let ((name (some (lambda (p) (and (find-package p) (find-symbol "CPU-STEPS" p))) '(:sys.vita :sys.ctr))))
     (when name
@@ -389,7 +393,7 @@
          (declare (type arm cpu) (type u64 max))
          (if (= *rec-enabled* 0)
              (progn (arm-step cpu) 1)
-             (rec-run-one cpu max))))))
+             (rec-run-chain cpu max))))))
 
 (define-cpu-steps)
 

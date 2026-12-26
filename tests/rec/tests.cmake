@@ -643,6 +643,8 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
             -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_a32_cond.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(rec_a32_cond PROPERTIES LABELS golden)
     set_property(GLOBAL PROPERTY xspe_input_rec_a32_cond "${rec_a32_cond_lisp};${CMAKE_CURRENT_LIST_DIR}/a32cond.lisp")
+    xspe_lower_run(rec_a32_chain rec_a32_chain NO_ECL ${rec_a32_cond_lisp}
+        ${CMAKE_CURRENT_LIST_DIR}/a32chain.lisp)
 endif()
 # Where the SPU's blocks end on IA-32 (src/rec/spu.lisp, the PS3 on MS-DOS), in any build: a stop
 # and a halt end theirs, as on x86-64
