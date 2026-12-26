@@ -62,6 +62,8 @@
     #:rtcache-host-fmt #:rtcache-write-gen #:rtcache-epoch #:rtcache-dirty-p #:rtcache-occupied-p #:rtcache-mark-dirty
     #:rtcache-finish-writeback #:rtcache-overlaps-p #:rtcache-find-match #:rtcache-pick-slot
     #:rtcache-record #:rtcache-attached-p #:do-rtcache-overlapping #:rtcache-find-for-cpu
+    #:rtcache-full-color-clear-p #:rtcache-full-depth-clear-p #:rtcache-evict-covered
+    #:*rtcache-evict-slots* #:*rtcache-evict-imgs* #:*rtcache-evict-addrs*
     #:with-rtcache-slot
     #:present-video-mode #:present-fit-rect #:pr-aspect-w #:pr-aspect-h
     ;; the texture-environment stages as shaders (envshade.lisp) and coverage resolve shaders (covshade.lisp)

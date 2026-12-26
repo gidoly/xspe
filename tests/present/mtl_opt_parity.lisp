@@ -167,6 +167,29 @@
           (present-texture-upload-band slot base size 512 0 4096 0 4096 1 1024 512 4 0)
         (check "mtl pitch rows 10..12 dirty band" (list y0 bh) '(10 3))))
 
+    ;; 4. Covered zombie dirty RT eviction on full clear (Metal parity)
+    (rtcache-reset)
+    (let ((g (make-gfx)))
+      (rtcache-record 1 101 1 #x40000000 256 256 #x13 #x13 0 512 0 #x20000 1)
+      (rtcache-record 2 102 1 #x40002000 64 64 #x13 #x13 0 128 0 #x2000 1)
+      (rtcache-mark-dirty 102)
+      (rtcache-record 3 103 1 #x4001E000 64 64 #x13 #x13 0 128 0 #x4000 1)
+      (rtcache-mark-dirty 103)
+      (check "mtl bounded cleared-span preserves uncleared slice" (rtcache-evict-covered g 101 #x2000 2) 0)
+      (check "mtl full clear evicts 100%-contained zombie RT" (rtcache-evict-covered g 101 0 2) 1)
+      (check "mtl zombie RT cleared" (aref (rtc-image *rtcache*) 2) 0)
+      (check "mtl partial-overlap RT preserved" (aref (rtc-image *rtcache*) 3) 103)
+      (setf (gfx-ref g clear write-mask) #xF
+            (gfx-ref g clear stencil-mask) #xFF)
+      (check "mtl full depth-only clear ok" (rtcache-full-depth-clear-p g 2 0 0 0 256 256 256 256) 1)
+      (check "mtl depth-only clear on D24S8 refused" (rtcache-full-depth-clear-p g 2 1 0 0 256 256 256 256) 0)
+      (check "mtl scissored color clear refused" (rtcache-full-color-clear-p g 8 0 248 256 256 256) 0)
+      (multiple-value-bind (rw rh) (rtcache-dims 101)
+        (check "mtl 128x128 clear on 256x256 RT refused"
+               (list (rtcache-full-color-clear-p g 0 0 128 128 rw rh)
+                     (rtcache-full-depth-clear-p g 2 0 0 0 128 128 rw rh))
+               '(0 0))))
+
     (present-close)
     (format t "PASS: mtl_opt_parity~%")))
 

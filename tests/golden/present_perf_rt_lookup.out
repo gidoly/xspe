@@ -66,6 +66,6 @@ ok vk hybrid RT overlay refuses depth-attached interior RT (inactive depth) ((0 
 ok vk hybrid RT overlay refuses interior RT overlapping matched RT om0 ((0 0))
 ok vk hybrid RT overlay refusal preserves tcx-dirty-lo/hi ((1073745920 1073750016))
 ok vk hybrid RT overlay refuses multi-layer RT ((0 0))
-ok rtcache probe steps bounded (2043 <= 3000)
-perf: rt_lookup full_hits=1000 crop_refreshes=2/251 slice_copies=8/251 end_passes=2 probe_steps=2043
+ok rtcache probe steps bounded (2079 <= 3000)
+perf: rt_lookup full_hits=1000 crop_refreshes=2/251 slice_copies=8/251 end_passes=2 probe_steps=2079
 [exit 0]

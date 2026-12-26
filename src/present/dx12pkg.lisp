@@ -171,6 +171,8 @@
     #:rtcache-clear-slot #:rtcache-reset #:rtcache-slot-of #:rtcache-at #:rtcache-dims
     #:rtcache-host-fmt #:rtcache-write-gen #:rtcache-epoch #:rtcache-dirty-p #:rtcache-occupied-p #:rtcache-mark-dirty #:rtcache-finish-writeback #:rtcache-overlaps-p
     #:rtcache-find-match #:rtcache-pick-slot #:rtcache-record #:rtcache-attached-p
+    #:rtcache-full-color-clear-p #:rtcache-full-depth-clear-p #:rtcache-evict-covered
+    #:*rtcache-evict-slots* #:*rtcache-evict-imgs* #:*rtcache-evict-addrs*
     #:do-rtcache-overlapping #:rtcache-find-for-cpu #:with-rtcache-slot
     #:+progs-entries+ #:+progs-units+ #:*progs* #:*progs-evicted* #:*progs-verbose*
     #:progs-reset #:progs-invalidate-code #:progs-fast-hit-p #:progs-find #:progs-check #:progs-store

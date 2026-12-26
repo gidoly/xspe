@@ -426,7 +426,88 @@
                    (list (aref (tcx-dirty-lo *texcache*) slot) (aref (tcx-dirty-hi *texcache*) slot))
                    (list int-l0 (+ int-l0 #x1000)))
         (texcache-clear-dirty slot)
-        (rtcache-clear-slot *rtcache* 85))
+        (rtcache-clear-slot *rtcache* 85)
+        ;; Covered zombie dirty RT eviction on full clear:
+        ;; - 100%-contained unattached dirty RT evicted -> hybrid overlay HITS!
+        ;; - partial-overlap RT, attached RT, and uncleared subresource (cleared-span) preserved.
+        ;; - scissored/partial clear and depth-only clear of D24S8/D32S8 rejected by full-clear predicates.
+        (let ((z-in (+ obase #x1000))
+              (z-part (+ obase #xF000))
+              (z-att (+ obase #x2000)))
+          (rtcache-record 86 808 1 z-in 32 32 fmt-rgba fmt-rgba 0 128 0 #x1000 0)
+          (rtcache-mark-dirty 808)
+          (rtcache-record 87 809 1 z-part 64 64 fmt-rgba fmt-rgba 0 256 0 #x4000 0)
+          (rtcache-mark-dirty 809)
+          (rtcache-record 88 810 1 z-att 32 32 fmt-rgba fmt-rgba 0 128 0 #x1000 0)
+          (rtcache-mark-dirty 810)
+          (setf (gfx-ref g color-target count) 1
+                (gfx-ref g attachment 0 address) z-att
+                (gfx-ref g color-target 0 format) fmt-rgba)
+          ;; Bounded cleared-span (#x1000) must NOT evict z-in at +0x1000
+          (unless (= (rtcache-evict-covered g om0 #x1000 4) 0)
+            (error "vk rtcache-evict-covered evicted outside cleared-span"))
+          ;; Full clear of tightly-packed linear om0 (128x128x4, pitch=512) evicts z-in (slot 86),
+          ;; preserves z-part (87) & attached z-att (88)
+          (unless (and (= (rtcache-evict-covered g om0 0 4) 1)
+                       (= (aref (rtc-image *rtcache*) 86) 0)
+                       (= (aref (rtc-dirty *rtcache*) 86) 0)
+                       (= (aref (rtc-image *rtcache*) 87) 809)
+                       (= (aref (rtc-image *rtcache*) 88) 810))
+            (error "vk rtcache-evict-covered containment/attached check failed"))
+          (setf (gfx-ref g color-target count) 0
+                (gfx-ref g attachment 0 address) 0
+                (gfx-ref g color-target 0 format) 0)
+          (rtcache-clear-slot *rtcache* 87)
+          (rtcache-clear-slot *rtcache* 88)
+          ;; Non-tight linear pitch (16x2, bpp=4, pitch=256) must NOT evict dirty linear RT
+          ;; living in unpainted row-tail padding at +0x40 (8x1, pitch=32)!
+          (rtcache-record 86 812 1 #x10000 16 2 fmt-rgba fmt-rgba 0 256 0 512 0)
+          (rtcache-record 87 813 1 #x10040 8 1 fmt-rgba fmt-rgba 0 32 0 32 0)
+          (rtcache-mark-dirty 813)
+          (unless (and (= (rtcache-evict-covered g 812 0 4) 0)
+                       (= (aref (rtc-image *rtcache*) 87) 813)
+                       (= (aref (rtc-dirty *rtcache*) 87) 1))
+            (error "vk non-tight linear pitch evicted row-tail padding RT"))
+          (rtcache-clear-slot *rtcache* 86)
+          (rtcache-clear-slot *rtcache* 87)
+          ;; Block-linear 1440x1440 D16 (bpp=2, row-bytes=2880=45*64, bh=4 -> 11 full block-rows = #x3DE000):
+          ;; evicts zombie inside proven-covered block-rows, preserves zombie in partial trailing block-row!
+          (let ((bl (gfx-code texture-layout block-linear)))
+            (rtcache-record 86 814 1 #x3D000000 1440 1440 fmt-rgba fmt-rgba bl 2880 4 #x438000 1)
+            (rtcache-record 87 815 1 #x3D000000 800 800 fmt-rgba fmt-rgba bl 1600 4 #x1C2000 1)
+            (rtcache-mark-dirty 815)
+            (rtcache-record 88 816 1 (+ #x3D000000 #x3DE000) 64 32 fmt-rgba fmt-rgba bl 128 0 #x1000 1)
+            (rtcache-mark-dirty 816)
+            (unless (and (= (rtcache-evict-covered g 814 0 2) 1)
+                         (= (aref (rtc-image *rtcache*) 87) 0)
+                         (= (aref (rtc-image *rtcache*) 88) 816))
+              (error "vk block-linear proven-covered eviction check failed"))
+            (rtcache-clear-slot *rtcache* 86)
+            (rtcache-clear-slot *rtcache* 88))
+          ;; With zombie z-in evicted, hybrid RT overlay hits cleanly!
+          (multiple-value-bind (hev imgev)
+              (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 0)
+            (unless (and (= hev 1) (= imgev oimg))
+              (error "vk hybrid RT overlay did not hit after zombie eviction")))
+          ;; Full-clear predicate checks (scissored, partial mask, smaller pass vs larger RT dims, depth-only on D24S8)
+          (setf (gfx-ref g clear write-mask) #xF
+                (gfx-ref g clear stencil-mask) #xFF)
+          (unless (and (= (rtcache-full-color-clear-p g 0 0 128 128 128 128) 1)
+                       (= (rtcache-full-color-clear-p g 4 0 124 128 128 128) 0)
+                       (= (rtcache-full-color-clear-p g 0 0 128 128 256 256) 0)
+                       (= (rtcache-full-depth-clear-p g 2 0 0 0 128 128 128 128) 1)
+                       (= (rtcache-full-depth-clear-p g 2 0 0 0 128 128 256 256) 0)
+                       (= (rtcache-full-depth-clear-p g 2 1 0 0 128 128 128 128) 0)
+                       (= (rtcache-full-depth-clear-p g 6 1 0 0 128 128 128 128) 1))
+            (error "vk full-clear predicate check failed"))
+          ;; Verify rtcache-dims rejects 128x128 clear on a 256x256 RT inside a 128x128 pass
+          (rtcache-record 89 811 1 #x55000000 256 256 fmt-rgba fmt-rgba 0 1024 0 #x40000 0)
+          (multiple-value-bind (rw rh) (rtcache-dims 811)
+            (unless (and (= rw 256) (= rh 256)
+                         (= (rtcache-full-color-clear-p g 0 0 128 128 rw rh) 0)
+                         (= (rtcache-full-depth-clear-p g 2 0 0 0 128 128 rw rh) 0))
+              (error "vk rtcache-dims partial-pass clear refusal failed")))
+          (rtcache-clear-slot *rtcache* 89)))
       ;; Multi-layer Vulkan RT (layers > 1) must be refused cleanly.
       (present-target-store p (+ obase #x00000) 128 128 fmt-rgba om0 2)
       (multiple-value-bind (hm imgm)

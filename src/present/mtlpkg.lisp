@@ -73,6 +73,8 @@
     #:texcache-signal #:texcache-look-gen #:texcache-look-epoch #:texcache-submit-epoch
     #:present-tmemo-invalidate #:present-tmemo-lookup #:present-tmemo-store
     #:present-rt-tmemo-invalidate #:present-rt-tmemo-lookup #:present-rt-tmemo-store
+    #:rtcache-full-color-clear-p #:rtcache-full-depth-clear-p #:rtcache-evict-covered
+    #:*rtcache-evict-slots* #:*rtcache-evict-imgs* #:*rtcache-evict-addrs*
     #:present-tkind-lookup #:present-tkind-store
     #:tcx-bumped #:tcx-skipped
     ;; Metal device layer (mtlhosts.lisp, tools/ctil/resolute/metal/present.m)

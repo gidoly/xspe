@@ -823,6 +823,26 @@
         (unless (= dirty 0) (rtcache-mark-dirty img)))
       img)))
 
+(defun present-dx12-evict-covered (p g img)
+  "Evict unattached cached RTs provably overwritten by cleared single-slice RT IMG and free their host images."
+  (declare (type present p) (type gfx g) (type u32 img) (ignorable p))
+  (let* ((slot (rtcache-slot-of img))
+         (bpp (if (< slot (+rtcache-entries+))
+                  (let ((gfmt (aref (rtc-guest-fmt *rtcache*) slot))
+                        (dp (aref (rtc-depth-p *rtcache*) slot)))
+                    (declare (type u32 gfmt) (type u8 dp))
+                    (if (= dp 1) (dx12-format-host-bytes gfmt :depth) (dx12-format-host-bytes gfmt :color)))
+                  0))
+         (n (rtcache-evict-covered g img 0 bpp)))
+    (declare (type u32 slot bpp n))
+    (when (> n 0)
+      (present-pass-targets-invalidate)
+      (present-tmemo-invalidate)
+      (dotimes (k (min n 512))
+        (present-rtcache-evicted (aref *rtcache-evict-slots* k))
+        (present-target-free (aref *rtcache-evict-imgs* k)))))
+  nil)
+
 (defun present-clear (p g)
   "the clear event of the state G on its targets, found or made by their guest addresses and marked written: the
    colour attachment's channels of the write mask, then depth and stencil, in the clear's rectangle within the
@@ -856,6 +876,19 @@
       (unless (= dimg 0)
         (present-clear-images 0 dimg 0.0 0.0 0.0 0.0 (gfx-ref g clear depth) (gfx-ref g clear stencil) x y w h
                               (logand aspects dmask)))
+      (when (= (max 1 (gfx-ref g pass layers)) 1)
+        (unless (= cimg 0)
+          (multiple-value-bind (rw rh) (rtcache-dims cimg)
+            (declare (type u32 rw rh))
+            (when (= (rtcache-full-color-clear-p g x y w h rw rh) 1)
+              (present-dx12-evict-covered p g cimg))))
+        (unless (= dimg 0)
+          (multiple-value-bind (rw rh) (rtcache-dims dimg)
+            (declare (type u32 rw rh))
+            (when (= (rtcache-full-depth-clear-p g aspects
+                                                 (if (/= (gfx-ref g depth-target stencil-format) 0) 1 0)
+                                                 x y w h rw rh) 1)
+              (present-dx12-evict-covered p g dimg)))))
       (present-cmd-unlock))
     cimg))
 

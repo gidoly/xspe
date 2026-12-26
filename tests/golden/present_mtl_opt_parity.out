@@ -14,5 +14,13 @@ ok mtl dyn-skipped = 17
 ok mtl bl strip-4 dirty band
 ok mtl bl padding-only dirty band
 ok mtl pitch rows 10..12 dirty band
+ok mtl bounded cleared-span preserves uncleared slice
+ok mtl full clear evicts 100%-contained zombie RT
+ok mtl zombie RT cleared
+ok mtl partial-overlap RT preserved
+ok mtl full depth-only clear ok
+ok mtl depth-only clear on D24S8 refused
+ok mtl scissored color clear refused
+ok mtl 128x128 clear on 256x256 RT refused
 PASS: mtl_opt_parity
 [exit 0]
