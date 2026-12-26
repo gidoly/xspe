@@ -29,7 +29,7 @@
     #:dxil-add-res #:dxil-emit-create-handle #:dxil-emit-cbuf-load
     #:dxil-emit-sample #:dxil-emit-sample-bias #:dxil-emit-sample-level
     #:dxil-emit-sample-grad #:dxil-emit-sample-cmp #:dxil-emit-sample-cmplz
-    #:dxil-emit-texture-load #:dxil-emit-texture-load-i32 #:dxil-emit-texture-store #:dxil-emit-get-dimensions
+    #:dxil-emit-texture-load #:dxil-emit-texture-load-i32 #:dxil-emit-texture-store #:dxil-emit-texture-store-i32 #:dxil-emit-get-dimensions
     #:dxil-emit-texture-gather #:dxil-emit-texture-gather-i32 #:dxil-emit-texture-gather-cmp
     #:dxil-emit-discard #:dxil-emit-derivx #:dxil-emit-derivy
     #:dxil-emit-sample-index #:dxil-emit-wave-get-lane-index #:dxil-emit-quad-read-lane-at #:dxil-emit-quad-op
