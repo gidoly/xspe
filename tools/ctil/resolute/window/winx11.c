@@ -105,11 +105,11 @@ extern uint8_t CTIL_N(xcb_xi_opcode);
 #endif
 
 enum { A_PROTOCOLS, A_DELETE, A_STATE, A_FULLSCREEN, A_HIDDEN, A_MAX_HORZ, A_MAX_VERT, A_NAME, A_UTF8, A_CHECK,
-       A_WORKAREA, A_FRAME_EXTENTS, A_ATOMS };
+       A_WORKAREA, A_FRAME_EXTENTS, A_CURRENT_DESKTOP, A_ATOMS };
 static const char *const atom_names[A_ATOMS] = {
 	"WM_PROTOCOLS", "WM_DELETE_WINDOW", "_NET_WM_STATE", "_NET_WM_STATE_FULLSCREEN", "_NET_WM_STATE_HIDDEN",
 	"_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_NAME", "UTF8_STRING",
-	"_NET_SUPPORTING_WM_CHECK", "_NET_WORKAREA", "_NET_FRAME_EXTENTS"
+	"_NET_SUPPORTING_WM_CHECK", "_NET_WORKAREA", "_NET_FRAME_EXTENTS", "_NET_CURRENT_DESKTOP"
 };
 
 static xcb_connection_t *conn;
@@ -428,32 +428,105 @@ static uint32_t display_ask(void)
 	return CTIL_N(win).display;
 }
 
-static void work_area_ask(int32_t *left, int32_t *top, int32_t *right, int32_t *bottom)
+static void monitor_for_rect(int32_t wx, int32_t wy, int32_t ww, int32_t wh,
+			     int32_t *ml, int32_t *mt, int32_t *mr, int32_t *mb)
 {
 	int32_t l = display_w && display_h ? display_x : 0;
 	int32_t t = display_w && display_h ? display_y : 0;
 	int32_t r = display_w && display_h ? display_x + (int32_t)display_w : (int32_t)screen->width_in_pixels;
 	int32_t b = display_w && display_h ? display_y + (int32_t)display_h : (int32_t)screen->height_in_pixels;
-	if (has_wm && atom[A_WORKAREA]) {
+#ifdef CTIL_HAVE_XCB_RANDR
+	if (has_randr && ww > 0 && wh > 0) {
+		xcb_randr_get_screen_resources_current_reply_t *sr = xcb_randr_get_screen_resources_current_reply(conn,
+			xcb_randr_get_screen_resources_current(conn, screen->root), NULL);
+		if (sr) {
+			xcb_randr_crtc_t *crtcs = xcb_randr_get_screen_resources_current_crtcs(sr);
+			int n = xcb_randr_get_screen_resources_current_crtcs_length(sr), k;
+			int64_t best_area = 0;
+			for (k = 0; k < n; k++) {
+				xcb_randr_get_crtc_info_reply_t *ci = xcb_randr_get_crtc_info_reply(conn,
+					xcb_randr_get_crtc_info(conn, crtcs[k], sr->config_timestamp), NULL);
+				if (ci && ci->mode != XCB_NONE && ci->width && ci->height) {
+					int32_t cl = ci->x, ct = ci->y;
+					int32_t cr = cl + (int32_t)ci->width, cb = ct + (int32_t)ci->height;
+					int32_t ol = wx > cl ? wx : cl;
+					int32_t ot = wy > ct ? wy : ct;
+					int32_t or_ = wx + ww < cr ? wx + ww : cr;
+					int32_t ob = wy + wh < cb ? wy + wh : cb;
+					if (or_ > ol && ob > ot) {
+						int64_t area = (int64_t)(or_ - ol) * (int64_t)(ob - ot);
+						if (area > best_area) {
+							best_area = area;
+							l = cl;
+							t = ct;
+							r = cr;
+							b = cb;
+						}
+					}
+				}
+				free(ci);
+			}
+			free(sr);
+		}
+	}
+#else
+	(void)wx;
+	(void)wy;
+	(void)ww;
+	(void)wh;
+#endif
+	*ml = l;
+	*mt = t;
+	*mr = r;
+	*mb = b;
+}
+
+static uint32_t current_desktop_ask(void)
+{
+	uint32_t desk = 0;
+	if (has_wm && atom[A_CURRENT_DESKTOP]) {
 		xcb_get_property_reply_t *rep = xcb_get_property_reply(conn,
-			xcb_get_property(conn, 0, screen->root, atom[A_WORKAREA], XCB_ATOM_CARDINAL, 0, 4), NULL);
+			xcb_get_property(conn, 0, screen->root, atom[A_CURRENT_DESKTOP], XCB_ATOM_CARDINAL, 0, 1), NULL);
+		if (rep) {
+			if (xcb_get_property_value_length(rep) >= 4)
+				desk = *(const uint32_t *)xcb_get_property_value(rep);
+			free(rep);
+		}
+	}
+	return desk;
+}
+
+static void work_area_ask(int32_t wx, int32_t wy, int32_t ww, int32_t wh,
+			  int32_t *left, int32_t *top, int32_t *right, int32_t *bottom)
+{
+	int32_t ml, mt, mr, mb;
+	monitor_for_rect(wx, wy, ww, wh, &ml, &mt, &mr, &mb);
+	*left = ml;
+	*top = mt;
+	*right = mr;
+	*bottom = mb;
+	if (has_wm && atom[A_WORKAREA]) {
+		uint32_t desk = current_desktop_ask();
+		xcb_get_property_reply_t *rep = xcb_get_property_reply(conn,
+			xcb_get_property(conn, 0, screen->root, atom[A_WORKAREA], XCB_ATOM_CARDINAL, desk * 4, 4), NULL);
+		if ((!rep || xcb_get_property_value_length(rep) < 16) && desk > 0) {
+			free(rep);
+			rep = xcb_get_property_reply(conn,
+				xcb_get_property(conn, 0, screen->root, atom[A_WORKAREA], XCB_ATOM_CARDINAL, 0, 4), NULL);
+		}
 		if (rep) {
 			if (xcb_get_property_value_length(rep) >= 16) {
 				const uint32_t *v = (const uint32_t *)xcb_get_property_value(rep);
 				if (v[2] > 0 && v[3] > 0) {
-					l = (int32_t)v[0];
-					t = (int32_t)v[1];
-					r = l + (int32_t)v[2];
-					b = t + (int32_t)v[3];
+					int32_t wal = (int32_t)v[0], wat = (int32_t)v[1];
+					ctil_win_clip_work_area(ml, mt, mr, mb,
+								wal, wat, wal + (int32_t)v[2], wat + (int32_t)v[3],
+								left, top, right, bottom);
 				}
 			}
 			free(rep);
 		}
 	}
-	*left = l;
-	*top = t;
-	*right = r;
-	*bottom = b;
 }
 
 static void frame_extents_ask(uint32_t i, int32_t *bl, int32_t *br, int32_t *bt, int32_t *bb)
@@ -592,7 +665,7 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	}
 	{
 		int32_t wa_l, wa_t, wa_r, wa_b;
-		work_area_ask(&wa_l, &wa_t, &wa_r, &wa_b);
+		work_area_ask(0, 0, 0, 0, &wa_l, &wa_t, &wa_r, &wa_b);
 		ctil_win_fit_client_in_work_area(width, height, wa_r - wa_l, wa_b - wa_t, 0, 0, &width, &height);
 	}
 	wx = (int32_t)(i * (width + 8));
@@ -891,8 +964,12 @@ static void apply_wants(uint32_t i, uint64_t ns)
 			uint64_t h = ((uint64_t)(f >> 16) * s->scale_q16[i] + 32768) >> 16;
 			int32_t wa_l, wa_t, wa_r, wa_b, bl, br, bt, bb, nx, ny;
 			uint32_t cw, ch, v[4];
-			work_area_ask(&wa_l, &wa_t, &wa_r, &wa_b);
+			int32_t cur_w = (int32_t)(s->pixels[i] & 0xFFFF);
+			int32_t cur_h = (int32_t)(s->pixels[i] >> 16);
 			frame_extents_ask(i, &bl, &br, &bt, &bb);
+			work_area_ask(win_x[i] - bl, win_y[i] - bt,
+				      cur_w + bl + br, cur_h + bt + bb,
+				      &wa_l, &wa_t, &wa_r, &wa_b);
 			ctil_win_fit_client_in_work_area(w > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)w,
 							 h > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)h,
 							 wa_r - wa_l, wa_b - wa_t, bl + br, bt + bb, &cw, &ch);

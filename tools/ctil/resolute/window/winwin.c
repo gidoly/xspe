@@ -886,7 +886,7 @@ static void frame_insets(DWORD style, DWORD ex_style, int32_t *fw, int32_t *fh)
 static void fit(uint32_t i, uint32_t width, uint32_t height)
 {
 	MONITORINFO mi;
-	RECT wa, r, cur;
+	RECT wa, cur, cli;
 	uint32_t q16 = CTIL_N(win).scale_q16[i];
 	uint64_t w = q16 && q16 != 65536 ? ((uint64_t)width * q16 + 32768) >> 16 : width;
 	uint64_t h = q16 && q16 != 65536 ? ((uint64_t)height * q16 + 32768) >> 16 : height;
@@ -894,7 +894,7 @@ static void fit(uint32_t i, uint32_t width, uint32_t height)
 	DWORD ex_style = (DWORD)GetWindowLongPtrW(window[i], GWL_EXSTYLE);
 	int32_t fw = 0, fh = 0, out_w, out_h;
 	uint32_t cw, ch;
-	int have_wa = 0;
+	int have_wa = 0, have_cur = 0;
 	if (!w)
 		w = 1;
 	if (!h)
@@ -907,18 +907,22 @@ static void fit(uint32_t i, uint32_t width, uint32_t height)
 	} else if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0) && wa.right > wa.left && wa.bottom > wa.top) {
 		have_wa = 1;
 	}
-	frame_insets(style, ex_style, &fw, &fh);
+	have_cur = GetWindowRect(window[i], &cur) ? 1 : 0;
+	if (have_cur && GetClientRect(window[i], &cli) &&
+	    (cur.right - cur.left) > (cli.right - cli.left) &&
+	    (cur.bottom - cur.top) > (cli.bottom - cli.top)) {
+		fw = (int32_t)((cur.right - cur.left) - (cli.right - cli.left));
+		fh = (int32_t)((cur.bottom - cur.top) - (cli.bottom - cli.top));
+	} else {
+		frame_insets(style, ex_style, &fw, &fh);
+	}
 	ctil_win_fit_client_in_work_area(w > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)w,
 					 h > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)h,
 					 have_wa ? (int32_t)(wa.right - wa.left) : 0,
 					 have_wa ? (int32_t)(wa.bottom - wa.top) : 0, fw, fh, &cw, &ch);
-	r.left = r.top = 0;
-	r.right = (LONG)cw;
-	r.bottom = (LONG)ch;
-	AdjustWindowRectEx(&r, style, FALSE, ex_style);
-	out_w = (int32_t)(r.right - r.left);
-	out_h = (int32_t)(r.bottom - r.top);
-	if (have_wa && GetWindowRect(window[i], &cur)) {
+	out_w = (int32_t)cw + fw;
+	out_h = (int32_t)ch + fh;
+	if (have_wa && have_cur) {
 		int32_t nx, ny;
 		ctil_win_place_in_work_area((int32_t)wa.left, (int32_t)wa.top,
 					    (int32_t)wa.right, (int32_t)wa.bottom,

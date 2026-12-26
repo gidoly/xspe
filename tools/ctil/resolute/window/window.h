@@ -421,6 +421,28 @@ static inline void ctil_win_place_in_work_area(int32_t wa_left, int32_t wa_top, 
 	*out_y = (int32_t)y;
 }
 
+/* Intersect a desktop-wide work area [wa_left..wa_right, wa_top..wa_bottom] with a single monitor's rectangle
+ * [mon_left..mon_right, mon_top..mon_bottom]. Falls back to the monitor rectangle if the intersection is empty. */
+static inline void ctil_win_clip_work_area(int32_t mon_left, int32_t mon_top, int32_t mon_right, int32_t mon_bottom,
+					   int32_t wa_left, int32_t wa_top, int32_t wa_right, int32_t wa_bottom,
+					   int32_t *out_left, int32_t *out_top, int32_t *out_right, int32_t *out_bottom)
+{
+	int32_t l = wa_left > mon_left ? wa_left : mon_left;
+	int32_t t = wa_top > mon_top ? wa_top : mon_top;
+	int32_t r = wa_right < mon_right ? wa_right : mon_right;
+	int32_t b = wa_bottom < mon_bottom ? wa_bottom : mon_bottom;
+	if (r <= l || b <= t) {
+		l = mon_left;
+		t = mon_top;
+		r = mon_right;
+		b = mon_bottom;
+	}
+	*out_left = l;
+	*out_top = t;
+	*out_right = r;
+	*out_bottom = b;
+}
+
 /* 1 when a display is there (a window makes sense) */
 int CTIL_N(win_available)(void);
 /* window W (0 .. CTIL_WIN_N - 1) of WIDTH x HEIGHT (logical), with FLAGS (CTIL_WIN_OPEN_*) -> 0, or -1 said */

@@ -103,6 +103,27 @@ int main(void)
 		ctil_win_place_in_work_area(100, 50, 900, 650, 400, 300, 1280, 720, 1, &px, &py);
 		want_i32("place moved oversized window clamp", px, py, 100, 50);
 
+		/* Multi-monitor _NET_WORKAREA clipped to one monitor (two 1920x1080 monitors + 40px bottom panel). */
+		{
+			int32_t cl = 0, ct = 0, cr = 0, cb = 0;
+			ctil_win_clip_work_area(0, 0, 1920, 1080, 0, 0, 3840, 1040, &cl, &ct, &cr, &cb);
+			want_i32("clip dual-mon workarea left origin", cl, ct, 0, 0);
+			want_i32("clip dual-mon workarea left extent", cr, cb, 1920, 1040);
+			ctil_win_place_in_work_area(cl, ct, cr, cb, 0, 0, 1288, 759, 0, &px, &py);
+			want_i32("place unmoved on left monitor", px, py, 316, 140);
+
+			ctil_win_clip_work_area(1920, 0, 3840, 1080, 0, 0, 3840, 1040, &cl, &ct, &cr, &cb);
+			want_i32("clip dual-mon workarea right origin", cl, ct, 1920, 0);
+			want_i32("clip dual-mon workarea right extent", cr, cb, 3840, 1040);
+			ctil_win_place_in_work_area(cl, ct, cr, cb, 1920, 0, 1288, 759, 0, &px, &py);
+			want_i32("place unmoved on right monitor", px, py, 2236, 140);
+
+			/* Disjoint work area falls back to monitor rect. */
+			ctil_win_clip_work_area(1920, 0, 3840, 1080, 0, 0, 1920, 1040, &cl, &ct, &cr, &cb);
+			want_i32("clip disjoint workarea fallback origin", cl, ct, 1920, 0);
+			want_i32("clip disjoint workarea fallback extent", cr, cb, 3840, 1080);
+		}
+
 		/* Grid sweep: fitted outer size never exceeds work area, aspect preserved to a pixel, placed window whole. */
 		for (int32_t waw = 640; waw <= 2560; waw += 384)
 			for (int32_t wah = 480; wah <= 1440; wah += 320)
