@@ -1636,6 +1636,12 @@ set_tests_properties(isel_sm53rdna_bench PROPERTIES SKIP_REGULAR_EXPRESSION "SKI
 # SM86's writes that are the same in each lane of a warp (the Switch 2 plan's H2): the generic front's
 # guest-uniform-value-p on the effects of the uniform datapath's forms, from the description alone
 xspe_eval_test(isel_sm86uni ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/sm86uni.lisp)
+# SM86 SPH v4 Task/Mesh header decode and AST/mesh grvxl lifting onto SPIR-V and DXIL (UNVERIFIED on Switch 2 hw)
+xspe_eval_test(isel_sm86_mesh ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM86} ${XSPE_SPIRV} ${XSPE_DXIL}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_DXIL}
+    ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${grvspv_plans_exact}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${grvdxil_plans_exact} ${XSPE_ISEL_GRVXL}
+    ${PROJECT_SOURCE_DIR}/src/isel/guest-sm86.lisp ${CMAKE_CURRENT_LIST_DIR}/sm86_mesh.lisp)
 # SM86 integer, uniform and float instructions solved onto SPIR-V scalar/float tiles, plus spirv-val and Vulkan GPU differential tests
 set(sm86spv_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM86} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV})
 xspe_eval_test(isel_sm86spv ${sm86spv_lisp} ${PROJECT_SOURCE_DIR}/src/isel/gpuxl.lisp ${CMAKE_CURRENT_LIST_DIR}/verifyseed.lisp

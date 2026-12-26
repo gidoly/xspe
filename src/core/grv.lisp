@@ -1851,6 +1851,127 @@
   (grv-stage 0 mem)
   (grv-out (grv-barrier 1) 0 +grv-state+))
 
+(defun grvxl-out-slot-for-word (out-word word)
+  "Find encoded (4*slot + comp) whose OUT-WORD entry equals 1+WORD, or #xFFFFFFFF if unmapped."
+  (declare (type (simple-array (unsigned-byte 16) (128)) out-word) (type u32 word))
+  (let ((want (+ word 1)))
+    (declare (type u32 want))
+    (dotimes (i 128 #xFFFFFFFF)
+      (when (= (aref out-word i) want) (return i)))))
+
+(defun grvxl-guarded-mesh-store (mem guard prim-p slot-comp idx val)
+  "Emit a per-vertex or per-primitive mesh output store predicated by 1-based GUARD -> state node."
+  (declare (type u32 mem guard prim-p slot-comp idx val))
+  (let ((k (if (= prim-p 0) (grv-kind "mesh-out-store") (grv-kind "mesh-prim-store"))))
+    (declare (type u32 k))
+    (if (= guard 0)
+        (progn (grv-stage 0 mem) (grv-stage 1 idx) (grv-stage 2 val) (grv-make-n k +grv-state+ slot-comp 3))
+        (let ((rt (grv-region-open)))
+          (declare (type u32 rt))
+          (grv-stage 0 mem) (grv-stage 1 idx) (grv-stage 2 val)
+          (grv-stage 0 (grv-make-n k +grv-state+ slot-comp 3))
+          (grv-region-close rt 1)
+          (let ((re (grv-region-open)))
+            (declare (type u32 re))
+            (grv-stage 0 mem)
+            (grv-region-close re 1)
+            (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+))))))
+
+(defun grvxl-guarded-mesh-counts (mem guard verts prims)
+  "Emit mesh-set-counts predicated by 1-based GUARD -> state node."
+  (declare (type u32 mem guard verts prims))
+  (if (= guard 0)
+      (grv "mesh-set-counts" mem verts prims)
+      (let ((rt (grv-region-open)))
+        (declare (type u32 rt))
+        (grv-stage 0 (grv "mesh-set-counts" mem verts prims))
+        (grv-region-close rt 1)
+        (let ((re (grv-region-open)))
+          (declare (type u32 re))
+          (grv-stage 0 mem)
+          (grv-region-close re 1)
+          (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+)))))
+
+(defun grvxl-guarded-mesh-prim (mem guard pidx v0 v1 v2 n flags)
+  "Emit mesh-emit-prim predicated by 1-based GUARD -> state node."
+  (declare (type u32 mem guard pidx v0 v1 v2 n flags))
+  (if (= guard 0)
+      (grv-mesh-emit-prim mem pidx v0 v1 v2 n flags)
+      (let ((rt (grv-region-open)))
+        (declare (type u32 rt))
+        (grv-stage 0 (grv-mesh-emit-prim mem pidx v0 v1 v2 n flags))
+        (grv-region-close rt 1)
+        (let ((re (grv-region-open)))
+          (declare (type u32 re))
+          (grv-stage 0 mem)
+          (grv-region-close re 1)
+          (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+)))))
+
+(defun grvxl-guarded-task-emit (mem guard gx gy gz pay-bytes)
+  "Emit task-emit-mesh predicated by 1-based GUARD -> state node."
+  (declare (type u32 mem guard gx gy gz pay-bytes))
+  (if (= guard 0)
+      (grv-task-emit-mesh mem gx gy gz pay-bytes)
+      (let ((rt (grv-region-open)))
+        (declare (type u32 rt))
+        (grv-stage 0 (grv-task-emit-mesh mem gx gy gz pay-bytes))
+        (grv-region-close rt 1)
+        (let ((re (grv-region-open)))
+          (declare (type u32 re))
+          (grv-stage 0 mem)
+          (grv-region-close re 1)
+          (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+)))))
+
+(defun grvxl-harness-copy (hb m0)
+  "Emit 1-VGPR theta loop copying all 128 harness words in[0..127] -> out[128..255] -> new state node."
+  (declare (type u32 hb m0))
+  (let* ((r (grv-theta-open 2))
+         (k (grv-arg r 0 +grv-u32+)) (s (grv-arg r 1 +grv-state+))
+         (off (grv "add" hb (grv "shl" k (grv "const" :imm 2))))
+         (ld (grv "load" s off :imm 0)))
+    (declare (type u32 r k s off ld))
+    (grv-stage 0 s) (grv-stage 1 ld)
+    (let* ((jn (grv-join 2))
+           (st (grv "store" jn (grv "add" off (grv "const" :imm 512)) ld :imm 0))
+           (kn (grv "add" k (grv "const" :imm 1)))
+           (rep (grv "ult" kn (grv "const" :imm 128))))
+      (declare (type u32 jn st kn rep))
+      (grv-stage 0 kn) (grv-stage 1 st) (grv-stage 2 rep)
+      (grv-region-close r 3)
+      (grv-stage 0 (grv "const" :imm 0)) (grv-stage 1 m0)
+      (grv-out (grv-theta r 2) 1 +grv-state+))))
+
+(defun grvxl-alpha-test-kill (st at a)
+  "Emit alpha-test kill node on state ST comparing alpha A against storage word 309 using mode AT (1..7) -> state."
+  (declare (type u32 st at a))
+  (let ((pass (if (= at 1)
+                  (grv-make (grv-kind "const") +grv-bool+ 0 0 0 0 0)
+                  (let ((ref (grvxl-storage-at (grv "const" :imm 309))))
+                    (declare (type u32 ref))
+                    (case at
+                      (2 (grv "flt" a ref)) (3 (grv "feq" a ref)) (4 (grv "fle" a ref))
+                      (5 (grv "flt" ref a)) (6 (grv "bnot" (grv "feq" a ref))) (otherwise (grv "fle" ref a)))))))
+    (declare (type u32 pass))
+    (grv "kill" st (grv "bnot" pass))))
+
+(defun grvxl-emit-mesh-op (op mem guard out-word a b c d e f)
+  "Lower arch-neutral mesh/task op OP (0..4) into core:grv RVSDG -> next state node, or #xFFFFFFFF on plan/iface error."
+  (declare (type u32 op mem guard a b c d e f) (type (simple-array (unsigned-byte 16) (128)) out-word))
+  (case op
+    (0 (grvxl-guarded-mesh-counts mem guard (- a 1) (- b 1)))
+    (1 (if (or (= e 0) (= f 0) (not (grv-const-p (- e 1))) (not (grv-const-p (- f 1))))
+           #xFFFFFFFF
+           (grvxl-guarded-mesh-prim mem guard (- a 1) (- b 1) (- c 1) (- d 1) (grv-imm-of (- e 1)) (grv-imm-of (- f 1)))))
+    ((2 3)
+     (if (or (= a 0) (not (grv-const-p (- a 1))))
+         #xFFFFFFFE
+         (let ((sc (grvxl-out-slot-for-word out-word (grv-imm-of (- a 1)))))
+           (declare (type u32 sc))
+           (if (= sc #xFFFFFFFF) #xFFFFFFFE (grvxl-guarded-mesh-store mem guard (if (= op 3) 1 0) sc (- b 1) (- c 1))))))
+    (t (if (or (= d 0) (not (grv-const-p (- d 1))))
+           #xFFFFFFFF
+           (grvxl-guarded-task-emit mem guard (- a 1) (- b 1) (- c 1) (grv-imm-of (- d 1)))))))
+
 (defun grvxl-compute-id (kind comp)
   "Emit compute thread/group ID node for SHADE-SLOT KIND (local-id or group-id) and component COMP (0..3)."
   (declare (type u32 kind comp))
@@ -2133,6 +2254,17 @@
                     (list :op '(:window :store64-16) :rkind :effect :params '(lo hi off value) :okinds '(:u32 :u32 :u32 :u32) :lanes 1 :body '(le-store 16 (wrap 64 (+ (logior (wrap 32 lo) (ash (wrap 32 hi) 32)) (sext 32 off))) (wrap 16 value)))
                     (list :op '(:window :store64-16a) :rkind :effect :params '(lo hi off value) :okinds '(:u32 :u32 :u32 :u32) :lanes 1 :body '(le-store 16 (logand (wrap 64 (+ (logior (wrap 32 lo) (ash (wrap 32 hi) 32)) (sext 32 off))) #xFFFFFFFFFFFFFFFE) (wrap 16 value)))))))
 
+  (defparameter *grv-gpu-mesh-tiles* nil)
+  (defun grv-gpu-mesh-tiles ()
+    "Host-neutral task/mesh RVSDG effect tiles."
+    (or *grv-gpu-mesh-tiles*
+        (setq *grv-gpu-mesh-tiles*
+              (list (list :op '(:mesh 0) :rkind :effect :params '(v p) :okinds '(:u32 :u32) :lanes 1 :body '(shade-mesh-set-counts v p))
+                    (list :op '(:mesh 1) :rkind :effect :params '(pidx v0 v1 v2 n fl) :okinds '(:u32 :u32 :u32 :u32 :u32 :u32) :lanes 1 :body '(shade-mesh-emit-prim pidx v0 v1 v2 n fl))
+                    (list :op '(:mesh 2) :rkind :effect :params '(attr idx val) :okinds '(:u32 :u32 :u32) :lanes 1 :body '(shade-mesh-out-store attr idx val))
+                    (list :op '(:mesh 3) :rkind :effect :params '(attr idx val) :okinds '(:u32 :u32 :u32) :lanes 1 :body '(shade-mesh-prim-store attr idx val))
+                    (list :op '(:mesh 4) :rkind :effect :params '(gx gy gz pay) :okinds '(:u32 :u32 :u32 :u32) :lanes 1 :body '(shade-task-emit-mesh gx gy gz pay))))))
+
   (let ((syms '(*grv-kinds* grv-kind-list grv-kind-number defgrv-kind +grv-u32+ +grv-bool+ +grv-state+ +grv-tuple+
                 +grv-u64+ grv-kind-prop grv-kind-table grv-kind grv-kind-wide-p grv-kw-type grv-type-number grv-type-of
                 *grv-rules* grv-rule-active-p grv-rule-list grv-active-rule-list defgrv-rule grv-wildcard-p
@@ -2158,13 +2290,16 @@
                 grvxl-aligned-word64 grvxl-byte-addr64 grvxl-ubfe32 grvxl-ibfe32 grvxl-bfi grvxl-umulhi grvxl-smulhi grvxl-flush-f32
                 grvxl-storage-at grvxl-table-at grvxl-bank-header grvxl-storage-word *grv-bank-n* grvxl-subword-store grvxl-guarded-store grvxl-guarded-local-store grvxl-local-load grvxl-local-form
                 grvxl-guarded-lds-store grvxl-guarded-image-store4 grvxl-guarded-image-atomic grvxl-emit-barrier grvxl-compute-id
+                grvxl-out-slot-for-word grvxl-guarded-mesh-store grvxl-guarded-mesh-counts
+                grvxl-guarded-mesh-prim grvxl-guarded-task-emit grvxl-harness-copy
+                grvxl-alpha-test-kill grvxl-emit-mesh-op
                 define-grv-tables grvxl-window-load64 grvxl-window-store64
                 grvxl-corner-coord grvxl-in-i32-p grvxl-out-slot-klim
                 grvxl-tex-invalid-p grvxl-array-at-cbank
                 grv-daz-flushed-p grv-gpu-cost grv-gpu-i2f-alternatives grv-gpu-any-nan-rnd-relax
                 grv-gpu-float-kind-sig grvxl-modes grvxl-array-banks grvxl-array-cost
                 grvxl-float-op-p grvxl-f32-exact-op-p grvxl-combine-for
-                grv-gpu-window-tiles grv-gpu-window64-tiles)))
+                grv-gpu-window-tiles grv-gpu-window64-tiles grv-gpu-mesh-tiles)))
     (export syms :core)
     (when (find-package :isel)
       (export syms :isel))))
