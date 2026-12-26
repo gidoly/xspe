@@ -1894,6 +1894,15 @@ add_test(NAME lower_loopopts_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/loopopts.lisp"
         "-DMATCH=_host_mem_get\\(;_host_mem_put\\(;_be_word64\\(;_host_mem_read64\\("
         -P ${xspe_tests}/cmatch.cmake)
+# loop-invariant array-element scalar promotion (loop_scalar_promo_rewrite in tools/btil/src/lower.c, #5319):
+# positive promotion (global/macrolet/narrow/f32/early-return/return-from), aliasing & impure-call bailouts,
+# and zero-trip/untaken-branch trap safety (lower_loop_scalar_promo), plus C emission check (lower_loop_scalar_promo_c)
+xspe_lower_test(loop_scalar_promo ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/loop_scalar_promo.lisp)
+add_test(NAME lower_loop_scalar_promo_c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_loop_scalar_promo_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=loop_scalar_promo_c
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/loop_scalar_promo.lisp"
+        "-DMATCH=v_lsp_k_;v_lsp_s_"
+        -P ${xspe_tests}/cmatch.cmake)
 # independent loops (src/core/par.lisp): a tile loop on the resolute's workers, a leaf row loop in lanes, a leaf
 # loop alone, a loop of a count that is not a constant (split, or workers where the pool was not measured); the
 # sums as ECL's (lower_indep), and in the C the workers' calls and the lanes' pragma (lower_indep_c)

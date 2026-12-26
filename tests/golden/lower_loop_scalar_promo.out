@@ -1,0 +1,16 @@
+basic=282110 s4=111522 s5=170588 r7=111522
+u8=1151 end=162
+f32=450
+eret=1021 s6=21 s7=46
+nret=31 s6=26 s7=57
+rf=25,4 s8=25
+alias2=46 s9=23
+aliasv=18 s3=18
+aliasp=64 la2=32
+impure=165 side3=55
+trap=77,5
+wret=99,11 s10=8
+aliasl=50
+shadow=44 s0=11 s10=0
+nsarr=220 s12=4
+mvrf=6,1 s13=31
