@@ -100,6 +100,15 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     # as the other MIPS rec tests' one process
     set_tests_properties(rec_vr4300_x86 PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_vr4300_x86 OPTS --workers ${xspe_rec_workers})
+    # VR4300 FP arithmetic and compares (vrfpdiff.lisp): native x86-64 against the interpreter across
+    # edge operands, FR=0/1, FS=0/1, CU1=0 and FCR31.Enables != 0 traps
+    add_test(NAME rec_vr4300_fp_x86
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_vr4300_fp_x86.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_vr_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/vrfpdiff.lisp" -DNAME=rec_vr4300_fp_x86
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_vr4300_fp_x86.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_vr4300_fp_x86 PROPERTIES LABELS golden ${xspe_rec_props})
+    xspe_ctil_opts(TESTS rec_vr4300_fp_x86 OPTS --workers ${xspe_rec_workers})
     # libultra's functions found by their words and taken over (src/sys/n64/libultra.lisp): interpreted, then
     # recompiled (thunk and inline), and an overlay over a site (vrultra.lisp)
     add_test(NAME rec_vr4300_ultra
