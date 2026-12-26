@@ -878,6 +878,20 @@
     (close-h h-topo))
   (close-h usb-pm))
 
+;; SM service routing: "bt" -> IBluetoothUser (with pid + u64 aruid on cmd 8/9), "btdrv" -> IBluetoothDriver
+(let ((bt-svc (open-service "bt"))
+      (btdrv-svc (open-service "btdrv")))
+  (let ((ev (ask-h bt-svc 9 '(#x51 0) "bt GetService RegisterBleEvent" :pid t)))
+    (request 4 8 '(#x51 0) :pid t :c (list (list +buf+ 64)))
+    (let ((rc-info (ask bt-svc "bt GetService GetLeEventInfo" 1)))
+      (request 4 9 '())
+      (let ((rc-stop (ask btdrv-svc "btdrv GetService StopInquiry" 0)))
+        (check "bt/btdrv sm service routing"
+               (list (/= bt-svc 0) (/= btdrv-svc 0) (/= ev 0) rc-info rc-stop)
+               '(t t t 0 0))))
+    (close-h ev))
+  (close-all bt-svc btdrv-svc))
+
 (request 4 4 '(0 0) :pid t)
 (check "sm DetachClient" (ask *sm* "sm DetachClient" 0) 0)
 

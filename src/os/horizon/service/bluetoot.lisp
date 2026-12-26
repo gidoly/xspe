@@ -55,7 +55,7 @@
         *bluetoot-user-ble-ev* event-max)
   nil)
 
-(defipc-interface "nn::bluetooth::IBluetoothUser" :prefix "si-bluet-ibluetooth" :fallback "stub_ok")
+(defipc-interface "nn::bluetooth::IBluetoothUser" :services ("bt") :prefix "si-bluet-ibluetooth" :fallback "stub_ok")
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 0 "InitializeBluetoothDriver"
   rc-ok)

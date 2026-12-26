@@ -368,6 +368,12 @@ time GetAlarmEvent: 0 handles 968004
 ok: time give-event non-zero
 usb GetTopologyChangeEvent: 0 handles 978002
 ok: usb give-event non-zero
+sm GetServiceHandle bt: 0
+sm GetServiceHandle btdrv: 0
+bt GetService RegisterBleEvent: 0 handles 990003
+bt GetService GetLeEventInfo: 0 00000000
+btdrv GetService StopInquiry: 0
+ok: bt/btdrv sm service routing
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown

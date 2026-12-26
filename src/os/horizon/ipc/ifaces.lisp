@@ -397,7 +397,7 @@
 (defipc-interface "nn::ldr::detail::IDebugMonitorInterface" :services ("ldr:dmnt") :fallback "stub_ok" :prefix "ldrdmnt")
 (defipc-interface "nn::ldr::detail::IProcessManagerInterface" :services ("ldr:pm") :fallback "stub_ok" :prefix "ldrpm")
 (defipc-interface "nn::ldr::detail::IShellInterface" :services ("ldr:shel") :fallback "stub_ok" :prefix "ldrshel")
-(defipc-interface "nn::bluetooth::IBluetoothDriver" :services ("bt") :fallback "stub_ok" :prefix "btdrv")
+(defipc-interface "nn::bluetooth::IBluetoothDriver" :services ("btdrv") :fallback "stub_ok" :prefix "btdrv")
 (defipc-interface "nn::cec::ICecManager" :fallback "stub_ok" :prefix "cecmgr")
 (defipc-interface "nn::capmtp::ICapmtpRootSession" :fallback "stub_ok" :prefix "capmtproot")
 (defipc-interface "nn::capmtp::ICapmtpInterface" :fallback "stub_ok" :prefix "capmtp")
