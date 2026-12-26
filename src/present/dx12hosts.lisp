@@ -567,6 +567,20 @@
       +gfx-cap-host-mem-import+
       0))
 
+;; DX12 Mesh Shader (Tier 1, ID3D12Device2 + ID3D12GraphicsCommandList6) support
+(defhost host-dx12p-mesh-supported () u32
+  0)
+(defhost host-dx12p-mesh-pipeline ((as-ptr u64) (as-len u32) (ms-ptr u64) (ms-len u32)
+                                   (ps-ptr u64) (ps-len u32) (rt-fmt u32) (ds-fmt u32) (flags u32)) u64
+  (declare (ignore as-ptr as-len ms-ptr ms-len ps-ptr ps-len rt-fmt ds-fmt flags))
+  0)
+(defhost host-dx12p-mesh-pipeline-free ((pso u64)) nil
+  (declare (ignore pso))
+  nil)
+(defhost host-dx12p-dispatch-mesh ((pso u64) (gx u32) (gy u32) (gz u32)) nil
+  (dx12p-trace "dispatch-mesh" pso gx gy gz)
+  nil)
+
 ;;; ---- host settings of the Direct3D 12 presenter (tools/ctil/resolute/dx12/) ------------------------
 
 (define-host-setting "DX12_ADAPTER" "N"
@@ -590,4 +604,4 @@
            host-dx12p-frame-prepare host-dx12p-frame-submit host-dx12p-frame-present
            host-dx12p-frame-end host-dx12p-read-image-rect host-dx12p-read-ssbo
            host-dx12p-read-ssbo-at)
-(host-does :compile host-dx12p-shader-make)
+(host-does :compile host-dx12p-shader-make host-dx12p-mesh-pipeline)

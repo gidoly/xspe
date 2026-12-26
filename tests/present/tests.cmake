@@ -72,6 +72,9 @@ xspe_lower_test(present_conc ${XSPE_CORE} ${present_t}/concfacts.lisp
 xspe_eval_test(present_winmode ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/winmode.lisp)
 # a shader with 64-bit integers on a device without shaderInt64: refused, counted and said once (vkgfx.lisp)
 xspe_eval_test(present_int64_refusal ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/int64_refusal.lisp)
+# symmetric presenter mesh-shader API guards & graceful fallback (vkgfx.lisp, dx12frame.lisp)
+xspe_eval_test(present_mesh_api_vk ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/mesh_api.lisp)
+xspe_eval_test(present_mesh_api_dx12 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/mesh_api.lisp)
 # presenter profiling hooks (lib:prof-present, prof-record-finish, prof-record-upload) with zero-overhead disabled path
 xspe_eval_test(present_prof ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/prof.lisp)
 # unread page buckets skipped on writes while asked buckets invalidate readers (texcache.lisp, progs.lisp)

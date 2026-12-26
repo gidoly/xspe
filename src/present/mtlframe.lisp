@@ -1269,3 +1269,26 @@
   (if (= (pr-open *present*) 1)
       (if (= (host-mtlp-dump path) 0) 0 -2)
       -1))
+
+(defun present-mesh-supported ()
+  "Metal mesh shader presenter hook (stub: returns 0 until Metal 3 MTLMeshRenderPipelineDescriptor is wired)."
+  (declare (values u32))
+  0)
+
+(defun present-mesh-pipeline (as-ptr as-len ms-ptr ms-len ps-ptr ps-len rt-fmt ds-fmt flags)
+  "Metal mesh pipeline stub -> 0."
+  (declare (type u64 as-ptr ms-ptr ps-ptr) (type u32 as-len ms-len ps-len rt-fmt ds-fmt flags) (values u64))
+  (declare (ignore as-ptr as-len ms-ptr ms-len ps-ptr ps-len rt-fmt ds-fmt flags))
+  0)
+
+(defun present-mesh-pipeline-free (pso)
+  "Metal mesh pipeline free stub."
+  (declare (type u64 pso))
+  (declare (ignore pso))
+  nil)
+
+(defun present-draw-mesh-tasks (p pso gx gy gz)
+  "Metal mesh dispatch stub -> 0."
+  (declare (type present p) (type u64 pso) (type u32 gx gy gz) (values u32))
+  (declare (ignore p pso gx gy gz))
+  0)

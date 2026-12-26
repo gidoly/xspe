@@ -246,6 +246,9 @@ static struct {
 	void *shaders[DX12P_MAX_SHADERS];
 	uint32_t nshaders;
 	ID3D12RootSignature *root_sig;
+	ID3D12Device2 *dev2;
+	ID3D12GraphicsCommandList6 *cl6[DX12P_IN_FLIGHT];
+	int mesh_shader;
 	/* Upload ring */
 	ID3D12Resource *upload_buf;
 	uint8_t *upload_ptr;
@@ -2004,6 +2007,31 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 		ID3D12GraphicsCommandList_Close(P.cl_slot[i]);
 	}
 	P.cl = P.cl_slot[0];
+	P.mesh_shader = 0;
+	if (CTIL_N(dx12_features)()->mesh_shader_tier >= 10u && CTIL_N(dx12_features)()->pso_stream) {
+		if (SUCCEEDED(ID3D12Device_QueryInterface(P.dev, &IID_ID3D12Device2, (void **)&P.dev2)) && P.dev2) {
+			int all_cl6 = 1;
+			for (i = 0; i < DX12P_IN_FLIGHT; i++) {
+				if (FAILED(ID3D12GraphicsCommandList_QueryInterface(
+					    P.cl_slot[i], &IID_ID3D12GraphicsCommandList6, (void **)&P.cl6[i])) ||
+				    !P.cl6[i]) {
+					all_cl6 = 0;
+					break;
+				}
+			}
+			if (all_cl6) {
+				P.mesh_shader = 1;
+			} else {
+				for (i = 0; i < DX12P_IN_FLIGHT; i++)
+					if (P.cl6[i]) {
+						ID3D12GraphicsCommandList6_Release(P.cl6[i]);
+						P.cl6[i] = NULL;
+					}
+				ID3D12Device2_Release(P.dev2);
+				P.dev2 = NULL;
+			}
+		}
+	}
 
 	hr = ID3D12Device_CreateFence(P.dev, 0, D3D12_FENCE_FLAG_NONE, &IID_ID3D12Fence, (void **)&P.fence);
 	if (FAILED(hr) || !P.fence) {
@@ -2337,7 +2365,12 @@ void CTIL_N(host_dx12p_close)(void)
 	CTIL_N(dx12_guard_drops_report)();
 	CTIL_N(dx12_reset_features)();
 	P.cl = NULL;
+	P.mesh_shader = 0;
 	for (i = 0; i < DX12P_IN_FLIGHT; i++) {
+		if (P.cl6[i]) {
+			ID3D12GraphicsCommandList6_Release(P.cl6[i]);
+			P.cl6[i] = NULL;
+		}
 		if (P.cl_slot[i]) {
 			ID3D12GraphicsCommandList_Release(P.cl_slot[i]);
 			P.cl_slot[i] = NULL;
@@ -2353,6 +2386,10 @@ void CTIL_N(host_dx12p_close)(void)
 	}
 	pso_lib_close();
 	CTIL_N(dx12_detach_info_queue)();
+	if (P.dev2) {
+		ID3D12Device2_Release(P.dev2);
+		P.dev2 = NULL;
+	}
 	if (P.dev) {
 		ID3D12Device_Release(P.dev);
 		P.dev = NULL;
@@ -5789,4 +5826,145 @@ uint32_t CTIL_N(host_dx12p_so_bind)(uint64_t b0, uint64_t b1, uint64_t b2, uint6
 		P.cl, P.smp_root_slot + 1u, heap_gpu_at(P.srv_heap, P.srv_inc, base));
 	CTIL_N(dx12_cmd_unlock)();
 	return 1;
+}
+
+/* ---- Mesh Shader Pipeline & DispatchMesh (Tier 1, ID3D12Device2 + ID3D12GraphicsCommandList6) ---- */
+
+struct dx12p_mesh_stream {
+	uint64_t words[256];
+	size_t size;
+};
+
+static int dx12p_mesh_stream_push(struct dx12p_mesh_stream *s, uint32_t subobj_type, const void *payload,
+	size_t payload_size, size_t payload_align)
+{
+	uint8_t *base = (uint8_t *)s->words;
+	size_t off = (s->size + (sizeof(void *) - 1u)) & ~(sizeof(void *) - 1u);
+	size_t val_off, end;
+	if (payload_align < sizeof(uint32_t))
+		payload_align = sizeof(uint32_t);
+	val_off = (off + sizeof(uint32_t) + (payload_align - 1u)) & ~(payload_align - 1u);
+	end = (val_off + payload_size + (sizeof(void *) - 1u)) & ~(sizeof(void *) - 1u);
+	if (end > sizeof s->words)
+		return -1;
+	memset(base + s->size, 0, end - s->size);
+	memcpy(base + off, &subobj_type, sizeof(uint32_t));
+	memcpy(base + val_off, payload, payload_size);
+	s->size = end;
+	return 0;
+}
+
+uint32_t CTIL_N(host_dx12p_mesh_supported)(void)
+{
+	return (P.open && P.mesh_shader && P.dev2 && P.cl6[0]) ? 1u : 0u;
+}
+
+uint64_t CTIL_N(host_dx12p_mesh_pipeline)(uint64_t as_ptr, uint32_t as_len, uint64_t ms_ptr, uint32_t ms_len,
+	uint64_t ps_ptr, uint32_t ps_len, uint32_t rt_fmt, uint32_t ds_fmt, uint32_t flags)
+{
+	struct dx12p_mesh_stream st;
+	D3D12_PIPELINE_STATE_STREAM_DESC sd;
+	D3D12_SHADER_BYTECODE as_bc, ms_bc, ps_bc;
+	D3D12_BLEND_DESC blend;
+	D3D12_RASTERIZER_DESC rast;
+	D3D12_DEPTH_STENCIL_DESC ds;
+	struct D3D12_RT_FORMAT_ARRAY rt_fmts;
+	DXGI_FORMAT dsv_fmt = (DXGI_FORMAT)ds_fmt;
+	DXGI_SAMPLE_DESC samp;
+	uint32_t sample_mask = 0xFFFFFFFFu;
+	ID3D12PipelineState *pso = NULL;
+	void *as_owned = NULL, *ms_owned = NULL, *ps_owned = NULL;
+	HRESULT hr;
+
+	if (!P.open || !P.mesh_shader || !P.dev2 || !P.root_sig || !ms_ptr || ms_len == 0u || !ps_ptr || ps_len == 0u)
+		return 0;
+	memset(&st, 0, sizeof st);
+	memset(&blend, 0, sizeof blend);
+	blend.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+	memset(&rast, 0, sizeof rast);
+	rast.FillMode = D3D12_FILL_MODE_SOLID;
+	rast.CullMode = D3D12_CULL_MODE_NONE;
+	rast.FrontCounterClockwise = TRUE;
+	rast.DepthClipEnable = TRUE;
+	memset(&ds, 0, sizeof ds);
+	ds.DepthEnable = (ds_fmt && (flags & 1u)) ? TRUE : FALSE;
+	ds.DepthWriteMask = (ds_fmt && (flags & 2u)) ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
+	ds.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+	memset(&rt_fmts, 0, sizeof rt_fmts);
+	rt_fmts.NumRenderTargets = rt_fmt ? 1u : 0u;
+	rt_fmts.RTFormats[0] = (DXGI_FORMAT)rt_fmt;
+	samp.Count = 1u;
+	samp.Quality = 0u;
+
+	if (dx12p_mesh_stream_push(&st, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE,
+				   &P.root_sig, sizeof P.root_sig, sizeof(void *)) != 0)
+		return 0;
+	if (as_ptr && as_len > 0u) {
+		as_bc.pShaderBytecode = CTIL_N(dx12_sign_dxil)((const void *)(uintptr_t)as_ptr, as_len, &as_owned);
+		as_bc.BytecodeLength = (SIZE_T)as_len;
+		if (dx12p_mesh_stream_push(&st, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_AS,
+					   &as_bc, sizeof as_bc, sizeof(void *)) != 0)
+			goto mesh_fail;
+	}
+	ms_bc.pShaderBytecode = CTIL_N(dx12_sign_dxil)((const void *)(uintptr_t)ms_ptr, ms_len, &ms_owned);
+	ms_bc.BytecodeLength = (SIZE_T)ms_len;
+	if (dx12p_mesh_stream_push(&st, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS,
+				   &ms_bc, sizeof ms_bc, sizeof(void *)) != 0)
+		goto mesh_fail;
+	ps_bc.pShaderBytecode = CTIL_N(dx12_sign_dxil)((const void *)(uintptr_t)ps_ptr, ps_len, &ps_owned);
+	ps_bc.BytecodeLength = (SIZE_T)ps_len;
+	if (dx12p_mesh_stream_push(&st, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS,
+				   &ps_bc, sizeof ps_bc, sizeof(void *)) != 0)
+		goto mesh_fail;
+	if (dx12p_mesh_stream_push(&st, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND,
+				   &blend, sizeof blend, sizeof(uint32_t)) != 0 ||
+	    dx12p_mesh_stream_push(&st, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK,
+				   &sample_mask, sizeof sample_mask, sizeof(uint32_t)) != 0 ||
+	    dx12p_mesh_stream_push(&st, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER,
+				   &rast, sizeof rast, sizeof(uint32_t)) != 0 ||
+	    dx12p_mesh_stream_push(&st, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL,
+				   &ds, sizeof ds, sizeof(uint32_t)) != 0 ||
+	    dx12p_mesh_stream_push(&st, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS,
+				   &rt_fmts, sizeof rt_fmts, sizeof(uint32_t)) != 0 ||
+	    dx12p_mesh_stream_push(&st, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT,
+				   &dsv_fmt, sizeof dsv_fmt, sizeof(uint32_t)) != 0 ||
+	    dx12p_mesh_stream_push(&st, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC,
+				   &samp, sizeof samp, sizeof(uint32_t)) != 0)
+		goto mesh_fail;
+
+	sd.SizeInBytes = (SIZE_T)st.size;
+	sd.pPipelineStateSubobjectStream = st.words;
+	hr = ID3D12Device2_CreatePipelineState(P.dev2, &sd, &IID_ID3D12PipelineState, (void **)&pso);
+	free(as_owned);
+	free(ms_owned);
+	free(ps_owned);
+	if (FAILED(hr) || !pso) {
+		fprintf(stderr, CTIL_NAME ": CreatePipelineState(mesh) failed (HRESULT 0x%08lX)\n", (unsigned long)hr);
+		return 0;
+	}
+	return (uint64_t)(uintptr_t)pso;
+mesh_fail:
+	free(as_owned);
+	free(ms_owned);
+	free(ps_owned);
+	return 0;
+}
+
+void CTIL_N(host_dx12p_mesh_pipeline_free)(uint64_t pso)
+{
+	if (!pso)
+		return;
+	ID3D12PipelineState_Release((ID3D12PipelineState *)(uintptr_t)pso);
+}
+
+void CTIL_N(host_dx12p_dispatch_mesh)(uint64_t pso, uint32_t gx, uint32_t gy, uint32_t gz)
+{
+	CTIL_N(dx12_cmd_lock)();
+	if (!P.open || !P.mesh_shader || !P.recording || !P.cl || !P.cl6[P.slot] || !pso || !gx || !gy || !gz) {
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
+	ID3D12GraphicsCommandList_SetPipelineState(P.cl, (ID3D12PipelineState *)(uintptr_t)pso);
+	ID3D12GraphicsCommandList6_DispatchMesh(P.cl6[P.slot], gx, gy, gz);
+	CTIL_N(dx12_cmd_unlock)();
 }

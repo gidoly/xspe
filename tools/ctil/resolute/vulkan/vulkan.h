@@ -220,6 +220,11 @@ uint32_t CTIL_N(host_vkp_raster_output)(uint32_t w, uint32_t h);
 uint64_t CTIL_N(host_vkp_compute_pipeline)(uint64_t module);
 int32_t CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, uint32_t n, uint64_t writes,
 	uint32_t gx, uint32_t gy, uint32_t gz);
+uint32_t CTIL_N(host_vkp_mesh_supported)(void);
+uint64_t CTIL_N(host_vkp_mesh_pipeline)(uint64_t ts_mod, uint64_t ms_mod, uint64_t fs_mod,
+	uint32_t color_fmt, uint32_t depth_fmt, uint32_t flags);
+void CTIL_N(host_vkp_mesh_pipeline_free)(uint64_t pipeline);
+void CTIL_N(host_vkp_cmd_draw_mesh_tasks)(uint64_t cb, uint32_t gx, uint32_t gy, uint32_t gz);
 void CTIL_N(host_vkp_upload_to_guest)(uint32_t ea, uint32_t offset, uint32_t bytes);
 int32_t CTIL_N(host_vkp_read_upload)(uint32_t offset, uint32_t bytes);
 int32_t CTIL_N(host_vkp_read_upload_at)(uint32_t offset, uint32_t dst_off, uint32_t bytes);

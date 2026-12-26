@@ -842,6 +842,11 @@ static const void *dx12_prepare_dxil(const void *src, uint64_t size, void **owne
 	return copy;
 }
 
+const void *CTIL_N(dx12_sign_dxil)(const void *src, uint64_t size, void **owned_out)
+{
+	return dx12_prepare_dxil(src, size, owned_out);
+}
+
 /* ---- Debug layer & ID3D12InfoQueue ------------------------------------------------------------- */
 
 int CTIL_N(dx12_enable_debug_layer)(void)

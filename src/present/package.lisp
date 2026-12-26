@@ -18,6 +18,7 @@
     #:present-writeback-sync-p #:present-writeback-slot #:present-writeback-display #:present-read-target-at
     #:present-clear-pass-rect #:present-reset-vertex-input #:present-reset-blend-default
     #:present-emit-rewritten-draw #:present-readback-compute-buffers #:present-compute-dispatch
+    #:present-mesh-supported #:present-mesh-pipeline #:present-mesh-pipeline-free #:present-draw-mesh-tasks
     #:+gfx-win-cap+ #:+gfx-win-wb-cap+ #:gfx-win-reset #:gfx-win-add #:gfx-win-count #:gfx-win-addr #:gfx-win-size
     #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-locate #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word
     #:gfx-win-wb-record #:gfx-win-wb-prune-covered #:gfx-win-wb-count #:gfx-win-wb-addr #:gfx-win-wb-size #:gfx-win-wb-off

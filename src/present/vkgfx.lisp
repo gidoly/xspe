@@ -1595,6 +1595,37 @@
           (present-stage-invalidate))
         1))))
 
+(defun present-mesh-supported ()
+  "Non-zero when Vulkan VK_EXT_mesh_shader (taskShader + meshShader) is active."
+  (declare (values u32))
+  (host-vkp-mesh-supported))
+
+(defun present-mesh-pipeline (ts-mod ts-len ms-mod ms-len fs-mod fs-len color-fmt depth-fmt flags)
+  "Create a Vulkan VK_EXT_mesh_shader graphics pipeline (TS-MOD may be 0; *-LEN unused on VK) -> handle or 0."
+  (declare (type u64 ts-mod ms-mod fs-mod) (type u32 ts-len ms-len fs-len color-fmt depth-fmt flags) (values u64))
+  (declare (ignore ts-len ms-len fs-len))
+  (host-vkp-mesh-pipeline ts-mod ms-mod fs-mod color-fmt depth-fmt flags))
+
+(defun present-mesh-pipeline-free (pipeline)
+  "Destroy a Vulkan mesh graphics pipeline created by PRESENT-MESH-PIPELINE."
+  (declare (type u64 pipeline))
+  (host-vkp-mesh-pipeline-free pipeline)
+  nil)
+
+(defun present-draw-mesh-tasks (p pipeline gx gy gz)
+  "Bind mesh PIPELINE and record vkCmdDrawMeshTasksEXT(GX, GY, GZ) inside the active render pass -> 1 or 0."
+  (declare (type present p) (type u64 pipeline) (type u32 gx gy gz) (values u32))
+  (when (or (= (pr-open p) 0) (= (pr-pass-open p) 0) (= pipeline 0) (= gx 0) (= gy 0) (= gz 0))
+    (return-from present-draw-mesh-tasks 0))
+  (let ((cb (pr-cb p)))
+    (declare (type u64 cb))
+    (when (= cb 0) (return-from present-draw-mesh-tasks 0))
+    (vk-emit-bind-pipeline *present-arena* cb pipeline)
+    (vka-reset *present-arena*)
+    (setf (pr-pipeline p) 0)
+    (host-vkp-cmd-draw-mesh-tasks cb gx gy gz)
+    1))
+
 ;;; ---- packed-vec4 batch, CPU-decoded RGBA8 textures & 2-MRT copy pass (envgx & fixed-function) ---
 
 (defun present-vkgfx-swap-rgba (c)

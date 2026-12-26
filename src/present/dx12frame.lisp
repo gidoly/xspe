@@ -2880,6 +2880,31 @@
         (gfx-win-wb-note-dispatch (if (and (/= has-ssbo 0) (/= win-written 0)) 1 0))
         1))))
 
+(defun present-mesh-supported ()
+  "Non-zero when Direct3D 12 Mesh Shader Tier 1 (DispatchMesh + Device2 PSO stream) is active."
+  (declare (values u32))
+  (host-dx12p-mesh-supported))
+
+(defun present-mesh-pipeline (as-ptr as-len ms-ptr ms-len ps-ptr ps-len rt-fmt ds-fmt flags)
+  "Create a Direct3D 12 AS/MS/PS mesh pipeline state (AS-PTR may be 0) -> handle or 0."
+  (declare (type u64 as-ptr ms-ptr ps-ptr) (type u32 as-len ms-len ps-len rt-fmt ds-fmt flags) (values u64))
+  (host-dx12p-mesh-pipeline as-ptr as-len ms-ptr ms-len ps-ptr ps-len rt-fmt ds-fmt flags))
+
+(defun present-mesh-pipeline-free (pso)
+  "Release a Direct3D 12 mesh pipeline state created by PRESENT-MESH-PIPELINE."
+  (declare (type u64 pso))
+  (host-dx12p-mesh-pipeline-free pso)
+  nil)
+
+(defun present-draw-mesh-tasks (p pso gx gy gz)
+  "Bind mesh PSO and record ID3D12GraphicsCommandList6::DispatchMesh(GX, GY, GZ) inside active pass -> 1 or 0."
+  (declare (type present p) (type u64 pso) (type u32 gx gy gz) (values u32))
+  (when (or (= (pr-open p) 0) (= (pr-pass-open p) 0) (= pso 0) (= gx 0) (= gy 0) (= gz 0))
+    (return-from present-draw-mesh-tasks 0))
+  (host-dx12p-dispatch-mesh pso gx gy gz)
+  (setf (pr-pipeline p) 0)
+  1)
+
 (defun present-unit-bind (u srv smp)
   "texture unit U of the next draw bound to view SRV and sampler SMP, or unbound when SRV is 0"
   (declare (type u32 u srv smp))

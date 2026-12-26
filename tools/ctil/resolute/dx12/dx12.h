@@ -796,6 +796,11 @@ int32_t CTIL_N(host_dx12p_read_ssbo)(uint32_t src_off, uint32_t bytes);
 int32_t CTIL_N(host_dx12p_read_ssbo_at)(uint32_t src_off, uint32_t dst_off, uint32_t bytes, uint32_t total_bytes);
 uint64_t CTIL_N(host_dx12p_shader_make)(const uint8_t *bytes, uint32_t len);
 void CTIL_N(host_dx12p_shader_free)(uint64_t handle);
+uint32_t CTIL_N(host_dx12p_mesh_supported)(void);
+uint64_t CTIL_N(host_dx12p_mesh_pipeline)(uint64_t as_ptr, uint32_t as_len, uint64_t ms_ptr, uint32_t ms_len,
+	uint64_t ps_ptr, uint32_t ps_len, uint32_t rt_fmt, uint32_t ds_fmt, uint32_t flags);
+void CTIL_N(host_dx12p_mesh_pipeline_free)(uint64_t pso);
+void CTIL_N(host_dx12p_dispatch_mesh)(uint64_t pso, uint32_t gx, uint32_t gy, uint32_t gz);
 uint64_t CTIL_N(host_dx12p_upload_buffer)(uint32_t k);
 uint64_t CTIL_N(host_dx12p_upload_gpu_va)(uint32_t offset);
 uint32_t CTIL_N(host_dx12p_upload_size)(void);

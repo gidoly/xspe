@@ -608,6 +608,19 @@
   (present-ref-trace "raster-output" w h)
   1)
 
+;; VK_EXT_mesh_shader support query, pipeline creation/free, and draw command
+(defhost host-vkp-mesh-supported () u32
+  0)
+(defhost host-vkp-mesh-pipeline ((ts-mod u64) (ms-mod u64) (fs-mod u64) (color-fmt u32) (depth-fmt u32) (flags u32)) u64
+  (declare (ignore ts-mod ms-mod fs-mod color-fmt depth-fmt flags))
+  0)
+(defhost host-vkp-mesh-pipeline-free ((pipeline u64)) nil
+  (declare (ignore pipeline))
+  nil)
+(defhost host-vkp-cmd-draw-mesh-tasks ((cb u64) (gx u32) (gy u32) (gz u32)) nil
+  (present-ref-trace "draw-mesh-tasks" cb gx gy gz)
+  nil)
+
 ;;; ---- host settings of the Vulkan presenter (tools/ctil/resolute/vulkan/present.c) ------------------
 
 (define-host-setting "VK_DEVICE" "N"
@@ -635,4 +648,4 @@
            host-vkp-frame-end host-vkp-read-image host-vkp-read-image-aspect
            host-vkp-read-image-rect host-vkp-read-upload host-vkp-read-upload-at
            host-vkp-query-read host-vkp-raster-read host-vkp-raster-read-runs)
-(host-does :compile host-vkp-compute-pipeline host-vkp-raster-pipeline)
+(host-does :compile host-vkp-compute-pipeline host-vkp-raster-pipeline host-vkp-mesh-pipeline)

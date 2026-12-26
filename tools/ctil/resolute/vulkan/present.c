@@ -412,6 +412,10 @@ static struct {
 	int int64;                        /* shaderInt64 on: 64-bit integers in the rasterizers' shaders */
 	int image_cube_array;             /* imageCubeArray on: SampledCubeArray / VK_IMAGE_VIEW_TYPE_CUBE_ARRAY */
 	int float64;                      /* shaderFloat64 on: 64-bit floats in them (the GS's HLE depth) */
+	int mesh_shader;                  /* VK_EXT_mesh_shader (meshShader + taskShader) enabled on P.dev */
+#ifdef VK_EXT_mesh_shader
+	PFN_vkCmdDrawMeshTasksEXT cmd_draw_mesh_tasks;
+#endif
 	/* without VK_KHR_push_descriptor: each draw's textures are a set of
 	   tex_pool[slot], which frame_begin empties once that slot's fence completes */
 	VkDescriptorPool tex_pool[FRAMES_IN_FLIGHT];
@@ -2138,6 +2142,9 @@ static int make_device(void)
 #if PRESENT_FMA
 	VkPhysicalDeviceShaderFmaFeaturesKHR fma;
 #endif
+#ifdef VK_EXT_mesh_shader
+	VkPhysicalDeviceMeshShaderFeaturesEXT mesh_f;
+#endif
 	VkPhysicalDeviceFeatures2 f2, qf2;
 	VkPhysicalDeviceVulkan12Features has12;
 	VkPhysicalDeviceDepthClipEnableFeaturesEXT has_clip;
@@ -2524,6 +2531,29 @@ static int make_device(void)
 		}
 	}
 #endif
+#ifdef VK_EXT_mesh_shader
+	P.mesh_shader = 0;
+	P.cmd_draw_mesh_tasks = NULL;
+	if (!key_off("VK_EXT_mesh_shader") && has_extension(ext, next_n, VK_EXT_MESH_SHADER_EXTENSION_NAME)) {
+		VkPhysicalDeviceFeatures2 mq;
+		memset(&mq, 0, sizeof mq);
+		memset(&mesh_f, 0, sizeof mesh_f);
+		mq.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+		mesh_f.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT;
+		mq.pNext = &mesh_f;
+		vkGetPhysicalDeviceFeatures2(P.pd, &mq);
+		if (mesh_f.meshShader && mesh_f.taskShader &&
+		    want_extension(ext, next_n, VK_EXT_MESH_SHADER_EXTENSION_NAME, names, &next)) {
+			memset(&mesh_f, 0, sizeof mesh_f);
+			mesh_f.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT;
+			mesh_f.meshShader = VK_TRUE;
+			mesh_f.taskShader = VK_TRUE;
+			mesh_f.pNext = f2.pNext;
+			f2.pNext = &mesh_f;
+			P.mesh_shader = 1;
+		}
+	}
+#endif
 	di.queueCreateInfoCount = 1;
 	di.pQueueCreateInfos = &qi;
 	di.enabledExtensionCount = next;
@@ -2542,6 +2572,14 @@ static int make_device(void)
 			(PFN_vkTransitionImageLayoutEXT)vkGetDeviceProcAddr(P.dev, "vkTransitionImageLayoutEXT");
 		if (!P.copy_mem_to_image || !P.transition_image_layout)
 			P.host_image_copy = 0;
+	}
+#endif
+#ifdef VK_EXT_mesh_shader
+	if (P.mesh_shader) {
+		P.cmd_draw_mesh_tasks =
+			(PFN_vkCmdDrawMeshTasksEXT)vkGetDeviceProcAddr(P.dev, "vkCmdDrawMeshTasksEXT");
+		if (!P.cmd_draw_mesh_tasks)
+			P.mesh_shader = 0;
 	}
 #endif
 #if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
@@ -2717,7 +2755,11 @@ static int make_texture_set_layout(void)
 		b[n].binding = i;
 		b[n].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 		b[n].descriptorCount = 1;
-		b[n].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+		b[n].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
+#ifdef VK_EXT_mesh_shader
+			| (P.mesh_shader ? (VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT) : 0)
+#endif
+			;
 		n++;
 	}
 	if (P.local_read) {
@@ -2899,7 +2941,11 @@ static int make_program_set(void)
 					    : (i == 2 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC
 						      : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
 		b[i].descriptorCount = 1;
-		b[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+		b[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT
+#ifdef VK_EXT_mesh_shader
+			| (P.mesh_shader ? (VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT) : 0)
+#endif
+			;
 	}
 	memset(&dl, 0, sizeof dl);
 	dl.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -7766,4 +7812,133 @@ void CTIL_N(host_vkp_so_barrier)(uint64_t cb_h, uint64_t buf_h)
 			     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
 			     VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
 			     0, 0, NULL, 1, &bb, 0, NULL);
+}
+
+uint32_t CTIL_N(host_vkp_mesh_supported)(void)
+{
+#ifdef VK_EXT_mesh_shader
+	return (P.open && P.mesh_shader && P.cmd_draw_mesh_tasks) ? 1u : 0u;
+#else
+	return 0u;
+#endif
+}
+
+uint64_t CTIL_N(host_vkp_mesh_pipeline)(uint64_t ts_mod, uint64_t ms_mod, uint64_t fs_mod,
+	uint32_t color_fmt, uint32_t depth_fmt, uint32_t flags)
+{
+#ifdef VK_EXT_mesh_shader
+	VkPipelineShaderStageCreateInfo stages[3];
+	VkPipelineViewportStateCreateInfo vp;
+	VkPipelineRasterizationStateCreateInfo rs;
+	VkPipelineMultisampleStateCreateInfo ms;
+	VkPipelineDepthStencilStateCreateInfo ds;
+	VkPipelineColorBlendAttachmentState ba;
+	VkPipelineColorBlendStateCreateInfo cb;
+	VkDynamicState dyn_states[2];
+	VkPipelineDynamicStateCreateInfo dyn;
+	VkPipelineRenderingCreateInfo rend;
+	VkGraphicsPipelineCreateInfo ci;
+	VkFormat cfmt = (VkFormat)color_fmt;
+	VkPipeline pipe = VK_NULL_HANDLE;
+	uint32_t nstages = 0;
+	VkResult r;
+	if (!P.open || !P.mesh_shader || !ms_mod || !fs_mod)
+		return 0;
+	memset(stages, 0, sizeof stages);
+	if (ts_mod) {
+		stages[nstages].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+		stages[nstages].stage = VK_SHADER_STAGE_TASK_BIT_EXT;
+		stages[nstages].module = (VkShaderModule)(uintptr_t)ts_mod;
+		stages[nstages].pName = "main";
+		nstages++;
+	}
+	stages[nstages].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+	stages[nstages].stage = VK_SHADER_STAGE_MESH_BIT_EXT;
+	stages[nstages].module = (VkShaderModule)(uintptr_t)ms_mod;
+	stages[nstages].pName = "main";
+	nstages++;
+	stages[nstages].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+	stages[nstages].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+	stages[nstages].module = (VkShaderModule)(uintptr_t)fs_mod;
+	stages[nstages].pName = "main";
+	nstages++;
+	memset(&vp, 0, sizeof vp);
+	vp.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+	vp.viewportCount = 1;
+	vp.scissorCount = 1;
+	memset(&rs, 0, sizeof rs);
+	rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+	rs.polygonMode = VK_POLYGON_MODE_FILL;
+	rs.cullMode = VK_CULL_MODE_NONE;
+	rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+	rs.lineWidth = 1.0f;
+	memset(&ms, 0, sizeof ms);
+	ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+	ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+	memset(&ds, 0, sizeof ds);
+	ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+	ds.depthTestEnable = (depth_fmt && (flags & 1u)) ? VK_TRUE : VK_FALSE;
+	ds.depthWriteEnable = (depth_fmt && (flags & 2u)) ? VK_TRUE : VK_FALSE;
+	ds.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+	memset(&ba, 0, sizeof ba);
+	ba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+			    VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+	memset(&cb, 0, sizeof cb);
+	cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+	cb.attachmentCount = color_fmt ? 1u : 0u;
+	cb.pAttachments = color_fmt ? &ba : NULL;
+	dyn_states[0] = VK_DYNAMIC_STATE_VIEWPORT;
+	dyn_states[1] = VK_DYNAMIC_STATE_SCISSOR;
+	memset(&dyn, 0, sizeof dyn);
+	dyn.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+	dyn.dynamicStateCount = 2;
+	dyn.pDynamicStates = dyn_states;
+	memset(&rend, 0, sizeof rend);
+	rend.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+	rend.colorAttachmentCount = color_fmt ? 1u : 0u;
+	rend.pColorAttachmentFormats = color_fmt ? &cfmt : NULL;
+	rend.depthAttachmentFormat = (VkFormat)depth_fmt;
+	memset(&ci, 0, sizeof ci);
+	ci.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+	ci.pNext = &rend;
+	ci.stageCount = nstages;
+	ci.pStages = stages;
+	ci.pViewportState = &vp;
+	ci.pRasterizationState = &rs;
+	ci.pMultisampleState = &ms;
+	ci.pDepthStencilState = &ds;
+	ci.pColorBlendState = &cb;
+	ci.pDynamicState = &dyn;
+	ci.layout = P.layout;
+	r = vkCreateGraphicsPipelines(P.dev, P.pipe_cache, 1, &ci, NULL, &pipe);
+	if (r != VK_SUCCESS) {
+		fail("vkCreateGraphicsPipelines(mesh)", r);
+		return 0;
+	}
+	if (P.pipe_cache != VK_NULL_HANDLE)
+		CTIL_N(vk_pipeline_cache_used) = 1u;
+	return (uint64_t)(uintptr_t)pipe;
+#else
+	(void)ts_mod; (void)ms_mod; (void)fs_mod; (void)color_fmt; (void)depth_fmt; (void)flags;
+	return 0;
+#endif
+}
+
+void CTIL_N(host_vkp_mesh_pipeline_free)(uint64_t pipeline)
+{
+	if (!P.open || !pipeline)
+		return;
+	vkDestroyPipeline(P.dev, (VkPipeline)(uintptr_t)pipeline, NULL);
+}
+
+void CTIL_N(host_vkp_cmd_draw_mesh_tasks)(uint64_t cb_h, uint32_t gx, uint32_t gy, uint32_t gz)
+{
+#ifdef VK_EXT_mesh_shader
+	VkCommandBuffer cb = (VkCommandBuffer)(uintptr_t)cb_h;
+	if (!P.open || !P.mesh_shader || !P.cmd_draw_mesh_tasks || !cb || !gx || !gy || !gz)
+		return;
+	P.cmd_draw_mesh_tasks(cb, gx, gy, gz);
+#else
+	(void)cb_h; (void)gx; (void)gy; (void)gz;
+#endif
 }
