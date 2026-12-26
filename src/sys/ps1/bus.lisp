@@ -243,7 +243,7 @@
           (if (= *gpu-sh-dirty* 1)
               (progn
                 (ps1-gpu-shadow-gp1 v op8)
-                (ps1-gpu-push (logior #x100000000 (the u64 v)) *now*))
+                (ps1-gpu-stage (logior #x100000000 (the u64 v)) *now*))
               (gp1-write *gpu* v))
           (when (= op8 8) (video-schedule)))
          ;; GP1(00h) reset, GP1(01h) reset FIFO, GP1(10h..1Fh) get GPU info: drain worker first

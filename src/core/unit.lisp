@@ -50,8 +50,9 @@
 ;;;;
 ;;;;   (defunit NAME
 ;;;;     :body FUNCTION                          ; (FUNCTION a0 ...) runs one item (1..4 u64 arguments, :arity defaults to 2)
-;;;;     :items N                                ; ring capacity, power of two 4..4096 (default 64)
-;;;;     :batch N                                ; max items popped per worker turn under one lock (default min(16, items))
+;;;;     :batch-body FUNCTION                    ; optional (FUNCTION n a0-arr ...) runs a batch of N items directly on the worker
+;;;;     :items N                                ; ring capacity, power of two 4..65536 (default 64)
+;;;;     :batch N                                ; max items staged/popped per lock acquisition (default min(16, items))
 ;;;;     :arity K                                ; 1..4 u64 arguments per item (default 2)
 ;;;;     :apart FORM                             ; T when this run may offload onto a host thread (default T)
 ;;;;     :leaves ((NAME KIND ARGS FORM) ...))    ; deferred main-thread effects drained at NAME-SYNC
@@ -136,13 +137,16 @@
   (defun unit-declare (name options)
     (let ((where (format nil "defunit ~A" name)))
       (if (and (getf options :body) (not (getf options :isa)))
-          (destructuring-bind (&key body (items 64) batch (arity 2) (apart t) leaves
+          (destructuring-bind (&key body batch-body (items 64) batch (arity 2) (apart t) leaves
                                     (role :compute) (work-ns nil) (work-max-ns nil work-max-p) (switches 1)
                                     reads writes syncs pass-op) options
             (unless (and (symbolp body) (not (keywordp body)))
               (error "~A: :body ~S is not a function name" where body))
-            (unless (and (integerp items) (<= 4 items 4096) (= (logcount items) 1))
-              (error "~A: :items ~S is not a power of two from 4 to 4096" where items))
+            (when batch-body
+              (unless (and (symbolp batch-body) (not (keywordp batch-body)))
+                (error "~A: :batch-body ~S is not a function name" where batch-body)))
+            (unless (and (integerp items) (<= 4 items 65536) (= (logcount items) 1))
+              (error "~A: :items ~S is not a power of two from 4 to 65536" where items))
             (let ((b (or batch (min 16 items)))
                   (wmax (if work-max-p work-max-ns (and (integerp work-ns) (* 4 work-ns)))))
               (unless (and (integerp b) (<= 1 b items))
@@ -154,7 +158,7 @@
               (setq *units*
                     (append (remove name *units* :key #'car :test #'same-name-p)
                             (list (list name :package (package-name *package*) :kind :stream
-                                             :body body :items items :batch b :arity arity :apart apart :leaves leaves
+                                             :body body :batch-body batch-body :items items :batch b :arity arity :apart apart :leaves leaves
                                              :role role :work-ns work-ns :work-max-ns wmax :switches switches
                                              :reads reads :writes writes :syncs syncs :pass-op pass-op))))
               name))

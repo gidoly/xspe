@@ -212,6 +212,17 @@
           (aref *dma-bcr* 2) #x00010004)         ; 1 block x 4 words backwards from 0x1210C
     (dma-write #x28 #x01000203)                  ; CH2 CHCR: RAM->GPU, SyncMode 1, -4 (bit 1), start
     (u-clobber-ram #x12100 4)
+    ;; 4b. Frame-sized DMA2 block mode (+4 step) LoadImage to (256, 64) 160x64 = 5120 words (> old 4096 ring)
+    ;;     + IMMEDIATE source RAM clobber: verifies bulk batch staging, frame-sized ring, and ps1-gpu-step-batch
+    (ps1-gp0-write #xA0000000)
+    (ps1-gp0-write #x00400100)
+    (ps1-gp0-write #x004000A0)
+    (dotimes (i 5120)
+      (ram-write32 (+ #x20000 (ash i 2)) (wrap 32 (+ #x13572468 (* i #x01030507)))))
+    (setf (aref *dma-madr* 2) #x20000
+          (aref *dma-bcr* 2) #x01400010)         ; 320 blocks x 16 words = 5120 words
+    (dma-write #x28 #x01000201)                  ; CH2 CHCR: RAM->GPU, SyncMode 1, +4, start
+    (u-clobber-ram #x20000 5120)
     ;; 5. Direct MMIO GP0 draw + mid-stream GP1 command + mid-stream vblank while GP0 is queued
     (setq *now* (+ *now* 5000))
     (ps1-gp0-write #x60FF8040)
@@ -537,13 +548,16 @@
     (u-run-workload *u-got*)
     (u-compare 100)
     (when (= *ps1-gpu-thread* 1)
-      (u-check (> *ps1-gpu-submitted* 0) 32)
+      (u-check (>= *ps1-gpu-submitted* 5200) 32)
       (u-check (= *ps1-gpu-submitted* *ps1-gpu-completed*) 33)
-      (u-check (> *ps1-gpu-syncs* 0) 34))
+      (u-check (> *ps1-gpu-syncs* 0) 34)
+      (u-check (> *ps1-gpu-enqueues* 0) 38)
+      (u-check (< (* *ps1-gpu-enqueues* 100) *ps1-gpu-submitted*) 39))
     (when (= *ps1-spu-thread* 1)
       (u-check (> *ps1-spu-submitted* 0) 35)
       (u-check (= *ps1-spu-submitted* *ps1-spu-completed*) 36)
-      (u-check (> *ps1-spu-syncs* 0) 37))
+      (u-check (> *ps1-spu-syncs* 0) 37)
+      (u-check (<= *ps1-spu-enqueues* *ps1-spu-submitted*) 41))
     (u-run-async-stat-test *u-stat-got* *ps1-gpu-thread*)
     (u-compare-stat 500)
 

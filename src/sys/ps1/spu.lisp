@@ -986,7 +986,7 @@
         (setq *spu-next* (+ *spu-next* (* batches step)))
         (spu-ensure-out)
         (if (and (ps1-spu-threaded-p) (not (spu-irq-armed-p)))
-            (ps1-spu-push batches)
+            (ps1-spu-stage batches)
             (progn
               (ps1-spu-sync)
               (ps1-spu-step batches)))))

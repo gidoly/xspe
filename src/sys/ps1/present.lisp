@@ -41,6 +41,7 @@
   (setq *frames* (+ *frames* 1))
   (card-flush)
   (ps1-gpu-sync-all)
+  (ps1-spu-flush)
   (host-ps1-gpu-record 2 *frames*)
   (when (= (mod *frames* *present-every*) 0)
     (ps1-show))
