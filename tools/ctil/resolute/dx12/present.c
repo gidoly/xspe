@@ -14,6 +14,7 @@
 
 #include "dx12_priv.h"
 #include "../common/async_submit.h"
+#include "../common/pso_save.h"
 #include "../common/setting.h" /* --dump-frames, --shade-debug: the platform's store */
 #if defined(__has_include) && __has_include("unix.h")
 #include "unix.h"
@@ -166,6 +167,8 @@ static struct {
 	uint8_t *pso_lib_buf;
 	uint64_t pso_lib_key_lo;
 	uint64_t pso_lib_key_hi;
+	struct pso_save_st pso_lib_save;
+	uint32_t pso_lib_save_gen;
 	ID3D12CommandQueue *queue;
 	ID3D12CommandAllocator *alloc[DX12P_IN_FLIGHT];
 	ID3D12GraphicsCommandList *cl_slot[DX12P_IN_FLIGHT];
@@ -1162,6 +1165,19 @@ static void dx12p_drain_queue(void)
 	}
 }
 
+static uint64_t dx12p_now_ns(void)
+{
+	static LARGE_INTEGER freq;
+	LARGE_INTEGER c;
+	if (!freq.QuadPart)
+		QueryPerformanceFrequency(&freq);
+	if (!freq.QuadPart)
+		return 0;
+	QueryPerformanceCounter(&c);
+	return (uint64_t)(c.QuadPart / freq.QuadPart) * 1000000000ull +
+	       (uint64_t)(c.QuadPart % freq.QuadPart) * 1000000000ull / (uint64_t)freq.QuadPart;
+}
+
 #if DX12P_WINDOW
 static const GUID dx12p_IID_IDXGIFactory5 = {
 	0x7632e1f5u, 0xee65u, 0x4dcau, { 0x87u, 0xfdu, 0x84u, 0xcdu, 0x75u, 0xf8u, 0x83u, 0x8du }
@@ -1169,17 +1185,6 @@ static const GUID dx12p_IID_IDXGIFactory5 = {
 static const GUID dx12p_IID_IDXGISwapChain3 = {
 	0x94d99bdbu, 0xf1f8u, 0x4ab0u, { 0xb2u, 0x36u, 0x7du, 0xa0u, 0x17u, 0x0eu, 0xdau, 0xb1u }
 };
-
-static uint64_t dx12p_now_ns(void)
-{
-	static LARGE_INTEGER freq;
-	LARGE_INTEGER c;
-	if (!freq.QuadPart)
-		QueryPerformanceFrequency(&freq);
-	QueryPerformanceCounter(&c);
-	return (uint64_t)(c.QuadPart / freq.QuadPart) * 1000000000ull +
-	       (uint64_t)(c.QuadPart % freq.QuadPart) * 1000000000ull / (uint64_t)freq.QuadPart;
-}
 
 static void dx12p_wake(void)
 {
@@ -1380,18 +1385,25 @@ static void pso_lib_put_u32(uint8_t *p, uint32_t v)
 	p[3] = (uint8_t)((v >> 24) & 0xFFu);
 }
 
+static const GUID dx12p_IID_IDXGIDevice = {
+	0x54ec77fau, 0x1377u, 0x44e6u, { 0x8cu, 0x32u, 0x88u, 0xfdu, 0x5fu, 0x44u, 0xc8u, 0x4cu }
+};
+
 /* deterministic 128-bit blobcache key for this adapter's ID3D12PipelineLibrary:
- * FNV-1a over domain tag "dx12-pso-v1" and VendorId/DeviceId/SubSysId/Revision. */
-static void pso_lib_key(const DXGI_ADAPTER_DESC1 *desc, uint64_t *lo, uint64_t *hi)
+ * FNV-1a over domain tag "dx12-pso-v2", VendorId/DeviceId/SubSysId/Revision,
+ * and the adapter's UMD driver version (from IDXGIAdapter::CheckInterfaceSupport). */
+static void pso_lib_key(const DXGI_ADAPTER_DESC1 *desc, uint64_t umd_ver, uint64_t *lo, uint64_t *hi)
 {
-	static const uint8_t tag[11] = { 'd', 'x', '1', '2', '-', 'p', 's', 'o', '-', 'v', '1' };
+	static const uint8_t tag[11] = { 'd', 'x', '1', '2', '-', 'p', 's', 'o', '-', 'v', '2' };
 	static const uint8_t tag_lo[2] = { 'l', 'o' };
 	static const uint8_t tag_hi[2] = { 'h', 'i' };
-	uint8_t buf[16];
+	uint8_t buf[24];
 	pso_lib_put_u32(buf + 0, (uint32_t)desc->VendorId);
 	pso_lib_put_u32(buf + 4, (uint32_t)desc->DeviceId);
 	pso_lib_put_u32(buf + 8, (uint32_t)desc->SubSysId);
 	pso_lib_put_u32(buf + 12, (uint32_t)desc->Revision);
+	pso_lib_put_u32(buf + 16, (uint32_t)(umd_ver & 0xFFFFFFFFull));
+	pso_lib_put_u32(buf + 20, (uint32_t)(umd_ver >> 32));
 	*lo = pso_lib_fnv1a(pso_lib_fnv1a(pso_lib_fnv1a(0xCBF29CE484222325ull, tag, sizeof tag),
 					  tag_lo, sizeof tag_lo),
 			    buf, sizeof buf);
@@ -1403,6 +1415,7 @@ static void pso_lib_key(const DXGI_ADAPTER_DESC1 *desc, uint64_t *lo, uint64_t *
 static void pso_lib_open(void)
 {
 	DXGI_ADAPTER_DESC1 desc;
+	LARGE_INTEGER umd_ver;
 	uint8_t *buf = NULL;
 	uint32_t cap = DX12P_PSO_LIB_MAX_BYTES;
 	int32_t got = 0;
@@ -1411,6 +1424,10 @@ static void pso_lib_open(void)
 	P.dev1 = NULL;
 	P.pso_lib = NULL;
 	P.pso_lib_buf = NULL;
+	pso_save_init(&P.pso_lib_save, PSO_SAVE_DEFAULT_QUIET_NS);
+	if (pso_save_str_is_disabled(CTIL_N(setting)("SHADER_CACHE")))
+		pso_save_disable(&P.pso_lib_save);
+	P.pso_lib_save_gen = 0;
 	CTIL_N(dx12_pso_lib) = NULL;
 	CTIL_N(dx12_pso_lib_dirty) = 0;
 
@@ -1424,7 +1441,10 @@ static void pso_lib_open(void)
 		return;
 	}
 
-	pso_lib_key(&desc, &P.pso_lib_key_lo, &P.pso_lib_key_hi);
+	umd_ver.QuadPart = 0;
+	if (FAILED(IDXGIAdapter1_CheckInterfaceSupport(P.adapter, &dx12p_IID_IDXGIDevice, &umd_ver)))
+		umd_ver.QuadPart = 0;
+	pso_lib_key(&desc, (uint64_t)umd_ver.QuadPart, &P.pso_lib_key_lo, &P.pso_lib_key_hi);
 	while (cap >= (2u << 20)) {
 		buf = (uint8_t *)malloc(cap);
 		if (buf)
@@ -1463,21 +1483,76 @@ static void pso_lib_open(void)
 	}
 }
 
+/* serialize P.pso_lib back to host_blobcache_put.
+ * Returns: 1 on success/empty, 0 on transient error, -1 on permanent
+ * non-retryable outcome (cache disabled or blob exceeds cap). */
+static int pso_lib_serialize_now(void)
+{
+	SIZE_T sz;
+	uint8_t *buf;
+	int status = 0;
+	if (!P.pso_lib)
+		return 1;
+	if (pso_save_str_is_disabled(CTIL_N(setting)("SHADER_CACHE")))
+		return -1;
+	sz = ID3D12PipelineLibrary_GetSerializedSize(P.pso_lib);
+	if (sz == 0)
+		return 1;
+	if (sz > DX12P_PSO_LIB_MAX_BYTES)
+		return -1;
+	buf = (uint8_t *)malloc(sz);
+	if (!buf)
+		return 0;
+	if (SUCCEEDED(ID3D12PipelineLibrary_Serialize(P.pso_lib, buf, sz))) {
+		if (CTIL_N(host_blobcache_put)(P.pso_lib_key_lo, P.pso_lib_key_hi,
+					       buf, (uint32_t)sz) > 0)
+			status = 1;
+	}
+	free(buf);
+	return status;
+}
+
+static int pso_lib_save_job_fn(void *arg, uint64_t *out_handle)
+{
+	int status = pso_lib_serialize_now();
+	(void)arg;
+	pso_save_finish(&P.pso_lib_save, P.pso_lib_save_gen, status);
+	if (out_handle)
+		*out_handle = (uint64_t)(status > 0 ? 1 : 0);
+	return 0;
+}
+
+static void pso_lib_maybe_persist(void)
+{
+	uint64_t now_ns;
+	uint32_t started_gen = 0;
+	if (!P.pso_lib || pso_save_is_disabled(&P.pso_lib_save))
+		return;
+	if (!async_pso_can_offload(&P.pso_q))
+		return;
+	if (!CTIL_N(dx12_pso_lib_dirty) && !pso_save_is_dirty(&P.pso_lib_save))
+		return;
+	now_ns = dx12p_now_ns();
+	if (CTIL_N(dx12_pso_lib_dirty)) {
+		CTIL_N(dx12_pso_lib_dirty) = 0;
+		pso_save_note(&P.pso_lib_save, now_ns);
+	}
+	if (pso_save_ready(&P.pso_lib_save, now_ns) &&
+	    pso_save_try_begin(&P.pso_lib_save, now_ns, async_pso_idle(&P.pso_q), &started_gen)) {
+		struct async_pso_job job;
+		memset(&job, 0, sizeof job);
+		job.fn = pso_lib_save_job_fn;
+		P.pso_lib_save_gen = started_gen;
+		if (async_pso_enqueue(&P.pso_q, &job) == 0)
+			pso_save_finish(&P.pso_lib_save, started_gen, 0);
+	}
+}
+
 static void pso_lib_close(void)
 {
 	if (P.pso_lib) {
-		if (CTIL_N(dx12_pso_lib_dirty)) {
-			SIZE_T sz = ID3D12PipelineLibrary_GetSerializedSize(P.pso_lib);
-			if (sz > 0 && sz <= DX12P_PSO_LIB_MAX_BYTES) {
-				uint8_t *buf = (uint8_t *)malloc(sz);
-				if (buf) {
-					if (SUCCEEDED(ID3D12PipelineLibrary_Serialize(P.pso_lib, buf, sz)))
-						CTIL_N(host_blobcache_put)(P.pso_lib_key_lo, P.pso_lib_key_hi,
-									   buf, (uint32_t)sz);
-					free(buf);
-				}
-			}
-		}
+		if (CTIL_N(dx12_pso_lib_dirty) || pso_save_needs_exit_flush(&P.pso_lib_save))
+			(void)pso_lib_serialize_now();
 		ID3D12PipelineLibrary_Release(P.pso_lib);
 		P.pso_lib = NULL;
 	}
@@ -4558,6 +4633,7 @@ int32_t CTIL_N(host_dx12p_frame_present)(void)
 			}
 			CTIL_N(frame_shown)();
 			P.frames++;
+			pso_lib_maybe_persist();
 			if (CTIL_N(dx12_poll_debug_messages)("frame_end") > 0)
 				return -1;
 		}
@@ -4582,11 +4658,13 @@ int32_t CTIL_N(host_dx12p_frame_present)(void)
 
 		P.frames++;
 		dump_frame();
+		pso_lib_maybe_persist();
 		if (CTIL_N(dx12_poll_debug_messages)("frame_end") > 0)
 			return -1;
 		return 0;
 	}
 	if (mode == 3) {
+		pso_lib_maybe_persist();
 		if (CTIL_N(dx12_poll_debug_messages)("frame_end") > 0)
 			return -1;
 		return 0;

@@ -80,6 +80,7 @@
 #include "vulkan.h"
 #include "../common/async_submit.h"
 #include "../common/async_pso.h"
+#include "../common/pso_save.h"
 #include "../common/setting.h" /* the settings the run was given: CTIL_N(setting)("VK_OFF") */
 #include "pipeline_record.h"
 #include "bans.h"
@@ -277,6 +278,8 @@ static struct {
 	VkPipelineCache pipe_cache;
 	uint64_t pipe_cache_key_lo, pipe_cache_key_hi, pipe_cache_init_hash;
 	size_t pipe_cache_init_size;
+	struct pso_save_st pipe_cache_save;
+	uint32_t pipe_cache_save_gen;
 	VkQueue queue;
 	uint32_t family;
 	VkCommandPool pool;
@@ -1843,7 +1846,95 @@ static void pipe_cache_open(void)
 	} else {
 		P.pipe_cache = VK_NULL_HANDLE;
 	}
+	pso_save_init(&P.pipe_cache_save, PSO_SAVE_DEFAULT_QUIET_NS);
+	if (pso_save_str_is_disabled(CTIL_N(setting)("SHADER_CACHE")))
+		pso_save_disable(&P.pipe_cache_save);
+	P.pipe_cache_save_gen = 0;
 	free(buf);
+}
+
+/* serialize P.pipe_cache back to host_blobcache_put if the blob changed.
+ * Returns: 1 on success/unchanged/empty, 0 on transient error, -1 on
+ * permanent non-retryable outcome (cache disabled or blob exceeds cap). */
+static int pipe_cache_serialize_now(void)
+{
+	int attempt;
+	if (P.pipe_cache == VK_NULL_HANDLE)
+		return 1;
+	if (pso_save_str_is_disabled(CTIL_N(setting)("SHADER_CACHE")))
+		return -1;
+	for (attempt = 0; attempt < 3; attempt++) {
+		size_t sz = 0;
+		uint8_t *buf;
+		VkResult r = vkGetPipelineCacheData(P.dev, P.pipe_cache, &sz, NULL);
+		if (r != VK_SUCCESS)
+			return 0;
+		if (sz == 0)
+			return 1;
+		if (sz > PIPE_CACHE_MAX_BYTES)
+			return -1;
+		buf = (uint8_t *)malloc(sz);
+		if (!buf)
+			return 0;
+		r = vkGetPipelineCacheData(P.dev, P.pipe_cache, &sz, buf);
+		if (r == VK_INCOMPLETE) {
+			free(buf);
+			continue;
+		}
+		if (r == VK_SUCCESS && sz > 0 && sz <= PIPE_CACHE_MAX_BYTES) {
+			uint64_t h = pipe_cache_fnv1a(0xCBF29CE484222325ull, buf, sz);
+			int status = 0;
+			if (sz == P.pipe_cache_init_size && h == P.pipe_cache_init_hash) {
+				status = 1;
+			} else if (CTIL_N(host_blobcache_put)(P.pipe_cache_key_lo, P.pipe_cache_key_hi,
+							      buf, (uint32_t)sz) > 0) {
+				P.pipe_cache_init_size = sz;
+				P.pipe_cache_init_hash = h;
+				status = 1;
+			}
+			free(buf);
+			return status;
+		}
+		free(buf);
+		return 0;
+	}
+	return 0;
+}
+
+static int pipe_cache_save_job_fn(void *arg, uint64_t *out_handle)
+{
+	int status = pipe_cache_serialize_now();
+	(void)arg;
+	pso_save_finish(&P.pipe_cache_save, P.pipe_cache_save_gen, status);
+	if (out_handle)
+		*out_handle = (uint64_t)(status > 0 ? 1 : 0);
+	return 0;
+}
+
+static void pipe_cache_maybe_persist(void)
+{
+	uint64_t now_ns;
+	uint32_t started_gen = 0;
+	if (P.pipe_cache == VK_NULL_HANDLE || pso_save_is_disabled(&P.pipe_cache_save))
+		return;
+	if (!async_pso_can_offload(&P.pso_q))
+		return;
+	if (!CTIL_N(vk_pipeline_cache_used) && !pso_save_is_dirty(&P.pipe_cache_save))
+		return;
+	now_ns = CTIL_N(host_vkp_now_ns)();
+	if (CTIL_N(vk_pipeline_cache_used)) {
+		CTIL_N(vk_pipeline_cache_used) = 0;
+		pso_save_note(&P.pipe_cache_save, now_ns);
+	}
+	if (pso_save_ready(&P.pipe_cache_save, now_ns) &&
+	    pso_save_try_begin(&P.pipe_cache_save, now_ns, async_pso_idle(&P.pso_q), &started_gen)) {
+		struct async_pso_job job;
+		memset(&job, 0, sizeof job);
+		job.fn = pipe_cache_save_job_fn;
+		P.pipe_cache_save_gen = started_gen;
+		if (async_pso_enqueue(&P.pso_q, &job) == 0)
+			pso_save_finish(&P.pipe_cache_save, started_gen, 0);
+	}
 }
 
 /* serialize P.pipe_cache back to host_blobcache_put if pipelines were created and the blob changed, then destroy it */
@@ -1851,23 +1942,8 @@ static void pipe_cache_close(void)
 {
 	if (P.pipe_cache == VK_NULL_HANDLE)
 		return;
-	if (CTIL_N(vk_pipeline_cache_used)) {
-		size_t sz = 0;
-		if (vkGetPipelineCacheData(P.dev, P.pipe_cache, &sz, NULL) == VK_SUCCESS &&
-		    sz > 0 && sz <= PIPE_CACHE_MAX_BYTES) {
-			uint8_t *buf = (uint8_t *)malloc(sz);
-			if (buf) {
-				VkResult r = vkGetPipelineCacheData(P.dev, P.pipe_cache, &sz, buf);
-				if (r == VK_SUCCESS && sz > 0 && sz <= PIPE_CACHE_MAX_BYTES) {
-					uint64_t h = pipe_cache_fnv1a(0xCBF29CE484222325ull, buf, sz);
-					if (sz != P.pipe_cache_init_size || h != P.pipe_cache_init_hash)
-						CTIL_N(host_blobcache_put)(P.pipe_cache_key_lo, P.pipe_cache_key_hi,
-							buf, (uint32_t)sz);
-				}
-				free(buf);
-			}
-		}
-	}
+	if (CTIL_N(vk_pipeline_cache_used) || pso_save_needs_exit_flush(&P.pipe_cache_save))
+		(void)pipe_cache_serialize_now();
 	vkDestroyPipelineCache(P.dev, P.pipe_cache, NULL);
 	P.pipe_cache = VK_NULL_HANDLE;
 	CTIL_N(vk_pipeline_cache) = VK_NULL_HANDLE;
@@ -5306,6 +5382,7 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 			if (P.in_flight > 1u)
 				P.slot ^= 1u;
 			P.frames++;
+			pipe_cache_maybe_persist();
 			return r == VK_SUCCESS ? 0 : -1;
 		}
 #endif
@@ -5350,6 +5427,7 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 				dump_frame();
 			if (P.in_flight > 1u)
 				P.slot ^= 1u;
+			pipe_cache_maybe_persist();
 			return 0;
 		}
 	}

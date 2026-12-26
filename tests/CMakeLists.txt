@@ -2984,6 +2984,11 @@ if(Python3_Interpreter_FOUND)
             --kit $<TARGET_FILE:${XSPE_PREFIX}> --machine ${XSPE_MACHINE})
     endif()
 endif()
+# shared quiet-window off-thread PSO cache persistence controller (tools/ctil/resolute/common/pso_save.h)
+add_test(NAME pso_save COMMAND ${CMAKE_COMMAND}
+    -DCC=${CMAKE_C_COMPILER} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+    -DTESTS=${xspe_tests} -DOUT=${PROJECT_BINARY_DIR}/tests/core/pso_save
+    -P ${xspe_tests}/core/pso_save.cmake)
 # the committed gen files against a fresh run of their generators in tools/isagen (-DXSPE_REGEN=ON)
 if(COMMAND xspe_isagen_tests)
     xspe_isagen_tests()

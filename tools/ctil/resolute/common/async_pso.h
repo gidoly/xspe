@@ -33,7 +33,7 @@
 #if defined(__GNUC__) || defined(__clang__)
 #define ASYNC_PSO_FN static __attribute__((unused))
 #else
-#define ASYNC_PSO_FN static
+#define ASYNC_PSO_FN static inline
 #endif
 
 typedef int (*async_pso_fn)(void *arg, uint64_t *out_handle);
@@ -375,6 +375,33 @@ ASYNC_PSO_FN int async_pso_poll_seq(struct async_pso *q, uint64_t seq)
 	if (!q || seq == 0)
 		return 1;
 	return async_pso_completed(q) >= seq ? 1 : 0;
+}
+
+ASYNC_PSO_FN int async_pso_idle(struct async_pso *q)
+{
+	if (!q)
+		return 1;
+#ifdef CTIL_ONE_THREAD
+	return 1;
+#else
+	int idle;
+	if (!q->running)
+		return 1;
+	async_pso_lock(q);
+	idle = (q->completed >= q->enqueued) ? 1 : 0;
+	async_pso_unlock(q);
+	return idle;
+#endif
+}
+
+ASYNC_PSO_FN int async_pso_can_offload(const struct async_pso *q)
+{
+#ifdef CTIL_ONE_THREAD
+	(void)q;
+	return 0;
+#else
+	return (q && q->running && !q->deterministic) ? 1 : 0;
+#endif
 }
 
 ASYNC_PSO_FN int async_pso_wait_seq(struct async_pso *q, uint64_t seq)

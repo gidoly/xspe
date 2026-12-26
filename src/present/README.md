@@ -585,6 +585,18 @@ presenters) bridges GPU presenters to `core:concplan`:
 - `pconc-observe-wait` and `pconc-spin-budget` maintain disjoint EWMA syncpoint wait statistics
   (`+pconc-sync-*+`, including automatic `gputrack:gputrack-observe-wait` wiring) and bounded spin
   budgets (including `+cc-sync-timed-wait+` for `mwaitx` hosts).
+- **Quiet-window off-thread PSO cache persistence (`tools/ctil/resolute/common/pso_save.h`):** Both
+  Vulkan (`VkPipelineCache`) and DX12 (`ID3D12PipelineLibrary`) share the same 32-bit-atomic
+  `pso_save_st` controller to flush dirty pipeline caches off-thread on `async_pso` after a 20 s
+  quiet window when the compile worker is active, non-deterministic (`async_pso_can_offload`), and
+  idle (`async_pso_idle`), while preserving dirty state across concurrent compiles
+  (`gen != done_gen`) and draining `async_pso` before exit-time flush and cache destruction.
+  Single-thread (`CTIL_ONE_THREAD`) and `--deterministic` runs skip periodic mid-run writes and
+  rely on clean exit flush; disabled `--shader-cache` and over-cap blobs disable periodic retries.
+  Both backends key their persisted blobs by adapter hardware identity plus driver version
+  (`pipelineCacheUUID` on Vulkan, `IDXGIAdapter::CheckInterfaceSupport` UMD version under
+  `"dx12-pso-v2"` on DX12). Metal (`tools/ctil/resolute/metal/`, `MTLBinaryArchive` persistence)
+  is a tracked parity follow-up and does not yet wire `pso_save.h`.
 
 ## Tests (`tests/present`)
 
