@@ -53,6 +53,10 @@ static int locked[CTIL_WIN_N], watching;
 static SDL_MetalView metal_view[CTIL_WIN_N];   /* a CAMetalLayer-backed view, with CTIL_WIN_OPEN_METAL [SDL3MTL] */
 #endif
 static uint32_t asked_mode[CTIL_WIN_N];   /* the full-screen mode last asked for: SDL says only full screen or not */
+static int user_moved[CTIL_WIN_N];
+static int self_move[CTIL_WIN_N];
+static int placed_x[CTIL_WIN_N], placed_y[CTIL_WIN_N];
+static int placed_ok[CTIL_WIN_N];
 
 uint64_t CTIL_N(win_now_ns)(void)
 {
@@ -127,6 +131,18 @@ static bool SDLCALL watch(void *userdata, SDL_Event *e)
 		CTIL_N(win_note)(i, CTIL_WIN_EV_RESIZE, (uint32_t)(e->window.data1 & 0xFFFF) |
 				 (uint32_t)(e->window.data2 & 0xFFFF) << 16, ns);
 		break;
+	case SDL_EVENT_WINDOW_MOVED:
+		if (!self_move[i] && CTIL_N(win).mode[i] == CTIL_WIN_WINDOWED &&
+		    !(SDL_GetWindowFlags(window[i]) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN))) {
+			if (!placed_ok[i]) {
+				placed_x[i] = e->window.data1;
+				placed_y[i] = e->window.data2;
+				placed_ok[i] = 1;
+			} else if (e->window.data1 != placed_x[i] || e->window.data2 != placed_y[i]) {
+				user_moved[i] = 1;
+			}
+		}
+		break;
 	case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
 		CTIL_N(win_note)(i, CTIL_WIN_EV_CLOSE, 0, ns);
 		break;
@@ -152,6 +168,9 @@ static bool SDLCALL watch(void *userdata, SDL_Event *e)
 		CTIL_N(win_note)(i, CTIL_WIN_EV_MODE, CTIL_WIN_WINDOWED, ns);
 		CTIL_N(win_note)(i, CTIL_WIN_EV_MAXIMISE,
 				 (SDL_GetWindowFlags(window[i]) & SDL_WINDOW_MAXIMIZED) ? 1 : 0, ns);
+		if (!(SDL_GetWindowFlags(window[i]) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_MAXIMIZED)) &&
+		    SDL_GetWindowPosition(window[i], &placed_x[i], &placed_y[i]))
+			placed_ok[i] = 1;
 		break;
 	case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
 		CTIL_N(win_note)(i, CTIL_WIN_EV_SCALE, scale_now(i), ns);
@@ -190,11 +209,37 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 		asked_mode[i] = CTIL_WIN_BORDERLESS;
 	}
 	/* its title is the run's to write (host-win-title), right after it opens */
+	{
+		SDL_Rect ub;
+		uint32_t cw = width, ch = height;
+		if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &ub) && ub.w > 0 && ub.h > 0)
+			ctil_win_fit_client_in_work_area(width, height, ub.w, ub.h, 0, 0, &cw, &ch);
+		width = cw;
+		height = ch;
+	}
+	user_moved[i] = 0;
+	self_move[i] = 0;
+	placed_ok[i] = 0;
 	window[i] = SDL_CreateWindow("", (int)width, (int)height, wf);
 	if (!window[i]) {
 		SDL_Log(CTIL_NAME ": SDL_CreateWindow: %s", SDL_GetError());
 		SDL_QuitSubSystem(SDL_INIT_VIDEO);
 		return -1;
+	}
+	{
+		SDL_Rect ub;
+		int bt = 0, bl = 0, bb = 0, br = 0;
+		if (!(flags & CTIL_WIN_OPEN_FULLSCREEN) &&
+		    SDL_GetWindowBordersSize(window[i], &bt, &bl, &bb, &br) &&
+		    SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window[i]), &ub) && ub.w > 0 && ub.h > 0) {
+			uint32_t cw, ch;
+			ctil_win_fit_client_in_work_area(width, height, ub.w, ub.h, bl + br, bt + bb, &cw, &ch);
+			if (cw != width || ch != height) {
+				width = cw;
+				height = ch;
+				SDL_SetWindowSize(window[i], (int)width, (int)height);
+			}
+		}
 	}
 #if CTIL_WIN_N > 1 && CTIL_SCREENS > 1
 	/* a multiplexer's windows where the layout puts them (window.c win_place); a window manager may move them */
@@ -206,9 +251,14 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 			x += r.x;
 			y += r.y;
 		}
+		self_move[i]++;
 		SDL_SetWindowPosition(window[i], x, y);
+		self_move[i]--;
+		user_moved[i] = 1;
 	}
 #endif
+	if (SDL_GetWindowPosition(window[i], &placed_x[i], &placed_y[i]))
+		placed_ok[i] = 1;
 #ifdef CTIL_SDL3_ICON
 	{
 		SDL_Surface *icon = CTIL_N(sdl3_icon)();
@@ -285,27 +335,44 @@ void CTIL_N(win_close)(uint32_t w)
 #endif
 	SDL_DestroyWindow(window[i]);
 	window[i] = NULL;
+	user_moved[i] = 0;
+	self_move[i] = 0;
+	placed_ok[i] = 0;
 	CTIL_N(win_store32)(&CTIL_N(win).flags[i], CTIL_N(win).flags[i] & ~(uint32_t)CTIL_WIN_OPEN);
 	SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
 
-/* window I at W x H (logical), or the largest of its shape the display's usable area takes */
+/* window I at W x H (logical), or the largest of its shape whose outer frame fits the display's usable area */
 static void fit(uint32_t i, uint32_t width, uint32_t height)
 {
 	SDL_Rect r;
-	uint64_t w = width, h = height;
-	if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window[i]), &r) && r.w > 0 && r.h > 0 &&
-	    (w > (uint64_t)r.w || h > (uint64_t)r.h)) {
-		if (w * (uint64_t)r.h > h * (uint64_t)r.w) {
-			h = h * (uint64_t)r.w / w;
-			w = (uint64_t)r.w;
-		} else {
-			w = w * (uint64_t)r.h / h;
-			h = (uint64_t)r.h;
+	int have_wa = SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window[i]), &r) && r.w > 0 && r.h > 0;
+	int bt = 0, bl = 0, bb = 0, br = 0;
+	int cur_x = 0, cur_y = 0;
+	uint32_t cw, ch;
+	if (!SDL_GetWindowBordersSize(window[i], &bt, &bl, &bb, &br))
+		bt = bl = bb = br = 0;
+	ctil_win_fit_client_in_work_area(width, height, have_wa ? r.w : 0, have_wa ? r.h : 0,
+					 bl + br, bt + bb, &cw, &ch);
+	self_move[i]++;
+	if (!SDL_SetWindowSize(window[i], (int)cw, (int)ch))
+		SDL_Log(CTIL_NAME ": SDL_SetWindowSize(%d, %d): %s", (int)cw, (int)ch, SDL_GetError());
+	self_move[i]--;
+	if (have_wa && SDL_GetWindowPosition(window[i], &cur_x, &cur_y)) {
+		int32_t nx, ny;
+		ctil_win_place_in_work_area(r.x, r.y, r.x + r.w, r.y + r.h,
+					    cur_x - bl, cur_y - bt,
+					    (int32_t)cw + bl + br, (int32_t)ch + bt + bb,
+					    user_moved[i], &nx, &ny);
+		self_move[i]++;
+		SDL_SetWindowPosition(window[i], nx + bl, ny + bt);
+		self_move[i]--;
+		if (SDL_GetWindowPosition(window[i], &cur_x, &cur_y)) {
+			placed_x[i] = cur_x;
+			placed_y[i] = cur_y;
+			placed_ok[i] = 1;
 		}
 	}
-	if (!SDL_SetWindowSize(window[i], (int)w, (int)h))
-		SDL_Log(CTIL_NAME ": SDL_SetWindowSize(%d, %d): %s", (int)w, (int)h, SDL_GetError());
 }
 
 /* window I's wants; the window system's answers come back as events */
@@ -321,10 +388,17 @@ static void apply_wants(uint32_t i)
 			SDL_SetWindowFullscreenMode(window[i], SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(window[i])));
 		else if (m == CTIL_WIN_BORDERLESS)
 			SDL_SetWindowFullscreenMode(window[i], NULL);
+		self_move[i]++;
 		SDL_SetWindowFullscreen(window[i], m != CTIL_WIN_WINDOWED);
+		self_move[i]--;
+		if (m == CTIL_WIN_WINDOWED &&
+		    !(SDL_GetWindowFlags(window[i]) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_MAXIMIZED)) &&
+		    SDL_GetWindowPosition(window[i], &placed_x[i], &placed_y[i]))
+			placed_ok[i] = 1;
 	}
 	if (f && s->mode[i] == CTIL_WIN_WINDOWED) {
-		if (!(s->flags[i] & CTIL_WIN_MAXIMISED))
+		if (!(s->flags[i] & (CTIL_WIN_MAXIMISED | CTIL_WIN_MINIMISED)) &&
+		    !(SDL_GetWindowFlags(window[i]) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)))
 			fit(i, f & 0xFFFF, f >> 16);
 		s->want[CTIL_WIN_WANT_FIT][i] = 0;
 	}

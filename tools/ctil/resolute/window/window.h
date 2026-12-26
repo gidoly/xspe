@@ -369,6 +369,58 @@ static inline void ctil_win_center_in_work_area(int32_t wa_left, int32_t wa_top,
 	*out_y = y;
 }
 
+/* Fit a desired client size (w, h) into a monitor's work area of size (wa_w, wa_h) while reserving (frame_w, frame_h)
+ * for non-client chrome (title bar and borders), keeping the client's aspect ratio. */
+static inline void ctil_win_fit_client_in_work_area(uint32_t w, uint32_t h, int32_t wa_w, int32_t wa_h,
+						    int32_t frame_w, int32_t frame_h, uint32_t *out_w, uint32_t *out_h)
+{
+	uint64_t cw = w ? w : 1;
+	uint64_t ch = h ? h : 1;
+	if (wa_w > 0 && wa_h > 0) {
+		int64_t fw = frame_w > 0 ? frame_w : 0;
+		int64_t fh = frame_h > 0 ? frame_h : 0;
+		uint64_t aw = (int64_t)wa_w > fw ? (uint64_t)((int64_t)wa_w - fw) : 1;
+		uint64_t ah = (int64_t)wa_h > fh ? (uint64_t)((int64_t)wa_h - fh) : 1;
+		if (cw > aw || ch > ah) {
+			if (cw * ah > ch * aw) {
+				ch = ch * aw / cw;
+				cw = aw;
+			} else {
+				cw = cw * ah / ch;
+				ch = ah;
+			}
+		}
+	}
+	*out_w = cw ? (uint32_t)cw : 1;
+	*out_h = ch ? (uint32_t)ch : 1;
+}
+
+/* Place a window of outer size (win_w, win_h) in a monitor's work area [wa_left..wa_right, wa_top..wa_bottom] after a
+ * programmatic resize: re-centre if the user has not moved it, otherwise keep (cur_x, cur_y) clamped so the whole
+ * window stays inside the work area. */
+static inline void ctil_win_place_in_work_area(int32_t wa_left, int32_t wa_top, int32_t wa_right, int32_t wa_bottom,
+					       int32_t cur_x, int32_t cur_y, int32_t win_w, int32_t win_h,
+					       int user_moved, int32_t *out_x, int32_t *out_y)
+{
+	int64_t x, y;
+	if (!user_moved) {
+		ctil_win_center_in_work_area(wa_left, wa_top, wa_right, wa_bottom, win_w, win_h, out_x, out_y);
+		return;
+	}
+	x = cur_x;
+	y = cur_y;
+	if (x + (int64_t)win_w > wa_right)
+		x = (int64_t)wa_right - win_w;
+	if (y + (int64_t)win_h > wa_bottom)
+		y = (int64_t)wa_bottom - win_h;
+	if (x < wa_left)
+		x = wa_left;
+	if (y < wa_top)
+		y = wa_top;
+	*out_x = (int32_t)x;
+	*out_y = (int32_t)y;
+}
+
 /* 1 when a display is there (a window makes sense) */
 int CTIL_N(win_available)(void);
 /* window W (0 .. CTIL_WIN_N - 1) of WIDTH x HEIGHT (logical), with FLAGS (CTIL_WIN_OPEN_*) -> 0, or -1 said */

@@ -104,11 +104,12 @@ void CTIL_N(xcb_input_event)(const xcb_generic_event_t *e, uint64_t ns);
 extern uint8_t CTIL_N(xcb_xi_opcode);
 #endif
 
-enum { A_PROTOCOLS, A_DELETE, A_STATE, A_FULLSCREEN, A_HIDDEN, A_MAX_HORZ, A_MAX_VERT, A_NAME, A_UTF8, A_CHECK, A_ATOMS };
+enum { A_PROTOCOLS, A_DELETE, A_STATE, A_FULLSCREEN, A_HIDDEN, A_MAX_HORZ, A_MAX_VERT, A_NAME, A_UTF8, A_CHECK,
+       A_WORKAREA, A_FRAME_EXTENTS, A_ATOMS };
 static const char *const atom_names[A_ATOMS] = {
 	"WM_PROTOCOLS", "WM_DELETE_WINDOW", "_NET_WM_STATE", "_NET_WM_STATE_FULLSCREEN", "_NET_WM_STATE_HIDDEN",
 	"_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_NAME", "UTF8_STRING",
-	"_NET_SUPPORTING_WM_CHECK"
+	"_NET_SUPPORTING_WM_CHECK", "_NET_WORKAREA", "_NET_FRAME_EXTENTS"
 };
 
 static xcb_connection_t *conn;
@@ -116,6 +117,10 @@ static xcb_screen_t *screen;
 static xcb_atom_t atom[A_ATOMS];
 static int has_wm, has_shm, opened;
 static int32_t display_x, display_y; /* the primary RandR CRTC's origin on the root screen */
+static uint32_t display_w, display_h;
+static int32_t win_x[CTIL_WIN_N], win_y[CTIL_WIN_N];
+static int32_t placed_x[CTIL_WIN_N], placed_y[CTIL_WIN_N];
+static int placed_ok[CTIL_WIN_N], user_moved[CTIL_WIN_N];
 static uint8_t shm_event;            /* the MIT-SHM extension's first event (none used: the replies free) */
 #ifdef CTIL_HAVE_XCB_RANDR
 static uint8_t randr_event;
@@ -416,9 +421,58 @@ static uint32_t display_ask(void)
 	}
 	display_x = ox;
 	display_y = oy;
+	display_w = w;
+	display_h = h;
 	CTIL_N(win).display = CTIL_N(win_logical_of)((w & 0xFFFF) | (h & 0xFFFF) << 16, CTIL_N(win).scale_q16[0]);
 	crtc_kind_ask();
 	return CTIL_N(win).display;
+}
+
+static void work_area_ask(int32_t *left, int32_t *top, int32_t *right, int32_t *bottom)
+{
+	int32_t l = display_w && display_h ? display_x : 0;
+	int32_t t = display_w && display_h ? display_y : 0;
+	int32_t r = display_w && display_h ? display_x + (int32_t)display_w : (int32_t)screen->width_in_pixels;
+	int32_t b = display_w && display_h ? display_y + (int32_t)display_h : (int32_t)screen->height_in_pixels;
+	if (has_wm && atom[A_WORKAREA]) {
+		xcb_get_property_reply_t *rep = xcb_get_property_reply(conn,
+			xcb_get_property(conn, 0, screen->root, atom[A_WORKAREA], XCB_ATOM_CARDINAL, 0, 4), NULL);
+		if (rep) {
+			if (xcb_get_property_value_length(rep) >= 16) {
+				const uint32_t *v = (const uint32_t *)xcb_get_property_value(rep);
+				if (v[2] > 0 && v[3] > 0) {
+					l = (int32_t)v[0];
+					t = (int32_t)v[1];
+					r = l + (int32_t)v[2];
+					b = t + (int32_t)v[3];
+				}
+			}
+			free(rep);
+		}
+	}
+	*left = l;
+	*top = t;
+	*right = r;
+	*bottom = b;
+}
+
+static void frame_extents_ask(uint32_t i, int32_t *bl, int32_t *br, int32_t *bt, int32_t *bb)
+{
+	*bl = *br = *bt = *bb = 0;
+	if (has_wm && atom[A_FRAME_EXTENTS] && window[i]) {
+		xcb_get_property_reply_t *rep = xcb_get_property_reply(conn,
+			xcb_get_property(conn, 0, window[i], atom[A_FRAME_EXTENTS], XCB_ATOM_CARDINAL, 0, 4), NULL);
+		if (rep) {
+			if (xcb_get_property_value_length(rep) >= 16) {
+				const uint32_t *v = (const uint32_t *)xcb_get_property_value(rep);
+				*bl = (int32_t)v[0];
+				*br = (int32_t)v[1];
+				*bt = (int32_t)v[2];
+				*bb = (int32_t)v[3];
+			}
+			free(rep);
+		}
+	}
 }
 
 uint32_t CTIL_N(win_display)(void)
@@ -536,19 +590,29 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 		width = 640;
 		height = 480;
 	}
+	{
+		int32_t wa_l, wa_t, wa_r, wa_b;
+		work_area_ask(&wa_l, &wa_t, &wa_r, &wa_b);
+		ctil_win_fit_client_in_work_area(width, height, wa_r - wa_l, wa_b - wa_t, 0, 0, &width, &height);
+	}
 	wx = (int32_t)(i * (width + 8));
 	wy = 0;
+	placed_ok[i] = 0;
+	user_moved[i] = 0;
 #if CTIL_WIN_N > 1 && CTIL_SCREENS > 1
 	/* a multiplexer's windows where the layout puts them (window.c win_place); a window manager may move them */
 	if (!(flags & CTIL_WIN_OPEN_FULLSCREEN)) {
 		CTIL_N(win_place)(i, width, height, &wx, &wy);
 		wx += display_x;
 		wy += display_y;
+		user_moved[i] = 1;
 	}
 #else
 	(void)display_x;
 	(void)display_y;
 #endif
+	win_x[i] = wx;
+	win_y[i] = wy;
 	window[i] = xcb_generate_id(conn);
 	mask = XCB_CW_BACK_PIXEL | XCB_CW_EVENT_MASK;
 	v[0] = screen->black_pixel;
@@ -641,6 +705,8 @@ void CTIL_N(win_close)(uint32_t w)
 #endif
 	xcb_destroy_window(conn, window[i]);
 	window[i] = 0;
+	placed_ok[i] = 0;
+	user_moved[i] = 0;
 	CTIL_N(win_store32)(&CTIL_N(win).flags[i], CTIL_N(win).flags[i] & ~(uint32_t)CTIL_WIN_OPEN);
 	if (--opened == 0) {
 #ifdef CTIL_WINDOW_X11_XLIB
@@ -685,8 +751,24 @@ static void event(xcb_generic_event_t *e, uint64_t ns)
 	switch (t) {
 	case XCB_CONFIGURE_NOTIFY: {
 		xcb_configure_notify_event_t *c = (xcb_configure_notify_event_t *)e;
-		if ((k = index_of(c->window)) >= 0)
-			CTIL_N(win_note)((uint32_t)k, CTIL_WIN_EV_RESIZE, (uint32_t)c->width | (uint32_t)c->height << 16, ns);
+		if ((k = index_of(c->window)) >= 0) {
+			uint32_t idx = (uint32_t)k;
+			if (!has_wm || (e->response_type & 0x80)) {
+				win_x[idx] = c->x;
+				win_y[idx] = c->y;
+				if (CTIL_N(win).mode[idx] == CTIL_WIN_WINDOWED &&
+				    !(CTIL_N(win).flags[idx] & (CTIL_WIN_MAXIMISED | CTIL_WIN_MINIMISED))) {
+					if (!placed_ok[idx]) {
+						placed_x[idx] = c->x;
+						placed_y[idx] = c->y;
+						placed_ok[idx] = 1;
+					} else if (c->x != placed_x[idx] || c->y != placed_y[idx]) {
+						user_moved[idx] = 1;
+					}
+				}
+			}
+			CTIL_N(win_note)(idx, CTIL_WIN_EV_RESIZE, (uint32_t)c->width | (uint32_t)c->height << 16, ns);
+		}
 		break;
 	}
 	case XCB_CLIENT_MESSAGE: {
@@ -803,23 +885,37 @@ static void apply_wants(uint32_t i, uint64_t ns)
 		set_fullscreen(i, m != CTIL_WIN_WINDOWED, ns);
 	}
 	if (f && s->mode[i] == CTIL_WIN_WINDOWED) {
-		if (!(s->flags[i] & CTIL_WIN_MAXIMISED)) {
-			/* the logical size at the scale, no larger than the screen, its shape kept */
+		if (!(s->flags[i] & (CTIL_WIN_MAXIMISED | CTIL_WIN_MINIMISED))) {
+			/* the logical size at the scale, outer frame held to the work area, its shape kept */
 			uint64_t w = ((uint64_t)(f & 0xFFFF) * s->scale_q16[i] + 32768) >> 16;
 			uint64_t h = ((uint64_t)(f >> 16) * s->scale_q16[i] + 32768) >> 16;
-			uint32_t v[2];
-			if (w > screen->width_in_pixels || h > screen->height_in_pixels) {
-				if (w * screen->height_in_pixels > h * screen->width_in_pixels) {
-					h = h * screen->width_in_pixels / w;
-					w = screen->width_in_pixels;
-				} else {
-					w = w * screen->height_in_pixels / h;
-					h = screen->height_in_pixels;
-				}
+			int32_t wa_l, wa_t, wa_r, wa_b, bl, br, bt, bb, nx, ny;
+			uint32_t cw, ch, v[4];
+			work_area_ask(&wa_l, &wa_t, &wa_r, &wa_b);
+			frame_extents_ask(i, &bl, &br, &bt, &bb);
+			ctil_win_fit_client_in_work_area(w > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)w,
+							 h > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)h,
+							 wa_r - wa_l, wa_b - wa_t, bl + br, bt + bb, &cw, &ch);
+			ctil_win_place_in_work_area(wa_l, wa_t, wa_r, wa_b,
+						    win_x[i] - bl, win_y[i] - bt,
+						    (int32_t)cw + bl + br, (int32_t)ch + bt + bb,
+						    user_moved[i], &nx, &ny);
+			if (nx != win_x[i] - bl || ny != win_y[i] - bt) {
+				v[0] = (uint32_t)nx;
+				v[1] = (uint32_t)ny;
+				v[2] = cw;
+				v[3] = ch;
+				placed_x[i] = nx + bl;
+				placed_y[i] = ny + bt;
+				placed_ok[i] = 1;
+				xcb_configure_window(conn, window[i],
+						     XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y |
+						     XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, v);
+			} else {
+				v[0] = cw;
+				v[1] = ch;
+				xcb_configure_window(conn, window[i], XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, v);
 			}
-			v[0] = w ? (uint32_t)w : 1;
-			v[1] = h ? (uint32_t)h : 1;
-			xcb_configure_window(conn, window[i], XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, v);
 		}
 		s->want[CTIL_WIN_WANT_FIT][i] = 0;
 	}

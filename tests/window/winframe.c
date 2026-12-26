@@ -739,6 +739,79 @@ int main(void)
 			CTIL_N(win_close)(0);
 			CHECK(close_sc.refcount == 1, "win_close swapchain refcount %ld, want 1", (long)close_sc.refcount);
 		}
+		/* Live Win32 fit/placement regression (#5263): outer size held to work area, unmoved re-centres, moved clamps. */
+		{
+			MONITORINFO mi;
+			RECT wr, wa;
+			int32_t wx = 0, wy = 0;
+			uint32_t wa_w, wa_h;
+			CHECK(CTIL_N(win_open)(0, 320, 240, 0) == 0, "win_raw open for fit test failed");
+			CHECK(CTIL_N(win_dxgi_hwnd)(0, (void **)&hwnd) == 0 && hwnd != NULL, "fit test hwnd failed");
+			mi.cbSize = sizeof mi;
+			if (hwnd && GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi) &&
+			    mi.rcWork.right > mi.rcWork.left && mi.rcWork.bottom > mi.rcWork.top) {
+				wa = mi.rcWork;
+				wa_w = (uint32_t)(wa.right - wa.left);
+				wa_h = (uint32_t)(wa.bottom - wa.top);
+				/* Grow via WANT_FIT to full work-area dimensions: outer frame must still fit & re-centre. */
+				CTIL_N(host_win_want)(0, CTIL_WIN_WANT_FIT, (wa_w & 0xFFFFu) | ((wa_h & 0xFFFFu) << 16));
+				CTIL_N(host_win_pump)();
+				Sleep(50);
+				CTIL_N(host_win_pump)();
+				CHECK(GetWindowRect(hwnd, &wr), "fit GetWindowRect failed");
+				CHECK(wr.left >= wa.left && wr.top >= wa.top &&
+				      wr.right <= wa.right && wr.bottom <= wa.bottom,
+				      "unmoved fit left work area: rect=(%ld,%ld,%ld,%ld) wa=(%ld,%ld,%ld,%ld)",
+				      wr.left, wr.top, wr.right, wr.bottom, wa.left, wa.top, wa.right, wa.bottom);
+				ctil_win_center_in_work_area((int32_t)wa.left, (int32_t)wa.top,
+							     (int32_t)wa.right, (int32_t)wa.bottom,
+							     (int32_t)(wr.right - wr.left), (int32_t)(wr.bottom - wr.top),
+							     &wx, &wy);
+				CHECK(wr.left == wx && wr.top == wy,
+				      "unmoved fit not re-centred: got (%ld,%ld), want (%d,%d)",
+				      wr.left, wr.top, wx, wy);
+
+				/* Shrink, move near bottom-right (simulating user drag), then grow: must clamp, not re-centre. */
+				CTIL_N(host_win_want)(0, CTIL_WIN_WANT_FIT, 320u | (240u << 16));
+				CTIL_N(host_win_pump)();
+				Sleep(50);
+				CTIL_N(host_win_pump)();
+				if (wa_w > 700 && wa_h > 550) {
+					SetWindowPos(hwnd, NULL, wa.right - 360, wa.bottom - 300, 0, 0,
+						     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+					Sleep(50);
+					CTIL_N(host_win_pump)();
+					CTIL_N(host_win_want)(0, CTIL_WIN_WANT_FIT, 640u | (480u << 16));
+					CTIL_N(host_win_pump)();
+					Sleep(50);
+					CTIL_N(host_win_pump)();
+					CHECK(GetWindowRect(hwnd, &wr), "moved fit GetWindowRect failed");
+					CHECK(wr.left >= wa.left && wr.top >= wa.top &&
+					      wr.right <= wa.right && wr.bottom <= wa.bottom,
+					      "moved fit left work area: rect=(%ld,%ld,%ld,%ld) wa=(%ld,%ld,%ld,%ld)",
+					      wr.left, wr.top, wr.right, wr.bottom, wa.left, wa.top, wa.right, wa.bottom);
+					CHECK(wr.right == wa.right && wr.bottom == wa.bottom,
+					      "moved fit should clamp to bottom-right edge: rect=(%ld,%ld,%ld,%ld) wa=(%ld,%ld,%ld,%ld)",
+					      wr.left, wr.top, wr.right, wr.bottom, wa.left, wa.top, wa.right, wa.bottom);
+				}
+			}
+			CTIL_N(win_close)(0);
+
+			/* Oversized initial open must also clamp outer size to work area. */
+			CHECK(CTIL_N(win_open)(0, 4000, 3000, 0) == 0, "win_raw oversized open failed");
+			CHECK(CTIL_N(win_dxgi_hwnd)(0, (void **)&hwnd) == 0 && hwnd != NULL, "oversized hwnd failed");
+			if (hwnd && GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi) &&
+			    mi.rcWork.right > mi.rcWork.left && mi.rcWork.bottom > mi.rcWork.top) {
+				wa = mi.rcWork;
+				CHECK(GetWindowRect(hwnd, &wr), "oversized GetWindowRect failed");
+				CHECK(wr.left >= wa.left && wr.top >= wa.top &&
+				      wr.right <= wa.right && wr.bottom <= wa.bottom,
+				      "oversized open left work area: rect=(%ld,%ld,%ld,%ld) wa=(%ld,%ld,%ld,%ld)",
+				      wr.left, wr.top, wr.right, wr.bottom, wa.left, wa.top, wa.right, wa.bottom);
+			}
+			CTIL_N(win_close)(0);
+			printf("live win32 fit/placement: ok\n");
+		}
 		CHECK(t_vblanks > 0, "missing vblanks check sanity");
 	}
 #endif

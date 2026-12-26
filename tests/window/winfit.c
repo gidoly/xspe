@@ -9,8 +9,23 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "winfit.h"
+#include "window.h"
 
 static int fails;
+
+static void want_i32(const char *what, int32_t a, int32_t b, int32_t ea, int32_t eb)
+{
+	int ok = a == ea && b == eb;
+	printf("%s: %d %d%s\n", what, a, b, ok ? "" : " (wrong)");
+	fails += !ok;
+}
+
+static void want_u32(const char *what, uint32_t a, uint32_t b, uint32_t ea, uint32_t eb)
+{
+	int ok = a == ea && b == eb;
+	printf("%s: %u %u%s\n", what, a, b, ok ? "" : " (wrong)");
+	fails += !ok;
+}
 
 static void want(const char *what, const uint32_t *got, uint32_t a, uint32_t b, uint32_t c, uint32_t d)
 {
@@ -55,6 +70,62 @@ int main(void)
 						       wh, pw, ph, r[0], r[1], r[2], r[3], b[0], b[1], b[2], b[3]);
 					fails += bad;
 				}
+	{
+		uint32_t cw = 0, ch = 0;
+		int32_t px = 0, py = 0;
+		/* Client + Win32 frame chrome (16x39) held to 1920x1040 work area, 16:9 aspect kept. */
+		ctil_win_fit_client_in_work_area(1920, 1080, 1920, 1040, 16, 39, &cw, &ch);
+		want_u32("fit 16:9 with chrome in 1920x1040", cw, ch, 1779, 1001);
+		/* Fits without scaling when outer size <= work area. */
+		ctil_win_fit_client_in_work_area(1280, 720, 1920, 1040, 16, 39, &cw, &ch);
+		want_u32("fit 1280x720 with chrome in 1920x1040", cw, ch, 1280, 720);
+		/* Width-limited ultrawide with chrome. */
+		ctil_win_fit_client_in_work_area(2560, 1080, 1920, 1040, 16, 39, &cw, &ch);
+		want_u32("fit 2560x1080 with chrome in 1920x1040", cw, ch, 1904, 803);
+		/* Unknown work area (0x0) leaves size unchanged. */
+		ctil_win_fit_client_in_work_area(1920, 1080, 0, 0, 16, 39, &cw, &ch);
+		want_u32("fit with unknown work area", cw, ch, 1920, 1080);
+		/* Degenerate work area smaller than chrome clamps to 1x1 without underflow. */
+		ctil_win_fit_client_in_work_area(640, 480, 10, 20, 16, 39, &cw, &ch);
+		want_u32("fit degenerate tiny work area", cw, ch, 1, 1);
+
+		/* Placement after programmatic resize: unmoved -> re-centred; moved -> kept if inside, clamped if out. */
+		ctil_win_place_in_work_area(0, 0, 1920, 1040, 760, 400, 1296, 759, 0, &px, &py);
+		want_i32("place unmoved grown window", px, py, 312, 140);
+		ctil_win_place_in_work_area(0, 0, 1920, 1040, 100, 100, 800, 600, 1, &px, &py);
+		want_i32("place moved window still inside", px, py, 100, 100);
+		ctil_win_place_in_work_area(0, 0, 1920, 1040, 1400, 700, 800, 600, 1, &px, &py);
+		want_i32("place moved window clamped bottom-right", px, py, 1120, 440);
+		ctil_win_place_in_work_area(0, 0, 1920, 1040, -50, -10, 800, 600, 1, &px, &py);
+		want_i32("place moved window clamped top-left", px, py, 0, 0);
+		ctil_win_place_in_work_area(-1920, 0, 0, 1080, -500, 600, 800, 600, 1, &px, &py);
+		want_i32("place moved window negative monitor", px, py, -800, 480);
+		ctil_win_place_in_work_area(100, 50, 900, 650, 400, 300, 1280, 720, 1, &px, &py);
+		want_i32("place moved oversized window clamp", px, py, 100, 50);
+
+		/* Grid sweep: fitted outer size never exceeds work area, aspect preserved to a pixel, placed window whole. */
+		for (int32_t waw = 640; waw <= 2560; waw += 384)
+			for (int32_t wah = 480; wah <= 1440; wah += 320)
+				for (uint32_t pw = 320; pw <= 2560; pw += 320)
+					for (uint32_t ph = 240; ph <= 1440; ph += 240) {
+						int32_t fw = 16, fh = 39;
+						ctil_win_fit_client_in_work_area(pw, ph, waw, wah, fw, fh, &cw, &ch);
+						int32_t ow = (int32_t)cw + fw, oh = (int32_t)ch + fh;
+						int bad = ow > waw || oh > wah ||
+							  absd((int64_t)cw * ph - (int64_t)ch * pw) > (int64_t)(pw > ph ? pw : ph);
+						for (int moved = 0; moved <= 1 && !bad; moved++) {
+							ctil_win_place_in_work_area(100, 50, 100 + waw, 50 + wah,
+										    100 + waw - 200, 50 + wah - 150,
+										    ow, oh, moved, &px, &py);
+							if (px < 100 || py < 50 || px + ow > 100 + waw || py + oh > 50 + wah)
+								bad = 1;
+						}
+						if (bad && fails < 8)
+							printf("fit/place wa %dx%d pic %ux%u -> client %ux%u pos %d,%d (wrong)\n",
+							       waw, wah, pw, ph, cw, ch, px, py);
+						fails += bad;
+					}
+	}
 	printf("winfit: %s\n", fails ? "FAIL" : "PASS");
 	return fails != 0;
 }

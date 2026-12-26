@@ -23,9 +23,9 @@ if(CMAKE_C_COMPILER_ID MATCHES "Clang" AND NOT CMAKE_CROSSCOMPILING AND UNIX)
     endif()
     add_test(NAME window_cocoa COMMAND window_cocoa)
 endif()
-# the picture in its aspect (winfit.h: android's window back end's buffer and its composer's geometry), on the host
+# the picture in its aspect (winfit.h) and work-area outer-size fit/placement arithmetic (window.h), on the host
 add_executable(window_winfit ${window_t}/winfit.c)
-target_include_directories(window_winfit PRIVATE ${window_rt})
+target_include_directories(window_winfit PRIVATE ${window_rt} ${window_rt}/../common)
 add_test(NAME window_winfit COMMAND window_winfit)
 # a machine's screens as definitions (cmake/window.cmake) come through the shell as they are (screendefs.cmake)
 add_test(NAME window_screen_defs COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -P ${window_t}/screendefs.cmake)

@@ -132,6 +132,10 @@ static uint32_t asked_mode[CTIL_WIN_N];
 static RECT windowed_rect[CTIL_WIN_N];      /* fallback rect before full screen when GetWindowPlacement fails */
 static WINDOWPLACEMENT windowed_place[CTIL_WIN_N];
 static int windowed_place_ok[CTIL_WIN_N];
+static int user_moved[CTIL_WIN_N];
+static int self_move[CTIL_WIN_N];
+static LONG placed_x[CTIL_WIN_N], placed_y[CTIL_WIN_N];
+static int placed_ok[CTIL_WIN_N];
 static uint32_t cursor_want[CTIL_WIN_N];
 /* the picture: a DIB section a window, its memory DC */
 static HBITMAP dib[CTIL_WIN_N];
@@ -761,6 +765,21 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 		note(i, CTIL_WIN_EV_MAXIMISE, wp == SIZE_MAXIMIZED ? 1 : 0);
 		note(i, CTIL_WIN_EV_RESIZE, (uint32_t)(LOWORD(lp)) | (uint32_t)HIWORD(lp) << 16);
 		return 0;
+	case WM_MOVE:
+		if (!self_move[i] && CTIL_N(win).mode[i] == CTIL_WIN_WINDOWED &&
+		    !IsIconic(hwnd) && !IsZoomed(hwnd)) {
+			RECT wr;
+			if (GetWindowRect(hwnd, &wr)) {
+				if (!placed_ok[i]) {
+					placed_x[i] = wr.left;
+					placed_y[i] = wr.top;
+					placed_ok[i] = 1;
+				} else if (wr.left != placed_x[i] || wr.top != placed_y[i]) {
+					user_moved[i] = 1;
+				}
+			}
+		}
+		return 0;
 	case WM_SETFOCUS:
 		note(i, CTIL_WIN_EV_FOCUS, 1);
 		return 0;
@@ -855,14 +874,26 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 }
 
 /* window I at W x H (logical) of client area, or the largest of its shape its monitor's work area takes */
+static void frame_insets(DWORD style, DWORD ex_style, int32_t *fw, int32_t *fh)
+{
+	RECT r;
+	r.left = r.top = r.right = r.bottom = 0;
+	AdjustWindowRectEx(&r, style, FALSE, ex_style);
+	*fw = (int32_t)(r.right - r.left);
+	*fh = (int32_t)(r.bottom - r.top);
+}
+
 static void fit(uint32_t i, uint32_t width, uint32_t height)
 {
 	MONITORINFO mi;
-	RECT wa, r;
+	RECT wa, r, cur;
 	uint32_t q16 = CTIL_N(win).scale_q16[i];
 	uint64_t w = q16 && q16 != 65536 ? ((uint64_t)width * q16 + 32768) >> 16 : width;
 	uint64_t h = q16 && q16 != 65536 ? ((uint64_t)height * q16 + 32768) >> 16 : height;
 	DWORD style = (DWORD)GetWindowLongPtrW(window[i], GWL_STYLE);
+	DWORD ex_style = (DWORD)GetWindowLongPtrW(window[i], GWL_EXSTYLE);
+	int32_t fw = 0, fh = 0, out_w, out_h;
+	uint32_t cw, ch;
 	int have_wa = 0;
 	if (!w)
 		w = 1;
@@ -876,23 +907,36 @@ static void fit(uint32_t i, uint32_t width, uint32_t height)
 	} else if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0) && wa.right > wa.left && wa.bottom > wa.top) {
 		have_wa = 1;
 	}
-	if (have_wa) {
-		uint64_t aw = (uint64_t)(wa.right - wa.left), ah = (uint64_t)(wa.bottom - wa.top);
-		if (w > aw || h > ah) {
-			if (w * ah > h * aw) {
-				h = h * aw / w;
-				w = aw;
-			} else {
-				w = w * ah / h;
-				h = ah;
-			}
-		}
-	}
+	frame_insets(style, ex_style, &fw, &fh);
+	ctil_win_fit_client_in_work_area(w > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)w,
+					 h > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)h,
+					 have_wa ? (int32_t)(wa.right - wa.left) : 0,
+					 have_wa ? (int32_t)(wa.bottom - wa.top) : 0, fw, fh, &cw, &ch);
 	r.left = r.top = 0;
-	r.right = (LONG)w;
-	r.bottom = (LONG)h;
-	AdjustWindowRect(&r, style, FALSE);
-	SetWindowPos(window[i], NULL, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+	r.right = (LONG)cw;
+	r.bottom = (LONG)ch;
+	AdjustWindowRectEx(&r, style, FALSE, ex_style);
+	out_w = (int32_t)(r.right - r.left);
+	out_h = (int32_t)(r.bottom - r.top);
+	if (have_wa && GetWindowRect(window[i], &cur)) {
+		int32_t nx, ny;
+		ctil_win_place_in_work_area((int32_t)wa.left, (int32_t)wa.top,
+					    (int32_t)wa.right, (int32_t)wa.bottom,
+					    (int32_t)cur.left, (int32_t)cur.top,
+					    out_w, out_h, user_moved[i], &nx, &ny);
+		self_move[i]++;
+		SetWindowPos(window[i], NULL, nx, ny, out_w, out_h, SWP_NOZORDER | SWP_NOACTIVATE);
+		self_move[i]--;
+		if (GetWindowRect(window[i], &cur)) {
+			placed_x[i] = cur.left;
+			placed_y[i] = cur.top;
+			placed_ok[i] = 1;
+		}
+	} else {
+		self_move[i]++;
+		SetWindowPos(window[i], NULL, 0, 0, out_w, out_h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+		self_move[i]--;
+	}
 }
 
 /* window I in MODE: full screen and borderless are both a popup over its monitor (the display's mode is not changed:
@@ -915,21 +959,39 @@ static void set_mode(uint32_t i, uint32_t m)
 			GetWindowRect(h, &windowed_rect[i]);
 		}
 		note(i, CTIL_WIN_EV_MODE, m);
+		self_move[i]++;
 		SetWindowLongPtrW(h, GWL_STYLE, WS_POPUP | WS_VISIBLE);
 		SetWindowPos(h, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
 			     mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_FRAMECHANGED);
+		self_move[i]--;
 	} else if (windowed_place_ok[i]) {
+		RECT wr;
 		note(i, CTIL_WIN_EV_MODE, m);
+		self_move[i]++;
 		/* leave WS_MAXIMIZE off here so SetWindowPlacement applies SW_SHOWMAXIMIZED and fires WM_SIZE */
 		SetWindowLongPtrW(h, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
 		SetWindowPlacement(h, &windowed_place[i]);
 		SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0,
 			     SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+		self_move[i]--;
+		if (!IsIconic(h) && !IsZoomed(h) && GetWindowRect(h, &wr)) {
+			placed_x[i] = wr.left;
+			placed_y[i] = wr.top;
+			placed_ok[i] = 1;
+		}
 	} else {
 		RECT *r = &windowed_rect[i];
+		RECT wr;
 		note(i, CTIL_WIN_EV_MODE, m);
+		self_move[i]++;
 		SetWindowLongPtrW(h, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
 		SetWindowPos(h, HWND_NOTOPMOST, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_FRAMECHANGED);
+		self_move[i]--;
+		if (!IsIconic(h) && !IsZoomed(h) && GetWindowRect(h, &wr)) {
+			placed_x[i] = wr.left;
+			placed_y[i] = wr.top;
+			placed_ok[i] = 1;
+		}
 	}
 }
 
@@ -946,7 +1008,8 @@ static void apply_wants(void)
 		if (m <= CTIL_WIN_BORDERLESS)
 			set_mode(i, m);
 		if (f && s->mode[i] == CTIL_WIN_WINDOWED) {
-			if (!(CTIL_N(win_load32)(&s->flags[i]) & CTIL_WIN_MAXIMISED))
+			if (!(CTIL_N(win_load32)(&s->flags[i]) & (CTIL_WIN_MAXIMISED | CTIL_WIN_MINIMISED)) &&
+			    !IsIconic(window[i]) && !IsZoomed(window[i]))
 				fit(i, f & 0xFFFF, f >> 16);
 			s->want[CTIL_WIN_WANT_FIT][i] = 0;
 		}
@@ -980,31 +1043,25 @@ static void make_window(void)
 {
 	uint32_t i = req.i;
 	DWORD style = WS_OVERLAPPEDWINDOW;
-	RECT r;
+	RECT r, wa, wr;
 	int32_t x = (int32_t)CW_USEDEFAULT, y = (int32_t)CW_USEDEFAULT;
+	int32_t fw = 0, fh = 0;
+	uint32_t cw, ch;
+	int have_wa = 0;
 	windowed_place_ok[i] = 0;
-	r.left = r.top = 0;
-	r.right = (LONG)req.w;
-	r.bottom = (LONG)req.h;
-	AdjustWindowRect(&r, style, FALSE);
+	user_moved[i] = 0;
+	self_move[i] = 0;
+	placed_ok[i] = 0;
 #if CTIL_WIN_N > 1 && CTIL_SCREENS > 1
-	{
-		/* a multiplexer's windows where the layout puts them (window.c win_place), in the work area */
-		RECT wa;
-		CTIL_N(win_place)(i, req.w, req.h, &x, &y);
-		if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0)) {
-			x += wa.left;
-			y += wa.top;
-		}
-	}
+	if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0) &&
+	    wa.right > wa.left && wa.bottom > wa.top)
+		have_wa = 1;
 #else
 	{
 		/* one window belongs in the middle of the work area of the monitor with the cursor */
 		POINT cur;
 		HMONITOR mon = NULL;
 		MONITORINFO mi;
-		RECT wa;
-		int have_wa = 0;
 		mi.cbSize = sizeof mi;
 		if (GetCursorPos(&cur))
 			mon = MonitorFromPoint(cur, MONITOR_DEFAULTTONEAREST);
@@ -1020,14 +1077,40 @@ static void make_window(void)
 			   wa.right > wa.left && wa.bottom > wa.top) {
 			have_wa = 1;
 		}
-		if (have_wa)
-			ctil_win_center_in_work_area((int32_t)wa.left, (int32_t)wa.top,
-						     (int32_t)wa.right, (int32_t)wa.bottom,
-						     (int32_t)(r.right - r.left), (int32_t)(r.bottom - r.top), &x, &y);
 	}
 #endif
+	frame_insets(style, 0, &fw, &fh);
+	ctil_win_fit_client_in_work_area(req.w, req.h,
+					 have_wa ? (int32_t)(wa.right - wa.left) : 0,
+					 have_wa ? (int32_t)(wa.bottom - wa.top) : 0, fw, fh, &cw, &ch);
+	r.left = r.top = 0;
+	r.right = (LONG)cw;
+	r.bottom = (LONG)ch;
+	AdjustWindowRectEx(&r, style, FALSE, 0);
+#if CTIL_WIN_N > 1 && CTIL_SCREENS > 1
+	{
+		/* a multiplexer's windows where the layout puts them (window.c win_place), in the work area */
+		CTIL_N(win_place)(i, cw, ch, &x, &y);
+		if (have_wa) {
+			x += (int32_t)wa.left;
+			y += (int32_t)wa.top;
+			ctil_win_place_in_work_area((int32_t)wa.left, (int32_t)wa.top,
+						    (int32_t)wa.right, (int32_t)wa.bottom, x, y,
+						    (int32_t)(r.right - r.left), (int32_t)(r.bottom - r.top),
+						    1, &x, &y);
+		}
+		user_moved[i] = 1;
+	}
+#else
+	if (have_wa)
+		ctil_win_center_in_work_area((int32_t)wa.left, (int32_t)wa.top,
+					     (int32_t)wa.right, (int32_t)wa.bottom,
+					     (int32_t)(r.right - r.left), (int32_t)(r.bottom - r.top), &x, &y);
+#endif
+	self_move[i]++;
 	window[i] = CreateWindowExW(0, class_name, L"", style, x, y, r.right - r.left, r.bottom - r.top, NULL, NULL,
 				    instance, NULL);
+	self_move[i]--;
 	if (!window[i]) {
 		fprintf(stderr, "window: CreateWindowExW: error %lu\n", (unsigned long)GetLastError());
 		req.result = -1;
@@ -1049,10 +1132,17 @@ static void make_window(void)
 		note(i, CTIL_WIN_EV_SCALE, q16);
 	}
 	note(i, CTIL_WIN_EV_REFRESH, refresh_mhz(window[i]));
+	self_move[i]++;
 	ShowWindow(window[i], SW_SHOWNORMAL);
 	/* First ShowWindow in a process obeys STARTUPINFO.wShowWindow (SW_HIDE under piped runners). */
 	if (!IsWindowVisible(window[i]))
 		ShowWindow(window[i], SW_SHOWNORMAL);
+	self_move[i]--;
+	if (GetWindowRect(window[i], &wr)) {
+		placed_x[i] = wr.left;
+		placed_y[i] = wr.top;
+		placed_ok[i] = 1;
+	}
 	if (req.flags & CTIL_WIN_OPEN_FULLSCREEN)
 		set_mode(i, CTIL_WIN_BORDERLESS);
 	GetClientRect(window[i], &r);
@@ -1085,6 +1175,9 @@ static DWORD WINAPI pump_main(void *arg)
 				if (window[m.wParam]) {
 					DestroyWindow(window[m.wParam]);
 					window[m.wParam] = NULL;
+					user_moved[m.wParam] = 0;
+					self_move[m.wParam] = 0;
+					placed_ok[m.wParam] = 0;
 				}
 				SetEvent(answer);
 				continue;
