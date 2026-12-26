@@ -1171,6 +1171,28 @@
           (check "dx12 stride 4 not padded" (gfx-ref vg2 vertex-binding 0 stride) 4)
           (check "dx12 align-2 second attr keeps offset 2" (gfx-ref vg2 vertex-attribute 1 offset) 2))))
 
+    ;; 18. dx12-srgb-format-p declarative check + non-depth R32_FLOAT comparison sampler bind
+    ;; (R32_FLOAT / R16_UNORM / D32_FLOAT allowed; _SRGB refused by D3D12 SampleCmp).
+    (check "dx12-srgb-format-p true for R8G8B8A8_UNORM_SRGB"
+           (dx12-srgb-format-p (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM_SRGB")) t)
+    (check "dx12-srgb-format-p true for BC1_UNORM_SRGB"
+           (dx12-srgb-format-p (dx12-value "DXGI_FORMAT_BC1_UNORM_SRGB")) t)
+    (check "dx12-srgb-format-p nil for R32_FLOAT"
+           (dx12-srgb-format-p (dx12-value "DXGI_FORMAT_R32_FLOAT")) nil)
+    (check "dx12-srgb-format-p nil for R16_UNORM"
+           (dx12-srgb-format-p (dx12-value "DXGI_FORMAT_R16_UNORM")) nil)
+    (check "dx12-srgb-format-p nil for R32_UINT"
+           (dx12-srgb-format-p (dx12-value "DXGI_FORMAT_R32_UINT")) nil)
+    (check "dx12-srgb-format-p nil for D32_FLOAT"
+           (dx12-srgb-format-p (dx12-value "DXGI_FORMAT_D32_FLOAT")) nil)
+    (let* ((f32 (dx12-value "DXGI_FORMAT_R32_FLOAT"))
+           (img (host-dx12p-texture 4 4 1 1 1 f32 0))
+           (srv (present-srv img f32 0 5768 1))
+           (smp (present-sampler p g 0 1 #x5A5A5A5A)))
+      (present-unit-bind 0 srv smp)
+      (check "dx12 non-depth R32_FLOAT shadow SRV+cmp-sampler bind"
+             (and (> img 0) (> srv 0) (> smp 0)) t))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

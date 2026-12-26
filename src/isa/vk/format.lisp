@@ -651,6 +651,30 @@
                collect `(,(tf-code f) ,(tf-code sf)))
      (otherwise 0)))
 
+(defmacro vk-srgb-format-p (vkformat)
+  "is VKFORMAT an _SRGB or _SRGB_BLOCK format?"
+  `(case ,vkformat
+     (,(loop for f in *texfmts*
+             for name = (and (tf-host f) (tf-name f))
+             when (and name (search "_SRGB" name))
+               collect (tf-code f))
+      t)
+     (otherwise nil)))
+
+(defmacro vk-compare-format-p (vkformat)
+  "does VKFORMAT support depth-compare sampling (:compare) on this Vulkan target?"
+  (let ((spec-p (equal (and *vk-format-support* (gethash :model *vk-format-support*)) "spec"))
+        (one-of (apply #'append *vk-spec-one-of*)))
+    `(case ,vkformat
+       (,(loop for f in *texfmts*
+               for name = (and (tf-host f) (tf-name f))
+               when (and name
+                         (or (member :compare (getf (tf-props f) :features))
+                             (and spec-p (member name one-of :test #'string=))))
+                 collect (tf-code f))
+        t)
+       (otherwise nil))))
+
 (defmacro vk-depth-format-p (vkformat)
   "is VKFORMAT a depth (or depth/stencil) format?"
   `(case ,vkformat

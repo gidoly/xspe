@@ -350,6 +350,17 @@
                collect `(,(tf-code f) ,(tf-code sf)))
      (otherwise 0)))
 
+(defmacro dx12-srgb-format-p (dxgiformat)
+  "is DXGIFORMAT an _SRGB format?"
+  `(case ,dxgiformat
+     (,(loop for f in *texfmts*
+             for name = (and (tf-host f) (tf-name f))
+             when (and name (>= (length name) 5)
+                       (string= name "_SRGB" :start1 (- (length name) 5)))
+               collect (tf-code f))
+      t)
+     (otherwise nil)))
+
 (defmacro dx12-depth-format-p (dxgiformat)
   "is DXGIFORMAT a depth or depth/stencil format?"
   `(case ,dxgiformat

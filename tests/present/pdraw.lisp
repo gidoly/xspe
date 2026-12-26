@@ -1389,6 +1389,43 @@
                            (gfx-ref rgfx vertex-attribute 0 offset) rh)))))
           (setf (symbol-function 'present-before-flush) orig-bf)
           (gfx-win-wb-reset)))
+      ;; present-format-srgb-p (sibling), present-format-is-srgb-p, and present-format-compare-p
+      (flet ((chk-fmt (label got want)
+               (if (eq got want)
+                   (format t "ok ~A~%" label)
+                   (error "present_pdraw: FAIL ~A: got ~S, want ~S" label got want))))
+        (chk-fmt "vk present-format-srgb-p true for linear R8G8B8A8_UNORM sibling"
+                 (present-format-srgb-p (vk-value VK_FORMAT_R8G8B8A8_UNORM)) t)
+        (chk-fmt "vk present-format-srgb-p nil for R8G8B8A8_SRGB"
+                 (present-format-srgb-p (vk-value VK_FORMAT_R8G8B8A8_SRGB)) nil)
+        (chk-fmt "vk present-format-is-srgb-p true for R8G8B8A8_SRGB"
+                 (present-format-is-srgb-p (vk-value VK_FORMAT_R8G8B8A8_SRGB)) t)
+        (chk-fmt "vk present-format-is-srgb-p true for BC1_RGB_SRGB_BLOCK"
+                 (present-format-is-srgb-p (vk-value VK_FORMAT_BC1_RGB_SRGB_BLOCK)) t)
+        (chk-fmt "vk present-format-is-srgb-p nil for R8G8B8A8_UNORM"
+                 (present-format-is-srgb-p (vk-value VK_FORMAT_R8G8B8A8_UNORM)) nil)
+        (chk-fmt "vk present-format-is-srgb-p nil for R16_UNORM"
+                 (present-format-is-srgb-p (vk-value VK_FORMAT_R16_UNORM)) nil)
+        (chk-fmt "vk present-format-is-srgb-p nil for R32_SFLOAT"
+                 (present-format-is-srgb-p (vk-value VK_FORMAT_R32_SFLOAT)) nil)
+        (chk-fmt "vk present-format-is-srgb-p nil for R32_UINT"
+                 (present-format-is-srgb-p (vk-value VK_FORMAT_R32_UINT)) nil)
+        (chk-fmt "vk present-format-is-srgb-p nil for D32_SFLOAT"
+                 (present-format-is-srgb-p (vk-value VK_FORMAT_D32_SFLOAT)) nil)
+        (chk-fmt "vk present-format-compare-p true for D16_UNORM"
+                 (present-format-compare-p (vk-value VK_FORMAT_D16_UNORM)) t)
+        (chk-fmt "vk present-format-compare-p true for D32_SFLOAT"
+                 (present-format-compare-p (vk-value VK_FORMAT_D32_SFLOAT)) t)
+        (chk-fmt "vk present-format-compare-p nil for R32_SFLOAT"
+                 (present-format-compare-p (vk-value VK_FORMAT_R32_SFLOAT)) nil)
+        (chk-fmt "vk present-format-compare-p nil for R16_UNORM"
+                 (present-format-compare-p (vk-value VK_FORMAT_R16_UNORM)) nil)
+        (chk-fmt "vk present-format-compare-p nil for R8G8B8A8_UNORM"
+                 (present-format-compare-p (vk-value VK_FORMAT_R8G8B8A8_UNORM)) nil)
+        (chk-fmt "vk present-format-compare-p nil for R32_UINT"
+                 (present-format-compare-p (vk-value VK_FORMAT_R32_UINT)) nil)
+        (chk-fmt "vk present-format-compare-p nil for R8G8B8A8_SRGB"
+                 (present-format-compare-p (vk-value VK_FORMAT_R8G8B8A8_SRGB)) nil))
       (present-frame-end p 0)
       (present-close)
       (setq isa.vk:*vk-reference-model* nil)))

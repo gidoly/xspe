@@ -1002,9 +1002,19 @@
   (vk-format-numeric-kind f))
 
 (defun present-format-srgb-p (f)
-  "true when the presenter's format F is an sRGB one"
+  "true when the presenter's format F has an sRGB sibling"
   (declare (type u32 f))
   (/= (vk-srgb-format f) 0))
+
+(defun present-format-is-srgb-p (f)
+  "true when the presenter's format F is itself an _SRGB or _SRGB_BLOCK format"
+  (declare (type u32 f))
+  (vk-srgb-format-p f))
+
+(defun present-format-compare-p (f)
+  "true when the presenter's format F supports depth-comparison sampling (:compare)"
+  (declare (type u32 f))
+  (vk-compare-format-p f))
 
 (defun present-vertex-format (code)
   "the presenter's format of the abstract state's vertex attribute format CODE, 0 for none"

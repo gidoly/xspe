@@ -1209,6 +1209,7 @@
           (multiple-value-bind (base-dxf depth st-dxf) (present:present-dx12gfx-tex-format-info image host-dxf)
             (let* ((reads-st (and depth (/= st-dxf 0) (mxgfx-reads-stencil-p gfx u comps)))
                    (int-p (if (or reads-st (/= (mxgfx-texfmt-num-kind code) 0)) 1 0))
+                   (srgb-p (or (/= (gs texture u srgb) 0) (isa.dx12:dx12-srgb-format-p base-dxf)))
                    (mapping (if depth
                                 (mxgfx-map-swizzle gfx u s present:present-dx12gfx-swizzle-mapping
                                   (mxgfx-depth-swizzle-component s (mxgfx-stencil-component comps) reads-st))
@@ -1217,7 +1218,7 @@
                                (gpu-tex-levels (gs texture u width) (gs texture u height) (gs texture u depth) is-cube (gs texture u levels))))
                    (fc (if shadow 1 0)))
               (declare (type (unsigned-byte 8) int-p fc) (type (unsigned-byte 32) base-dxf st-dxf mapping levels))
-              (if (or (and shadow (or (not depth) (/= int-p 0))) (not (mxgfx-unit-dim-ok-p d3 is-cube is-array dim)))
+              (if (or (and shadow (or (/= int-p 0) srgb-p)) (not (mxgfx-unit-dim-ok-p d3 is-cube is-array dim)))
                   7
                   (let ((rc (mxgfx-with-clamped-sampler gfx u fc int-p
                               (present:present-dx12gfx-bind-sampled-unit

@@ -196,4 +196,20 @@ ok vk cbuf win-used=1 draw 2 reuses offset
 ok vk cbuf win-used=1 draw 2 zero upload growth
 ok vk cbuf win-used=1 draw 2 hit counter
 ok vk cbuf win-used=1 overlapping window write invalidates
+ok vk present-format-srgb-p true for linear R8G8B8A8_UNORM sibling
+ok vk present-format-srgb-p nil for R8G8B8A8_SRGB
+ok vk present-format-is-srgb-p true for R8G8B8A8_SRGB
+ok vk present-format-is-srgb-p true for BC1_RGB_SRGB_BLOCK
+ok vk present-format-is-srgb-p nil for R8G8B8A8_UNORM
+ok vk present-format-is-srgb-p nil for R16_UNORM
+ok vk present-format-is-srgb-p nil for R32_SFLOAT
+ok vk present-format-is-srgb-p nil for R32_UINT
+ok vk present-format-is-srgb-p nil for D32_SFLOAT
+ok vk present-format-compare-p true for D16_UNORM
+ok vk present-format-compare-p true for D32_SFLOAT
+ok vk present-format-compare-p nil for R32_SFLOAT
+ok vk present-format-compare-p nil for R16_UNORM
+ok vk present-format-compare-p nil for R8G8B8A8_UNORM
+ok vk present-format-compare-p nil for R32_UINT
+ok vk present-format-compare-p nil for R8G8B8A8_SRGB
 [exit 0]

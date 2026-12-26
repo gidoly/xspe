@@ -79,7 +79,7 @@
     #:present-tex-format #:present-target-surface-format #:present-format-float-p #:present-format-d24s8-p
     #:present-format-d32fs8-p #:present-tex-host-bytes #:present-tex-host-transform #:present-readback-get
     #:present-unpack-color #:present-gpu-wait #:present-query-count #:present-query-clear #:present-query-room
-    #:present-format-numeric-kind #:present-format-srgb-p #:present-vertex-format #:present-surface-format
+    #:present-format-numeric-kind #:present-format-srgb-p #:present-format-is-srgb-p #:present-format-compare-p #:present-vertex-format #:present-surface-format
     #:present-tex-image-bytes #:present-tex-image-transform #:present-tex-decode-format #:present-tex-decode-bytes
     #:present-tex-set-unit #:present-draw-unit-quad #:present-vkcache-sampler-store
     #:present-target-crop #:present-vkcache-set-unit
