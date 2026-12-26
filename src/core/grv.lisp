@@ -325,7 +325,7 @@
 ;;; workgroup-shared memory, per-invocation local memory, and 4-component typed storage images (declared last: earlier kind numbers stay fixed)
 (defgrv-kind "lds-load" (s a) :u32 :fold nil 0)                                 ; dword at byte A of workgroup memory
 (defgrv-kind "lds-store" (s a v) :state :effect t :fold nil 0)                  ; V to byte A of workgroup memory
-(defgrv-kind "image-load4" (s u v) :tuple :uniform :never :fold nil :cse nil 0) ; IMM = slot | fmt<<8; out 0..3 = rgba
+(defgrv-kind "image-load4" () :tuple :uniform :never :fold nil :cse nil 0)      ; operands s coord...; IMM = slot | fmt<<8 | dim<<16; out 0..3 = rgba
 (defgrv-kind "image-store4" () :state :effect t :fold nil :cse nil 0)           ; operands s coord... r g b a; IMM = slot | fmt<<8 | dim<<16 | mask<<20
 ;; subgroup / 2x2 quad lane operations and per-invocation local memory (declared last: earlier kind numbers stay fixed)
 (defgrv-kind "lane-id" () :u32 :uniform :never :fold nil :hoist t 0)            ; lane index within the 32-lane warp (0..31)

@@ -103,7 +103,8 @@
           isa.nvsass::i2f-r
           isa.nvsass::texs isa.nvsass::tlds isa.nvsass::txq isa.nvsass::tld4s
           isa.nvsass::tex isa.nvsass::tld isa.nvsass::tld4
-          isa.nvsass::tex-b isa.nvsass::tld-b isa.nvsass::txq-b isa.nvsass::tld4-b))
+          isa.nvsass::tex-b isa.nvsass::tld-b isa.nvsass::txq-b isa.nvsass::tld4-b
+          isa.nvsass::suld isa.nvsass::sust))
 
 (defun dx-u32-le (buf off)
   (logior (aref buf off) (ash (aref buf (+ off 1)) 8)
@@ -751,7 +752,34 @@
       (unless (and (= (sm53dio-translate xio (length words) 0 0) 0)
                    (= (sm53dio-why xio) +gpuxl-why-texture+))
         (error "expected integer cube sample refusal"))
-      (setf (sm53dio-out-rt-types xio) 0 (sm53dio-tex-types xio) 0)))
+      (setf (sm53dio-out-rt-types xio) 0 (sm53dio-tex-types xio) 0))
+    ;; Integer SULD/SUST (compute + graphics, i32/u32 including 1D i32 and partial-mask u32) -> validated by dxil.dll in CI
+    (dolist (tc `(("cs-suld-1d-r32i" ,(gfx-code shade-stage compute) 7
+                   ((mov32i :rd 20 :imm32 0)
+                    (suld :rd 16 :ra 20 :mask 15 :dim 1 :bound 1 :raw 0 :offset 8)
+                    (sust :rd 16 :ra 20 :mask 15 :dim 1 :bound 1 :raw 0 :offset 8) (exit)))
+                  ("cs-sust-2d-rgba32ui-m3" ,(gfx-code shade-stage compute) 8
+                   ((mov32i :rd 20 :imm32 0) (mov32i :rd 21 :imm32 0)
+                    (sust :rd 16 :ra 20 :mask 3 :dim 3 :bound 1 :raw 0 :offset 8) (exit)))
+                  ("ps-suld-2d-rgba32i" ,(gfx-code shade-stage fragment) 9
+                   ((mov32i :rd 20 :imm32 0) (mov32i :rd 21 :imm32 0)
+                    (suld :rd 16 :ra 20 :mask 15 :dim 3 :bound 1 :raw 0 :offset 8)
+                    (sust :rd 16 :ra 20 :mask 15 :dim 3 :bound 1 :raw 0 :offset 8) (exit)))))
+      (let* ((tname (first tc)) (stg (second tc)) (sfmt (third tc))
+             (words (dx-prog (fourth tc))) (n (length words))
+             (f (sm53dio-iface xio)))
+        (shade-iface-reset f stg)
+        (when (= stg (gfx-code shade-stage fragment))
+          (shade-iface-output f 0 (gfx-code shade-slot color) 0))
+        (setf (sm53dio-stage xio) stg (sm53dio-surf-formats xio) sfmt)
+        (when (= stg (gfx-code shade-stage compute))
+          (setf (sm53dio-cs-x xio) 4 (sm53dio-cs-y xio) 1 (sm53dio-cs-z xio) 1))
+        (dotimes (i n) (setf (aref (sm53dio-code xio) i) (aref words i)))
+        (let ((len (sm53dio-translate xio n 0 0)))
+          (when (= len 0) (error "~A: failed why=~D" tname (sm53dio-why xio)))
+          (dx-check-container tname (sm53dio-words xio) len)
+          (format t "~A: ok (~D bytes)~%" tname len)))
+      (setf (sm53dio-surf-formats xio) 0)))
 
   ;; 4. Expected refusal checks (word 0 is SM53 scheduling word; word 1 = 0 is invalid encoding)
   (setf (aref (sm53dxl-code xl) 0) 0 (aref (sm53dxl-code xl) 1) 0)
