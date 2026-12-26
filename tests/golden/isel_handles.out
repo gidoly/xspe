@@ -19,6 +19,9 @@ shl-i of a word: not resolved: 0000000000000000
 under P0: not resolved: 0000000000000000
 under !PT: never runs, the write before: B000000000700000
 another register written: B000000000700000
+ald disjoint registers: traced through: 9000000000000082
+ald overwrites handle reg: not resolved: 0000000000000000
+ast writes no GPR: traced through: 9000000000000082
 fadd writes it: not resolved: 0000000000000000
 not written: not resolved: 0000000000000000
 RZ: not resolved: 0000000000000000
