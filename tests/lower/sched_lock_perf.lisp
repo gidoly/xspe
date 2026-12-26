@@ -10,11 +10,32 @@
 
 (in-package :sched)
 
-(declaim (type (unsigned-byte 32) *slp-mode* *slp-done* *slp-ring-turns* *slp-ring-total*))
+(declaim (type (unsigned-byte 32) *slp-mode* *slp-done* *slp-ring-turns* *slp-ring-total*
+               *slp-core-limit* *slp-svc-a* *slp-svc-b* *slp-lo-calls* *slp-hi-done*
+               *slp-hi-seen-lo* *slp-timer-done* *slp-poll-calls*
+               *slp-last-slot* *slp-run-len* *slp-max-run*))
 (defparameter *slp-mode* 0)
 (defparameter *slp-done* 0)
 (defparameter *slp-ring-turns* 0)
 (defparameter *slp-ring-total* 0)
+(defparameter *slp-core-limit* 0)
+(defparameter *slp-svc-a* 0)
+(defparameter *slp-svc-b* 0)
+(defparameter *slp-lo-calls* 0)
+(defparameter *slp-hi-done* 0)
+(defparameter *slp-hi-seen-lo* 0)
+(defparameter *slp-timer-done* 0)
+(defparameter *slp-poll-calls* 0)
+(defparameter *slp-last-slot* 0)
+(defparameter *slp-run-len* 0)
+(defparameter *slp-max-run* 0)
+
+(defun os-host-core-limit () *slp-core-limit*)
+
+(defun os-timeout (slot)
+  (declare (type (unsigned-byte 32) slot))
+  (sched-wake slot 0)
+  nil)
 
 (defun os-call-p (slot)
   (declare (type (unsigned-byte 32) slot) (ignorable slot))
@@ -44,6 +65,51 @@
                    (sched-wake s 0))))
              (setf (aref *thr-state* slot) thread-free))
            (sched-block slot 12 #x3414 0))))
+    ((= *slp-mode* 3)
+     ;; Oversubscribed 1-core equal-priority non-blocking SVC fairness test (slots 40, 41).
+     (if (and (sched-host-core-waiters-p) (= slot *slp-last-slot*))
+         (setq *slp-run-len* (+ *slp-run-len* 1))
+         (setq *slp-last-slot* slot *slp-run-len* (if (sched-host-core-waiters-p) 1 0)))
+     (when (> *slp-run-len* *slp-max-run*)
+       (setq *slp-max-run* *slp-run-len*))
+     (if (= slot 40)
+         (progn
+           (setq *slp-svc-a* (+ *slp-svc-a* 1))
+           (when (>= *slp-svc-a* 4096)
+             (setf (aref *thr-state* slot) thread-free)))
+         (progn
+           (setq *slp-svc-b* (+ *slp-svc-b* 1))
+           (when (>= *slp-svc-b* 4096)
+             (setf (aref *thr-state* slot) thread-free)))))
+    ((= *slp-mode* 4)
+     ;; Higher-priority preemption test (slot 42 prio 40, slot 43 prio 10 on 1 core).
+     (if (= slot 42)
+         (progn
+           (setq *slp-lo-calls* (+ *slp-lo-calls* 1))
+           (when (= *slp-lo-calls* 1)
+             (sched-wake 43 0))
+           ;; Small bounded work per call so OS CV wakeup arrives well before 1 quantum (513 calls).
+           (let ((acc 0))
+             (declare (type (unsigned-byte 32) acc))
+             (dotimes (k 4000)
+               (setq acc (logand (+ acc k 1) #xFFFF)))
+             (when (= acc #x10000) (setq *slp-lo-calls* 0)))
+           (when (>= *slp-lo-calls* 2048)
+             (setf (aref *thr-state* slot) thread-free)))
+         (progn
+           (setq *slp-hi-seen-lo* *slp-lo-calls*
+                 *slp-hi-done* 1)
+           (setf (aref *thr-state* slot) thread-free))))
+    ((= *slp-mode* 5)
+     ;; Timed-sleeper wakeup under continuous non-blocking SVC polling (slot 44 polls, slot 45 wakes at deadline).
+     (if (= slot 44)
+         (progn
+           (setq *slp-poll-calls* (+ *slp-poll-calls* 1))
+           (when (or (/= *slp-timer-done* 0) (>= *slp-poll-calls* 1000000))
+             (setf (aref *thr-state* slot) thread-free)))
+         (progn
+           (setq *slp-timer-done* 1)
+           (setf (aref *thr-state* slot) thread-free))))
     (t
      (setf (aref *thr-state* slot) thread-free)))
   0)
@@ -254,6 +320,139 @@
     (host-sched-signal 8)
     (slp-wait-hosts-clear 8 1)
     (sched-lock-leave))
+
+  ;; 7. Virtual-core keep across non-blocking calls within quantum
+  ;; 7a. Pure unit checks on sched-host-core-keep-turn-p & sched-host-core-higher-waiter-p
+  (sched-lock-enter +sched-lc-loop+)
+  (setq *slp-core-limit* 2 *sched-stop* sched-stop-running *sched-world-stop* 0 *sched-switch* 0)
+  (setf (aref *thr-state* 50) thread-ready (aref *thr-prio* 50) 30 (aref *thr-mask* 50) 1
+        (aref *thr-state* 51) thread-ready (aref *thr-prio* 51) 30 (aref *thr-mask* 51) 1
+        (aref *thr-state* 52) thread-ready (aref *thr-prio* 52) 10 (aref *thr-mask* 52) 1
+        (aref *thr-state* 53) thread-ready (aref *thr-prio* 53) 10 (aref *thr-mask* 53) 2)
+  ;; Equal-prio waiter parked on core 0: keep when core-insns < q, release when core-insns >= q
+  (sched-host-core-parked 51 t)
+  (slp-check (sched-host-core-keep-turn-p 50 0 100 100000) 701)
+  (slp-check (not (sched-host-core-keep-turn-p 50 0 100000 100000)) 702)
+  ;; Explicit yield (*sched-switch* = 1) releases immediately even when core-insns < q
+  (setq *sched-switch* 1)
+  (slp-check (not (sched-host-core-keep-turn-p 50 0 100 100000)) 703)
+  (setq *sched-switch* 0)
+  ;; Affinity change removing core 0 releases immediately
+  (setf (aref *thr-mask* 50) 2)
+  (slp-check (not (sched-host-core-keep-turn-p 50 0 100 100000)) 704)
+  (setf (aref *thr-mask* 50) 1)
+  ;; Strictly higher-priority waiter on different core (core 1 only) does NOT preempt core 0
+  (sched-host-core-parked 53 t)
+  (slp-check (sched-host-core-keep-turn-p 50 0 100 100000) 705)
+  (sched-host-core-parked 53 nil)
+  ;; Strictly higher-priority waiter eligible for core 0 immediately preempts even at core-insns = 0
+  (sched-host-core-parked 52 t)
+  (slp-check (sched-host-core-higher-waiter-p 50 0 2) 706)
+  (slp-check (not (sched-host-core-keep-turn-p 50 0 0 100000)) 707)
+  (sched-host-core-parked 52 nil)
+  (sched-host-core-parked 51 nil)
+  ;; With no waiters parked, core-insns >= q still keeps core
+  (slp-check (sched-host-core-keep-turn-p 50 0 100000 100000) 708)
+  (setf (aref *thr-state* 50) thread-free (aref *thr-state* 51) thread-free
+        (aref *thr-state* 52) thread-free (aref *thr-state* 53) thread-free)
+  (sched-lock-leave)
+
+  ;; 7b. Live oversubscribed 1-core equal-priority non-blocking SVC fairness + >= 5x handoff reduction
+  (setq *slp-core-limit* 1 *slp-mode* 3 *slp-svc-a* 0 *slp-svc-b* 0
+        *slp-last-slot* 0 *slp-run-len* 0 *slp-max-run* 0)
+  (let ((before-futex *sched-conc-futex-sleeps*))
+    (declare (type (unsigned-byte 64) before-futex))
+    (sched-lock-enter +sched-lc-loop+)
+    ;; Park both workers first so they contend simultaneously on core 0 from call 1.
+    (setf (aref *thr-state* 40) thread-waiting (aref *thr-wait* 40) 12 (aref *thr-deadline* 40) no-deadline
+          (aref *thr-prio* 40) 20 (aref *thr-mask* 40) 1 (aref *thr-host* 40) 1
+          (aref *thr-state* 41) thread-waiting (aref *thr-wait* 41) 12 (aref *thr-deadline* 41) no-deadline
+          (aref *thr-prio* 41) 20 (aref *thr-mask* 41) 1 (aref *thr-host* 41) 1)
+    (sched-lock-leave)
+    (let ((r40 (host-sched-start 40)) (r41 (host-sched-start 41)))
+      (declare (type (signed-byte 32) r40 r41))
+      (sched-lock-enter +sched-lc-loop+)
+      (slp-check (= r40 0) 709)
+      (slp-check (= r41 0) 710))
+    (loop while (< (- *sched-conc-futex-sleeps* before-futex) 2) do
+      (sched-lock-wait thread-max 500 +sched-lc-loop+))
+    (let ((turns-before *sched-core-turn*))
+      (declare (type (unsigned-byte 64) turns-before))
+      (sched-wake 40 0)
+      (sched-wake 41 0)
+      (slp-wait-hosts-clear 40 2)
+      (let ((core-turns (- *sched-core-turn* turns-before)))
+        (declare (type (unsigned-byte 64) core-turns))
+        (slp-check (= *slp-svc-a* 4096) 711)
+        (slp-check (= *slp-svc-b* 4096) 712)
+        ;; Without core-keep, 8192 calls cause >= 8192 core releases; with core-keep, 4 <= core-turns < 256
+        ;; and max consecutive burst while peer is parked stays strictly bounded by 1 quantum (<= 514).
+        (slp-check (< core-turns 256) 713)
+        (slp-check (>= core-turns 4) 714)
+        (slp-check (<= *slp-max-run* 514) 715)))
+    (sched-lock-leave))
+
+  ;; 7c. Live higher-priority preemption after 1 non-blocking os-call (tighter than 1 quantum = 513 calls)
+  (setq *slp-core-limit* 1 *slp-mode* 4 *slp-lo-calls* 0 *slp-hi-done* 0 *slp-hi-seen-lo* 0)
+  (let ((before-futex *sched-conc-futex-sleeps*))
+    (declare (type (unsigned-byte 64) before-futex))
+    (sched-lock-enter +sched-lc-loop+)
+    (setf (aref *thr-state* 43) thread-waiting (aref *thr-wait* 43) 12 (aref *thr-deadline* 43) no-deadline
+          (aref *thr-prio* 43) 10 (aref *thr-mask* 43) 1 (aref *thr-host* 43) 1)
+    (sched-lock-leave)
+    (let ((r43 (host-sched-start 43)))
+      (declare (type (signed-byte 32) r43))
+      (sched-lock-enter +sched-lc-loop+)
+      (slp-check (= r43 0) 721))
+    (loop while (< (- *sched-conc-futex-sleeps* before-futex) 1) do
+      (sched-lock-wait thread-max 500 +sched-lc-loop+))
+    (setf (aref *thr-state* 42) thread-ready (aref *thr-prio* 42) 40 (aref *thr-mask* 42) 1 (aref *thr-host* 42) 0)
+    (sched-spawn-arm)
+    (sched-host-spawn-unlocked +sched-lc-loop+)
+    (slp-wait-hosts-clear 42 2)
+    (slp-check (= *slp-hi-done* 1) 722)
+    (slp-check (= *slp-lo-calls* 2048) 723)
+    (slp-check (< *slp-hi-seen-lo* 512) 724)
+    (sched-lock-leave))
+
+  ;; 7d. Live timed-sleeper wakeup under continuous non-blocking SVC polling (zero missed deadlines)
+  (setq *slp-core-limit* 1 *slp-mode* 5 *slp-timer-done* 0 *slp-poll-calls* 0)
+  (sched-lock-enter +sched-lc-loop+)
+  (sched-block 45 12 0 2000)
+  (setf (aref *thr-prio* 45) 10 (aref *thr-mask* 45) 1 (aref *thr-host* 45) 1
+        (aref *thr-state* 44) thread-ready (aref *thr-prio* 44) 20 (aref *thr-mask* 44) 1 (aref *thr-host* 44) 0)
+  (sched-lock-leave)
+  (let ((r45 (host-sched-start 45)))
+    (declare (type (signed-byte 32) r45))
+    (sched-lock-enter +sched-lc-loop+)
+    (slp-check (= r45 0) 731))
+  (sched-spawn-arm)
+  (sched-host-spawn-unlocked +sched-lc-loop+)
+  (slp-wait-hosts-clear 44 2)
+  (slp-check (= *slp-timer-done* 1) 732)
+  (slp-check (< *slp-poll-calls* 1000000) 733)
+  (sched-lock-leave)
+
+  ;; 7e. *sched-switch* preserved across sched-host-spawn-unlocked (even when spawned thread runs) & sched-strengthen
+  (setq *slp-core-limit* 0 *slp-mode* 1 *slp-done* 0)
+  (sched-lock-enter +sched-lc-loop+)
+  (setf (aref *thr-state* 46) thread-ready (aref *thr-host* 46) 0)
+  (setq *sched-switch* 1)
+  (sched-spawn-arm)
+  (sched-host-spawn-unlocked +sched-lc-loop+)
+  (slp-check (= *sched-switch* 1) 741)
+  (setq *sched-switch* 0)
+  (slp-wait-hosts-clear 46 1)
+  (slp-check (= *slp-done* 1) 742)
+  ;; sched-strengthen preserves *sched-switch* set after upgrade and rejects core keep
+  (setq *sched-switch* 1)
+  (sched-strengthen)
+  (slp-check (= *sched-switch* 1) 743)
+  (setf (aref *thr-state* 50) thread-ready (aref *thr-mask* 50) 1)
+  (slp-check (not (sched-host-core-keep-turn-p 50 0 0 100000)) 744)
+  (setf (aref *thr-state* 50) thread-free)
+  (setq *sched-switch* 0)
+  (sched-lock-leave)
 
   (host-write-string "lower_sched_lock_perf: PASS")
   (host-newline)
