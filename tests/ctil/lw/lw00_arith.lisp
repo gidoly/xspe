@@ -1,0 +1,31 @@
+;;;; lw00_arith.lisp - signed/unsigned integers, arithmetic, bitwise, comparisons
+(in-package :core)
+
+(defun test-arith (a b)
+  (declare (type s64 a b))
+  (+ (* a 3) (- b a) (logand (+ a 255) 63) (logior 8 4) (logxor 15 6)
+     (ash 3 4) (ash 64 -2) (truncate 29 5) (rem 29 5) (1+ a) (1- b)))
+
+(defun test-unsigned (u v)
+  (declare (type u32 u v))
+  (+ (logand u #xFFFF) (if (< u v) 100 200) (if (>= v u) 10 20) (if (= u u) 1 0) (if (/= u v) 2 0)))
+
+(defun test-logic (x)
+  (declare (type s64 x))
+  (+ (if (zerop x) 1 0)
+     (if (plusp x) 2 0)
+     (if (minusp x) 4 0)
+     (if (not (= x 0)) 8 0)
+     (if (and (> x -10) (< x 10)) 16 0)
+     (if (or (= x -5) (= x 5)) 32 0)))
+
+(define-entry main "main" ()
+  (host-write-dec (test-arith 7 20)) (host-newline)
+  (host-write-dec (test-arith -12 5)) (host-newline)
+  (host-write-udec (test-unsigned 100 250)) (host-newline)
+  (host-write-udec (test-unsigned 300 50)) (host-newline)
+  (host-write-dec (test-logic 0)) (host-newline)
+  (host-write-dec (test-logic 5)) (host-newline)
+  (host-write-dec (test-logic -5)) (host-newline)
+  (host-write-dec (- 0 42)) (host-newline)
+  nil)

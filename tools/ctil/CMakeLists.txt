@@ -227,7 +227,9 @@ set(ctil_engine_lisp_ctilcore
     ${CMAKE_CURRENT_SOURCE_DIR}/src/eval.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/evprim.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/evseq.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/evfmt.lisp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/evfmt.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ltype.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/lower.lisp)
 # ctil's identity in the names of its caches (cmake/ctilid.cmake, docs/ctil.md "The input digest"): its C, the Lisp it
 # loads first and its engines' Lisp, and the containers' bounds that a flag gives. Not in it, for they change no result:
 # the compiler and its flags, the build CPU's cost model (plancore's, which picks a loop's plan) and the GPU's kernels

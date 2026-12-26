@@ -13,4 +13,6 @@
    #:rd-reset #:rd-text-byte #:rd-read-all #:rd-failed #:rd-fail-arg #:rd-fail-arg2 #:rd-fail-line
    #:rd-heap-full #:rd-ntop #:rd-top #:rd-top-end #:rd-line #:nm-length #:nm-byte-at
    ;; the printer (print.lisp)
-   #:pr-reset #:pr-print #:pr-out-byte))
+   #:pr-reset #:pr-print #:pr-out-byte
+   ;; the lowerer (ltype.lisp, lower.lisp)
+   #:lw-reset #:lw-lower #:lw-length #:lw-out-byte #:lw-failed #:lw-fail-line))
