@@ -741,7 +741,7 @@
   (flet ((w (name &rest fields) (apply #'isa-encode 'isa.a64::a64 name fields)))
     `(progn
        ;; 1. ADRP X8, +0x1000; ADD X9, X8, #0x123; ADD X11, X8, X8; BRK #0 -> folds ADD X9 into immediate MOV
-       ;; 1b. Same 4 insns with ADD X9, X10, #0x123 (X10 not const/aliased) -> must load X10 + add, larger code!
+       ;; 1b. Same 4 insns with ADD X9, X16, #0x123 (X16 not const/aliased, disp32 offset) -> must load X16 + add, larger code!
        (declaim (type (simple-array u32 (4)) *cf-pair-words* *cf-nofold-words* *cf-break-words*
                                              *cf-self-words* *cf-spchain-words*)
                 (type (simple-array u32 (3)) *cf-zreg-words* *cf-w32-words*))
@@ -754,7 +754,7 @@
        (defparameter *cf-nofold-words*
          (make-array 4 :element-type '(unsigned-byte 32)
                        :initial-contents (list ,(w 'isa.a64::adrp :rd 8 :immlo 1 :immhi 0)
-                                               ,(w 'isa.a64::add-addsub-imm-64 :rd 9 :rn 10 :imm12 #x123 :sh 0)
+                                               ,(w 'isa.a64::add-addsub-imm-64 :rd 9 :rn 16 :imm12 #x123 :sh 0)
                                                ,(w 'isa.a64::add-addsub-shift-64 :rd 11 :rn 8 :rm 8 :shift 0 :imm6 0)
                                                ,(w 'isa.a64::brk :imm16 0))))
        ;; 2. ADRP X8, +0x1000; ADD X8, X8, X10; ADD X9, X8, #0x123; BRK #0 -> intervening write invalidates fold!
@@ -819,10 +819,10 @@
     (let ((f0 *rec-const-folds*) (na 0) (nb 0))
       (declare (type u64 f0) (type u32 na nb))
       (hot-zero-cpu *ha* +hot-org+)
-      (setf (aref (isa.a64::a64-x *ha*) 10) #x5500)
+      (setf (aref (isa.a64::a64-x *ha*) 16) #x5500)
       (setq na (a64-run *ha* +hot-none+ 100))
       (hot-zero-cpu *hb* +hot-org+)
-      (setf (aref (isa.a64::a64-x *hb*) 10) #x5500)
+      (setf (aref (isa.a64::a64-x *hb*) 16) #x5500)
       (setq nb (rec-run *hb* +hot-none+ 100) b-nofold *rec-pos*)
       (when (or (/= na nb) (not (hot-same-p *ha* *hb*))
                 (/= (- *rec-const-folds* f0) 0)
