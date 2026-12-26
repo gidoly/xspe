@@ -17,4 +17,5 @@ cls of 16 bytes: vpcmpgtb vpxord vpandd vpshufb vpsrlw vpandd vpshufb vpminub; p
 cls of 4 words: vpsrad vpxord vplzcntd vpsubd; proved
 cls of a word: mov sar xor lzcnt add; proved
 cls of a doubleword: sar xor lzcnt dec; proved
+pure vmap let/cond/when/progn: vplzcntd; proved
 [exit 0]

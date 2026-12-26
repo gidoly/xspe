@@ -341,13 +341,13 @@
                    (before (assoc key base :test #'equal))
                    (p0 (cond (before (cdr before)) ((and (consp key) (eq (car key) :place)) (second key)) (t key)))
                    (d (and place-p lanes (mentions-p v vars) (sx-or-delta v p0))))
-              (if (and d (not (eq d :none)))
-                  (let ((d (sx-or-clean d)))
-                    (push key done)
-                    (push (cons key (sx-logior (cons p0 (loop for k below lanes
-                                                               collect (sublis (funcall lane-of k) d)))))
-                          out))
-                  (push p out))))))
+              (cond ((and (sx-trap-cond-p p) (mentions-p v vars))
+                     (unless lanes (throw 'unsupported :unsupported))
+                     (push (cons key (list 'trap-cond (cons 'or (loop for k below lanes collect (sublis (funcall lane-of k) (second v)))))) out))
+                    ((and d (not (eq d :none)))
+                     (push key done)
+                     (push (cons key (sx-logior (cons p0 (loop for k below lanes collect (sublis (funcall lane-of k) (sx-or-clean d)))))) out))
+                    (t (push p out)))))))
       ;; the writes in the order the body made them, the latest first, as SX keeps them
       (append (nreverse out) base)))
 
@@ -600,27 +600,23 @@
                      (let ((m (list 'vmap lw (list 'lambda (list var) body) iota)))
                        (return-from sx (values (if (= (* lw lanes) 128) m (list 'wrap (* lw lanes) m)) w)))))))))
          (values (cons (car form) (nreverse args)) w)))
-      ;; a VMAP whose lane body writes state (CANON's lane map of a VLANES-LE: match.lisp): the body run with
-      ;; its parameters as symbols, the map of its value, and its writes as its lanes leave them
+      ;; a VMAP whose lane body writes state or has binding/control forms (e.g. :hle FP lanes): run sx-body
+      ;; with its parameters as symbols, and fold any lane writes when present
       ((and *sx-fold-lane-writes*
             (eq (car form) 'vmap) (integerp (second form)) (consp (third form)) (eq (car (third form)) 'lambda)
             (consp (cdr (third form))) (listp (second (third form)))
             (= (length (second (third form))) (length (cdddr form)))
-            (not (lane-body-pure-p (cddr (third form)))))
-       (let* ((lw (second form))
-              (params (second (third form)))
+            (or (not (lane-body-pure-p (cddr (third form))))
+                (mentions-p (cddr (third form)) '(let let* cond when unless progn))))
+       (let* ((lw (second form)) (params (second (third form)))
               (vectors (loop for a in (cdddr form)
                              collect (multiple-value-bind (v w2) (sx a env w) (setq w w2) (sx-primary v))))
               (base w))
          (multiple-value-bind (v w2) (sx-body (remove-if #'declare-form-p (cddr (third form)))
                                               (append (mapcar (lambda (p) (list p p)) params) env) w)
-           (setq w (sx-lane-writes (sx-writes-after w2 base) base params (floor 128 lw)
-                                   (lambda (i)
-                                     (mapcar (lambda (p a)
-                                               (cons p (if (integerp a)
-                                                           (ldb (byte lw (* lw i)) a)
-                                                           (list 'lane-le lw a i))))
-                                             params vectors))))
+           (unless (eq w2 base)
+             (setq w (sx-lane-writes (sx-writes-after w2 base) base params (floor 128 lw)
+                                     (lambda (i) (mapcar (lambda (p a) (cons p (if (integerp a) (ldb (byte lw (* lw i)) a) (list 'lane-le lw a i)))) params vectors)))))
            (values (list* 'vmap lw (list 'lambda params (sx-primary v)) vectors) w))))
       ;; a lambda (a lane map's) as written, its LET variables put in; where its body reads a place the
       ;; instruction wrote before it, the body run on those writes (VU's RNEXT: R written, then its lanes)
