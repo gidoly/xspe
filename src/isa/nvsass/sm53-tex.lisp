@@ -197,31 +197,46 @@
     (t (raise :illegal))))
 
 ;;; ---- TLD4S ([SCARLETNX] execute_TLD4) -------------------------------------------
-(defmacro tld4s-form (comp flags y ref)
-  `(let* ((h (tex-handle)) (tx (reg gpr ra)) (ty ,y) (tr ,ref)
+(defmacro tld4-off-coord (coord handle axis raw shift)
+  "Shift COORD by signed 6-bit texel offset from RAW at SHIFT divided by queried mip-0 extent along AXIS."
+  `(let* ((d (shade-tex-query ,axis ,handle 0))
+          (dw (if (= d 0) 1 d)))
+     (fadd :f32 :rne ,coord (fdiv :f32 :rne (int-to-f :f32 :rne (sext 6 (bit-field ,raw ,shift 6))) (int-to-f :f32 :rne dw)))))
+
+(defmacro tld4s-form (comp flags y ref has-aoffi)
+  `(let* ((h (tex-handle))
+          (rx (reg gpr ra))
+          (ry ,y)
+          (tr ,ref)
+          ,@(when (= has-aoffi 1) '((ao (reg gpr rb))))
+          (tx ,(if (= has-aoffi 1) '(tld4-off-coord rx h 0 ao 0) 'rx))
+          (ty ,(if (= has-aoffi 1) '(tld4-off-coord ry h 1 ao 8) 'ry))
           (c0 (shade-tex-gather 0 h ,(tex-code 'shade-dim 'dim-2d) ,flags ,comp tx ty 0 tr))
           (c1 (shade-tex-gather 1 h ,(tex-code 'shade-dim 'dim-2d) ,flags ,comp tx ty 0 tr))
           (c2 (shade-tex-gather 2 h ,(tex-code 'shade-dim 'dim-2d) ,flags ,comp tx ty 0 tr))
           (c3 (shade-tex-gather 3 h ,(tex-code 'shade-dim 'dim-2d) ,flags ,comp tx ty 0 tr)))
-     (declare (type (unsigned-byte 32) h tx ty tr c0 c1 c2 c3))
+     (declare (type (unsigned-byte 32) h rx ry tr ,@(when (= has-aoffi 1) '(ao)) tx ty c0 c1 c2 c3))
      (if (= f16 1)
          (progn (set-reg gpr rd (tex-halves c0 c1)) (set-reg gpr rd2 (tex-halves c2 c3)))
          (progn (set-reg gpr rd c0) (set-reg gpr (tex-reg rd 1) c1)
                 (set-reg gpr rd2 c2) (set-reg gpr (tex-reg rd2 1) c3)))))
 
-;;; one component's gather, with the compare or not (COMP a literal: the gather names it)
+;;; one component's gather, with optional AOFFI and depth compare (COMP a literal: the gather names it)
 (defmacro tld4s-comp (comp)
-  `(if (= dc 1)
-       (tld4s-form ,comp 2 (reg gpr (tex-reg ra 1)) (reg gpr rb))
-       (tld4s-form ,comp 0 (reg gpr rb) 0)))
+  `(if (= aoffi 1)
+       (if (= dc 1)
+           (tld4s-form ,comp 2 (reg gpr (tex-reg ra 1)) (reg gpr (tex-reg rb 1)) 1)
+           (tld4s-form ,comp 0 (reg gpr (tex-reg ra 1)) 0 1))
+       (if (= dc 1)
+           (tld4s-form ,comp 2 (reg gpr (tex-reg ra 1)) (reg gpr rb) 0)
+           (tld4s-form ,comp 0 (reg gpr rb) 0 0))))
 
 (defsm53 tld4s (:doc "TLD4S: a gather of one component of four texels, to two register pairs")
-  (cond ((= aoffi 1) (raise :not-described))
-        (t (case comp
-             (0 (tld4s-comp 0))
-             (1 (tld4s-comp 1))
-             (2 (tld4s-comp 2))
-             (t (tld4s-comp 3))))))
+  (case comp
+    (0 (tld4s-comp 0))
+    (1 (tld4s-comp 1))
+    (2 (tld4s-comp 2))
+    (t (tld4s-comp 3))))
 
 ;;; ---- TEX, TEX.B ([SCARLETNX] execute_TEX) ---------------------------------------
 ;;; the coordinates from register A (DIMS of them), the level or bias (L 1) and then the reference (DC) from
@@ -416,12 +431,6 @@
         (tex-mask-write c0 c1 c2 c3))))
 
 ;;; ---- TLD4 and TLD4.B ([SCARLETNX] execute_TLD4, shader_tex_tld4) -----------------
-(defmacro tld4-off-coord (coord handle axis raw shift)
-  "Shift COORD by signed 6-bit texel offset from RAW at SHIFT divided by queried mip-0 extent along AXIS."
-  `(let* ((d (shade-tex-query ,axis ,handle 0))
-          (dw (if (= d 0) 1 d)))
-     (fadd :f32 :rne ,coord (fdiv :f32 :rne (int-to-f :f32 :rne (sext 6 (bit-field ,raw ,shift 6))) (int-to-f :f32 :rne dw)))))
-
 (defmacro tld4-emit (dim comp flags handle tx ty tz ref)
   `(let* ((c0 (shade-tex-gather 0 ,handle ,(tex-code 'shade-dim dim) ,flags ,comp ,tx ,ty ,tz ,ref))
           (c1 (shade-tex-gather 1 ,handle ,(tex-code 'shade-dim dim) ,flags ,comp ,tx ,ty ,tz ,ref))

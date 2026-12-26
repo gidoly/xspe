@@ -319,6 +319,10 @@ bfi.cc 32 bits zero clears C/O   00000001
 i2i.cc clears C/O                00000000
 pset.cc clears C/O               00000002
 cset.cc clears C/O               00000002
+hadd2.merge_h0 keeps H1          56784000
+hadd2.merge_h1 keeps H0          45001234
+hadd2.neg_b opposite sign        4500C000
+tld4s.aoffi.dc c0                01215B66
 255 encodings, 255 with semantics
 PASS
 [exit 0]

@@ -173,7 +173,12 @@
     (hi a-signed b-signed) (e size) (e size rd) (imm-sign b50) (imm-sign f51w3 b50 f28w3)
     (neg-a neg-c) (neg-a neg-b neg-c)
     (b28 b29) (b28 f30w2) (b29 f30w2) (b28 b29 f30w2)
-    (b28 b29 f34w13) (b28 b29 f34w13 f30w2) (dim bound raw)))
+    (b28 b29 f34w13) (b28 b29 f34w13 f30w2) (dim bound raw)
+    (b43 b31) (b44 b43) (b30 b31) (b44 b30) (b44 b31) (b43 b30)
+    (b43 b32) (b31 b32) (b44 b32) (b30 b32)
+    (b43 b31 b32) (b44 b43 b31) (b43 b30 b31) (b44 b30 b31) (b44 b43 b32) (b30 b31 b32)
+    (b43 b52) (b44 b52) (b54 b52) (b43 b54) (b43 imm-sign) (b44 imm-sign) (b54 imm-sign)
+    (aoffi f16) (aoffi dc f16)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *sm53-xl-names*

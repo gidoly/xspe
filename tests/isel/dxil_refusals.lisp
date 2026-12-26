@@ -145,7 +145,7 @@
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::sust isa.nvsass::tex isa.nvsass::tld isa.nvsass::txd isa.nvsass::ast
-          isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::iadd3-r isa.nvsass::vmnmx isa.nvsass::tld4
+          isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::iadd3-r isa.nvsass::vmnmx isa.nvsass::tld4 isa.nvsass::tld4s isa.nvsass::hadd2-r
           isa.nvsass::shfl isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::texs isa.nvsass::ipa isa.nvsass::f2f-r isa.nvsass::pixld))
 
 (let ((x (make-sm53dxr-xl)))
@@ -367,6 +367,8 @@
           (sm53dxr-unit-count x) 16)
     (dolist (spec '(("sm53-dxil-ps-vmnmx-imm-sign" #x3B34186061F71A26)
                     ("sm53-dxil-ps-tld4-aoffi2-ptp" #xC8B800E7A0470204)
+                    ("sm53-dxil-ps-hadd2-r-mrg1-neg" #x5D130800AFF72B2B)
+                    ("sm53-dxil-ps-tld4s-aoffi" #xDF0A008020270C06)
                     ("sm53-dxil-ps-stl-rz-1" #xEF5400000007FF1B)
                     ("sm53-dxil-ps-stl-rz-2" #xEF5400000007FF10)))
       (destructuring-bind (label word) spec
@@ -375,6 +377,10 @@
               (aref (sm53dxr-code x) 2) #xE30000000007000F)
         (let ((nb (sm53dxr-translate x 3 0 0)))
           (dxr-check label (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))))
+    (run-sm53 "sm53-dxil-ps-tld4s-aoffi-dc" (gfx-code shade-stage fragment)
+              '((tld4s :rd 0 :rd2 4 :ra 12 :rb 16 :offset 1 :comp 1 :aoffi 1 :dc 1 :f16 0) (exit)) nil)
+    (run-sm53 "sm53-dxil-ps-tld4s-aoffi-f16" (gfx-code shade-stage fragment)
+              '((tld4s :rd 0 :rd2 4 :ra 12 :rb 16 :offset 1 :comp 0 :aoffi 1 :dc 0 :f16 1) (exit)) nil)
     ;; Non-DCE'd SM53 cube-array TEX (#xC1BA0087F0970400, writes R0..R3) -> DXIL TextureCubeArray SRV + non-undef c3
     (shade-iface-reset (sm53dxr-iface x) (gfx-code shade-stage fragment))
     (shade-iface-output (sm53dxr-iface x) 0 (gfx-code shade-slot color) 0)

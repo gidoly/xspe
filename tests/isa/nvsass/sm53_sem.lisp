@@ -621,7 +621,22 @@
     (want "pset.cc clears C/O" (cc) #b0010)
     (setf (sm53-cc cpu) #b1101)
     (run1 cpu 'cset :rd 9 :cc-test 2 :pred-s 7 :cc 1)
-    (want "cset.cc clears C/O" (cc) #b0010)))
+    (want "cset.cc clears C/O" (cc) #b0010)
+    ;; HADD2_R: MERGE_H0 preserves H1, MERGE_H1 preserves H0, neg_b against opposite sign
+    (setr 8 #x40003C00) (setr 9 #x42003C00) (setr 10 #x56781234)
+    (run1 cpu 'hadd2-r :rd 10 :ra 8 :rb 9 :f47w2 0 :f28w2 0 :f49w2 2)
+    (want "hadd2.merge_h0 keeps H1" (r 10) #x56784000)
+    (setr 10 #x9ABC1234)
+    (run1 cpu 'hadd2-r :rd 10 :ra 8 :rb 9 :f47w2 0 :f28w2 0 :f49w2 3)
+    (want "hadd2.merge_h1 keeps H0" (r 10) #x45001234)
+    (setr 8 #x4200BC00) (setr 9 #xC0003C00)
+    (run1 cpu 'hadd2-r :rd 10 :ra 8 :rb 9 :f47w2 0 :f28w2 0 :b31 1 :f49w2 0)
+    (want "hadd2.neg_b opposite sign" (r 10) #x4500C000)
+    ;; TLD4S.AOFFI.DC: depth compare (flags=2, ref from rb+1) with texel offset from rb
+    (setf (aref (sm53-th cpu) 2) 5)
+    (setr 20 #x3F000000) (setr 21 #x3E800000) (setr 22 #x00000002) (setr 23 #x0000000B)
+    (run1 cpu 'tld4s :rd 24 :rd2 26 :ra 20 :rb 22 :offset 2 :comp 1 :aoffi 1 :dc 1 :f16 0)
+    (want "tld4s.aoffi.dc c0" (r 24) #x01215B66)))
 
 (format t "~D encodings, ~D with semantics~%" (length (sm53-encodings)) (length (isa-insns (find-isa 'sm53))))
 (format t "~:[FAIL~;PASS~]~%" (= *fails* 0))
