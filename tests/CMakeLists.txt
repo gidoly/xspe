@@ -486,6 +486,19 @@ add_test(NAME ctil_lower
         -DDRIVER=${xspe_tests}/ctil/lower.lisp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ctil_lower
         -P ${xspe_tests}/ctil/lwcmp.cmake)
 set_tests_properties(ctil_lower PROPERTIES LABELS golden PASS_REGULAR_EXPRESSION "PASS")
+# self-hosting ctilcore (heap+ival+read+rdnum+print) lowered by tools/ctil/src/lower.lisp with zero btil
+file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/ctil_selfhost_core)
+add_test(NAME ctil_selfhost_core
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/ctil_selfhost_core.rsp
+        -DCC=${CMAKE_C_COMPILER}
+        "-DENGINE=${ctil_read_engine}"
+        "-DSTART=${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp|${PROJECT_SOURCE_DIR}/tools/ctil/lisp/clsyms.lisp"
+        "-DSOURCES=${PROJECT_SOURCE_DIR}/tools/ctil/src/package.lisp|${PROJECT_SOURCE_DIR}/tools/ctil/src/heap.lisp|${PROJECT_SOURCE_DIR}/tools/ctil/src/ival.lisp|${PROJECT_SOURCE_DIR}/tools/ctil/src/read.lisp|${PROJECT_SOURCE_DIR}/tools/ctil/src/rdnum.lisp|${PROJECT_SOURCE_DIR}/tools/ctil/src/print.lisp"
+        -DDRIVER=${xspe_tests}/ctil/selfhost.lisp
+        -DHARNESS=${xspe_tests}/ctil/selfhost_harness.c
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ctil_selfhost_core
+        -P ${xspe_tests}/ctil/selfhost.cmake)
+set_tests_properties(ctil_selfhost_core PROPERTIES LABELS golden PASS_REGULAR_EXPRESSION "PASS")
 # ctil in Lisp's 512-bit integers (tools/ctil/src/ival.lisp) against the integers of the Lisp that runs them
 xspe_eval_test(ctil_ival ${PROJECT_SOURCE_DIR}/src/core/package.lisp ${PROJECT_SOURCE_DIR}/src/core/types.lisp
     ${PROJECT_SOURCE_DIR}/src/core/host.lisp ${PROJECT_SOURCE_DIR}/tools/ctil/src/package.lisp
