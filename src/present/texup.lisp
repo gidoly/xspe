@@ -561,7 +561,7 @@
       wb rows full-rows bl bh bd pitch srgb-astc st-off has-ds-stencil
       can-flush gather-slice gather-band band-gy0 band-ngobs)
      &key offset-fn detile-fn stage-band-fn stage-slice-fn
-          read8-fn read16-fn read32-fn read64-fn bswap-fn stencil-read8-fn)
+          read8-fn read16-fn read32-fn read64-fn bswap-fn stencil-read8-fn stencil-slice-fn)
   "Generic Vulkan texture sub-region upload body parameterized by guest tiling and memory-read callbacks."
   `(block present-upload-region
      (multiple-value-bind (at hdr-bytes lin-words)
@@ -645,20 +645,23 @@
              (let ((sat (present-reserve-upload ,p img 0 (wrap 32 (* ,w ,h ,d-slice)) 0 ,can-flush)))
                (declare (type u32 sat))
                (unless (= sat #xFFFFFFFF)
-                 (dotimes (lz ,d-slice)
-                   (let* ((gz (+ ,z-base lz)) (gz64 gz))
-                     (declare (type u32 gz) (type u64 gz64))
-                     (dotimes (y ,h)
-                       (let ((gy (if (= ,gather-band 1) (+ ,y-base y) y)))
-                         (declare (type u32 gy))
-                         (dotimes (x ,w)
-                           (let ((src (wrap 64 (+ ,gva
-                                                  (if (= ,bl 1)
-                                                      (,offset-fn (* x ,bpp) gy gz ,wb ,full-rows ,bh ,bd)
-                                                      (+ (* gz64 pitch-slice) (* y ,pitch) (* x ,bpp)))
-                                                  ,st-off))))
-                             (declare (type u64 src))
-                             (host-vkp-put8 (+ sat (+ x (* y ,w) (* lz ,w ,h))) (,stencil-read8-fn src))))))))
+                 ,(if stencil-slice-fn
+                      `(,stencil-slice-fn sat ,gva (if (= ,gather-band 1) ,y-base 0) ,z-base ,d-slice
+                                          ,w ,h ,bpp ,wb ,full-rows ,pitch ,bl ,bh ,bd ,st-off)
+                      `(dotimes (lz ,d-slice)
+                         (let* ((gz (+ ,z-base lz)) (gz64 gz))
+                           (declare (type u32 gz) (type u64 gz64))
+                           (dotimes (y ,h)
+                             (let ((gy (if (= ,gather-band 1) (+ ,y-base y) y)))
+                               (declare (type u32 gy))
+                               (dotimes (x ,w)
+                                 (let ((src (wrap 64 (+ ,gva
+                                                        (if (= ,bl 1)
+                                                            (,offset-fn (* x ,bpp) gy gz ,wb ,full-rows ,bh ,bd)
+                                                            (+ (* gz64 pitch-slice) (* y ,pitch) (* x ,bpp)))
+                                                        ,st-off))))
+                                   (declare (type u64 src))
+                                   (host-vkp-put8 (+ sat (+ x (* y ,w) (* lz ,w ,h))) (,stencil-read8-fn src)))))))))
                  (host-vkp-texture-copy-box img ,level ,layer 0 ,y-base ,z-base ,w ,h ,d-slice sat
                                             (vk-value VK_IMAGE_ASPECT_STENCIL_BIT)))))
            img)))))

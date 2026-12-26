@@ -1,0 +1,23 @@
+stencil d24s8-bl-bh0-aligned: n=160 nz=160 err=0
+stencil d24s8-bl-bh1-odd: n=286 nz=286 err=0
+stencil d24s8-bl-bh2-subrect-al: n=108 nz=108 err=0
+stencil d24s8-bl-bh1-subrect-un: n=91 nz=91 err=0
+stencil s8d24-bl-bh1-subrect-al: n=96 nz=96 err=0
+stencil s8d24-bl-bh1-subrect-un: n=88 nz=88 err=0
+stencil d32fs8-bl-bh1-al: n=90 nz=90 err=0
+stencil d32fs8-bl-bh2-un: n=63 nz=63 err=0
+stencil d24s8-lin-dx12: n=66 nz=66 err=0
+stencil d24s8-lin-vk-band: n=66 nz=66 err=0
+stencil d32fs8-lin-vk-band: n=45 nz=45 err=0
+stencil d24s8-unaligned-gva4: n=128 nz=128 err=0
+stencil d32fs8-unaligned-gva1: n=80 nz=80 err=0
+maxwell: an access at GPU address 0x0020001003, which is not mapped
+stencil d24s8-sparse-pages: n=2048 nz=1024 err=0
+stencil d32fs8-sparse-pages: n=1024 nz=512 err=0
+repack z24s8-bl-bh1-al: n=160 nz=160 err=0
+repack s8z24-bl-bh2-odd: n=234 nz=234 err=0
+repack z24s8-bl-unaligned-x0: n=77 nz=77 err=0
+repack s8z24-lin: n=66 nz=66 err=0
+repack z24s8-unaligned-gva1: n=72 nz=72 err=0
+repack s8z24-sparse-pages: n=2048 nz=1024 err=0
+[exit 0]

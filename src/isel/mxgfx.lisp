@@ -49,7 +49,7 @@
       #:mxgfx-depth-bpp #:mxgfx-depth-wb-info #:mxgfx-wb-depth-texel #:mxgfx-wb-stencil-texel #:mxgfx-wb-color-texel
       #:mxgfx-do-wb-pixels
       #:mxgfx-depth-swizzle-component #:mxgfx-map-swizzle
-      #:mxgfx-guest-put #:mxgfx-put-bl-slice #:mxgfx-put-linear-slice #:mxgfx-put-stencil-slice
+      #:mxgfx-guest-put #:mxgfx-put-bl-slice #:mxgfx-put-linear-slice
       #:mxgfx-bswap-copy
       #:mxgfx-tex-level-geom #:mxgfx-tex-level-bytes #:mxgfx-tex-layer-bytes
       #:mxgfx-surface-va #:mxgfx-tex-src-va #:mxgfx-max-vertex #:mxgfx-index-stage-info
@@ -1323,18 +1323,6 @@
              (type (unsigned-byte 32) elem icnt first-idx)
              (type (unsigned-byte 64) base-va iaddr bytes64))
     (values ok itype icnt iaddr u8-p (if ok (the (unsigned-byte 32) bytes64) 0))))
-
-(defmacro mxgfx-put-stencil-slice (put8-fn sat level-gva z0 batch-d lw lh gbytes lwb lrows lpitch bl lbh lbd st-off)
-  "Extract and stage stencil bytes for depth/stencil mip slice range [Z0, Z0 + BATCH-D)."
-  `(dotimes (zi ,batch-d)
-     (let ((z (+ ,z0 zi)))
-       (declare (type (unsigned-byte 32) z))
-       (dotimes (y ,lh)
-         (dotimes (x ,lw)
-           (,put8-fn
-            (wrap 32 (+ ,sat x (* y ,lw) (* zi ,lw ,lh)))
-            (mxgfx-read8 (wrap 64 (+ (mxgfx-tex-src-va ,level-gva x y z ,gbytes ,lwb ,lrows ,lpitch ,bl ,lbh ,lbd)
-                                      ,st-off)))))))))
 
 (defmacro mxgfx-wb-color-texel (hpp xfm get-fn dst src)
   "Write back one host color texel of HPP bytes (transform XFM) from staging offset SRC into guest VA DST."

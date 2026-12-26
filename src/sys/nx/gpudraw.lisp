@@ -491,6 +491,15 @@
       (otherwise (say 0 "maxwell: a texture with no room in the frame's upload space is not made (counted)"))))
   0)
 
+(defun mx-vk-put-stencil-slice (sat gva y0 z0 d-slice w h bpp wb full-rows pitch bl bh bd st-off)
+  "Extract and stage stencil bytes for Vulkan depth/stencil texture upload via shared mx-put-stencil-slice."
+  (declare (type (unsigned-byte 32) sat y0 z0 d-slice w h bpp wb full-rows pitch bh bd)
+           (type (unsigned-byte 64) gva)
+           (type (unsigned-byte 8) bl)
+           (type (signed-byte 32) st-off))
+  (mx-put-stencil-slice present:host-vkp-put8 sat gva 0 y0 z0 d-slice w h bpp wb full-rows pitch bl bh bd st-off 0)
+  nil)
+
 (defun mx-vk-upload-region (p image gva code host-vkf dec-kind out-bpp tx-mode host-bpp bpp w h
                             base-w base-h base-d layers-total levels-total tex-flags level layer
                             d-slice y-base z-base reg-size lin-bytes dec-bytes repack-bytes
@@ -515,7 +524,8 @@
     :stage-band-fn mx-stage-bl-gob-rows :stage-slice-fn mx-stage-bl-slice
     :read8-fn isel:mxgfx-read8 :read16-fn isel:mxgfx-read16
     :read32-fn isel:mxgfx-read32 :read64-fn isel:mxgfx-read64
-    :bswap-fn isel:mxgfx-bswap-copy :stencil-read8-fn mx-gmmu-read8))
+    :bswap-fn isel:mxgfx-bswap-copy :stencil-read8-fn mx-gmmu-read8
+    :stencil-slice-fn mx-vk-put-stencil-slice))
 
 (defun mx-vk-texture-at (p ch u handle corner)
   "texture and sampler unit U of *MX-GFX* from HANDLE through channel CH's pools; when CORNER is 1, a sub-rect

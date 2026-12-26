@@ -17,7 +17,7 @@
     #:mxgfx-put-bl-slice #:mxgfx-put-linear-slice #:mxgfx-bswap-copy #:mxgfx-tex-level-geom
     #:mxgfx-tex-level-bytes #:mxgfx-tex-layer-bytes #:mxgfx-tex-src-va #:mxgfx-unit-handle
     #:mxgfx-stage-unit-range #:mxgfx-prog-key #:mxgfx-part-words #:mxgfx-pack-unit-word #:mxgfx-tex-dim-kind
-    #:mxgfx-tex-view-type #:mxgfx-tex-cache-key #:mxgfx-put-stencil-slice #:mxgfx-wb-color-texel
+    #:mxgfx-tex-view-type #:mxgfx-tex-cache-key #:mxgfx-wb-color-texel
     #:mxgfx-do-wb-pixels #:mxgfx-surface-row-bytes #:mxgfx-tex-layers #:mxgfx-unit-dim-ok-p
     #:mxgfx-tsc-sampler-key #:mxgfx-with-clamped-sampler
     #:gpu-gfx-normalize-viewports #:gpu-tex-levels #:mxgfx-mip-bh #:mxgfx-mip-bd)
@@ -1071,14 +1071,18 @@
           ((/= xfm 0)
            (let ((lw (mxt-lw x)) (ds (/= (mxt-ds-repack x) 0)))
              (declare (type (unsigned-byte 32) lw))
-             (dotimes (zi count) (dotimes (yi band-h) (dotimes (xi lw)
-               (let ((src (mxgfx-tex-src-va gva xi (+ y0 yi) (+ z zi) (mxt-gbytes x) lwb lrows (mxt-lpitch x) bl (mxt-lbh x) (mxt-lbd x)))
-                     (uoff (wrap 32 (+ at (* copy-bpp (+ xi (* yi lw) (* zi lw band-h)))))))
-                 (declare (type (unsigned-byte 64) src) (type (unsigned-byte 32) uoff))
-                 (cond (ds (present:present-put32 uoff (mxgfx-ds-repack-bits (mxt-comps x) (mxgfx-read32 src))))
-                       ((= xfm 1) (present:present-dx12gfx-repack-texel (mxt-code x) :texture uoff copy-bpp src
-                                                                        mxgfx-read8 mxgfx-read16 mxgfx-read32 mxgfx-read64))
-                       (t (mxgfx-bswap-copy copy-bpp xfm present:present-put8 mxgfx-read8 uoff src)))))))))
+             (if ds
+                 (dev.gpu.nvgpu::mx-put-ds-repack-slice
+                  present:present-put32 at gva 0 y0 z count lw band-h (mxt-gbytes x)
+                  lwb lrows (mxt-lpitch x) (if bl 1 0) (mxt-lbh x) (mxt-lbd x) (mxt-comps x))
+                 (dotimes (zi count) (dotimes (yi band-h) (dotimes (xi lw)
+                   (let ((src (mxgfx-tex-src-va gva xi (+ y0 yi) (+ z zi) (mxt-gbytes x) lwb lrows (mxt-lpitch x) bl (mxt-lbh x) (mxt-lbd x)))
+                         (uoff (wrap 32 (+ at (* copy-bpp (+ xi (* yi lw) (* zi lw band-h)))))))
+                     (declare (type (unsigned-byte 64) src) (type (unsigned-byte 32) uoff))
+                     (if (= xfm 1)
+                         (present:present-dx12gfx-repack-texel (mxt-code x) :texture uoff copy-bpp src
+                                                               mxgfx-read8 mxgfx-read16 mxgfx-read32 mxgfx-read64)
+                         (mxgfx-bswap-copy copy-bpp xfm present:present-put8 mxgfx-read8 uoff src)))))))))
           (bl
            (cond ((and (= (logand gva 15) 0) (= (logand lwb 15) 0))
                   (mx-dx12-put-bl-slice at gva lwb row0 band-rows z count lrows (mxt-lbh x) (mxt-lbd x)))
@@ -1191,8 +1195,8 @@
 (defun present::present-texture-stencil-put (at layer level z count)
   (declare (type (unsigned-byte 32) at layer level z count) (ignore layer level))
   (let ((x *mx-dx12-tex*))
-    (mxgfx-put-stencil-slice present:present-put8 at (mxt-level-gva x) z count (mxt-lw x) (mxt-lh x) (mxt-gbytes x)
-                             (mxt-lwb x) (mxt-lrows x) (mxt-lpitch x) (/= (mxt-bl x) 0) (mxt-lbh x) (mxt-lbd x) (mxt-st-off x))) nil)
+    (dev.gpu.nvgpu::mx-put-stencil-slice present:present-put8 at (mxt-level-gva x) 0 0 z count (mxt-lw x) (mxt-lh x) (mxt-gbytes x)
+                                         (mxt-lwb x) (mxt-lrows x) (mxt-lpitch x) (mxt-bl x) (mxt-lbh x) (mxt-lbd x) (mxt-st-off x))) nil)
 
 (defun mx-dx12-texture-at (p ch u handle)
   (declare (type present:present p) (type (unsigned-byte 32) ch u handle))
