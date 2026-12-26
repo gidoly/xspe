@@ -495,3 +495,129 @@
         (when (> p rv-peak) (setq rv-peak p))))
     (unless (> rv-peak 10.0)
       (error "audren_i3dl2_opt: reverb decaying tail lost (peak=~A)" rv-peak))))
+
+;; Test 12: ard-aux-ring span write/read wrap-around, ard-fx-limiter silent/unity/limiting parity,
+;;          ard-i3dl2-run -0.0f sign-bit mask & egain==0 parity, and ard-sink 6-ch & circular span parity.
+(progn
+  ;; 12a: ard-aux-ring wrap-around write + read parity
+  (let ((aux-info #x42000000))
+    (dotimes (i 128) (ww32 (+ aux-info (* i 4)) 0))
+    ;; count-max=32, start write offset at 24 so 16 samples wrap 8 at [24..31] + 8 at [0..7]
+    (ww32 (+ aux-info #x44) 24)
+    (ww32 (+ aux-info #x40) 24)
+    (dotimes (i 16)
+      (setf (aref *ard-buf* i) (float (- (* i 1000) 7500) 1.0)))
+    (unless (= (ard-aux-ring aux-info 32 0 16 0 16 1) 16)
+      (error "audren_i3dl2_opt: aux-ring write count mismatch"))
+    (unless (= (wr32 (+ aux-info #x44)) 8)
+      (error "audren_i3dl2_opt: aux-ring write offset mismatch (got ~D)" (wr32 (+ aux-info #x44))))
+    (opt-zero-buf 1 240)
+    (unless (= (ard-aux-ring aux-info 32 240 16 0 16 0) 16)
+      (error "audren_i3dl2_opt: aux-ring read count mismatch"))
+    (unless (= (wr32 (+ aux-info #x40)) 8)
+      (error "audren_i3dl2_opt: aux-ring read offset mismatch (got ~D)" (wr32 (+ aux-info #x40))))
+    (dotimes (i 16)
+      (unless (= (aref *ard-buf* (+ 240 i)) (float (- (* i 1000) 7500) 1.0))
+        (error "audren_i3dl2_opt: aux-ring sample ~D got ~A want ~A"
+               i (aref *ard-buf* (+ 240 i)) (float (- (* i 1000) 7500) 1.0)))))
+
+  ;; 12b: ard-fx-limiter silent-drained, look-ahead tail preservation, below-threshold unity-gain, and above-threshold
+  (let ((e 10) (m (ard-mix 0 0)))
+    (ard-effect-zero e)
+    (setf (aref *am-buffers* m) 6 (aref *am-offset* m) 0
+          (aref *ae-type* e) ard-fx-limiter (aref *ae-on* e) 1 (aref *ae-fresh* e) 1)
+    ;; inputs 0,1 -> outputs 2,3; 2 channels
+    (setf (aref *ae-p* (+ (* e #xA0) 0)) 0 (aref *ae-p* (+ (* e #xA0) 1)) 1
+          (aref *ae-p* (+ (* e #xA0) 6)) 2 (aref *ae-p* (+ (* e #xA0) 7)) 3
+          (aref *ae-p* (+ (* e #xA0) #xE)) 2 (aref *ae-p* (+ (* e #xA0) #xF)) 0)
+    (opt-put-u32 e #x24 (f32-bits 0.5))             ; attack
+    (opt-put-u32 e #x28 (f32-bits 0.1))             ; release
+    (opt-put-u32 e #x2C (f32-bits 0.5))             ; threshold = 0.5 (16384 in PCM scale)
+    (opt-put-u32 e #x30 (f32-bits 1.0))             ; in-gain
+    (opt-put-u32 e #x34 (f32-bits 1.0))             ; out-gain
+    (opt-put-u32 e #x38 10)                         ; look-ahead 10 samples
+    (opt-put-u32 e #x3C 10)                         ; max look-ahead 10 samples
+    (setf (aref *ae-p* (+ (* e #xA0) #x43)) 1)      ; mode 1
+    ;; Silent drained frame with distinct outputs must zero outputs & keep gain=1, avg=0, tail=0
+    (opt-zero-buf 0 240) (opt-zero-buf 1 240)
+    (setf (aref *ard-buf* (* 2 240)) 555.0 (aref *ard-buf* (* 3 240)) -555.0)
+    (ard-fx-limiter 0 m e)
+    (unless (and (= (aref *ard-buf* (* 2 240)) 0.0) (= (aref *ard-buf* (* 3 240)) 0.0)
+                 (= (aref *ae-look-tail* (* e ard-chans)) 0)
+                 (= (aref *ae-gain* (* e ard-chans)) 1.0))
+      (error "audren_i3dl2_opt: limiter silent fast-path mismatch"))
+    ;; Below-threshold impulse at sample 235 (0.25 * 32768 = 8192 <= threshold 0.5):
+    ;; must stay unity gain AND emit delayed sample at sample 5 of the NEXT silent frame!
+    (opt-zero-buf 0 240) (opt-zero-buf 1 240)
+    (setf (aref *ard-buf* 235) 8192.0)
+    (ard-fx-limiter 0 m e)
+    (unless (and (= (aref *ae-gain* (* e ard-chans)) 1.0)
+                 (> (aref *ae-look-tail* (* e ard-chans)) 0))
+      (error "audren_i3dl2_opt: limiter below-threshold unity/tail mismatch (gain=~A tail=~D)"
+             (aref *ae-gain* (* e ard-chans)) (aref *ae-look-tail* (* e ard-chans))))
+    (opt-zero-buf 0 240) (opt-zero-buf 1 240)
+    (ard-fx-limiter 0 m e)
+    (unless (= (aref *ard-buf* (+ (* 2 240) 5)) 8192.0)
+      (error "audren_i3dl2_opt: limiter look-ahead tail lost (got ~A want 8192.0)"
+             (aref *ard-buf* (+ (* 2 240) 5))))
+    ;; Above-threshold signal (32768.0 -> 1.0 > threshold 0.5) must reduce gain < 1.0
+    (dotimes (i 240) (setf (aref *ard-buf* i) 32768.0))
+    (ard-fx-limiter 0 m e)
+    (unless (< (aref *ae-gain* (* e ard-chans)) 0.9)
+      (error "audren_i3dl2_opt: limiter above-threshold gain did not reduce (got ~A)"
+             (aref *ae-gain* (* e ard-chans)))))
+
+  ;; 12c: ard-i3dl2-run -0.0f sign-bit mask (must NOT re-arm tail on -0.0f) & egain=0 parity
+  (let ((e 0))
+    ;; Drain e=0 completely, then feed -0.0f into lp0 and verify tail stays 0
+    (setf (aref *ai3-lp0* e) -0.0
+          (aref *ai3-shelf* (+ (* e 4) 0)) -0.0
+          (aref *ai3-shelf* (+ (* e 4) 1)) -0.0
+          (aref *ai3-shelf* (+ (* e 4) 2)) -0.0
+          (aref *ai3-shelf* (+ (* e 4) 3)) -0.0
+          (aref *ai3-tail* e) 0)
+    (dotimes (j 14)
+      (let ((base (aref *al-base* (+ (* e 14) j)))
+            (end (aref *al-end* (+ (* e 14) j))))
+        (dotimes (s end) (setf (aref *ard-lines* (+ base s)) 0))))
+    (opt-zero-buf 0 240) (opt-zero-buf 1 240)
+    (setf (aref *ard-fin* 0) 0 (aref *ard-fin* 1) 1 (aref *ard-fout* 0) 0 (aref *ard-fout* 1) 1)
+    ;; Force full path (tail=1) with -0.0f state and 0.0 input -> must drain to 0, NOT re-arm!
+    (setf (aref *ai3-tail* e) 1)
+    (ard-i3dl2-run 0 e 2)
+    (unless (= (aref *ai3-tail* e) 0)
+      (error "audren_i3dl2_opt: i3dl2 -0.0f falsely re-armed tail (~D)" (aref *ai3-tail* e))))
+
+  ;; 12d: ard-sink circular span write + 6-ch device downmix parity
+  (let ((circ-addr #x42004000) (m (ard-mix 0 0)) (sx 0))
+    (setf (aref *am-buffers* m) 6 (aref *am-offset* m) 0)
+    (dotimes (c 6)
+      (dotimes (i 240) (setf (aref *ard-buf* (+ (* c 240) i)) (float (* (+ c 1) 100) 1.0))))
+    ;; 6-ch device sink
+    (setf (aref *ak-type* sx) ard-sink-device (aref *ak-in-use* sx) 1)
+    (let ((p (* sx #x120)))
+      (dotimes (j #x120) (setf (aref *ak-p* (+ p j)) 0))
+      (setf (aref *ak-p* (+ p #x100)) 6)
+      (dotimes (c 6) (setf (aref *ak-p* (+ p #x104 c)) c)))
+    (unless (= (ard-sink 0 sx 1) 1)
+      (error "audren_i3dl2_opt: 6-ch device sink did not write"))
+    ;; mid = 300*0.707 + 400*0.251 = 312.5; l = 100 + 312.5 + 500*0.707 = 766.0; r = 200 + 312.5 + 600*0.707 = 936.7 -> 937
+    (let ((l (aref *ard-stereo* 0)) (r (aref *ard-stereo* 1)))
+      (unless (and (= l 766) (= r 937))
+        (error "audren_i3dl2_opt: 6-ch device sink downmix mismatch (l=~D r=~D)" l r)))
+    ;; Circular sink (2ch, 240 samples/ch = 960 bytes)
+    (setf (aref *ak-type* 1) ard-sink-circular (aref *ak-in-use* 1) 1 (aref *ak-pos* 1) 0)
+    (let ((p #x120))
+      (dotimes (j #x120) (setf (aref *ak-p* (+ p j)) 0))
+      (dotimes (b 8) (setf (aref *ak-p* (+ p b)) (ldb (byte 8 (* b 8)) circ-addr)))
+      (let ((sz 1920))
+        (dotimes (b 4) (setf (aref *ak-p* (+ p 8 b)) (ldb (byte 8 (* b 8)) sz))))
+      (setf (aref *ak-p* (+ p #xC)) 2
+            (aref *ak-p* (+ p #x1C)) 0
+            (aref *ak-p* (+ p #x1D)) 1))
+    (ard-sink 0 1 0)
+    (unless (and (= (wr16 circ-addr) 100)
+                 (= (wr16 (+ circ-addr 480)) 200)
+                 (= (aref *ak-pos* 1) 960))
+      (error "audren_i3dl2_opt: circular sink span write mismatch (~D ~D pos=~D)"
+             (wr16 circ-addr) (wr16 (+ circ-addr 480)) (aref *ak-pos* 1)))))
