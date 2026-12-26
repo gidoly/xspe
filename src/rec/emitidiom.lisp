@@ -142,6 +142,13 @@
                    (t (rec-x86 (rec-form mov.r64.imm64) 0 2 0 (jid-recip64 ,a))
                       (rec-x86 (rec-form mul.r/m64) 0 2 0 0)
                       (rec-mov 0 2)))))
+         (:debit-chain
+          `(progn
+             (rec-x86 (rec-form imul.r64.r/m64.imm32) 8 ,a 0 ,b)
+             (rec-x86-at (rec-glue :load 64) 1 4 (rec-chain-arg) 0)
+             (rec-x86-at (rec-form add.r/m32.r32) 8 1 0 0)
+             (rec-x86-at (rec-form sub.r/m32.r32) 8 1 4 0)
+             (rec-x86-at (rec-form add.r/m32.r32) 8 1 16 0)))
          (:finish-chain
           `(progn
              (rec-x86 (rec-form imul.r64.r/m64.imm32) 8 ,a 0 ,b)
@@ -175,16 +182,30 @@
          (:load-u8-disp `(rec-a64 (a64w ldrb-unscaled :rt ,a :rn ,b :imm9 (ldb (byte 9 0) ,c))))
          (:budget-iters
           `(progn
-             (rec-a64 (a64w ldr-64-uimm :rt 2 :rn +a64-zr+ :imm12 12))
+             (rec-a64 (a64w ldr-64-uimm :rt 2 :rn +a64-zr+ :imm12 +a64-chain-slot-idx+))
              (rec-a64 (a64w ldr-32-uimm :rt 0 :rn 2 :imm12 1))
              (unless (= ,a 1)
                (rec-mov-imm 3 (jid-recip64 ,a))
                (rec-a64 (a64w umulh :rd 0 :rn 0 :rm 3)))))
+         (:debit-chain
+          `(progn
+             (rec-mov-imm 6 ,b)
+             (rec-a64 (a64w madd-64 :rd 0 :rn ,a :rm 6 :ra +a64-zr+))
+             (rec-a64 (a64w ldr-64-uimm :rt 2 :rn +a64-zr+ :imm12 +a64-chain-slot-idx+))
+             (rec-a64 (a64w ldr-32-uimm :rt 3 :rn 2 :imm12 0))
+             (rec-a64 (a64w add-addsub-shift-32 :rd 3 :rn 3 :rm 0 :shift 0 :imm6 0))
+             (rec-a64 (a64w str-32-uimm :rt 3 :rn 2 :imm12 0))
+             (rec-a64 (a64w ldr-32-uimm :rt 3 :rn 2 :imm12 1))
+             (rec-a64 (a64w sub-addsub-shift-32 :rd 3 :rn 3 :rm 0 :shift 0 :imm6 0))
+             (rec-a64 (a64w str-32-uimm :rt 3 :rn 2 :imm12 1))
+             (rec-a64 (a64w ldr-32-uimm :rt 3 :rn 2 :imm12 4))
+             (rec-a64 (a64w add-addsub-shift-32 :rd 3 :rn 3 :rm 0 :shift 0 :imm6 0))
+             (rec-a64 (a64w str-32-uimm :rt 3 :rn 2 :imm12 4))))
          (:finish-chain
           `(progn
              (rec-mov-imm 6 ,b)
              (rec-a64 (a64w madd-64 :rd 0 :rn ,a :rm 6 :ra +a64-zr+))
-             (rec-a64 (a64w ldr-64-uimm :rt 2 :rn +a64-zr+ :imm12 12))
+             (rec-a64 (a64w ldr-64-uimm :rt 2 :rn +a64-zr+ :imm12 +a64-chain-slot-idx+))
              (rec-a64 (a64w ldr-32-uimm :rt 3 :rn 2 :imm12 1))
              (rec-a64 (a64w sub-addsub-shift-32 :rd 3 :rn 3 :rm 0 :shift 0 :imm6 0))
              (rec-a64 (a64w str-32-uimm :rt 3 :rn 2 :imm12 1))
@@ -338,7 +359,8 @@
              (defun rec-jit-emit-idiom-fastpath ()
                "Emit guarded host-native vector fast-path prefix for the matched JIT self-loop."
                (when (or (/= *rec-chain* 1) (= *rec-aot* 1) (= *jid-op* +jid-none+)
-                         (= *rec-idiom-ram-limit* 0) (= *jid-flags-written* 1))
+                         (= *rec-idiom-ram-limit* 0)
+                         ,(and (boundp 'core:*code-watches*) core:*code-watches* t))
                  (return-from rec-jit-emit-idiom-fastpath nil))
                (unless (or (= *jid-op* +jid-copy+) (= *jid-op* +jid-fill+))
                  (return-from rec-jit-emit-idiom-fastpath nil))
@@ -346,19 +368,25 @@
                       (vec-w (jid-alias-width tier))
                       (ram-lim *rec-idiom-ram-limit*)
                       (insns *jid-insns*)
+                      (peel (= *jid-flags-written* 1))
+                      (min-k (if peel 17 16))
                       (fb1 0) (fb2 0) (fb3 0) (fb4 0) (fb5 0) (fb6 0))
-                 (declare (type u8 tier) (type u32 vec-w insns fb1 fb2 fb3 fb4 fb5 fb6)
+                 (declare (type u8 tier) (type u32 vec-w insns min-k fb1 fb2 fb3 fb4 fb5 fb6)
                           (type u64 ram-lim))
-                 ;; 1. Exact budget iterations: r-budget = floor(chain->left / insns) >= 16
+                 ;; 1. Exact budget iterations: r-budget = floor(chain->left / insns) >= min-k (17 when peeling 1)
                  ,(jid-op host :budget-iters 'insns)
-                 (setq fb1 ,(jid-op host :br-lt-imm r-budget 16))
-                 ;; 2. k = min(guest_cnt, r-budget) >= 16
+                 (setq fb1 ,(jid-op host :br-lt-imm r-budget 'min-k))
+                 ;; 2. k = min(guest_cnt, r-budget) >= min-k (unsigned: cnt=0 or cnt<min-k falls through to scalar)
                  (rec-load-gpr ,r-cnt *jid-cnt*)
                  (let ((keep ,(jid-op host :br-le-reg r-cnt r-budget)))
                    (declare (type u32 keep))
                    (rec-mov ,r-cnt ,r-budget)
                    (rec-patch-rel32 keep))
-                 (setq fb2 ,(jid-op host :br-lt-imm r-cnt 16))
+                 (setq fb2 ,(jid-op host :br-lt-imm r-cnt 'min-k))
+                 ;; When the loop sets architectural flags, peel 1 final iteration (k_vec = k - 1 >= 16)
+                 ;; so the unmodified scalar block executes the final step and commits exact flags.
+                 (when peel
+                   ,(jid-op host :sub-imm r-cnt 1))
                  ;; 3. Flat-RAM bounds & no-wraparound: k <= ram-lim, dst_eff <= ram-lim - k
                  (rec-mov-imm ,r-lim ram-lim)
                  (setq fb3 ,(jid-op host :br-gt-reg r-cnt r-lim))
@@ -397,18 +425,23 @@
                  (rec-load-gpr ,r-rem *jid-cnt*)
                  ,(jid-op host :sub-reg r-rem r-save)
                  (rec-store-gpr *jid-cnt* ,r-rem)
-                 (let ((j-notdone ,(jid-op host :br-nz r-rem))
-                       (j-after 0))
-                   (declare (type u32 j-notdone j-after))
-                   (rec-store-pc (rec-pc-off) *jid-exit-pc*)
-                   (rec-store-pc (rec-npc-off) *jid-exit-pc*)
-                   (setq j-after ,(jid-op host :jmp))
-                   (rec-patch-rel32 j-notdone)
-                   (rec-store-pc (rec-pc-off) *jid-loop-pc*)
-                   (rec-store-pc (rec-npc-off) *jid-loop-pc*)
-                   (rec-patch-rel32 j-after))
-                 ;; 7. Debit exact ran = k * insns from chain budget and jump to block exit
-                 ,(jid-op host :finish-chain r-save 'insns)
+                 (if peel
+                     ;; 7a. Flag-writing loop: debit k_vec * insns from chain and fall through to scalar
+                     ;;     for the final 1 iteration (which sets exact architectural flags and exits).
+                     ,(jid-op host :debit-chain r-save 'insns)
+                     (progn
+                       ;; 7b. Flag-free loop: commit next PC/NPC, debit k * insns, and jump to block exit.
+                       (let ((j-notdone ,(jid-op host :br-nz r-rem))
+                             (j-after 0))
+                         (declare (type u32 j-notdone j-after))
+                         (rec-store-pc (rec-pc-off) *jid-exit-pc*)
+                         (rec-store-pc (rec-npc-off) *jid-exit-pc*)
+                         (setq j-after ,(jid-op host :jmp))
+                         (rec-patch-rel32 j-notdone)
+                         (rec-store-pc (rec-pc-off) *jid-loop-pc*)
+                         (rec-store-pc (rec-npc-off) *jid-loop-pc*)
+                         (rec-patch-rel32 j-after))
+                       ,(jid-op host :finish-chain r-save 'insns)))
                  ;; 8. Fallback landing: reload hot aliases and fall through to unmodified scalar block
                  (rec-patch-rel32 fb1)
                  (rec-patch-rel32 fb2)

@@ -1,2 +1,2 @@
-rec_x86_idiom: 27 tier/mode cases + 5 guard checks PASS
+rec_x86_idiom: 27 tier/mode cases + 4 guard + 1 flags-peel checks PASS
 [exit 0]

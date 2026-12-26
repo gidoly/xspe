@@ -758,6 +758,14 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     set_property(GLOBAL PROPERTY xspe_input_rec_a32_cond "${rec_a32_cond_lisp};${CMAKE_CURRENT_LIST_DIR}/a32cond.lisp")
     xspe_lower_run(rec_a32_chain rec_a32_chain NO_ECL ${rec_a32_cond_lisp}
         ${CMAKE_CURRENT_LIST_DIR}/a32chain.lisp)
+    set(rec_a32_idiom_lisp ${rec_a32_cond_lisp})
+    list(FIND rec_a32_idiom_lisp "${PROJECT_SOURCE_DIR}/src/rec/guest.lisp" _a32_guest_idx)
+    math(EXPR _a32_idiom_pos "${_a32_guest_idx} + 1")
+    list(INSERT rec_a32_idiom_lisp ${_a32_idiom_pos}
+        "${PROJECT_SOURCE_DIR}/src/rec/idiom.lisp"
+        "${PROJECT_SOURCE_DIR}/src/rec/emitidiom.lisp")
+    xspe_lower_run(rec_a32_idiom rec_a32_idiom NO_ECL ${rec_a32_idiom_lisp}
+        ${CMAKE_CURRENT_LIST_DIR}/a32idiom.lisp)
 endif()
 # Where the SPU's blocks end on IA-32 (src/rec/spu.lisp, the PS3 on MS-DOS), in any build: a stop
 # and a halt end theirs, as on x86-64

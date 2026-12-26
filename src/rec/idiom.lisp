@@ -775,6 +775,421 @@
         (values (fourth expr) (third (second expr)))
         (values expr nil)))
 
+  (defun rjid-expr-reads-flags-p (expr)
+    "True when EXPR reads any guest flag (:FLAG or :FLAGS); body ops reading flags must be rejected."
+    (cond
+      ((atom expr) nil)
+      ((member (car expr) '(:flag :flags)) t)
+      (t (some #'rjid-expr-reads-flags-p (cdr expr)))))
+
+  (defun rjid-strip-byte-val (expr)
+    "Unwrap byte-masking (LOGAND x 255) on 8-bit store values."
+    (let ((e (rjid-strip-wrap expr)))
+      (if (and (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "LOGAND")
+               (= (length e) 3) (eql (third e) 255))
+          (second e)
+          expr)))
+
+  (defun rjid-fold-carried-canon (insn pred)
+    "Fold DEFPREDICATE :carried field reads in INSN's canonical body to 0 without folding :field."
+    (let* ((carried (and pred (getf pred :carried)))
+           (cfields (and carried (getf carried :fields)))
+           (body (isel::insn-canon insn)))
+      (if (null cfields)
+          body
+          (labels ((walk (x)
+                     (cond ((atom x) x)
+                           ((eq (car x) 'quote) x)
+                           ((isel::guest-predicate-carried-field-p x cfields) 0)
+                           ((eq (car x) 'setf)
+                            (cons 'setf (loop for (p v) on (cdr x) by #'cddr append (list p (walk v)))))
+                           ((symbolp (car x)) (cons (car x) (mapcar #'walk (cdr x))))
+                           (t (mapcar #'walk x)))))
+            (walk body)))))
+
+  (defun rjid-flag-z-write-p (flagw res-raw zflag)
+    "True when FLAGW writes ZFLAG ((:FLAG slot field)) with (B2I (= RES-RAW 0)) matching the ALU result."
+    (and zflag
+         (let ((res-s (rjid-strip-wrap res-raw)))
+           (some (lambda (fw)
+                   (and (equal (second (car fw)) zflag)
+                        (let ((rhs (cdr fw)))
+                          (and (consp rhs) (symbolp (car rhs)) (string= (symbol-name (car rhs)) "B2I")
+                               (= (length rhs) 2)
+                               (let ((eqe (second rhs)))
+                                 (and (consp eqe) (symbolp (car eqe))
+                                      (member (symbol-name (car eqe)) '("=" "EQL") :test #'string=)
+                                      (= (length eqe) 3) (eql (third eqe) 0)
+                                      (equal (rjid-strip-wrap (second eqe)) res-s)))))))
+                 flagw))))
+
+  (defun rjid-branch-zflag-ne-p (cond-expr zflag)
+    "True when COND-EXPR tests that ZFLAG ((:FLAG slot field)) is 0 (branch when nonzero)."
+    (and zflag (consp cond-expr) (symbolp (car cond-expr)) (= (length cond-expr) 3)
+         (or (and (string= (symbol-name (car cond-expr)) "=") (eql (third cond-expr) 1)
+                  (let ((lhs (second cond-expr)))
+                    (and (consp lhs) (symbolp (car lhs)) (string= (symbol-name (car lhs)) "-")
+                         (= (length lhs) 3) (eql (second lhs) 1) (equal (third lhs) zflag))))
+             (and (string= (symbol-name (car cond-expr)) "=") (eql (third cond-expr) 0)
+                  (equal (second cond-expr) zflag))
+             (and (string= (symbol-name (car cond-expr)) "/=") (eql (third cond-expr) 1)
+                  (equal (second cond-expr) zflag)))))
+
+  (defun rjid-branch-rel-target (tgt-raw pc-form gw fnames)
+    "Extract a PC-relative target runtime expression from TGT-RAW -> Lisp expr of IPC, or nil."
+    (let* ((t1 (rjid-strip-wrap tgt-raw))
+           (mask nil)
+           (sum (if (and (consp t1) (symbolp (car t1)) (string= (symbol-name (car t1)) "LOGAND")
+                         (= (length t1) 3) (integerp (third t1)))
+                    (progn (setq mask (third t1)) (rjid-strip-wrap (second t1)))
+                    t1)))
+      (when (and (consp sum) (symbolp (car sum)) (string= (symbol-name (car sum)) "+")
+                 (= (length sum) 3))
+        (let ((a (rjid-strip-wrap (second sum)))
+              (b (rjid-strip-wrap (third sum)))
+              (bias 0)
+              (rel nil))
+          (cond
+            ((equal a pc-form) (setq rel (third sum)))
+            ((equal b pc-form) (setq rel (second sum)))
+            ((and (consp a) (symbolp (car a)) (string= (symbol-name (car a)) "+") (= (length a) 3)
+                  (equal (rjid-strip-wrap (second a)) pc-form) (integerp (third a)))
+             (setq bias (third a) rel (third sum)))
+            ((and (consp b) (symbolp (car b)) (string= (symbol-name (car b)) "+") (= (length b) 3)
+                  (equal (rjid-strip-wrap (second b)) pc-form) (integerp (third b)))
+             (setq bias (third b) rel (second sum))))
+          (when (and rel (rjid-immediate-p rel fnames))
+            (let ((base `(wrap ,gw (+ ipc ,bias ,rel))))
+              (if mask `(logand ,base ,mask) base)))))))
+
+  (defun rjid-classify-writes (raw pc-form npc-form gw fnames fbinds zflag)
+    "Classify one specialized write-list RAW into a runtime step form -> form or nil."
+    (when raw
+      (let* ((regw (remove-if-not (lambda (x) (and (consp (car x)) (eq (caar x) :reg))) raw))
+             (mw (remove-if-not (lambda (x) (and (consp (car x)) (eq (caar x) :effect)
+                                                 (rjid-mem-write-op-p (second (car x)))))
+                                raw))
+             (npc (find (list :place npc-form) raw :key #'car :test #'equal))
+             (other-eff (remove-if-not (lambda (x)
+                                         (and (consp (car x)) (eq (caar x) :effect)
+                                              (not (rjid-mem-write-op-p (second (car x))))
+                                              (not (rjid-trivial-pc-effect-p x pc-form))))
+                                       raw))
+             (flagw (remove-if-not (lambda (x)
+                                     (and (consp (car x)) (eq (caar x) :place)
+                                          (consp (second (car x))) (eq (car (second (car x))) :flag)))
+                                   raw))
+             (other-place (remove-if-not (lambda (x)
+                                           (and (consp (car x)) (eq (caar x) :place)
+                                                (not (equal (second (car x)) npc-form))
+                                                (not (and (consp (second (car x)))
+                                                          (eq (car (second (car x))) :flag)))))
+                                         raw))
+             (body-reads-flags (or (some (lambda (x) (rjid-expr-reads-flags-p (cdr x))) regw)
+                                   (some (lambda (x) (rjid-expr-reads-flags-p (cdr x))) mw)
+                                   (some (lambda (x) (rjid-expr-reads-flags-p (cdr x))) flagw)))
+             (form nil)
+             (eq-pair nil))
+        (when (and (null other-eff) (null other-place)
+                   (notany (lambda (x) (or (eq (car x) :unsupported) (eq (cdr x) :unknown))) raw))
+          (cond
+            ;; 1. Simple byte store: (MEM-WRITE 8 (:REG rb) (:REG rv)) or (+ (:REG rb) imm) with optional writeback
+            ((and (= (length mw) 1) (<= (length regw) 1) (null npc) (null flagw) (not body-reads-flags))
+             (let* ((e (cdr (first mw)))
+                    (bits (and (consp e) (second e)))
+                    (addr (and (consp e) (rjid-strip-addr (third e))))
+                    (val-raw (and (consp e) (rjid-strip-byte-val (fourth e)))))
+               (multiple-value-bind (rv rv-z) (rjid-unwrap-zreg-read val-raw)
+                 (when (and (eql bits 8) rv)
+                   (let ((base nil) (base-z nil) (off-expr 0))
+                     (cond
+                       ((and (consp addr) (symbolp (car addr)) (string= (symbol-name (car addr)) "+")
+                             (= (length addr) 3))
+                        (multiple-value-bind (br bz) (rjid-unwrap-zreg-read (second addr) gw)
+                          (when (and br (symbolp br))
+                            (setq base br base-z bz off-expr (third addr)))))
+                       (t
+                        (multiple-value-bind (br bz) (rjid-unwrap-zreg-read addr gw)
+                          (when (and br (symbolp br))
+                            (setq base br base-z bz off-expr 0)))))
+                     (when (and base (symbolp base) (rjid-immediate-p off-expr fnames))
+                       (let ((zguards (remove nil (list (when rv-z `(/= ,rv ,rv-z))
+                                                        (when base-z `(/= ,base ,base-z))))))
+                         (if (null regw)
+                             (setq form
+                                   `(let ,fbinds
+                                      (let ((off (sext ,gw ,off-expr)))
+                                        (declare (type (signed-byte 64) off))
+                                        (if (and ,@zguards (= off 0))
+                                            (rjid-rt-add-store ,base ,rv 0)
+                                            nil))))
+                             (let* ((wb (first regw))
+                                    (wreg (second (car wb))))
+                               (multiple-value-bind (wb-unw wb-z) (rjid-unwrap-zreg-write wreg (cdr wb))
+                                 (multiple-value-bind (wval ww) (rjid-strip-wrap wb-unw)
+                                   (when (and (eq wreg base) (or (null ww) (= ww gw))
+                                              (consp wval) (symbolp (car wval))
+                                              (string= (symbol-name (car wval)) "+") (= (length wval) 3)
+                                              (multiple-value-bind (ws wsz) (rjid-unwrap-zreg-read (second wval) gw)
+                                                (and (eq ws base) (or (null wsz) (eql wsz base-z))))
+                                              (rjid-immediate-p (third wval) fnames))
+                                     (let ((wb-zguards (remove nil (append zguards (when wb-z (list `(/= ,base ,wb-z)))))))
+                                       (setq form
+                                             `(let ,fbinds
+                                                (let ((off (sext ,gw ,off-expr))
+                                                      (step (sext ,gw ,(third wval))))
+                                                  (declare (type (signed-byte 64) off step))
+                                                  (if (and ,@wb-zguards t)
+                                                      (cond
+                                                        ((and (= off 0) (= step 1))
+                                                         (and (rjid-rt-add-store ,base ,rv 0)
+                                                              (rjid-rt-add-addi ,base ,base 1)))
+                                                        ((and (= off 1) (= step 1))
+                                                         (and (rjid-rt-add-addi ,base ,base 1)
+                                                              (rjid-rt-add-store ,base ,rv 1)))
+                                                        (t nil))
+                                                      nil)))))))))))))))))
+            ;; 2. Simple byte load: (:REG rd) <- (MEM-READ 8 addr) with optional writeback
+            ((and (null mw) (null npc) (null flagw) (not body-reads-flags) (<= (length regw) 2)
+                  (some (lambda (x)
+                          (let* ((rd (second (car x)))
+                                 (u (rjid-unwrap-zreg-write rd (cdr x)))
+                                 (e (rjid-strip-wrap u)))
+                            (and (consp e) (rjid-mem-read-op-p (car e)) (eql (second e) 8))))
+                        regw))
+             (let* ((ld (find-if (lambda (x)
+                                   (let* ((rd (second (car x)))
+                                          (u (rjid-unwrap-zreg-write rd (cdr x)))
+                                          (e (rjid-strip-wrap u)))
+                                     (and (consp e) (rjid-mem-read-op-p (car e)) (eql (second e) 8))))
+                                 regw))
+                    (wb (find-if (lambda (x) (not (eq x ld))) regw))
+                    (rd (second (car ld))))
+               (multiple-value-bind (ld-val rd-z) (rjid-unwrap-zreg-write rd (cdr ld))
+                 (let* ((le (rjid-strip-wrap ld-val))
+                        (addr (rjid-strip-addr (third le)))
+                        (base nil) (base-z nil) (off-expr 0))
+                   (cond
+                     ((and (consp addr) (symbolp (car addr)) (string= (symbol-name (car addr)) "+")
+                           (= (length addr) 3))
+                      (multiple-value-bind (br bz) (rjid-unwrap-zreg-read (second addr) gw)
+                        (when (and br (symbolp br))
+                          (setq base br base-z bz off-expr (third addr)))))
+                     (t
+                      (multiple-value-bind (br bz) (rjid-unwrap-zreg-read addr gw)
+                        (when (and br (symbolp br))
+                          (setq base br base-z bz off-expr 0)))))
+                   (when (and (symbolp rd) base (symbolp base) (rjid-immediate-p off-expr fnames))
+                     (let ((zguards (remove nil (list (when rd-z `(/= ,rd ,rd-z))
+                                                      (when base-z `(/= ,base ,base-z))))))
+                       (if (null wb)
+                           (setq form
+                                 `(let ,fbinds
+                                    (let ((off (sext ,gw ,off-expr)))
+                                      (declare (type (signed-byte 64) off))
+                                      (if (and ,@zguards (= off 0))
+                                          (rjid-rt-add-load ,rd ,base 0)
+                                          nil))))
+                           (let ((wreg (second (car wb))))
+                             (multiple-value-bind (wb-unw wb-z) (rjid-unwrap-zreg-write wreg (cdr wb))
+                               (multiple-value-bind (wval ww) (rjid-strip-wrap wb-unw)
+                                 (when (and (eq wreg base) (or (null ww) (= ww gw))
+                                            (consp wval) (symbolp (car wval))
+                                            (string= (symbol-name (car wval)) "+") (= (length wval) 3)
+                                            (multiple-value-bind (ws wsz) (rjid-unwrap-zreg-read (second wval) gw)
+                                              (and (eq ws base) (or (null wsz) (eql wsz base-z))))
+                                            (rjid-immediate-p (third wval) fnames))
+                                   (let ((wb-zguards (remove nil (append zguards (when wb-z (list `(/= ,base ,wb-z)))))))
+                                     (setq form
+                                           `(let ,fbinds
+                                              (let ((off (sext ,gw ,off-expr))
+                                                    (step (sext ,gw ,(third wval))))
+                                                (declare (type (signed-byte 64) off step))
+                                                (if (and ,@wb-zguards t)
+                                                    (cond
+                                                      ((and (= off 0) (= step 1))
+                                                       (and (rjid-rt-add-load ,rd ,base 0)
+                                                            (rjid-rt-add-addi ,base ,base 1)))
+                                                      ((and (= off 1) (= step 1))
+                                                       (and (rjid-rt-add-addi ,base ,base 1)
+                                                            (rjid-rt-add-load ,rd ,base 1)))
+                                                      (t nil))
+                                                    nil))))))))))))))))
+            ;; 3 & 3b. Simple full-width affine ADDI / SUBI (flag-free or zero-flag-setting)
+            ((and (= (length regw) 1) (null mw) (null npc) (not body-reads-flags))
+             (let* ((rw (first regw))
+                    (rd (second (car rw)))
+                    (add-fn (if flagw 'rjid-rt-add-addi-z 'rjid-rt-add-addi)))
+               (multiple-value-bind (rw-val rd-z) (rjid-unwrap-zreg-write rd (cdr rw))
+                 (when (or (null flagw) (rjid-flag-z-write-p flagw rw-val zflag))
+                   (multiple-value-bind (e w) (rjid-strip-wrap rw-val)
+                     (when (and (symbolp rd) (or (null w) (= w gw))
+                                (consp e) (symbolp (car e))
+                                (string= (symbol-name (car e)) "+")
+                                (or (= (length e) 3) (= (length e) 4)))
+                       (multiple-value-bind (ra ra-z) (rjid-unwrap-zreg-read (second e) gw)
+                         (let ((b (third e))
+                               (c (and (= (length e) 4) (fourth e)))
+                               (zguards (append (when rd-z `((/= ,rd ,rd-z)))
+                                                (when ra-z `((/= ,ra ,ra-z))))))
+                           (when ra
+                             (cond
+                               ((and (or (= (length e) 3) (eql c 0)) (rjid-immediate-p b fnames))
+                                (setq eq-pair (and (symbolp ra) (not (eq rd ra)) (cons rd ra))
+                                      form
+                                      `(let ,fbinds
+                                         (let ((imm (sext ,gw ,b)))
+                                           (declare (type (signed-byte 64) imm))
+                                           (if (and ,@zguards (= ,rd ,ra) (or (= imm 1) (= imm -1)))
+                                               (,add-fn ,rd ,ra imm)
+                                               nil)))))
+                               ((and (eql c 1)
+                                     (multiple-value-bind (bi wb) (rjid-strip-wrap b)
+                                       (and (or (null wb) (= wb gw))
+                                            (consp bi) (symbolp (car bi))
+                                            (string= (symbol-name (car bi)) "LOGNOT")
+                                            (= (length bi) 2)
+                                            (rjid-immediate-p (second bi) fnames))))
+                                (let ((k-expr (second (rjid-strip-wrap b))))
+                                  (setq eq-pair (and (symbolp ra) (not (eq rd ra)) (cons rd ra))
+                                        form
+                                        `(let ,fbinds
+                                           (let ((imm (- (sext ,gw ,k-expr))))
+                                             (declare (type (signed-byte 64) imm))
+                                             (if (and ,@zguards (= ,rd ,ra) (or (= imm 1) (= imm -1)))
+                                                 (,add-fn ,rd ,ra imm)
+                                                 nil))))))))))))))))
+            ;; 4 & 4b. Direct register-tested or Z-flag-tested conditional self-branch
+            ((and npc (null mw) (null regw) (null flagw))
+             (let ((e (cdr npc)))
+               (when (and (consp e) (eq (car e) 'if) (= (length e) 4)
+                          (equal (fourth e) npc-form))
+                 (let* ((c (second e))
+                        (tgt-expr (rjid-branch-rel-target (third e) pc-form gw fnames))
+                        (creg nil) (creg-z nil) (is-ne nil))
+                   (when tgt-expr
+                     (cond
+                       ((and (consp c) (symbolp (car c))
+                             (member (symbol-name (car c)) '("/=" "=") :test #'string=)
+                             (= (length c) 3) (eql (third c) 0))
+                        (multiple-value-bind (r z) (rjid-unwrap-zreg-read (second c) gw)
+                          (when r
+                            (setq creg r creg-z z
+                                  is-ne (string= (symbol-name (car c)) "/="))))
+                        (when (and creg is-ne)
+                          (setq form
+                                `(let ,fbinds
+                                   (let ((target ,tgt-expr))
+                                     (declare (type u64 target))
+                                     ,(if creg-z
+                                          `(if (/= ,creg ,creg-z) (rjid-rt-set-branch ,creg target) nil)
+                                          `(rjid-rt-set-branch ,creg target)))))))
+                       ((rjid-branch-zflag-ne-p c zflag)
+                        (setq form
+                              `(let ,fbinds
+                                 (let ((target ,tgt-expr))
+                                   (declare (type u64 target))
+                                   (rjid-rt-set-branch-z target)))))))))))))
+        (values form eq-pair))))
+
+  (defun rjid-skip-guard-p (g skip-fields)
+    "True when G is a simple single-field constant guard (= f k) or (/= f k) on a field in SKIP-FIELDS."
+    (and skip-fields (consp g) (member (car g) '(= /=)) (= (length g) 3)
+         (symbolp (second g)) (member (second g) skip-fields :test #'eq)
+         (integerp (third g))))
+
+  (defun rjid-tree-contains-p (tree needle)
+    (or (equal tree needle)
+        (and (consp tree)
+             (or (rjid-tree-contains-p (car tree) needle)
+                 (rjid-tree-contains-p (cdr tree) needle)))))
+
+  (defun rjid-env-guards (insn env canon fnames &optional skip-fields eq-pair raw)
+    "Derive runtime guards for INSN under ENV via isel::guest-guards (covering register specials,
+     pairwise register aliasing, register thresholds, and non-register field assumptions),
+     filtering out simple single-field constant guards on SKIP-FIELDS already checked by the caller.
+     When EQ-PAIR is (RD . RA) (Case 3 in-place increment/decrement where RD = RA), validate
+     alpha-equivalence of guest-writes under RD = RA before running guest-guards -> (values guards ok)."
+    (let ((eff-env env))
+      (when (and eq-pair (assoc (car eq-pair) env :test #'eq)
+                 (assoc (cdr eq-pair) env :test #'eq))
+        (setq eff-env (cons (cons (car eq-pair) (cdr (assoc (cdr eq-pair) env :test #'eq)))
+                            (remove (car eq-pair) env :key #'car :test #'eq)))
+        (when raw
+          (let ((eq-raw (ignore-errors (isel::guest-writes insn eff-env :canon canon))))
+            (unless (and eq-raw (isel::alpha-equal eq-raw raw))
+              (return-from rjid-env-guards (values nil nil))))))
+      (let* ((gg (ignore-errors
+                   (isel::guest-guards insn
+                                       (lambda (i e) (ignore-errors (isel::guest-writes i e :canon canon)))
+                                       eff-env)))
+             (guards nil))
+        (dolist (g gg)
+          (unless (rjid-skip-guard-p g skip-fields)
+            (push g guards)))
+        ;; Also ensure every register special in fnames is guarded (defense-in-depth)
+        (dolist (sp (isel::guest-register-specials insn))
+          (when (and (member (car sp) fnames :test #'eq)
+                     (not (member (car sp) skip-fields :test #'eq)))
+            (dolist (k (cdr sp))
+              (let ((g `(/= ,(car sp) ,k)))
+                (unless (member g guards :test #'equal)
+                  (push g guards))))))
+        (values (nreverse guards) t))))
+
+  (defun rjid-wrap-guards (form guards fbinds &optional (ok t))
+    (cond ((not ok) nil)
+          ((and form guards) `(let ,fbinds (if (and ,@guards) ,form nil)))
+          (t form)))
+
+  (defun rjid-try-1bit-splits (insn base-env assump canon pc-form npc-form gw fnames fbinds zflag)
+    "When unsplit writes don't classify, split up to 3 1-bit mode fields (e.g. P/U/W or S) generically."
+    (let* ((bit1 (loop for (f pos w) in (insn-fields insn)
+                       when (and (= w 1) (not (assoc f base-env)))
+                         collect f))
+           (n (length bit1)))
+      (when (and (>= n 1) (<= n 3))
+        (let ((clauses nil)
+              (clean-assump (remove-if (lambda (p) (and (consp p) (member (car p) bit1))) assump))
+              (isel::*pure-fns* (isel::guest-readers (insn-isa insn)))
+              (isel::*field-widths* (isel::guest-field-widths (insn-isa insn) insn))
+              (isel::*static-split-depth* 16))
+          (dotimes (mask (ash 1 n))
+            (let* ((binds (loop for f in bit1 for i from 0
+                                collect (cons f (if (logbitp i mask) 1 0))))
+                   (env (append binds base-env clean-assump))
+                   (raw (ignore-errors (isel::guest-writes insn env :canon canon))))
+              (multiple-value-bind (sub eq-pair)
+                  (rjid-classify-writes raw pc-form npc-form gw fnames fbinds zflag)
+                (when sub
+                  (multiple-value-bind (eg ok) (rjid-env-guards insn env canon fnames bit1 eq-pair raw)
+                    (when ok
+                      (push `((and ,@(loop for (f . v) in binds collect `(= ,f ,v)) ,@eg) ,sub) clauses)))))))
+          (when clauses
+            `(let ,fbinds
+               (cond ,@(nreverse clauses) (t nil))))))))
+
+  (defun rjid-find-pred-zbranch (insn pred-field pred-uncond pred-width assump b-canon
+                                 pc-form npc-form gw fnames fbinds zflag)
+    "Probe all predicate field values (0 .. 2^width - 1, excluding PRED-UNCOND) to find any
+     Z-flag-tested conditional self-branch clauses without ISA-specific predicate encodings."
+    (when (and pred-field pred-width (> pred-width 0) (<= pred-width 6) zflag
+               (rjid-tree-contains-p b-canon npc-form))
+      (let ((out nil))
+        (dotimes (v (ash 1 pred-width) (nreverse out))
+          (unless (eql v pred-uncond)
+            (let* ((b-env (cons (cons pred-field v)
+                                (remove pred-field assump :key #'car :test #'eq)))
+                   (b-raw (ignore-errors (isel::guest-writes insn b-env :canon b-canon))))
+              (when (and b-raw (find (list :place npc-form) b-raw :key #'car :test #'equal))
+                (multiple-value-bind (b-sub b-eq)
+                    (rjid-classify-writes b-raw pc-form npc-form gw fnames fbinds zflag)
+                  (when b-sub
+                    (multiple-value-bind (eg ok)
+                        (rjid-env-guards insn b-env b-canon fnames (list pred-field) b-eq b-raw)
+                      (let ((bf (rjid-wrap-guards b-sub eg fbinds ok)))
+                        (when bf (push (cons v bf) out)))))))))))))
+
   (defun rjid-compile-isa-cases (isa)
     "Walk (ISA-INSN-LIST isa) at compile time and classify every instruction's DEFINSN semantics
      into a compiled static-Lisp step over the block's word sequence. Zero hardcoded opcodes!"
@@ -782,245 +1197,79 @@
            (pc-form (getf ctrl :pc))
            (npc-form (getf ctrl :npc))
            (gw (rjid-gpr-width isa))
+           (pred (core:find-predicate isa))
+           (pred-field (and pred (getf pred :field)))
+           (pred-uncond (and pred (getf pred :uncond)))
+           (pred-width (and pred (getf pred :width)))
+           (pass-slot (and pred (first (getf pred :pass-slots))))
+           (zflag (and pass-slot (list :flag (first pass-slot) (second pass-slot))))
            (cases nil))
       (dolist (insn (isa-insn-list isa))
-        (let ((raw (and (not (rjid-ordered-p insn)) (rjid-insn-writes insn))))
-          (when raw
-            (let* ((regw (remove-if-not (lambda (x) (and (consp (car x)) (eq (caar x) :reg))) raw))
-                   (mw (remove-if-not (lambda (x) (and (consp (car x)) (eq (caar x) :effect)
-                                                       (rjid-mem-write-op-p (second (car x)))))
-                                      raw))
-                   (npc (find (list :place npc-form) raw :key #'car :test #'equal))
-                   (other-eff (remove-if-not (lambda (x)
-                                               (and (consp (car x)) (eq (caar x) :effect)
-                                                    (not (rjid-mem-write-op-p (second (car x))))
-                                                    (not (rjid-trivial-pc-effect-p x pc-form))))
-                                             raw))
-                   (flagw (remove-if-not (lambda (x)
-                                           (and (consp (car x)) (eq (caar x) :place)
-                                                (consp (second (car x))) (eq (car (second (car x))) :flag)))
-                                         raw))
-                   (other-place (remove-if-not (lambda (x)
-                                                 (and (consp (car x)) (eq (caar x) :place)
-                                                      (not (equal (second (car x)) npc-form))
-                                                      (not (and (consp (second (car x)))
-                                                                (eq (car (second (car x))) :flag)))))
-                                               raw))
-                   (fnames (mapcar #'first (insn-fields insn)))
-                   (fbinds (rjid-compile-field-extract insn))
-                   (form nil))
-              ;; Only classify pure instructions with no unknown effects or side-effect places
-              (when (and (null other-eff) (null other-place)
-                         (notany (lambda (x) (or (eq (car x) :unsupported) (eq (cdr x) :unknown))) raw))
-                (cond
-                  ;; 1. Simple byte store: (MEM-WRITE 8 (:REG rb) (:REG rv)) or (+ (:REG rb) imm) with optional writeback
-                  ((and (= (length mw) 1) (<= (length regw) 1) (null npc) (null flagw))
-                   (let* ((e (cdr (first mw)))
-                          (bits (and (consp e) (second e)))
-                          (addr (and (consp e) (rjid-strip-addr (third e))))
-                          (val-raw (and (consp e) (fourth e))))
-                     (multiple-value-bind (rv rv-z) (rjid-unwrap-zreg-read val-raw)
-                       (when (and (eql bits 8) rv)
-                         (let ((base nil) (base-z nil) (off-expr 0))
-                           (cond
-                             ((and (consp addr) (symbolp (car addr)) (string= (symbol-name (car addr)) "+")
-                                   (= (length addr) 3))
-                              (multiple-value-bind (br bz) (rjid-unwrap-zreg-read (second addr) gw)
-                                (when (and br (symbolp br))
-                                  (setq base br base-z bz off-expr (third addr)))))
-                             (t
-                              (multiple-value-bind (br bz) (rjid-unwrap-zreg-read addr gw)
-                                (when (and br (symbolp br))
-                                  (setq base br base-z bz off-expr 0)))))
-                           (when (and base (symbolp base) (rjid-immediate-p off-expr fnames))
-                             (let ((zguards (remove nil (list (when rv-z `(/= ,rv ,rv-z))
-                                                              (when base-z `(/= ,base ,base-z))))))
-                               (if (null regw)
-                                   (setq form
-                                         `(let ,fbinds
-                                            (let ((off (sext ,gw ,off-expr)))
-                                              (declare (type (signed-byte 64) off))
-                                              (if (and ,@zguards (= off 0))
-                                                  (rjid-rt-add-store ,base ,rv 0)
-                                                  nil))))
-                                   ;; Store with writeback of base (pre-inc or post-inc!)
-                                   (let* ((wb (first regw))
-                                          (wreg (second (car wb))))
-                                     (multiple-value-bind (wb-unw wb-z) (rjid-unwrap-zreg-write wreg (cdr wb))
-                                       (multiple-value-bind (wval ww) (rjid-strip-wrap wb-unw)
-                                         (when (and (eq wreg base) (or (null ww) (= ww gw))
-                                                    (consp wval) (symbolp (car wval))
-                                                    (string= (symbol-name (car wval)) "+") (= (length wval) 3)
-                                                    (multiple-value-bind (ws wsz) (rjid-unwrap-zreg-read (second wval) gw)
-                                                      (and (eq ws base) (or (null wsz) (eql wsz base-z))))
-                                                    (rjid-immediate-p (third wval) fnames))
-                                           (let ((wb-zguards (remove nil (append zguards (when wb-z (list `(/= ,base ,wb-z)))))))
-                                             (setq form
-                                                   `(let ,fbinds
-                                                      (let ((off (sext ,gw ,off-expr))
-                                                            (step (sext ,gw ,(third wval))))
-                                                        (declare (type (signed-byte 64) off step))
-                                                        (if (and ,@wb-zguards t)
-                                                            (cond
-                                                              ((and (= off 0) (= step 1))
-                                                               (and (rjid-rt-add-store ,base ,rv 0)
-                                                                    (rjid-rt-add-addi ,base ,base 1)))
-                                                              ((and (= off 1) (= step 1))
-                                                               (and (rjid-rt-add-addi ,base ,base 1)
-                                                                    (rjid-rt-add-store ,base ,rv 1)))
-                                                              (t nil))
-                                                            nil)))))))))))))))))
-                  ;; 2. Simple byte load: (:REG rd) <- (MEM-READ 8 addr) with optional writeback
-                  ((and (null mw) (null npc) (null flagw) (<= (length regw) 2)
-                        (some (lambda (x)
-                                (let* ((rd (second (car x)))
-                                       (u (rjid-unwrap-zreg-write rd (cdr x)))
-                                       (e (rjid-strip-wrap u)))
-                                  (and (consp e) (rjid-mem-read-op-p (car e)) (eql (second e) 8))))
-                              regw))
-                   (let* ((ld (find-if (lambda (x)
-                                         (let* ((rd (second (car x)))
-                                                (u (rjid-unwrap-zreg-write rd (cdr x)))
-                                                (e (rjid-strip-wrap u)))
-                                           (and (consp e) (rjid-mem-read-op-p (car e)) (eql (second e) 8))))
-                                       regw))
-                          (wb (find-if (lambda (x) (not (eq x ld))) regw))
-                          (rd (second (car ld))))
-                     (multiple-value-bind (ld-val rd-z) (rjid-unwrap-zreg-write rd (cdr ld))
-                       (let* ((le (rjid-strip-wrap ld-val))
-                              (addr (rjid-strip-addr (third le)))
-                              (base nil) (base-z nil) (off-expr 0))
-                         (cond
-                           ((and (consp addr) (symbolp (car addr)) (string= (symbol-name (car addr)) "+")
-                                 (= (length addr) 3))
-                            (multiple-value-bind (br bz) (rjid-unwrap-zreg-read (second addr) gw)
-                              (when (and br (symbolp br))
-                                (setq base br base-z bz off-expr (third addr)))))
-                           (t
-                            (multiple-value-bind (br bz) (rjid-unwrap-zreg-read addr gw)
-                              (when (and br (symbolp br))
-                                (setq base br base-z bz off-expr 0)))))
-                         (when (and (symbolp rd) base (symbolp base) (rjid-immediate-p off-expr fnames))
-                           (let ((zguards (remove nil (list (when rd-z `(/= ,rd ,rd-z))
-                                                            (when base-z `(/= ,base ,base-z))))))
-                             (if (null wb)
-                                 (setq form
-                                       `(let ,fbinds
-                                          (let ((off (sext ,gw ,off-expr)))
-                                            (declare (type (signed-byte 64) off))
-                                            (if (and ,@zguards (= off 0))
-                                                (rjid-rt-add-load ,rd ,base 0)
-                                                nil))))
-                                 (let ((wreg (second (car wb))))
-                                   (multiple-value-bind (wb-unw wb-z) (rjid-unwrap-zreg-write wreg (cdr wb))
-                                     (multiple-value-bind (wval ww) (rjid-strip-wrap wb-unw)
-                                       (when (and (eq wreg base) (or (null ww) (= ww gw))
-                                                  (consp wval) (symbolp (car wval))
-                                                  (string= (symbol-name (car wval)) "+") (= (length wval) 3)
-                                                  (multiple-value-bind (ws wsz) (rjid-unwrap-zreg-read (second wval) gw)
-                                                    (and (eq ws base) (or (null wsz) (eql wsz base-z))))
-                                                  (rjid-immediate-p (third wval) fnames))
-                                         (let ((wb-zguards (remove nil (append zguards (when wb-z (list `(/= ,base ,wb-z)))))))
-                                           (setq form
-                                                 `(let ,fbinds
-                                                    (let ((off (sext ,gw ,off-expr))
-                                                          (step (sext ,gw ,(third wval))))
-                                                      (declare (type (signed-byte 64) off step))
-                                                      (if (and ,@wb-zguards t)
-                                                          (cond
-                                                            ((and (= off 0) (= step 1))
-                                                             (and (rjid-rt-add-load ,rd ,base 0)
-                                                                  (rjid-rt-add-addi ,base ,base 1)))
-                                                            ((and (= off 1) (= step 1))
-                                                             (and (rjid-rt-add-addi ,base ,base 1)
-                                                                  (rjid-rt-add-load ,rd ,base 1)))
-                                                            (t nil))
-                                                          nil))))))))))))))))
-                  ;; 3. Simple full-width affine ADDI / SUBI: (+ (:REG ra) imm), (+ (:REG ra) imm 0), or (+ (:REG ra) (lognot k) 1)
-                  ((and (= (length regw) 1) (null mw) (null npc) (null flagw))
-                   (let* ((rw (first regw))
-                          (rd (second (car rw))))
-                     (multiple-value-bind (rw-val rd-z) (rjid-unwrap-zreg-write rd (cdr rw))
-                       (multiple-value-bind (e w) (rjid-strip-wrap rw-val)
-                         (when (and (symbolp rd) (or (null w) (= w gw))
-                                    (consp e) (symbolp (car e))
-                                    (string= (symbol-name (car e)) "+")
-                                    (or (= (length e) 3) (= (length e) 4)))
-                           (multiple-value-bind (ra ra-z) (rjid-unwrap-zreg-read (second e) gw)
-                             (let ((b (third e))
-                                   (c (and (= (length e) 4) (fourth e)))
-                                   (zguards (append (when rd-z `((/= ,rd ,rd-z)))
-                                                    (when ra-z `((/= ,ra ,ra-z))))))
-                               (when ra
-                                 (cond
-                                   ((and (or (= (length e) 3) (eql c 0)) (rjid-immediate-p b fnames))
-                                    (setq form
-                                          `(let ,fbinds
-                                             (let ((imm (sext ,gw ,b)))
-                                               (declare (type (signed-byte 64) imm))
-                                               (if (and ,@zguards (= ,rd ,ra) (or (= imm 1) (= imm -1)))
-                                                   (rjid-rt-add-addi ,rd ,ra imm)
-                                                   nil)))))
-                                   ((and (eql c 1)
-                                         (multiple-value-bind (bi wb) (rjid-strip-wrap b)
-                                           (and (or (null wb) (= wb gw))
-                                                (consp bi) (symbolp (car bi))
-                                                (string= (symbol-name (car bi)) "LOGNOT")
-                                                (= (length bi) 2)
-                                                (rjid-immediate-p (second bi) fnames))))
-                                    (let ((k-expr (second (rjid-strip-wrap b))))
-                                      (setq form
-                                            `(let ,fbinds
-                                               (let ((imm (- (sext ,gw ,k-expr))))
-                                                 (declare (type (signed-byte 64) imm))
-                                                 (if (and ,@zguards (= ,rd ,ra) (or (= imm 1) (= imm -1)))
-                                                     (rjid-rt-add-addi ,rd ,ra imm)
-                                                     nil)))))))))))))))
-                  ;; 4. Direct full-width register-tested conditional self-branch: (IF (/= (:REG ra) 0) (+ pc rel) npc)
-                  ((and npc (null mw) (null regw) (null flagw))
-                   (let ((e (cdr npc)))
-                     (when (and (consp e) (eq (car e) 'if) (= (length e) 4)
-                                (equal (fourth e) npc-form))
-                       (let* ((c (second e))
-                              (tgt (rjid-strip-wrap (third e)))
-                              (creg nil) (creg-z nil) (is-ne nil))
-                         (when (and (consp c) (symbolp (car c))
-                                    (member (symbol-name (car c)) '("/=" "=") :test #'string=)
-                                    (= (length c) 3) (eql (third c) 0))
-                           (multiple-value-bind (r z) (rjid-unwrap-zreg-read (second c) gw)
-                             (when r
-                               (setq creg r creg-z z
-                                     is-ne (string= (symbol-name (car c)) "/=")))))
-                         (when (and creg is-ne (consp tgt) (symbolp (car tgt))
-                                    (string= (symbol-name (car tgt)) "+") (= (length tgt) 3)
-                                    (or (equal (second tgt) pc-form) (equal (third tgt) pc-form)))
-                           (let ((rel-expr (if (equal (second tgt) pc-form) (third tgt) (second tgt))))
-                             (when (rjid-immediate-p rel-expr fnames)
-                               (setq form
-                                     `(let ,fbinds
-                                        (let ((target (wrap ,gw (+ ipc ,rel-expr))))
-                                          (declare (type u64 target))
-                                          ,(if creg-z
-                                               `(if (/= ,creg ,creg-z) (rjid-rt-set-branch ,creg target) nil)
-                                               `(rjid-rt-set-branch ,creg target))))))))))))))
-              (when form
-                (push `(,(insn-index insn) ,form) cases))))))
+        (unless (rjid-ordered-p insn)
+          (let* ((fnames (mapcar #'first (insn-fields insn)))
+                 (fbinds (rjid-compile-field-extract insn))
+                 (pf-entry (and pred-field (assoc pred-field (insn-fields insn) :test #'eq)))
+                 (has-pred (and pf-entry t))
+                 (pw (or pred-width (and pf-entry (third pf-entry))))
+                 (own-cond (and has-pred (getf (insn-props insn) :own-cond)))
+                 (isel::*pure-fns* (isel::guest-readers isa))
+                 (isel::*field-widths* (isel::guest-field-widths isa insn))
+                 (isel::*static-split-depth* 16)
+                 (assump (isel::guest-assumptions insn))
+                 (canon0 (if pred (isel::guest-predicate-canon isa insn 0) (isel::insn-canon insn)))
+                 (b-canon (if pred (rjid-fold-carried-canon insn pred) (isel::insn-canon insn)))
+                 (bit1 (loop for (f pos w) in (insn-fields insn) when (= w 1) collect f))
+                 (clean-assump (remove-if (lambda (p) (and (consp p) (member (car p) bit1))) assump))
+                 (form nil))
+            (if has-pred
+                (let* ((u-form (unless own-cond
+                                 (let* ((u-raw (ignore-errors (isel::guest-writes insn clean-assump :canon canon0))))
+                                   (multiple-value-bind (u-sub u-eq)
+                                       (rjid-classify-writes u-raw pc-form npc-form gw fnames fbinds zflag)
+                                     (multiple-value-bind (eg ok)
+                                         (if u-sub
+                                             (rjid-env-guards insn clean-assump canon0 fnames (list pred-field) u-eq u-raw)
+                                             (values nil nil))
+                                       (or (rjid-wrap-guards u-sub eg fbinds ok)
+                                           (rjid-try-1bit-splits insn nil assump canon0
+                                                                 pc-form npc-form gw fnames fbinds zflag)))))))
+                       (b-clauses (rjid-find-pred-zbranch insn pred-field pred-uncond pw assump b-canon
+                                                          pc-form npc-form gw fnames fbinds zflag)))
+                  (let ((cond-clauses
+                          (append (when u-form `(((= ,pred-field ,pred-uncond) ,u-form)))
+                                  (loop for (v . bf) in b-clauses collect `((= ,pred-field ,v) ,bf)))))
+                    (when cond-clauses
+                      (setq form `(let ,fbinds (cond ,@cond-clauses (t nil)))))))
+                (let* ((raw-c (ignore-errors (isel::guest-writes insn clean-assump :canon canon0)))
+                       (raw (or raw-c (rjid-insn-writes insn)))
+                       (used-env (if raw-c clean-assump assump)))
+                  (multiple-value-bind (sub eq-pair)
+                      (rjid-classify-writes raw pc-form npc-form gw fnames fbinds zflag)
+                    (multiple-value-bind (eg ok)
+                        (if sub
+                            (rjid-env-guards insn used-env canon0 fnames nil eq-pair raw)
+                            (values nil nil))
+                      (setq form (or (rjid-wrap-guards sub eg fbinds ok)
+                                     (rjid-try-1bit-splits insn nil assump canon0
+                                                           pc-form npc-form gw fnames fbinds zflag)))))))
+            (when form
+              (push `(,(insn-index insn) ,form) cases)))))
       (sort cases #'< :key #'car))))
 
 ;;; ---- Zero-allocation runtime self-loop matcher state (populated by generated classifier) ----
 
 (declaim (type u8 *rjid-nloads* *rjid-nstores* *rjid-naddis* *rjid-has-br*
-                  *rjid-cur-idx* *rjid-ld-idx* *rjid-st-idx* *rjid-br-idx*)
-         (type u32 *rjid-ld-dst* *rjid-ld-base* *rjid-st-base* *rjid-st-val* *rjid-br-reg*)
+                  *rjid-cur-idx* *rjid-ld-idx* *rjid-st-idx* *rjid-br-idx* *rjid-has-zflag*)
+         (type u32 *rjid-ld-dst* *rjid-ld-base* *rjid-st-base* *rjid-st-val* *rjid-br-reg* *rjid-zflag-reg*)
          (type u8 *rjid-ld-pre* *rjid-st-pre*)
          (type u64 *rjid-br-target*)
          (type (simple-array u8 (8)) *rjid-addi-idx*))
 
 (define-tls *rjid-nloads* *rjid-nstores* *rjid-naddis* *rjid-has-br*
-            *rjid-cur-idx* *rjid-ld-idx* *rjid-st-idx* *rjid-br-idx*
+            *rjid-cur-idx* *rjid-ld-idx* *rjid-st-idx* *rjid-br-idx* *rjid-has-zflag*
             *rjid-ld-dst* *rjid-ld-base* *rjid-ld-pre*
             *rjid-st-base* *rjid-st-val* *rjid-st-pre*
-            *rjid-br-reg* *rjid-br-target*
+            *rjid-br-reg* *rjid-br-target* *rjid-zflag-reg*
             *rjid-addi-reg* *rjid-addi-step* *rjid-addi-idx* *rjid-words*)
 
 (defparameter *rjid-nloads* 0)
@@ -1031,6 +1280,7 @@
 (defparameter *rjid-ld-idx* 0)
 (defparameter *rjid-st-idx* 0)
 (defparameter *rjid-br-idx* 0)
+(defparameter *rjid-has-zflag* 0)
 (defparameter *rjid-ld-dst* 0)
 (defparameter *rjid-ld-base* 0)
 (defparameter *rjid-ld-pre* 0)
@@ -1039,6 +1289,7 @@
 (defparameter *rjid-st-pre* 0)
 (defparameter *rjid-br-reg* 0)
 (defparameter *rjid-br-target* 0)
+(defparameter *rjid-zflag-reg* 0)
 (defparameter *rjid-addi-reg* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *rjid-addi-step* (make-array 8 :element-type '(signed-byte 8) :initial-element 0))
 (defparameter *rjid-addi-idx* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -1046,10 +1297,10 @@
 
 (defun rjid-rt-reset ()
   (setq *rjid-nloads* 0 *rjid-nstores* 0 *rjid-naddis* 0 *rjid-has-br* 0
-        *rjid-cur-idx* 0 *rjid-ld-idx* 0 *rjid-st-idx* 0 *rjid-br-idx* 0
+        *rjid-cur-idx* 0 *rjid-ld-idx* 0 *rjid-st-idx* 0 *rjid-br-idx* 0 *rjid-has-zflag* 0
         *rjid-ld-dst* 0 *rjid-ld-base* 0 *rjid-ld-pre* 0
         *rjid-st-base* 0 *rjid-st-val* 0 *rjid-st-pre* 0
-        *rjid-br-reg* 0 *rjid-br-target* 0
+        *rjid-br-reg* 0 *rjid-br-target* 0 *rjid-zflag-reg* 0
         *jid-op* +jid-none+ *jid-flags-written* 0)
   nil)
 
@@ -1082,6 +1333,12 @@
         (setq *rjid-naddis* (+ *rjid-naddis* 1))
         t)))
 
+(defun rjid-rt-add-addi-z (rd ra step)
+  (declare (type u32 rd ra) (type (signed-byte 64) step))
+  (when (rjid-rt-add-addi rd ra step)
+    (setq *rjid-has-zflag* 1 *rjid-zflag-reg* rd *jid-flags-written* 1)
+    t))
+
 (defun rjid-rt-set-branch (reg target)
   (declare (type u32 reg) (type u64 target))
   (if (> *rjid-has-br* 0)
@@ -1090,6 +1347,12 @@
         (setq *rjid-has-br* 1 *rjid-br-reg* reg *rjid-br-target* target
               *rjid-br-idx* *rjid-cur-idx*)
         t)))
+
+(defun rjid-rt-set-branch-z (target)
+  (declare (type u64 target))
+  (if (= *rjid-has-zflag* 0)
+      nil
+      (rjid-rt-set-branch *rjid-zflag-reg* target)))
 
 (defun rjid-rt-finalize (pc n ib delay)
   "Validate the collected micro-ops and intra-block ordering against exact soundness invariants

@@ -370,6 +370,19 @@
   "INSN has internal cycles and a condition C: whether they pass is known as it runs, so its step counts them"
   (if (build-has :a32-cycles) `(and (< ,c 14) (/= (rec-insn-idle ,insn) 0)) nil))
 
+(defmacro define-a32-rec-idiom ()
+  (when (and (not (rec-board "CPU-BLOCK"))
+             (not (build-has :a32-bus))
+             (macro-function 'define-rec-idiom)
+             (macro-function 'define-rec-guest-idiom))
+    '(progn
+       (define-rec-idiom a32id :isa isa.a32::a32 :decode isa.a32::a32-decode)
+       (define-rec-guest-idiom isa.a32::a32 a32id)
+       (define-rec-idiom t16id :isa isa.a32::t16 :decode isa.a32::t16-decode)
+       (define-rec-guest-idiom isa.a32::t16 t16id))))
+
+(define-a32-rec-idiom)
+
 (defmacro define-a32-guest ()
   `(define-rec-sets-guest :a32
      :read rec-code-read :begin rec-idle-begin :refuse-p rec-idle-unknown-p :done rec-idle-note

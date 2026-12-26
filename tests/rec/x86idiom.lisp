@@ -87,13 +87,19 @@
             (error "x86idiom: byte mismatch tier=~D op=~D insns=~D pre=(~D ~D) len=~D/~D fnv=#x~16,'0X/#x~16,'0X"
                    want-tier op insns pre-d pre-s *rec-pos* want-len got-fnv want-fnv))))))
   ;; Guard rejections must return NIL and emit 0 bytes
-  (dolist (guard '((:chain 0) (:aot 1) (:op 0) (:ram 0) (:flags 1)))
+  (dolist (guard '((:chain 0) (:aot 1) (:op 0) (:ram 0)))
     (setq *rec-host-features* f-avx2 *rec-pos* 0 *rec-exit* 64
           *rec-chain* (if (eq (first guard) :chain) 0 1)
           *rec-aot* (if (eq (first guard) :aot) 1 0)
           *rec-idiom-ram-limit* (if (eq (first guard) :ram) 0 #x10000000)
           *jid-op* (if (eq (first guard) :op) +jid-none+ +jid-copy+)
-          *jid-flags-written* (if (eq (first guard) :flags) 1 0))
+          *jid-flags-written* 0)
     (when (or (rec-jit-emit-idiom-fastpath) (/= *rec-pos* 0))
       (error "x86idiom: guard ~S should reject with 0 bytes, got pos=~D" guard *rec-pos*)))
-  (format t "rec_x86_idiom: ~D tier/mode cases + 5 guard checks PASS~%" (length cases)))
+  ;; Peel-1 path allows *jid-flags-written* = 1 (scalar tail sets final flags)
+  (setq *rec-host-features* f-avx2 *rec-pos* 0 *rec-exit* 64
+        *rec-chain* 1 *rec-aot* 0 *rec-idiom-ram-limit* #x10000000
+        *jid-op* +jid-copy+ *jid-flags-written* 1)
+  (unless (and (rec-jit-emit-idiom-fastpath) (> *rec-pos* 0))
+    (error "x86idiom: flags-written=1 peel-1 should emit >0 bytes, got pos=~D" *rec-pos*))
+  (format t "rec_x86_idiom: ~D tier/mode cases + 4 guard + 1 flags-peel checks PASS~%" (length cases)))

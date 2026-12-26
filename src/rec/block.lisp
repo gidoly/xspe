@@ -1072,6 +1072,8 @@
       (if (= drop 0) (rec-probe-stub-ensure-locked) (rec-probe-stub-ensure)))
     (let ((entry (rec-emit-prologue)) (mask 0) (cell 0) (i 0))
       (declare (type u64 mask) (type u32 cell i))
+      (when (and (= *rec-aot* 0) (= *rec-chain* 1) (= *rec-prefix-exit* 0) (>= n 2) (<= n 8))
+        (rec-block-idiom-try-emit pc n))
       (setq at pc)
       (loop
         ;; with prefix exits, the block ends before an instruction that might not fit with their stubs
@@ -1155,7 +1157,11 @@
 
 ;;; ---- links between a hook guest's blocks (the file's header) --------------------------------------
 
-(declaim (notinline rec-links-p rec-link-ways rec-step-pos-p))
+(declaim (notinline rec-links-p rec-link-ways rec-step-pos-p rec-block-idiom-try-emit))
+(defun rec-block-idiom-try-emit (pc n)
+  "optional guest idiom fast-path hook for rec-translate-key -> T when a fast-path prefix was emitted"
+  (declare (type u64 pc) (type u32 n) (ignore pc n))
+  nil)
 (defun rec-links-p ()
   "do the blocks of the guest through the hooks link? Its machine's glue redefines it (the file's header)"
   nil)

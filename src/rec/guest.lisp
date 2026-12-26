@@ -2123,7 +2123,11 @@
                                           (push (cons cslot cm) al))))))
                               (nreverse al)))
                (mode-slot-mask (logior mode-mask (or (cdr (assoc mode-slot carry-masks)) 0)))
-               (extra-carry-masks (remove mode-slot carry-masks :key #'car)))
+               (extra-carry-masks (remove mode-slot carry-masks :key #'car))
+               (set-idioms (when (and chain (boundp '*rec-guest-idiom*))
+                             (loop for s in sets
+                                   for hit = (assoc (first s) *rec-guest-idiom*)
+                                   when hit collect (list (key-of s :code) (intern (format nil "~A-TRY-EMIT" (cdr hit)) :rec))))))
           `(progn
              (declaim (type u32 ,mode ,cond-now ,count-i ,block-n) (type u8 ,last-native)
                       (type (simple-array u32 (,+rec-max-insns+)) ,words ,states)
@@ -2381,6 +2385,25 @@
                      ,@(loop for (cslot . cmask) in extra-carry-masks
                              collect `(rec-guard-or-slot32-mask (slot-offset ,state ,(intern (symbol-name cslot) pkg)) ,cmask))
                      (rec-guard-finish))
+                   ,@(when set-idioms
+                       `((defun rec-block-idiom-try-emit (pc n)
+                           "dispatch verified self-loop idioms for single-set uncarried blocks (never inside carried state)"
+                           (declare (type u64 pc) (type u32 n))
+                           (when (and (= ,now 0) (>= n 2) (<= n 8))
+                             (let ((s0 (,set-of (aref ,words 0))) (same 1))
+                               (declare (type u8 s0 same))
+                               (dotimes (i n)
+                                 (let ((w (aref ,words i)))
+                                   (declare (type u32 w))
+                                   (unless (= (,set-of w) s0) (setq same 0))
+                                   (setf (aref *rjid-words* i) w)))
+                               (when (and (= same 1)
+                                          (case s0
+                                            ,@(loop for (code fn) in set-idioms
+                                                    collect `(,code (,fn pc n)))
+                                            (t nil)))
+                                 (setq *rec-idiom-blocks* (+ *rec-idiom-blocks* 1))
+                                 t))))))
                    (declaim (type u32 *rec-pend-mode*))
                    (define-tls *rec-pend-mode*)
                    (defparameter *rec-pend-mode* 0 "the mode of the block whose exit left *rec-pend-cell*")
