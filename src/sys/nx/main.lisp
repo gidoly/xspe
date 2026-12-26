@@ -198,8 +198,8 @@
 (define-machine-counters :frames (nx-frames) :insns *nx-insns* :clock (build-case (:services (horizon-clock)) (t 0))
                          :loaded ((apply-options) (rec-reset-if-any)))
 
-(defconstant +nx-pretrans-budget+ 8192
-  "default deterministic pre-translation block budget across loaded modules")
+(defconstant +nx-pretrans-budget+ 32768
+  "default deterministic whole-CFG pre-translation block budget across loaded modules")
 
 (defmacro nx-pretranslate-module (tlo thi entry budget)
   "Deterministically discover & pre-translate one module [TLO, THI) when a JIT recompiler is linked."

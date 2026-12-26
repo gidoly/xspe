@@ -483,6 +483,65 @@
     (declare (type u32 nb))
     (unless (= nb 1)
       (host-write-string "pretrans budget=1 got ") (host-write-udec nb) (host-newline)))
+  ;; Whole-CFG multi-block pre-translation + eager forward pre-linking:
+  ;;  #x00 (entry):       CBNZ X1, #x14          (cond-br -> taken #x14, fall-through #x04)
+  ;;  #x04 (fall-thru):   ADD X0, X0, #3; B #x24 (branch -> #x24)
+  ;;  #x0C (pad/brk):     BRK #0; BRK #0
+  ;;  #x14 (taken):       ADD X0, X0, #1; BL #x30 (call -> #x30, fall-through #x1C)
+  ;;  #x1C (post-BL):     ADD X0, X0, #2; B #x24  (branch -> #x24)
+  ;;  #x24 (join):        ADD X0, X0, #4; BRK #0
+  ;;  #x30 (callee loop): ADD X0, X0, #5; SUB X1, X1, #1; CBNZ X1, #x30; RET
+  (let* ((base (+ +pt-org+ #x100))
+         (end  (+ base #x48)))
+    (declare (type u64 base end))
+    (dotimes (i 18) (host-wmem-write32 (+ base (* 4 i)) 0))
+    (host-wmem-write32 (+ base #x00) #xB50000A1) ; CBNZ X1, +20 (#x14)
+    (host-wmem-write32 (+ base #x04) #x91000C00) ; ADD X0, X0, #3
+    (host-wmem-write32 (+ base #x08) #x14000007) ; B +28 (#x24)
+    (host-wmem-write32 (+ base #x0C) #xD4200000) ; BRK #0
+    (host-wmem-write32 (+ base #x10) #xD4200000) ; BRK #0
+    (host-wmem-write32 (+ base #x14) #x91000400) ; ADD X0, X0, #1
+    (host-wmem-write32 (+ base #x18) #x94000006) ; BL +24 (#x30)
+    (host-wmem-write32 (+ base #x1C) #x91000800) ; ADD X0, X0, #2
+    (host-wmem-write32 (+ base #x20) #x14000001) ; B +4 (#x24)
+    (host-wmem-write32 (+ base #x24) #x91001000) ; ADD X0, X0, #4
+    (host-wmem-write32 (+ base #x28) #xD4200000) ; BRK #0
+    (host-wmem-write32 (+ base #x30) #x91001400) ; ADD X0, X0, #5
+    (host-wmem-write32 (+ base #x34) #xD1000421) ; SUB X1, X1, #1
+    (host-wmem-write32 (+ base #x38) #xB5FFFFC1) ; CBNZ X1, -8 (#x30)
+    (host-wmem-write32 (+ base #x3C) #xD65F03C0) ; RET
+    (rec-reset)
+    (let ((r0 *rec-prelink-resolved*))
+      (declare (type u64 r0))
+      (rec-a64-disc-begin)
+      (rec-a64-disc-seed base base end)
+      (let ((n (rec-a64-disc-pretranslate base end 64))
+            (nb (rec-a64-disc-nblocks)))
+        (declare (type u32 n nb))
+        (when (or (< nb 6) (/= n nb))
+          (host-write-string "FAIL pretrans-cfg n=") (host-write-udec n)
+          (host-write-string " nb=") (host-write-udec nb) (host-newline))
+        (when (<= *rec-prelink-resolved* r0)
+          (host-write-string "FAIL pretrans-cfg no upfront prelinks resolved") (host-newline))))
+    ;; Execute BOTH not-taken (X1=0) and taken+loop (X1=3) paths with 0 runtime compiles & bit-exact parity!
+    (dotimes (path 2)
+      (let ((b0 *rec-blocks*) (na 0) (nb 0) (x1 (if (= path 0) 0 3)))
+        (declare (type u64 b0) (type u32 na nb x1))
+        (hot-zero-cpu *ha* base)
+        (setf (aref (isa.a64::a64-x *ha*) 0) 10
+              (aref (isa.a64::a64-x *ha*) 1) x1
+              (aref (isa.a64::a64-x *ha*) 31) (+ +hot-data+ #x4000))
+        (setq na (a64-run *ha* +hot-none+ 200))
+        (hot-zero-cpu *hb* base)
+        (setf (aref (isa.a64::a64-x *hb*) 0) 10
+              (aref (isa.a64::a64-x *hb*) 1) x1
+              (aref (isa.a64::a64-x *hb*) 31) (+ +hot-data+ #x4000))
+        (setq nb (rec-run *hb* +hot-none+ 200))
+        (unless (and (= na nb) (hot-same-p *ha* *hb*))
+          (host-write-string "FAIL pretrans-cfg DIFFER path=") (host-write-udec path) (host-newline))
+        (unless (= *rec-blocks* b0)
+          (host-write-string "FAIL pretrans-cfg MISSED path=") (host-write-udec path)
+          (host-write-string " compiled=") (host-write-udec (- *rec-blocks* b0)) (host-newline)))))
   nil)
 
 (defmacro define-feat-idiom-words ()
