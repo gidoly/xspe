@@ -71,6 +71,7 @@
     "T when EXPR depends only on integer literals, FIELD-NAMES, PC-FORM, and pure arithmetic."
     (cond
       ((integerp expr) t)
+      ((member expr '(t nil)) t)
       ((and pc-form (equal expr pc-form)) t)
       ((symbolp expr) (and (member expr field-names :test #'eq) t))
       ((consp expr)
@@ -78,44 +79,80 @@
             (member (symbol-name (car expr))
                     '("+" "-" "*" "ASH" "LOGAND" "LOGANDC2" "LOGIOR" "LOGXOR" "LOGNOT" "LOGBITP"
                       "SEXT" "ZEXT" "WRAP" "LDB" "BYTE" "BIT-FIELD" "BIT-AT" "IF" "=" "/=" "EQL"
-                      "<" ">" "<=" ">=" "AND" "OR" "NOT")
+                      "<" ">" "<=" ">=" "AND" "OR" "NOT" "ROTR" "POPCNT")
                     :test #'string=)
             (every (lambda (a) (disc-pure-target-p a field-names pc-form)) (cdr expr))))
       (t nil)))
 
   (defun disc-subst-pc (expr pc-form)
-    "Replace PC-FORM with IPC in static target expression EXPR."
+    "Replace PC-FORM with IPC and lower (POPCNT w x) -> (LOGCOUNT (LDB (BYTE w 0) x)) in EXPR."
     (cond
-      ((equal expr pc-form) 'ipc)
+      ((and pc-form (equal expr pc-form)) 'ipc)
+      ((and (consp expr) (symbolp (car expr)) (string= (symbol-name (car expr)) "POPCNT") (= (length expr) 3))
+       `(logcount (ldb (byte ,(second expr) 0) ,(disc-subst-pc (third expr) pc-form))))
       ((consp expr) (cons (disc-subst-pc (car expr) pc-form) (disc-subst-pc (cdr expr) pc-form)))
       (t expr)))
 
+  (defun disc-find-popcnt-field (expr field-names)
+    "If EXPR contains (POPCNT w field) where FIELD is in FIELD-NAMES, return FIELD; else nil."
+    (cond
+      ((atom expr) nil)
+      ((and (symbolp (car expr)) (string= (symbol-name (car expr)) "POPCNT")
+            (= (length expr) 3) (symbolp (third expr)) (member (third expr) field-names :test #'eq))
+       (third expr))
+      (t (some (lambda (x) (disc-find-popcnt-field x field-names)) (cdr expr)))))
+
+  (defun disc-unwrap-sp-guards (rd expr field-names has-raise)
+    "Peel outer (IF guard (:REG rd) inner) / (IF guard inner (:REG rd)) wrappers around an SP adjustment,
+     collecting pure static field guards (and stripping runtime alignment-fault no-op arms when HAS-RAISE);
+     stops at any other runtime IF -> (values inner-expr static-guards)."
+    (let ((guards nil)
+          (cur expr))
+      (loop
+        (unless (and (consp cur) (eq (car cur) 'if) (= (length cur) 4))
+          (return (values cur (nreverse guards))))
+        (let ((c (second cur))
+              (th (third cur))
+              (el (fourth cur))
+              (self (list :reg rd)))
+          (cond
+            ((and (equal th self) (disc-pure-target-p c field-names nil))
+             (push `(not ,c) guards)
+             (setq cur el))
+            ((and (equal el self) (disc-pure-target-p c field-names nil))
+             (push c guards)
+             (setq cur th))
+            ((and has-raise (equal th self) (disc-align-fault-cond-p c))
+             (setq cur el))
+            (t (return (values cur (nreverse guards)))))))))
+
   (defun disc-unwrap-reg (expr min-w)
-    "If EXPR (stripped of BSWAP and >= MIN-W WRAP) is (:REG r) or (IF (= r z) 0 (:REG r)),
-     return (values r zreg); else (values nil nil)."
+    "If EXPR (stripped of BSWAP and >= MIN-W WRAP) is (:REG r), (IF (= r z) 0 (:REG r)),
+     or (IF (= r pc) (+ pc bias) (:REG r)), return (values r zreg); else (values nil nil)."
     (let ((e (disc-strip-wrap (disc-unswap expr) min-w)))
       (cond
         ((and (consp e) (eq (car e) :reg)) (values (second e) nil))
-        ((and (consp e) (eq (car e) 'if) (= (length e) 4) (eql (third e) 0)
+        ((and (consp e) (eq (car e) 'if) (= (length e) 4)
               (consp (second e)) (symbolp (car (second e)))
               (member (symbol-name (car (second e))) '("=" "EQL") :test #'string=)
               (= (length (second e)) 3)
               (symbolp (second (second e))) (integerp (third (second e))))
          (let ((rhs (disc-strip-wrap (disc-unswap (fourth e)) min-w)))
            (if (and (consp rhs) (eq (car rhs) :reg) (eq (second rhs) (second (second e))))
-               (values (second (second e)) (third (second e)))
+               (values (second (second e)) (if (eql (third e) 0) (third (second e)) nil))
                (values nil nil))))
         (t (values nil nil)))))
 
-  (defun disc-link-write-cond (raw link-reg link-name pc-form ib aw)
-    "Inspect RAW writes for a write of (+ pc ib) to the ABI's link register (GPR, symbolic GPR,
+  (defun disc-link-write-cond (raw link-reg link-name pc-form npc-form ib aw)
+    "Inspect RAW writes for a write of (+ pc ib) or NPC-FORM to the ABI's link register (GPR, symbolic GPR,
      or special :RF). Returns :always, a pure runtime condition expression, or nil."
     (flet ((is-ret-addr-p (expr)
              (let ((e (disc-strip-wrap expr aw)))
-               (and (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "+")
-                    (= (length e) 3)
-                    (or (and (equal (second e) pc-form) (eql (third e) ib))
-                        (and (equal (third e) pc-form) (eql (second e) ib))))))
+               (or (and npc-form (equal e npc-form))
+                   (and (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "+")
+                        (= (length e) 3)
+                        (or (and (equal (second e) pc-form) (eql (third e) ib))
+                            (and (equal (third e) pc-form) (eql (second e) ib)))))))
            (combine (a b)
              (cond ((eq a :always) b)
                    ((eq b :always) a)
@@ -142,46 +179,51 @@
               ((and (consp rhs) (eq (car rhs) 'if) (= (length rhs) 4) (is-ret-addr-p (fourth rhs)))
                (return (combine dst-cond `(not ,(second rhs)))))))))))
 
-  (defun disc-sp-adjust (regw sp-num field-names gw)
+  (defun disc-sp-adjust (regw sp-num field-names gw has-raise)
     "If REGW contains a full-width GW adjustment of SP-NUM by a static signed step expression,
-     return (values rd-expr ra-expr step-expr); else nil."
+     return (values rd-expr ra-expr step-expr static-guards mask-field); else nil."
     (dolist (w regw nil)
-      (let* ((rd (second (car w)))
-             (raw-rhs (cdr w)))
-        ;; Require full-width GW write (never a narrow 32-bit wrap on a 64-bit SP)
-        (when (and (or (symbolp rd) (eql rd sp-num))
-                   (not (and (consp raw-rhs) (symbolp (car raw-rhs))
-                             (string= (symbol-name (car raw-rhs)) "WRAP")
-                             (= (length raw-rhs) 3)
-                             (integerp (second raw-rhs)) (< (second raw-rhs) gw))))
-          (let ((e (disc-strip-wrap raw-rhs gw)))
-            (when (and (consp e) (symbolp (car e))
-                       (or (and (string= (symbol-name (car e)) "+")
-                                (or (= (length e) 3) (= (length e) 4)))
-                           (and (string= (symbol-name (car e)) "-")
-                                (= (length e) 3))))
-              (let ((op (symbol-name (car e)))
-                    (b (third e))
-                    (c (and (= (length e) 4) (fourth e))))
-                (multiple-value-bind (ra ra-z) (disc-unwrap-reg (second e) gw)
-                  (declare (ignore ra-z))
-                  (when (and ra (or (symbolp ra) (eql ra sp-num)))
-                    (cond
-                      ((and (string= op "-") (disc-pure-target-p b field-names nil))
-                       (return (values rd ra `(let ((sv (sext ,gw ,b)))
-                                                (declare (type (signed-byte 64) sv))
-                                                (if (= sv -9223372036854775808) 0 (- sv))))))
-                      ((and (string= op "+") (or (= (length e) 3) (eql c 0))
-                            (disc-pure-target-p b field-names nil))
-                       (return (values rd ra `(sext ,gw ,b))))
-                      ((and (string= op "+") (eql c 1)
-                            (let ((bi (disc-strip-wrap b gw)))
-                              (and (consp bi) (symbolp (car bi))
-                                   (string= (symbol-name (car bi)) "LOGNOT") (= (length bi) 2)
-                                   (disc-pure-target-p (second bi) field-names nil))))
-                       (return (values rd ra `(let ((sv (sext ,gw ,(second (disc-strip-wrap b gw)))))
-                                                (declare (type (signed-byte 64) sv))
-                                                (if (= sv -9223372036854775808) 0 (- sv))))))))))))))))
+      (let* ((rd (second (car w))))
+        (multiple-value-bind (raw-rhs sguards) (disc-unwrap-sp-guards rd (cdr w) field-names has-raise)
+          ;; Require full-width GW write (never a narrow 32-bit wrap on a 64-bit SP)
+          (when (and (or (symbolp rd) (eql rd sp-num))
+                     (not (and (consp raw-rhs) (symbolp (car raw-rhs))
+                               (string= (symbol-name (car raw-rhs)) "WRAP")
+                               (= (length raw-rhs) 3)
+                               (integerp (second raw-rhs)) (< (second raw-rhs) gw))))
+            (let ((e (disc-strip-wrap raw-rhs gw)))
+              (when (and (consp e) (symbolp (car e))
+                         (or (and (string= (symbol-name (car e)) "+")
+                                  (or (= (length e) 3) (= (length e) 4)))
+                             (and (string= (symbol-name (car e)) "-")
+                                  (= (length e) 3))))
+                (let ((op (symbol-name (car e)))
+                      (b (third e))
+                      (c (and (= (length e) 4) (fourth e))))
+                  (multiple-value-bind (ra ra-z) (disc-unwrap-reg (second e) gw)
+                    (declare (ignore ra-z))
+                    (when (and ra (or (symbolp ra) (eql ra sp-num)))
+                      (let ((b-rt (disc-subst-pc b nil))
+                            (mfield (disc-find-popcnt-field b field-names)))
+                        (cond
+                          ((and (string= op "-") (disc-pure-target-p b field-names nil))
+                           (return (values rd ra `(let ((sv (sext ,gw ,b-rt)))
+                                                    (declare (type (signed-byte 64) sv))
+                                                    (if (= sv -9223372036854775808) 0 (- sv)))
+                                           sguards mfield)))
+                          ((and (string= op "+") (or (= (length e) 3) (eql c 0))
+                                (disc-pure-target-p b field-names nil))
+                           (return (values rd ra `(sext ,gw ,b-rt) sguards mfield)))
+                          ((and (string= op "+") (eql c 1)
+                                (let ((bi (disc-strip-wrap b gw)))
+                                  (and (consp bi) (symbolp (car bi))
+                                       (string= (symbol-name (car bi)) "LOGNOT") (= (length bi) 2)
+                                       (disc-pure-target-p (second bi) field-names nil))))
+                           (let ((k-rt (disc-subst-pc (second (disc-strip-wrap b gw)) nil)))
+                             (return (values rd ra `(let ((sv (sext ,gw ,k-rt)))
+                                                      (declare (type (signed-byte 64) sv))
+                                                      (if (= sv -9223372036854775808) 0 (- sv)))
+                                             sguards nil))))))))))))))))
 
   (defun disc-mw-saved-regs (mw gw)
     "Collect (reg . zreg) pairs stored by memory-write effects MW (unwrapping BSWAP and full-width WRAP)."
@@ -204,6 +246,40 @@
                  (string= (symbol-name (cadr w)) "RAISE")
                  (eq (caddr w) :illegal)))
           raw))
+
+  (defun disc-has-raise-p (raw)
+    "T when RAW contains any (:effect raise) write."
+    (some (lambda (w)
+            (and (consp (car w)) (eq (caar w) :effect)
+                 (symbolp (second (car w)))
+                 (string= (symbol-name (second (car w))) "RAISE")))
+          raw))
+
+  (defun disc-align-fault-cond-p (c)
+    "T when C is a runtime alignment-fault test (/= (LOGAND addr mask) 0) with mask in {1,3,7,15}."
+    (and (consp c) (symbolp (car c)) (string= (symbol-name (car c)) "/=") (= (length c) 3)
+         (eql (third c) 0)
+         (consp (second c)) (symbolp (car (second c)))
+         (string= (symbol-name (car (second c))) "LOGAND") (= (length (second c)) 3)
+         (member (third (second c)) '(1 3 7 15))))
+
+  (defun disc-strip-fault-arms (e has-raise npc-form)
+    "Drop runtime alignment-fault no-op arms from NPC expression E when the instruction can raise."
+    (if (and has-raise (consp e) (eq (car e) 'if) (= (length e) 4))
+        (let ((c (second e))
+              (th (disc-strip-fault-arms (third e) has-raise npc-form))
+              (el (disc-strip-fault-arms (fourth e) has-raise npc-form)))
+          (if (and (disc-align-fault-cond-p c) (equal th npc-form))
+              el
+              `(if ,c ,th ,el)))
+        e))
+
+  (defun disc-subst-other (form repl)
+    "Replace +DISC-KIND-OTHER+ leaves in FORM with REPL."
+    (cond
+      ((eq form '+disc-kind-other+) repl)
+      ((consp form) (cons (disc-subst-other (car form) repl) (disc-subst-other (cdr form) repl)))
+      (t form)))
 
   (defun disc-collect-rt-leaves (e)
     "Collect leaf expressions of nested runtime IFs in E."
@@ -250,14 +326,31 @@
         ;; Unconditional indirect control transfer (RET / BR / BLR / BLR-uncond)
         (t (call-or-branch '+disc-kind-icall+ '+disc-kind-ret+)))))
 
-  (defun disc-classify-npc-tree (e lcond fnames pc-form npc-form aw)
+  (defun disc-classify-npc-tree (e lcond fnames pc-form npc-form aw has-raise)
     "Emit nested runtime IF tree over isel::static-split NPC expression E."
     (if (and (consp e) (eq (car e) 'if) (= (length e) 4)
              (isel::static-p (second e)))
         `(if ,(second e)
-             ,(disc-classify-npc-tree (third e) lcond fnames pc-form npc-form aw)
-             ,(disc-classify-npc-tree (fourth e) lcond fnames pc-form npc-form aw))
-        (disc-classify-npc-leaf e lcond fnames pc-form npc-form aw)))
+             ,(disc-classify-npc-tree (third e) lcond fnames pc-form npc-form aw has-raise)
+             ,(disc-classify-npc-tree (fourth e) lcond fnames pc-form npc-form aw has-raise))
+        (disc-classify-npc-leaf (disc-strip-fault-arms e has-raise npc-form)
+                                lcond fnames pc-form npc-form aw)))
+
+  (defun disc-pred-illegal-val (canon pred-field)
+    "If CANON begins with (IF (= PRED-FIELD K) (RAISE :ILLEGAL) ...), return integer K; else nil."
+    (let* ((e (if (and (consp canon) (null (cdr canon)) (consp (car canon))) (car canon) canon))
+           (e (if (and (consp e) (eq (car e) 'progn) (= (length e) 2)) (second e) e)))
+      (when (and pred-field (consp e) (eq (car e) 'if) (= (length e) 4)
+                 (consp (third e)) (symbolp (car (third e)))
+                 (string= (symbol-name (car (third e))) "RAISE")
+                 (eq (second (third e)) :illegal)
+                 (consp (second e)) (symbolp (car (second e)))
+                 (member (symbol-name (car (second e))) '("=" "EQL") :test #'string=)
+                 (= (length (second e)) 3))
+        (let ((a (second (second e))) (b (third (second e))))
+          (cond ((and (eq a pred-field) (integerp b)) b)
+                ((and (eq b pred-field) (integerp a)) a)
+                (t nil))))))
 
   (defun disc-isa-gpr-width (isa)
     (let* ((st (core:isa-state (core:find-isa isa)))
@@ -267,8 +360,18 @@
                            (core::rf-width gpr)))))
       (if (integerp w) w 64)))
 
+  (defun disc-degrade-predicated (form)
+    "Transform an unconditional NPC classification FORM for predicated (cond /= uncond) execution:
+     static branch -> cond-br, static call -> cond-call, indirect ret/icall -> other (falls through)."
+    (cond
+      ((eq form '+disc-kind-branch+) '+disc-kind-cond-br+)
+      ((eq form '+disc-kind-call+) '+disc-kind-cond-call+)
+      ((or (eq form '+disc-kind-ret+) (eq form '+disc-kind-icall+)) '+disc-kind-other+)
+      ((consp form) (cons (disc-degrade-predicated (car form)) (disc-degrade-predicated (cdr form))))
+      (t form)))
+
   (defun disc-compile-isa-cases (isa abi-name)
-    "Derive compile-time CASE clauses classifying every instruction of ISA using DEFINSN + DEFABI."
+    "Derive compile-time CASE clauses classifying every instruction of ISA using DEFINSN + DEFABI + DEFPREDICATE."
     (let* ((ctrl (core:find-control isa nil))
            (pc-form (getf ctrl :pc))
            (npc-form (getf ctrl :npc))
@@ -276,6 +379,9 @@
                    (isel::guest-insn-bytes isa) 4))
            (gw (disc-isa-gpr-width isa))
            (aw (or (and (integerp (getf ctrl :addr-width)) (getf ctrl :addr-width)) gw))
+           (pred (core:find-predicate isa))
+           (pred-field (and pred (getf pred :field)))
+           (pred-uncond (and pred (getf pred :uncond)))
            (sp-num (disc-abi-reg-opt abi-name (core:abi abi-name :sp)))
            (grows-down (eq (core:abi abi-name :grows) :down))
            (fp-num (disc-abi-reg-opt abi-name (core:abi abi-name :fp)))
@@ -284,73 +390,122 @@
            (csave (remove-duplicates
                    (remove nil (append (list sp-num fp-num link-num)
                                        (core::abi-callee-saved-numbers abi-name)))))
+           (csave-bits (reduce #'logior
+                               (mapcar (lambda (r) (if (and (integerp r) (< r 64)) (ash 1 r) 0))
+                                       (remove sp-num csave))
+                               :initial-value 0))
            (cases nil))
       (dolist (insn (core:isa-insn-list isa))
-        (let* ((isel::*pure-fns* (isel::guest-readers isa))
+        (let* ((fields (core:insn-fields insn))
+               (fnames (mapcar #'first fields))
+               (has-pred (and pred-field pred-uncond (member pred-field fnames :test #'eq)
+                              (not (getf (core:insn-props insn) :own-cond))))
+               (isel::*pure-fns* (isel::guest-readers isa))
                (isel::*field-widths* (isel::guest-field-widths isa insn))
                (isel::*static-split-depth* 16)
-               (raw (ignore-errors (isel::guest-writes insn nil))))
+               (raw-canon (isel::insn-canon insn))
+               (pred-illegal (and has-pred (disc-pred-illegal-val raw-canon pred-field)))
+               (canon0 (if pred (isel::guest-predicate-canon isa insn 0) raw-canon))
+               (raw (ignore-errors (isel::guest-writes insn nil :canon canon0))))
           (when raw
-            (let* ((fields (core:insn-fields insn))
-                   (fnames (mapcar #'first fields))
-                   (fbinds (loop for (f pos w) in fields
+            (let* ((fbinds (loop for (f pos w) in fields
                                  collect `(,f (ldb (byte ,w ,pos) insn))))
                    (npc (find (list :place npc-form) raw :key #'car :test #'equal))
                    (regw (remove-if-not (lambda (x) (and (consp (car x)) (eq (caar x) :reg))) raw))
                    (mw (remove-if-not (lambda (x) (and (consp (car x)) (eq (caar x) :effect)
                                                        (disc-mem-write-op-p (second (car x)))))
                                       raw))
+                   (has-raise (disc-has-raise-p raw))
                    (form nil))
-              (cond
-                ;; 0. Unconditional illegal / trap instruction (e.g. A64 UDF)
-                ((and (null npc) (null regw) (null mw) (disc-always-illegal-p raw))
-                 (setq form '+disc-kind-invalid+))
-                ;; 1. Control-flow instruction (writes NPC): split static field predicates via static-split
-                (npc
-                 (let* ((lcond (disc-link-write-cond raw link-num link-name pc-form ib aw))
-                        (split (or (ignore-errors (isel::static-split (cdr npc))) (cdr npc)))
-                        (body (disc-classify-npc-tree split lcond fnames pc-form npc-form aw)))
-                   (setq form
-                         (if (and (symbolp body) (eq body '+disc-kind-other+))
-                             nil
-                             `(let ,fbinds
-                                (declare (ignorable ,@fnames))
-                                ,body)))))
-                ;; 2. DEFABI prologue / SP-adjust instruction (no NPC write)
-                (sp-num
-                 (multiple-value-bind (sp-rd sp-ra step-expr) (disc-sp-adjust regw sp-num fnames gw)
-                   (when sp-rd
-                     (let* ((saved (disc-mw-saved-regs mw gw))
-                            (dir-test (if grows-down '(< step 0) '(> step 0)))
-                            (rd-ok (if (integerp sp-rd) (= sp-rd sp-num) `(= ,sp-rd ,sp-num)))
-                            (ra-ok (cond ((equal sp-ra sp-rd) t)
-                                         ((integerp sp-ra) (= sp-ra sp-num))
-                                         (t `(= ,sp-ra ,sp-num))))
-                            (sp-test (cond ((or (null rd-ok) (null ra-ok)) nil)
-                                           ((eq rd-ok t) ra-ok)
-                                           ((eq ra-ok t) rd-ok)
-                                           (t `(and ,rd-ok ,ra-ok))))
-                            ;; Exclude guarded zero registers (e.g. A64 XZR=31 in STP XZR, XZR, [SP, #-32]!)
-                            (save-clauses
-                              (loop for (sr . sz) in saved
-                                    for cands = (if sz (remove sz csave) csave)
-                                    when cands
-                                      collect (if (integerp sr)
-                                                  (if (member sr cands) t nil)
-                                                  `(or ,@(mapcar (lambda (c) `(= ,sr ,c)) cands)))))
-                            (save-clauses (remove nil save-clauses))
-                            (save-test (when save-clauses `(or ,@save-clauses))))
-                       (unless (null sp-test)
+              (flet ((wrap-pred-illegal (body)
+                       (if pred-illegal
+                           `(if (= ,pred-field ,pred-illegal) +disc-kind-invalid+ ,body)
+                           body)))
+                (let ((sp-body nil))
+                  (when sp-num
+                    (multiple-value-bind (sp-rd sp-ra step-expr sguards mfield)
+                        (disc-sp-adjust regw sp-num fnames gw has-raise)
+                      (when sp-rd
+                        (let* ((saved (disc-mw-saved-regs mw gw))
+                               (dir-test (if grows-down '(< step 0) '(> step 0)))
+                               (rd-ok (if (integerp sp-rd) (= sp-rd sp-num) `(= ,sp-rd ,sp-num)))
+                               (ra-ok (cond ((equal sp-ra sp-rd) t)
+                                            ((integerp sp-ra) (= sp-ra sp-num))
+                                            (t `(= ,sp-ra ,sp-num))))
+                               (sp-test (cond ((or (null rd-ok) (null ra-ok)) nil)
+                                              ((eq rd-ok t) ra-ok)
+                                              ((eq ra-ok t) rd-ok)
+                                              (t `(and ,rd-ok ,ra-ok))))
+                               ;; Exclude guarded zero registers (e.g. A64 XZR=31 in STP XZR, XZR, [SP, #-32]!)
+                               (save-clauses
+                                 (loop for (sr . sz) in saved
+                                       for cands = (if sz (remove sz csave) csave)
+                                       when cands
+                                         collect (if (integerp sr)
+                                                     (if (member sr cands) t nil)
+                                                     `(or ,@(mapcar (lambda (c) `(= ,sr ,c)) cands)))))
+                               (save-clauses (remove nil save-clauses))
+                               (mask-save (when (and mfield mw (/= csave-bits 0))
+                                            `(/= (logand ,mfield ,csave-bits) 0)))
+                               (all-saves (remove nil (append save-clauses (when mask-save (list mask-save)))))
+                               (save-test (when all-saves `(or ,@all-saves)))
+                               (cond-all (append sguards (list sp-test dir-test))))
+                          (unless (null sp-test)
+                            (setq sp-body
+                                  `(let ((step ,step-expr))
+                                     (declare (type (signed-byte 64) step))
+                                     (if (and ,@cond-all)
+                                         ,(if save-test
+                                              `(if ,save-test +disc-kind-prologue+ +disc-kind-sp-sub+)
+                                              '+disc-kind-sp-sub+)
+                                         +disc-kind-other+))))))))
+                  (cond
+                    ;; 0. Unconditional illegal / trap instruction (e.g. A64 UDF / A32 UDF)
+                    ((and (null npc) (null regw) (null mw) (disc-always-illegal-p raw))
+                     (setq form (if has-pred
+                                    `(let ,fbinds
+                                       (declare (ignorable ,@fnames))
+                                       ,(wrap-pred-illegal
+                                         `(if (= ,pred-field ,pred-uncond) +disc-kind-invalid+ +disc-kind-other+)))
+                                    '+disc-kind-invalid+)))
+                    ;; 1. Control-flow instruction (writes NPC): split static predicates, strip runtime fault arms
+                    ;;    per post-split leaf, and fill +disc-kind-other+ leaves with SP-BODY when PC is a GPR.
+                    (npc
+                     (let* ((npc-rhs (disc-strip-fault-arms (cdr npc) has-raise npc-form))
+                            (lcond (disc-link-write-cond raw link-num link-name pc-form npc-form ib aw))
+                            (split (or (ignore-errors (isel::static-split npc-rhs)) npc-rhs))
+                            (body (disc-classify-npc-tree split lcond fnames pc-form npc-form aw has-raise))
+                            (uncond-body (if sp-body (disc-subst-other body sp-body) body))
+                            (wrapped (wrap-pred-illegal
+                                      (if has-pred
+                                          `(if (= ,pred-field ,pred-uncond)
+                                               ,uncond-body
+                                               ,(disc-degrade-predicated body))
+                                          uncond-body))))
+                       (setq form
+                             (if (and (null pred-illegal)
+                                      (symbolp uncond-body) (eq uncond-body '+disc-kind-other+))
+                                 nil
+                                 `(let ,fbinds
+                                    (declare (ignorable ,@fnames))
+                                    ,wrapped)))))
+                    ;; 2. DEFABI prologue / SP-adjust instruction (no NPC write)
+                    (sp-body
+                     (setq form
+                           `(let ,fbinds
+                              (declare (ignorable ,@fnames))
+                              ,(wrap-pred-illegal
+                                (if has-pred
+                                    `(if (= ,pred-field ,pred-uncond) ,sp-body +disc-kind-other+)
+                                    sp-body)))))
+                    ;; 3. Predicated non-control-flow instruction with an illegal predicate encoding (e.g. NV)
+                    (pred-illegal
+                     (let ((pf (assoc pred-field fields :test #'eq)))
+                       (when pf
                          (setq form
-                               `(let ,fbinds
-                                  (declare (ignorable ,@fnames))
-                                  (let ((step ,step-expr))
-                                    (declare (type (signed-byte 64) step))
-                                    (if (and ,sp-test ,dir-test)
-                                        ,(if save-test
-                                             `(if ,save-test +disc-kind-prologue+ +disc-kind-sp-sub+)
-                                             '+disc-kind-sp-sub+)
-                                        +disc-kind-other+))))))))))
+                               `(if (= (ldb (byte ,(third pf) ,(second pf)) insn) ,pred-illegal)
+                                    +disc-kind-invalid+
+                                    +disc-kind-other+))))))))
               (when form
                 (push `(,(core:insn-index insn) ,form) cases))))))
       (sort cases #'< :key #'car))))
@@ -366,7 +521,8 @@
   (let* ((ctrl (or (core:find-control isa nil)
                    (error "define-rec-discover: ISA ~A has no DEFCONTROL" isa)))
          (delay (or (and (integerp (getf ctrl :delay)) (getf ctrl :delay)) 0))
-         (ib-raw (or (getf ctrl :insn-bytes) (isel::guest-insn-bytes isa)))
+         (ib-raw (or (and (integerp (getf ctrl :insn-bytes)) (getf ctrl :insn-bytes))
+                     (isel::guest-insn-bytes isa)))
          (gw (disc-isa-gpr-width isa))
          (aw (or (and (integerp (getf ctrl :addr-width)) (getf ctrl :addr-width)) gw)))
     (when (/= delay 0)

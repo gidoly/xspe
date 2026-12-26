@@ -935,6 +935,9 @@ xspe_eval_test(rec_devirt_ppc ${XSPE_CORE} ${rec_devirt_ppc_isa} ${XSPE_ISEL_COR
 xspe_lower_run(rec_discover rec_discover NO_ECL ${XSPE_CORE} ${XSPE_A64_EL0} ${rec_devirt_ppc_isa} ${XSPE_ISEL_CORE}
     ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/discover.lisp
     ${CMAKE_CURRENT_LIST_DIR}/discover.lisp)
+xspe_lower_run(rec_discover_a32 rec_discover_a32 NO_ECL ${XSPE_CORE} ${rec_devirt_a32_isa} ${XSPE_ISEL_CORE}
+    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/discover.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/discovera32.lisp)
 # declarative DEFINSN loop-idiom recognition (src/rec/idiom.lisp) across 5 guest ISAs (A64, PPU, A32, CBC, RV64):
 # proves zero hardcoded guest opcodes and formal soundness rejection on all 5 ISAs
 xspe_rv64_files(rec_idiom_rv64_isa rv64g)
