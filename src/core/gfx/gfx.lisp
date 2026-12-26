@@ -672,7 +672,14 @@
     (base-x u32) (base-y u32) (base-z u32)
     (block-x u32) (block-y u32) (block-z u32)
     (shared-memory u32)
-    (buffer u64) (offset u64)))
+    (buffer u64) (offset u64))
+  (copy-image (:event t)                                ; a GPU-to-GPU image subrect copy / blit
+    (serial u32)
+    (src-image u32) (dst-image u32)
+    (dst-x u32) (dst-y u32) (dst-w u32) (dst-h u32)
+    (src-x u32) (src-y u32) (src-w u32) (src-h u32)
+    (dst-layer u32) (src-layer u32)
+    (filter (enum filter))))
 
 ;;; ---- for matchers ----------------------------------------------------------------------------------
 
@@ -830,6 +837,20 @@
   (setf (gs dispatch kind) (gfx-code dispatch-kind indirect)
         (gs dispatch buffer) buffer (gs dispatch offset) offset)
   (setf (gs dispatch serial) (wrap 32 (+ (gs dispatch serial) 1))))
+
+(defgfxop copy-image ((src-image u32) (dst-image u32)
+                      (dst-x u32) (dst-y u32) (dst-w u32) (dst-h u32)
+                      (src-x u32) (src-y u32) (src-w u32) (src-h u32)
+                      (dst-layer u32) (src-layer u32) (filter (enum filter)))
+  "GPU-to-GPU subrect copy or filtered blit from SRC-IMAGE into DST-IMAGE"
+  (setf (gs copy-image src-image) src-image (gs copy-image dst-image) dst-image
+        (gs copy-image dst-x) dst-x (gs copy-image dst-y) dst-y
+        (gs copy-image dst-w) dst-w (gs copy-image dst-h) dst-h
+        (gs copy-image src-x) src-x (gs copy-image src-y) src-y
+        (gs copy-image src-w) src-w (gs copy-image src-h) src-h
+        (gs copy-image dst-layer) dst-layer (gs copy-image src-layer) src-layer
+        (gs copy-image filter) filter)
+  (setf (gs copy-image serial) (wrap 32 (+ (gs copy-image serial) 1))))
 
 ;;; ---- topologies a host does not have -----------------------------------------------------------
 ;;;

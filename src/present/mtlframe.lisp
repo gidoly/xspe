@@ -1208,6 +1208,22 @@
     (gfx-win-wb-note-dispatch (if (/= win-written 0) 1 0))
     1))
 
+(defun present-copy-image-rect (p g)
+  "Execute the active core:gfx COPY-IMAGE op on Metal via host-mtlp-blit-image-rect -> 1 if recorded, 0 to fall back."
+  (declare (type present p) (type core:gfx g))
+  (when (= (pr-open p) 0) (return-from present-copy-image-rect 0))
+  (present-frame p)
+  (present-end-pass p)
+  (let ((linear (if (= (gfx-ref g copy-image filter) (gfx-code filter linear)) 1 0)))
+    (declare (type u8 linear))
+    (host-mtlp-blit-image-rect (gfx-ref g copy-image dst-image) (gfx-ref g copy-image src-image)
+                               (gfx-ref g copy-image dst-x) (gfx-ref g copy-image dst-y)
+                               (gfx-ref g copy-image dst-w) (gfx-ref g copy-image dst-h)
+                               (gfx-ref g copy-image src-x) (gfx-ref g copy-image src-y)
+                               (gfx-ref g copy-image src-w) (gfx-ref g copy-image src-h)
+                               (gfx-ref g copy-image dst-layer) (gfx-ref g copy-image src-layer)
+                               linear)))
+
 (defun present-wb-to-wmem (wb-off ea bytes)
   (declare (type u32 wb-off bytes) (type u64 ea) (ignore wb-off ea bytes))
   nil)

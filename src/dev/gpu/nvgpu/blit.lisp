@@ -27,8 +27,9 @@
 
 (in-package :dev.gpu.nvgpu)
 
-(declaim (type (unsigned-byte 64) *mx-blits* *mx-blit-pixels* *mx-blits-unconverted*))
+(declaim (type (unsigned-byte 64) *mx-blits* *mx-blits-gpu* *mx-blit-pixels* *mx-blits-unconverted*))
 (defparameter *mx-blits* 0)             ; blits done
+(defparameter *mx-blits-gpu* 0)         ; blits offloaded GPU-to-GPU via core:gfx copy-image
 (defparameter *mx-blit-pixels* 0)       ; pixels written
 (defparameter *mx-blits-unconverted* 0) ; blits between formats not described: nothing written
 
@@ -226,26 +227,71 @@
              (declare (type (signed-byte 64) x0 y0 x1 y1 u0 v0) (type (unsigned-byte 64) daddr dbase sbase)
                       (type u32 dp sp dblk sblk dbh sbh dlayer dwb swb))
              (when (and (< x0 x1) (< y0 y1))
-               (let* ((b *mx-blit*) (dspan (mx-blit-span ch "DST" bd))
-                      (row-op (logior (ash dp 2) (ash sp 1)))
-                      (px-op (logior 8 row-op (if (= sfmt dfmt) 1 0))))
-                 (declare (type u32 row-op px-op) (type (unsigned-byte 64) dspan))
-                 (mx-i2m-flush-all) (mx-before-read sbase (mx-blit-span ch "SRC" bs)) (mx-before-read dbase dspan)
-                 (setf (nb-dbase b) dbase (nb-sbase b) sbase
-                       (nb-u0 b) (wrap 64 u0) (nb-v0 b) (wrap 64 v0)
-                       (nb-du2 b) (wrap 64 (* 2 du)) (nb-dv2 b) (wrap 64 (* 2 dv))
-                       (nb-sw b) sw (nb-shh b) shh (nb-dsh b) dsh (nb-bs b) bs (nb-bd b) bd
-                       (nb-sfmt b) sfmt (nb-dfmt b) dfmt
-                       (nb-spitch b) (reg-2d ch set-src-pitch) (nb-dpitch b) (reg-2d ch set-dst-pitch)
-                       (nb-swb b) swb (nb-dwb b) dwb (nb-dz b) (if ddeep dlayer 0)
-                       (nb-sbh b) sbh (nb-sbd b) (if sdeep (mxf :2d set-src-block-size depth sblk) 0)
-                       (nb-dbh b) dbh (nb-dbd b) (if ddeep (mxf :2d set-dst-block-size depth dblk) 0))
-                 (dotimes (j (- y1 y0))
-                   (setf (nb-y b) (wrap 32 (+ y0 j)))
-                   (nv2d-blit-step b row-op)
-                   (dotimes (i (- x1 x0)) (setf (nb-x b) (wrap 32 (+ x0 i))) (nv2d-blit-step b px-op)))
-                 (mx-wrote dbase dspan) (mx-stream-note-blit sbase dbase dspan)
-                 (setq *mx-blit-pixels* (+ *mx-blit-pixels* (* (- x1 x0) (- y1 y0)))))))
+               (let* ((b *mx-blit*)
+                      (sspan (mx-blit-span ch "SRC" bs))
+                      (dspan (mx-blit-span ch "DST" bd))
+                      (dw-r (- x1 x0)) (dh-r (- y1 y0))
+                      (spitch (reg-2d ch set-src-pitch)) (dpitch (reg-2d ch set-dst-pitch))
+                      (gpu-done 0))
+                 (declare (type (unsigned-byte 64) sspan dspan)
+                          (type (signed-byte 64) dw-r dh-r)
+                          (type u32 spitch dpitch) (type u8 gpu-done))
+                 (mx-i2m-flush-all)
+                 ;; Try GPU-to-GPU fast path before forcing CPU readback (mx-before-read):
+                 ;; require non-deep 2D layer 0, positive steps, non-overlapping guest VA spans, and exact integer source rect.
+                 (when (and (not sdeep) (not ddeep) (= dlayer 0) (> du 0) (> dv 0)
+                            (/= sbase dbase) (> sspan 0) (> dspan 0)
+                            (not (and (< sbase (wrap 64 (+ dbase dspan)))
+                                      (< dbase (wrap 64 (+ sbase sspan))))))
+                   (let* ((one-to-one (and (= du #x100000000) (= dv #x100000000)))
+                          (u-start (+ u0 (* 2 du x0)))
+                          (v-start (+ v0 (* 2 dv y0)))
+                          (sx-i (ash u-start -33))
+                          (sy-i (ash v-start -33))
+                          (du-span (* dw-r du))
+                          (dv-span (* dh-r dv))
+                          (sw-r (if one-to-one dw-r (ash du-span -32)))
+                          (sh-r (if one-to-one dh-r (ash dv-span -32)))
+                          (exact-rect (and (>= sx-i 0) (>= sy-i 0) (> sw-r 0) (> sh-r 0)
+                                           (<= (+ sx-i sw-r) sw) (<= (+ sy-i sh-r) shh)
+                                           (if one-to-one
+                                               (and (= (logand sx0 #xFFFFFFFF) 0) (= (logand sy0 #xFFFFFFFF) 0))
+                                               (and corner (= (logand sx0 #xFFFFFFFF) 0) (= (logand sy0 #xFFFFFFFF) 0)
+                                                    (= (logand du-span #xFFFFFFFF) 0) (= (logand dv-span #xFFFFFFFF) 0)))))
+                          (lin (if (and (not one-to-one)
+                                        (mx-is :2d set-pixels-from-memory-sample-mode filter bilinear mode))
+                                   1 0)))
+                     (declare (type (signed-byte 64) u-start v-start sx-i sy-i du-span dv-span sw-r sh-r)
+                              (type u8 lin))
+                     (when exact-rect
+                       (when (/= (mx-try-gpu-blit sbase dbase sspan dspan sfmt dfmt sp dp sbh dbh spitch dpitch
+                                                  sw shh dsw dsh (wrap 32 x0) (wrap 32 y0) (wrap 32 dw-r) (wrap 32 dh-r)
+                                                  (wrap 32 sx-i) (wrap 32 sy-i) (wrap 32 sw-r) (wrap 32 sh-r) lin)
+                                 0)
+                         (setq gpu-done 1)
+                         (mx-stream-note-blit sbase dbase dspan)
+                         (setq *mx-blits-gpu* (+ *mx-blits-gpu* 1)
+                               *mx-blit-pixels* (+ *mx-blit-pixels* (* dw-r dh-r)))))))
+                 (when (= gpu-done 0)
+                   (let ((row-op (logior (ash dp 2) (ash sp 1)))
+                         (px-op (logior 8 (logior (ash dp 2) (ash sp 1)) (if (= sfmt dfmt) 1 0))))
+                     (declare (type u32 row-op px-op))
+                     (mx-before-read sbase sspan) (mx-before-read dbase dspan)
+                     (setf (nb-dbase b) dbase (nb-sbase b) sbase
+                           (nb-u0 b) (wrap 64 u0) (nb-v0 b) (wrap 64 v0)
+                           (nb-du2 b) (wrap 64 (* 2 du)) (nb-dv2 b) (wrap 64 (* 2 dv))
+                           (nb-sw b) sw (nb-shh b) shh (nb-dsh b) dsh (nb-bs b) bs (nb-bd b) bd
+                           (nb-sfmt b) sfmt (nb-dfmt b) dfmt
+                           (nb-spitch b) spitch (nb-dpitch b) dpitch
+                           (nb-swb b) swb (nb-dwb b) dwb (nb-dz b) (if ddeep dlayer 0)
+                           (nb-sbh b) sbh (nb-sbd b) (if sdeep (mxf :2d set-src-block-size depth sblk) 0)
+                           (nb-dbh b) dbh (nb-dbd b) (if ddeep (mxf :2d set-dst-block-size depth dblk) 0))
+                     (dotimes (j dh-r)
+                       (setf (nb-y b) (wrap 32 (+ y0 j)))
+                       (nv2d-blit-step b row-op)
+                       (dotimes (i dw-r) (setf (nb-x b) (wrap 32 (+ x0 i))) (nv2d-blit-step b px-op)))
+                     (mx-wrote dbase dspan) (mx-stream-note-blit sbase dbase dspan)
+                     (setq *mx-blit-pixels* (+ *mx-blit-pixels* (* dw-r dh-r))))))))
            (setq *mx-blits* (+ *mx-blits* 1)))))
   nil)
 
@@ -253,5 +299,5 @@
 
 (defun mx-blit-reset ()
   "the blits' counts as at power on (maxwell-reset)"
-  (setq *mx-blits* 0 *mx-blit-pixels* 0 *mx-blits-unconverted* 0)
+  (setq *mx-blits* 0 *mx-blits-gpu* 0 *mx-blit-pixels* 0 *mx-blits-unconverted* 0)
   nil)

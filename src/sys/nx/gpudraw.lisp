@@ -383,6 +383,8 @@
   (mx-vk-sync-rt-before-read gva bytes)
   nil)
 
+(define-mx-try-gpu-blit)
+
 (defun mx-vk-flush-comp-wb-and-rts (p)
   "Coalesce non-resident compute writebacks and disjoint eligible dirty non-resident color RTs into ONE
    present-flush + wait when both are pending, preserving chronological order on overlap and wb_size bounds."

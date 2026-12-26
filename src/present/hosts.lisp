@@ -368,6 +368,12 @@
   (present-ref-trace "copy-image-mip" dst dst-level src width height)
   1)
 
+(defhost host-vkp-blit-image-rect ((dst u32) (src u32) (dx u32) (dy u32) (dw u32) (dh u32)
+                                   (sx u32) (sy u32) (sw u32) (sh u32) (dst-layer u32) (src-layer u32)
+                                   (linear u8)) u32
+  (present-ref-trace "blit-image-rect" dst src dx dy dw dh sx sy sw sh dst-layer src-layer linear)
+  (if (or (= dst 0) (= src 0) (= dst src) (= dw 0) (= dh 0) (= sw 0) (= sh 0)) 0 1))
+
 ;; copy level 0 of IMAGE (WIDTH x HEIGHT texels of TEXEL-BYTES; a depth
 ;; image's depth aspect) to the write-back buffer at OFFSET -> 0, -1 if it
 ;; does not fit

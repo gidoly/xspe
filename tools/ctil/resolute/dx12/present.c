@@ -3597,6 +3597,60 @@ void CTIL_N(host_dx12p_copy_image_rect)(uint32_t dst_image, uint32_t src_image, 
 	CTIL_N(dx12_cmd_unlock)();
 }
 
+uint32_t CTIL_N(host_dx12p_blit_image_rect)(uint32_t dst_image, uint32_t src_image, uint32_t dx, uint32_t dy,
+	uint32_t dw, uint32_t dh, uint32_t sx, uint32_t sy, uint32_t sw, uint32_t sh, uint32_t dst_layer,
+	uint32_t src_layer, uint8_t linear)
+{
+	struct dx12p_target *dst, *src;
+	D3D12_TEXTURE_COPY_LOCATION dloc, sloc;
+	D3D12_BOX box;
+	D3D12_RESOURCE_STATES prev_dst, prev_src;
+	uint32_t slayers, dlayers;
+	if (!P.open || dst_image == 0 || dst_image > P.nimg || src_image == 0 || src_image > P.nimg ||
+	    dst_image == src_image || dw == 0 || dh == 0 || sw == 0 || sh == 0)
+		return 0;
+	dst = &P.img[dst_image - 1u];
+	src = &P.img[src_image - 1u];
+	slayers = src->layers ? src->layers : 1u;
+	dlayers = dst->layers ? dst->layers : 1u;
+	if (!dst->res || !src->res || dst->is_depth || src->is_depth ||
+	    src_layer >= slayers || dst_layer >= dlayers ||
+	    sx > src->w || sw > src->w - sx || sy > src->h || sh > src->h - sy ||
+	    dx > dst->w || dw > dst->w - dx || dy > dst->h || dh > dst->h - dy)
+		return 0;
+	if (dst->fmt != src->fmt || dw != sw || dh != sh || linear != 0)
+		return 0;
+	CTIL_N(dx12_cmd_lock)();
+	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0;
+	}
+	prev_dst = dst->state;
+	prev_src = src->state;
+	transition_target(dst, D3D12_RESOURCE_STATE_COPY_DEST);
+	transition_target(src, D3D12_RESOURCE_STATE_COPY_SOURCE);
+	memset(&dloc, 0, sizeof dloc);
+	dloc.pResource = dst->res;
+	dloc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	dloc.SubresourceIndex = dst_layer;
+	memset(&sloc, 0, sizeof sloc);
+	sloc.pResource = src->res;
+	sloc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	sloc.SubresourceIndex = src_layer;
+	box.left = sx;
+	box.top = sy;
+	box.front = 0;
+	box.right = sx + sw;
+	box.bottom = sy + sh;
+	box.back = 1;
+	flush_pending_barriers();
+	ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dloc, dx, dy, 0, &sloc, &box);
+	transition_target(dst, prev_dst);
+	transition_target(src, prev_src);
+	CTIL_N(dx12_cmd_unlock)();
+	return 1;
+}
+
 void CTIL_N(host_dx12p_copy_image_slice)(uint32_t dst_image, uint32_t dst_layer, uint32_t src_image,
 	uint32_t width, uint32_t height)
 {

@@ -98,6 +98,13 @@
 (defhost host-mtlp-compute-end () nil nil)
 (defhost host-mtlp-read-texture ((image u32) (x u32) (y u32) (w u32) (h u32) (offset u32) (texel-bytes u32)) s32 0)
 (defhost host-mtlp-upload-texture ((image u32) (x u32) (y u32) (w u32) (h u32) (offset u32) (texel-bytes u32)) nil nil)
+(defhost host-mtlp-blit-image-rect ((dst u32) (src u32) (dx u32) (dy u32) (dw u32) (dh u32)
+                                    (sx u32) (sy u32) (sw u32) (sh u32) (dst-layer u32) (src-layer u32)
+                                    (linear u8)) u32
+  (mtlp-trace "blit-image-rect" dst src dx dy dw dh sx sy sw sh dst-layer src-layer linear)
+  (if (or (= dst 0) (= src 0) (= dst src)
+          (= dw 0) (= dh 0) (= sw 0) (= sh 0) (/= dw sw) (/= dh sh) (/= linear 0))
+      0 1))
 
 (defhost host-mtlp-image ((width u32) (height u32) (format u32)) u32
   (setq *ref-images* (+ *ref-images* 1))

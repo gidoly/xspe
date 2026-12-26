@@ -1974,6 +1974,22 @@
            (maybe-prof-upload ,bv)
            t)))))
 
+(defun present-copy-image-rect (p g)
+  "Execute the active core:gfx COPY-IMAGE op on Vulkan via host-vkp-blit-image-rect -> 1 if recorded, 0 to fall back."
+  (declare (type present p) (type core:gfx g))
+  (when (= (pr-open p) 0) (return-from present-copy-image-rect 0))
+  (present-end-pass p)
+  (present-frame p)
+  (let ((linear (if (= (gfx-ref g copy-image filter) (gfx-code filter linear)) 1 0)))
+    (declare (type u8 linear))
+    (host-vkp-blit-image-rect (gfx-ref g copy-image dst-image) (gfx-ref g copy-image src-image)
+                              (gfx-ref g copy-image dst-x) (gfx-ref g copy-image dst-y)
+                              (gfx-ref g copy-image dst-w) (gfx-ref g copy-image dst-h)
+                              (gfx-ref g copy-image src-x) (gfx-ref g copy-image src-y)
+                              (gfx-ref g copy-image src-w) (gfx-ref g copy-image src-h)
+                              (gfx-ref g copy-image dst-layer) (gfx-ref g copy-image src-layer)
+                              linear)))
+
 (defun present-refresh-crop (p rt-image crop w h tb)
   "Copy render target RT-IMAGE (W x H) into cropped image CROP on GPU via host-vkp-copy-image-slice, falling back to readback+upload."
   (declare (type present p) (type u32 rt-image crop w h tb))

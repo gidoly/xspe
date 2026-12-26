@@ -142,5 +142,7 @@ int32_t CTIL_N(host_mtlp_read_texture)(uint32_t image, uint32_t x, uint32_t y, u
 	uint32_t offset, uint32_t texel_bytes);
 void CTIL_N(host_mtlp_upload_texture)(uint32_t image, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
 	uint32_t offset, uint32_t texel_bytes);
+uint32_t CTIL_N(host_mtlp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t dx, uint32_t dy, uint32_t dw, uint32_t dh,
+	uint32_t sx, uint32_t sy, uint32_t sw, uint32_t sh, uint32_t dst_layer, uint32_t src_layer, uint8_t linear);
 
 #endif

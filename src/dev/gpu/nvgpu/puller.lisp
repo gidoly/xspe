@@ -174,7 +174,7 @@
       (maxwell-syncpt-read (ash (- gva #x1000000) -2))
       (pt-read gmmu 32 gva)))
 
-(declaim (notinline mx-wrote mx-before-read mx-flush-targets mx-flush-all-targets mx-vk-const-word mx-invalidate-shader-cache))
+(declaim (notinline mx-wrote mx-before-read mx-try-gpu-blit mx-flush-targets mx-flush-all-targets mx-vk-const-word mx-invalidate-shader-cache))
 (defun mx-wrote (gva bytes)
   "BYTES bytes from GPU address GVA were written by an engine. Here nothing: a consumer of the GPU's writes (the
    presenter's texture cache, src/sys/nx/gpudraw.lisp) defines it again"
@@ -186,6 +186,16 @@
    to write back any dirty render target overlapping [GVA, GVA + BYTES)"
   (declare (type (unsigned-byte 64) gva bytes) (ignorable gva bytes))
   nil)
+
+(defun mx-try-gpu-blit (sbase dbase sspan dspan sfmt dfmt sp dp sbh dbh spitch dpitch sw sh dsw dsh
+                        dx dy dw dh sx sy sw-r sh-r linear)
+  "Try to execute a 2D engine blit directly GPU-to-GPU via core:gfx COPY-IMAGE -> 1 if handled, 0 to fall back to CPU.
+   Here 0: src/sys/nx/gpuwb.lisp defines it again for GPU presenters."
+  (declare (type (unsigned-byte 64) sbase dbase sspan dspan)
+           (type (unsigned-byte 32) sfmt dfmt sp dp sbh dbh spitch dpitch sw sh dsw dsh dx dy dw dh sx sy sw-r sh-r)
+           (type (unsigned-byte 8) linear)
+           (ignorable sbase dbase sspan dspan sfmt dfmt sp dp sbh dbh spitch dpitch sw sh dsw dsh dx dy dw dh sx sy sw-r sh-r linear))
+  0)
 
 (defun mx-flush-targets ()
   "write every CPU-uncached dirty render target back to guest memory. Here nothing: src/sys/nx/gpudraw.lisp defines it again"

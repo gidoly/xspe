@@ -1629,6 +1629,7 @@
   (declare (type (unsigned-byte 64) gva bytes))
   (mx-i2m-flush-all)
   (mxdx12:mx-dx12-before-read gva bytes) nil)
+(define-mx-try-gpu-blit)
 (defun mx-flush-targets ()
   (mx-i2m-flush-all)
   (present:present-dx12gfx-bump-sync)

@@ -584,6 +584,20 @@
     (declare (type u32 srv smp))
     (if (or (= srv 0) (= smp 0)) 7 (progn (present-unit-bind u srv smp) 0))))
 
+(defun present-copy-image-rect (p g)
+  "Execute the active core:gfx COPY-IMAGE op on DX12 via host-dx12p-blit-image-rect -> 1 if recorded, 0 to fall back."
+  (declare (type present p) (type core:gfx g))
+  (when (= (pr-open p) 0) (return-from present-copy-image-rect 0))
+  (let ((linear (if (= (gfx-ref g copy-image filter) (gfx-code filter linear)) 1 0)))
+    (declare (type u8 linear))
+    (host-dx12p-blit-image-rect (gfx-ref g copy-image dst-image) (gfx-ref g copy-image src-image)
+                                (gfx-ref g copy-image dst-x) (gfx-ref g copy-image dst-y)
+                                (gfx-ref g copy-image dst-w) (gfx-ref g copy-image dst-h)
+                                (gfx-ref g copy-image src-x) (gfx-ref g copy-image src-y)
+                                (gfx-ref g copy-image src-w) (gfx-ref g copy-image src-h)
+                                (gfx-ref g copy-image dst-layer) (gfx-ref g copy-image src-layer)
+                                linear)))
+
 (defun present-dx12gfx-show (gva &optional (s *dx12gfx*))
   "Present the DX12 target at guest VA GVA (falling back to last rendered image; black when GVA = 0)."
   (declare (type u64 gva) (type dx12gfx s))

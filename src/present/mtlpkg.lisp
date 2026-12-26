@@ -61,7 +61,8 @@
     #:host-mtlp-compute-pipeline #:host-mtlp-argument-table #:host-mtlp-compute-begin
     #:host-mtlp-compute-texture #:host-mtlp-compute-sampler #:host-mtlp-compute-address #:host-mtlp-compute-dispatch
     #:host-mtlp-compute-dispatch-tg
-    #:host-mtlp-compute-end #:host-mtlp-read-texture #:host-mtlp-upload-texture
+    #:host-mtlp-compute-end #:host-mtlp-read-texture #:host-mtlp-upload-texture #:host-mtlp-blit-image-rect
+    #:present-copy-image-rect
     ;; texture cache (texcache.lisp)
     #:texcache-reset #:texcache-wrote #:texcache-range-valid #:texcache-now #:texcache-range-now #:texcache-find
     #:texcache-uploaded #:texcache-image #:texcache-set-image #:texcache-say #:*texcache-fresh* #:*texcache-evicted*

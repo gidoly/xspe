@@ -727,6 +727,18 @@ list(REMOVE_DUPLICATES present_mx_dev_lisp)
 # Shared ctil --eval fixture for the 5 reference-model trace tests (mxtrace, mxdrawt, mxcleart, mxinput, mxreadytrace):
 # evaluates present_mx_lisp (Maxwell/mxgfx/gpuvk) once and splits per-case outputs for golden comparison.
 set(present_mx_trace_kit_dir ${CMAKE_CURRENT_BINARY_DIR}/mx-trace-kit)
+set(present_mx_blit_vk_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
+    ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT}
+    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${PROJECT_SOURCE_DIR}/src/isel/mxgfx.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp)
+list(REMOVE_DUPLICATES present_mx_blit_vk_lisp)
+add_test(NAME present_nx_gpu_blit_vk
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/present_nx_gpu_blit_vk.rsp --eval ${xspe_ctil_cache_args}
+        ${present_mx_blit_vk_lisp} ${present_t}/gpu_blit_offload.lisp)
+xspe_ctil_opts(TESTS present_nx_gpu_blit_vk OPTS --workers ${XSPE_CTIL_WORKERS})
+set_tests_properties(present_nx_gpu_blit_vk PROPERTIES
+    PROCESSORS ${XSPE_CTIL_WORKERS}
+    PASS_REGULAR_EXPRESSION "PASS: gpu_blit_offload")
 set(present_mx_trace_kit_cases present_mxtrace present_mxdrawt present_mxcleart present_mxinput present_mxreadytrace)
 set(present_mx_trace_kit_input
     ${present_mx_lisp}
@@ -1115,6 +1127,18 @@ xspe_ctil_opts(TESTS present_dx12_d24_wb_lisp OPTS --workers ${XSPE_CTIL_WORKERS
 set_tests_properties(present_dx12_d24_wb_lisp PROPERTIES
     PROCESSORS ${XSPE_CTIL_WORKERS}
     PASS_REGULAR_EXPRESSION "PASS: present_dx12_d24_wb_lisp")
+set(present_mx_blit_dx12_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
+    ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12}
+    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${PROJECT_SOURCE_DIR}/src/isel/mxgfx.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp)
+list(REMOVE_DUPLICATES present_mx_blit_dx12_lisp)
+add_test(NAME present_nx_gpu_blit_dx12
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/present_nx_gpu_blit_dx12.rsp --eval ${xspe_ctil_cache_args}
+        ${present_mx_blit_dx12_lisp} ${present_t}/gpu_blit_offload.lisp)
+xspe_ctil_opts(TESTS present_nx_gpu_blit_dx12 OPTS --workers ${XSPE_CTIL_WORKERS})
+set_tests_properties(present_nx_gpu_blit_dx12 PROPERTIES
+    PROCESSORS ${XSPE_CTIL_WORKERS}
+    PASS_REGULAR_EXPRESSION "PASS: gpu_blit_offload")
 set(present_mx_dx12_mle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${PROJECT_SOURCE_DIR}/tests/sys/nx/mode_mle.lisp
     ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
     ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53} ${XSPE_NVSASS_SM53_SURF} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL}

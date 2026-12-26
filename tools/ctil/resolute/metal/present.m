@@ -1237,3 +1237,39 @@ void CTIL_N(host_mtlp_upload_texture)(uint32_t image, uint32_t x, uint32_t y, ui
 		  destinationOrigin:MTLOriginMake((NSUInteger)x, (NSUInteger)y, 0)];
 	[comp endEncoding];
 }
+
+uint32_t CTIL_N(host_mtlp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t dx, uint32_t dy, uint32_t dw, uint32_t dh,
+	uint32_t sx, uint32_t sy, uint32_t sw, uint32_t sh, uint32_t dst_layer, uint32_t src_layer, uint8_t linear)
+{
+	if (!P.open || dst == 0 || dst > P.nimg || src == 0 || src > P.nimg || dst == src ||
+	    dw == 0 || dh == 0 || sw == 0 || sh == 0 || dw != sw || dh != sh || linear != 0)
+		return 0;
+	id<MTLTexture> s = P.img[src - 1].tex;
+	id<MTLTexture> d = P.img[dst - 1].tex;
+	if (!s || !d || s.pixelFormat != d.pixelFormat ||
+	    src_layer >= (uint32_t)s.arrayLength || dst_layer >= (uint32_t)d.arrayLength ||
+	    sx > (uint32_t)s.width || sw > (uint32_t)s.width - sx ||
+	    sy > (uint32_t)s.height || sh > (uint32_t)s.height - sy ||
+	    dx > (uint32_t)d.width || dw > (uint32_t)d.width - dx ||
+	    dy > (uint32_t)d.height || dh > (uint32_t)d.height - dy)
+		return 0;
+	if (!P.frame_recording)
+		CTIL_N(host_mtlp_frame_begin)();
+	id<MTL4CommandBuffer> cb = P.cb[P.slot];
+	id<MTL4ComputeCommandEncoder> comp = [cb computeCommandEncoder];
+	[comp barrierAfterQueueStages:(MTLStageVertex | MTLStageFragment | MTLStageTile | MTLStageDispatch |
+				       MTLStageBlit)
+			 beforeStages:MTLStageBlit
+		    visibilityOptions:MTL4VisibilityOptionDevice];
+	[comp copyFromTexture:s
+		  sourceSlice:(NSUInteger)src_layer
+		  sourceLevel:0
+		 sourceOrigin:MTLOriginMake((NSUInteger)sx, (NSUInteger)sy, 0)
+		   sourceSize:MTLSizeMake((NSUInteger)sw, (NSUInteger)sh, 1)
+		    toTexture:d
+	     destinationSlice:(NSUInteger)dst_layer
+	     destinationLevel:0
+	    destinationOrigin:MTLOriginMake((NSUInteger)dx, (NSUInteger)dy, 0)];
+	[comp endEncoding];
+	return 1;
+}

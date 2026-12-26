@@ -290,6 +290,14 @@
   (dx12p-trace "copy-image-mip" dst-image dst-level src-image width height)
   nil)
 
+(defhost host-dx12p-blit-image-rect ((dst-image u32) (src-image u32) (dx u32) (dy u32) (dw u32) (dh u32)
+                                     (sx u32) (sy u32) (sw u32) (sh u32) (dst-layer u32) (src-layer u32)
+                                     (linear u8)) u32
+  (dx12p-trace "blit-image-rect" dst-image src-image dx dy dw dh sx sy sw sh dst-layer src-layer linear)
+  (if (or (= dst-image 0) (= src-image 0) (= dst-image src-image)
+          (= dw 0) (= dh 0) (= sw 0) (= sh 0) (/= dw sw) (/= dh sh) (/= linear 0))
+      0 1))
+
 (defhost host-dx12p-tex-stage-used () u32 0)
 
 (defhost host-dx12p-tex-cpu-begin ((offset u32) (bytes u32)) nil

@@ -6299,6 +6299,82 @@ uint32_t CTIL_N(host_vkp_image_blit)(uint32_t src, uint32_t dst, uint32_t level,
 	return 1;
 }
 
+/* GPU-to-GPU subrect copy or filtered color blit from SRC to DST -> 1 if recorded, 0 to fall back */
+uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t dx, uint32_t dy, uint32_t dw, uint32_t dh,
+	uint32_t sx, uint32_t sy, uint32_t sw, uint32_t sh, uint32_t dst_layer, uint32_t src_layer, uint8_t linear)
+{
+	struct target *s, *d;
+	uint32_t slayers, dlayers;
+	if (!P.open || !P.recording || src == 0 || src > P.nimg || !P.img[src - 1].image ||
+	    dst == 0 || dst > P.nimg || !P.img[dst - 1].image || src == dst ||
+	    dw == 0 || dh == 0 || sw == 0 || sh == 0)
+		return 0;
+	s = &P.img[src - 1];
+	d = &P.img[dst - 1];
+	slayers = s->layers ? s->layers : 1u;
+	dlayers = d->layers ? d->layers : 1u;
+	if (s->depth || d->depth || src_layer >= slayers || dst_layer >= dlayers ||
+	    sx > s->width || sw > s->width - sx || sy > s->height || sh > s->height - sy ||
+	    dx > d->width || dw > d->width - dx || dy > d->height || dh > d->height - dy)
+		return 0;
+	if (s->format == d->format && dw == sw && dh == sh && linear == 0) {
+		VkImageCopy c;
+		CTIL_N(host_vkp_image_use)(src, 2);
+		CTIL_N(host_vkp_image_use)(dst, 3);
+		flush_img_barriers(P.cb[P.slot]);
+		memset(&c, 0, sizeof c);
+		c.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		c.srcSubresource.baseArrayLayer = src_layer;
+		c.srcSubresource.layerCount = 1;
+		c.srcOffset.x = (int32_t)sx;
+		c.srcOffset.y = (int32_t)sy;
+		c.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		c.dstSubresource.baseArrayLayer = dst_layer;
+		c.dstSubresource.layerCount = 1;
+		c.dstOffset.x = (int32_t)dx;
+		c.dstOffset.y = (int32_t)dy;
+		c.extent.width = dw;
+		c.extent.height = dh;
+		c.extent.depth = 1;
+		vkCmdCopyImage(P.cb[P.slot], s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, d->image,
+			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+		return 1;
+	}
+	{
+		VkFormatProperties sp, dp;
+		VkImageBlit b;
+		vkGetPhysicalDeviceFormatProperties(P.pd, s->format, &sp);
+		vkGetPhysicalDeviceFormatProperties(P.pd, d->format, &dp);
+		if (!(sp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) ||
+		    !(dp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) ||
+		    (linear && !(sp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)))
+			return 0;
+		CTIL_N(host_vkp_image_use)(src, 2);
+		CTIL_N(host_vkp_image_use)(dst, 3);
+		flush_img_barriers(P.cb[P.slot]);
+		memset(&b, 0, sizeof b);
+		b.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		b.srcSubresource.baseArrayLayer = src_layer;
+		b.srcSubresource.layerCount = 1;
+		b.srcOffsets[0].x = (int32_t)sx;
+		b.srcOffsets[0].y = (int32_t)sy;
+		b.srcOffsets[1].x = (int32_t)(sx + sw);
+		b.srcOffsets[1].y = (int32_t)(sy + sh);
+		b.srcOffsets[1].z = 1;
+		b.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		b.dstSubresource.baseArrayLayer = dst_layer;
+		b.dstSubresource.layerCount = 1;
+		b.dstOffsets[0].x = (int32_t)dx;
+		b.dstOffsets[0].y = (int32_t)dy;
+		b.dstOffsets[1].x = (int32_t)(dx + dw);
+		b.dstOffsets[1].y = (int32_t)(dy + dh);
+		b.dstOffsets[1].z = 1;
+		vkCmdBlitImage(P.cb[P.slot], s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, d->image,
+			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
+		return 1;
+	}
+}
+
 /* GPU-to-GPU copy of WIDTH x HEIGHT texels of level 0, layer 0 from SRC into level 0, layer DST_SLICE of DST -> 1 if recorded */
 uint32_t CTIL_N(host_vkp_copy_image_slice)(uint32_t dst, uint32_t dst_slice, uint32_t src, uint32_t width, uint32_t height)
 {
