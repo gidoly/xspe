@@ -3,9 +3,11 @@ interp load-hot 1133 1377 1378 cold 4455 sentinel 2222 3333 ctr 77 cr0 2
 interp load-ret 7721
 interp store-pc-exact 1 not-block-start 1
 interp store-hot 2142 2242 cold 6677 sentinel 5555 stored 2142 ret 64E6
+interp sl-pc-exact 1 sl-hot 3102 3210 3202 4444 ret EA8C
 rec load-pc-exact 1 not-block-start 1
 rec load-hot 1133 1377 1378 cold 4455 sentinel 2222 3333 ctr 77 cr0 2
 rec load-ret 7721
 rec store-pc-exact 1 not-block-start 1
 rec store-hot 2142 2242 cold 6677 sentinel 5555 stored 2142 ret 64E6
-rec-native 1 ctx-diffs 0
+rec sl-pc-exact 1 sl-hot 3102 3210 3202 4444 ret EA8C
+rec-native 1 sl 1 ctx-diffs 0

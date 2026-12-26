@@ -167,6 +167,7 @@
          ;;; byte-swapped accesses here too, since define-rec-access-emitter already binds those facts.
          (define-rec-access-emitter (rec-gc-mem at i insn step-addr) ppu
              (:decode ppu-decode :without (:index :signed :swap) :temps 4)
+           (setq *rec-blk-inline-flush* 1)
            (let* ((dirty0 *rec-dirty*)
                   (ea (rec-temp)) (pa (rec-temp)) (t1 (rec-temp)) (t2 (rec-temp))
                   (bytes (ash width -3))

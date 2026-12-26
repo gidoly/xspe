@@ -236,6 +236,7 @@
      (defun rec-seed-check (off mask expect)
        "test ((u32 at [context + OFF]) & MASK) == EXPECT, else branch to interpreter -> patch pos"
        (declare (type u32 off mask expect))
+       (setq *rec-blk-inline-flush* 1)
        (rec-flush-dirty)
        (rec-fp-restore-chain)
        (,ctx 4 1 ,ip1 off)

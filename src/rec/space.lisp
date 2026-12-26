@@ -250,6 +250,7 @@
                                *rec-br-kept* 0))
                        (return-from rec-space-store-check nil))))
                ,@(when wanted (rec-space-skip-test-forms state wanted wanted-bits inline))
+               (setq *rec-blk-inline-flush* 1)
                (rec-flush-dirty)
                (rec-fp-for-c)
                ,@(rec-space-call-forms next pc-bits)
