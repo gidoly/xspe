@@ -92,5 +92,5 @@ ok hybrid RT overlay leaves rt-gen 0 when any slice is attached (0)
 ok zero upload bytes across all RT-lookup paths (0)
 ok zero GPU waits across all RT-lookup paths (0)
 ok zero CPU readbacks across all RT-lookup paths (0)
-perf: rt_hits=27 rect_copies=5 slice_copies=8 mip_copies=51 upload_bytes=0 waits=0 readbacks=0
+perf: rt_hits=27 rect_copies=5 slice_copies=8 mip_copies=53 upload_bytes=0 waits=0 readbacks=0
 [exit 0]
