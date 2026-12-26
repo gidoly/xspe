@@ -47,15 +47,15 @@
          `(+ (* ,out +isbe-words+) (logand (ash ,byte-addr -2) #xFFF)))
 
        (defmacro sysreg (n)
-         `(let ((lane (,',lane-slot cpu)) (n ,n))
+         `(let ((lane (reg lane)) (n ,n))
             (case n
               (#x00 lane)
               ,@(unless ,is-sm89 `((#x11 (ain-word #x3f4))))
-              (#x38 (ash 1 lane))
-              (#x39 (- (ash 1 lane) 1))
-              (#x3a (wrap 32 (- (ash 2 lane) 1)))
-              (#x3b (wrap 32 (lognot (- (ash 2 lane) 1))))
-              (#x3c (wrap 32 (lognot (- (ash 1 lane) 1))))
+              (#x38 (wrap 32 (ash 1 lane)))
+              (#x39 (wrap 32 (- (ash 1 lane) 1)))
+              (#x3a (logior (wrap 32 (ash 1 lane)) (wrap 32 (- (ash 1 lane) 1))))
+              (#x3b (wrap 32 (lognot (logior (wrap 32 (ash 1 lane)) (wrap 32 (- (ash 1 lane) 1))))))
+              (#x3c (wrap 32 (lognot (wrap 32 (- (ash 1 lane) 1)))))
               ,@(unless ,is-sm89 `((#xff 0)))
               (t ,(if ,is-sm89 `(aref (,',sv-slot cpu) n) `(reg sv n))))))
 

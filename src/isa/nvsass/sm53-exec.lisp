@@ -201,7 +201,8 @@
     (dim op) (dim dtype) (dim op dtype) (dim bound op) (dim bound dtype) (dim bound op dtype)
     (dim bindless) (dim bindless op) (dim bindless dtype) (dim bindless op dtype)
     (dim rd) (dim op rd) (dim dtype rd) (dim op dtype rd)
-    (dim bindless rd) (dim bindless op rd) (dim bindless dtype rd) (dim bindless op dtype rd)))
+    (dim bindless rd) (dim bindless op rd) (dim bindless dtype rd) (dim bindless op dtype rd)
+    (bop-hi rd) (bop-hi b42) (bop-hi b42 rd) (bar-imm count-imm)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *sm53-xl-names*

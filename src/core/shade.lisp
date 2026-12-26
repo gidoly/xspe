@@ -782,7 +782,7 @@
 (defvar *shade-warp-vals* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
   "per-lane 32-bit operand values for the current warp exchange")
 
-(declaim (notinline shade-quad-swap shade-quad-bcast shade-warp-shfl shade-input-v shade-warp-ballot shade-warp-active))
+(declaim (notinline shade-quad-swap shade-quad-bcast shade-warp-shfl shade-input-v shade-warp-ballot shade-warp-active shade-bar-red))
 
 (defun shade-quad-swap (x dir)
   "32-bit value X exchanged with the 2x2 quad neighbour in direction DIR (0 horiz ^1, 1 vert ^2, 2 diag ^3)"
@@ -825,6 +825,11 @@
 (defun shade-warp-active ()
   "32-bit mask of active lanes in the 32-lane warp"
   (if (= *shade-warp-lanes* 0) (ash 1 *shade-lane*) *shade-warp-lanes*))
+
+(defun shade-bar-red (op pred)
+  "Workgroup barrier + predicate reduction (OP: 0 POPC, 1 AND, 2 OR) on PRED (non-zero = true); single-lane reference returns 1 or 0"
+  (declare (type u32 op pred) (ignore op))
+  (if (/= pred 0) 1 0))
 
 ;; the accessors of the two structs are vocabulary too
 (eval-when (:compile-toplevel :load-toplevel :execute)

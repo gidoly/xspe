@@ -402,7 +402,7 @@
      nil: 1000")
 
   (defvar *never-static*
-    '(mem-read mem-write wmem-read wmem-write smem-read smem-write le-mem le-store word-mem word-store undefined undefined-behavior core:host-tsc)
+    '(mem-read mem-write wmem-read wmem-write smem-read smem-write le-mem le-store word-mem word-store undefined undefined-behavior core:host-tsc shade-bar-red)
     "forms whose value is not known when an instruction is translated; host
      layers add their own secondary-space memory forms via REGISTER-HOST-SPACE-MEMORY")
 

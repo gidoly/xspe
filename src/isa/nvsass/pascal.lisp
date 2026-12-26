@@ -12,7 +12,7 @@
 ;;; NVIDIA's table names the byte mask of MOV32I (12-15) and, above BAR's mode, the rest of a predicate that is PT
 ;;; (39-41). An assembled kernel has to have them; the operations are SM53's. (NOP's condition: sm53-flow.lisp.)
 (defsm53enc mov32i "000000010000 imm32:32 pred-not:1 pred:3 mask:4 .... rd:8" :sail "execute_MOV32I" :form 0)
-(defsm53enc bar "1111000010101...... count-imm:1 bar-imm:1 . pred-hi:2 mode:8 count:12 pred-not:1 pred:3 ra:8 ........"
+(defsm53enc bar "1111000010101... pd:3 count-imm:1 bar-imm:1 b42:1 pa:3 .. rop:2 . bop-hi:1 bop-lo:1 count:12 pred-not:1 pred:3 ra:8 rd:8"
   :sail "execute_BAR" :form 0)
 
 (nvsass-model-case

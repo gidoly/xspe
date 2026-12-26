@@ -253,7 +253,7 @@
     #:shade-tex-query #:shade-tex-grad #:shade-tex-lod #:shade-surf-load #:shade-surf-store #:shade-surf-atom
     #:shade-mesh-set-counts #:shade-mesh-emit-prim #:shade-mesh-out-store #:shade-mesh-prim-store #:shade-task-emit-mesh
     #:shade-derivative #:shade-temps #:shade-consts
-    #:*shade-lane* #:*shade-warp-lanes* #:*shade-warp-vals* #:shade-quad-swap #:shade-quad-bcast #:shade-warp-shfl #:shade-input-v
+    #:*shade-lane* #:*shade-warp-lanes* #:*shade-warp-vals* #:shade-quad-swap #:shade-quad-bcast #:shade-warp-shfl #:shade-input-v #:shade-bar-red
     #:shade-warp-ballot #:shade-warp-active
     #:shade-stack #:shade-pack-unorm8 #:shade-pack-snorm8 #:shade-pack-unorm16 #:shade-pack-half
     #:shade-unpack-unorm8 #:shade-unpack-snorm8 #:shade-unpack-unorm16 #:shade-unpack-half

@@ -332,7 +332,7 @@
   (let ((wt (sass-flush)))
     (declare (type u32 wt))
     (sass-emit64 (sm6x-w membar :f8w2 2) 15 7 7 wt)
-    (sass-emit64 (sm6x-w bar :mode #x80 :count-imm 1 :bar-imm 1 :pred-hi 3) 15 7 7 0)))
+    (sass-emit64 (sm6x-w bar :pa 7 :bop-hi 0 :bop-lo 0 :rop 0 :count-imm 1 :bar-imm 1) 15 7 7 0)))
 
 (defun sass-exit ()
   (let ((wt (sass-flush)))

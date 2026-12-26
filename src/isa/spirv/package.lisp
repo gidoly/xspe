@@ -11,5 +11,6 @@
     #:spv-decorate-slot #:spv-stage-exec-model #:spv-gs-in-prim-verts #:spv-emit-gs-modes
     #:spv-emit-entry-point #:spv-emit-entry-point-14 #:spv-emit-stage-modes #:spv-emit-stage-caps
     #:spv-emit-float-controls #:spv-emit-ballot-word #:spv-gs-emit-vertex #:spv-gs-end-primitive
+    #:spv-emit-bar-red #:spv-emit-shfl #:spv-emit-raster-load #:spv-emit-raster-store #:spv-emit-srem
     #:spv-mesh-out-var #:spv-mesh-indices-var #:spv-task-payload-var
     #:spv-mesh-emit-store #:spv-mesh-emit-prim #:spv-mesh-emit-set-counts #:spv-task-emit-mesh))

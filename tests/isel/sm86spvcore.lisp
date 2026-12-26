@@ -563,6 +563,11 @@
     (let ((words (spvc-asm
                   '((s2r :rd 2 :sr #x21)
                     (s2r :rd 3 :sr #x25)
+                    (s2r :rd 12 :sr #x38)
+                    (s2r :rd 13 :sr #x39)
+                    (s2r :rd 14 :sr #x3a)
+                    (s2r :rd 15 :sr #x3b)
+                    (s2r :rd 16 :sr #x3c)
                     (suld-p :rd 4 :ra 2 :handle 8 :mask 15 :dim 3)
                     (shfl-ii :rd 8 :ra 4 :f58w2 3 :f53w5 1 :f40w13 #x1F :f81w3 7)
                     (iadd3-rr :rd 9 :ra 2 :rb 2 :rc 255)

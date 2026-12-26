@@ -1076,7 +1076,7 @@
                   (values :fail nil)
                   (values folded static (mapcar (lambda (sd) (cons 'seed sd)) used))))))))
 
-  (defconstant +front-split-bits+ 4
+  (defconstant +front-split-bits+ 5
     "the most bits of fields GUEST-FRONT splits one instruction on, a variant for each of their values")
 
   (defun front-split-fields (insn tests assume split)

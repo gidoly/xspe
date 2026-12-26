@@ -340,6 +340,16 @@ hadd2.merge_h0 keeps H1          56784000
 hadd2.merge_h1 keeps H0          45001234
 hadd2.neg_b opposite sign        4500C000
 tld4s.aoffi.dc c0                01215B66
+s2r eqmask lane 31               80000000
+s2r ltmask lane 31               7FFFFFFF
+s2r lemask lane 31               FFFFFFFF
+s2r gtmask lane 31               00000000
+s2r gemask lane 31               80000000
+bar.red.popc P0=1                00000001
+bar.red.popc !P0=0               00000000
+bar.red.and P0=1 -> P2=1         00000001
+bar.red.or !P0=0 -> P3=0         00000000
+bar.red.popc RZ: no exc          00000000
 257 encodings, 257 with semantics
 PASS
 [exit 0]

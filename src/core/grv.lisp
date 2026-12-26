@@ -356,6 +356,7 @@
 (defgrv-kind "task-emit-mesh" () :state :effect t :fold nil :cse nil 0)                                         ; operands s gx gy gz; dispatch (gx, gy, gz) mesh workgroups with task payload; IMM = payload bytes
 (defgrv-kind "image-atomic" () :tuple :uniform :never :effect t :fold nil :cse nil 0)                           ; operands s u v w val; IMM = slot | fmt<<8 | dim<<16 | aop<<20; out 0 = old u32, out 1 = state
 (defgrv-kind "ballot" (p) :u32 :uniform :never :fold nil :cse nil 0)                                            ; 32-lane sub-warp ballot of P /= 0
+(defgrv-kind "bar-red" (s pred) :tuple :uniform :never :effect t :fold nil :cse nil 0)                          ; workgroup barrier + predicate reduction (IMM: 0 POPC, 1 AND, 2 OR); out 0 = u32 result, out 1 = state
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun grv-kind-prop (name key) (getf (rest (gethash name *grv-kinds-by-name*)) key))
@@ -1198,6 +1199,11 @@
   "the work group's barrier on the N states staged (of bindings 0 .. N - 1) -> its node (out k: state k)"
   (declare (type u32 n))
   (grv-make-n (grv-kind "barrier") +grv-tuple+ 0 n))
+
+(defun grv-bar-red (s pred op)
+  "workgroup barrier + predicate reduction (OP: 0 POPC, 1 AND, 2 OR) on state S and PRED -> node (out 0 u32 result, out 1 state)"
+  (declare (type u32 s pred op))
+  (grv-make (grv-kind "bar-red") +grv-tuple+ op s pred 0 2))
 
 (defun grv-atomic-add (binding n a v)
   "the atomic add of V to A of BINDING, on the N states staged -> its node (out 0 the old value, out k + 1
@@ -2302,7 +2308,7 @@
                 grv-arm grv-node grv grv-root grv-stage grv-make-n grv-region-open grv-region-close grv-result
                 +grv-dropped+ grv-region-into grv-gamma grv-theta-open grv-arg grv-theta grv-out grv-image-store
                 grv-mesh-emit-prim grv-task-emit-mesh
-                grv-join grv-sample grv-sample-reads grv-barrier grv-atomic-add grv-atomic-and grv-atomic-or grv-live-mark
+                grv-join grv-sample grv-sample-reads grv-barrier grv-bar-red grv-atomic-add grv-atomic-and grv-atomic-or grv-live-mark
                 grv-live-results grv-dropped-p grv-output-drop grv-dead grv-u grv-set-u grv-uniform-range grv-uniform grv-uniform-p grv-node-uniform-p
                 grv-live-p grv-has-store-p grv-write-kind grv-write-node
                 grvxl-aligned-word64 grvxl-byte-addr64 grvxl-ubfe32 grvxl-ibfe32 grvxl-bfi grvxl-umulhi grvxl-smulhi grvxl-flush-f32

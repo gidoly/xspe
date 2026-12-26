@@ -158,15 +158,15 @@
         ((= sr #x11) (set-reg gpr rd (ain-word #x3f4)))
         ((= sr #x12) (set-reg gpr rd (ain-word #x3f8)))
         ((or (= sr #x1e) (= sr #x1f)) (set-reg gpr rd #x3f800000))
-        (t (let ((lane (sm53-lane cpu)))
+        (t (let ((lane (reg lane)))
              (set-reg gpr rd
                       (case sr
                         (#x00 lane)
-                        (#x38 (ash 1 lane))
-                        (#x39 (- (ash 1 lane) 1))
-                        (#x3a (wrap 32 (- (ash 2 lane) 1)))
-                        (#x3b (wrap 32 (lognot (- (ash 2 lane) 1))))
-                        (#x3c (wrap 32 (lognot (- (ash 1 lane) 1))))
+                        (#x38 (wrap 32 (ash 1 lane)))
+                        (#x39 (wrap 32 (- (ash 1 lane) 1)))
+                        (#x3a (logior (wrap 32 (ash 1 lane)) (wrap 32 (- (ash 1 lane) 1))))
+                        (#x3b (wrap 32 (lognot (logior (wrap 32 (ash 1 lane)) (wrap 32 (- (ash 1 lane) 1))))))
+                        (#x3c (wrap 32 (lognot (wrap 32 (- (ash 1 lane) 1)))))
                         (t (reg sv sr))))))))
 
 ;;; ---- PIXLD ([SCARLETNX] execute_PIXLD) -----------------------------------------
@@ -239,17 +239,30 @@
         (set-pred f48w3 valid)
         (set-reg gpr rd (if (= valid 1) got val)))))
 
-;; BAR: barrier across the warp or workgroup ([SCARLETNX] forms.c accepts only
-;; BAR.SYNC 0 for the whole workgroup: mode & #x9B = #x80, barrier 0 imm or RZ,
-;; thread count 0 imm or RZ). HYPOTHESIS: single-lane sequential execution has no
-;; other lanes to wait on, so BAR.SYNC 0 has no effect; other forms raise
-;; :not-described
-(defsm53 bar (:doc "BAR: barrier synchronization")
-  (if (and (= (logand mode #x9B) #x80)
-           (= ra (* (- 1 bar-imm) 255))
-           (= count (* (- 1 count-imm) 255)))
-      (smem-write nil 1 32 0 0 :barrier)
-      (raise :not-described)))
+;; BAR: barrier synchronization across the workgroup ([SCARLETNX] forms.c).
+;; BAR.SYNC 0: bop-hi=0, bop-lo=0, rop=0, barrier 0 imm or RZ, thread count 0 imm or RZ.
+;; BAR.RED.{POPC,AND,OR} 0: bop-hi=1, bop-lo=0, rop in {0 POPC, 1 AND, 2 OR},
+;; source predicate pa inverted by b42; POPC writes Rd, AND/OR write Pd. Discarded targets
+;; (Rd = RZ / Pd = PT) reduce to BAR.SYNC 0.
+(defsm53enc bar "1111000010101... pd:3 count-imm:1 bar-imm:1 b42:1 pa:3 .. rop:2 . bop-hi:1 bop-lo:1 count:12 pred-not:1 pred:3 ra:8 rd:8"
+  :sail "execute_BAR" :form 0)
+(defsm53 bar (:doc "BAR: barrier synchronization and reduction")
+  (cond ((and (= bop-hi 0) (= bop-lo 0) (= rop 0)
+              (= ra (* (- 1 bar-imm) 255))
+              (= count (* (- 1 count-imm) 255)))
+         (smem-write nil 1 32 0 0 :barrier))
+        ((and (= bop-hi 1) (= bop-lo 0) (< rop 3)
+              (= ra (* (- 1 bar-imm) 255))
+              (= count (* (- 1 count-imm) 255)))
+         (let ((val (pred-neg pa b42)))
+           (cond ((= rop 0)
+                  (if (= rd 255)
+                      (smem-write nil 1 32 0 0 :barrier)
+                      (set-reg gpr rd (shade-bar-red 0 val))))
+                 ((= pd 7) (smem-write nil 1 32 0 0 :barrier))
+                 ((= rop 1) (set-pred pd (if (/= (shade-bar-red 1 val) 0) 1 0)))
+                 (t (set-pred pd (if (/= (shade-bar-red 2 val) 0) 1 0))))))
+        (t (raise :not-described))))
 
 ;; CS2R: 64-bit system register pair into Rd and Rd + 1 (or zero pair for
 ;; SRZ = 255); +sr-clocklo+ #x50 reads #x50/#x51, +sr-globaltimerlo+ #x52

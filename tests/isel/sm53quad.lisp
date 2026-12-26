@@ -49,9 +49,10 @@
       :device-modes (:nan-preserve :denorm-preserve :denorm-flush :fma :fma64)
       :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
       :combine isa.nvsass::*sm53-modifier-sets*
-      :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
+      :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th :sv isa.nvsass::sv)
       :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
-      :names (isa.nvsass::exit isa.nvsass::kil isa.nvsass::ipa isa.nvsass::shfl isa.nvsass::vote isa.nvsass::fswzadd))
+      :names (isa.nvsass::exit isa.nvsass::kil isa.nvsass::ipa isa.nvsass::shfl isa.nvsass::vote isa.nvsass::fswzadd
+              isa.nvsass::s2r isa.nvsass::isetp-r isa.nvsass::bar isa.nvsass::stg))
 
     (flet ((scan-spv (words n)
              (let ((cap-sg 0) (cap-q 0) (cap-shfl 0) (cap-dem 0)
@@ -154,11 +155,13 @@
         (let ((*gs-allow-shfl* 0))
           (let ((n (sm53q-translate x (length prog) 0 0)))
             (check "warp shfl limit refused" (and (= n 0) (= *grvspv-why* 2) (/= (sm53q-why x) 0))))))
-      ;; 5. Predicated SHFL must be refused cleanly with +gpuxl-why-guard+
+      ;; 5. Lane-varying predicated SHFL must be refused cleanly with +gpuxl-why-guard+
       (let* ((x (make-sm53q-xl))
              (f (sm53q-iface x))
              (prog (isa.nvsass::sm53-program
-                    '((isa.nvsass::shfl :pred 0 :rd 1 :ra 0 :rb 1 :b28 1 :b29 1 :f30w2 3 :f34w13 #x001F :f48w3 7)
+                    '((isa.nvsass::s2r :rd 3 :sr #x00)
+                      (isa.nvsass::isetp-r :ra 3 :rb 255 :cmp 5 :signed 0 :pred-s 7 :pred-d 0 :pred-dn 7)
+                      (isa.nvsass::shfl :pred 0 :rd 1 :ra 0 :rb 1 :b28 1 :b29 1 :f30w2 3 :f34w13 #x001F :f48w3 7)
                       (isa.nvsass::exit)))))
         (shade-iface-reset f (gfx-code shade-stage fragment))
         (shade-iface-output f 0 (gfx-code shade-slot color) 0)
@@ -166,7 +169,6 @@
         (dotimes (i (length prog)) (setf (aref (sm53q-code x) i) (aref prog i)))
         (let ((n (sm53q-translate x (length prog) 0 0)))
           (check "pred shfl refused" (and (= n 0) (= (sm53q-why x) +gpuxl-why-guard+)))))
-
       ;; 6. End-to-end SM53 VOTE -> grvxl -> grvspv (VOTE.ALL, VOTE.ANY P1, RZ, !P0, *gs-allow-ballot* refusal, @P0 refusal)
       (let* ((x (make-sm53q-xl))
              (f (sm53q-iface x))
@@ -202,7 +204,45 @@
         (setf (sm53q-stage x) (gfx-code shade-stage fragment) (aref (sm53q-out-reg x) 0) 2)
         (dotimes (i (length prog)) (setf (aref (sm53q-code x) i) (aref prog i)))
         (let ((n (sm53q-translate x (length prog) 0 0)))
-          (check "pred vote refused" (and (= n 0) (= (sm53q-why x) +gpuxl-why-guard+)))))))
+          (check "pred vote refused" (and (= n 0) (= (sm53q-why x) +gpuxl-why-guard+)))))
+      ;; 7. S2R lane masks (#x38..#x3c) + BAR.RED.{POPC,AND,OR} in compute stage -> SPIR-V 1.3
+      (let* ((x (make-sm53q-xl)) (f (sm53q-iface x))
+             (prog (isa.nvsass::sm53-program
+                    '((isa.nvsass::s2r :rd 0 :sr #x38) (isa.nvsass::s2r :rd 1 :sr #x39)
+                      (isa.nvsass::s2r :rd 2 :sr #x3a) (isa.nvsass::s2r :rd 3 :sr #x3b)
+                      (isa.nvsass::s2r :rd 4 :sr #x3c)
+                      (isa.nvsass::bar :bop-hi 1 :bop-lo 0 :rop 0 :pa 7 :b42 0 :rd 5 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                      (isa.nvsass::bar :bop-hi 1 :bop-lo 0 :rop 1 :pa 7 :b42 0 :pd 1 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                      (isa.nvsass::bar :bop-hi 1 :bop-lo 0 :rop 2 :pa 7 :b42 1 :pd 2 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                      (isa.nvsass::bar :bop-hi 1 :bop-lo 0 :rop 0 :pa 7 :b42 0 :rd 255 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                      (isa.nvsass::stg :rd 0 :ra 12 :offset 0 :size 4 :e 1)
+                      (isa.nvsass::stg :rd 1 :ra 12 :offset 4 :size 4 :e 1)
+                      (isa.nvsass::stg :rd 2 :ra 12 :offset 8 :size 4 :e 1)
+                      (isa.nvsass::stg :rd 3 :ra 12 :offset 12 :size 4 :e 1)
+                      (isa.nvsass::stg :rd 4 :ra 12 :offset 16 :size 4 :e 1)
+                      (isa.nvsass::stg :rd 5 :ra 12 :offset 20 :size 4 :e 1)
+                      (isa.nvsass::exit)))))
+        (shade-iface-reset f (gfx-code shade-stage compute))
+        (setf (sm53q-stage x) (gfx-code shade-stage compute) (sm53q-cs-x x) 32 (sm53q-cs-y x) 1 (sm53q-cs-z x) 1)
+        (dotimes (i (length prog)) (setf (aref (sm53q-code x) i) (aref prog i)))
+        (let ((n (sm53q-translate x (length prog) 0 0)))
+          (check "cs s2r-masks+bar-red ok" (and (> n 0) (= (sm53q-why x) 0)))
+          (check "cs s2r-masks+bar-red spv1.3" (and (> n 1) (= (aref (sm53q-words x) 1) #x00010300))))
+        ;; Predicated BAR.RED must refuse with +gpuxl-why-guard+
+        (let ((pbad (isa.nvsass::sm53-program
+                     '((isa.nvsass::bar :pred 0 :bop-hi 1 :bop-lo 0 :rop 0 :pa 7 :b42 0 :rd 5 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                       (isa.nvsass::exit)))))
+          (dotimes (i (length pbad)) (setf (aref (sm53q-code x) i) (aref pbad i)))
+          (check "cs pred bar-red refused" (and (= (sm53q-translate x (length pbad) 0 0) 0) (= (sm53q-why x) +gpuxl-why-guard+))))
+        ;; Non-compute BAR.RED must refuse with +gpuxl-why-flow+
+        (shade-iface-reset f (gfx-code shade-stage fragment))
+        (shade-iface-output f 0 (gfx-code shade-slot color) 0)
+        (setf (sm53q-stage x) (gfx-code shade-stage fragment))
+        (let ((fbad (isa.nvsass::sm53-program
+                     '((isa.nvsass::bar :bop-hi 1 :bop-lo 0 :rop 0 :pa 7 :b42 0 :rd 5 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                       (isa.nvsass::exit)))))
+          (dotimes (i (length fbad)) (setf (aref (sm53q-code x) i) (aref fbad i)))
+          (check "fs bar-red refused" (and (= (sm53q-translate x (length fbad) 0 0) 0) (= (sm53q-why x) +gpuxl-why-flow+)))))))
 
   (format t "sm53quad: ~:[FAIL (~D)~;ok~]~%" (= fails 0) fails)
   (unless (= fails 0) (error "sm53quad failed: ~D" fails)))

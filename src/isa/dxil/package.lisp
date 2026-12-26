@@ -50,7 +50,7 @@
     #:dxil-emit-i64-to-f64 #:dxil-emit-f64-to-i64 #:dxil-emit-f64-fma #:dxil-emit-f64-minmax #:dxil-emit-f64-round #:dxil-emit-f64-sqrt
     #:dxil-emit-uav-load #:dxil-emit-uav-load-vref #:dxil-emit-uav-load-handle
     #:dxil-emit-uav-store #:dxil-emit-uav-store-vref #:dxil-emit-uav-store-handle
-    #:dxil-emit-barrier
+    #:dxil-emit-barrier #:dxil-emit-atomicrmw #:dxil-emit-bar-red
     #:dxil-emit-atomic-binop #:dxil-emit-tex-atomic-binop #:dxil-emit-atomic-cas
     #:dxil-emit-thread-id #:dxil-emit-group-id #:dxil-emit-thread-id-in-group
     #:dxil-emit-inst

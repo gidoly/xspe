@@ -792,7 +792,7 @@
   (let* ((words (isa.nvsass::sm53-program
                  '((isa.nvsass::s2r :rd 0 :sr #x21) (isa.nvsass::s2r :rd 1 :sr #x25)
                    (isa.nvsass::sts :rd 0 :ra 255 :offset 0 :size 4)
-                   (isa.nvsass::bar :mode #x80 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                   (isa.nvsass::bar :pa 7 :bop-hi 0 :bop-lo 0 :rop 0 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
                    (isa.nvsass::lds :rd 2 :ra 255 :offset 0 :size 4)
                    (isa.nvsass::stg :rd 2 :ra 12 :offset 0 :size 4 :e 1)
                    (isa.nvsass::exit))))
@@ -803,7 +803,7 @@
                  (and (> nb 0) (= (sm53dxr-why x) 0) (= (sm53dxr-win-written x) 1)
                       (dxr-dxbc-p (sm53dxr-words x) nb)))))
   ;; A divergent conditional rendezvous must not become an unconditional barrier.
-  (dolist (op '((isa.nvsass::bar :pred 0 :mode #x80 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+  (dolist (op '((isa.nvsass::bar :pred 0 :pa 7 :bop-hi 0 :bop-lo 0 :rop 0 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
                 (isa.nvsass::sts :rd 0 :ra 255 :offset 1 :size 0)
                 (isa.nvsass::sts :rd 0 :ra 255 :offset 2 :size 2)))
     (let* ((words (isa.nvsass::sm53-program
@@ -825,7 +825,7 @@
   (let* ((words (isa.nvsass::sm53-program
                  '((isa.nvsass::s2r :rd 0 :sr #x21) (isa.nvsass::s2r :rd 1 :sr #x25)
                    (isa.nvsass::sts :rd 0 :ra 255 :offset 0 :size 4)
-                   (isa.nvsass::bar :mode #x80 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                   (isa.nvsass::bar :pa 7 :bop-hi 0 :bop-lo 0 :rop 0 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
                    (isa.nvsass::lds :rd 2 :ra 255 :offset 0 :size 4)
                    (isa.nvsass::shfl :rd 3 :ra 2 :rb 1 :b28 1 :b29 1 :f30w2 3 :f34w13 #x1F :f48w3 0)
                    (isa.nvsass::stg :rd 3 :ra 12 :offset 0 :size 4 :e 1)
@@ -841,7 +841,7 @@
                  '((isa.nvsass::shfl :rd 7 :ra 2 :rb 4 :b28 0 :b29 1 :f30w2 3 :f34w13 #x1F :f48w3 7)
                    (isa.nvsass::shr-i :rd 5 :ra 5 :imm 1 :signed 1 :w 1)
                    (isa.nvsass::iadd3-r :rd 0 :ra 5 :rb 2 :rc 0 :neg-a 1 :neg-c 1)
-                   (isa.nvsass::bar :mode #x80 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                   (isa.nvsass::bar :pa 7 :bop-hi 0 :bop-lo 0 :rop 0 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
                    (isa.nvsass::exit))))
          (n (length words)))
     (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
@@ -1156,14 +1156,22 @@
       (let ((n (grvdxil-compile-iface stage (if (= stage isa.dxil:+dxil-stage-cs+) f-cs f-ps) 0 0 0 0 65536 0 0)))
         (dxr-check (if (= stage isa.dxil:+dxil-stage-cs+) "grvdxil-cs-fp64-ext" "grvdxil-ps-fp64-ext")
                    (and (> n 0) (= *grvdxil-why* 0) (dxr-dxbc-p (isa.dxil:dxm-out *gd-m*) n)
-                        (= (logand (dxr-features (isa.dxil:dxm-out *gd-m*)) #x0021) #x0021))))))
-  ;; 16. Gap #5: uniform-predicated @P0 SHFL & @P0 BAR.SYNC succeed; lane-varying @P0 (from tid.x) still refuses
-  (setf (sm53dxr-stage x) (gfx-code shade-stage compute))
+                        (= (logand (dxr-features (isa.dxil:dxm-out *gd-m*)) #x0021) #x0021)))))))
+
+;; 16. Gap #5: uniform-predicated @P0 SHFL & @P0 BAR.SYNC succeed; lane-varying @P0 (from tid.x) still refuses
+(let ((x (make-sm53dxr-xl)))
+  (shade-iface-reset (sm53dxr-iface x) (gfx-code shade-stage compute))
+  (dotimes (i 256) (setf (aref (sm53dxr-in-map x) i) 0 (aref (sm53dxr-in-scale x) i) 0))
+  (shade-iface-input (sm53dxr-iface x) 0 (gfx-code shade-slot local-id) 0 0)
+  (shade-iface-input (sm53dxr-iface x) 1 (gfx-code shade-slot group-id) 0 0)
+  (setf (aref (sm53dxr-in-map x) #x21) 1 (aref (sm53dxr-in-map x) #x25) 5
+        (sm53dxr-cs-x x) 8 (sm53dxr-cs-y x) 4 (sm53dxr-cs-z x) 1 (sm53dxr-cs-lds x) 64
+        (sm53dxr-stage x) (gfx-code shade-stage compute))
   (let* ((words (isa.nvsass::sm53-program
                  '((isa.nvsass::mov-c :rd 0 :bank 0 :imm 0)
                    (isa.nvsass::isetp-r :ra 0 :rb 255 :cmp 5 :signed 0 :pred-s 7 :pred-d 0 :pred-dn 7)
                    (isa.nvsass::shfl :pred 0 :rd 3 :ra 2 :rb 1 :b28 1 :b29 1 :f30w2 3 :f34w13 #x1F :f48w3 7)
-                   (isa.nvsass::bar :pred 0 :mode #x80 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                   (isa.nvsass::bar :pred 0 :pa 7 :bop-hi 0 :bop-lo 0 :rop 0 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
                    (isa.nvsass::stg :rd 3 :ra 12 :offset 0 :size 4 :e 1)
                    (isa.nvsass::exit))))
          (n (length words)))
@@ -1172,7 +1180,7 @@
       (dxr-check "sm53-dxil-cs-uniform-pred-shfl-bar"
                  (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb)))))
   (dolist (op '((isa.nvsass::shfl :pred 0 :rd 3 :ra 2 :rb 1 :b28 1 :b29 1 :f30w2 3 :f34w13 #x1F :f48w3 0)
-                (isa.nvsass::bar :pred 0 :mode #x80 :ra 255 :bar-imm 0 :count 255 :count-imm 0)))
+                (isa.nvsass::bar :pred 0 :pa 7 :bop-hi 0 :bop-lo 0 :rop 0 :ra 255 :bar-imm 0 :count 255 :count-imm 0)))
     (let* ((words (isa.nvsass::sm53-program
                    (list '(isa.nvsass::s2r :rd 0 :sr #x21)
                          '(isa.nvsass::isetp-r :ra 0 :rb 255 :cmp 5 :signed 0 :pred-s 7 :pred-d 0 :pred-dn 7)
@@ -1196,6 +1204,45 @@
     (let ((nb (sm53dxr-translate x n 0 0)))
       (dxr-check "sm53-dxil-cs-nvars-over-252"
                  (and (> nb 0) (= (sm53dxr-why x) 0) (> (sm53dxr-nvars x) 252)
-                      (dxr-dxbc-p (sm53dxr-words x) nb))))))
+                      (dxr-dxbc-p (sm53dxr-words x) nb)))))
+  ;; 18. SM53 compute shader: S2R lane masks (#x38..#x3c) + BAR.RED.{POPC,AND,OR} -> DXIL cs_6_0
+  (setf (sm53dxr-stage x) (gfx-code shade-stage compute) (sm53dxr-cs-lds x) 0)
+  (let* ((words (isa.nvsass::sm53-program
+                 '((isa.nvsass::s2r :rd 0 :sr #x38) (isa.nvsass::s2r :rd 1 :sr #x39)
+                   (isa.nvsass::s2r :rd 2 :sr #x3a) (isa.nvsass::s2r :rd 3 :sr #x3b)
+                   (isa.nvsass::s2r :rd 4 :sr #x3c)
+                   (isa.nvsass::bar :bop-hi 1 :bop-lo 0 :rop 0 :pa 7 :b42 0 :rd 5 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                   (isa.nvsass::bar :bop-hi 1 :bop-lo 0 :rop 1 :pa 7 :b42 0 :pd 1 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                   (isa.nvsass::bar :bop-hi 1 :bop-lo 0 :rop 2 :pa 7 :b42 1 :pd 2 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                   (isa.nvsass::bar :bop-hi 1 :bop-lo 0 :rop 0 :pa 7 :b42 0 :rd 255 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                   (isa.nvsass::stg :rd 0 :ra 12 :offset 0 :size 4 :e 1)
+                   (isa.nvsass::stg :rd 1 :ra 12 :offset 4 :size 4 :e 1)
+                   (isa.nvsass::stg :rd 2 :ra 12 :offset 8 :size 4 :e 1)
+                   (isa.nvsass::stg :rd 3 :ra 12 :offset 12 :size 4 :e 1)
+                   (isa.nvsass::stg :rd 4 :ra 12 :offset 16 :size 4 :e 1)
+                   (isa.nvsass::stg :rd 5 :ra 12 :offset 20 :size 4 :e 1)
+                   (isa.nvsass::exit))))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (let ((nb (sm53dxr-translate x n 0 0)))
+      (dxr-check "sm53-dxil-cs-s2r-masks-bar-red"
+                 (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb)))))
+  ;; Predicated BAR.RED must refuse with +gpuxl-why-guard+
+  (let* ((words (isa.nvsass::sm53-program
+                 '((isa.nvsass::bar :pred 0 :bop-hi 1 :bop-lo 0 :rop 0 :pa 7 :b42 0 :rd 5 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                   (isa.nvsass::exit))))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (dxr-check "sm53-dxil-cs-pred-bar-red-refused"
+               (and (= (sm53dxr-translate x n 0 0) 0) (= (sm53dxr-why x) +gpuxl-why-guard+))))
+  ;; Non-compute BAR.RED must refuse with +gpuxl-why-flow+
+  (setf (sm53dxr-stage x) (gfx-code shade-stage fragment))
+  (let* ((words (isa.nvsass::sm53-program
+                 '((isa.nvsass::bar :bop-hi 1 :bop-lo 0 :rop 0 :pa 7 :b42 0 :rd 5 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                   (isa.nvsass::exit))))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (dxr-check "sm53-dxil-fs-bar-red-refused"
+               (and (= (sm53dxr-translate x n 0 0) 0) (= (sm53dxr-why x) +gpuxl-why-flow+)))))
 
 (format t "isel_dxil_refusals: ok~%")
