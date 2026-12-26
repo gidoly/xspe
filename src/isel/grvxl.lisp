@@ -1135,7 +1135,7 @@
                                      (if storage
                                          `(,i (let ((bank (floor index ,bw)) (word (mod index ,bw)))
                                                 (declare (type u32 bank word))
-                                                (if (>= bank ,nb)
+                                                (if (>= bank (if (= (,(s "STAGE") x) (gfx-code shade-stage compute)) ,(min nb 8) ,nb))
                                                     (,(s "CONST-U32") x 0)
                                                     (progn
                                                       (setf (,(s "BANK-MASK") x) (logior (,(s "BANK-MASK") x) (ash 1 bank)))
@@ -1162,18 +1162,16 @@
                                  (,(s "FAIL") x ,+gpuxl-why-range+)
                                  (let ((bank (floor index bw)) (word (mod index bw)))
                                    (declare (type u32 bank word))
-                                   (if ,(if rdna-p
-                                            `(>= bank ,max-banks)
-                                            `(or (>= (* word 4) ,uniform-range) (>= bank 20)))
-                                       (,(s "FAIL") x ,+gpuxl-why-range+)
-                                       (progn
-                                         (setf (,(s "BANK-MASK") x) (logior (,(s "BANK-MASK") x) (ash 1 bank)))
-                                         (if (= (,(s "DRY") x) 1)
-                                             1
-                                             ,(if rdna-p
-                                                  `(+ 1 (grv "load" (grv "state0" :imm (+ 1 bank))
-                                                             (grv "const" :imm (* 4 word)) :imm (+ 1 bank)))
-                                                  `(+ 1 (grv "cbank" (grv "const" :imm word) :imm bank)))))))))))
+                                   (cond
+                                     (,(if rdna-p `(>= bank ,max-banks) `(or (>= (* word 4) ,uniform-range) (>= bank 20)))
+                                      (,(s "FAIL") x ,+gpuxl-why-range+))
+                                     ((and (= (,(s "STAGE") x) (gfx-code shade-stage compute)) (>= bank 8))
+                                      (,(s "CONST-U32") x 0))
+                                     (t (setf (,(s "BANK-MASK") x) (logior (,(s "BANK-MASK") x) (ash 1 bank)))
+                                        (if (= (,(s "DRY") x) 1) 1
+                                            ,(if rdna-p
+                                                 `(+ 1 (grv "load" (grv "state0" :imm (+ 1 bank)) (grv "const" :imm (* 4 word)) :imm (+ 1 bank)))
+                                                 `(+ 1 (grv "cbank" (grv "const" :imm word) :imm bank)))))))))))
 
                    (defun ,(s "ARRAY-AT") (x k idx-ref)
                      "Load dynamic word IDX-REF from constant array K."
@@ -1204,19 +1202,19 @@
                                     for nb = (or (grvxl-array-banks decl 64 t) 64)
                                     collect
                                     (if (and storage (integerp bw) (> bw 0) (= (logcount bw) 1))
-                                        `(,i (progn
-                                               (setf (,(s "BANK-MASK") x) (logior (,(s "BANK-MASK") x) ,(1- (ash 1 nb))))
+                                        `(,i (let ((cb-n (if (= (,(s "STAGE") x) (gfx-code shade-stage compute)) ,(min nb 8) ,nb))
+                                                   (cb-m (if (= (,(s "STAGE") x) (gfx-code shade-stage compute))
+                                                             ,(1- (ash 1 (min nb 8))) ,(1- (ash 1 nb)))))
+                                               (declare (type u32 cb-n) (type u64 cb-m))
+                                               (setf (,(s "BANK-MASK") x) (logior (,(s "BANK-MASK") x) cb-m))
                                                (if (= (,(s "DRY") x) 1)
                                                    1
-                                                   (let* ((idx (- idx-ref 1))
-                                                          (c0 (grv "const" :imm 0))
+                                                   (let* ((idx (- idx-ref 1)) (c0 (grv "const" :imm 0))
                                                           (bank (grv "shr" idx (grv "const" :imm ,(1- (integer-length bw)))))
                                                           (w (grv "and" idx (grv "const" :imm ,(1- bw))))
-                                                          (in (grv "ult" bank (grv "const" :imm ,nb)))
-                                                          (e (grv "add" (grv "const" :imm (,(s "ARRAY-BASE") x))
-                                                                  (grv "select" in bank c0)))
-                                                          (first (grv "shl" e (grv "const" :imm 1)))
-                                                          (size (grv "or" first (grv "const" :imm 1))))
+                                                          (in (grv "ult" bank (grv "const" :imm cb-n)))
+                                                          (e (grv "add" (grv "const" :imm (,(s "ARRAY-BASE") x)) (grv "select" in bank c0)))
+                                                          (first (grv "shl" e (grv "const" :imm 1))) (size (grv "or" first (grv "const" :imm 1))))
                                                      (declare (type u32 idx c0 bank w in e first size))
                                                      (+ 1 (grv "select" in (grvxl-storage-word first size w) c0))))))
                                         `(,i (,(s "FAIL") x ,+gpuxl-why-range+))))
@@ -1228,14 +1226,14 @@
                                     for nb = (grvxl-array-banks decl max-banks)
                                     collect
                                     (if (and nb (integerp bw) (> bw 0) (= (logcount bw) 1))
-                                        `(,i (if (= (,(s "DRY") x) 1)
-                                                 (progn (dotimes (b ,nb)
-                                                          (setf (,(s "BANK-MASK") x)
-                                                                (logior (,(s "BANK-MASK") x) (ash 1 b))))
-                                                        1)
-                                                 (+ 1 (grvxl-array-at-cbank ,nb ,(1- (integer-length bw))
-                                                                            ,(1- bw) ,(floor uniform-range 4)
-                                                                            (- idx-ref 1)))))
+                                        `(,i (let ((cb-n (if (= (,(s "STAGE") x) (gfx-code shade-stage compute)) ,(min nb 8) ,nb))
+                                                   (cb-m (if (= (,(s "STAGE") x) (gfx-code shade-stage compute))
+                                                             ,(1- (ash 1 (min nb 8))) ,(1- (ash 1 nb)))))
+                                               (declare (type u32 cb-n) (type u64 cb-m))
+                                               (if (= (,(s "DRY") x) 1)
+                                                   (progn (setf (,(s "BANK-MASK") x) (logior (,(s "BANK-MASK") x) cb-m)) 1)
+                                                   (+ 1 (grvxl-array-at-cbank cb-n ,(1- (integer-length bw))
+                                                                              ,(1- bw) ,(floor uniform-range 4) (- idx-ref 1))))))
                                         `(,i (,(s "FAIL") x ,+gpuxl-why-range+))))
                             (otherwise (,(s "FAIL") x ,+gpuxl-why-range+))))))
 

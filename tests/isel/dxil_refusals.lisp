@@ -146,7 +146,7 @@
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::sust isa.nvsass::tex isa.nvsass::tld isa.nvsass::txd isa.nvsass::ast
           isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::iadd3-r isa.nvsass::vmnmx isa.nvsass::tld4 isa.nvsass::tld4s isa.nvsass::hadd2-r
-          isa.nvsass::shfl isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::texs isa.nvsass::ipa isa.nvsass::f2f-r isa.nvsass::pixld))
+          isa.nvsass::shfl isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::texs isa.nvsass::ipa isa.nvsass::f2f-r isa.nvsass::pixld isa.nvsass::ldc))
 
 (let ((x (make-sm53dxr-xl)))
   (labels ((sm53-load (insns)
@@ -712,6 +712,48 @@
          (n (length words)))
     (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
     (dxr-check "sm53-dxil-cs-pred-shfl-refused"
-               (and (= (sm53dxr-translate x n 0 0) 0) (= (sm53dxr-why x) +gpuxl-why-guard+)))))
+               (and (= (sm53dxr-translate x n 0 0) 0) (= (sm53dxr-why x) +gpuxl-why-guard+))))
+  ;; 14. Dynamic-bank LDC in compute must cap bank-mask to 8 QMD CB slots (0..7) and return 0 for bank >= 8.
+  (let* ((words (isa.nvsass::sm53-program
+                 '((isa.nvsass::ldg :rd 0 :ra 12 :offset 0 :size 4 :e 1)
+                   (isa.nvsass::ldc :rd 2 :ra 0 :bank 0 :offset 0 :size 4 :dyn 1)
+                   (isa.nvsass::stg :rd 2 :ra 12 :offset 0 :size 4 :e 1)
+                   (isa.nvsass::exit))))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (setf (sm53dxr-stage x) (gfx-code shade-stage compute))
+    (let ((nb (sm53dxr-translate x n 0 0)))
+      (unless (and (> nb 0) (= (sm53dxr-why x) 0)
+                   (= (logand (sm53dxr-bank-mask x) #xFFFFFF00) 0)
+                   (= (sm53dxr-bank-mask x) #xFF)
+                   (dxr-dxbc-p (sm53dxr-words x) nb))
+        (error "sm53-dxil-cs-dyn-ldc-cbank-cap: nb=~A why=~A bm=#x~X" nb (sm53dxr-why x) (sm53dxr-bank-mask x)))))
+  ;; Out-of-range bank=8 via dynamic LDC in compute translates with bank-mask #xFF (select chain returns 0 for bank >= 8).
+  (let* ((words (isa.nvsass::sm53-program
+                 '((isa.nvsass::mov32i :rd 0 :imm32 #x80000)
+                   (isa.nvsass::ldc :rd 2 :ra 0 :bank 0 :offset 0 :size 4 :dyn 1)
+                   (isa.nvsass::stg :rd 2 :ra 12 :offset 0 :size 4 :e 1)
+                   (isa.nvsass::exit))))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (setf (sm53dxr-stage x) (gfx-code shade-stage compute))
+    (let ((nb (sm53dxr-translate x n 0 0)))
+      (unless (and (> nb 0) (= (sm53dxr-why x) 0)
+                   (= (logand (sm53dxr-bank-mask x) #xFFFFFF00) 0)
+                   (dxr-dxbc-p (sm53dxr-words x) nb))
+        (error "sm53-dxil-cs-dyn-ldc-bank8-zero: nb=~A why=~A bm=#x~X" nb (sm53dxr-why x) (sm53dxr-bank-mask x)))))
+  ;; Static-bank LDC with out-of-range bank=8 in compute caps bank-mask to #xFF (never sets bit 8).
+  (let* ((words (isa.nvsass::sm53-program
+                 '((isa.nvsass::ldc :rd 2 :ra 255 :bank 8 :offset 0 :size 4 :dyn 0)
+                   (isa.nvsass::stg :rd 2 :ra 12 :offset 0 :size 4 :e 1)
+                   (isa.nvsass::exit))))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (setf (sm53dxr-stage x) (gfx-code shade-stage compute))
+    (let ((nb (sm53dxr-translate x n 0 0)))
+      (unless (and (> nb 0) (= (sm53dxr-why x) 0)
+                   (= (sm53dxr-bank-mask x) #xFF)
+                   (dxr-dxbc-p (sm53dxr-words x) nb))
+        (error "sm53-dxil-cs-const-ldc-bank8-zero: nb=~A why=~A bm=#x~X" nb (sm53dxr-why x) (sm53dxr-bank-mask x))))))
 
 (format t "isel_dxil_refusals: ok~%")
