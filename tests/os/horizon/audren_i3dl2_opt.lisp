@@ -620,4 +620,64 @@
                  (= (wr16 (+ circ-addr 480)) 200)
                  (= (aref *ak-pos* 1) 960))
       (error "audren_i3dl2_opt: circular sink span write mismatch (~D ~D pos=~D)"
-             (wr16 circ-addr) (wr16 (+ circ-addr 480)) (aref *ak-pos* 1)))))
+             (wr16 circ-addr) (wr16 (+ circ-addr 480)) (aref *ak-pos* 1))))
+
+  ;; 12e: 4 KiB page-boundary crossing parity for ard-aux-ring, ard-pcm, ard-adpcm, and circular ard-sink
+  (let ((pg-info #x4200CF40) ; ring data starts at #x4200CFC0 (64 bytes = 16 samples before #x4200D000 4 KiB boundary)
+        (pg-pcm  #x4200DFE0) ; 32 bytes = 16 PCM16 samples before #x4200E000 4 KiB boundary
+        (pg-circ #x4200EFE0)) ; 32 bytes = 16 circular sink samples before #x4200F000 4 KiB boundary
+    (dotimes (i 64) (ww32 (+ pg-info (* i 4)) 0))
+    (dotimes (i 32) (setf (aref *ard-buf* i) (float (+ (* i 111) -1500) 1.0)))
+    (unless (= (ard-aux-ring pg-info 64 0 32 0 32 1) 32)
+      (error "audren_i3dl2_opt: 4KiB crossing aux-ring write count mismatch"))
+    (opt-zero-buf 1 240)
+    (unless (= (ard-aux-ring pg-info 64 240 32 0 32 0) 32)
+      (error "audren_i3dl2_opt: 4KiB crossing aux-ring read count mismatch"))
+    (dotimes (i 32)
+      (unless (= (aref *ard-buf* (+ 240 i)) (float (+ (* i 111) -1500) 1.0))
+        (error "audren_i3dl2_opt: 4KiB crossing aux-ring sample ~D mismatch" i)))
+    ;; PCM16 crossing 4 KiB boundary (32 mono samples: 16 before + 16 after #x4200E000)
+    (dotimes (i 32)
+      (let ((sv (ldb (byte 16 0) (- (* i 200) 3000))))
+        (ww8 (+ pg-pcm (* i 2)) (ldb (byte 8 0) sv))
+        (ww8 (+ pg-pcm (* i 2) 1) (ldb (byte 8 8) sv))))
+    (setf (aref *av-format* 0) ard-pcm16 (aref *av-channels* 0) 1
+          (aref *aw-addr* 0) pg-pcm (aref *aw-size* 0) 64)
+    (unless (= (ard-pcm 0 0 0 0 32 0 32 0) 32)
+      (error "audren_i3dl2_opt: 4KiB crossing PCM16 count mismatch"))
+    (dotimes (i 32)
+      (unless (= (aref *ard-temp* i) (- (* i 200) 3000))
+        (error "audren_i3dl2_opt: 4KiB crossing PCM16 sample ~D mismatch" i)))
+    ;; Circular sink crossing 4 KiB boundary (240 samples starting 16 samples before #x4200F000)
+    (setf (aref *ak-type* 1) ard-sink-circular (aref *ak-in-use* 1) 1 (aref *ak-pos* 1) 0)
+    (let ((p #x120))
+      (dotimes (j #x120) (setf (aref *ak-p* (+ p j)) 0))
+      (dotimes (b 8) (setf (aref *ak-p* (+ p b)) (ldb (byte 8 (* b 8)) pg-circ)))
+      (let ((sz 960))
+        (dotimes (b 4) (setf (aref *ak-p* (+ p 8 b)) (ldb (byte 8 (* b 8)) sz))))
+      (setf (aref *ak-p* (+ p #xC)) 1 (aref *ak-p* (+ p #x1C)) 0))
+    (dotimes (i 240) (setf (aref *ard-buf* i) (float (+ i 10) 1.0)))
+    (ard-sink 0 1 0)
+    (unless (and (= (wr16 pg-circ) 10)
+                 (= (wr16 (+ pg-circ 30)) 25)
+                 (= (wr16 (+ pg-circ 32)) 26)
+                 (= (wr16 (+ pg-circ 478)) 249))
+      (error "audren_i3dl2_opt: 4KiB crossing circular sink mismatch")))
+
+  ;; 12f: ard-mix-to-splitter silent skip still clears *ad-bq-was-on* when biquads are disabled
+  (let* ((m0 (ard-mix 0 0))
+         (m1 (ard-mix 0 1))
+         (sp (aref *ard-sbase* 0))
+         (d (aref *ard-dbase* 0)))
+    (setf (aref *ard-nmix* 0) 2 (aref *ard-nsplit* 0) 1 (aref *ard-ndest* 0) 1
+          (aref *am-distance* m0) 0
+          (aref *am-buffers* m1) 1 (aref *am-offset* m1) 4 (aref *am-dest-split* m1) 0
+          (aref *asp-head* sp) 0 (aref *asp-count* sp) 1
+          (aref *ad-in-use* d) 1 (aref *ad-mix* d) 0 (aref *ad-next* d) -1
+          (aref *ard-buf-nz* 4) 0
+          (aref *ad-bq-on* (* d 2)) 0 (aref *ad-bq-on* (+ (* d 2) 1)) 0
+          (aref *ad-bq-was-on* (* d 2)) 1 (aref *ad-bq-was-on* (+ (* d 2) 1)) 1)
+    (ard-mix-to-splitter 0 m1)
+    (unless (and (= (aref *ad-bq-was-on* (* d 2)) 0)
+                 (= (aref *ad-bq-was-on* (+ (* d 2) 1)) 0))
+      (error "audren_i3dl2_opt: ard-mix-to-splitter silent skip failed to clear *ad-bq-was-on*"))))
