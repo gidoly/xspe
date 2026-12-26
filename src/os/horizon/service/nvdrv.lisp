@@ -379,11 +379,11 @@
 
 (defun gpu-ticks () "the GPU's timestamp at the virtual clock" (gpu-ticks-of-ns (* (clock-now) 1000)))
 
-(declaim (type u8 *nv-gpu-busy* *nv-gpu-wait-idle-busy*) (type u32 *nv-gpu-waiters*)
+(declaim (type u8 *nv-gpu-busy*) (type u32 *nv-gpu-waiters* *nv-gpu-wait-idle-owner*)
          (type (simple-array u64 (6)) *nv-gpu-wait-mask*))
-(defparameter *nv-gpu-busy* 0)          ; 1: a thread is running maxwell-run unlocked
-(defparameter *nv-gpu-wait-idle-busy* 0) ; 1: inside nv-gpu-wait-idle (reentrancy guard)
-(defparameter *nv-gpu-waiters* 0)       ; count of threads waiting for *nv-gpu-busy* == 0
+(defparameter *nv-gpu-busy* 0)            ; 1: a thread is running maxwell-run unlocked
+(defparameter *nv-gpu-waiters* 0)         ; count of threads waiting for *nv-gpu-busy* == 0
+(defparameter *nv-gpu-wait-idle-owner* 0) ; 0: none, (+ (host-sched-self) 1): thread inside nv-events-check
 (defparameter *nv-gpu-wait-mask* (make-array 6 :element-type 'u64 :initial-element 0))
 
 (defconstant +nv-stage-jobs+ 64)
@@ -551,23 +551,25 @@
 
 (defun nv-gpu-wait-idle ()
   "Under sched_lock: wait until any in-flight unlocked maxwell-run completes AND drain all staged GPFIFO batches."
-  (when (= *nv-gpu-wait-idle-busy* 1) (return-from nv-gpu-wait-idle nil))
-  (nv-gpu-wait-busy)
-  (setq *nv-gpu-wait-idle-busy* 1)
-  (loop while (/= *nv-stage-njobs* 0) do
-    (let ((prev-stage *nv-stage-njobs*)
-          (prev-mx-njobs *mx-njobs*)
-          (prev-mx-words *mx-words*))
-      (declare (type u32 prev-stage prev-mx-njobs) (type u64 prev-mx-words))
-      (setq *maxwell-ticks* (gpu-ticks))
-      (nv-gpu-run-unlocked (clock-now))
-      (nv-gpu-wait-busy)
-      (when (and (= *nv-stage-njobs* prev-stage)
-                 (= *mx-njobs* prev-mx-njobs)
-                 (= *mx-words* prev-mx-words))
-        (return))
-      (nv-events-check)))
-  (setq *nv-gpu-wait-idle-busy* 0)
+  (let ((me (+ (host-sched-self) 1)))
+    (declare (type u32 me))
+    (when (= *nv-gpu-wait-idle-owner* me) (return-from nv-gpu-wait-idle nil))
+    (nv-gpu-wait-busy)
+    (loop while (/= *nv-stage-njobs* 0) do
+      (let ((prev-stage *nv-stage-njobs*)
+            (prev-mx-njobs *mx-njobs*)
+            (prev-mx-words *mx-words*))
+        (declare (type u32 prev-stage prev-mx-njobs) (type u64 prev-mx-words))
+        (setq *maxwell-ticks* (gpu-ticks))
+        (nv-gpu-run-unlocked (clock-now))
+        (nv-gpu-wait-busy)
+        (when (and (= *nv-stage-njobs* prev-stage)
+                   (= *mx-njobs* prev-mx-njobs)
+                   (= *mx-words* prev-mx-words))
+          (return))
+        (setq *nv-gpu-wait-idle-owner* me)
+        (nv-events-check)
+        (setq *nv-gpu-wait-idle-owner* 0))))
   nil)
 
 (defun nv-gpu-run ()
@@ -2838,7 +2840,7 @@
   (dotimes (i 4096) (setf (aref *nvf-h1x-sp* i) 0))
   (dotimes (i obj-max) (setf (aref *nv-sess-init* i) 0 (aref *nv-sess-aruid* i) 0))
   (setq *nv-said* 0 *nv-short-waits* 0 *nv-parked-waits* 0 *nv-late-waits* 0
-        *nv-gpu-kick* 0 *nv-gpu-look* 0 *nv-gpu-turns* 0 *nv-gpu-busy* 0 *nv-gpu-wait-idle-busy* 0 *nv-gpu-waiters* 0
+        *nv-gpu-kick* 0 *nv-gpu-look* 0 *nv-gpu-turns* 0 *nv-gpu-busy* 0 *nv-gpu-wait-idle-owner* 0 *nv-gpu-waiters* 0
         *nv-stage-njobs* 0 *nv-stage-nent* 0
         *h1x-vic-jobs* 0 *h1x-nvdec-jobs* 0 *h1x-nvjpg-jobs* 0)
   (maxwell-reset)

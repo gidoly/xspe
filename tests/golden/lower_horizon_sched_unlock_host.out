@@ -8,3 +8,4 @@ sched-wmask add/del/clear and overflow: ok
 nv-gpu-wait-idle reentrancy (10 jobs + 1 staged): ok
 nv-gpu-wait-idle reentrancy (256 jobs + 1 staged): ok
 nv-gpu-due-p full-queue no-spin and syncpt drain: ok
+concurrent two-thread nv-gpu-wait-idle always waits for GPU: ok
