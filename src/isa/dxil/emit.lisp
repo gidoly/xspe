@@ -288,15 +288,21 @@
 (defconstant +dfn-store-prim-out+       53)
 (defconstant +dfn-store-prim-out-i32+   54)
 (defconstant +dfn-dispatch-mesh+        55)
-(defconstant +dfn-count+                56)
+(defconstant +dfn-makedouble+           56)
+(defconstant +dfn-splitdouble+          57)
+(defconstant +dfn-unary-f64+            58)
+(defconstant +dfn-binary-f64+           59)
+(defconstant +dfn-count+                60)
 
-;; SM 6.0/6.5 GS, wave/quad/sample/surface, and AS/MS dx.op.* opcodes (kept here because src/isa/dxil/gen/ops.lisp is gated by Rule 4)
+;; SM 6.0/6.5 GS, wave/quad/sample/surface/double, and AS/MS dx.op.* opcodes (kept here because src/isa/dxil/gen/ops.lisp is gated by Rule 4)
 (defconstant +dxop-texturestore+         67)
 (defconstant +dxop-sample-index+         90)
 (defconstant +dxop-emit-stream+          97)
 (defconstant +dxop-cut-stream+           98)
 (defconstant +dxop-emit-then-cut-stream+ 99)
 (defconstant +dxop-gs-instance-id+       100)
+(defconstant +dxop-makedouble+           101)
+(defconstant +dxop-splitdouble+          102)
 (defconstant +dxop-primitive-id+         108)
 (defconstant +dxop-wave-get-lane-index+  111)
 (defconstant +dxop-wave-active-ballot+   116)
@@ -384,6 +390,8 @@
   (has-ret 0 :type (unsigned-byte 1))
   (has-ext 0 :type (unsigned-byte 1))
   (uses-i64 0 :type (unsigned-byte 8))
+  (uses-f64 0 :type (unsigned-byte 1))
+  (uses-f64-ext 0 :type (unsigned-byte 1))
   (uses-tex-uav-load 0 :type (unsigned-byte 1))
   (uses-wave 0 :type (unsigned-byte 1))
   (term-n 0 :type (unsigned-byte 32))
@@ -688,6 +696,10 @@
 (defun dxil-const-f32 (m bits)
   (declare (type dxil-module m) (type (unsigned-byte 32) bits))
   (dxil-add-cst m (if (= bits 0) 2 1) +ty-f32+ bits))
+
+(defun dxil-const-f64 (m bits)
+  (declare (type dxil-module m) (type (unsigned-byte 64) bits))
+  (dxil-add-cst m (if (= bits 0) 2 1) +ty-f64+ bits))
 
 (defun dxil-const-undef (m ty)
   (declare (type dxil-module m) (type (unsigned-byte 32) ty))
@@ -1027,6 +1039,8 @@
         (dxm-has-ret m) 0
         (dxm-has-ext m) (if (or (= stage +dxil-stage-gs+) (= stage +dxil-stage-as+) (= stage +dxil-stage-ms+)) 1 0)
         (dxm-uses-i64 m) 0
+        (dxm-uses-f64 m) 0
+        (dxm-uses-f64-ext m) 0
         (dxm-uses-tex-uav-load m) 0
         (dxm-uses-wave m) 0
         (dxm-term-n m) 0
@@ -1491,6 +1505,18 @@
   "Mark module M as requiring SM 6.0 Int64Ops (#x100000)."
   (declare (type dxil-module m))
   (setf (dxm-uses-i64 m) 1)
+  0)
+
+(defun dxil-set-uses-f64 (m)
+  "Mark module M as requiring DoublePrecision (#x0004 / SFI0 #x0001)."
+  (declare (type dxil-module m))
+  (setf (dxm-uses-f64 m) 1)
+  0)
+
+(defun dxil-set-uses-f64-ext (m)
+  "Mark module M as requiring DoubleExtensionsFor11_1 (#x0040 / SFI0 #x0020)."
+  (declare (type dxil-module m))
+  (setf (dxm-uses-f64 m) 1 (dxm-uses-f64-ext m) 1)
   0)
 
 (defun dxil-set-uses-tex-uav-load (m)
@@ -1996,6 +2022,108 @@
     (dxil-emit-select m +ty-i32+ (dxil-emit-cmp2 m +icmp-eq+ +ty-i1+ word (dxil-const-i32 m 3))
                       (dxil-emit-extractval m +ty-i32+ mask 3) r2)))
 
+(defun dxil-f64-ty-base (m)
+  "Base type index for the 5 conditional FP64 helper types (emitted only when dxm-uses-f64 = 1)."
+  (declare (type dxil-module m))
+  (cond ((and (= (dxm-stage m) +dxil-stage-cs+) (> (dxm-lds-dwords m) 0)) +ty-gfx-lds-count+)
+        ((or (= (dxm-stage m) +dxil-stage-as+) (= (dxm-stage m) +dxil-stage-ms+)) +ty-gfx-mesh-count+)
+        ((= (dxm-stage m) +dxil-stage-gs+) +ty-gfx-gs-count+)
+        (t +ty-gfx-ext-count+)))
+
+(defun dxil-emit-i64-to-f64 (m val)
+  "Reinterpret i64 VAL as DXIL double via dx.op.makeDouble (opcode 101)."
+  (declare (type dxil-module m) (type (unsigned-byte 32) val))
+  (setf (dxm-has-ext m) 1 (dxm-uses-i64 m) 1 (dxm-uses-f64 m) 1)
+  (let* ((lo (dxil-emit-cast m +cast-trunc+ +ty-i32+ val))
+         (hi64 (dxil-emit-binop m +binop-lshr+ +ty-i64+ val (dxil-const-i64 m 32)))
+         (hi (dxil-emit-cast m +cast-trunc+ +ty-i32+ hi64)))
+    (declare (type (unsigned-byte 32) lo hi64 hi))
+    (dxil-emit-dxop2 m +dfn-makedouble+ (+ (dxil-f64-ty-base m) 1) +dxop-makedouble+ lo hi)))
+
+(defun dxil-emit-f64-to-i64 (m val)
+  "Reinterpret DXIL double VAL as i64 via dx.op.splitDouble (opcode 102)."
+  (declare (type dxil-module m) (type (unsigned-byte 32) val))
+  (setf (dxm-has-ext m) 1 (dxm-uses-i64 m) 1 (dxm-uses-f64 m) 1)
+  (let* ((sp (dxil-emit-dxop1 m +dfn-splitdouble+ (+ (dxil-f64-ty-base m) 2) +dxop-splitdouble+ val))
+         (lo (dxil-emit-extractval m +ty-i32+ sp 0))
+         (hi (dxil-emit-extractval m +ty-i32+ sp 1))
+         (lo64 (dxil-emit-cast m +cast-zext+ +ty-i64+ lo))
+         (hi64 (dxil-emit-cast m +cast-zext+ +ty-i64+ hi))
+         (hish (dxil-emit-binop m +binop-shl+ +ty-i64+ hi64 (dxil-const-i64 m 32))))
+    (declare (type (unsigned-byte 32) sp lo hi lo64 hi64 hish))
+    (dxil-emit-binop m +binop-or+ +ty-i64+ lo64 hish)))
+
+(defun dxil-emit-f64-fma (m a b c)
+  "Emit double Fma(a, b, c) via dx.op.tertiary.f64 (opcode 47) and set DoubleExtensionsFor11_1."
+  (declare (type dxil-module m) (type (unsigned-byte 32) a b c))
+  (dxil-set-uses-f64-ext m)
+  (dxil-emit-dxop3 m +dfn-tertiary-f64+ +ty-fn-t3d+ +dxop-fma+ a b c))
+
+(defun dxil-emit-f64-minmax (m op a b)
+  "Emit double FMin/FMax via dx.op.binary.f64 (opcodes 36/35)."
+  (declare (type dxil-module m) (type (unsigned-byte 32) op a b))
+  (setf (dxm-has-ext m) 1 (dxm-uses-f64 m) 1)
+  (dxil-emit-dxop2 m +dfn-binary-f64+ (+ (dxil-f64-ty-base m) 4) op a b))
+
+(defun dxil-emit-f64-round (m x mode)
+  "Lower double round (MODE: 0=rne, 1=floor, 2=trunc) using DXIL-valid IEEE-754 double ops."
+  (declare (type dxil-module m) (type (unsigned-byte 32) x) (type (unsigned-byte 8) mode))
+  (setf (dxm-has-ext m) 1 (dxm-uses-f64 m) 1)
+  (let* ((p52 (dxil-const-f64 m #x4330000000000000))
+         (ax (dxil-emit-dxop1 m +dfn-unary-f64+ (+ (dxil-f64-ty-base m) 3) +dxop-fabs+ x))
+         (small (dxil-emit-cmp2 m +fcmp-olt+ +ty-i1+ ax p52))
+         (res (if (= mode 0)
+                  (let* ((neg (dxil-emit-cmp2 m +fcmp-olt+ +ty-i1+ x (dxil-const-f64 m 0)))
+                         (s (dxil-emit-select m +ty-f64+ neg (dxil-const-f64 m #xC330000000000000) p52))
+                         (sum (dxil-emit-binop m +binop-add+ +ty-f64+ x s)))
+                    (declare (type (unsigned-byte 32) neg s sum))
+                    (dxil-emit-binop m +binop-sub+ +ty-f64+ sum s))
+                  (let* ((ti (dxil-emit-cast m +cast-fptosi+ +ty-i64+ x))
+                         (tr (dxil-emit-cast m +cast-sitofp+ +ty-f64+ ti)))
+                    (declare (type (unsigned-byte 32) ti tr))
+                    (setf (dxm-uses-i64 m) 1)
+                    (if (= mode 1)
+                        (let ((lt (dxil-emit-cmp2 m +fcmp-olt+ +ty-i1+ x tr)))
+                          (declare (type (unsigned-byte 32) lt))
+                          (dxil-emit-select m +ty-f64+ lt
+                                            (dxil-emit-binop m +binop-sub+ +ty-f64+ tr
+                                                             (dxil-const-f64 m #x3FF0000000000000))
+                                            tr))
+                        tr)))))
+    (declare (type (unsigned-byte 32) p52 ax small res))
+    (dxil-emit-select m +ty-f64+ small res x)))
+
+(defun dxil-emit-f64-sqrt (m x-bits)
+  "Lower double sqrt from i64 bit pattern X-BITS via IEEE-754 exponent seed + 5 Newton-Raphson steps -> double."
+  (declare (type dxil-module m) (type (unsigned-byte 32) x-bits))
+  (dxil-set-uses-f64-ext m)
+  (let* ((x (dxil-emit-i64-to-f64 m x-bits))
+         (c0 (dxil-const-f64 m 0))
+         (c1 (dxil-const-f64 m #x3FF0000000000000))
+         (half (dxil-const-f64 m #x3FE0000000000000))
+         (pinf (dxil-const-f64 m #x7FF0000000000000))
+         (qnan (dxil-const-f64 m #x7FF8000000000000))
+         (is-pos (dxil-emit-cmp2 m +fcmp-ogt+ +ty-i1+ x c0))
+         (is-inf (dxil-emit-cmp2 m +fcmp-oeq+ +ty-i1+ x pinf))
+         (is-zero (dxil-emit-cmp2 m +fcmp-oeq+ +ty-i1+ x c0))
+         (not-inf (dxil-emit-binop m +binop-xor+ +ty-i1+ is-inf (dxil-const-i1 m 1)))
+         (fpos (dxil-emit-binop m +binop-and+ +ty-i1+ is-pos not-inf))
+         (sx (dxil-emit-select m +ty-f64+ fpos x c1))
+         (sb (dxil-emit-f64-to-i64 m sx))
+         (shr1 (dxil-emit-binop m +binop-lshr+ +ty-i64+ sb (dxil-const-i64 m 1)))
+         (seed-b (dxil-emit-binop m +binop-add+ +ty-i64+ shr1 (dxil-const-i64 m #x1FF8000000000000)))
+         (y (dxil-emit-i64-to-f64 m seed-b)))
+    (declare (type (unsigned-byte 32) x c0 c1 half pinf qnan is-pos is-inf is-zero not-inf fpos sx sb shr1 seed-b y))
+    (dotimes (i 5)
+      (let* ((q (dxil-emit-binop m +binop-sdiv+ +ty-f64+ sx y))
+             (sum (dxil-emit-binop m +binop-add+ +ty-f64+ y q)))
+        (declare (type (unsigned-byte 32) q sum))
+        (setq y (dxil-emit-binop m +binop-mul+ +ty-f64+ half sum))))
+    (let* ((keep (dxil-emit-binop m +binop-or+ +ty-i1+ is-zero is-inf))
+           (special (dxil-emit-select m +ty-f64+ keep x qnan)))
+      (declare (type (unsigned-byte 32) keep special))
+      (dxil-emit-select m +ty-f64+ fpos y special))))
+
 (defun dxil-emit-emit-stream (m stream)
   "Emit SM 6.0 dx.op.emitStream (opcode 97) for GS output STREAM."
   (declare (type dxil-module m) (type (unsigned-byte 8) stream))
@@ -2040,15 +2168,17 @@
          (gs-p (= (dxm-stage m) +dxil-stage-gs+))
          (mesh-p (or (= (dxm-stage m) +dxil-stage-as+) (= (dxm-stage m) +dxil-stage-ms+)))
          (lds (and (= (dxm-stage m) +dxil-stage-cs+) (> (dxm-lds-dwords m) 0)))
-         (ext (or (= (dxm-has-ext m) 1) lds gs-p mesh-p)))
+         (f64 (= (dxm-uses-f64 m) 1))
+         (ext (or (= (dxm-has-ext m) 1) lds gs-p mesh-p f64)))
     (dxil-enter-block m +bc-type+ (if (or gfx ext) 6 5))
     (dxil-rec1 m +type-numentry+
-               (cond (lds +ty-gfx-lds-count+)
-                     (mesh-p +ty-gfx-mesh-count+)
-                     (gs-p +ty-gfx-gs-count+)
-                     (ext +ty-gfx-ext-count+)
-                     (gfx +ty-gfx-count+)
-                     (t +ty-count+)))
+               (+ (cond (lds +ty-gfx-lds-count+)
+                        (mesh-p +ty-gfx-mesh-count+)
+                        (gs-p +ty-gfx-gs-count+)
+                        (ext +ty-gfx-ext-count+)
+                        (gfx +ty-gfx-count+)
+                        (t +ty-count+))
+                  (if f64 5 0)))
   (dxil-rec0 m +type-void+)
   (dxil-rec1 m +type-integer+ 1)
   (dxil-rec1 m +type-integer+ 8)
@@ -2396,7 +2526,17 @@
         ;; +ty-lds-arr+: [lds-dwords x i32]; +ty-lds-ptr+: addrspace(3)*; +ty-i32-lds-ptr+: i32 addrspace(3)*
         (dxil-rec2 m +type-array+ (dxm-lds-dwords m) +ty-i32+)
         (dxil-rec2 m +type-pointer+ +ty-lds-arr+ 3)
-        (dxil-rec2 m +type-pointer+ +ty-i32+ 3))))
+        (dxil-rec2 m +type-pointer+ +ty-i32+ 3))
+      (when f64
+        ;; f64-base + 0..4: dx.types.splitdouble, makeDouble, splitDouble, unary.f64, binary.f64
+        (let ((f64-base (dxil-f64-ty-base m)))
+          (declare (type (unsigned-byte 32) f64-base))
+          (dxil-rec-str m +type-struct-name+ "dx.types.splitdouble")
+          (dxil-rec3 m +type-struct-named+ 0 +ty-i32+ +ty-i32+)
+          (dxil-rec5 m +type-function+ 0 +ty-f64+ +ty-i32+ +ty-i32+ +ty-i32+)
+          (dxil-rec4 m +type-function+ 0 f64-base +ty-i32+ +ty-f64+)
+          (dxil-rec4 m +type-function+ 0 +ty-f64+ +ty-i32+ +ty-f64+)
+          (dxil-rec5 m +type-function+ 0 +ty-f64+ +ty-i32+ +ty-f64+ +ty-f64+)))))
     (dxil-exit-block m)))
 
 (defun dxil-emit-fn-decl (m fn-ty is-proto paramattr)
@@ -2410,8 +2550,8 @@
   (dotimes (i 10) (dxil-rec-op m 0))
   0)
 
-(defun dxil-fn-type-of (slot)
-  (declare (type (unsigned-byte 8) slot))
+(defun dxil-fn-type-of (m slot)
+  (declare (type dxil-module m) (type (unsigned-byte 8) slot))
   (case slot
     (0 +ty-fn-ch+) (1 +ty-fn-bld+) (2 +ty-fn-bst+)
     (3 +ty-fn-u1i+) (4 +ty-fn-u1i+) (5 +ty-fn-b2i+) (6 +ty-fn-t3i+) (7 +ty-fn-q4i+)
@@ -2451,6 +2591,10 @@
     (53 +ty-fn-meshout+)
     (54 +ty-fn-meshout-i32+)
     (55 +ty-fn-dispmesh+)
+    (56 (+ (dxil-f64-ty-base m) 1))
+    (57 (+ (dxil-f64-ty-base m) 2))
+    (58 (+ (dxil-f64-ty-base m) 3))
+    (59 (+ (dxil-f64-ty-base m) 4))
     (t +ty-fn-u1i+)))
 
 (defun dxil-fn-attr-of (slot)
@@ -2534,7 +2678,11 @@
     (52 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.storeVertexOutput.f32"))
     (53 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.storePrimitiveOutput.f32"))
     (54 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.storePrimitiveOutput.i32"))
-    (55 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.dispatchMesh.struct.Payload")))
+    (55 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.dispatchMesh.struct.Payload"))
+    (56 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.makeDouble.f64"))
+    (57 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.splitDouble.f64"))
+    (58 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.unary.f64"))
+    (59 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.binary.f64")))
   0)
 
 (defun dxil-resolve-vref (m vref cst-base)
@@ -3133,6 +3281,8 @@
                                                (or (= (dxm-stage m) +dxil-stage-vs+) (= (dxm-stage m) +dxil-stage-gs+)))
                                           #x10000 0)
                                       (if (= (dxm-uses-i64 m) 1) #x100000 0)
+                                      (if (= (dxm-uses-f64 m) 1) #x0004 0)
+                                      (if (= (dxm-uses-f64-ext m) 1) #x0040 0)
                                       (if (= (dxm-uses-wave m) 1) #x80000 0)
                                       (if (dxil-vs-vp-rt-p m) #x200 0))))
                      (declare (type (unsigned-byte 64) shf))
@@ -3179,7 +3329,7 @@
       (when (/= (logand (dxm-fn-used m) (ash 1 slot)) 0)
         (setf (aref (dxm-fn-vid m) slot) next-vid)
         (setq next-vid (wrap 32 (+ next-vid 1)))
-        (dxil-emit-fn-decl m (dxil-fn-type-of slot) 1 (dxil-fn-attr-of slot))))
+        (dxil-emit-fn-decl m (dxil-fn-type-of m slot) 1 (dxil-fn-attr-of slot))))
     (when (and (= (dxm-stage m) +dxil-stage-cs+) (> (dxm-lds-dwords m) 0))
       (setf (dxm-lds-vid m) next-vid)
       (setq next-vid (wrap 32 (+ next-vid 1)))
@@ -3685,6 +3835,8 @@
       (when (= (aref (dxm-res-kind m) r) +dxil-res-uav+) (setq uav 1)))
     (setq tex-uav (dxm-uses-tex-uav-load m))
     (logior (if (= (dxm-uses-i64 m) 1) #x8000 0)
+            (if (= (dxm-uses-f64 m) 1) #x0001 0)
+            (if (= (dxm-uses-f64-ext m) 1) #x0020 0)
             (if (= (dxm-uses-wave m) 1) #x4000 0)
             (if (dxil-vs-vp-rt-p m) #x2000 0)
             (if (= tex-uav 1) #x0800 0)

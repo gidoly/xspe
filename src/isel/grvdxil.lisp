@@ -506,97 +506,76 @@
             (setq si (+ si (gd-slot-stride ty)))))))
   nil))
 
+(defmacro gd-u64-case (k m x v &rest specs)
+  "Compact table-driven dispatch for 64-bit integer and IEEE-754 double grv ops."
+  `(cond
+     ,@(loop for s in specs append
+             (ecase (car s)
+               (:bin (loop for (name op) in (cdr s) collect
+                           `((= ,k (grv-kind ,name))
+                             (setq ,v (isa.dxil:dxil-emit-binop ,m (gd-inst-code ,op) isa.dxil:+ty-i64+
+                                                                (gd-val (grv-arg-of ,x 0)) (gd-val (grv-arg-of ,x 1)))))))
+               (:cmp (loop for (name op) in (cdr s) collect
+                           `((= ,k (grv-kind ,name))
+                             (setq ,v (isa.dxil:dxil-emit-cmp2 ,m (gd-inst-code ,op) isa.dxil:+ty-i1+
+                                                               (gd-val (grv-arg-of ,x 0)) (gd-val (grv-arg-of ,x 1)))))))
+               (:f64-bin (loop for (name op ext) in (cdr s) collect
+                               `((= ,k (grv-kind ,name))
+                                 ,@(when ext `((isa.dxil:dxil-set-uses-f64-ext ,m)))
+                                 (setq ,v (isa.dxil:dxil-emit-f64-to-i64 ,m
+                                            (isa.dxil:dxil-emit-binop ,m (gd-inst-code ,op) isa.dxil:+ty-f64+
+                                              (isa.dxil:dxil-emit-i64-to-f64 ,m (gd-val (grv-arg-of ,x 0)))
+                                              (isa.dxil:dxil-emit-i64-to-f64 ,m (gd-val (grv-arg-of ,x 1)))))))))
+               (:f64-cmp (loop for (name op) in (cdr s) collect `((= ,k (grv-kind ,name)) (setq ,v (isa.dxil:dxil-emit-cmp2 ,m (gd-inst-code ,op) isa.dxil:+ty-i1+ (isa.dxil:dxil-emit-i64-to-f64 ,m (gd-val (grv-arg-of ,x 0))) (isa.dxil:dxil-emit-i64-to-f64 ,m (gd-val (grv-arg-of ,x 1))))))))
+               (:f64-rnd (loop for (name mode) in (cdr s) collect `((= ,k (grv-kind ,name)) (setq ,v (isa.dxil:dxil-emit-f64-to-i64 ,m (isa.dxil:dxil-emit-f64-round ,m (isa.dxil:dxil-emit-i64-to-f64 ,m (gd-val (grv-arg-of ,x 0))) ,mode))))))
+               (:f64-mm (loop for (name op) in (cdr s) collect `((= ,k (grv-kind ,name)) (setq ,v (isa.dxil:dxil-emit-f64-to-i64 ,m (isa.dxil:dxil-emit-f64-minmax ,m ,op (isa.dxil:dxil-emit-i64-to-f64 ,m (gd-val (grv-arg-of ,x 0))) (isa.dxil:dxil-emit-i64-to-f64 ,m (gd-val (grv-arg-of ,x 1)))))))))
+               (:f64-to (loop for (name op ty) in (cdr s) collect `((= ,k (grv-kind ,name)) (setq ,v (isa.dxil:dxil-emit-cast ,m (gd-inst-code ,op) ,ty (isa.dxil:dxil-emit-i64-to-f64 ,m (gd-val (grv-arg-of ,x 0))))))))
+               (:to-f64 (loop for (name op) in (cdr s) collect `((= ,k (grv-kind ,name)) (setq ,v (isa.dxil:dxil-emit-f64-to-i64 ,m (isa.dxil:dxil-emit-cast ,m (gd-inst-code ,op) isa.dxil:+ty-f64+ (gd-val (grv-arg-of ,x 0))))))))
+               (:cast (loop for (name op ty) in (cdr s) collect `((= ,k (grv-kind ,name)) (setq ,v (isa.dxil:dxil-emit-cast ,m (gd-inst-code ,op) ,ty (gd-val (grv-arg-of ,x 0)))))))
+               (:raw (cdr s))))))
+
 (defun gd-u64-emit (x)
-  "Lower 64-bit integer grv node X (or u64 const) to DXIL i64 -> 1 if handled, 0 otherwise."
+  "Lower 64-bit integer and IEEE-754 double grv node X to DXIL i64/double -> 1 if handled, 0 otherwise."
   (declare (type u32 x))
   (let* ((m *gd-m*) (k (aref *grv-kind* x)) (v +gd-unset+))
     (declare (type u32 k v))
-    (cond ((and (= k (grv-kind "const")) (= (aref *grv-type* x) +grv-u64+))
-           (setq v (isa.dxil:dxil-const-i64 m (grv-imm64-of x))))
-          ((= k (grv-kind "sext64"))
-           (setq v (isa.dxil:dxil-emit-cast m (gd-inst-code "sext") isa.dxil:+ty-i64+ (gd-val (grv-arg-of x 0)))))
-          ((= k (grv-kind "zext64"))
-           (setq v (isa.dxil:dxil-emit-cast m (gd-inst-code "zext") isa.dxil:+ty-i64+ (gd-val (grv-arg-of x 0)))))
-          ((= k (grv-kind "trunc64"))
-           (setq v (isa.dxil:dxil-emit-cast m (gd-inst-code "trunc") isa.dxil:+ty-i32+ (gd-val (grv-arg-of x 0)))))
-          ((= k (grv-kind "hi64"))
-           (let ((s (isa.dxil:dxil-emit-binop m (gd-inst-code "lshr") isa.dxil:+ty-i64+
-                                               (gd-val (grv-arg-of x 0)) (isa.dxil:dxil-const-i64 m 32))))
-             (declare (type u32 s))
-             (setq v (isa.dxil:dxil-emit-cast m (gd-inst-code "trunc") isa.dxil:+ty-i32+ s))))
-          ((= k (grv-kind "pack64"))
-           (let* ((lo64 (isa.dxil:dxil-emit-cast m (gd-inst-code "zext") isa.dxil:+ty-i64+
-                                                 (gd-val (grv-arg-of x 0))))
-                  (hi64 (isa.dxil:dxil-emit-cast m (gd-inst-code "zext") isa.dxil:+ty-i64+
-                                                 (gd-val (grv-arg-of x 1))))
-                  (hish (isa.dxil:dxil-emit-binop m (gd-inst-code "shl") isa.dxil:+ty-i64+ hi64
-                                                  (isa.dxil:dxil-const-i64 m 32))))
-             (declare (type u32 lo64 hi64 hish))
-             (setq v (isa.dxil:dxil-emit-binop m (gd-inst-code "or") isa.dxil:+ty-i64+ lo64 hish))))
-          ((= k (grv-kind "add64"))
-           (setq v (isa.dxil:dxil-emit-binop m (gd-inst-code "add") isa.dxil:+ty-i64+
-                                             (gd-val (grv-arg-of x 0)) (gd-val (grv-arg-of x 1)))))
-          ((= k (grv-kind "sub64"))
-           (setq v (isa.dxil:dxil-emit-binop m (gd-inst-code "sub") isa.dxil:+ty-i64+
-                                             (gd-val (grv-arg-of x 0)) (gd-val (grv-arg-of x 1)))))
-          ((= k (grv-kind "mul64"))
-           (setq v (isa.dxil:dxil-emit-binop m (gd-inst-code "mul") isa.dxil:+ty-i64+
-                                             (gd-val (grv-arg-of x 0)) (gd-val (grv-arg-of x 1)))))
-          ((= k (grv-kind "and64"))
-           (setq v (isa.dxil:dxil-emit-binop m (gd-inst-code "and") isa.dxil:+ty-i64+
-                                             (gd-val (grv-arg-of x 0)) (gd-val (grv-arg-of x 1)))))
-          ((= k (grv-kind "or64"))
-           (setq v (isa.dxil:dxil-emit-binop m (gd-inst-code "or") isa.dxil:+ty-i64+
-                                             (gd-val (grv-arg-of x 0)) (gd-val (grv-arg-of x 1)))))
-          ((= k (grv-kind "xor64"))
-           (setq v (isa.dxil:dxil-emit-binop m (gd-inst-code "xor") isa.dxil:+ty-i64+
-                                             (gd-val (grv-arg-of x 0)) (gd-val (grv-arg-of x 1)))))
-          ((= k (grv-kind "not64"))
-           (setq v (isa.dxil:dxil-emit-binop m (gd-inst-code "xor") isa.dxil:+ty-i64+
-                                             (gd-val (grv-arg-of x 0))
-                                             (isa.dxil:dxil-const-i64 m #xFFFFFFFFFFFFFFFF))))
-          ((or (= k (grv-kind "shl64")) (= k (grv-kind "shr64")) (= k (grv-kind "asr64")))
-           (let ((sh (isa.dxil:dxil-emit-cast m (gd-inst-code "zext") isa.dxil:+ty-i64+
-                                              (gd-val (grv-arg-of x 1))))
-                 (op (cond ((= k (grv-kind "shl64")) (gd-inst-code "shl"))
-                           ((= k (grv-kind "shr64")) (gd-inst-code "lshr"))
-                           (t (gd-inst-code "ashr")))))
-             (declare (type u32 sh op))
-             (setq v (isa.dxil:dxil-emit-binop m op isa.dxil:+ty-i64+ (gd-val (grv-arg-of x 0)) sh))))
-          ((= k (grv-kind "udiv64"))
-           (setq v (isa.dxil:dxil-emit-binop m (gd-inst-code "udiv") isa.dxil:+ty-i64+
-                                             (gd-val (grv-arg-of x 0)) (gd-val (grv-arg-of x 1)))))
-          ((= k (grv-kind "urem64"))
-           (setq v (isa.dxil:dxil-emit-binop m (gd-inst-code "urem") isa.dxil:+ty-i64+
-                                             (gd-val (grv-arg-of x 0)) (gd-val (grv-arg-of x 1)))))
-          ((= k (grv-kind "sdiv64"))
-           (setq v (isa.dxil:dxil-emit-binop m (gd-inst-code "sdiv") isa.dxil:+ty-i64+
-                                             (gd-val (grv-arg-of x 0)) (gd-val (grv-arg-of x 1)))))
-          ((= k (grv-kind "srem64"))
-           (setq v (isa.dxil:dxil-emit-binop m (gd-inst-code "srem") isa.dxil:+ty-i64+
-                                             (gd-val (grv-arg-of x 0)) (gd-val (grv-arg-of x 1)))))
-          ((= k (grv-kind "eq64"))
-           (setq v (isa.dxil:dxil-emit-cmp2 m (gd-inst-code "icmp.eq") isa.dxil:+ty-i1+
-                                            (gd-val (grv-arg-of x 0)) (gd-val (grv-arg-of x 1)))))
-          ((= k (grv-kind "ne64"))
-           (setq v (isa.dxil:dxil-emit-cmp2 m (gd-inst-code "icmp.ne") isa.dxil:+ty-i1+
-                                            (gd-val (grv-arg-of x 0)) (gd-val (grv-arg-of x 1)))))
-          ((= k (grv-kind "ult64"))
-           (setq v (isa.dxil:dxil-emit-cmp2 m (gd-inst-code "icmp.ult") isa.dxil:+ty-i1+
-                                            (gd-val (grv-arg-of x 0)) (gd-val (grv-arg-of x 1)))))
-          ((= k (grv-kind "ule64"))
-           (setq v (isa.dxil:dxil-emit-cmp2 m (gd-inst-code "icmp.ule") isa.dxil:+ty-i1+
-                                            (gd-val (grv-arg-of x 0)) (gd-val (grv-arg-of x 1)))))
-          ((= k (grv-kind "slt64"))
-           (setq v (isa.dxil:dxil-emit-cmp2 m (gd-inst-code "icmp.slt") isa.dxil:+ty-i1+
-                                            (gd-val (grv-arg-of x 0)) (gd-val (grv-arg-of x 1)))))
-          ((= k (grv-kind "sle64"))
-           (setq v (isa.dxil:dxil-emit-cmp2 m (gd-inst-code "icmp.sle") isa.dxil:+ty-i1+
-                                            (gd-val (grv-arg-of x 0)) (gd-val (grv-arg-of x 1)))))
-          ((= k (grv-kind "select64"))
-           (setq v (isa.dxil:dxil-emit-select m isa.dxil:+ty-i64+ (gd-val (grv-arg-of x 0))
-                                              (gd-val (grv-arg-of x 1)) (gd-val (grv-arg-of x 2)))))
-          (t (return-from gd-u64-emit 0)))
+    (gd-u64-case k m x v
+      (:cast ("sext64" "sext" isa.dxil:+ty-i64+) ("zext64" "zext" isa.dxil:+ty-i64+) ("trunc64" "trunc" isa.dxil:+ty-i32+))
+      (:raw
+       ((and (= k (grv-kind "const")) (= (aref *grv-type* x) +grv-u64+)) (setq v (isa.dxil:dxil-const-i64 m (grv-imm64-of x))))
+       ((= k (grv-kind "hi64")) (setq v (isa.dxil:dxil-emit-cast m (gd-inst-code "trunc") isa.dxil:+ty-i32+ (isa.dxil:dxil-emit-binop m (gd-inst-code "lshr") isa.dxil:+ty-i64+ (gd-val (grv-arg-of x 0)) (isa.dxil:dxil-const-i64 m 32)))))
+       ((= k (grv-kind "pack64"))
+        (let* ((lo64 (isa.dxil:dxil-emit-cast m (gd-inst-code "zext") isa.dxil:+ty-i64+ (gd-val (grv-arg-of x 0))))
+               (hi64 (isa.dxil:dxil-emit-cast m (gd-inst-code "zext") isa.dxil:+ty-i64+ (gd-val (grv-arg-of x 1))))
+               (hish (isa.dxil:dxil-emit-binop m (gd-inst-code "shl") isa.dxil:+ty-i64+ hi64 (isa.dxil:dxil-const-i64 m 32))))
+          (declare (type u32 lo64 hi64 hish))
+          (setq v (isa.dxil:dxil-emit-binop m (gd-inst-code "or") isa.dxil:+ty-i64+ lo64 hish))))
+       ((= k (grv-kind "not64")) (setq v (isa.dxil:dxil-emit-binop m (gd-inst-code "xor") isa.dxil:+ty-i64+ (gd-val (grv-arg-of x 0)) (isa.dxil:dxil-const-i64 m #xFFFFFFFFFFFFFFFF))))
+       ((or (= k (grv-kind "shl64")) (= k (grv-kind "shr64")) (= k (grv-kind "asr64")))
+        (let ((sh (isa.dxil:dxil-emit-cast m (gd-inst-code "zext") isa.dxil:+ty-i64+ (gd-val (grv-arg-of x 1))))
+              (op (cond ((= k (grv-kind "shl64")) (gd-inst-code "shl")) ((= k (grv-kind "shr64")) (gd-inst-code "lshr")) (t (gd-inst-code "ashr")))))
+          (declare (type u32 sh op))
+          (setq v (isa.dxil:dxil-emit-binop m op isa.dxil:+ty-i64+ (gd-val (grv-arg-of x 0)) sh))))
+       ((= k (grv-kind "select64")) (setq v (isa.dxil:dxil-emit-select m isa.dxil:+ty-i64+ (gd-val (grv-arg-of x 0)) (gd-val (grv-arg-of x 1)) (gd-val (grv-arg-of x 2)))))
+       ((= k (grv-kind "f2d")) (setq v (isa.dxil:dxil-emit-f64-to-i64 m (isa.dxil:dxil-emit-cast m (gd-inst-code "fpext") isa.dxil:+ty-f64+ (gd-bitcast isa.dxil:+ty-f32+ (gd-val (grv-arg-of x 0)))))))
+       ((= k (grv-kind "d2f")) (setq *gd-float* 1 v (gd-bitcast isa.dxil:+ty-i32+ (isa.dxil:dxil-emit-cast m (gd-inst-code "fptrunc") isa.dxil:+ty-f32+ (isa.dxil:dxil-emit-i64-to-f64 m (gd-val (grv-arg-of x 0)))))))
+       ((= k (grv-kind "i64-to-f")) (setq *gd-float* 1 v (gd-bitcast isa.dxil:+ty-i32+ (isa.dxil:dxil-emit-cast m (gd-inst-code "sitofp") isa.dxil:+ty-f32+ (gd-val (grv-arg-of x 0))))))
+       ((= k (grv-kind "f2i64")) (setq *gd-float* 1 v (isa.dxil:dxil-emit-cast m (gd-inst-code "fptosi") isa.dxil:+ty-i64+ (gd-bitcast isa.dxil:+ty-f32+ (gd-val (grv-arg-of x 0))))))
+       ((= k (grv-kind "ffma64")) (setq v (isa.dxil:dxil-emit-f64-to-i64 m (isa.dxil:dxil-emit-f64-fma m (isa.dxil:dxil-emit-i64-to-f64 m (gd-val (grv-arg-of x 0))) (isa.dxil:dxil-emit-i64-to-f64 m (gd-val (grv-arg-of x 1))) (isa.dxil:dxil-emit-i64-to-f64 m (gd-val (grv-arg-of x 2)))))))
+       ((= k (grv-kind "fmad64"))
+        (let ((prod (isa.dxil:dxil-emit-binop m (gd-inst-code "fmul") isa.dxil:+ty-f64+ (isa.dxil:dxil-emit-i64-to-f64 m (gd-val (grv-arg-of x 0))) (isa.dxil:dxil-emit-i64-to-f64 m (gd-val (grv-arg-of x 1))))))
+          (declare (type u32 prod))
+          (setq v (isa.dxil:dxil-emit-f64-to-i64 m (isa.dxil:dxil-emit-binop m (gd-inst-code "fadd") isa.dxil:+ty-f64+ prod (isa.dxil:dxil-emit-i64-to-f64 m (gd-val (grv-arg-of x 2))))))))
+       ((= k (grv-kind "fsqrt64")) (setq v (isa.dxil:dxil-emit-f64-to-i64 m (isa.dxil:dxil-emit-f64-sqrt m (gd-val (grv-arg-of x 0)))))))
+      (:bin ("add64" "add") ("sub64" "sub") ("mul64" "mul") ("and64" "and") ("or64" "or") ("xor64" "xor") ("udiv64" "udiv") ("urem64" "urem") ("sdiv64" "sdiv") ("srem64" "srem"))
+      (:cmp ("eq64" "icmp.eq") ("ne64" "icmp.ne") ("ult64" "icmp.ult") ("ule64" "icmp.ule") ("slt64" "icmp.slt") ("sle64" "icmp.sle"))
+      (:to-f64 ("i2d" "sitofp") ("i64-to-d" "sitofp") ("u2d" "uitofp"))
+      (:f64-to ("d2i" "fptosi" isa.dxil:+ty-i32+) ("d2u" "fptoui" isa.dxil:+ty-i32+) ("d2i64" "fptosi" isa.dxil:+ty-i64+))
+      (:f64-bin ("fadd64" "fadd" nil) ("fsub64" "fsub" nil) ("fmul64" "fmul" nil) ("fdiv64" "fdiv" t))
+      (:f64-cmp ("feq64" "fcmp.oeq") ("fne64" "fcmp.one") ("flt64" "fcmp.olt") ("fle64" "fcmp.ole"))
+      (:f64-rnd ("fround64" 0) ("ffloor64" 1) ("ftrunc64" 2))
+      (:f64-mm ("fmin64" isa.dxil::+dxop-fmin+) ("fmax64" isa.dxil::+dxop-fmax+))
+      (:raw (t (return-from gd-u64-emit 0))))
     (setq *gd-int64* 1)
     (isa.dxil:dxil-set-uses-i64 m)
     (setf (aref *gd-id* x) v)

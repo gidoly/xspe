@@ -20,11 +20,11 @@
     #:+dxil-res-srv+ #:+dxil-res-uav+ #:+dxil-res-cbv+ #:+dxil-res-smp+
     #:+dxil-shape-tex1d+ #:+dxil-shape-tex2d+ #:+dxil-shape-tex3d+ #:+dxil-shape-texcube+
     #:+dxil-shape-tex2darray+ #:+dxil-shape-texcubearray+
-    #:+ty-i1+ #:+ty-i8+ #:+ty-i32+ #:+ty-i64+ #:+ty-f32+ #:+ty-f32-ptr+ #:+ty-i32-ptr+
+    #:+ty-i1+ #:+ty-i8+ #:+ty-i32+ #:+ty-i64+ #:+ty-f32+ #:+ty-f64+ #:+ty-f32-ptr+ #:+ty-i32-ptr+
     #:+dxil-cty-default+ #:+dxil-cty-f32+ #:+dxil-cty-u32+ #:+dxil-cty-i32+
     #:+dxil-elem-f32+ #:+dxil-elem-i32+ #:+dxil-elem-u32+
     #:dxil-init-stage #:dxil-set-gs-props #:dxil-set-mesh-props #:dxil-add-sig-in #:dxil-add-sig-out #:dxil-add-sig-prim
-    #:dxil-set-uses-i64 #:dxil-set-uses-tex-uav-load
+    #:dxil-set-uses-i64 #:dxil-set-uses-f64 #:dxil-set-uses-f64-ext #:dxil-set-uses-tex-uav-load
     #:dxil-set-sig-in-cty #:dxil-set-sig-out-cty #:dxil-set-viewid #:dxil-set-viewid-arr #:dxil-setup-viewid-full #:dxil-setup-viewid-mesh
     #:dxil-setup-gfx-sigs-iface #:dxil-setup-gfx-sigs #:dxil-setup-mesh-sigs
     #:dxil-tex-cty #:dxil-sig-interp #:dxil-sample-shape
@@ -46,7 +46,8 @@
     #:dxil-emit-br #:dxil-emit-br-cond #:dxil-emit-ret-void #:dxil-begin-block
     #:dxil-patch-arg
     #:dxil-emit-extractval #:dxil-emit-dxop1
-    #:dxil-const-i32 #:dxil-const-f32 #:dxil-const-i1 #:dxil-const-i8 #:dxil-const-i64 #:dxil-const-undef
+    #:dxil-const-i32 #:dxil-const-f32 #:dxil-const-f64 #:dxil-const-i1 #:dxil-const-i8 #:dxil-const-i64 #:dxil-const-undef
+    #:dxil-emit-i64-to-f64 #:dxil-emit-f64-to-i64 #:dxil-emit-f64-fma #:dxil-emit-f64-minmax #:dxil-emit-f64-round #:dxil-emit-f64-sqrt
     #:dxil-emit-uav-load #:dxil-emit-uav-load-vref #:dxil-emit-uav-load-handle
     #:dxil-emit-uav-store #:dxil-emit-uav-store-vref #:dxil-emit-uav-store-handle
     #:dxil-emit-barrier
