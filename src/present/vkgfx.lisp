@@ -1442,18 +1442,18 @@
           (setq *present-vk-flushing-wb* 0)
           ret)))))
 
-(defun present-vk-flush-win-wb-range (p addr bytes)
-  "Selectively read back only pending GPU-resident Vulkan compute writeback windows overlapping [ADDR, ADDR + BYTES)
-   into P.wb_buf (dense span or tightly packed per-window copies) -> base offset (0 or lo) or #xFFFFFFFF."
-  (declare (type present p) (type u64 addr bytes))
+(defun present-vk-flush-win-wb-marked (p)
+  "Selectively read back the windows currently marked in *GFX-WIN-SEL-MARK* (plus their downward-in-age
+   transitive overlap closure) into P.wb_buf -> base offset (0 or lo) or #xFFFFFFFF."
+  (declare (type present p))
   (let ((n (gfx-win-wb-count)))
     (declare (type u32 n))
-    (when (or (= n 0) (= bytes 0) (/= (pr-in-flight p) 2))
-      (return-from present-vk-flush-win-wb-range #xFFFFFFFF))
-    (multiple-value-bind (lo hi cnt) (gfx-win-wb-span-range addr bytes)
+    (when (or (= n 0) (/= (pr-in-flight p) 2))
+      (return-from present-vk-flush-win-wb-marked #xFFFFFFFF))
+    (multiple-value-bind (lo hi cnt) (gfx-win-wb-close-marks)
       (declare (type u32 lo hi cnt))
       (when (or (= cnt 0) (<= hi lo))
-        (return-from present-vk-flush-win-wb-range #xFFFFFFFF))
+        (return-from present-vk-flush-win-wb-marked #xFFFFFFFF))
       ;; If any unselected pending window lives in the upload-ring half that becomes active after
       ;; present-flush flips pr-slot, fall back to full flush so the next present-frame cannot overwrite it.
       (let* ((total (pr-upload-total p))
@@ -1468,12 +1468,12 @@
                    (we (wrap 32 (+ wo (gfx-win-wb-size i)))))
               (declare (type u32 wo we))
               (when (and (< wo next-hi) (< next-lo we))
-                (return-from present-vk-flush-win-wb-range #xFFFFFFFF))))))
+                (return-from present-vk-flush-win-wb-marked #xFFFFFFFF))))))
       (let ((span (- hi lo))
             (live (gfx-win-wb-live-bytes-range)))
         (declare (type u32 span live))
         (when (= (present-vk-wb-windows-fit-p p live 1) 0)
-          (return-from present-vk-flush-win-wb-range #xFFFFFFFF))
+          (return-from present-vk-flush-win-wb-marked #xFFFFFFFF))
         (setq *present-vk-flushing-wb* 1)
         (when (= (pr-cb p) 0)
           (present-frame p))
@@ -1511,6 +1511,15 @@
             (host-vkp-wait-last))
           (setq *present-vk-flushing-wb* 0)
           ret)))))
+
+(defun present-vk-flush-win-wb-range (p addr bytes)
+  "Selectively read back only pending GPU-resident Vulkan compute writeback windows overlapping [ADDR, ADDR + BYTES)
+   into P.wb_buf (dense span or tightly packed per-window copies) -> base offset (0 or lo) or #xFFFFFFFF."
+  (declare (type present p) (type u64 addr bytes))
+  (when (or (= (gfx-win-wb-count) 0) (= bytes 0)
+            (= (gfx-win-wb-mark-range addr bytes) 0))
+    (return-from present-vk-flush-win-wb-range #xFFFFFFFF))
+  (present-vk-flush-win-wb-marked p))
 
 (defun present-compute-dispatch (p cs-handle gx gy gz cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex
                                  &optional (win-written 0))

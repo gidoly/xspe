@@ -2583,23 +2583,23 @@
                   (progn (present-flush p) (present-wait caller) 0)
                   #xFFFFFFFF)))))))
 
-(defun present-dx12-flush-win-wb-range (p addr bytes &optional (caller 1))
-  "Selectively read back only pending GPU-resident compute storage windows overlapping [ADDR, ADDR + BYTES)
-   into P.wb_ptr (dense span or tightly packed per-window copies) -> base offset (0 or lo) or #xFFFFFFFF."
-  (declare (type present p) (type u64 addr bytes) (type u32 caller))
+(defun present-dx12-flush-win-wb-marked (p &optional (caller 1))
+  "Selectively read back the windows currently marked in *GFX-WIN-SEL-MARK* (plus their downward-in-age
+   transitive overlap closure) into P.wb_ptr -> base offset (0 or lo) or #xFFFFFFFF."
+  (declare (type present p) (type u32 caller))
   (let ((n (gfx-win-wb-count)))
     (declare (type u32 n))
-    (when (or (= n 0) (= bytes 0))
-      (return-from present-dx12-flush-win-wb-range #xFFFFFFFF))
-    (multiple-value-bind (lo hi cnt) (gfx-win-wb-span-range addr bytes)
+    (when (= n 0)
+      (return-from present-dx12-flush-win-wb-marked #xFFFFFFFF))
+    (multiple-value-bind (lo hi cnt) (gfx-win-wb-close-marks)
       (declare (type u32 lo hi cnt))
       (when (or (= cnt 0) (<= hi lo))
-        (return-from present-dx12-flush-win-wb-range #xFFFFFFFF))
+        (return-from present-dx12-flush-win-wb-marked #xFFFFFFFF))
       (let ((span (- hi lo))
             (live (gfx-win-wb-live-bytes-range)))
         (declare (type u32 span live))
         (when (= (present-dx12-wb-windows-fit-p live 1) 0)
-          (return-from present-dx12-flush-win-wb-range #xFFFFFFFF))
+          (return-from present-dx12-flush-win-wb-marked #xFFFFFFFF))
         (if (or (<= span live) (<= (- span live) 4096))
             (if (= (host-dx12p-read-ssbo lo span) 0)
                 (let ((sel 0))
@@ -2628,6 +2628,15 @@
               (if (= ok 1)
                   (progn (present-flush p) (present-wait caller) 0)
                   #xFFFFFFFF)))))))
+
+(defun present-dx12-flush-win-wb-range (p addr bytes &optional (caller 1))
+  "Selectively read back only pending GPU-resident compute storage windows overlapping [ADDR, ADDR + BYTES)
+   into P.wb_ptr (dense span or tightly packed per-window copies) -> base offset (0 or lo) or #xFFFFFFFF."
+  (declare (type present p) (type u64 addr bytes) (type u32 caller))
+  (when (or (= (gfx-win-wb-count) 0) (= bytes 0)
+            (= (gfx-win-wb-mark-range addr bytes) 0))
+    (return-from present-dx12-flush-win-wb-range #xFFFFFFFF))
+  (present-dx12-flush-win-wb-marked p caller))
 
 (defun present-compute-dispatch (p cs-handle gx gy gz cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex
                                  &optional (win-written 0))

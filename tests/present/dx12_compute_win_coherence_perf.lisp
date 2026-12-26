@@ -440,6 +440,26 @@
                      (= (trace-count "read-ssbo-at") 0))
           (error "dx12_compute_win: OOB range pre-validation failed (base=~X rs=~D rsa=~D)"
                  base (trace-count "read-ssbo") (trace-count "read-ssbo-at"))))
+      ;; Selective marked flush (non-resident subset + downward-in-age overlap closure, disjoint resident kept on GPU)
+      (gfx-win-wb-reset)
+      (gfx-win-wb-record #xA00000 4096 #x1000)    ; idx 0: disjoint GPU-resident
+      (gfx-win-wb-record #xB00000 2048 #x4000)    ; idx 1: older window overlapping idx 2
+      (gfx-win-wb-record #xB00400 2048 #x6000)    ; idx 2: marked non-resident
+      (gfx-win-wb-mark-clear)
+      (gfx-win-wb-mark-set 2)
+      (present-dx12-trace-reset t)
+      (let ((base (present-dx12-flush-win-wb-marked p 10)))
+        (unless (and (/= base #xFFFFFFFF) (= (trace-count "wait") 1))
+          (error "dx12_compute_win: marked flush failed (base=~X w=~D)" base (trace-count "wait"))))
+      (let ((cnt (gfx-win-wb-extract-marked)))
+        (unless (and (= cnt 2)
+                     (= (gfx-win-sel-addr 0) #xB00000)
+                     (= (gfx-win-sel-addr 1) #xB00400)
+                     (= (gfx-win-wb-count) 1)
+                     (= (gfx-win-wb-addr 0) #xA00000)
+                     (= (gfx-win-wb-live-bytes) 4096))
+          (error "dx12_compute_win: marked extract order/live-bytes failed (cnt=~D rem=~D live=~D)"
+                 cnt (gfx-win-wb-count) (gfx-win-wb-live-bytes))))
       (gfx-win-wb-reset))))
 
 (dx12-compute-win-coherence-perf-main)

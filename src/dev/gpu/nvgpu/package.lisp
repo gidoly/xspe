@@ -48,7 +48,7 @@
     #:*mx-skipped* #:*mx-words* #:*mx-njobs* #:*mx-now* #:*mx-nsaid* #:*mx-said* #:*mx-said-class*
     #:maxwell-reset #:maxwell-submit-begin #:maxwell-submit-entry #:maxwell-run #:maxwell-channel-close
     #:maxwell-method #:mx-channel-reset #:mx-park #:mx-parked #:mx-sub-class #:mx-puller #:mx-puller-method
-    #:mx-read8 #:mx-write8 #:mx-write8-raw #:mx-read32 #:mx-write32 #:mx-write32-raw #:mx-unmapped #:mx-wrote #:mx-invalidate-shader-cache #:mx-tic-cache-reset #:mx-before-read #:mx-flush-targets #:mx-flush-all-targets #:mx-gpu-resident-add #:mx-gpu-resident-remove #:mx-gpu-resident-reset #:mx-gpu-resident-p #:mx-bloom-reset #:mx-tex-bloom-clear #:mx-tex-pa-bloom-invalidate #:*mx-tex-bloom-n* #:*mx-tex-pa-bloom-dirty* #:mx-tex-bloom-add #:mx-tex-bloom-hit-p #:mx-rt-bloom-add #:mx-rt-bloom-note #:mx-rt-bloom-hit-p #:mx-vk-const-word #:mx-say-once #:mx-srgb-as-it-is #:mx-view-unread #:mx-view-from-level-0 #:mx-tic-srgb-mask
+    #:mx-read8 #:mx-write8 #:mx-write8-raw #:mx-read32 #:mx-write32 #:mx-write32-raw #:mx-unmapped #:mx-wrote #:mx-invalidate-shader-cache #:mx-tic-cache-reset #:mx-before-read #:mx-flush-targets #:mx-flush-all-targets #:mx-gpu-resident-add #:mx-gpu-resident-remove #:mx-gpu-resident-reset #:mx-gpu-resident-p #:mx-gpu-resident-span-p #:mx-bloom-reset #:mx-tex-bloom-clear #:mx-tex-pa-bloom-invalidate #:*mx-tex-bloom-n* #:*mx-tex-pa-bloom-dirty* #:mx-tex-bloom-add #:mx-tex-bloom-hit-p #:mx-rt-bloom-add #:mx-rt-bloom-note #:mx-rt-bloom-hit-p #:mx-vk-const-word #:mx-say-once #:mx-srgb-as-it-is #:mx-view-unread #:mx-view-from-level-0 #:mx-tic-srgb-mask
     #:mx-engines-reset #:mx-3d-reset #:mx-launch-channel-reset #:mx-macro-channel-reset
     #:mx-counts-reset #:mx-draw-reset #:mx-report-reset #:mx-blit-reset #:mx-launch-reset
     ;; register files, class tables, QMD/TIC/SPH accessors, and texel formats (Slice 4)
@@ -66,7 +66,7 @@
     #:mx-i2m-flush #:mx-i2m-flush-all
     #:*mx-mme-collecting* #:*mx-mme-index* #:*mx-mme-np* #:*mx-mme-start-ptr* #:*mx-mme-upload* #:*mx-shadow-mode*
     #:define-mx-dispatch #:define-mx-extra #:define-mx-unrun #:defmethod-mx
-    #:mx-field-find #:mx-header-values #:mx-is #:mx-method-index #:mx-mme-param #:mx-refuse-once
+    #:mx-header-values #:mx-is #:mx-mme-param #:mx-refuse-once
     #:mx-sph-lo #:mx-texfmt-gpu #:mxq #:mxq-in #:mxq-max #:mxt #:mxtv
     #:reg-2d #:reg-3d #:reg-comp #:reg-dma #:reg-i2m
     #:mx-color-texfmt #:mx-zeta-texfmt #:mx-vertex-texfmt #:mx-texture-texfmt #:mx-tex-channel-mask

@@ -273,6 +273,17 @@
     (when (and (>= gva (aref *mx-res-base* i)) (< gva (aref *mx-res-end* i)))
       (return 1))))
 
+(defun mx-gpu-resident-span-p (gva bytes)
+  "1 when the entire span [GVA, GVA + BYTES) is contained inside a registered GPU-resident range, else 0"
+  (declare (type (unsigned-byte 64) gva bytes))
+  (when (or (= bytes 0) (> bytes (- #xFFFFFFFFFFFFFFFF gva)))
+    (return-from mx-gpu-resident-span-p 0))
+  (let ((end (+ gva bytes)))
+    (declare (type (unsigned-byte 64) end))
+    (dotimes (i *mx-res-n* 0)
+      (when (and (>= gva (aref *mx-res-base* i)) (<= end (aref *mx-res-end* i)))
+        (return 1)))))
+
 ;;; ---- page-bloom filters for mx-wrote fast-path rejection ---------------------------------------------------------
 
 (defconstant +mx-bloom-words+ 4096)
