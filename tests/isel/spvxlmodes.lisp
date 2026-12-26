@@ -278,6 +278,7 @@
            ("f2i-r f16+mods" ((isa.nvsass::f2i-r :rd 4 :rb 1 :src-fmt 1 :dst-fmt 2 :signed 1 :ftz 1 :abs-b 1 :neg-b 1) (isa.nvsass::exit)))
            ("mufu rcp+abs+sat" ((isa.nvsass::mufu :rd 4 :ra 1 :fn 4 :abs-a 1 :sat 1) (isa.nvsass::exit)))
            ("tex 2d aoffi lod=3" ((isa.nvsass::tex :rd 0 :ra 0 :rb 4 :ttype 1 :lod 3 :aoffi 1 :mask 1 :offset 0) (isa.nvsass::exit)))
+           ("tlds ttype=0 1d rb=rz" ((isa.nvsass::tlds :rd 0 :rd2 2 :ra 0 :rb 255 :ttype 0 :swz 4 :fp32 1 :offset 0) (isa.nvsass::exit)))
            ("tlds ttype=4 aoffi" ((isa.nvsass::tlds :rd 0 :rd2 2 :ra 0 :rb 2 :ttype 4 :swz 4 :fp32 1 :offset 0) (isa.nvsass::exit)))
            ("tlds ttype=6 2dms" ((isa.nvsass::tlds :rd 0 :rd2 2 :ra 0 :rb 2 :ttype 6 :swz 4 :fp32 1 :offset 0) (isa.nvsass::exit)))
            ("tlds ttype=12 lod+aoffi" ((isa.nvsass::tlds :rd 0 :rd2 2 :ra 0 :rb 2 :ttype 12 :swz 4 :fp32 1 :offset 0) (isa.nvsass::exit)))

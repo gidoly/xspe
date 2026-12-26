@@ -51,6 +51,7 @@ hle f2f-r int-rnd+sat: ok 1 why 0
 hle f2i-r f16+mods: ok 1 why 0
 hle mufu rcp+abs+sat: ok 1 why 0
 hle tex 2d aoffi lod=3: ok 1 why 0
+hle tlds ttype=0 1d rb=rz: ok 1 why 0
 hle tlds ttype=4 aoffi: ok 1 why 0
 hle tlds ttype=6 2dms: ok 1 why 0
 hle tlds ttype=12 lod+aoffi: ok 1 why 0

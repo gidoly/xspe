@@ -569,6 +569,10 @@
                     (mov32i :rd 5 :imm32 2)
                     (tlds :rd 0 :ra 4 :rb 5 :rd2 2 :offset 0 :swz 4 :ttype 2 :fp32 1)
                     (exit)))
+                  ("ps-tlds-1d-rbrz"
+                   ((mov32i :rd 4 :imm32 1)
+                    (tlds :rd 0 :ra 4 :rb 255 :rd2 2 :offset 0 :swz 4 :ttype 0 :fp32 1)
+                    (exit)))
                   ("ps-txq"
                    ((mov32i :rd 4 :imm32 0)
                     (txq :rd 0 :ra 4 :offset 0 :query 1 :mask #xF)

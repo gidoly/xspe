@@ -63,7 +63,7 @@
 (in-package :isa.nvsass)
 
 ;;; register R + N for a form's next register: RZ stays RZ, and a register past R254 is RZ
-(defmacro tex-reg (r n) `(if (= ,r 255) 255 (min 255 (+ ,r ,n))))
+(defmacro tex-reg (r n) `(min 255 (+ ,r ,n)))
 
 ;;; a code of the core's enumeration KIND (shade-dim, shade-lod) as a literal, at expansion: the tiles bake it
 (eval-when (:compile-toplevel :load-toplevel :execute)
