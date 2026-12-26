@@ -549,6 +549,7 @@
                                                    (rec-temp-free r 255)))
                                                (,native word t)
                                                (when (/= patch 0)
+                                                 (rec-clear-const-gpr)
                                                  (rec-fp-ensure pre-fp)
                                                  (rec-patch-rel32 patch)
                                                  (when (= *rec-writes-npc* 1)
