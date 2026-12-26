@@ -7,6 +7,7 @@
   (export '(present-dx12-compile-grv-stage present-dx12-compile-grv-iface
             present-dx12-compile-grv-vs present-dx12-compile-grv-ps present-dx12-compile-grv-cs
             present-dx12-bind-grv-vs present-dx12-bind-grv-ps
+            present-dx12-bind-grv-hs present-dx12-bind-grv-ds
             present-dx12-gx-tev-vs present-dx12-gx-tev-ps present-dx12-bind-gx-tev
             present-dx12-grv-why present-dx12-grv-bytes
             +dx12-detile-window+ +dx12-texdec-buf-bytes+ detile-begin detile-compile-dxil
@@ -83,6 +84,37 @@
     (declare (type u64 ptr))
     (when (/= ptr 0)
       (setf (gfx-ref g program 0 identity) ptr))
+    ptr))
+
+(defun present-dx12-compile-grv-iface (stage f)
+  "Lower the active grv graph for DXIL STAGE with shade-iface F into a host D3D12 shader handle -> ptr or 0."
+  (declare (type u32 stage) (type shade-iface f))
+  (let ((len (isel:grvdxil-compile-iface stage f 0 0 0 0 65536)))
+    (declare (type u32 len))
+    (if (= len 0)
+        0
+        (let ((ptr (host-dx12p-shader-make (dxm-out isel:*gd-m*) len)))
+          (declare (type u64 ptr))
+          (when (/= ptr 0)
+            (present-register-shader ptr len))
+          ptr))))
+
+(defun present-dx12-bind-grv-hs (g f)
+  "Compile the active grv hull graph with shade-iface F and bind to GFX tess-control slot -> ptr or 0."
+  (declare (type core:gfx g) (type shade-iface f))
+  (let ((ptr (present-dx12-compile-grv-iface +dxil-stage-hs+ f)))
+    (declare (type u64 ptr))
+    (when (/= ptr 0)
+      (setf (gfx-ref g program (gfx-code shade-stage tess-control) identity) ptr))
+    ptr))
+
+(defun present-dx12-bind-grv-ds (g f)
+  "Compile the active grv domain graph with shade-iface F and bind to GFX tess-eval slot -> ptr or 0."
+  (declare (type core:gfx g) (type shade-iface f))
+  (let ((ptr (present-dx12-compile-grv-iface +dxil-stage-ds+ f)))
+    (declare (type u64 ptr))
+    (when (/= ptr 0)
+      (setf (gfx-ref g program (gfx-code shade-stage tess-eval) identity) ptr))
     ptr))
 
 (defun present-dx12-bind-grv-ps (g)

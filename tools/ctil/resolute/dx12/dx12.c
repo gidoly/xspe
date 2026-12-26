@@ -2092,6 +2092,18 @@ static void dx12_pso_key_from_desc(const D3D12_GRAPHICS_PIPELINE_STATE_DESC *d, 
 	h = dx12_fnv1a(h, &d->PS.BytecodeLength, sizeof d->PS.BytecodeLength);
 	if (d->PS.pShaderBytecode && d->PS.BytecodeLength > 0)
 		h = dx12_fnv1a(h, d->PS.pShaderBytecode, (size_t)d->PS.BytecodeLength);
+	if (d->HS.pShaderBytecode && d->HS.BytecodeLength > 0) {
+		h = dx12_fnv1a(h, &d->HS.BytecodeLength, sizeof d->HS.BytecodeLength);
+		h = dx12_fnv1a(h, d->HS.pShaderBytecode, (size_t)d->HS.BytecodeLength);
+	}
+	if (d->DS.pShaderBytecode && d->DS.BytecodeLength > 0) {
+		h = dx12_fnv1a(h, &d->DS.BytecodeLength, sizeof d->DS.BytecodeLength);
+		h = dx12_fnv1a(h, d->DS.pShaderBytecode, (size_t)d->DS.BytecodeLength);
+	}
+	if (d->GS.pShaderBytecode && d->GS.BytecodeLength > 0) {
+		h = dx12_fnv1a(h, &d->GS.BytecodeLength, sizeof d->GS.BytecodeLength);
+		h = dx12_fnv1a(h, d->GS.pShaderBytecode, (size_t)d->GS.BytecodeLength);
+	}
 	len = snprintf(buf, sizeof buf, "g%016llx", (unsigned long long)h);
 	if (len < 0)
 		len = 0;
@@ -2277,6 +2289,16 @@ static int dx12_build_gfx_pso_stream(struct dx12_pso_stream_buf *s, const D3D12_
 					 sizeof(void *)) != 0)
 			return -1;
 	}
+	if (d->HS.pShaderBytecode && d->HS.BytecodeLength > 0) {
+		if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_HS, &d->HS, sizeof d->HS,
+					 sizeof(void *)) != 0)
+			return -1;
+	}
+	if (d->DS.pShaderBytecode && d->DS.BytecodeLength > 0) {
+		if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DS, &d->DS, sizeof d->DS,
+					 sizeof(void *)) != 0)
+			return -1;
+	}
 	if (d->GS.pShaderBytecode && d->GS.BytecodeLength > 0) {
 		if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_GS, &d->GS, sizeof d->GS,
 					 sizeof(void *)) != 0)
@@ -2353,7 +2375,7 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 	D3D12_INPUT_ELEMENT_DESC elems[32];
 	char extra_sem_names[32][32];
 	ID3D12PipelineState *pso = NULL;
-	void *owned_vs = NULL, *owned_ps = NULL;
+	void *owned_vs = NULL, *owned_ps = NULL, *owned_hs = NULL, *owned_ds = NULL, *owned_gs = NULL;
 	uint32_t i, num_elems = 0;
 	HRESULT hr;
 
@@ -2365,6 +2387,18 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 	pso_desc.VS.BytecodeLength = (SIZE_T)d->vs_size;
 	pso_desc.PS.pShaderBytecode = dx12_prepare_dxil(d->ps_bytecode, d->ps_size, &owned_ps);
 	pso_desc.PS.BytecodeLength = (SIZE_T)d->ps_size;
+	if (d->hs_bytecode && d->hs_size > 0) {
+		pso_desc.HS.pShaderBytecode = dx12_prepare_dxil(d->hs_bytecode, d->hs_size, &owned_hs);
+		pso_desc.HS.BytecodeLength = (SIZE_T)d->hs_size;
+	}
+	if (d->ds_bytecode && d->ds_size > 0) {
+		pso_desc.DS.pShaderBytecode = dx12_prepare_dxil(d->ds_bytecode, d->ds_size, &owned_ds);
+		pso_desc.DS.BytecodeLength = (SIZE_T)d->ds_size;
+	}
+	if (d->gs_bytecode && d->gs_size > 0) {
+		pso_desc.GS.pShaderBytecode = dx12_prepare_dxil(d->gs_bytecode, d->gs_size, &owned_gs);
+		pso_desc.GS.BytecodeLength = (SIZE_T)d->gs_size;
+	}
 
 	if (d->num_input_elements > 0 && d->input_elements) {
 		for (i = 0; i < d->num_input_elements; i++) {
@@ -2540,6 +2574,9 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 	}
 	free(owned_vs);
 	free(owned_ps);
+	free(owned_hs);
+	free(owned_ds);
+	free(owned_gs);
 	CTIL_N(dx12_poll_debug_messages)("CreateGraphicsPipelineState");
 	if (FAILED(hr))
 		fprintf(stderr, CTIL_NAME ": CreateGraphicsPipelineState failed (HRESULT 0x%08lX)\n",

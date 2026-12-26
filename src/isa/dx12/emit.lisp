@@ -49,7 +49,7 @@
                   :bottom (+ y (gfx-ref g scissor i height)))))
     (host-dx12-cmd-rs-set-scissor-rects cmd n arr)))
 
-(defun dx12-resolve-topology (topology)
+(defun dx12-resolve-topology (topology &optional (patch-points 0))
   "Map core:gfx topology code to a valid non-UNDEFINED D3D_PRIMITIVE_TOPOLOGY."
   (cond
     ((= topology (gfx-code topology point-list))
@@ -69,6 +69,8 @@
      (dx12-value "D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST_ADJ"))
     ((= topology (gfx-code topology triangle-strip-with-adjacency))
      (dx12-value "D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP_ADJ"))
+    ((and (= topology (gfx-code topology patch-list)) (>= patch-points 1) (<= patch-points 32))
+     (+ 32 patch-points))
     (t (dx12-value "D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST"))))
 
 (defun dx12-resolve-topology-type (topology)
@@ -83,6 +85,8 @@
          (= topology (gfx-code topology line-list-with-adjacency))
          (= topology (gfx-code topology line-strip-with-adjacency)))
      (dx12-value "D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE"))
+    ((= topology (gfx-code topology patch-list))
+     (dx12-value "D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH"))
     (t (dx12-value "D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE"))))
 
 (defun dx12-alpha-blend-factor (factor default)
@@ -99,8 +103,8 @@
       ((= b (dx12-value "D3D12_BLEND_INV_SRC1_COLOR")) (dx12-value "D3D12_BLEND_INV_SRC1_ALPHA"))
       (t b))))
 
-(defun dx12-emit-topology (cmd topology)
-  (host-dx12-cmd-ia-set-primitive-topology cmd (dx12-resolve-topology topology)))
+(defun dx12-emit-topology (cmd topology &optional (patch-points 0))
+  (host-dx12-cmd-ia-set-primitive-topology cmd (dx12-resolve-topology topology patch-points)))
 
 (defun dx12-emit-blend-factor (a cmd r g b alpha)
   (let ((p (dx12-alloc a "float" 4)))
@@ -257,14 +261,14 @@
 
 ;; ---- draws ----
 
-(defun dx12-emit-draw (cmd topology first count instances base-instance)
-  (dx12-emit-topology cmd topology)
+(defun dx12-emit-draw (cmd topology first count instances base-instance &optional (patch-points 0))
+  (dx12-emit-topology cmd topology patch-points)
   (dx12-op-case draw (:kind (gfx-code draw-kind direct))
     (("ID3D12GraphicsCommandList" "DrawInstanced")
      (host-dx12-cmd-draw-instanced cmd count instances first base-instance))))
 
-(defun dx12-emit-draw-indexed (cmd topology count instances first-index base-vertex base-instance)
-  (dx12-emit-topology cmd topology)
+(defun dx12-emit-draw-indexed (cmd topology count instances first-index base-vertex base-instance &optional (patch-points 0))
+  (dx12-emit-topology cmd topology patch-points)
   (dx12-op-case draw (:kind (gfx-code draw-kind indexed))
     (("ID3D12GraphicsCommandList" "DrawIndexedInstanced")
      (host-dx12-cmd-draw-indexed-instanced cmd count instances first-index base-vertex base-instance))))
@@ -279,8 +283,15 @@
               :flags flags)
     (host-dx12-create-root-signature device desc)))
 
-(defun dx12-emit-graphics-pipeline (a device root-sig g vs-size ps-size)
-  (let* ((desc (dx12-alloc a "Dx12GraphicsPipelineDesc"))
+(defun dx12-emit-graphics-pipeline (a device root-sig g vs-size ps-size &optional (hs-size 0) (ds-size 0) (gs-size 0))
+  (let* ((hs-ptr (gfx-ref g program (gfx-code shade-stage tess-control) identity))
+         (ds-ptr (gfx-ref g program (gfx-code shade-stage tess-eval) identity))
+         (gs-ptr (gfx-ref g program (gfx-code shade-stage geometry) identity))
+         (pp (gfx-ref g primitive patch-points)))
+    (when (and (or (/= hs-ptr 0) (/= ds-ptr 0) (= (gfx-primitive-topology g) (gfx-code topology patch-list)))
+               (or (= hs-ptr 0) (= ds-ptr 0) (= hs-size 0) (= ds-size 0) (< pp 1) (> pp 32)))
+      (return-from dx12-emit-graphics-pipeline 0))
+    (let* ((desc (dx12-alloc a "Dx12GraphicsPipelineDesc"))
          (elems (dx12-alloc a "Dx12InputElementDesc" 16))
          (nelems 0)
          (rt-base (+ desc (dx12-offsetof "Dx12GraphicsPipelineDesc" "rt_blend")))
@@ -350,7 +361,13 @@
               :num-render-targets nrtv
               :dsv-format (gfx-depth-target-format g)
               :sample-count (max 1 (gfx-multisample-samples g))
-              :ib-strip-cut-value (dx12-resolve-strip-cut g))
+              :ib-strip-cut-value (dx12-resolve-strip-cut g)
+              :hs-bytecode (if (> hs-size 0) hs-ptr 0)
+              :hs-size hs-size
+              :ds-bytecode (if (> ds-size 0) ds-ptr 0)
+              :ds-size ds-size
+              :gs-bytecode (if (> gs-size 0) gs-ptr 0)
+              :gs-size gs-size)
     (dotimes (c 8)
       (let* ((wmask (if (zerop (gfx-ref g blend c write-enable))
                         0
@@ -376,13 +393,13 @@
                   :write-mask-none (if (zerop wmask) 1 0))
         (dx12a-put32 a (+ (dx12a-off a rtv-base) (* c 4))
                      (gfx-ref g color-target c format))))
-    (host-dx12-create-graphics-pipeline-state device desc)))
+    (host-dx12-create-graphics-pipeline-state device desc))))
 
 (defun dx12-emit-state (a cmd g)
   "emit dynamic Direct3D 12 command-list state matching core:gfx G"
   (dx12-emit-viewports a cmd g)
   (dx12-emit-scissors a cmd g)
-  (dx12-emit-topology cmd (gfx-primitive-topology g))
+  (dx12-emit-topology cmd (gfx-primitive-topology g) (gfx-ref g primitive patch-points))
   (dx12-emit-blend-factor a cmd
                           (gfx-blend-constant-r g)
                           (gfx-blend-constant-g g)

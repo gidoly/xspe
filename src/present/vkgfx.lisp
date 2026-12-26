@@ -1103,7 +1103,8 @@
   (declare (type vkgfx ctx) (type present p) (type gfx g pg) (type u8 topology) (type u1 listed)
            (type u32 indices index-count count first-sub vertex-offset tex-mask))
   (let ((a *present-arena*) (cb (pr-cb p)))
-    (setf (gfx-ref pg primitive topology) topology)
+    (setf (gfx-ref pg primitive topology) topology
+          (gfx-ref pg primitive patch-points) (gfx-ref g primitive patch-points))
     (when (and (/= topology (gfx-code topology triangle-list))
                (/= topology (gfx-code topology line-list))
                (/= topology (gfx-code topology point-list)))

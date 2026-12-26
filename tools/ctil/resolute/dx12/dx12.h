@@ -437,6 +437,12 @@ typedef struct Dx12GraphicsPipelineDesc {
 	uint32_t dsv_format;
 	uint32_t sample_count;
 	uint32_t ib_strip_cut_value;
+	const void *hs_bytecode;
+	uint64_t hs_size;
+	const void *ds_bytecode;
+	uint64_t ds_size;
+	const void *gs_bytecode;
+	uint64_t gs_size;
 } Dx12GraphicsPipelineDesc;
 
 typedef struct Dx12ComputePipelineDesc {

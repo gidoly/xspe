@@ -1125,6 +1125,11 @@
 (defun present-pipeline (p gfx)
   "Find or create a cached MTLRenderPipelineState for GFX -> handle or 0"
   (declare (type present p) (type gfx gfx))
+  ;; Metal post-tessellation factor pipelines are not wired yet; refuse cleanly rather than mis-drawing patches as triangles.
+  (when (or (= (gfx-ref gfx primitive topology) (gfx-code topology patch-list))
+            (/= (gfx-ref gfx program (gfx-code shade-stage tess-control) identity) 0)
+            (/= (gfx-ref gfx program (gfx-code shade-stage tess-eval) identity) 0))
+    (return-from present-pipeline 0))
   (let* ((key (present-pipeline-key gfx))
          (cached (present-pipeline-find p key)))
     (declare (type u64 key cached))

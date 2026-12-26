@@ -248,7 +248,7 @@
    in the bit set DYNAMIC (VK-DYNAMIC-BIT) left to commands -> its handle (0 on failure)"
   (declare (type vk-arena a) (type (unsigned-byte 64) device layout dynamic) (type gfx gfx))
   (let ((info (vk-alloc a VkGraphicsPipelineCreateInfo))
-        (stages (vk-alloc a VkPipelineShaderStageCreateInfo 2))
+        (stages (vk-alloc a VkPipelineShaderStageCreateInfo 5))
         (entry (vk-alloc a "uint32_t" 2))
         (vi (vk-alloc a VkPipelineVertexInputStateCreateInfo))
         (bindings (vk-alloc a VkVertexInputBindingDescription 16))
@@ -275,16 +275,41 @@
         (rend (vk-alloc a VkPipelineRenderingCreateInfo))
         (formats (vk-alloc a VkFormat 8))
         (out (vk-alloc a VkPipeline))
-        (nstates 0) (nbind 0) (nattr 0))
-    (declare (type (unsigned-byte 32) nstates nbind nattr))
+        (nstates 0) (nbind 0) (nattr 0) (nstage 0)
+        (tcs (gs program (gfx-code shade-stage tess-control) identity))
+        (tes (gs program (gfx-code shade-stage tess-eval) identity))
+        (geo (gs program (gfx-code shade-stage geometry) identity))
+        (fs (gs program (gfx-code shade-stage fragment) identity))
+        (pp (gs primitive patch-points)))
+    (declare (type (unsigned-byte 32) nstates nbind nattr nstage)
+             (type (unsigned-byte 64) tcs tes geo fs)
+             (type (unsigned-byte 8) pp))
     (when (= (vka-overflow a) 1)
+      (return-from vk-emit-graphics-pipeline 0))
+    (when (and (or (/= tcs 0) (/= tes 0) (= (gs primitive topology) (gfx-code topology patch-list)))
+               (or (= tcs 0) (= tes 0) (< pp 1) (> pp 32)))
       (return-from vk-emit-graphics-pipeline 0))
     ;; shaders: the program's modules, entry point "main"
     (vk-set a "uint32_t" entry #x6E69616D)              ; "main", then a zero word
-    (vk-set a VkPipelineShaderStageCreateInfo stages
+    (vk-set a VkPipelineShaderStageCreateInfo (vk-elt VkPipelineShaderStageCreateInfo stages nstage)
             :stage (vk-value VK_SHADER_STAGE_VERTEX_BIT) :module (gs program (gfx-code shade-stage vertex) identity) :p-name entry)
-    (vk-set a VkPipelineShaderStageCreateInfo (vk-elt VkPipelineShaderStageCreateInfo stages 1)
-            :stage (vk-value VK_SHADER_STAGE_FRAGMENT_BIT) :module (gs program (gfx-code shade-stage fragment) identity) :p-name entry)
+    (setq nstage (+ nstage 1))
+    (when (/= tcs 0)
+      (vk-set a VkPipelineShaderStageCreateInfo (vk-elt VkPipelineShaderStageCreateInfo stages nstage)
+              :stage (vk-value VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT) :module tcs :p-name entry)
+      (setq nstage (+ nstage 1)))
+    (when (/= tes 0)
+      (vk-set a VkPipelineShaderStageCreateInfo (vk-elt VkPipelineShaderStageCreateInfo stages nstage)
+              :stage (vk-value VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT) :module tes :p-name entry)
+      (setq nstage (+ nstage 1)))
+    (when (/= geo 0)
+      (vk-set a VkPipelineShaderStageCreateInfo (vk-elt VkPipelineShaderStageCreateInfo stages nstage)
+              :stage (vk-value VK_SHADER_STAGE_GEOMETRY_BIT) :module geo :p-name entry)
+      (setq nstage (+ nstage 1)))
+    (when (/= fs 0)
+      (vk-set a VkPipelineShaderStageCreateInfo (vk-elt VkPipelineShaderStageCreateInfo stages nstage)
+              :stage (vk-value VK_SHADER_STAGE_FRAGMENT_BIT) :module fs :p-name entry)
+      (setq nstage (+ nstage 1)))
     ;; vertex input
     (dotimes (b (gs vertex-binding count))
       (vk-set a VkVertexInputBindingDescription (vk-elt VkVertexInputBindingDescription bindings nbind)
@@ -303,7 +328,7 @@
     ;; input assembly, tessellation
     (vk-set a VkPipelineInputAssemblyStateCreateInfo ia
             :topology (gfx->vk topology (gs primitive topology)) :primitive-restart-enable (gs primitive restart))
-    (vk-set a VkPipelineTessellationStateCreateInfo ts :patch-control-points (gs primitive patch-points))
+    (vk-set a VkPipelineTessellationStateCreateInfo ts :patch-control-points (if (/= tcs 0) pp 0))
     ;; viewports and scissors
     (dotimes (v (gs viewport count))
       (vk-set a VkViewport (vk-elt VkViewport viewports v)
@@ -395,8 +420,8 @@
             :depth-attachment-format (gs depth-target format)
             :stencil-attachment-format (gs depth-target stencil-format))
     (vk-set a VkGraphicsPipelineCreateInfo info :p-next rend
-            :stage-count (if (= (gs program (gfx-code shade-stage fragment) identity) 0) 1 2) :p-stages stages
-            :p-vertex-input-state vi :p-input-assembly-state ia :p-tessellation-state ts
+            :stage-count nstage :p-stages stages
+            :p-vertex-input-state vi :p-input-assembly-state ia :p-tessellation-state (if (/= tcs 0) ts 0)
             :p-viewport-state vs :p-rasterization-state rs :p-multisample-state ms
             :p-depth-stencil-state ds :p-color-blend-state cb :p-dynamic-state dyn
             :layout layout :base-pipeline-index -1)

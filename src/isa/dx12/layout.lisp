@@ -251,7 +251,13 @@
   ("rtv_formats" "uint32_t" :array (8))
   ("dsv_format" "uint32_t")
   ("sample_count" "uint32_t")
-  ("ib_strip_cut_value" "uint32_t"))
+  ("ib_strip_cut_value" "uint32_t")
+  ("hs_bytecode" "uint8_t" :ptr 1)
+  ("hs_size" "uint64_t")
+  ("ds_bytecode" "uint8_t" :ptr 1)
+  ("ds_size" "uint64_t")
+  ("gs_bytecode" "uint8_t" :ptr 1)
+  ("gs_size" "uint64_t"))
 
 (dx12-desc-struct "Dx12ComputePipelineDesc"
   ("root_signature" "uint64_t")

@@ -2598,6 +2598,8 @@ static int make_device(void)
 	P.int64 = has.shaderInt64 == VK_TRUE;
 	f2.features.shaderFloat64 = has.shaderFloat64;
 	P.float64 = has.shaderFloat64 == VK_TRUE;
+	f2.features.tessellationShader = has.tessellationShader;
+	f2.features.geometryShader = has.geometryShader;
 	f2.features.fragmentStoresAndAtomics = has.fragmentStoresAndAtomics;
 	P.frag_sto_ok = has.fragmentStoresAndAtomics == VK_TRUE;
 	f2.features.imageCubeArray = has.imageCubeArray;

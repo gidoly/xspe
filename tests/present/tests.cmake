@@ -1042,6 +1042,10 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     _present_vk_gpu_test(present_mxcubemipint "${XSPE_CC_ARG}" ${present_vk_res_dir} xspe_vk_resolute
         "${present_mx_dev_lisp};${present_t}/mxcubemipint.lisp" ${XSPE_GOLDEN_DIR}/present_mxcubemipint.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxcubemipint)
+    set(present_tess_vk_lisp ${XSPE_CORE} ${present_t}/clearintfmt.lisp ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK} ${present_t}/tess_vk_gpu.lisp)
+    _present_vk_gpu_test(present_tess_vk_gpu "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} xspe_vk_resolute_pinned
+        "${present_tess_vk_lisp}" ${XSPE_GOLDEN_DIR}/present_tess_vk_gpu.out
+        ${CMAKE_CURRENT_BINARY_DIR}/present_tess_vk_gpu)
 endif()
 # Shared SM53 -> SPIR-V plan search (src/sys/nx/gpuvk-sm53.lisp, MX-DEFINE-SPV) warmed once for all present_mx_lisp tests
 xspe_search_fixture(present_nx_search TESTS ${present_nx_search_tests} INPUT ${present_mx_lisp})
@@ -1139,6 +1143,14 @@ if(WIN32)
             ${xspe_lowcmp_cache} -P ${present_t}/dx12gpu.cmake)
     xspe_ctil_opts(TESTS present_dx12_grv_gpu OPTS --workers ${XSPE_CTIL_WORKERS})
     set_tests_properties(present_dx12_grv_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE PROCESSORS ${XSPE_CTIL_WORKERS})
+    add_test(NAME present_tess_dx12_gpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_dx12_grv_gpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} ${present_cc_launcher_arg}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+            "-DINPUT=${present_dx12_grv_lisp};${present_t}/tess_dx12_gpu.lisp"
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/present_tess_dx12_gpu.out
+            -DACCEPT=${XSPE_ACCEPT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_tess_dx12_gpu
+            ${xspe_lowcmp_cache} -P ${present_t}/dx12gpu.cmake)
+    set_tests_properties(present_tess_dx12_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE PROCESSORS ${XSPE_CTIL_WORKERS})
 endif()
 # gated on the Maxwell device and mxgfx: gpucomp.lisp and gpupresent.lisp read their symbols, and the xsx build lists
 # dx12 as a guest without them ('MXGFX-READ8 is not external in package ISEL')
