@@ -92,3 +92,37 @@
           (aref (isa.dxil::dxm-sig-in-reg m) 0)
           (aref (isa.dxil::dxm-sig-in-reg m) 1)
           (aref (isa.dxil::dxm-sig-in-reg m) 2)))
+
+;; (d) PS with frag-coord + front-facing + non-varying TEXCOORD (point-coord) puts TEXCOORD0 at reg=1 before SV_IsFrontFace.
+(let ((m *gd-m*)
+      (f *gd-iface*))
+  (isa.dxil:dxil-init-stage m isa.dxil:+dxil-stage-ps+)
+  (dotimes (i 32)
+    (setf (aref *gd-in-mask* i) 0
+          (aref *gd-out-mask* i) 0))
+  (shade-iface-reset f (gfx-code shade-stage fragment))
+  (shade-iface-input f 0 (gfx-code shade-slot frag-coord) 0 0)
+  (shade-iface-input f 1 (gfx-code shade-slot point-coord) 0 0)
+  (shade-iface-input f 2 (gfx-code shade-slot front-facing) 0 0)
+  (shade-iface-output f 0 (gfx-code shade-slot color) 0)
+  (setf (aref *gd-in-mask* 0) #x0F
+        (aref *gd-in-mask* 1) #x0F
+        (aref *gd-in-mask* 2) #x01
+        (aref *gd-out-mask* 0) #x0F)
+  (gd-setup-gfx-sigs-iface isa.dxil:+dxil-stage-ps+)
+  (gd-isg1-assert (= (isa.dxil::dxm-sig-in-n m) 3)
+                  (format nil "expected 3 PS ISG1 elements with point-coord + front-facing, got ~D"
+                          (isa.dxil::dxm-sig-in-n m)))
+  (gd-isg1-assert (and (= (aref (isa.dxil::dxm-sig-in-sem m) 0) isa.dxil:+dxil-sem-sv-position+)
+                       (= (aref (isa.dxil::dxm-sig-in-reg m) 0) 0)
+                       (= (aref (isa.dxil::dxm-sig-in-sem m) 1) isa.dxil:+dxil-sem-texcoord+)
+                       (= (aref (isa.dxil::dxm-sig-in-idx m) 1) 0)
+                       (= (aref (isa.dxil::dxm-sig-in-reg m) 1) 1)
+                       (= (aref (isa.dxil::dxm-sig-in-sem m) 2) isa.dxil:+dxil-sem-sv-isfrontface+)
+                       (= (aref (isa.dxil::dxm-sig-in-reg m) 2) 2))
+                  "unexpected PS ISG1 register order with point-coord + SV_IsFrontFace")
+  (format t "ps isg1 point-coord+frontface: n=~D regs=(~D ~D ~D)~%"
+          (isa.dxil::dxm-sig-in-n m)
+          (aref (isa.dxil::dxm-sig-in-reg m) 0)
+          (aref (isa.dxil::dxm-sig-in-reg m) 1)
+          (aref (isa.dxil::dxm-sig-in-reg m) 2)))

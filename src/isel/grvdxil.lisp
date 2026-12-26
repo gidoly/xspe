@@ -687,8 +687,8 @@
                      (emit-var-range n-vars (sif-in-kind f) (sif-in-index f) (= k (gfx-code shade-slot varying))
                                      (add-tc-in found v (isa.dxil:dxil-sig-interp (aref (sif-in-interp f) found)))
                                      (add-in isa.dxil:+dxil-sem-texcoord+ v 0 2 #x0F 0))
-                     (when (>= ff 0) (set-in-i32 ff isa.dxil:+dxil-sem-sv-isfrontface+ 9 #x01))
-                     (when (> n-other 0) (emit-tc-rest t)))
+                     (when (> n-other 0) (emit-tc-rest t))
+                     (when (>= ff 0) (set-in-i32 ff isa.dxil:+dxil-sem-sv-isfrontface+ 9 #x01)))
                     (t
                      (when (>= fc 0) (setf (aref sig-in fc) (add-in isa.dxil:+dxil-sem-sv-position+ 0 1 4 #x0F #x0F)))
                      (emit-tc-rest nil)
