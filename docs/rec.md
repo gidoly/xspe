@@ -40,6 +40,7 @@ leaf frames, intrusive vtables, cold exceptions, ...) is listed in [relaxations.
 * [Solver strategies](#solver-strategies)
   * [Syscall-like hooks](#syscall-like-hooks)
   * [Devirtualisation](#devirtualisation)
+  * [Function discovery (`discover.lisp`)](#function-discovery-discoverlisp)
 * [Next](#next)
 
 `src/rec` (package `REC`) turns guest code into x86-64 machine code at run
@@ -2213,6 +2214,17 @@ Ahead of time almost no vptr is known: the objects are made at run time (a known
 zero of its .bss), and a constructor seldom shares a block with a virtual call. The guarded case needs the vptr
 seen when the block is translated, which only a translator at run time has; that is where the counts must be taken
 next.
+
+### Function discovery (`discover.lisp`)
+
+`define-rec-discover` (`src/rec/discover.lisp`) derives a zero-allocation, bounded, ISA-agnostic AOT function and
+CFG entrypoint discovery engine purely from `definsn` semantics, `defabi` (`src/core/abi.lisp`), and Itanium RTTI
+vtable methods (`src/core/rtti.lisp`, `%r-collect-methods`). At build time, `isel::static-split` classifies each
+instruction into direct calls, conditional calls, static branches, returns/indirect transfers, strong `defabi`
+prologues (stack-pointer adjustments in `:grows` direction paired with callee-saved/FP/LR stores, excluding zero
+registers), weak stack-pointer adjustments (boundary-gated only), and undecoded/illegal words. All generated runtime
+entrypoints (`PREFIX-BEGIN`, `PREFIX-SEED`, `PREFIX-RTTI-SEED`, `PREFIX-RUN`) are pure scalar CTIL C99-lowerable
+(`rec_discover`).
 
 **Hooks on virtual methods** (`:via :vtable`, `src/core/hook.lisp`): a declaration names the class as the type
 information does and the slot; the reader finds the class by its name's hash and gives the slot words to rewrite

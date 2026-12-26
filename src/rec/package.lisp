@@ -13,7 +13,13 @@
     ;; the emitters made from the isel plans (gen.lisp)
     #:rec-native #:rec-ends-block-p #:rec-hook-p #:rec-covered-names
     ;; host-calibrated CPU vs GPU placement (place.lisp)
-    #:place-cpu-mhz #:place-derive-params))
+    #:place-cpu-mhz #:place-derive-params
+    ;; declarative CFG, DEFABI prologue, and RTTI function discovery (discover.lisp)
+    #:define-rec-discover
+    #:+disc-kind-other+ #:+disc-kind-call+ #:+disc-kind-branch+ #:+disc-kind-cond-br+
+    #:+disc-kind-ret+ #:+disc-kind-icall+ #:+disc-kind-prologue+ #:+disc-kind-sp-sub+
+    #:+disc-kind-invalid+ #:+disc-kind-cond-call+
+    #:+disc-src-seed+ #:+disc-src-call+ #:+disc-src-rtti+ #:+disc-src-prologue+))
 
 ;; the x86 family's forms by their names (emitx86.lisp, genx86.lisp), in a build whose CPU host is x86-64 or IA-32:
 ;; an A64 build loads no isa/x86

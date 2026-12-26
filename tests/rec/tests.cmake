@@ -931,6 +931,10 @@ xspe_ppc_files(rec_devirt_ppc_isa cell OFF)
 xspe_eval_test(rec_devirt_ppc ${XSPE_CORE} ${rec_devirt_ppc_isa} ${XSPE_ISEL_CORE}
     ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/devirt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/devirtimg.lisp ${CMAKE_CURRENT_LIST_DIR}/devirtppc.lisp)
+# declarative DEFINSN/DEFABI/RTTI AOT function & CFG discovery (src/rec/discover.lisp) lowered to C99 across A64 and PPC64
+xspe_lower_run(rec_discover rec_discover NO_ECL ${XSPE_CORE} ${XSPE_A64_EL0} ${rec_devirt_ppc_isa} ${XSPE_ISEL_CORE}
+    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/discover.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/discover.lisp)
 # declarative DEFINSN loop-idiom recognition (src/rec/idiom.lisp) across 5 guest ISAs (A64, PPU, A32, CBC, RV64):
 # proves zero hardcoded guest opcodes and formal soundness rejection on all 5 ISAs
 xspe_rv64_files(rec_idiom_rv64_isa rv64g)
