@@ -807,23 +807,6 @@
   (declare (type u8 r))
   (rec-x86 (rec-glue :pop) 0 r 0 0))
 
-(defun rec-dest-avoiding (want rwin o1 o2 o3 mask)
-  "REC-DEST for a form with fixed registers (MASK's bits, gen.lisp's GEN-STEPS): the register its
-   result is in, WANT, else RWIN (its tied input: copied in first), else a new temporary, none of them
-   one of MASK's registers, nor, but for RWIN itself, one of the other inputs O1 O2 O3 the form reads
-   after the copy"
-  (declare (type u8 want rwin o1 o2 o3) (type u32 mask))
-  (let ((r (cond ((and (/= want +no-reg+) (not (and (< want 32) (logbitp want mask)))
-                       (or (= rwin +no-reg+) (= rwin want) (and (/= o1 want) (/= o2 want) (/= o3 want))))
-                  want)
-                 ((and (/= rwin +no-reg+) (rec-temp-p rwin) (not (rec-pinned-p rwin)) (not (logbitp rwin mask))
-                       (/= rwin o1) (/= rwin o2) (/= rwin o3))
-                  rwin)
-                 (t (rec-temp-avoiding-mask mask)))))
-    (declare (type u8 r))
-    (when (/= rwin +no-reg+) (rec-mov r rwin))
-    r))
-
 (defun rec-save-if (x written a b c d)
   "fixed register X of the next form, which writes it (WRITTEN 1): kept around the form (REC-SAVE-REG,
    then REC-RESTORE-IF) when the instruction holds a value there that outlives it, not one of the form's
@@ -839,26 +822,6 @@
   (declare (type u8 x saved))
   (when (= saved 1) (rec-restore-reg x))
   nil)
-
-(defun rec-copy-avoiding (v clobber mask)
-  "operand register V of a form, read after a fixed register is written (CLOBBER's bits: a register
-   placed or set up before it) -> V, or when V is one of those a new temporary holding it, none of
-   MASK's"
-  (declare (type u8 v) (type u32 clobber mask))
-  (if (and (< v 32) (logbitp v clobber))
-      (let ((d (rec-temp-avoiding-mask mask)))
-        (declare (type u8 d))
-        (rec-mov d v)
-        d)
-      v))
-
-(defun rec-place-swap (x a e)
-  "fixed register X = A, for a form whose result is the same with A and its operand E traded (MUL's RAX
-   and r/m) -> the register the form names as its operand: A when E is X already (no move), else E"
-  (declare (type u8 x a e))
-  (if (and (= e x) (/= a x))
-      a
-      (progn (rec-mov x a) e)))
 
 (defun rec-mov-imm (r v)
   "host register R = V: ahead of time the shortest move that gives it (5 bytes for one of 32 bits, which the
@@ -1532,6 +1495,13 @@
      (rec-x86 (rec-form jb.rel32) 0 0 0 0)
      *rec-pos*))
 
+(defun rec-link-chain-off ()
+  "byte offset from a target x86-64 block's C entry to its post-prologue chain entry"
+  (rec-host-case
+    :x86-64 ((+ (rec-x86-chain-entry-off)
+                (if (/= *rec-fp-chain-word* +rec-fp-reset+) 7 0)))
+    :i386 (0)))
+
 (defun rec-emit-link (n cost)
   "a linked block's normal end, its pc stored: N added to the chain's total and COST (N, or the
    share of a budget the guest counts in another unit: rec-chain-cost) taken from what is left;
@@ -1552,6 +1522,20 @@
         :load-cell (progn
                      (rec-x86 (rec-form mov.r64.imm64) 0 2 0 (host-code-link-at *rec-cell-now*))
                      (rec-bytes-address 8))
+        :direct-cmp (progn
+                      (rec-x86-at (rec-form cmp.r/m32.imm8) 0 1 4 +rec-max-insns+)
+                      (setq *rec-blk-direct-cmp* (- *rec-pos* 1))
+                      (rec-x86 (rec-form jb.rel32) 0 0 0 0)
+                      *rec-pos*)
+        :direct-jmp (progn
+                      (rec-wide-leave)
+                      (loop
+                        (when (= (logand (+ *rec-pos* 1) 3) 0) (return))
+                        (setf (aref *rec-code* *rec-pos*) #x90)
+                        (setq *rec-pos* (+ *rec-pos* 1)))
+                      (setq *rec-blk-direct-jmp* *rec-pos*)
+                      (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
+                      *rec-pos*)
         :guard-byte (progn
                       (rec-x86-ctx-imm (rec-form cmp.r/m8.imm8) *rec-chain-guard* 0)
                       (rec-x86 (rec-form jne.rel32) 0 0 0 0)
@@ -1585,9 +1569,7 @@
                       (rec-x86 (rec-form jb.rel32) 0 0 0 0)
                       *rec-pos*)
         :emit-hit (progn
-                    (rec-x86 (rec-form add.r/m64.imm8) 0 0 0
-                             (+ (rec-x86-chain-entry-off)
-                                (if (/= *rec-fp-chain-word* +rec-fp-reset+) 7 0)))
+                    (rec-x86 (rec-form add.r/m64.imm8) 0 0 0 (rec-link-chain-off))
                     (rec-wide-leave)
                     (rec-x86 (rec-glue :jump-reg) 0 0 0 0))
         :advance-way1 (rec-x86 (rec-form add.r/m64.imm8) 0 2 0 32)
@@ -1602,6 +1584,10 @@
       (rec-x86-at (rec-form add.r/m32.imm32) 0 1 0 n)                           ; total += n
       (rec-x86-at (rec-form sub.r/m32.imm32) 0 1 4 cost)                        ; left -= its cost
       (rec-x86-at (rec-form add.r/m32.imm32) 0 1 16 *rec-native-before*)        ; its native ones
+      (when (= *rec-cell-now* +code-full+)
+        (x86-ret-u32 0)
+        (rec-emit-jmp *rec-exit*)
+        (return-from rec-emit-link nil))
       (rec-x86 (rec-form mov.r64.imm64) 0 2 0 (wrap 32 (host-code-link-at *rec-cell-now*))) ; edx: the cell
       (rec-bytes-address 4)
       (setq *rec-cell-imm* *rec-pos*)

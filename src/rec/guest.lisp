@@ -969,10 +969,11 @@
                                   *rec-cells-once* 1)))
                         (,(fourth dv))))
                   (when (= *rec-blk-need-cell* 1)
-                    (rec-cell-repatch cell)
-                    ,@(when (or (not local) probe) '((host-code-link-probe-set cell *rec-exit-probes*)))
+                    (when (/= cell +code-full+)
+                      (rec-cell-repatch cell)
+                      ,@(when (or (not local) probe) '((host-code-link-probe-set cell *rec-exit-probes*))))
                     ,@(when dv-exit
-                        '((when (and (= *rec-blk-devirt* 1) (= *rec-chain* 1))
+                        '((when (and (= *rec-blk-devirt* 1) (= *rec-chain* 1) (/= dv-cell +code-full+))
                             (rec-cell-repatch-at *rec-dv-cell-imm* dv-cell)))))
                   (let ((slot ,(if local
                                    '(lcode-commit inst mem pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell *rec-blk-hook*)
@@ -2866,6 +2867,7 @@
       (flet ((physical (a) `(logior ,base (logand ,a ,ones)))
              (unless-each (x) (if each `(if (= ,each 0) ,x ,each) x)))
         `(progn
+           (defun rec-link-budget-imm8-p () nil)
            (declaim (type u8 *rec-enabled*) (type u32 *rec-acc* *rec-acc-slot* *rec-acc-base* *rec-acc-end* *rec-acc-pc* *rec-acc-lcyc*)
                     (type u64 *rec-acc-loads* *rec-worst-steps* *rec-until*
                               *rec-acc-fast* *rec-acc-line* *rec-acc-slow*)

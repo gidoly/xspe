@@ -8,3 +8,10 @@ full resets on range-gone: 0
 ldp/stp/q cold: 21 run same
 ldp/stp/q warm: 21 run same
 ldp/stp/q budget 3: 21 run same
+dlink cold: 403 run, x10 240, entered 5 same
+dlink warm: 403 run, x10 240, entered 1 same
+dlink budget 3: 403 run, x10 240, entered 136 same
+dlink after range-gone: 403 run, x10 560, entered 6 same
+dlink full resets: 0
+dlink 2->6 budget 3: 723 run, x10 1200, entered 163 same
+dlink 2->6 budget 6: 723 run, x10 1200, entered 121 same

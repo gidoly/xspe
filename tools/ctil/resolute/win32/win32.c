@@ -4944,6 +4944,8 @@ static uint8_t *code_base;
 static size_t code_used;
 static uint32_t code_resets;
 
+static void code_link_jmps_reset(void);
+
 void CTIL_N(host_code_reset)(void)
 {
 	if (code_base && code_used) {
@@ -4955,6 +4957,7 @@ void CTIL_N(host_code_reset)(void)
 		FlushInstructionCache(GetCurrentProcess(), code_base, code_used);
 	}
 	code_used = 0;
+	code_link_jmps_reset();
 	__atomic_add_fetch(&code_resets, 1, __ATOMIC_RELEASE);
 }
 
@@ -5417,6 +5420,15 @@ uint64_t CTIL_N(host_code_link_at)(uint32_t cell)
 	return (uint64_t)(uintptr_t)&code_links[cell];
 }
 
+#define CODE_LINK_JMPS_ALLOC(bytes)       VirtualAlloc(NULL, (SIZE_T)(bytes), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)
+#define CODE_LINK_JMPS_FREE(ptr, bytes)   ((void)(bytes), VirtualFree((ptr), 0, MEM_RELEASE))
+#define CODE_LINK_JMPS_VIEW               code_base
+#define CODE_LINK_JMPS_ICACHE_FLUSH(a, b) FlushInstructionCache(GetCurrentProcess(), (a), (SIZE_T)((b) - (a)))
+#define CODE_LINK_JMPS_LOAD(p)            __atomic_load_n((p), __ATOMIC_ACQUIRE)
+#define CODE_LINK_JMPS_STORE(p, v)        __atomic_store_n((p), (v), __ATOMIC_RELEASE)
+#define CODE_LINK_JMPS_CAS(p, exp, des)   __atomic_compare_exchange_n((p), (exp), (des), 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)
+#include "../common/code_link_jmp.h"
+
 void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t len)
 {
 	struct code_link *l;
@@ -5424,6 +5436,7 @@ void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t
 	CTIL_CHECK(cell < CODE_LINKS, "link cell out of range", "CTIL_N(host_code_link)");
 	l = &code_links[cell];
 	if (entry == CODE_FULL) {
+		code_link_unpatch_direct(cell);
 		__atomic_store_n(&l->entry, 0, __ATOMIC_RELEASE);
 		__atomic_store_n(&l->pc, pc, __ATOMIC_RELAXED);
 		__atomic_store_n(&l->len, len, __ATOMIC_RELAXED);
@@ -5442,6 +5455,7 @@ void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t
 		__atomic_store_n(&l->pc, pc, __ATOMIC_RELAXED);
 		__atomic_store_n(&l->len, len, __ATOMIC_RELAXED);
 		__atomic_store_n(&l->entry, e, __ATOMIC_RELEASE);
+		code_link_patch_direct(cell, entry, len);
 		return;
 	}
 	if (__atomic_load_n(&l->taken, __ATOMIC_ACQUIRE) && __atomic_load_n(&code_runners, __ATOMIC_ACQUIRE) > 1)
@@ -5455,6 +5469,7 @@ void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t
 		__atomic_store_n(&l->pc, pc, __ATOMIC_RELAXED);
 		__atomic_store_n(&l->len, len, __ATOMIC_RELAXED);
 		__atomic_store_n(&l->entry, e, __ATOMIC_RELEASE);
+		code_link_patch_direct(cell, entry, len);
 		return;
 	}
 	if (!(l->taken && code_runners > 1)) {
@@ -5462,6 +5477,7 @@ void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t
 		__atomic_store_n(&l->pc, pc, __ATOMIC_RELAXED);
 		__atomic_store_n(&l->len, len, __ATOMIC_RELAXED);
 		__atomic_store_n(&l->entry, e, __ATOMIC_RELEASE);
+		code_link_patch_direct(cell, entry, len);
 	}
 	ReleaseSRWLockExclusive(&code_link_lock);
 }

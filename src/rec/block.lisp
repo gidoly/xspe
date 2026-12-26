@@ -532,20 +532,27 @@
   nil)
 
 (defun rec-new-cell ()
-  "a link cell for the block being written, emptied"
-  (let ((c (logand *rec-cells* (- +code-links+ 1))))
-    (setq *rec-cells* (+ *rec-cells* 1))
+  "a link cell for the block being written, emptied; +code-full+ when exhausted"
+  (when (>= *rec-cells* +code-links+)
+    (setq *rec-cells* (+ +code-links+ 1))
+    (return-from rec-new-cell +code-full+))
+  (let ((c *rec-cells*))
+    (setq *rec-cells* (+ c 1))
+    (host-code-link-jmp c +code-full+ 0 +code-full+ 0 0)
     (host-code-link c +code-full+ 0 0)
     (host-code-link-probe-set c 0)
     (rec-cell-detach c)
     c))
 
 (defun rec-new-cell-pair ()
-  "two contiguous link cells for a two-way inline link cache, emptied -> the first; never wraps"
-  (when (> (+ (logand *rec-cells* (- +code-links+ 1)) 2) +code-links+)
-    (setq *rec-cells* (+ *rec-cells* (- +code-links+ (logand *rec-cells* (- +code-links+ 1))))))
-  (let ((c (logand *rec-cells* (- +code-links+ 1))))
-    (setq *rec-cells* (+ *rec-cells* 2))
+  "two contiguous link cells for a two-way inline link cache, emptied -> the first; +code-full+ when exhausted"
+  (when (> (+ *rec-cells* 2) +code-links+)
+    (setq *rec-cells* (+ +code-links+ 1))
+    (return-from rec-new-cell-pair +code-full+))
+  (let ((c *rec-cells*))
+    (setq *rec-cells* (+ c 2))
+    (host-code-link-jmp c +code-full+ 0 +code-full+ 0 0)
+    (host-code-link-jmp (+ c 1) +code-full+ 0 +code-full+ 0 0)
     (host-code-link c +code-full+ 0 0)
     (host-code-link (+ c 1) +code-full+ 0 0)
     (host-code-link-probe-set c 0)
@@ -555,13 +562,15 @@
 
 (defun rec-new-cells (n)
   "N link cells in a row for the block being written (a local table's: one
-   per instance, hosts.lisp), emptied -> the first; a row never wraps"
+   per instance, hosts.lisp), emptied -> the first; +code-full+ when exhausted"
   (declare (type u32 n))
-  (when (> (+ (logand *rec-cells* (- +code-links+ 1)) n) +code-links+)
-    (setq *rec-cells* (+ *rec-cells* (- +code-links+ (logand *rec-cells* (- +code-links+ 1))))))
-  (let ((c (logand *rec-cells* (- +code-links+ 1))))
-    (setq *rec-cells* (+ *rec-cells* n))
+  (when (> (+ *rec-cells* n) +code-links+)
+    (setq *rec-cells* (+ +code-links+ 1))
+    (return-from rec-new-cells +code-full+))
+  (let ((c *rec-cells*))
+    (setq *rec-cells* (+ c n))
     (dotimes (i n)
+      (host-code-link-jmp (+ c i) +code-full+ 0 +code-full+ 0 0)
       (host-code-link-own (+ c i) +code-full+ 0 0 0 0)
       (rec-cell-detach (+ c i)))
     c))
@@ -579,7 +588,7 @@
   (declare (type u32 len) (type u8 local))
   (cond ((and (> (host-code-used) 0) (> (+ (host-code-used) len) (min *rec-region-limit* +code-size+))) 1)
         ((or (>= *rec-held* +rec-held-max+) (rec-fm-full-p)) 2)
-        ((and (= *rec-cells-once* 1) (> *rec-cells* +code-links+)) 4)
+        ((> *rec-cells* +code-links+) 4)
         ((= local 1) 3)
         (t 0)))
 
@@ -887,6 +896,7 @@
           (setf (aref *rec-held-at* *rec-held*) slot)
           (setq *rec-held* (+ *rec-held* 1)))
         (rec-fm-commit at entry *rec-pos* n)
+        (rec-link-commit-direct cell at)
         (rec-slot-filled slot)
         (host-rec-tag-set *rec-tag* slot (wrap 64 (+ key 1)))
         (setq *rec-blocks* (+ *rec-blocks* 1))
@@ -1097,9 +1107,9 @@
                                 (= *rec-exit-ntargets* 1)))))
             (setq cell (if (or known (/= *rec-link-ways* 2)) (rec-new-cell) (rec-new-cell-pair)))
             (when known (setq *rec-cells-once* 1))))
-        (setq *rec-cell-now* cell *rec-native-before* (logcount mask))
+        (setq *rec-cell-now* (if (= cell +code-full+) 0 cell) *rec-native-before* (logcount mask))
         (rec-emit-end at n end-pc (rec-chain-cost pc n)))
-      (when (= *rec-chain* 1)
+      (when (and (= *rec-chain* 1) (/= cell +code-full+))
         (host-code-link-probe-set cell *rec-exit-probes*))
       (rec-prefix-stubs)
       ;; one thread: a block that does not fit drops the others, and goes in; a linking one takes a cell again,
@@ -1110,8 +1120,9 @@
           (when (= *rec-chain* 1)
             (setq cell (if (or (= *rec-blk-known* 1) (/= *rec-link-ways* 2)) (rec-new-cell) (rec-new-cell-pair)))
             (when (= *rec-blk-known* 1) (setq *rec-cells-once* 1))
-            (rec-cell-repatch cell)
-            (host-code-link-probe-set cell *rec-exit-probes*))
+            (when (/= cell +code-full+)
+              (rec-cell-repatch cell)
+              (host-code-link-probe-set cell *rec-exit-probes*)))
           (setq slot (rec-commit-block key n entry mask cell)))
         (when (and (/= slot +rec-no-room+) (= *rec-chain* 1) (rec-link-probe-p) (> *rec-blk-exit-n* 0))
           (rec-prelink-static cell *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*

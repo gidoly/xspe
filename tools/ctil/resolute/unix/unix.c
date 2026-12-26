@@ -5820,6 +5820,8 @@ static inline void host_icache_flush(void *lo, void *hi)
 #endif
 }
 
+static void code_link_jmps_reset(void);
+
 void CTIL_N(host_code_reset)(void)
 {
 	if (code_view && code_used) {
@@ -5831,6 +5833,7 @@ void CTIL_N(host_code_reset)(void)
 		host_icache_flush(code_base, code_base + code_used);
 	}
 	code_used = 0;
+	code_link_jmps_reset();
 	__atomic_add_fetch(&code_resets, 1, __ATOMIC_RELEASE);
 }
 
@@ -6440,6 +6443,20 @@ uint64_t CTIL_N(host_code_link_at)(uint32_t cell)
 	return (uint64_t)(uintptr_t)&code_links[cell];
 }
 
+static void *code_link_jmps_alloc_unix(size_t bytes)
+{
+	void *m = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	return m == MAP_FAILED ? NULL : m;
+}
+#define CODE_LINK_JMPS_ALLOC(bytes)       code_link_jmps_alloc_unix(bytes)
+#define CODE_LINK_JMPS_FREE(ptr, bytes)   munmap((ptr), (bytes))
+#define CODE_LINK_JMPS_VIEW               code_view
+#define CODE_LINK_JMPS_ICACHE_FLUSH(a, b) host_icache_flush((a), (b))
+#define CODE_LINK_JMPS_LOAD(p)            REC_ATOMIC_LOAD((p), __ATOMIC_ACQUIRE)
+#define CODE_LINK_JMPS_STORE(p, v)        REC_ATOMIC_STORE((p), (v), __ATOMIC_RELEASE)
+#define CODE_LINK_JMPS_CAS(p, exp, des)   __atomic_compare_exchange_n((p), (exp), (des), 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)
+#include "../common/code_link_jmp.h"
+
 /* cell CELL names the block at ENTRY (CODE_FULL: none) for guest address PC, LEN instructions.
  * The exit reads the entry first: emptied, it goes first; filled, it goes last, after the pc and
  * length it vouches for. Once another host thread runs blocks (code_runners > 1), a filled cell
@@ -6452,6 +6469,8 @@ void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t
 	CTIL_CHECK(cell < CODE_LINKS, "link cell out of range", "CTIL_N(host_code_link)");
 	l = &code_links[cell];
 	if (entry == CODE_FULL) {
+		/* unlink any direct jmp back to its inline miss stub before clearing the cell */
+		code_link_unpatch_direct(cell);
 		/* a new block's cell (the translation lock held): no thread reads it yet */
 		REC_ATOMIC_STORE(&l->entry, 0, __ATOMIC_RELEASE);
 		REC_ATOMIC_STORE(&l->pc, pc, __ATOMIC_RELAXED);
@@ -6472,6 +6491,7 @@ void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t
 		REC_ATOMIC_STORE(&l->pc, pc, __ATOMIC_RELAXED);
 		REC_ATOMIC_STORE(&l->len, len, __ATOMIC_RELAXED);
 		REC_ATOMIC_STORE(&l->entry, e, __ATOMIC_RELEASE);
+		code_link_patch_direct(cell, entry, len);
 		return;
 	}
 #endif
@@ -6487,6 +6507,7 @@ void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t
 		REC_ATOMIC_STORE(&l->pc, pc, __ATOMIC_RELAXED);
 		REC_ATOMIC_STORE(&l->len, len, __ATOMIC_RELAXED);
 		REC_ATOMIC_STORE(&l->entry, e, __ATOMIC_RELEASE);
+		code_link_patch_direct(cell, entry, len);
 		return;
 	}
 #endif
@@ -6495,6 +6516,7 @@ void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t
 		REC_ATOMIC_STORE(&l->pc, pc, __ATOMIC_RELAXED);
 		REC_ATOMIC_STORE(&l->len, len, __ATOMIC_RELAXED);
 		REC_ATOMIC_STORE(&l->entry, e, __ATOMIC_RELEASE);
+		code_link_patch_direct(cell, entry, len);
 	}
 	pthread_mutex_unlock(&code_link_lock);
 }

@@ -2143,6 +2143,12 @@ void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t
 		l->entry = (uint64_t)(uintptr_t)(DOS_CODE_BASE + entry);
 }
 
+void CTIL_N(host_code_link_jmp)(uint32_t cell, uint32_t jmp_off, uint32_t miss_off,
+                                uint32_t cmp_off, uint32_t chain_off, uint32_t max_need)
+{
+	(void)cell; (void)jmp_off; (void)miss_off; (void)cmp_off; (void)chain_off; (void)max_need;
+}
+
 /* of the first N cells, those that name a block at a guest address in [LO, HI) emptied -> how many (no other
  * thread runs blocks meanwhile: rec-drop-stale) */
 uint32_t CTIL_N(host_code_unlink)(uint64_t lo, uint64_t hi, uint32_t n)

@@ -119,6 +119,12 @@ void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t
 	l->taken = entry != CODE_FULL;
 }
 
+void CTIL_N(host_code_link_jmp)(uint32_t cell, uint32_t jmp_off, uint32_t miss_off,
+                                uint32_t cmp_off, uint32_t chain_off, uint32_t max_need)
+{
+	(void)cell; (void)jmp_off; (void)miss_off; (void)cmp_off; (void)chain_off; (void)max_need;
+}
+
 /* the reference's mark of a cell whose exit probes: nothing to keep here */
 void CTIL_N(host_code_link_probe_set)(uint32_t cell, uint8_t v) { (void)cell, (void)v; }
 

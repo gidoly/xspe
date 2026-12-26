@@ -280,7 +280,7 @@
        (declaim (type (simple-array u32 (4)) *wf-words* *rf-words* *rmw-words*))
        (defparameter *wf-words*
          (make-array 4 :element-type '(unsigned-byte 32)
-                       :initial-contents (list ,(w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 9 :imm12 1 :sh 0)
+                       :initial-contents (list ,(w 'isa.a64::sub-addsub-shift-64 :rd 8 :rn 9 :rm 9 :shift 0 :imm6 0)
                                                ,(w 'isa.a64::add-addsub-shift-64 :rd 9 :rn 8 :rm 9 :shift 0 :imm6 0)
                                                ,(w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 2 :sh 0)
                                                ,(w 'isa.a64::brk :imm16 0))))
@@ -288,7 +288,7 @@
        ;; both X8 and X9 are read before written so both entry loads are emitted.
        (defparameter *rf-words*
          (make-array 4 :element-type '(unsigned-byte 32)
-                       :initial-contents (list ,(w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 1 :sh 0)
+                       :initial-contents (list ,(w 'isa.a64::sub-addsub-shift-64 :rd 8 :rn 9 :rm 8 :shift 0 :imm6 0)
                                                ,(w 'isa.a64::add-addsub-shift-64 :rd 9 :rn 8 :rm 9 :shift 0 :imm6 0)
                                                ,(w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 2 :sh 0)
                                                ,(w 'isa.a64::brk :imm16 0))))
@@ -676,6 +676,67 @@
       (return-from run-blk-feat-and-idiom nil)))
   t)
 
+;;; ---- Program 4: Direct-jmp known-PC BL/B chaining + unlink/relink on os-code-gone ----
+
+(defmacro define-dlink-words ()
+  (flet ((w (name &rest fields) (apply #'isa-encode 'isa.a64::a64 name fields))
+         (rel (from to bits) (ldb (byte bits 0) (- to from))))
+    (let ((words
+            (list (w 'isa.a64::movz-64 :rd 19 :imm16 80 :hw 0)               ; 0: x19 = 80
+                  (w 'isa.a64::movz-64 :rd 10 :imm16 0 :hw 0)                ; 1: x10 = 0
+                  (w 'isa.a64::bl :imm26 (rel 2 6 26))                       ; 2: loop: bl callee
+                  (w 'isa.a64::sub-addsub-imm-64 :rd 19 :rn 19 :imm12 1 :sh 0) ; 3: sub x19, x19, #1
+                  (w 'isa.a64::cbnz-64 :rt 19 :imm19 (rel 4 2 19))           ; 4: cbnz x19, loop
+                  (w 'isa.a64::brk :imm16 0)                                 ; 5: brk #0
+                  (w 'isa.a64::add-addsub-imm-64 :rd 10 :rn 10 :imm12 3 :sh 0) ; 6: callee: add x10, x10, #3
+                  (w 'isa.a64::ret :rn 30)))                                 ; 7: ret
+          (alt (w 'isa.a64::add-addsub-imm-64 :rd 10 :rn 10 :imm12 7 :sh 0)))
+      `(progn
+         (defconstant +dlink-nwords+ ,(length words))
+         (defconstant +dlink-callee-alt+ ,alt)
+         (declaim (type (simple-array u32 (,(length words))) *dlink-words*))
+         (defparameter *dlink-words*
+           (make-array ,(length words) :element-type '(unsigned-byte 32)
+                       :initial-contents ',words))))))
+
+(define-dlink-words)
+
+(defun dlink-load (callee-word)
+  (declare (type u32 callee-word))
+  (dotimes (i +dlink-nwords+)
+    (host-wmem-write32 (+ +hot-org+ (* 4 i)) (if (= i 6) callee-word (aref *dlink-words* i))))
+  nil)
+
+(defun run-dlink (label budget)
+  (declare (type u32 budget))
+  (let ((na 0) (nb 0) (over 0) (e0 (host-rec-count +rec-count-entered+)))
+    (declare (type u32 na nb over) (type u64 e0))
+    (hot-zero-cpu *ha* +hot-org+)
+    (setq na (a64-run *ha* +hot-none+ 10000))
+    (hot-zero-cpu *hb* +hot-org+)
+    (loop
+      (when (or (/= (isa.a64::a64-exc *hb*) 0) (>= nb 10000)) (return))
+      (let ((step (rec-run *hb* +hot-none+ budget)))
+        (declare (type u32 step))
+        (when (> step budget) (setq over (+ over 1)))
+        (setq nb (+ nb step))))
+    (host-write-string label)
+    (host-write-string ": ") (host-write-dec na)
+    (host-write-string " run, x10 ") (host-write-udec (aref (isa.a64::a64-x *hb*) 10))
+    (host-write-string ", entered ") (host-write-udec (- (host-rec-count +rec-count-entered+) e0))
+    (host-write-string (if (and (= na nb) (= over 0) (hot-same-p *ha* *hb*)) " same" " DIFFER"))
+    (host-newline)))
+
+(defun dlink-load-6 ()
+  "replace the 2-insn callee at +24 with a 6-insn callee (5x add x10, #1 + ret) for tight-budget 2->6 test"
+  (let ((add1 (aref *dlink-words* 6))
+        (retw (aref *dlink-words* 7)))
+    (declare (type u32 add1 retw))
+    (dotimes (i 5)
+      (host-wmem-write32 (+ +hot-org+ 24 (* 4 i)) add1))
+    (host-wmem-write32 (+ +hot-org+ 44) retw))
+  nil)
+
 (define-entry main "main" ()
   (host-wmem-reserve 39)
   ;; 0a. GPR write-first entry-load elision (size reduction + RMW/read-first parity)
@@ -710,6 +771,58 @@
   (run-mem "ldp/stp/q budget 3" 3)
   ;; 4. Declarative discovery + pre-translation (0 runtime compiles + parity + budget cap)
   (run-pretrans)
+  ;; 5. Direct-jmp known-PC BL/B chaining + unlink/relink + tight-budget 2->6 + disp32 alignment
+  (rec-reset)
+  (setq *rec-last-direct-jmp* +code-full+)
+  (dlink-load (aref *dlink-words* 6))
+  (run-dlink "dlink cold" 10000)
+  (when (and (/= *rec-last-direct-jmp* +code-full+)
+             (/= (logand (+ *rec-last-direct-jmp* 1) 3) 0))
+    (host-write-string "FAIL dlink disp32 unaligned: ")
+    (host-write-hex *rec-last-direct-jmp* 8)
+    (host-newline)
+    (return-from main 1))
+  (run-dlink "dlink warm" 10000)
+  (run-dlink "dlink budget 3" 3)
+  (let ((g0 *rec-gen*))
+    (declare (type u32 g0))
+    (dlink-load +dlink-callee-alt+)
+    (os.horizon.kernel::os-code-gone (+ +hot-org+ 24) 16)
+    (when (/= *rec-stale* 0) (rec-drop-stale))
+    (run-dlink "dlink after range-gone" 10000)
+    (host-write-string "dlink full resets: ")
+    (host-write-udec (- *rec-gen* g0))
+    (host-newline))
+  ;; Tight-budget 2->6 insn unpatch/re-patch regression: replace 2-insn callee with 6-insn callee
+  (dlink-load-6)
+  (os.horizon.kernel::os-code-gone (+ +hot-org+ 24) 32)
+  (when (/= *rec-stale* 0) (rec-drop-stale))
+  (run-dlink "dlink 2->6 budget 3" 3)
+  (run-dlink "dlink 2->6 budget 6" 6)
+  ;; Cell exhaustion regression: saturating *rec-cells* triggers reset (cause 4),
+  ;; repatches the placeholder cell 0 to a fresh cell, and executes bit-identically.
+  (rec-reset)
+  (dlink-load (aref *dlink-words* 6))
+  (setq *rec-cells* +code-links+)
+  (let ((g0 *rec-gen*)
+        (slot (rec-lookup +hot-org+)))
+    (declare (type u32 g0 slot))
+    (when (or (= slot +rec-no-room+) (/= (- *rec-gen* g0) 1) (/= *rec-room-cause* 4) (>= *rec-cells* +code-links+))
+      (host-write-string "FAIL dlink cell-exhaust: slot=") (host-write-udec slot)
+      (host-write-string " gen=") (host-write-udec (- *rec-gen* g0))
+      (host-write-string " cause=") (host-write-udec *rec-room-cause*)
+      (host-write-string " cells=") (host-write-udec *rec-cells*)
+      (host-newline)
+      (return-from main 1))
+    (hot-zero-cpu *ha* +hot-org+)
+    (hot-zero-cpu *hb* +hot-org+)
+    (let ((na (a64-run *ha* +hot-none+ 10000))
+          (nb (rec-run *hb* +hot-none+ 10000)))
+      (declare (type u32 na nb))
+      (when (or (/= na nb) (not (hot-same-p *ha* *hb*)))
+        (host-write-string "FAIL dlink cell-exhaust parity")
+        (host-newline)
+        (return-from main 1))))
   0)
 
 #-ctil (main)

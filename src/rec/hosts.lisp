@@ -260,6 +260,15 @@
         (aref *ref-link-pc* cell) pc (aref *ref-link-len* cell) len)
   nil)
 
+;; register (or clear, when JMP-OFF is +CODE-FULL+) an x86-64 direct-jmp rel32 patch site for CELL:
+;; disp32 at JMP-OFF + 1 must be 4-byte aligned; MISS-OFF is the inline miss handler, CMP-OFF the imm8
+;; budget byte (patched only while code_runners <= 1; stays static at MAX-NEED when multithreaded),
+;; CHAIN-OFF the target's post-prologue offset, and MAX-NEED the static budget cap (+rec-max-insns+).
+;; host-code-reset clears only up to the high-water registered cell index.
+(defhost host-code-link-jmp ((cell u32) (jmp-off u32) (miss-off u32) (cmp-off u32) (chain-off u32) (max-need u32)) nil
+  (declare (ignore cell jmp-off miss-off cmp-off chain-off max-need))
+  nil)
+
 (defhost host-code-unlink ((lo u64) (hi u64) (n u32)) u32
   (let ((k 0))
     (dotimes (c n k)

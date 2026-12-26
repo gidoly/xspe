@@ -119,7 +119,8 @@
             *rec-two-ways*
             *rec-blk-n* *rec-blk-entry* *rec-blk-mask* *rec-blk-hook*
             *rec-comp-native* *rec-comp-fallback* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*
-            *rec-blk-known* *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi*)
+            *rec-blk-known* *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi*
+            *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*)
 
 (defparameter *rec-code* (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)
   "the block being written (+CODE-BLOCK-MAX+ bytes)")
@@ -340,7 +341,8 @@
 (defparameter *rec-lcode-probe-stub-global* 0 "shared local-code probe stub address, initialized once under rec-lock")
 
 ;; Thread-local outputs of lock-free block compilation, consumed by commit under rec-lock
-(declaim (type u32 *rec-blk-n* *rec-blk-entry* *rec-comp-native* *rec-comp-fallback*)
+(declaim (type u32 *rec-blk-n* *rec-blk-entry* *rec-comp-native* *rec-comp-fallback*
+                   *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*)
          (type u64 *rec-blk-mask* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi*)
          (type u8 *rec-blk-hook* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*
                   *rec-blk-known* *rec-blk-exit-n*))
@@ -358,6 +360,34 @@
 (defparameter *rec-blk-exit-t0* 0 "first statically known exit target PC of the compiled block")
 (defparameter *rec-blk-exit-t1* 0 "second statically known exit target PC of the compiled block")
 (defparameter *rec-blk-key-hi* 0 "upper 32-bit mode bits of the compiled block's table key (0 for bare-PC guests)")
+(defparameter *rec-blk-direct-jmp* +code-full+
+  "offset of direct E9 jmp rel32 in *rec-code* for a known-PC exit, or +code-full+ for none")
+(defparameter *rec-blk-direct-miss* 0
+  "offset of inline miss handler in *rec-code* for a direct-jmp known-PC exit")
+(defparameter *rec-blk-direct-cmp* +code-full+
+  "offset of imm8 byte in cmp dword [rcx+4], imm8 for a direct-jmp known-PC exit")
+(defparameter *rec-last-direct-jmp* +code-full+
+  "region byte offset of the most recently committed direct E9 jmp rel32, or +code-full+ for none")
+
+(declaim (notinline rec-link-chain-off rec-link-budget-imm8-p))
+(defun rec-link-chain-off ()
+  "byte offset from a target block's C entry to its post-prologue chain entry (0 when unused)"
+  0)
+(defun rec-link-budget-imm8-p ()
+  "true when link budgets are bounded by +rec-max-insns+ (<= 127); nil for cycle-costed guests"
+  t)
+(defun rec-link-commit-direct (cell at)
+  "register any direct-jmp known-PC exit emitted for CELL in the block committed at AT"
+  (declare (type u32 cell at))
+  (when (and (/= *rec-blk-direct-jmp* +code-full+) (/= cell +code-full+))
+    (let ((joff (+ at *rec-blk-direct-jmp*)))
+      (declare (type u32 joff))
+      (setq *rec-last-direct-jmp* joff)
+      (host-code-link-jmp cell joff (+ at *rec-blk-direct-miss*)
+                          (if (= *rec-blk-direct-cmp* +code-full+) +code-full+ (+ at *rec-blk-direct-cmp*))
+                          (rec-link-chain-off) +rec-max-insns+)))
+  (setq *rec-blk-direct-jmp* +code-full+ *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+)
+  nil)
 
 (declaim (notinline rec-probe-stub-ensure rec-probe-stub-ensure-locked rec-lcode-probe-stub-ensure))
 (defun rec-probe-stub-ensure-locked ()
@@ -912,6 +942,43 @@
     (when (/= rwin +no-reg+) (rec-mov r rwin))
     r))
 
+(defun rec-dest-avoiding (want rwin o1 o2 o3 mask)
+  "REC-DEST for a form with fixed registers (MASK's bits, gen.lisp's GEN-STEPS): the register its
+   result is in, WANT, else RWIN (its tied input: copied in first), else a new temporary, none of them
+   one of MASK's registers, nor, but for RWIN itself, one of the other inputs O1 O2 O3 the form reads
+   after the copy"
+  (declare (type u8 want rwin o1 o2 o3) (type u32 mask))
+  (let ((r (cond ((and (/= want +no-reg+) (not (and (< want 32) (logbitp want mask)))
+                       (or (= rwin +no-reg+) (= rwin want) (and (/= o1 want) (/= o2 want) (/= o3 want))))
+                  want)
+                 ((and (/= rwin +no-reg+) (rec-temp-p rwin) (not (rec-pinned-p rwin)) (not (logbitp rwin mask))
+                       (/= rwin o1) (/= rwin o2) (/= rwin o3))
+                  rwin)
+                 (t (rec-temp-avoiding-mask mask)))))
+    (declare (type u8 r))
+    (when (/= rwin +no-reg+) (rec-mov r rwin))
+    r))
+
+(defun rec-copy-avoiding (v clobber mask)
+  "operand register V of a form, read after a fixed register is written (CLOBBER's bits: a register
+   placed or set up before it) -> V, or when V is one of those a new temporary holding it, none of
+   MASK's"
+  (declare (type u8 v) (type u32 clobber mask))
+  (if (and (< v 32) (logbitp v clobber))
+      (let ((d (rec-temp-avoiding-mask mask)))
+        (declare (type u8 d))
+        (rec-mov d v)
+        d)
+      v))
+
+(defun rec-place-swap (x a e)
+  "fixed register X = A, for a form whose result is the same with A and its operand E traded (MUL's RAX
+   and r/m) -> the register the form names as its operand: A when E is X already (no move), else E"
+  (declare (type u8 x a e))
+  (if (and (= e x) (/= a x))
+      a
+      (progn (rec-mov x a) e)))
+
 (defun rec-scalar-cc-dest (want a b)
   "the register a scalar :cc tile writes after its compare read A and B: WANT, else A or B when it is an
    unpinned temporary, else a new temporary (matches plan-temps's :cc count in gen.lisp)"
@@ -1383,9 +1450,10 @@
    Ahead of time (*rec-aot* = 1) blocks share one cold epilogue at the end of .text instead of repeating it at 0."
   (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0 *rec-eh-n* 0
         *rec-scold-n* 0 *rec-tcold-n* 0 *rec-fp-cur-word* *rec-fp-chain-word* *rec-pc-preloaded* 0
-        *rec-br-capture* #xFFFFFFFF *rec-br-kept* 0
+        *rec-br-capture* #xFFFFFFFF *rec-br-kept* 0 *rec-cell-imm* 0
         *rec-exit-probes* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
-        *rec-blk-known* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0)
+        *rec-blk-known* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0
+        *rec-blk-direct-jmp* +code-full+ *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+)
   (rec-choose-saved)
   (when (= *rec-aot* 0)
     (rec-emit-epilogue))
@@ -1410,11 +1478,15 @@
 
 (defmacro emit-rec-two-way-link (&key begin zero-ret load-cell guard-byte step-inst load-pc
                                       load-entry-zero test-key epoch-prep epoch-page
-                                      test-short emit-hit advance-way1 store-missed probe)
+                                      test-short emit-hit advance-way1 store-missed probe
+                                      direct-cmp direct-jmp)
   "host-neutral 2-way inline block-chaining exit (shared by emitx86 x86-64, emita64, and emitrv64):
    credits N/COST/*rec-native-before*, checks guard byte and guest link guard, optionally preloads guest
    PC once (LOAD-PC) when *rec-link-known* = 0, probes Way 0 (and Way 1 when *rec-link-ways* = 2 and
    *rec-link-known* = 0), jumps straight to hit on match, or records the missed cell and returns 0 on miss.
+   When DIRECT-CMP and DIRECT-JMP are provided and the exit is a single known-PC exit without chain guards
+   or per-instance cells, emits the direct-jmp fast path (budget check + patchable direct branch to the
+   target block's chain entry, with an inline miss stub that records the cell).
    PROBE (a host's form of HIT, the hit's position, or nil: none): where the last way names another block
    and the exit's next pc is dynamic (neither known-PC nor a 2-target conditional branch with 2 ways) in a
    guest that probes (*rec-link-probe*), looks up the pc in block.lisp's table and chains on hit."
@@ -1435,6 +1507,23 @@
          ,zero-ret
          (rec-emit-jmp *rec-exit*)
          (return-from rec-emit-link nil))
+       ,@(when (and direct-cmp direct-jmp)
+           `((when (and (= *rec-link-known* 1) (= *rec-blk-known* 1) (= *rec-cell-per-inst* 0)
+                        (< *rec-chain-guard* 0) (rec-link-pc-only-p) (rec-link-budget-imm8-p))
+               (setq *rec-guard-own* (rec-emit-link-guard))
+               (let ((short0 ,direct-cmp) (jmp-end 0))
+                 (declare (type u32 short0 jmp-end))
+                 (setq jmp-end ,direct-jmp)
+                 (setq *rec-blk-direct-miss* *rec-pos*)
+                 (rec-patch-rel32 short0)
+                 (rec-patch-rel32 jmp-end)
+                 (unless (= *rec-guard-own* 0) (rec-patch-rel32 *rec-guard-own*))
+                 ,load-cell
+                 (setq *rec-cell-imm* *rec-pos*)
+                 ,store-missed
+                 ,zero-ret
+                 (rec-emit-jmp *rec-exit*)
+                 (return-from rec-emit-link nil)))))
        ,load-cell
        (setq *rec-cell-imm* *rec-pos*)
        (let ((guard 0) (none0 0) (other0 0) (stale0 0) (stale1 0) (short0 0) (hit 0)
@@ -1983,7 +2072,8 @@
      (defun rec-cell-repatch (cell)
        "rewrite the current block's link cell address to CELL"
        (declare (type u32 cell))
-       (rec-cell-repatch-at *rec-cell-imm* cell))
+       (when (and (> *rec-cell-imm* 0) (/= cell +code-full+))
+         (rec-cell-repatch-at *rec-cell-imm* cell)))
 
      ,@(when write-from-at
          '((defun rec-probe-stub-write ()

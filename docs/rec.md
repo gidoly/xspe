@@ -785,7 +785,19 @@ branches) classifies static exit targets from the declared `npc` plan:
 * **Single known static target** (fall-through, unconditional direct jump or
   call such as `b`/`bl`/`j`/`jal`): allocates one link cell (`*rec-blk-known*`
   = 1, `*rec-cells-once*` = 1), elides the cell key comparison, Way 1, and
-  table probe, and writes `pc` directly without reloading `npc`.
+  table probe, and writes `pc` directly without reloading `npc`. On x86-64 for
+  instruction-counted guests (`rec-link-budget-imm8-p`, disabled in
+  `define-rec-costed-step` for cycle-costed guests like PS1), `rec-emit-link`
+  emits a single `cmp dword [rcx+4], imm8` + `jb miss` and a 4-byte-`disp32`-aligned
+  `E9 rel32` initially targeting the inline miss stub, registered via
+  `rec-link-commit-direct` -> `host-code-link-jmp` (shared in
+  `tools/ctil/resolute/common/code_link_jmp.h`). `host-code-link` validates
+  bounds/alignment before atomically patching `disp32` to `entry + chain_off`
+  (and `imm8` only while `code_runners <= 1`, keeping `imm8` static at
+  `+rec-max-insns+` when multiple threads execute code to avoid XMC races);
+  unlinking restores `disp32` to `miss` and `imm8` to `max_need`, and
+  `host-code-reset` zeros only up to the high-water cell index. On other hosts
+  or cycle-costed guests, the known-PC exit reads the 1-way cell directly.
 * **Two static targets** (conditional direct branches such as `bc`/`bdnz`,
   `cbz`/`cbnz`/`b.cond`, MIPS `beq`/`bne`): allocates two cells (Way 0 +
   Way 1), preloads guest `pc` once before Way 0 to compare both ways without
