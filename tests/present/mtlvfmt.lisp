@@ -5,6 +5,8 @@
 
 (in-package :core)
 
+(deftexfmt test-vtx-u8x2-le (:code #x1F022 :usage (:vertex) :channels (r g) :props (:endian :little))
+  (8 (r 8 unorm)) (8 (g 8 unorm)))
 (deftexfmt test-vtx-f32x4-le (:code #x1F004 :usage (:vertex) :channels (x y z w) :props (:endian :little))
   (32 (x 32 sfloat)) (32 (y 32 sfloat)) (32 (z 32 sfloat)) (32 (w 32 sfloat)))
 (deftexfmt test-vtx-f32x4-be (:code #x1F014 :usage (:vertex) :channels (x y z w))

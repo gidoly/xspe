@@ -1387,7 +1387,7 @@
 (declaim (type u32 *dx12-vrepack-count* *dx12-vrepack-dst-mask* *dx12-vpad-mask*)
          (type (simple-array u32 (16)) *dx12-vrepack-code* *dx12-vrepack-src-off*
                *dx12-vrepack-src-stride* *dx12-vrepack-dst-b* *dx12-vrepack-hbytes*
-               *dx12-vpad-align* *dx12-vpad-src-stride* *dx12-vpad-dst-stride*)
+               *dx12-vpad-src-stride* *dx12-vpad-dst-stride*)
          (type (simple-array u64 (16)) *dx12-vrepack-src-addr* *dx12-vpad-src-addr*))
 (defparameter *dx12-vrepack-count* 0)
 (defparameter *dx12-vrepack-dst-mask* 0)
@@ -1398,7 +1398,6 @@
 (defvar *dx12-vrepack-dst-b* (make-array 16 :element-type 'u32 :initial-element 0))
 (defvar *dx12-vrepack-hbytes* (make-array 16 :element-type 'u32 :initial-element 0))
 (defvar *dx12-vrepack-src-addr* (make-array 16 :element-type 'u64 :initial-element 0))
-(defvar *dx12-vpad-align* (make-array 16 :element-type 'u32 :initial-element 1))
 (defvar *dx12-vpad-src-stride* (make-array 16 :element-type 'u32 :initial-element 0))
 (defvar *dx12-vpad-dst-stride* (make-array 16 :element-type 'u32 :initial-element 0))
 (defvar *dx12-vpad-src-addr* (make-array 16 :element-type 'u64 :initial-element 0))
@@ -1406,12 +1405,11 @@
 (defun present-translate-vertex-formats (g)
   "Translate G's enabled vertex attribute formats from guest codes to DXGI_FORMAT -> bound VB mask, or #xFFFFFFFF on refusal.
    Attributes whose DXGI plan requires :repack (xfm = 1) are assigned a dedicated or unshared binding and recorded for staging.
-   Bindings whose stride violates D3D12 IA format alignment are recorded for stride padding."
+   Bindings whose non-zero stride is not 4-byte aligned (D3D12 IA StrideInBytes rule) are recorded for stride padding."
   (declare (type gfx g))
   (let ((vb-mask 0) (used-b 0) (share-b 0))
     (declare (type u32 vb-mask used-b share-b))
     (setq *dx12-vrepack-count* 0 *dx12-vrepack-dst-mask* 0 *dx12-vpad-mask* 0)
-    (dotimes (b 16) (setf (aref *dx12-vpad-align* b) 1))
     (dotimes (i 16)
       (when (/= (gfx-ref g vertex-attribute i enable) 0)
         (let ((slot (gfx-ref g vertex-attribute i binding)))
@@ -1430,16 +1428,13 @@
             (return-from present-translate-vertex-formats #xFFFFFFFF))
           (cond
             ((= xfm 0)
-             (let ((al (dx12-vertex-format-align dxf)))
-               (declare (type u32 al))
-               (when (> al (aref *dx12-vpad-align* slot))
-                 (setf (aref *dx12-vpad-align* slot) al)))
              (setf (gfx-ref g vertex-attribute i format) dxf
                    vb-mask (logior vb-mask (ash 1 slot))))
             ((= xfm 1)
-             (let ((hbytes (dx12-format-host-bytes code :vertex))
-                   (dst-b 16))
-               (declare (type u32 hbytes dst-b))
+             (let* ((raw-hb (dx12-format-host-bytes code :vertex))
+                    (hbytes (if (= raw-hb 0) 0 (logand (+ raw-hb 3) (lognot 3))))
+                    (dst-b 16))
+               (declare (type u32 raw-hb hbytes dst-b))
                (when (= hbytes 0)
                  (return-from present-translate-vertex-formats #xFFFFFFFF))
                (if (not (logbitp slot share-b))
@@ -1472,11 +1467,10 @@
             (t (return-from present-translate-vertex-formats #xFFFFFFFF))))))
     (dotimes (b 16 vb-mask)
       (when (logbitp b vb-mask)
-        (let ((stride (gfx-ref g vertex-binding b stride))
-              (al (aref *dx12-vpad-align* b)))
-          (declare (type u32 stride al))
-          (when (and (> stride 0) (> al 1) (/= (mod stride al) 0))
-            (let ((aligned (logand (+ stride (- al 1)) (lognot (- al 1)))))
+        (let ((stride (gfx-ref g vertex-binding b stride)))
+          (declare (type u32 stride))
+          (when (and (> stride 0) (/= (logand stride 3) 0))
+            (let ((aligned (logand (+ stride 3) (lognot 3))))
               (declare (type u32 aligned))
               (setf (aref *dx12-vpad-src-stride* b) stride
                     (aref *dx12-vpad-dst-stride* b) aligned

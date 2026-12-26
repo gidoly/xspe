@@ -187,5 +187,12 @@ ok dx12 banded native BCn boxes
 ok dx12 banded 2-layer array upload ok
 ok dx12 banded 2-layer array boxes
 ok dx12 banded zero-step guard refuses with why=3
+ok found align-2 native dx12 vertex format
+ok dx12-vertex-format-align keeps 2-byte element offset alignment
+ok dx12 stage-inputs pads align-2 stride 2
+ok dx12 align-2 stride 2 padded to 4
+ok dx12 stage-inputs accepts stride 4 with offset 2
+ok dx12 stride 4 not padded
+ok dx12 align-2 second attr keeps offset 2
 PASS: dx12_opt_parity
 [exit 0]

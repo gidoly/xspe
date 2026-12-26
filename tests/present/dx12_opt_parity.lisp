@@ -1119,6 +1119,58 @@
         (when (<= rt-hits 256)
           (error "dx12_opt_parity: expanded present-rt-tmemo capacity expected >256 hits, got ~D" rt-hits))))
 
+    ;; 17. D3D12 IA 4-byte StrideInBytes alignment for 2-byte vertex formats (e.g. R8G8_UNORM stride 2 -> 4)
+    ;; while preserving 2-byte intra-vertex AlignedByteOffset via dx12-vertex-format-align.
+    (present-flush p)
+    (present-frame p)
+    (let ((fmt2-code (loop for f in *texfmts*
+                           when (and (not (tf-host f)) (member :vertex (tf-usage f))
+                                     (/= (dx12-format-of (tf-code f) :vertex) 0)
+                                     (= (dx12-format-transform (tf-code f) :vertex) 0)
+                                     (= (dx12-vertex-format-align (dx12-format-of (tf-code f) :vertex)) 2))
+                           return (tf-code f))))
+      (check "found align-2 native dx12 vertex format" (not (null fmt2-code)) t)
+      (let* ((dxf2 (dx12-format-of fmt2-code :vertex))
+             (vg (make-gfx)))
+        (check "dx12-vertex-format-align keeps 2-byte element offset alignment"
+               (dx12-vertex-format-align dxf2) 2)
+        ;; Case A: stride=2 on align-2 format must be padded to stride=4 for D3D12 IA
+        (setf (gfx-ref vg draw kind) (gfx-code draw-kind direct)
+              (gfx-ref vg draw count) 4
+              (gfx-ref vg draw first) 0
+              (gfx-ref vg draw instances) 1
+              (gfx-ref vg vertex-binding count) 2
+              (gfx-ref vg vertex-binding 1 stride) 2
+              (gfx-ref vg vertex-attribute 0 enable) 1
+              (gfx-ref vg vertex-attribute 0 binding) 1
+              (gfx-ref vg vertex-attribute 0 offset) 0
+              (gfx-ref vg vertex-attribute 0 format) fmt2-code
+              (gfx-ref vg vertex-buffer 1 address) #x320000
+              (gfx-ref vg vertex-buffer 1 size) 8)
+        (check "dx12 stage-inputs pads align-2 stride 2" (present-stage-inputs p vg) 1)
+        (check "dx12 align-2 stride 2 padded to 4" (gfx-ref vg vertex-binding 1 stride) 4)
+        ;; Case B: stride=4 with two align-2 attrs at offsets 0 and 2 needs no padding and keeps offset=2
+        (let ((vg2 (make-gfx)))
+          (setf (gfx-ref vg2 draw kind) (gfx-code draw-kind direct)
+                (gfx-ref vg2 draw count) 4
+                (gfx-ref vg2 draw first) 0
+                (gfx-ref vg2 draw instances) 1
+                (gfx-ref vg2 vertex-binding count) 1
+                (gfx-ref vg2 vertex-binding 0 stride) 4
+                (gfx-ref vg2 vertex-attribute 0 enable) 1
+                (gfx-ref vg2 vertex-attribute 0 binding) 0
+                (gfx-ref vg2 vertex-attribute 0 offset) 0
+                (gfx-ref vg2 vertex-attribute 0 format) fmt2-code
+                (gfx-ref vg2 vertex-attribute 1 enable) 1
+                (gfx-ref vg2 vertex-attribute 1 binding) 0
+                (gfx-ref vg2 vertex-attribute 1 offset) 2
+                (gfx-ref vg2 vertex-attribute 1 format) fmt2-code
+                (gfx-ref vg2 vertex-buffer 0 address) #x330000
+                (gfx-ref vg2 vertex-buffer 0 size) 16)
+          (check "dx12 stage-inputs accepts stride 4 with offset 2" (present-stage-inputs p vg2) 1)
+          (check "dx12 stride 4 not padded" (gfx-ref vg2 vertex-binding 0 stride) 4)
+          (check "dx12 align-2 second attr keeps offset 2" (gfx-ref vg2 vertex-attribute 1 offset) 2))))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 
