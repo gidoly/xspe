@@ -842,7 +842,7 @@
                (present-frame p)
                (setf (pr-in-flight p) 2 (pr-slot p) 0)
                (gfx-win-wb-reset)
-               (gfx-win-wb-record #x720000 64 #x200)
+               (gfx-win-wb-record #x720000 #x1000000 #x200)
                (setf (symbol-function 'present-before-flush)
                      (lambda (pp)
                        (setq bf-calls (+ bf-calls 1))
@@ -851,13 +851,41 @@
                        nil))
                (present-cbuf-invalidate)
                (present-win-reset)
-               (present-win-add #x720020 128) ; partial overlap forces need-flush=1
+               (present-win-add #x720020 128)
+               (setq *present-stage-record-wb* 1)
                (multiple-value-bind (sok sat)
                    (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1)
                  (declare (ignore sat))
+                 (setq *present-stage-record-wb* 0)
                  (unless (and (= sok 1) (/= (pr-cb p) 0) (= (pr-slot p) 1))
                    (error "present_pdraw: mid-stage flush slot rotation failed (ok=~D cb=~D slot=~D)"
                           sok (pr-cb p) (pr-slot p))))
+               ;; (e) partial SSBO & CBUF overlap merges on GPU via copy-ssbo with 0 flushes
+               (present-cbuf-invalidate)
+               (gfx-win-wb-reset)
+               (gfx-win-wb-record #x730000 64 #x200)
+               (gfx-win-wb-record #x740000 64 #x1200000) ; >16 MiB offset span, only 128 B live
+               (present-win-reset)
+               (present-win-add #x730020 128) ; partial overlap with #x730000..#x730040
+               (setf (gfx-ref g constant-buffer 0 address) #x730020
+                     (gfx-ref g constant-buffer 0 size) 128)
+               (let ((bf-before bf-calls))
+                 (multiple-value-bind (db-before bytes-before) (gfx-win-wb-direct-stats)
+                   (declare (ignore bytes-before))
+                   (setq *present-stage-record-wb* 1)
+                   (multiple-value-bind (mok mat)
+                       (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1)
+                     (declare (ignore mat))
+                     (setq *present-stage-record-wb* 0)
+                     (multiple-value-bind (db-after bytes-after) (gfx-win-wb-direct-stats)
+                       (declare (ignore bytes-after))
+                       (unless (and (= mok 1)
+                                    (= bf-calls bf-before)
+                                    (>= (- db-after db-before) 2))
+                         (error "present_pdraw: partial overlap GPU merge failed (ok=~D bf=~D db=~D)"
+                                mok (- bf-calls bf-before) (- db-after db-before)))))))
+               (setf (gfx-ref g constant-buffer 0 address) #x500000
+                     (gfx-ref g constant-buffer 0 size) 256)
                ;; (d) nested Vulkan SSBO writebacks: k=0 inner + k=1 outer recorded in reverse order preserves k=0 inner
                (present-cbuf-invalidate)
                (gfx-win-wb-reset)

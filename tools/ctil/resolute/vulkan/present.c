@@ -6319,6 +6319,17 @@ int32_t CTIL_N(host_vkp_copy_ssbo)(uint32_t dst_off, uint32_t src_off, uint32_t 
 	reg.srcOffset = sloc;
 	reg.dstOffset = dloc;
 	reg.size = bytes;
+	{
+		VkMemoryBarrier pre;
+		memset(&pre, 0, sizeof pre);
+		pre.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+		pre.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+		pre.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+		vkCmdPipelineBarrier(P.cb[P.slot],
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0, 1, &pre, 0, NULL, 0, NULL);
+	}
 	vkCmdCopyBuffer(P.cb[P.slot], P.up_buf[sk], P.up_buf[dk], 1, &reg);
 	{
 		VkMemoryBarrier mb;
