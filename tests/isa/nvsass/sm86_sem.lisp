@@ -374,10 +374,10 @@
   (logior (ash k 28) (ash dim 24) (ash #xE 20) (ash flags 16)
           (ash (logand handle #xFF) 8) (logand x #xFF)))
 
-(defun sm86-surf-load (k handle dim x y z)
-  (declare (type (unsigned-byte 8) k dim)
+(defun core::shade-surf-load (k handle dim raw x y z)
+  (declare (type (unsigned-byte 8) k dim raw)
            (type (unsigned-byte 32) handle x y z)
-           (ignore y z))
+           (ignore raw y z))
   (logior (ash k 28) (ash dim 24) (ash (logand handle #xFF) 8) (logand x #xFF)))
 
 (defun sm86-surf-store (handle dim mask x y z c0 c1 c2 c3)

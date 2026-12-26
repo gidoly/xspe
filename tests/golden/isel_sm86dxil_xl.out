@@ -1,6 +1,9 @@
 int and float, combined modifiers: 4004 bytes, 5 parts
 wide and high imad, flo, sgxt, prmt: 4616 bytes, 5 parts
 an unlisted instruction: refused, why 18 at pc 0
+suld-p 2d without surface format: refused, why 11 at pc 2
+suld-p 2d formatted: 3472 bytes, 5 parts
+compute suld-p+lds+bar+shfl: 3220 bytes, 5 parts
 vertex sph4 setup: 1
 pixel sph4 setup: 1
 dual vertex sph4 setup: 1, parts 2
