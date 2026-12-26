@@ -248,9 +248,97 @@
        (bsd *bsd* "Sysctl" 7 '() :a (list (list +in+ 8) (list 0 0)) :x (list (list 0 0 0) (list 0 0 1))
             :b (list (list +out+ 16)) :c (list (list 0 0)))
        '(-1 95))
-(check "EventFd -> -1 / EOPNOTSUPP"
-       (bsd *bsd* "EventFd" 31 '(0 0 0 0))
-       '(-1 95))
+;; EventFd(u64 initval, u32 flags): CMIF sorts raw args by alignment -> flags (u32) at 0, pad at 4, initval (u64) at 8
+(check "EventFd unknown flags -> EINVAL"
+       (bsd *bsd* "EventFd(0, bad flags)" 31 '(#x2 0 0 0))
+       '(-1 22))
+(let ((ef (first (bsd *bsd* "EventFd(3, NONBLOCK)" 31 '(4 0 3 0)))))
+  (check "EventFd returns valid fd" (>= ef 0) t)
+  (check "EventFd NONBLOCK reflected in F_GETFL" (bsd *bsd* "Fcntl F_GETFL" 20 (list ef 3 0)) '(#x800 0))
+  (pollfd +in+ ef #x45)
+  (check "EventFd Poll before Read: IN|OUT"
+         (list (bsd *bsd* "Poll efd" 6 (list 1 0) :a (list (list +in+ 8)) :x (list (list 0 0 0)) :b (list (list +out+ 8)))
+               (ldb (byte 16 16) (wr32 (+ +out+ 4))))
+         '((1 0) #x45))
+  (ww64 +in+ 4)
+  (check "EventFd Write 4 -> 8"
+         (bsd *bsd* "Write efd" 24 (list ef) :a (list (list +in+ 8)) :x (list (list 0 0 0)))
+         '(8 0))
+  (ww64 +in+ 0)
+  (check "EventFd Write 0 -> 8 no-op"
+         (bsd *bsd* "Write efd 0" 24 (list ef) :a (list (list +in+ 8)) :x (list (list 0 0 0)))
+         '(8 0))
+  (check "EventFd short Write -> EINVAL"
+         (bsd *bsd* "Write efd short" 24 (list ef) :a (list (list +in+ 4)) :x (list (list 0 0 0)))
+         '(-1 22))
+  (ww64 +in+ #xFFFFFFFFFFFFFFFF)
+  (check "EventFd Write UINT64_MAX -> EINVAL"
+         (bsd *bsd* "Write efd max" 24 (list ef) :a (list (list +in+ 8)) :x (list (list 0 0 0)))
+         '(-1 22))
+  (check "EventFd Read -> 8, value 7"
+         (list (bsd *bsd* "Read efd" 25 (list ef) :b (list (list +out+ 8))) (wr64 +out+))
+         '((8 0) 7))
+  (check "EventFd nonblock Read empty -> EAGAIN"
+         (bsd *bsd* "Read efd empty" 25 (list ef) :b (list (list +out+ 8)))
+         '(-1 11))
+  (pollfd +in+ ef #x41)
+  (check "EventFd Poll after drain: 0 ready for IN"
+         (bsd *bsd* "Poll efd empty" 6 (list 1 0) :a (list (list +in+ 8)) :x (list (list 0 0 0)) :b (list (list +out+ 8)))
+         '(0 0))
+  (ww64 +in+ #xFFFFFFFFFFFFFFFE)
+  (check "EventFd Write max -> 8"
+         (bsd *bsd* "Write efd full" 24 (list ef) :a (list (list +in+ 8)) :x (list (list 0 0 0)))
+         '(8 0))
+  (ww64 +in+ 1)
+  (check "EventFd nonblock overflow Write -> EAGAIN"
+         (bsd *bsd* "Write efd overflow" 24 (list ef) :a (list (list +in+ 8)) :x (list (list 0 0 0)))
+         '(-1 11))
+  (buf-fill (+ +out+ 16) 16 #xEE)
+  (check "EventFd RecvFrom leaves addr untouched (addrlen 0)"
+         (list (bsd *bsd* "RecvFrom efd" 9 (list ef 0) :b (list (list +out+ 8) (list (+ +out+ 16) 16)))
+               (reply32 2) (wr32 (+ +out+ 16)))
+         '((8 0) 0 #xEEEEEEEE))
+  (check "EventFd Close" (bsd *bsd* "Close efd" 26 (list ef)) '(0 0)))
+(let ((se (first (bsd *bsd* "EventFd(2, SEMAPHORE|NONBLOCK)" 31 '(5 0 2 0)))))
+  (check "EventFd semaphore Read 1 -> 1"
+         (list (bsd *bsd* "Read sem 1" 25 (list se) :b (list (list +out+ 8))) (wr64 +out+))
+         '((8 0) 1))
+  (check "EventFd semaphore Read 2 -> 1"
+         (list (bsd *bsd* "Read sem 2" 25 (list se) :b (list (list +out+ 8))) (wr64 +out+))
+         '((8 0) 1))
+  (check "EventFd semaphore Read 3 -> EAGAIN"
+         (bsd *bsd* "Read sem 3" 25 (list se) :b (list (list +out+ 8)))
+         '(-1 11))
+  (bsd *bsd* "Close sem" 26 (list se)))
+(let ((be (first (bsd *bsd* "EventFd(0, blocking)" 31 '(0 0 0 0)))))
+  (send-park 25 (list be) :b (list (list +out+ 8)))
+  (check "EventFd blocking Read empty parks" (list (parked) (deadline)) '((t t #x10000) :none))
+  (setq *thr-current* 1)
+  (ww64 +in+ 9)
+  (check "EventFd Write from thread 1 wakes thread 0"
+         (list (bsd *bsd* "Write efd t1" 24 (list be) :a (list (list +in+ 8)) :x (list (list 0 0 0)))
+               (aref sched::*thr-state* 0))
+         (list '(8 0) sched::thread-ready))
+  (setq *thr-current* 0)
+  (check "EventFd blocking Read resumes with 9"
+         (list (bsd *bsd* "Read efd t0" 25 (list be) :b (list (list +out+ 8))) (wr64 +out+))
+         '((8 0) 9))
+  (ww64 +in+ #xFFFFFFFFFFFFFFFD)
+  (bsd *bsd* "Write efd near-max" 24 (list be) :a (list (list +in+ 8)) :x (list (list 0 0 0)))
+  (ww64 +in+ 5)
+  (send-park 24 (list be) :a (list (list +in+ 8)) :x (list (list 0 0 0)))
+  (check "EventFd blocking Write overflow parks" (list (parked) (deadline)) '((t t #x10000) :none))
+  (setq *thr-current* 1)
+  (check "EventFd Read from thread 1 wakes blocked writer"
+         (list (bsd *bsd* "Read efd t1" 25 (list be) :b (list (list +out+ 8)))
+               (aref sched::*thr-state* 0))
+         (list '(8 0) sched::thread-ready))
+  (setq *thr-current* 0)
+  (ww64 +in+ 5)
+  (check "EventFd blocking Write resumes -> 8"
+         (bsd *bsd* "Write efd t0" 24 (list be) :a (list (list +in+ 8)) :x (list (list 0 0 0)))
+         '(8 0))
+  (bsd *bsd* "Close blocking efd" 26 (list be)))
 (put-string +in+ "res" 4)
 (check "RegisterResourceStatisticsName -> 0"
        (bsd *bsd* "RegisterResourceStatisticsName" 32 '(0 0) :pid t :a (list (list +in+ 4)) :x (list (list 0 0 0)))

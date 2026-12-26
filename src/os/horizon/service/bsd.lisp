@@ -58,8 +58,11 @@
 ;;;;     DuplicateSocket (bsd:s only, Eden; else EINVAL) gives a second
 ;;;;     descriptor of the same socket.
 ;;;;
-;;;; Not ported: Sysctl and EventFd (answered with success and zeros,
-;;;; counted and said once, *IPC-TODO*); Open (no devices: ENOENT); MSG_OOB
+;;;;   * EventFd: in-memory Linux-semantics counter/semaphore descriptor
+;;;;     (EFD_SEMAPHORE, EFD_NONBLOCK, EFD_CLOEXEC), usable with Read,
+;;;;     Write, Poll, Select, Fcntl, Ioctl (FIONBIO/FIONREAD), and Close.
+;;;;
+;;;; Not ported: Sysctl (EOPNOTSUPP); Open (no devices: ENOENT); MSG_OOB
 ;;;; and MSG_WAITALL (a recv answers with what came; MSG_WAITALL said once);
 ;;;; Eden's rooms and the broadcast companions of ScarletNX.
 
@@ -87,6 +90,12 @@
 (defconstant bsd-sock-flags #x30000000)            ; SOCK_NONBLOCK | SOCK_CLOEXEC
 (defconstant bsd-o-nonblock-nx #x800)              ; what the SDK and libnx send (Eden's NONBLOCK_NX)
 (defconstant bsd-o-nonblock #x4)                   ; FreeBSD's
+(defconstant bsd-efd-semaphore #x1)                ; EventFd flags (ScarletNX's BSD_EFD_*)
+(defconstant bsd-efd-nonblock #x4)
+(defconstant bsd-efd-cloexec #x80000)
+(defconstant bsd-efd-cloexec-bsd #x100000)         ; FreeBSD's O_CLOEXEC
+(defconstant bsd-efd-flags (logior bsd-efd-semaphore bsd-efd-nonblock bsd-o-nonblock-nx
+                                   bsd-efd-cloexec bsd-efd-cloexec-bsd))
 (defconstant bsd-sol-socket #xFFFF)
 (defconstant bsd-msg-peek #x2)                     ; abi/bsd_msgflag.inc
 (defconstant bsd-msg-waitall #x40)
@@ -356,7 +365,8 @@
           (declare (type (unsigned-byte 32) id top m flat v) (type (signed-byte 32) r))
           (when (>= r 0)
             (bsd-from-flat msg flat (wrap 32 r))
-            (unless (or (= a 0) (= (net-type id) +net-stream+)) (setq *bsd-addr-len* (bsd-addr-out a cap))))
+            (unless (or (= a 0) (= (net-type id) +net-stream+) (net-eventfd-p id))
+              (setq *bsd-addr-len* (bsd-addr-out a cap))))
           (setq *stage-top* top)
           (bsd-wait r id (logbitp 7 flags) (net-rcvtimeo id))))))
 
@@ -846,11 +856,19 @@
       (bsd-with (s fd) ret bsd-errno
         (bsd-reply (bsd-new self (aref *bsd-sock* s)) ret bsd-errno))))
 
-;; EventFd unsupported on current net backend -> EOPNOTSUPP; RegisterResourceStatisticsName -> 0
 (defipc-command "nn::socket::sf::IClient" 31 "EventFd"
   :args ((initval u64) (flags u32))
   :outs ((ret i32) (bsd-errno u32))
-  (bsd-reply (- bsd-eopnotsupp) ret bsd-errno))
+  (if (/= (logand flags (logxor #xFFFFFFFF bsd-efd-flags)) 0)
+      (bsd-reply (- bsd-einval) ret bsd-errno)
+      (let ((id (net-eventfd initval (if (/= (logand flags bsd-efd-semaphore) 0) 1 0))))
+        (declare (type (unsigned-byte 32) id))
+        (if (= id +net-fail+)
+            (bsd-reply (bsd-net id) ret bsd-errno)
+            (progn
+              (when (/= (logand flags (logior bsd-efd-nonblock bsd-o-nonblock-nx)) 0)
+                (net-set-nonblock id 1))
+              (bsd-reply (bsd-new self id) ret bsd-errno))))))
 
 (defipc-command "nn::socket::sf::IClient" 32 "RegisterResourceStatisticsName"
   :args ((pid pid))

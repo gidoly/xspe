@@ -47,6 +47,8 @@
 (defconstant +net-off+ 0)
 (defconstant +net-loop+ 1)
 (defconstant +net-host+ 2)        ; the host's sockets (nethost.lisp), on `lan' and `host' in a build with net-host
+(defconstant +net-eventfd+ 3)     ; in-memory eventfd counter (works in every --net mode)
+(defconstant +net-efd-max+ #xFFFFFFFFFFFFFFFE)
 
 (defconstant +net-inet+ 2)
 (defconstant +net-inet6+ 10)
@@ -186,8 +188,9 @@
           ,@(mapcar (lambda (n) `(defparameter ,n (make-array ,+net-sockets+ :element-type ',type :initial-element 0)))
                     names)))
 (define-net-table u32 *net-used* *net-backend* *net-handle* *net-domain* *net-type* *net-proto* *net-state*
-  *net-nonblock* *net-err* *net-shut-rd* *net-shut-wr* *net-linger-on* *net-linger-secs* *net-seen* *net-connecting*)
-(define-net-table u64 *net-rcvtimeo* *net-sndtimeo*)
+  *net-nonblock* *net-err* *net-shut-rd* *net-shut-wr* *net-linger-on* *net-linger-secs* *net-seen* *net-connecting*
+  *net-efd-sem*)
+(define-net-table u64 *net-rcvtimeo* *net-sndtimeo* *net-efd-count*)
 (defmacro define-net-array (size &rest names)
   ;; SIZE names a constant
   (let ((n (symbol-value size)))
@@ -355,6 +358,41 @@
   (declare (type u32 id))
   (= (aref *net-type* id) +net-raw+))
 
+(defun net-eventfd-p (id)
+  (declare (type u32 id))
+  (and (net-socket-p id) (= (aref *net-backend* id) +net-eventfd+)))
+
+(defun net-eventfd-send (id src n)
+  "add the little-endian u64 at flat address SRC to eventfd ID -> 8; EINVAL for N < 8 or UINT64_MAX, EAGAIN on overflow"
+  (declare (type u32 id src n))
+  (if (< n 8)
+      (net-fail +e-inval+)
+      (let ((v (mem-read 64 src :le)) (c (aref *net-efd-count* id)))
+        (declare (type u64 v c))
+        (cond ((= v #xFFFFFFFFFFFFFFFF) (net-fail +e-inval+))
+              ((= v 0) 8)
+              ((> v (- +net-efd-max+ c)) (net-fail +e-again+))
+              (t (setf (aref *net-efd-count* id) (+ c v))
+                 (net-changed)
+                 8)))))
+
+(defun net-eventfd-recv (id dst n)
+  "read eventfd ID as a little-endian u64 into flat address DST -> 8; EINVAL for N < 8, EAGAIN when 0"
+  (declare (type u32 id dst n))
+  (if (< n 8)
+      (net-fail +e-inval+)
+      (let ((c (aref *net-efd-count* id)))
+        (declare (type u64 c))
+        (if (= c 0)
+            (net-fail +e-again+)
+            (let ((v (if (/= (aref *net-efd-sem* id) 0) 1 c)))
+              (declare (type u64 v))
+              (setf (aref *net-efd-count* id) (- c v))
+              (mem-write 64 dst v :le)
+              (net-addr-none)
+              (net-changed)
+              8)))))
+
 (defun net-raw-send (id n to)
   "a raw socket's send of N bytes -> N, lost; ENETUNREACH off the console, EDESTADDRREQ with no peer"
   (declare (type u32 id n to))
@@ -377,7 +415,7 @@
       (loopnet-close (aref *net-handle* i)))
     (when (and (= (aref *net-used* i) 1) (net-host-p i))
       (net-host-drop i))
-    (setf (aref *net-used* i) 0))
+    (setf (aref *net-used* i) 0 (aref *net-efd-count* i) 0 (aref *net-efd-sem* i) 0))
   (setq *net-error* 0 *net-changes* 0 *net-said* 0 *net-raw-lost* 0 *net-bind-a4* 0 *net-poll-count* 0)
   (net-addr-none)
   nil)
@@ -393,7 +431,8 @@
             (aref *net-domain* id) domain (aref *net-type* id) type (aref *net-proto* id) proto
             (aref *net-state* id) +net-st-open+ (aref *net-nonblock* id) 0 (aref *net-err* id) 0
             (aref *net-shut-rd* id) 0 (aref *net-shut-wr* id) 0 (aref *net-linger-on* id) 0
-            (aref *net-linger-secs* id) 0 (aref *net-rcvtimeo* id) 0 (aref *net-sndtimeo* id) 0)
+            (aref *net-linger-secs* id) 0 (aref *net-rcvtimeo* id) 0 (aref *net-sndtimeo* id) 0
+            (aref *net-efd-count* id) 0 (aref *net-efd-sem* id) 0)
       (net-opt-defaults id))
     id))
 
@@ -431,16 +470,32 @@
                          (progn (setf (aref *net-used* id) 0) (net-fail *loopnet-error*))
                          (progn (setf (aref *net-handle* id) h) id)))))))))
 
+(defun net-eventfd (initval semaphore)
+  "an in-memory eventfd initialized to INITVAL, semaphore mode when SEMAPHORE /= 0 -> its id.
+   Works in every --net mode; EINVAL when INITVAL > #xFFFFFFFFFFFFFFFE, EMFILE when every id is taken"
+  (declare (type u64 initval) (type u32 semaphore))
+  (if (> initval +net-efd-max+)
+      (net-fail +e-inval+)
+      (let ((id (net-new 0 0 0 +net-eventfd+ 0)))
+        (declare (type u32 id))
+        (if (= id +net-sockets+)
+            (net-fail +e-mfile+)
+            (progn (setf (aref *net-efd-count* id) initval
+                         (aref *net-efd-sem* id) (if (= semaphore 0) 0 1))
+                   id)))))
+
 (defun net-close (id)
   "socket ID closed -> 0; EBADF when it is not open"
   (declare (type u32 id))
-  (if (not (net-socket-p id))
-      (net-fail +e-badf+)
-      (if (net-host-p id)
-          (net-host-close id)
-          (progn (unless (net-raw-p id) (loopnet-close (aref *net-handle* id)))
-                 (setf (aref *net-used* id) 0)
-                 0))))
+  (cond ((not (net-socket-p id)) (net-fail +e-badf+))
+        ((net-eventfd-p id)
+         (setf (aref *net-used* id) 0 (aref *net-efd-count* id) 0 (aref *net-efd-sem* id) 0)
+         (net-changed)
+         0)
+        ((net-host-p id) (net-host-close id))
+        (t (unless (net-raw-p id) (loopnet-close (aref *net-handle* id)))
+           (setf (aref *net-used* id) 0)
+           0)))
 
 (defun net-family-ok-p (id)
   "T when the call's address is of socket ID's domain"
@@ -454,6 +509,7 @@
   (declare (type u32 id))
   (when (and (/= *net-bind-a4* 0) (= *net-family* +net-inet+) (= *net-a4* 0)) (setq *net-a4* *net-bind-a4*))
   (cond ((not (net-socket-p id)) (net-fail +e-badf+))
+        ((net-eventfd-p id) (net-fail +e-notsock+))
         ((not (net-family-ok-p id)) (net-fail +e-afnosupport+))
         ((net-host-p id) (net-host-bind id))
         (t (let ((a (net-loop-a4)))
@@ -472,6 +528,7 @@
    address the backend cannot reach; the backend's refusals (ECONNREFUSED, EISCONN)"
   (declare (type u32 id))
   (cond ((not (net-socket-p id)) (net-fail +e-badf+))
+        ((net-eventfd-p id) (net-fail +e-notsock+))
         ((not (net-family-ok-p id)) (net-fail +e-afnosupport+))
         ((net-host-p id) (net-host-connect id))
         (t (let ((a (net-loop-a4)))
@@ -490,6 +547,7 @@
   (declare (type u32 id backlog))
   (cond
     ((not (net-socket-p id)) (net-fail +e-badf+))
+    ((net-eventfd-p id) (net-fail +e-notsock+))
     ((net-raw-p id) (net-fail +e-opnotsupp+))
     ((net-host-p id) (net-host-listen id backlog))
     (t
@@ -505,6 +563,7 @@
   (declare (type u32 id))
   (cond
     ((not (net-socket-p id)) (net-fail +e-badf+))
+    ((net-eventfd-p id) (net-fail +e-notsock+))
     ((net-raw-p id) (net-fail +e-opnotsupp+))
     ((net-host-p id) (net-host-accept id))
     (t
@@ -525,6 +584,7 @@
    datagram's). FLAGS are Linux's MSG flags; none changes what a backend does, which never blocks"
   (declare (type u32 id src n flags to))
   (cond ((not (net-socket-p id)) (net-fail +e-badf+))
+        ((net-eventfd-p id) (net-eventfd-send id src n))
         ((net-raw-p id) (net-raw-send id n to))
         ((and (= to 1) (= (aref *net-type* id) +net-dgram+) (not (net-family-ok-p id))) (net-fail +e-afnosupport+))
         ((net-host-p id) (net-host-send id src n flags to))
@@ -541,6 +601,7 @@
   (declare (type u32 id dst n flags))
   (cond
     ((not (net-socket-p id)) (net-fail +e-badf+))
+    ((net-eventfd-p id) (net-eventfd-recv id dst n))
     ((net-raw-p id) (net-fail +e-again+))
     ((net-host-p id) (net-host-recv id dst n flags))
     (t
@@ -556,21 +617,24 @@
   (declare (type u32 id how))
   (if (not (net-socket-p id))
       (net-fail +e-badf+)
-      (let ((v (cond ((net-host-p id) (net-host-shutdown id how))
-                     ((not (net-raw-p id)) (net-loop-answer (loopnet-shutdown (aref *net-handle* id) how)))
-                     ((> how 2) (net-fail +e-inval+))
-                     ((/= (aref *net-state* id) +net-st-connected+) (net-fail +e-notconn+))
-                     (t 0))))
-        (declare (type u32 v))
-        (unless (= v +net-fail+)
-          (unless (= how 1) (setf (aref *net-shut-rd* id) 1))
-          (unless (= how 0) (setf (aref *net-shut-wr* id) 1)))
-        v)))
+      (if (net-eventfd-p id)
+          (net-fail +e-notsock+)
+          (let ((v (cond ((net-host-p id) (net-host-shutdown id how))
+                         ((not (net-raw-p id)) (net-loop-answer (loopnet-shutdown (aref *net-handle* id) how)))
+                         ((> how 2) (net-fail +e-inval+))
+                         ((/= (aref *net-state* id) +net-st-connected+) (net-fail +e-notconn+))
+                         (t 0))))
+            (declare (type u32 v))
+            (unless (= v +net-fail+)
+              (unless (= how 1) (setf (aref *net-shut-rd* id) 1))
+              (unless (= how 0) (setf (aref *net-shut-wr* id) 1)))
+            v))))
 
 (defun net-name (id)
   "socket ID's own address into the call's address -> 0 (the any address and port 0 when it is not bound)"
   (declare (type u32 id))
   (cond ((not (net-socket-p id)) (net-fail +e-badf+))
+        ((net-eventfd-p id) (net-fail +e-notsock+))
         ((net-host-p id) (net-host-name id 0))
         (t (if (net-raw-p id)
                (setq *loopnet-addr* 0 *loopnet-port* 0)
@@ -583,6 +647,7 @@
   (declare (type u32 id))
   (cond
     ((not (net-socket-p id)) (net-fail +e-badf+))
+    ((net-eventfd-p id) (net-fail +e-notsock+))
     ((net-host-p id) (net-host-name id 1))
     (t
       (let ((v (cond ((not (net-raw-p id)) (net-loop-answer (loopnet-peer-name (aref *net-handle* id))))
@@ -598,6 +663,7 @@
   "the bytes a recv of socket ID would read now (FIONREAD): a stream's held bytes, the next datagram's size"
   (declare (type u32 id))
   (cond ((not (net-socket-p id)) (net-fail +e-badf+))
+        ((net-eventfd-p id) (if (> (aref *net-efd-count* id) 0) 8 0))
         ((net-raw-p id) 0)
         ((net-host-p id) (net-host-pending id))
         (t (loopnet-pending (aref *net-handle* id)))))
@@ -610,6 +676,10 @@
   (declare (type u32 id))
   (cond
     ((not (net-socket-p id)) +net-pollnval+)
+    ((net-eventfd-p id)
+     (let ((c (aref *net-efd-count* id)))
+       (declare (type u64 c))
+       (logior (if (> c 0) +net-pollin+ 0) (if (< c +net-efd-max+) +net-pollout+ 0))))
     ((net-raw-p id) (logior +net-pollout+ (if (= (aref *net-err* id) 0) 0 +net-pollerr+)))
     ((net-host-p id) (net-host-events id))
     ((and (= (aref *net-type* id) +net-stream+) (<= (aref *net-state* id) +net-st-bound+))
@@ -638,25 +708,25 @@
    address) -> 0. ENOPROTOOPT for an option the state does not know or cannot set (read only, a
    timeout: NET-SET-TIMEO, linger: NET-SET-LINGER); EINVAL for a group that is not multicast"
   (declare (type u32 id level name value))
-  (if (not (net-socket-p id))
-      (net-fail +e-badf+)
-      (let ((k (net-opt-kind level name)))
-        (declare (type u32 k))
-        (cond ((or (= k +net-opt-int+) (= k +net-opt-addr4+))
-               (setf (aref *net-opt* (+ (* id +net-opt-slots+) (net-opt-slot level name))) value)
-               (if (net-host-p id) (net-host-setopt id level name value) 0))
-              ((= k +net-opt-mreq+)
-               (cond ((/= (ash value -28) #xE) (net-fail +e-inval+))
-                     ((net-host-p id) (net-host-setopt id level name value))
-                     (t 0)))
-              ((or (= k +net-opt-mreq6+) (= k +net-opt-noop+)) 0)
-              (t (net-fail +e-noprotoopt+))))))
+  (cond ((not (net-socket-p id)) (net-fail +e-badf+))
+        ((net-eventfd-p id) (net-fail +e-notsock+))
+        (t (let ((k (net-opt-kind level name)))
+             (declare (type u32 k))
+             (cond ((or (= k +net-opt-int+) (= k +net-opt-addr4+))
+                    (setf (aref *net-opt* (+ (* id +net-opt-slots+) (net-opt-slot level name))) value)
+                    (if (net-host-p id) (net-host-setopt id level name value) 0))
+                   ((= k +net-opt-mreq+)
+                    (cond ((/= (ash value -28) #xE) (net-fail +e-inval+))
+                          ((net-host-p id) (net-host-setopt id level name value))
+                          (t 0)))
+                   ((or (= k +net-opt-mreq6+) (= k +net-opt-noop+)) 0)
+                   (t (net-fail +e-noprotoopt+)))))))
 
 (defun net-set-linger (id on secs)
   (declare (type u32 id on secs))
-  (if (not (net-socket-p id))
-      (net-fail +e-badf+)
-      (progn (setf (aref *net-linger-on* id) (if (= on 0) 0 1) (aref *net-linger-secs* id) secs) 0)))
+  (cond ((not (net-socket-p id)) (net-fail +e-badf+))
+        ((net-eventfd-p id) (net-fail +e-notsock+))
+        (t (setf (aref *net-linger-on* id) (if (= on 0) 0 1) (aref *net-linger-secs* id) secs) 0)))
 
 (defun net-linger-secs (id) (declare (type u32 id)) (aref *net-linger-secs* id))
 
@@ -673,28 +743,28 @@
    acceptconn, error, noop and linger's on) or *NET-OPT-USEC* (a timeout) -> 0. The pending error is
    cleared by its read. ENOPROTOOPT for one the state does not know, and for a membership"
   (declare (type u32 id level name))
-  (if (not (net-socket-p id))
-      (net-fail +e-badf+)
-      (let ((k (net-opt-kind level name)))
-        (declare (type u32 k))
-        (setq *net-opt-value* 0)
-        (cond ((or (= k +net-opt-int+) (= k +net-opt-addr4+))
-               (setq *net-opt-value* (aref *net-opt* (+ (* id +net-opt-slots+) (net-opt-slot level name)))) 0)
-              ((= k +net-opt-linger+) (setq *net-opt-value* (aref *net-linger-on* id)) 0)
-              ((= k +net-opt-rcvtimeo+) (setq *net-opt-usec* (aref *net-rcvtimeo* id)) 0)
-              ((= k +net-opt-sndtimeo+) (setq *net-opt-usec* (aref *net-sndtimeo* id)) 0)
-              ((= k +net-opt-type+) (setq *net-opt-value* (aref *net-type* id)) 0)
-              ((= k +net-opt-protocol+) (setq *net-opt-value* (aref *net-proto* id)) 0)
-              ((= k +net-opt-domain+) (setq *net-opt-value* (aref *net-domain* id)) 0)
-              ((= k +net-opt-acceptconn+)
-               (setq *net-opt-value* (if (= (aref *net-state* id) +net-st-listening+) 1 0)) 0)
-              ((= k +net-opt-error+)
-               (setq *net-opt-value* (aref *net-err* id))
-               (setf (aref *net-err* id) 0)
-               (when (and (= *net-opt-value* 0) (net-host-p id)) (setq *net-opt-value* (net-host-error id)))
-               0)
-              ((= k +net-opt-noop+) 0)
-              (t (net-fail +e-noprotoopt+))))))
+  (cond ((not (net-socket-p id)) (net-fail +e-badf+))
+        ((net-eventfd-p id) (net-fail +e-notsock+))
+        (t (let ((k (net-opt-kind level name)))
+             (declare (type u32 k))
+             (setq *net-opt-value* 0)
+             (cond ((or (= k +net-opt-int+) (= k +net-opt-addr4+))
+                    (setq *net-opt-value* (aref *net-opt* (+ (* id +net-opt-slots+) (net-opt-slot level name)))) 0)
+                   ((= k +net-opt-linger+) (setq *net-opt-value* (aref *net-linger-on* id)) 0)
+                   ((= k +net-opt-rcvtimeo+) (setq *net-opt-usec* (aref *net-rcvtimeo* id)) 0)
+                   ((= k +net-opt-sndtimeo+) (setq *net-opt-usec* (aref *net-sndtimeo* id)) 0)
+                   ((= k +net-opt-type+) (setq *net-opt-value* (aref *net-type* id)) 0)
+                   ((= k +net-opt-protocol+) (setq *net-opt-value* (aref *net-proto* id)) 0)
+                   ((= k +net-opt-domain+) (setq *net-opt-value* (aref *net-domain* id)) 0)
+                   ((= k +net-opt-acceptconn+)
+                    (setq *net-opt-value* (if (= (aref *net-state* id) +net-st-listening+) 1 0)) 0)
+                   ((= k +net-opt-error+)
+                    (setq *net-opt-value* (aref *net-err* id))
+                    (setf (aref *net-err* id) 0)
+                    (when (and (= *net-opt-value* 0) (net-host-p id)) (setq *net-opt-value* (net-host-error id)))
+                    0)
+                   ((= k +net-opt-noop+) 0)
+                   (t (net-fail +e-noprotoopt+)))))))
 
 ;;; ---- the poll set ------------------------------------------------------------------------------
 ;;; A machine fills the set from its pollfd array or its fd_set words (NET-POLL-CLEAR, NET-POLL-ADD), asks

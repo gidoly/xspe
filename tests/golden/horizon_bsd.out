@@ -170,8 +170,57 @@ StartMonitoring: 0
 ok: StartMonitoring
 Sysctl: 0 FFFFFFFF 0000005F 00000000
 ok: Sysctl -> -1 / EOPNOTSUPP
-EventFd: 0 FFFFFFFF 0000005F 00000000
-ok: EventFd -> -1 / EOPNOTSUPP
+EventFd(0, bad flags): 0 FFFFFFFF 00000016 00000000
+ok: EventFd unknown flags -> EINVAL
+EventFd(3, NONBLOCK): 0 00000000 00000000 00000003
+ok: EventFd returns valid fd
+Fcntl F_GETFL: 0 00000800 00000000 00000000
+ok: EventFd NONBLOCK reflected in F_GETFL
+Poll efd: 0 00000001 00000000 00000000
+ok: EventFd Poll before Read: IN|OUT
+Write efd: 0 00000008 00000000 00000018
+ok: EventFd Write 4 -> 8
+Write efd 0: 0 00000008 00000000 00000018
+ok: EventFd Write 0 -> 8 no-op
+Write efd short: 0 FFFFFFFF 00000016 00000018
+ok: EventFd short Write -> EINVAL
+Write efd max: 0 FFFFFFFF 00000016 00000018
+ok: EventFd Write UINT64_MAX -> EINVAL
+Read efd: 0 00000008 00000000 00000019
+ok: EventFd Read -> 8, value 7
+Read efd empty: 0 FFFFFFFF 0000000B 00000019
+ok: EventFd nonblock Read empty -> EAGAIN
+Poll efd empty: 0 00000000 00000000 00000000
+ok: EventFd Poll after drain: 0 ready for IN
+Write efd full: 0 00000008 00000000 00000018
+ok: EventFd Write max -> 8
+Write efd overflow: 0 FFFFFFFF 0000000B 00000018
+ok: EventFd nonblock overflow Write -> EAGAIN
+RecvFrom efd: 0 00000008 00000000 00000000
+ok: EventFd RecvFrom leaves addr untouched (addrlen 0)
+Close efd: 0 00000000 00000000 DEADBEEF
+ok: EventFd Close
+EventFd(2, SEMAPHORE|NONBLOCK): 0 00000000 00000000 00000002
+Read sem 1: 0 00000008 00000000 00000019
+ok: EventFd semaphore Read 1 -> 1
+Read sem 2: 0 00000008 00000000 00000019
+ok: EventFd semaphore Read 2 -> 1
+Read sem 3: 0 FFFFFFFF 0000000B 00000019
+ok: EventFd semaphore Read 3 -> EAGAIN
+Close sem: 0 00000000 00000000 DEADBEEF
+EventFd(0, blocking): 0 00000000 00000000 00000000
+ok: EventFd blocking Read empty parks
+Write efd t1: 0 00000008 00000000 00000018
+ok: EventFd Write from thread 1 wakes thread 0
+Read efd t0: 0 00000008 00000000 00000019
+ok: EventFd blocking Read resumes with 9
+Write efd near-max: 0 00000008 00000000 00000018
+ok: EventFd blocking Write overflow parks
+Read efd t1: 0 00000008 00000000 00000019
+ok: EventFd Read from thread 1 wakes blocked writer
+Write efd t0: 0 00000008 00000000 00000018
+ok: EventFd blocking Write resumes -> 8
+Close blocking efd: 0 00000000 00000000 DEADBEEF
 RegisterResourceStatisticsName: 0 00000000 00000000 00000000
 ok: RegisterResourceStatisticsName -> 0
 ok: bsd-send/bsd-recv null buf with size > 0 -> -EFAULT

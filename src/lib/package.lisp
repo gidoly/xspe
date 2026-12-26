@@ -235,7 +235,7 @@
     #:net-changed #:net-socket-p #:net-domain #:net-type #:net-proto #:net-nonblock #:net-set-nonblock
     #:net-rcvtimeo #:net-sndtimeo #:net-addr-none #:net-addr-v4 #:net-addr-v6 #:net-v4-mapped-p #:net-v4
     #:net-addr-any-p #:net-addr-loopback-p #:net-addr-multicast-p #:net-addr-broadcast-p #:net-addr-lan-p
-    #:net-reset #:net-open #:net-close #:net-bind #:net-connect #:net-listen #:net-accept #:net-send #:net-recv
+    #:net-reset #:net-open #:net-eventfd #:net-eventfd-p #:net-close #:net-bind #:net-connect #:net-listen #:net-accept #:net-send #:net-recv
     #:net-shutdown #:net-name #:net-peer-name #:net-pending #:net-events #:net-opt-kind #:net-timeval
     #:net-setopt #:net-set-linger #:net-linger-secs #:net-set-timeo #:net-getopt #:net-poll-clear
     #:net-poll-add #:net-poll #:*net-raw-lost* #:net-raw-p

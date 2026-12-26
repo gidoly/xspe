@@ -163,4 +163,38 @@ sockets opened 00000020
 one more FFFFFFFF error 18
 changes counted 0000001E
 open after the reset 00000000
+eventfd invalid initval FFFFFFFF error 16
+eventfd open 00000000
+eventfd events empty 00000004
+eventfd pending empty 00000000
+eventfd read empty FFFFFFFF error 0B
+eventfd short read FFFFFFFF error 16
+eventfd short write FFFFFFFF error 16
+eventfd write u64max FFFFFFFF error 16
+eventfd write 0 00000008
+eventfd events after 0 00000004
+eventfd write 5 00000008
+eventfd write 7 00000008
+eventfd events full 00000005
+eventfd pending full 00000008
+eventfd overflow FFFFFFFF error 0B
+eventfd read 00000008
+eventfd read val 0000000C
+eventfd events drained 00000004
+eventfd bind FFFFFFFF error 58
+eventfd listen FFFFFFFF error 58
+eventfd setopt FFFFFFFF error 58
+eventfd set-linger FFFFFFFF error 58
+eventfd getopt FFFFFFFF error 58
+eventfd-p open 00000001
+eventfd close 00000000
+eventfd-p closed 00000000
+eventfd-p fail 00000000
+eventfd sem read 1 00000008
+eventfd sem val 1 00000001
+eventfd sem read 2 00000008
+eventfd sem val 2 00000001
+eventfd sem read 3 FFFFFFFF error 0B
+eventfd in off mode 00000000
+eventfd off read 00000008
 [exit 0]
