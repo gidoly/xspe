@@ -291,8 +291,8 @@
                    (,(slot "CS-LDS") x) lds-dwords)
              (mx-comp-iface (,(slot "IFACE") x) (,(slot "IN-MAP") x) (,(slot "IN-SCALE") x)
                             (,(slot "OUT-WORD") x) (,(slot "OUT-REG") x))
-             (setq loaded ,(if sm86 `(mx-comp-load-code128 code (,(slot "CODE") x) 4096)
-                                    `(mx-comp-load-code64 code (,(slot "CODE") x) 8192)))
+             (setq loaded ,(if sm86 `(mx-comp-load-code128 code (,(slot "CODE") x) 8192)
+                                    `(mx-comp-load-code64 code (,(slot "CODE") x) 16384)))
              (if (= loaded 0)
                  (setf (,(slot "WHY") x) 255)
                  (progn

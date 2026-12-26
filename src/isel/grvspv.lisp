@@ -294,8 +294,8 @@
 ;;; ---- the run time's state
 
 (defconstant +gs-bindings+ 16 "storage buffer bindings 0 .. 15")
-(defconstant +gs-consts+ 1024 "constants made in a module at most (a power of two)")
-(defconstant +gs-phis+ 4096 "θ values carried at once (nested loops' together)")
+(defconstant +gs-consts+ 4096 "constants made in a module at most (a power of two)")
+(defconstant +gs-phis+ 16384 "θ values carried at once (nested loops' together)")
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(grvspv-compile grvspv-compile-stage grvspv-compile-iface grvspv-compile-spvxl grvspv-compile-vs grvspv-compile-gs grvspv-compile-fs
@@ -322,11 +322,11 @@
          (type (simple-array u32 (20)) *gs-cbank* *gs-cbank-used* *gs-cbank-size*)
          (type (simple-array u32 (8)) *gs-sto-var* *gs-sto-img* *gs-sto-meta*)
          (type (simple-array u32 (128)) *gs-out-comp*)
-         (type (simple-array (unsigned-byte 64) (1024)) *gs-ckey*)
-         (type (simple-array u32 (1024)) *gs-cid* *gs-const-pool-data* *gs-const-pool-ids*)
+         (type (simple-array (unsigned-byte 64) (4096)) *gs-ckey*)
+         (type (simple-array u32 (4096)) *gs-cid*) (type (simple-array u32 (1024)) *gs-const-pool-data* *gs-const-pool-ids*)
          (type (simple-array u64 (512)) *gs-c64val*)
          (type (simple-array u32 (512)) *gs-c64cid*)
-         (type (simple-array u32 (4096)) *gs-phi-at*)
+         (type (simple-array u32 (16384)) *gs-phi-at*)
          (type u32 *grvspv-why* *grvspv-why-kind* *gs-block* *gs-cn* *gs-c64n* *gs-float* *gs-int64* *gs-float64*
                *gs-ban-srem* *gs-spec-wg* *gs-spec-wg-id* *gs-spec-wg-default* *gs-approx* *gs-phi-n* *gs-main*
                *gs-glsl* *gs-t-void* *gs-t-fn* *gs-t-u32* *gs-t-i32* *gs-t-u64* *gs-t-bool* *gs-t-f32* *gs-t-f64* *gs-t-v2f32*
@@ -356,11 +356,11 @@
   (u32 8 *gs-sto-var* *gs-sto-img* *gs-sto-meta*)
   (u32 128 *gs-out-comp*)
   ((unsigned-byte 8) 32 *gs-out-dirty* *gs-smp-pre-seen*)
-  ((unsigned-byte 64) 1024 *gs-ckey*)
-  (u32 1024 *gs-cid* *gs-const-pool-data* *gs-const-pool-ids*)
+  ((unsigned-byte 64) 4096 *gs-ckey*)
+  (u32 4096 *gs-cid*) (u32 1024 *gs-const-pool-data* *gs-const-pool-ids*)
   (u64 512 *gs-c64val*)
   (u32 512 *gs-c64cid*)
-  (u32 4096 *gs-phi-at*))
+  (u32 16384 *gs-phi-at*))
 (defmacro define-gs-u32s (&rest names)
   `(progn ,@(loop for n in names collect `(defparameter ,n 0))))
 (define-gs-u32s *grvspv-why* *grvspv-why-kind* *gs-block* *gs-cn* *gs-c64n* *gs-float* *gs-int64* *gs-float64*
@@ -404,12 +404,12 @@
 (defun gs-const (code bits)
   "the id of the constant BITS of kind CODE (0 u32, 1 bool, 2 f32), made once"
   (declare (type u32 code bits))
-  (let ((key (logior (ash code 32) bits)) (h (logand (wrap 32 (* (logxor bits (* code 40503)) 2654435761)) 1023)))
+  (let ((key (logior (ash code 32) bits)) (h (logand (wrap 32 (* (logxor bits (* code 40503)) 2654435761)) (- +gs-consts+ 1))))
     (declare (type (unsigned-byte 64) key) (type u32 h))
     (loop
       (when (= (aref *gs-cid* h) 0) (return))
       (when (= (aref *gs-ckey* h) key) (return-from gs-const (aref *gs-cid* h)))
-      (setq h (logand (+ h 1) 1023)))
+      (setq h (logand (+ h 1) (- +gs-consts+ 1))))
     (when (>= *gs-cn* (- +gs-consts+ 1))
       (gs-refuse 4 0)
       (return-from gs-const 0))
@@ -1852,7 +1852,7 @@
   (declare (type u32 stage))
   (let ((m *gs-m*))
     (isa.spirv::sps-clear-module m)
-    (dotimes (i 1024) (setf (aref *gs-cid* i) 0 (aref *gs-ckey* i) 0))
+    (dotimes (i +gs-consts+) (setf (aref *gs-cid* i) 0 (aref *gs-ckey* i) 0))
     (dotimes (i 512) (setf (aref *gs-c64cid* i) 0 (aref *gs-c64val* i) 0))
     (dotimes (i +gs-bindings+) (setf (aref *gs-sb* i) 0 (aref *gs-sb-len* i) 0))
     (setf (aref *gs-sb-ptr* 0) 0 (aref *gs-sb-ptr* 1) 0)

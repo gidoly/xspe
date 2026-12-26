@@ -36,7 +36,7 @@
          (,(if spv 'define-spv-translator 'define-dxil-translator) ,name :isa isa.nvsass::sm86
           :combine isa.nvsass:*sm86-modifier-sets* :decode isa.nvsass:sm86-decode :guard isa.nvsass:sm86-guard
           :io (:in isa.nvsass::ain :out isa.nvsass::aout :sv isa.nvsass::sv) :track-handle isa.nvsass:sm86-track-handle
-          :names ,isa.nvsass:*sm86-xl-names*
+          :names ,isa.nvsass:*sm86-xl-names* :code-words 8192
           :hosts ,(or hosts (if spv '(:spv-float-flush-any :spv-float-any) '(:dxil-float-flush-any :dxil-float-any)))
           ,@(if spv `(:device-modes ,device-modes :uniform-range 16384
                       :arrays ((isa.nvsass::*sm86-cb* :bank-words 16384 :set 1 :storage 2 :banks 18)))

@@ -521,7 +521,8 @@
                   ((and (consp op) (eq (car op) :quad))
                    (node `(grv ,(if (eq (second op) :swap) "quad-swap" "quad-bcast") (- a 1) :imm ,(third op))))
                   ((or (eq op :shfl) (eq op :ballot) (eq op :warp-active))
-                   `(cond ((/= (,(s "GUARD-NODE") x) 0) (,(s "FAIL") x ,+gpuxl-why-guard+) 1) ((= (,(s "DRY") x) 1) 1)
+                   `(cond ((and (/= (,(s "GUARD-NODE") x) 0) ,(if (eq op :shfl) `(not (grv-node-uniform-p (- (,(s "GUARD-NODE") x) 1))) t)) (,(s "FAIL") x ,+gpuxl-why-guard+) 1)
+                          ((= (,(s "DRY") x) 1) 1)
                           (t (+ 1 ,(cond ((eq op :shfl) '(grv "shfl" (- a 1) (- b 1)))
                                          ((eq op :ballot) '(grv "ballot" (- a 1)))
                                          (t '(grv "ballot" (grv "const" :imm 1))))))))
@@ -539,7 +540,7 @@
                                            1))
                      (:lds-load `(if (= (,(s "DRY") x) 1) 1 (,(s "NOTE-LOAD") x (grv "lds-load" (,(s "MEM") x) (- a 1)))))
                      (:lds-store `(if (= (,(s "DRY") x) 1) 1 (progn (,(s "FLUSH-WIN-LDS") x) (setf (,(s "MEM") x) (grvxl-guarded-lds-store (,(s "MEM") x) (,(s "GUARD-NODE") x) (- a 1) (- b 1))) 1)))
-                     (:barrier `(cond ((/= (,(s "GUARD-NODE") x) 0) (,(s "FAIL") x ,+gpuxl-why-guard+))
+                     (:barrier `(cond ((and (/= (,(s "GUARD-NODE") x) 0) (not (grv-node-uniform-p (- (,(s "GUARD-NODE") x) 1)))) (,(s "FAIL") x ,+gpuxl-why-guard+))
                                       ((and (= (,(s "HARNESS") x) 0)
                                             (/= (,(s "STAGE") x) (gfx-code shade-stage compute))
                                             (/= (,(s "STAGE") x) (gfx-code shade-stage task))
@@ -911,8 +912,8 @@
                      ,(gpuxl-arr-slot 'tex-has-dim :u8 20) ,(gpuxl-arr-slot 'tex-key :u32 15)
                      (win-used 0 :type u1) (win-written 0 :type u1) ,(gpuxl-arr-slot 'win-lds :u32 64) (nwin-ld 0 :type u32)
                      (hbase 0 :type u32) (mem 0 :type u32) (cur-part 0 :type u8)
-                     ,(gpuxl-arr-slot 'live-kind :u8 256) ,(gpuxl-arr-slot 'live-idx :u32 256)
-                     (nvars 0 :type u32) ,(gpuxl-arr-slot 'save-vals :u32 3072)
+                     ,(gpuxl-arr-slot 'live-kind :u8 512) ,(gpuxl-arr-slot 'live-idx :u32 512)
+                     (nvars 0 :type u32) ,(gpuxl-arr-slot 'save-vals :u32 7168)
                      ,@(grvxl-flow-slots code-words (and (not rdna-p) (core::find-stack isa nil))))
 
                    ,@(gpuxl-table-def-forms tab flat)
@@ -1435,14 +1436,14 @@
                      "Balanced binary gamma tree dispatching active block BLK in [LO, HI)."
                      (declare (type ,(s "XL") x) (type u32 lo hi n blk depth))
                      (cond
-                       ((>= depth 11) (,(s "FAIL") x ,+gpuxl-why-room+))
+                       ((>= depth 13) (,(s "FAIL") x ,+gpuxl-why-room+))
                        ((<= (- hi lo) 1)
                         (,(s "EMIT-BLOCK") x lo n)
                         (,(s "FLUSH-WIN-LDS") x))
                        (t
                         (let* ((mid (ash (+ lo hi) -1))
                                (nv (,(s "NVARS") x))
-                               (sb (* depth 256))
+                               (sb (* depth 512))
                                (p (grv "ult" blk (grv "const" :imm mid))))
                           (declare (type u32 mid nv sb p))
                           (dotimes (k nv) (setf (aref (,(s "SAVE-VALS") x) (+ sb k)) (,(s "LIVE-GET") x k)))
@@ -1624,7 +1625,7 @@
                      (declare (type ,(s "XL") x) (type u8 kind) (type u32 idx))
                      (let ((nv (,(s "NVARS") x)))
                        (declare (type u32 nv))
-                       (if (>= nv 252)
+                       (if (>= nv 508)
                            (,(s "FAIL") x ,+gpuxl-why-room+)
                            (setf (aref (,(s "LIVE-KIND") x) nv) kind
                                  (aref (,(s "LIVE-IDX") x) nv) idx

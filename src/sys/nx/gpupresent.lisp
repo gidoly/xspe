@@ -43,14 +43,14 @@
         `(progn
            (define-handle-tracker mxdx12::mx-dx12-track-handle
              :isa isa.nvsass::sm53 :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard
-             :skip isa.nvsass::sm53-sched-p :code-words 8192 :arrays ((isa.nvsass::*sm53-cb* 16384)))
+             :skip isa.nvsass::sm53-sched-p :code-words 16384 :arrays ((isa.nvsass::*sm53-cb* 16384)))
            (define-grv-translator mxdxil :isa isa.nvsass::sm53 :hosts ,dxil-hosts
              :backend :dxil :uniform-range 65536
              :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
              :combine isa.nvsass::*sm53-modifier-sets* :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th :sv isa.nvsass::sv)
              :track-handle mxdx12::mx-dx12-track-handle :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
              :const-read dev.gpu.nvgpu:mx-vk-const-word
-             :code-words 8192
+             :code-words 16384
              :names ,isa.nvsass:*sm53-xl-names*))
         `(define-sm86-translator mxdxil :ir :dxil :hosts ,dxil-hosts))))
 
@@ -247,8 +247,8 @@
     (dev.gpu.nvgpu::mx-comp-iface (isel::mxdxil-iface x) (isel::mxdxil-in-map x) (isel::mxdxil-in-scale x)
                                   (isel::mxdxil-out-word x) (isel::mxdxil-out-reg x))
     (setq loaded (isel::mx-dx12-sm53
-                  (dev.gpu.nvgpu::mx-comp-load-code64 code (isel::mxdxil-code x) 8192)
-                  (dev.gpu.nvgpu::mx-comp-load-code128 code (isel::mxdxil-code x) 4096)))
+                  (dev.gpu.nvgpu::mx-comp-load-code64 code (isel::mxdxil-code x) 16384)
+                  (dev.gpu.nvgpu::mx-comp-load-code128 code (isel::mxdxil-code x) 8192)))
     (if (= loaded 0)
         (setf (isel::mxdxil-why x) 255)
         (progn

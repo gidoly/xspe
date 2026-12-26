@@ -623,8 +623,8 @@
 (defconstant +grv-uniform+ 1 "a flag: the value is the same in every lane")
 (defconstant +grv-live+ 2 "a flag: a root reaches it")
 
-(define-grv-tables (unsigned-byte 16) 0 (*grv-kind* :nodes) (*grv-region* :nodes))
-(define-grv-tables (unsigned-byte 8) 0 (*grv-type* :nodes) (*grv-flags* :nodes) (*grv-nargs* :nodes))
+(define-grv-tables (unsigned-byte 16) 0 (*grv-kind* :nodes) (*grv-region* :nodes) (*grv-nargs* :nodes))
+(define-grv-tables (unsigned-byte 8) 0 (*grv-type* :nodes) (*grv-flags* :nodes))
 (define-grv-tables (unsigned-byte 32) 0 (*grv-arg0* :nodes) (*grv-args* :args)
   (*grv-table* :table "node + 1 in each used slot, 0 free"))
 (define-grv-tables (unsigned-byte 64) 0 (*grv-imm* :nodes))
@@ -635,7 +635,7 @@
          (type (simple-array (unsigned-byte 16) (4096)) *grv-rg-parent* *grv-rg-nres*)
          (type (simple-array (unsigned-byte 32) (4096)) *grv-rg-owner* *grv-rg-first* *grv-rg-end* *grv-rg-res*
                *grv-rg-args*)
-         (type (simple-array (unsigned-byte 32) (256)) *grv-stage*)
+         (type (simple-array (unsigned-byte 32) (512)) *grv-stage*)
          (type (simple-array (unsigned-byte 64) (64)) *grv-bank-key*)
          (type (simple-array (unsigned-byte 32) (64)) *grv-bank-base* *grv-bank-size* *grv-bank-tbl*)
          (type u32 *grv-n* *grv-nargs-used* *grv-nroots* *grv-full* *grv-cse* *grv-folded* *grv-nregions* *grv-cur*
@@ -668,7 +668,7 @@
   "where its results start in *GRV-ARGS*")
 (defvar *grv-rg-args* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
   "a θ body's: where its ARG nodes start in *GRV-ARGS* (+GRV-NONE+ in a slot not made)")
-(defvar *grv-stage* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+(defvar *grv-stage* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
   "the operands of a node of many (GRV-STAGE), or a region's results")
 (defparameter *grv-nregions* 1)
 (defparameter *grv-cur* 0 "the region nodes are made in")
@@ -992,7 +992,7 @@
 (defun grv-stage (k x)
   "operand K of the next node of many (or result K of the region closed next) is X"
   (declare (type u32 k x))
-  (if (< k 256)
+  (if (< k 512)
       (setf (aref *grv-stage* k) x)
       (setq *grv-full* 1))
   x)
@@ -1000,7 +1000,7 @@
 (defun grv-make-n (kind type imm n)
   "a node of N operands, *GRV-STAGE*'s first N, never found made (0 and *GRV-FULL* at a capacity)"
   (declare (type u32 kind type n) (type u64 imm))
-  (when (or (= *grv-full* 1) (> n 256) (>= *grv-n* +grv-nodes+) (> (+ *grv-nargs-used* n) +grv-args+))
+  (when (or (= *grv-full* 1) (> n 512) (>= *grv-n* +grv-nodes+) (> (+ *grv-nargs-used* n) +grv-args+))
     (setq *grv-full* 1)
     (return-from grv-make-n 0))
   (let ((x *grv-n*) (at *grv-nargs-used*))
@@ -1026,7 +1026,7 @@
 (defun grv-region-close (r n)
   "region R ends, its results *GRV-STAGE*'s first N; its parent is current again"
   (declare (type u32 r n))
-  (when (or (= r 0) (> n 256) (> (+ *grv-nargs-used* n) +grv-args+))
+  (when (or (= r 0) (> n 512) (> (+ *grv-nargs-used* n) +grv-args+))
     (setq *grv-full* 1 *grv-cur* (aref *grv-rg-parent* r))
     (return-from grv-region-close nil))
   (let ((at *grv-nargs-used*))
@@ -1368,6 +1368,24 @@
     n))
 
 (defun grv-uniform-p (x) (declare (type u32 x)) (/= (logand (aref *grv-flags* x) +grv-uniform+) 0))
+
+(defun grv-node-uniform-p (x &optional (depth 0))
+  "Conservative eager workgroup-uniformity check on RVSDG node X using *GRV-UNIFORM-RULE* (valid during construction).
+   Rejects memory loads (load/lds-load/local-load), lane-varying inputs, and CFG/loop nodes (gamma/theta/arg/out)."
+  (declare (type u32 x depth))
+  (if (>= depth 64)
+      nil
+      (let* ((kind (aref *grv-kind* x)) (rule (aref *grv-uniform-rule* kind)))
+        (declare (type u32 kind rule))
+        (cond ((or (= kind (grv-kind "load")) (= kind (grv-kind "lds-load")) (= kind (grv-kind "local-load")) (= kind (grv-kind "image-load"))) nil)
+              ((= rule 1) t)
+              ((= rule 0)
+               (let ((at (aref *grv-arg0* x)) (n (aref *grv-nargs* x)))
+                 (declare (type u32 at n))
+                 (dotimes (k n t)
+                   (unless (grv-node-uniform-p (aref *grv-args* (+ at k)) (+ depth 1))
+                     (return nil)))))
+              (t nil)))))
 (defun grv-live-p (x) (declare (type u32 x)) (/= (logand (aref *grv-flags* x) +grv-live+) 0))
 
 (defmacro grv-write-kind (k)
@@ -2285,7 +2303,7 @@
                 +grv-dropped+ grv-region-into grv-gamma grv-theta-open grv-arg grv-theta grv-out grv-image-store
                 grv-mesh-emit-prim grv-task-emit-mesh
                 grv-join grv-sample grv-sample-reads grv-barrier grv-atomic-add grv-atomic-and grv-atomic-or grv-live-mark
-                grv-live-results grv-dropped-p grv-output-drop grv-dead grv-u grv-set-u grv-uniform-range grv-uniform grv-uniform-p
+                grv-live-results grv-dropped-p grv-output-drop grv-dead grv-u grv-set-u grv-uniform-range grv-uniform grv-uniform-p grv-node-uniform-p
                 grv-live-p grv-has-store-p grv-write-kind grv-write-node
                 grvxl-aligned-word64 grvxl-byte-addr64 grvxl-ubfe32 grvxl-ibfe32 grvxl-bfi grvxl-umulhi grvxl-smulhi grvxl-flush-f32
                 grvxl-storage-at grvxl-table-at grvxl-bank-header grvxl-storage-word *grv-bank-n* grvxl-subword-store grvxl-guarded-store grvxl-guarded-local-store grvxl-local-load grvxl-local-form

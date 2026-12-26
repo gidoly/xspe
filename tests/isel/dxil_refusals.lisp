@@ -146,7 +146,8 @@
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::mov-c isa.nvsass::isetp-i isa.nvsass::fadd-r isa.nvsass::f2i-r
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::sust isa.nvsass::suatom isa.nvsass::sured isa.nvsass::tex isa.nvsass::tld isa.nvsass::txd isa.nvsass::ast
           isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::iadd3-r isa.nvsass::vmnmx isa.nvsass::tld4 isa.nvsass::tld4s isa.nvsass::hadd2-r
-          isa.nvsass::shfl isa.nvsass::vote isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::texs isa.nvsass::ipa isa.nvsass::f2f-r isa.nvsass::pixld isa.nvsass::ldc))
+          isa.nvsass::shfl isa.nvsass::vote isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::texs isa.nvsass::ipa isa.nvsass::f2f-r isa.nvsass::pixld isa.nvsass::ldc
+          isa.nvsass::isetp-r isa.nvsass::bra))
 
 (let ((x (make-sm53dxr-xl)))
   (labels ((sm53-load (insns)
@@ -801,11 +802,14 @@
       (dxr-check "sm53-dxil-cs-s2r-lds-bar-stg"
                  (and (> nb 0) (= (sm53dxr-why x) 0) (= (sm53dxr-win-written x) 1)
                       (dxr-dxbc-p (sm53dxr-words x) nb)))))
-  ;; A conditional rendezvous must not become an unconditional barrier.
+  ;; A divergent conditional rendezvous must not become an unconditional barrier.
   (dolist (op '((isa.nvsass::bar :pred 0 :mode #x80 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
                 (isa.nvsass::sts :rd 0 :ra 255 :offset 1 :size 0)
                 (isa.nvsass::sts :rd 0 :ra 255 :offset 2 :size 2)))
-    (let* ((words (isa.nvsass::sm53-program (list op '(isa.nvsass::exit))))
+    (let* ((words (isa.nvsass::sm53-program
+                   (list '(isa.nvsass::s2r :rd 0 :sr #x21)
+                         '(isa.nvsass::isetp-r :ra 0 :rb 255 :cmp 5 :signed 0 :pred-s 7 :pred-d 0 :pred-dn 7)
+                         op '(isa.nvsass::exit))))
            (n (length words)))
       (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
       (dxr-check (format nil "sm53-dxil-cs-refuse ~S" op)
@@ -845,9 +849,11 @@
     (let ((nb (sm53dxr-translate x n 0 0)))
       (dxr-check "sm53-dxil-cs-shfl-shr-iadd3-bar"
                  (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb)))))
-  ;; Predicated SHFL must be refused cleanly with +gpuxl-why-guard+
+  ;; Predicated SHFL with lane-varying P0 must still be refused with +gpuxl-why-guard+
   (let* ((words (isa.nvsass::sm53-program
-                 '((isa.nvsass::shfl :pred 0 :rd 3 :ra 2 :rb 1 :b28 1 :b29 1 :f30w2 3 :f34w13 #x1F :f48w3 0)
+                 '((isa.nvsass::s2r :rd 0 :sr #x21)
+                   (isa.nvsass::isetp-r :ra 0 :rb 255 :cmp 5 :signed 0 :pred-s 7 :pred-d 0 :pred-dn 7)
+                   (isa.nvsass::shfl :pred 0 :rd 3 :ra 2 :rb 1 :b28 1 :b29 1 :f30w2 3 :f34w13 #x1F :f48w3 0)
                    (isa.nvsass::exit))))
          (n (length words)))
     (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
@@ -1150,6 +1156,46 @@
       (let ((n (grvdxil-compile-iface stage (if (= stage isa.dxil:+dxil-stage-cs+) f-cs f-ps) 0 0 0 0 65536 0 0)))
         (dxr-check (if (= stage isa.dxil:+dxil-stage-cs+) "grvdxil-cs-fp64-ext" "grvdxil-ps-fp64-ext")
                    (and (> n 0) (= *grvdxil-why* 0) (dxr-dxbc-p (isa.dxil:dxm-out *gd-m*) n)
-                        (= (logand (dxr-features (isa.dxil:dxm-out *gd-m*)) #x0021) #x0021)))))))
+                        (= (logand (dxr-features (isa.dxil:dxm-out *gd-m*)) #x0021) #x0021))))))
+  ;; 16. Gap #5: uniform-predicated @P0 SHFL & @P0 BAR.SYNC succeed; lane-varying @P0 (from tid.x) still refuses
+  (setf (sm53dxr-stage x) (gfx-code shade-stage compute))
+  (let* ((words (isa.nvsass::sm53-program
+                 '((isa.nvsass::mov-c :rd 0 :bank 0 :imm 0)
+                   (isa.nvsass::isetp-r :ra 0 :rb 255 :cmp 5 :signed 0 :pred-s 7 :pred-d 0 :pred-dn 7)
+                   (isa.nvsass::shfl :pred 0 :rd 3 :ra 2 :rb 1 :b28 1 :b29 1 :f30w2 3 :f34w13 #x1F :f48w3 7)
+                   (isa.nvsass::bar :pred 0 :mode #x80 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                   (isa.nvsass::stg :rd 3 :ra 12 :offset 0 :size 4 :e 1)
+                   (isa.nvsass::exit))))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (let ((nb (sm53dxr-translate x n 0 0)))
+      (dxr-check "sm53-dxil-cs-uniform-pred-shfl-bar"
+                 (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb)))))
+  (dolist (op '((isa.nvsass::shfl :pred 0 :rd 3 :ra 2 :rb 1 :b28 1 :b29 1 :f30w2 3 :f34w13 #x1F :f48w3 0)
+                (isa.nvsass::bar :pred 0 :mode #x80 :ra 255 :bar-imm 0 :count 255 :count-imm 0)))
+    (let* ((words (isa.nvsass::sm53-program
+                   (list '(isa.nvsass::s2r :rd 0 :sr #x21)
+                         '(isa.nvsass::isetp-r :ra 0 :rb 255 :cmp 5 :signed 0 :pred-s 7 :pred-d 0 :pred-dn 7)
+                         op
+                         '(isa.nvsass::exit))))
+           (n (length words)))
+      (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+      (dxr-check (format nil "sm53-dxil-cs-nonuniform-pred-refuse ~S" (car op))
+                 (and (= (sm53dxr-translate x n 0 0) 0) (= (sm53dxr-why x) +gpuxl-why-guard+)))))
+  ;; 17. Gap #8: CFG with >252 live written registers (R0..R253 + P0 = 255 > 252) translates without +gpuxl-why-room+
+  (let* ((insns (append
+                 '((isa.nvsass::mov-c :rd 0 :bank 0 :imm 0)
+                   (isa.nvsass::isetp-r :ra 0 :rb 255 :cmp 5 :signed 0 :pred-s 7 :pred-d 0 :pred-dn 7)
+                   (isa.nvsass::bra :pred 0 :cc-test 15 :target 8))
+                 (loop for r from 1 to 253 collect `(isa.nvsass::mov32i :rd ,r :imm32 ,r))
+                 '((isa.nvsass::stg :rd 253 :ra 12 :offset 0 :size 4 :e 1)
+                   (isa.nvsass::exit))))
+         (words (isa.nvsass::sm53-program insns))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (let ((nb (sm53dxr-translate x n 0 0)))
+      (dxr-check "sm53-dxil-cs-nvars-over-252"
+                 (and (> nb 0) (= (sm53dxr-why x) 0) (> (sm53dxr-nvars x) 252)
+                      (dxr-dxbc-p (sm53dxr-words x) nb))))))
 
 (format t "isel_dxil_refusals: ok~%")
