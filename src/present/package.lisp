@@ -84,7 +84,7 @@
     #:present-tex-set-unit #:present-draw-unit-quad #:present-vkcache-sampler-store
     #:present-target-crop #:present-vkcache-set-unit
     #:present-vkcache-stage-alive-p #:present-vkcache-bind #:present-vkcache-invalidate-binds #:present-tex-caches-close
-    #:present-cb-table-bytes
+    #:present-cb-table-bytes #:present-gcn-data-bytes #:present-gcn-data-bytes-for
     #:present-stage-cbufs #:present-win-reset #:present-win-add #:present-reset-caches #:present-close-progs
     #:*present-input-hits* #:*present-bufcache* #:pbc-active #:pbc-hits #:pbc-misses #:pbc-invalidated #:pbc-evicts
     #:present-stage-invalidate #:present-stage-invalidate-range #:present-stage-signal

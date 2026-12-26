@@ -230,13 +230,32 @@
   (present-reset-vk p))
 
 (defun present-cb-table-bytes (raw-sz raw-ch)
-  "Bytes reserved at the end of a single-chunk Vulkan upload buffer for the fixed-offset frame-persistent
-   constant-buffer table (binding 3): 64 MiB on >=128 MiB buffers, 16 MiB on >=32 MiB buffers, else 0."
+  "Bytes reserved at the end of the Vulkan upload space for the fixed-offset frame-persistent
+   constant-buffer table (binding 3): on a single-chunk buffer, 64 MiB on >=128 MiB or 16 MiB on >=32 MiB;
+   on a multi-chunk buffer (up_n >= 2) with chunks >= 32 MiB, the final chunk (raw-ch); else 0."
   (declare (type u32 raw-sz raw-ch))
-  (cond ((/= raw-ch raw-sz) 0)
-        ((>= raw-sz (* 128 1024 1024)) (* 64 1024 1024))
-        ((>= raw-sz (* 32 1024 1024)) (* 16 1024 1024))
+  (cond ((= raw-ch raw-sz)
+         (cond ((>= raw-sz (* 128 1024 1024)) (* 64 1024 1024))
+               ((>= raw-sz (* 32 1024 1024)) (* 16 1024 1024))
+               (t 0)))
+        ((and (>= raw-ch (* 32 1024 1024)) (>= raw-sz (* 2 raw-ch)))
+         raw-ch)
         (t 0)))
+
+(defun present-gcn-data-bytes-for (raw-sz raw-ch)
+  "Binding-2 GCN/uniform data window bytes matching Vulkan present.c's gcn_data_bytes():
+   4 MiB when multi-chunk TCB is active (raw-sz > raw-ch and present-cb-table-bytes > 0),
+   else 16 MiB, clamped to raw-ch when non-zero."
+  (declare (type u32 raw-sz raw-ch))
+  (let ((want (if (and (> raw-sz raw-ch) (> (present-cb-table-bytes raw-sz raw-ch) 0))
+                  (* 4 1024 1024)
+                  (* 16 1024 1024))))
+    (declare (type u32 want))
+    (if (and (> raw-ch 0) (< raw-ch want)) raw-ch want)))
+
+(defun present-gcn-data-bytes ()
+  "Binding-2 GCN/uniform data window bytes for the active Vulkan upload configuration."
+  (present-gcn-data-bytes-for (host-vkp-upload-size) (host-vkp-upload-chunk)))
 
 (defun present-open (width height mode)
   "Open the device and a WIDTH x HEIGHT window (MODE 1), an offscreen image
@@ -1714,13 +1733,15 @@
                                          (aref ,buf-bytes ,b)))))))))
 
 (defun present-reserve-gcn-data (p)
-  "ensure 16 MiB (the uniform/GCN descriptor binding range) fits in the active upload chunk at a 256-byte
+  "ensure the uniform/GCN descriptor binding range fits in the active upload chunk at a 256-byte
    boundary -> aligned offset, or #xFFFFFFFF when there is no room"
   (declare (type present p))
-  (present-upload-room p (+ 256 (* 16 1024 1024)))
-  (let ((at (logand (+ (pr-upload p) 255) (lognot 255))))
-    (declare (type u32 at))
-    (if (> (+ at (* 16 1024 1024)) (pr-upload-size p)) #xFFFFFFFF at)))
+  (let ((gcn-bytes (present-gcn-data-bytes)))
+    (declare (type u32 gcn-bytes))
+    (present-upload-room p (+ 256 gcn-bytes))
+    (let ((at (logand (+ (pr-upload p) 255) (lognot 255))))
+      (declare (type u32 at))
+      (if (> (+ at gcn-bytes) (pr-upload-size p)) #xFFFFFFFF at))))
 
 (defmacro present-ubo-align () (or (vk-limit isa.vk::min-uniform-buffer-offset-alignment) 256))
 (defmacro present-nan-preserve () (if (vk-limit isa.vk::shader-signed-zero-inf-nan-preserve-float32) 1 0))

@@ -2775,6 +2775,26 @@ static int prog_bound_valid;
 static uint32_t prog_bound_chunk;
 static uint32_t prog_bound_offsets[3];
 
+static uint32_t cb_table_bytes(void)
+{
+	if (P.up_n == 1) {
+		if (P.up_chunk >= (128u << 20))
+			return 64u << 20;
+		if (P.up_chunk >= (32u << 20))
+			return 16u << 20;
+		return 0;
+	}
+	if (P.up_n >= 2 && P.up_chunk >= (32u << 20))
+		return P.up_chunk;
+	return 0;
+}
+
+static uint32_t gcn_data_bytes(void)
+{
+	uint32_t want = (P.up_n > 1 && cb_table_bytes()) ? (4u << 20) : GCN_DATA_BYTES;
+	return want < P.up_chunk ? want : P.up_chunk;
+}
+
 /* set 1 at OFFSETS (offsets of the upload space), in CHUNK's set: a machine uses bindings 0
    and 1 or binding 2, and those of the other keep what they were, in range of any chunk */
 static void bind_program_set(VkCommandBuffer cb, VkPipelineBindPoint point, VkPipelineLayout layout,
@@ -2783,7 +2803,7 @@ static void bind_program_set(VkCommandBuffer cb, VkPipelineBindPoint point, VkPi
 	uint32_t local[3], gcn_range;
 	if (P.up_chunk == 0 || chunk >= P.up_n)
 		return;
-	gcn_range = GCN_DATA_BYTES < P.up_chunk ? GCN_DATA_BYTES : P.up_chunk;
+	gcn_range = gcn_data_bytes();
 	local[0] = offsets[0] % P.up_chunk;
 	local[1] = offsets[1] % P.up_chunk;
 	local[2] = offsets[2] % P.up_chunk;
@@ -2805,16 +2825,6 @@ static void bind_program_set(VkCommandBuffer cb, VkPipelineBindPoint point, VkPi
 		prog_bound_offsets[2] = local[2];
 	}
 	vkCmdBindDescriptorSets(cb, point, layout, 1, 1, &P.prog_set[chunk], 3, local);
-}
-static uint32_t cb_table_bytes(void)
-{
-	if (P.up_n != 1)
-		return 0;
-	if (P.up_chunk >= (128u << 20))
-		return 64u << 20;
-	if (P.up_chunk >= (32u << 20))
-		return 16u << 20;
-	return 0;
 }
 
 static int make_program_set(void)
@@ -2868,12 +2878,13 @@ static int make_program_set(void)
 		ai.pSetLayouts = &P.prog_layout;
 		if (vkAllocateDescriptorSets(P.dev, &ai, &P.prog_set[i]) != VK_SUCCESS)
 			return -1;
-		bi[0].buffer = bi[1].buffer = bi[2].buffer = bi[3].buffer = P.up_buf[i];
+		bi[0].buffer = bi[1].buffer = bi[2].buffer = P.up_buf[i];
+		bi[3].buffer = (P.up_n > 1 && tcb) ? P.up_buf[P.up_n - 1] : P.up_buf[i];
 		bi[0].offset = bi[1].offset = bi[2].offset = 0;
 		bi[0].range = VP_BANK_BYTES < P.up_chunk ? VP_BANK_BYTES : P.up_chunk;
 		bi[1].range = FP_BANK_BYTES < P.up_chunk ? FP_BANK_BYTES : P.up_chunk;
-		bi[2].range = GCN_DATA_BYTES < P.up_chunk ? GCN_DATA_BYTES : P.up_chunk;
-		bi[3].offset = tcb ? (P.up_chunk - tcb) : 0;
+		bi[2].range = gcn_data_bytes();
+		bi[3].offset = (P.up_n > 1 && tcb) ? 0 : (tcb ? (P.up_chunk - tcb) : 0);
 		bi[3].range = tcb ? tcb : P.up_chunk;
 		memset(w, 0, sizeof w);
 		w[0].sType = w[1].sType = w[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -7372,8 +7383,11 @@ void CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, uint3
 	bind_program_set(P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, P.comp_layout, offsets, up_index(offset));
 	/* binding 2's window, which ends with the chunk at the latest */
 	end = (up_index(offset) + 1u) * P.up_chunk;
-	if (end - offset > GCN_DATA_BYTES)
-		end = offset + GCN_DATA_BYTES;
+	{
+		uint32_t gcn_range = gcn_data_bytes();
+		if (end - offset > gcn_range)
+			end = offset + gcn_range;
+	}
 	if (end > P.up_gpu_end)
 		P.up_gpu_end = end;
 	flush_img_barriers(P.cb[P.slot]);

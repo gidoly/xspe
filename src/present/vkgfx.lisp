@@ -341,7 +341,7 @@
            (when (and ,rect-p ,indexed-p)
              (let ((,cnt ,count))
                (declare (type u32 ,cnt))
-               (when (or (> (+ ,next (* 4 ,cnt)) (* 16 1024 1024)) (> (+ ,at ,next (* 4 ,cnt)) (pr-upload-size ,p)))
+               (when (or (> (+ ,next (* 4 ,cnt)) (present-gcn-data-bytes)) (> (+ ,at ,next (* 4 ,cnt)) (pr-upload-size ,p)))
                  (return-from pair-stage-draw 0))
                (dotimes (,index-var ,cnt) (host-vkp-put32 (+ ,at ,next (* 4 ,index-var)) ,index-form))
                (setf (aref (,table-fn ,w0) ,rect-slot) (floor ,next 4))
