@@ -100,3 +100,65 @@
   (t-check "other device finalize keeps active device" (= *nvn-device* dev) t)
   (nvn-device-finalize dev)
   (t-check "device finalize clears active device" *nvn-device* 0))
+
+;; Guest driver nvnDeviceGetInteger probing via hook-call-guest (API 53.313 + GLSLC 1.5..1.11 + fallback)
+(os.horizon.kernel:kernel-reset)
+(os.horizon.kernel::vm-reset)
+(os.horizon.kernel::vm-change #x10000000 #x1000 7 os.horizon.kernel::ms-normal os.horizon.kernel::perm-rx
+                              os.horizon.kernel::ma-all 0)
+(os.horizon.kernel::vm-change os.horizon.nn::+hook-base+ #xE000 7 os.horizon.kernel::ms-normal 7
+                              os.horizon.kernel::ma-all 0)
+(let ((cpu (aref os.horizon.kernel::*k-cpu* 0))
+      (out (+ +t-obj-base+ #x080))
+      (dev (+ +t-obj-base+ #x040))
+      (fn-addr #x10000000)
+      (noop-addr #x10000200))
+  ;; Synthetic A64 nvnDeviceGetInteger(dev=x0, what=w1, out=x2): answers 53.313 & GLSLC 1.5..1.11
+  (let ((pc fn-addr))
+    (dolist (pair '((#x00 . 53) (#x01 . 313) (#x2E . 1) (#x2F . 1) (#x30 . 11) (#x31 . 5)))
+      (nw32 pc (logior #x7100003F (ash (car pair) 10))) ; cmp w1, #enum
+      (nw32 (+ pc 4) #x54000081)                        ; b.ne +16
+      (nw32 (+ pc 8) (logior #x52800003 (ash (cdr pair) 5))) ; movz w3, #val
+      (nw32 (+ pc 12) #xB9000043)                       ; str w3, [x2]
+      (nw32 (+ pc 16) #xD65F03C0)                       ; ret
+      (setq pc (+ pc 20)))
+    (nw32 pc #xD65F03C0))                               ; ret
+  ;; Synthetic A64 nvnBootstrapLoader trampoline at (hook-tramp-at 0) returning #x10000000
+  (let ((tramp (os.horizon.nn::hook-tramp-at 0)))
+    (nw32 tramp #xD2A20000)                             ; movz x0, #0x1000, lsl #16
+    (nw32 (+ tramp 4) #xD65F03C0)                       ; ret
+    ;; Synthetic no-op function leaving sentinel untouched
+    (nw32 noop-addr #xD65F03C0)                         ; ret
+    (t-reset)
+    (setq os.horizon.kernel::*thr-current* 0
+          os.horizon.kernel::*sched-switch* 0
+          os.horizon.kernel::*npdm-is64* 1
+          os.horizon.nn::*hook-depth* 1
+          os.horizon.nn::*hook-on-kcpu* 1
+          os.horizon.nn::*hook-site* 0)
+    (setf (aref os.horizon.kernel::*thr-state* 0) os.horizon.kernel::thread-ready
+          (aref os.horizon.nn::*hook-site-tramp* 0) 1)
+    (nvn-driver-probe-bootstrap cpu)
+    (t-check "probed driver API/GLSLC versions"
+             (mapcar (lambda (q) (nvn-device-get-integer dev q out) (nr32 out))
+                     '(#x00 #x01 #x2E #x2F #x30 #x31 #x04))
+             '(53 313 1 1 11 5 #x100))
+    ;; Second probe is a no-op (re-entrancy / once-only guard)
+    (nw32 tramp #xD65F03C0)
+    (nvn-driver-probe-bootstrap cpu)
+    (t-check "second bootstrap probe keeps probed API major"
+             (progn (nvn-device-get-integer dev #x00 out) (nr32 out))
+             53)
+    ;; nvn-reset clears probed versions back to GM20B defaults
+    (nvn-reset)
+    (t-check "nvn-reset restores default API major/minor"
+             (list (progn (nvn-device-get-integer dev #x00 out) (nr32 out))
+                   (progn (nvn-device-get-integer dev #x01 out) (nr32 out)))
+             '(55 17))
+    ;; Fallback when guest function leaves sentinel untouched
+    (t-check "unwritten sentinel probe returns 0" (nvn-driver-probe-get-integer noop-addr) 0)
+    (t-check "unwritten sentinel keeps default API major"
+             (progn (nvn-device-get-integer dev #x00 out) (nr32 out))
+             55)
+    (setq os.horizon.nn::*hook-depth* 0
+          os.horizon.nn::*hook-on-kcpu* 0)))

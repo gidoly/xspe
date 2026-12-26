@@ -29,6 +29,7 @@
 
 (defhook nvn-bootstrap-loader "nvnBootstrapLoader"
   :family device :ret :addr :args ((name :addr))
+  (nvn-driver-probe-bootstrap cpu)
   (nvn-bootstrap-loader name))
 (defhook nvn-device-get-proc-address "nvnDeviceGetProcAddress"
   :family device :ret :addr :args ((dev :addr) (name :addr)) :nvn-ret nvn-pfnnvngenericfuncptrproc :nvn-args (nvn-const-nvndevice* nvn-const-char*)

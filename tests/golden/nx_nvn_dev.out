@@ -39,4 +39,10 @@ ok large timestamp no overflow: 117281240296106666
 ok null device init refused: 0
 ok other device finalize keeps active device: T
 ok device finalize clears active device: 0
+nvn: guest driver reports API 53.313 (GLSLC 1.5..1.11)
+ok probed driver API/GLSLC versions: (53 313 1 1 11 5 256)
+ok second bootstrap probe keeps probed API major: 53
+ok nvn-reset restores default API major/minor: (55 17)
+ok unwritten sentinel probe returns 0: 0
+ok unwritten sentinel keeps default API major: 55
 [exit 0]

@@ -510,7 +510,12 @@
 (defparameter *nvn-comp-c0-rec* (make-array 2560 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *nvn-comp-ubo-next* 0)
 (defparameter *nvn-win-hdr-used* 0)    ; 1 once API 231 window color-space/HDR hooks touched metadata past 0x2c/0x148
-(defparameter *nvn-c0-active* 0)       ; 1 once a GA10F Ounce 0xC9 kind-1 compute c[0] record was emitted
+(defparameter *nvn-c0-active* 0)
+(defparameter *nvn-driver-probed* 0)
+(defparameter *nvn-driver-ver-mask* 0)
+(defparameter *nvn-driver-ver* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
+(declaim (type (unsigned-byte 32) *nvn-driver-probed* *nvn-driver-ver-mask*)
+         (type (simple-array (unsigned-byte 32) (6)) *nvn-driver-ver*))       ; 1 once a GA10F Ounce 0xC9 kind-1 compute c[0] record was emitted
 
 (defconstant +nvn-sub-progs+ 64)
 (declaim (type (simple-array (unsigned-byte 64) (64)) *nvn-sub-prog* *nvn-c0-prog*)
@@ -777,7 +782,8 @@
         *nvn-refused* 0 *nvn-words-written* 0 *nvn-submits* 0 *nvn-said* 0 *nvn-said-hi* 0 *nvn-now* 0
         *nvn-device* 0 *nvn-debug-domain* 0 *nvn-banks-started* 0 *nvn-sync-wait-count* 0
         *nvn-comp-ubo-next* 0 *nvn-win-hdr-used* 0 *nvn-sub-next* 0 *nvn-q-stat-next* 0
-        *nvn-c0-next* 0 *nvn-c0-active* 0)
+        *nvn-c0-next* 0 *nvn-c0-active* 0 *nvn-driver-probed* 0 *nvn-driver-ver-mask* 0)
+  (dotimes (i 6) (setf (aref *nvn-driver-ver* i) 0))
   (dotimes (i +nvn-comp-ubo-cbs+)
     (setf (aref *nvn-comp-ubo-cbs* i) 0
           (aref *nvn-comp-cb-addr* i) 0

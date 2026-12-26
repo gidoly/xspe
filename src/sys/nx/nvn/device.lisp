@@ -64,7 +64,93 @@
   (declare (type (unsigned-byte 64) dev))
   (nr32 (+ dev +dev-depth-mode+)))
 
-(defun nvn-device-info-value (what)
+;; Disjoint scratch inside unused tail of +hook-base+ (+0xDF00..+0xDF23) for probing guest nvnDeviceGetInteger.
+(defconstant +nvn-driver-scratch-name+ (+ os.horizon.nn::+hook-base+ #xDF00))
+(defconstant +nvn-driver-scratch-out+  (+ os.horizon.nn::+hook-base+ #xDF20))
+
+(defun nvn-driver-ver-slot (what)
+  "Map a NULL-safe NVN_DEVICE_INFO_* version query ID to its *NVN-DRIVER-VER* slot 0..5, or 6 if not probed."
+  (declare (type (unsigned-byte 32) what))
+  (case what (#x00 0) (#x01 1) (#x2E 2) (#x2F 3) (#x30 4) (#x31 5) (otherwise 6)))
+
+(defun nvn-driver-ver-enum (slot)
+  (declare (type (unsigned-byte 32) slot))
+  (case slot (0 #x00) (1 #x01) (2 #x2E) (3 #x2F) (4 #x30) (otherwise #x31)))
+
+(defun nvn-driver-probe-get-integer (fn)
+  "Invoke guest nvnDeviceGetInteger(NULL, pname, out) via hook-call-guest for NULL-safe API/GLSLC version queries."
+  (declare (type (unsigned-byte 64) fn))
+  (when (or (= fn 0) (/= (logand fn 3) 0)
+            (and (or (< fn os.horizon.nn::+hook-base+) (>= fn (+ os.horizon.nn::+hook-base+ #x200000)))
+                 (< (os.horizon.kernel::vm-readable-len fn 4) 4)))
+    (return-from nvn-driver-probe-get-integer 0))
+  (let ((mask 0))
+    (declare (type (unsigned-byte 32) mask))
+    (dotimes (k 6)
+      (let ((pname (nvn-driver-ver-enum k)))
+        (declare (type (unsigned-byte 32) pname))
+        (nw32 +nvn-driver-scratch-out+ #xFFFFFFFF)
+        (when (= (os.horizon.nn::hook-call-guest fn 0 pname +nvn-driver-scratch-out+ 0) 1)
+          (let ((v (nr32 +nvn-driver-scratch-out+)))
+            (declare (type (unsigned-byte 32) v))
+            (when (and (/= v #xFFFFFFFF) (<= v #xFFFF) (or (/= k 0) (> v 0)))
+              (setf (aref *nvn-driver-ver* k) v
+                    mask (logior mask (ash 1 k))))))))
+    (if (logbitp 0 mask)
+        (progn
+          (setq *nvn-driver-ver-mask* mask)
+          (say 1 "nvn: guest driver reports API "
+               (udec (aref *nvn-driver-ver* 0)) "." (udec (aref *nvn-driver-ver* 1))
+               " (GLSLC " (udec (if (logbitp 3 mask) (aref *nvn-driver-ver* 3) os.horizon:+nvn-glslc-min-major+))
+               "." (udec (if (logbitp 5 mask) (aref *nvn-driver-ver* 5) os.horizon:+nvn-glslc-min-minor+))
+               ".." (udec (if (logbitp 2 mask) (aref *nvn-driver-ver* 2) os.horizon:+nvn-glslc-max-major+))
+               "." (udec (if (logbitp 4 mask) (aref *nvn-driver-ver* 4) os.horizon:+nvn-glslc-max-minor+)) ")")
+          1)
+        0)))
+
+(defun nvn-driver-probe-bootstrap (cpu)
+  "Once on the first nvnBootstrapLoader call, resolve and query the guest driver's own nvnDeviceGetInteger."
+  (declare (type a64 cpu))
+  (when (/= *nvn-driver-probed* 0)
+    (return-from nvn-driver-probe-bootstrap nil))
+  (setq *nvn-driver-probed* 1)
+  (when (or (= os.horizon.nn::*hook-depth* 0) (= os.horizon.nn::*hook-on-kcpu* 0))
+    (return-from nvn-driver-probe-bootstrap nil))
+  (let* ((site os.horizon.nn::*hook-site*)
+         (tramp (if (and (< site 2048) (= (aref os.horizon.nn::*hook-site-tramp* site) 1))
+                    (os.horizon.nn::hook-tramp-at site)
+                    0)))
+    (declare (type (unsigned-byte 32) site) (type (unsigned-byte 64) tramp))
+    (when (= tramp 0)
+      (return-from nvn-driver-probe-bootstrap nil))
+    ;; Write NUL-terminated "nvnDeviceGetInteger" into the disjoint +hook-base+ scratch slot.
+    (nw32 (+ +nvn-driver-scratch-name+  0) #x446E766E)
+    (nw32 (+ +nvn-driver-scratch-name+  4) #x63697665)
+    (nw32 (+ +nvn-driver-scratch-name+  8) #x74654765)
+    (nw32 (+ +nvn-driver-scratch-name+ 12) #x65746E49)
+    (nw32 (+ +nvn-driver-scratch-name+ 16) #x00726567)
+    (when (= (os.horizon.nn::hook-call-guest tramp +nvn-driver-scratch-name+ 0 0 0) 1)
+      (let ((fn (aref (a64-x cpu) (os.horizon.nn::hook-res-reg))))
+        (declare (type (unsigned-byte 64) fn))
+        ;; Reject our own hook stub region; if the guest function was patched by hook-install, use its trampoline.
+        (when (and (/= fn 0) (= (logand fn 3) 0)
+                   (or (< fn os.horizon.nn::+hook-base+) (>= fn (+ os.horizon.nn::+hook-base+ #x200000)))
+                   (>= (os.horizon.kernel::vm-readable-len fn 4) 4))
+          (let ((w (nr32 fn)))
+            (declare (type (unsigned-byte 32) w))
+            (when (= (logand w #xFFE0001F) #xD4000001)
+              (let ((imm (ldb (byte 16 5) w)))
+                (declare (type (unsigned-byte 32) imm))
+                (setq fn (if (and (> imm os.horizon.nn::+hook-trap+)
+                                  (< (- imm os.horizon.nn::+hook-trap+ 1) 2048)
+                                  (= (aref os.horizon.nn::*hook-site-tramp* (- imm os.horizon.nn::+hook-trap+ 1)) 1))
+                             (os.horizon.nn::hook-tramp-at (- imm os.horizon.nn::+hook-trap+ 1))
+                             0)))))
+          (unless (= fn 0)
+            (nvn-driver-probe-get-integer fn))))))
+  nil)
+
+(defun nvn-device-info-default (what)
   "standard GM20B NVN_DEVICE_INFO_* value (NVN 55.17, ScarletNX nvn_object.c [SCARLETNX])"
   (declare (type (unsigned-byte 32) what))
   (case what
@@ -172,6 +258,15 @@
     (#x67 256)
     (#x68 16383)
     (otherwise 0)))
+
+(defun nvn-device-info-value (what)
+  "NVN_DEVICE_INFO_* value, preferring probed guest driver version constants over the GM20B default table."
+  (declare (type (unsigned-byte 32) what))
+  (let ((slot (nvn-driver-ver-slot what)))
+    (declare (type (unsigned-byte 32) slot))
+    (if (and (< slot 6) (logbitp slot *nvn-driver-ver-mask*))
+        (aref *nvn-driver-ver* slot)
+        (nvn-device-info-default what))))
 
 (defun nvn-device-get-integer (dev what out)
   (declare (type (unsigned-byte 64) dev out) (type (unsigned-byte 32) what) (ignore dev))
