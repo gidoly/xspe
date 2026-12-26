@@ -66,9 +66,12 @@
   `(progn
      (declaim (type (simple-array (unsigned-byte 8) (,+nnfs-mounts+))
                     *nnfs-mnt-kind* *nnfs-mnt-ro* *nnfs-mnt-save-type* *nnfs-mnt-nlen* *nnfs-mnt-cache-ok*)
-              (type (simple-array (unsigned-byte 32) (,+nnfs-mounts+)) *nnfs-mnt-fss*)
+              (type (simple-array (unsigned-byte 32) (,+nnfs-mounts+)) *nnfs-mnt-fss* *nnfs-mnt-sd*)
               (type (simple-array (unsigned-byte 64) (,+nnfs-mounts+))
-                    *nnfs-mnt-dhash* *nnfs-mnt-dmeta* *nnfs-mnt-fhash* *nnfs-mnt-fmeta*)
+                    *nnfs-mnt-dhash* *nnfs-mnt-dmeta* *nnfs-mnt-fhash* *nnfs-mnt-fmeta*
+                    *nnfs-mnt-dhash-off* *nnfs-mnt-dhash-sz* *nnfs-mnt-dmeta-off* *nnfs-mnt-dmeta-sz*
+                    *nnfs-mnt-fhash-off* *nnfs-mnt-fhash-sz* *nnfs-mnt-fmeta-off* *nnfs-mnt-fmeta-sz*
+                    *nnfs-mnt-data-off* *nnfs-mnt-img-sz*)
               (type (simple-array (unsigned-byte 8) (,(* +nnfs-mounts+ +nnfs-mount-len+))) *nnfs-mnt-name*)
               (type (unsigned-byte 64) *nnfs-rom-dhash-off* *nnfs-rom-dhash-sz*
                                        *nnfs-rom-dmeta-off* *nnfs-rom-dmeta-sz*
@@ -105,10 +108,21 @@
      (defparameter *nnfs-mnt-nlen* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 8) :initial-element 0))
      (defparameter *nnfs-mnt-cache-ok* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 8) :initial-element 0))
      (defparameter *nnfs-mnt-fss* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 32) :initial-element fs-none))
+     (defparameter *nnfs-mnt-sd* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 32) :initial-element 0))
      (defparameter *nnfs-mnt-dhash* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 64) :initial-element 0))
      (defparameter *nnfs-mnt-dmeta* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 64) :initial-element 0))
      (defparameter *nnfs-mnt-fhash* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 64) :initial-element 0))
      (defparameter *nnfs-mnt-fmeta* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 64) :initial-element 0))
+     (defparameter *nnfs-mnt-dhash-off* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 64) :initial-element 0))
+     (defparameter *nnfs-mnt-dhash-sz* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 64) :initial-element 0))
+     (defparameter *nnfs-mnt-dmeta-off* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 64) :initial-element 0))
+     (defparameter *nnfs-mnt-dmeta-sz* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 64) :initial-element 0))
+     (defparameter *nnfs-mnt-fhash-off* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 64) :initial-element 0))
+     (defparameter *nnfs-mnt-fhash-sz* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 64) :initial-element 0))
+     (defparameter *nnfs-mnt-fmeta-off* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 64) :initial-element 0))
+     (defparameter *nnfs-mnt-fmeta-sz* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 64) :initial-element 0))
+     (defparameter *nnfs-mnt-data-off* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 64) :initial-element 0))
+     (defparameter *nnfs-mnt-img-sz* (make-array ,+nnfs-mounts+ :element-type '(unsigned-byte 64) :initial-element 0))
      (defparameter *nnfs-mnt-name* (make-array ,(* +nnfs-mounts+ +nnfs-mount-len+) :element-type '(unsigned-byte 8) :initial-element 0))
      (defparameter *nnfs-rom-dhash-off* 0)
      (defparameter *nnfs-rom-dhash-sz* 0)
@@ -201,8 +215,14 @@
     (setf (aref *nnfs-mnt-kind* i) +nnfs-kind-free+ (aref *nnfs-mnt-ro* i) 0
           (aref *nnfs-mnt-save-type* i) 0 (aref *nnfs-mnt-nlen* i) 0
           (aref *nnfs-mnt-cache-ok* i) 0 (aref *nnfs-mnt-fss* i) fs-none
+          (aref *nnfs-mnt-sd* i) 0
           (aref *nnfs-mnt-dhash* i) 0 (aref *nnfs-mnt-dmeta* i) 0
-          (aref *nnfs-mnt-fhash* i) 0 (aref *nnfs-mnt-fmeta* i) 0))
+          (aref *nnfs-mnt-fhash* i) 0 (aref *nnfs-mnt-fmeta* i) 0
+          (aref *nnfs-mnt-dhash-off* i) 0 (aref *nnfs-mnt-dhash-sz* i) 0
+          (aref *nnfs-mnt-dmeta-off* i) 0 (aref *nnfs-mnt-dmeta-sz* i) 0
+          (aref *nnfs-mnt-fhash-off* i) 0 (aref *nnfs-mnt-fhash-sz* i) 0
+          (aref *nnfs-mnt-fmeta-off* i) 0 (aref *nnfs-mnt-fmeta-sz* i) 0
+          (aref *nnfs-mnt-data-off* i) 0 (aref *nnfs-mnt-img-sz* i) 0))
   (dotimes (i (* +nnfs-mounts+ +nnfs-mount-len+)) (setf (aref *nnfs-mnt-name* i) 0))
   (dotimes (i 32) (setf (aref *nnfs-hf-mnt* i) #xFF (aref *nnfs-hf-mode* i) 0 (aref *nnfs-hf-dirty* i) 0))
   (dotimes (i 16) (setf (aref *nnfs-hd-mnt* i) #xFF))
@@ -273,10 +293,21 @@
           (aref *nnfs-mnt-save-type* slot) save-type
           (aref *nnfs-mnt-nlen* slot) (wrap 8 nlen)
           (aref *nnfs-mnt-cache-ok* slot) 0
+          (aref *nnfs-mnt-sd* slot) 0
           (aref *nnfs-mnt-dhash* slot) 0
           (aref *nnfs-mnt-dmeta* slot) 0
           (aref *nnfs-mnt-fhash* slot) 0
           (aref *nnfs-mnt-fmeta* slot) 0
+          (aref *nnfs-mnt-dhash-off* slot) 0
+          (aref *nnfs-mnt-dhash-sz* slot) 0
+          (aref *nnfs-mnt-dmeta-off* slot) 0
+          (aref *nnfs-mnt-dmeta-sz* slot) 0
+          (aref *nnfs-mnt-fhash-off* slot) 0
+          (aref *nnfs-mnt-fhash-sz* slot) 0
+          (aref *nnfs-mnt-fmeta-off* slot) 0
+          (aref *nnfs-mnt-fmeta-sz* slot) 0
+          (aref *nnfs-mnt-data-off* slot) 0
+          (aref *nnfs-mnt-img-sz* slot) 0
           (aref *nnfs-mnt-fss* slot) fss)
     (dotimes (i nlen)
       (setf (aref *nnfs-mnt-name* (+ (* slot +nnfs-mount-len+) i)) (wr8 (+ name i))))
@@ -409,29 +440,101 @@
         (declare (type (unsigned-byte 64) sum))
         (logand (+ (max sum #x100) 7) (lognot 7)))))
 
+(defun nnfs-mnt-sd-of (m)
+  (declare (type (unsigned-byte 32) m))
+  (if (< m +nnfs-mounts+) (aref *nnfs-mnt-sd* m) 0))
+
+(defun nnfs-img-read (sd off dst size)
+  "read SIZE bytes from SystemData image SD (when /= 0) or game RomFS (when = 0) at OFF into guest wide DST -> 0 ok"
+  (declare (type (unsigned-byte 32) sd) (type (unsigned-byte 64) off dst size))
+  (if (/= sd 0)
+      (sysdata-read sd off dst size)
+      (romfs-read off dst size)))
+
+(defun nnfs-sd-parse-hdr (sd)
+  "parse and bounds-check the 0x50-byte RomFS header of SystemData image SD -> (values ok dho dhs dmo dms fho fhs fmo fms doff img-sz)"
+  (declare (type (unsigned-byte 32) sd))
+  (let ((img-sz (sysdata-size sd)))
+    (declare (type (unsigned-byte 64) img-sz))
+    (when (< img-sz #x50)
+      (return-from nnfs-sd-parse-hdr (values 0 0 0 0 0 0 0 0 0 0 0)))
+    (when (/= (sysdata-read sd 0 +nnfs-scratch-romhdr+ #x50) 0)
+      (return-from nnfs-sd-parse-hdr (values 0 0 0 0 0 0 0 0 0 0 0)))
+    (let ((hlen (wr64 +nnfs-scratch-romhdr+))
+          (dho (wr64 (+ +nnfs-scratch-romhdr+ #x08)))
+          (dhs (wr64 (+ +nnfs-scratch-romhdr+ #x10)))
+          (dmo (wr64 (+ +nnfs-scratch-romhdr+ #x18)))
+          (dms (wr64 (+ +nnfs-scratch-romhdr+ #x20)))
+          (fho (wr64 (+ +nnfs-scratch-romhdr+ #x28)))
+          (fhs (wr64 (+ +nnfs-scratch-romhdr+ #x30)))
+          (fmo (wr64 (+ +nnfs-scratch-romhdr+ #x38)))
+          (fms (wr64 (+ +nnfs-scratch-romhdr+ #x40)))
+          (doff (wr64 (+ +nnfs-scratch-romhdr+ #x48))))
+      (declare (type (unsigned-byte 64) hlen dho dhs dmo dms fho fhs fmo fms doff))
+      (if (and (>= hlen #x50)
+               (<= dho img-sz) (<= dhs (- img-sz dho))
+               (<= dmo img-sz) (<= dms (- img-sz dmo))
+               (<= fho img-sz) (<= fhs (- img-sz fho))
+               (<= fmo img-sz) (<= fms (- img-sz fmo))
+               (<= doff img-sz))
+          (values 1 dho dhs dmo dms fho fhs fmo fms doff img-sz)
+          (values 0 0 0 0 0 0 0 0 0 0 0)))))
+
+(defun nnfs-rom-dhash-off (m)
+  (declare (type (unsigned-byte 32) m))
+  (if (/= (nnfs-mnt-sd-of m) 0) (aref *nnfs-mnt-dhash-off* m) *nnfs-rom-dhash-off*))
+(defun nnfs-rom-dhash-sz (m)
+  (declare (type (unsigned-byte 32) m))
+  (if (/= (nnfs-mnt-sd-of m) 0) (aref *nnfs-mnt-dhash-sz* m) *nnfs-rom-dhash-sz*))
+(defun nnfs-rom-dmeta-off (m)
+  (declare (type (unsigned-byte 32) m))
+  (if (/= (nnfs-mnt-sd-of m) 0) (aref *nnfs-mnt-dmeta-off* m) *nnfs-rom-dmeta-off*))
+(defun nnfs-rom-dmeta-sz (m)
+  (declare (type (unsigned-byte 32) m))
+  (if (/= (nnfs-mnt-sd-of m) 0) (aref *nnfs-mnt-dmeta-sz* m) *nnfs-rom-dmeta-sz*))
+(defun nnfs-rom-fhash-off (m)
+  (declare (type (unsigned-byte 32) m))
+  (if (/= (nnfs-mnt-sd-of m) 0) (aref *nnfs-mnt-fhash-off* m) *nnfs-rom-fhash-off*))
+(defun nnfs-rom-fhash-sz (m)
+  (declare (type (unsigned-byte 32) m))
+  (if (/= (nnfs-mnt-sd-of m) 0) (aref *nnfs-mnt-fhash-sz* m) *nnfs-rom-fhash-sz*))
+(defun nnfs-rom-fmeta-off (m)
+  (declare (type (unsigned-byte 32) m))
+  (if (/= (nnfs-mnt-sd-of m) 0) (aref *nnfs-mnt-fmeta-off* m) *nnfs-rom-fmeta-off*))
+(defun nnfs-rom-fmeta-sz (m)
+  (declare (type (unsigned-byte 32) m))
+  (if (/= (nnfs-mnt-sd-of m) 0) (aref *nnfs-mnt-fmeta-sz* m) *nnfs-rom-fmeta-sz*))
+(defun nnfs-rom-data-off (m)
+  (declare (type (unsigned-byte 32) m))
+  (if (/= (nnfs-mnt-sd-of m) 0) (aref *nnfs-mnt-data-off* m) *nnfs-rom-data-off*))
+
 (defun nnfs-rom-dir-addr (m node)
   "address of RomFS directory entry NODE for mount M (wide cache, flat staging cache, or scratch), or 0 if oob"
   (declare (type (unsigned-byte 32) m node))
-  (when (or (= node +nnfs-rom-none+) (> (+ node 24) *nnfs-rom-dmeta-sz*))
-    (return-from nnfs-rom-dir-addr 0))
-  (if (and (< m +nnfs-mounts+) (/= (aref *nnfs-mnt-cache-ok* m) 0))
-      (+ (aref *nnfs-mnt-dmeta* m) node)
-      (let ((n (min #x340 (- *nnfs-rom-dmeta-sz* node))))
-        (declare (type (unsigned-byte 64) n))
-        (romfs-read (+ *nnfs-rom-dmeta-off* node) +nnfs-scratch-roment+ n)
-        +nnfs-scratch-roment+)))
+  (let ((dms (nnfs-rom-dmeta-sz m)))
+    (declare (type (unsigned-byte 64) dms))
+    (when (or (= node +nnfs-rom-none+) (> (+ node 24) dms))
+      (return-from nnfs-rom-dir-addr 0))
+    (if (and (< m +nnfs-mounts+) (/= (aref *nnfs-mnt-cache-ok* m) 0))
+        (+ (aref *nnfs-mnt-dmeta* m) node)
+        (let ((n (min #x340 (- dms node))))
+          (declare (type (unsigned-byte 64) n))
+          (nnfs-img-read (nnfs-mnt-sd-of m) (+ (nnfs-rom-dmeta-off m) node) +nnfs-scratch-roment+ n)
+          +nnfs-scratch-roment+))))
 
 (defun nnfs-rom-file-addr (m node)
   "address of RomFS file entry NODE for mount M (wide cache, flat staging cache, or scratch), or 0 if oob"
   (declare (type (unsigned-byte 32) m node))
-  (when (or (= node +nnfs-rom-none+) (> (+ node 32) *nnfs-rom-fmeta-sz*))
-    (return-from nnfs-rom-file-addr 0))
-  (if (and (< m +nnfs-mounts+) (/= (aref *nnfs-mnt-cache-ok* m) 0))
-      (+ (aref *nnfs-mnt-fmeta* m) node)
-      (let ((n (min #x340 (- *nnfs-rom-fmeta-sz* node))))
-        (declare (type (unsigned-byte 64) n))
-        (romfs-read (+ *nnfs-rom-fmeta-off* node) +nnfs-scratch-roment+ n)
-        +nnfs-scratch-roment+)))
+  (let ((fms (nnfs-rom-fmeta-sz m)))
+    (declare (type (unsigned-byte 64) fms))
+    (when (or (= node +nnfs-rom-none+) (> (+ node 32) fms))
+      (return-from nnfs-rom-file-addr 0))
+    (if (and (< m +nnfs-mounts+) (/= (aref *nnfs-mnt-cache-ok* m) 0))
+        (+ (aref *nnfs-mnt-fmeta* m) node)
+        (let ((n (min #x340 (- fms node))))
+          (declare (type (unsigned-byte 64) n))
+          (nnfs-img-read (nnfs-mnt-sd-of m) (+ (nnfs-rom-fmeta-off m) node) +nnfs-scratch-roment+ n)
+          +nnfs-scratch-roment+))))
 
 (defun nnfs-rom-dhash-bucket (m b)
   (declare (type (unsigned-byte 32) m b))
@@ -439,7 +542,7 @@
     (declare (type (unsigned-byte 8) ck))
     (cond ((= ck 1) (wr32 (+ (aref *nnfs-mnt-dhash* m) (* 4 b))))
           ((= ck 2) (mem-read 32 (+ (wrap 32 (aref *nnfs-mnt-dhash* m)) (* 4 b)) :le))
-          (t (romfs-read (+ *nnfs-rom-dhash-off* (* 4 b)) +nnfs-scratch-roment+ 4)
+          (t (nnfs-img-read (nnfs-mnt-sd-of m) (+ (nnfs-rom-dhash-off m) (* 4 b)) +nnfs-scratch-roment+ 4)
              (wr32 +nnfs-scratch-roment+)))))
 
 (defun nnfs-rom-fhash-bucket (m b)
@@ -448,7 +551,7 @@
     (declare (type (unsigned-byte 8) ck))
     (cond ((= ck 1) (wr32 (+ (aref *nnfs-mnt-fhash* m) (* 4 b))))
           ((= ck 2) (mem-read 32 (+ (wrap 32 (aref *nnfs-mnt-fhash* m)) (* 4 b)) :le))
-          (t (romfs-read (+ *nnfs-rom-fhash-off* (* 4 b)) +nnfs-scratch-roment+ 4)
+          (t (nnfs-img-read (nnfs-mnt-sd-of m) (+ (nnfs-rom-fhash-off m) (* 4 b)) +nnfs-scratch-roment+ 4)
              (wr32 +nnfs-scratch-roment+)))))
 
 (defun nnfs-rom-hash (parent start end)
@@ -473,14 +576,15 @@
 (defun nnfs-rom-find-dir (m parent start end)
   "find child directory of PARENT matching *FS-NORM*[START..END) via RomFS hash table (fallback sibling walk)"
   (declare (type (unsigned-byte 32) m parent start end))
-  (let ((nb (wrap 32 (ash *nnfs-rom-dhash-sz* -2)))
+  (let ((nb (wrap 32 (ash (nnfs-rom-dhash-sz m) -2)))
+        (dms (nnfs-rom-dmeta-sz m))
         (flat (nnfs-rom-flat-p m))
         (found +nnfs-rom-none+))
-    (declare (type (unsigned-byte 32) nb found) (type (unsigned-byte 8) flat))
+    (declare (type (unsigned-byte 32) nb found) (type (unsigned-byte 64) dms) (type (unsigned-byte 8) flat))
     (if (> nb 0)
         (let* ((b (mod (nnfs-rom-hash parent start end) nb))
                (cur (nnfs-rom-dhash-bucket m b))
-               (limit (wrap 32 (min #x100000 (+ 1 (ash *nnfs-rom-dmeta-sz* -4))))))
+               (limit (wrap 32 (min #x100000 (+ 1 (ash dms -4))))))
           (declare (type (unsigned-byte 32) b cur limit))
           (dotimes (_ limit)
             (when (or (= cur +nnfs-rom-none+) (/= found +nnfs-rom-none+)) (return))
@@ -490,7 +594,7 @@
               (let ((ep (nnfs-rom-u32 flat ea))
                     (nlen (nnfs-rom-u32 flat (+ ea 20)))
                     (next (nnfs-rom-u32 flat (+ ea 16)))
-                    (max-nlen (wrap 32 (min #x328 (- *nnfs-rom-dmeta-sz* (+ cur 24))))))
+                    (max-nlen (wrap 32 (min #x328 (- dms (+ cur 24))))))
                 (declare (type (unsigned-byte 32) ep nlen next max-nlen))
                 (if (and (= ep parent) (nnfs-rom-seg-match-at flat ea start end 24 nlen max-nlen))
                     (setq found cur)
@@ -506,7 +610,7 @@
                   (when (= ea 0) (return))
                   (let ((nlen (nnfs-rom-u32 flat (+ ea 20)))
                         (next (nnfs-rom-u32 flat (+ ea 4)))
-                        (max-nlen (wrap 32 (min #x328 (- *nnfs-rom-dmeta-sz* (+ cdir 24))))))
+                        (max-nlen (wrap 32 (min #x328 (- dms (+ cdir 24))))))
                     (declare (type (unsigned-byte 32) nlen next max-nlen))
                     (if (nnfs-rom-seg-match-at flat ea start end 24 nlen max-nlen)
                         (setq found cdir)
@@ -516,16 +620,21 @@
 (defun nnfs-rom-find-file (m parent start end)
   "find child file of PARENT matching *FS-NORM*[START..END) -> (values node foff fsize)"
   (declare (type (unsigned-byte 32) m parent start end))
-  (let ((nb (wrap 32 (ash *nnfs-rom-fhash-sz* -2)))
-        (flat (nnfs-rom-flat-p m))
-        (found +nnfs-rom-none+)
-        (foff 0)
-        (fsz 0))
-    (declare (type (unsigned-byte 32) nb found) (type (unsigned-byte 8) flat) (type (unsigned-byte 64) foff fsz))
+  (let* ((sd (nnfs-mnt-sd-of m))
+         (nb (wrap 32 (ash (nnfs-rom-fhash-sz m) -2)))
+         (fms (nnfs-rom-fmeta-sz m))
+         (doff (nnfs-rom-data-off m))
+         (img-sz (if (/= sd 0) (aref *nnfs-mnt-img-sz* m) 0))
+         (flat (nnfs-rom-flat-p m))
+         (found +nnfs-rom-none+)
+         (foff 0)
+         (fsz 0))
+    (declare (type (unsigned-byte 32) sd nb found) (type (unsigned-byte 8) flat)
+             (type (unsigned-byte 64) fms doff img-sz foff fsz))
     (if (> nb 0)
         (let* ((b (mod (nnfs-rom-hash parent start end) nb))
                (cur (nnfs-rom-fhash-bucket m b))
-               (limit (wrap 32 (min #x100000 (+ 1 (ash *nnfs-rom-fmeta-sz* -4))))))
+               (limit (wrap 32 (min #x100000 (+ 1 (ash fms -4))))))
           (declare (type (unsigned-byte 32) b cur limit))
           (dotimes (_ limit)
             (when (or (= cur +nnfs-rom-none+) (/= found +nnfs-rom-none+)) (return))
@@ -535,11 +644,15 @@
               (let ((ep (nnfs-rom-u32 flat ea))
                     (nlen (nnfs-rom-u32 flat (+ ea 28)))
                     (next (nnfs-rom-u32 flat (+ ea 24)))
-                    (max-nlen (wrap 32 (min #x320 (- *nnfs-rom-fmeta-sz* (+ cur 32))))))
+                    (max-nlen (wrap 32 (min #x320 (- fms (+ cur 32))))))
                 (declare (type (unsigned-byte 32) ep nlen next max-nlen))
                 (if (and (= ep parent) (nnfs-rom-seg-match-at flat ea start end 32 nlen max-nlen))
-                    (setq found cur foff (+ *nnfs-rom-data-off* (nnfs-rom-u64 flat (+ ea 8)))
-                          fsz (nnfs-rom-u64 flat (+ ea 16)))
+                    (let ((rel (nnfs-rom-u64 flat (+ ea 8)))
+                          (sz (nnfs-rom-u64 flat (+ ea 16))))
+                      (declare (type (unsigned-byte 64) rel sz))
+                      (if (or (= sd 0) (and (<= doff img-sz) (<= rel (- img-sz doff))))
+                          (setq found cur foff (+ doff rel) fsz sz)
+                          (return)))
                     (if (= next cur) (setq cur +nnfs-rom-none+) (setq cur next)))))))
         (let ((pea (nnfs-rom-dir-addr m parent)))
           (declare (type (unsigned-byte 64) pea))
@@ -552,11 +665,15 @@
                   (when (= ea 0) (return))
                   (let ((nlen (nnfs-rom-u32 flat (+ ea 28)))
                         (next (nnfs-rom-u32 flat (+ ea 4)))
-                        (max-nlen (wrap 32 (min #x320 (- *nnfs-rom-fmeta-sz* (+ cfile 32))))))
+                        (max-nlen (wrap 32 (min #x320 (- fms (+ cfile 32))))))
                     (declare (type (unsigned-byte 32) nlen next max-nlen))
                     (if (nnfs-rom-seg-match-at flat ea start end 32 nlen max-nlen)
-                        (setq found cfile foff (+ *nnfs-rom-data-off* (nnfs-rom-u64 flat (+ ea 8)))
-                              fsz (nnfs-rom-u64 flat (+ ea 16)))
+                        (let ((rel (nnfs-rom-u64 flat (+ ea 8)))
+                              (sz (nnfs-rom-u64 flat (+ ea 16))))
+                          (declare (type (unsigned-byte 64) rel sz))
+                          (if (or (= sd 0) (and (<= doff img-sz) (<= rel (- img-sz doff))))
+                              (setq found cfile foff (+ doff rel) fsz sz)
+                              (return)))
                         (setq cfile next)))))))))
     (values found foff fsz)))
 
@@ -652,58 +769,63 @@
 (defun nnfs-rom-lookup (m slot)
   "look up normalized path in *FS-NORM* slot SLOT on mount M -> (values kind node foff fsize):
    kind = 0 missing, 1 dir (node=dir-off), 2 file (node=file-off, foff, fsize).
-   Uses a 64-entry hash-indexed LRU path cache keyed by (*ROMFS-GEN*, path)."
+   Uses a 64-entry hash-indexed LRU path cache keyed by (*ROMFS-GEN*, path) for the game RomFS."
   (declare (type (unsigned-byte 32) m slot))
-  (when (= (nnfs-rom-ensure) 0) (return-from nnfs-rom-lookup (values 0 +nnfs-rom-none+ 0 0)))
-  (when (/= *nnfs-rpc-last-gen* *romfs-gen*)
-    (nnfs-rom-path-cache-invalidate))
-  (let ((plen (aref *fs-norm-len* slot))
-        (base (* slot +nnfs-rpc-path-max+)))
-    (declare (type (unsigned-byte 32) plen base))
-    (when (= plen 0) (return-from nnfs-rom-lookup (values 1 0 0 0)))
-    (let* ((gen *romfs-gen*)
-           (h (nnfs-rom-path-hash64 base plen))
-           (hit (nnfs-rom-path-cache-find gen h base plen)))
-      (declare (type (unsigned-byte 32) gen hit) (type (unsigned-byte 64) h))
-      (when (< hit +nnfs-rpc-slots+)
-        (setq *nnfs-rpc-clock* (wrap 32 (+ *nnfs-rpc-clock* 1))
-              *nnfs-rpc-hits* (wrap 32 (+ *nnfs-rpc-hits* 1)))
-        (setf (aref *nnfs-rpc-tick* hit) *nnfs-rpc-clock*)
-        (return-from nnfs-rom-lookup
-          (values (aref *nnfs-rpc-kind* hit)
-                  (aref *nnfs-rpc-node* hit)
-                  (aref *nnfs-rpc-foff* hit)
-                  (aref *nnfs-rpc-fsize* hit))))
-      (setq *nnfs-rpc-misses* (wrap 32 (+ *nnfs-rpc-misses* 1)))
-      (let ((dir 0)
-            (pos 0)
-            (rkind 1)
-            (rnode 0)
-            (rfoff 0)
-            (rfsize 0))
-        (declare (type (unsigned-byte 32) dir pos rkind rnode) (type (unsigned-byte 64) rfoff rfsize))
-        (loop while (< pos plen) do
-          (let ((end pos))
-            (declare (type (unsigned-byte 32) end))
-            (loop while (and (< end plen) (/= (aref *fs-norm* (+ base end)) 47)) do
-              (setq end (+ end 1)))
-            (let ((last-p (= end plen))
-                  (matched-dir (nnfs-rom-find-dir m dir (+ base pos) (+ base end))))
-              (declare (type (unsigned-byte 32) matched-dir))
-              (cond ((/= matched-dir +nnfs-rom-none+)
-                     (setq dir matched-dir pos (+ end 1) rnode matched-dir))
-                    (last-p
-                     (multiple-value-bind (fnode foff fsz) (nnfs-rom-find-file m dir (+ base pos) (+ base end))
-                       (declare (type (unsigned-byte 32) fnode) (type (unsigned-byte 64) foff fsz))
-                       (if (/= fnode +nnfs-rom-none+)
-                           (setq rkind 2 rnode fnode rfoff foff rfsize fsz)
-                           (setq rkind 0 rnode +nnfs-rom-none+ rfoff 0 rfsize 0)))
-                     (return))
-                    (t
-                     (setq rkind 0 rnode +nnfs-rom-none+ rfoff 0 rfsize 0)
-                     (return))))))
-        (nnfs-rom-path-cache-put gen h base plen rkind rnode rfoff rfsize)
-        (values rkind rnode rfoff rfsize)))))
+  (let ((sd (nnfs-mnt-sd-of m)))
+    (declare (type (unsigned-byte 32) sd))
+    (when (and (= sd 0) (= (nnfs-rom-ensure) 0))
+      (return-from nnfs-rom-lookup (values 0 +nnfs-rom-none+ 0 0)))
+    (when (and (= sd 0) (/= *nnfs-rpc-last-gen* *romfs-gen*))
+      (nnfs-rom-path-cache-invalidate))
+    (let ((plen (aref *fs-norm-len* slot))
+          (base (* slot +nnfs-rpc-path-max+)))
+      (declare (type (unsigned-byte 32) plen base))
+      (when (= plen 0) (return-from nnfs-rom-lookup (values 1 0 0 0)))
+      (let* ((gen *romfs-gen*)
+             (h (if (= sd 0) (nnfs-rom-path-hash64 base plen) 0))
+             (hit (if (= sd 0) (nnfs-rom-path-cache-find gen h base plen) +nnfs-rpc-slots+)))
+        (declare (type (unsigned-byte 32) gen hit) (type (unsigned-byte 64) h))
+        (when (< hit +nnfs-rpc-slots+)
+          (setq *nnfs-rpc-clock* (wrap 32 (+ *nnfs-rpc-clock* 1))
+                *nnfs-rpc-hits* (wrap 32 (+ *nnfs-rpc-hits* 1)))
+          (setf (aref *nnfs-rpc-tick* hit) *nnfs-rpc-clock*)
+          (return-from nnfs-rom-lookup
+            (values (aref *nnfs-rpc-kind* hit)
+                    (aref *nnfs-rpc-node* hit)
+                    (aref *nnfs-rpc-foff* hit)
+                    (aref *nnfs-rpc-fsize* hit))))
+        (when (= sd 0)
+          (setq *nnfs-rpc-misses* (wrap 32 (+ *nnfs-rpc-misses* 1))))
+        (let ((dir 0)
+              (pos 0)
+              (rkind 1)
+              (rnode 0)
+              (rfoff 0)
+              (rfsize 0))
+          (declare (type (unsigned-byte 32) dir pos rkind rnode) (type (unsigned-byte 64) rfoff rfsize))
+          (loop while (< pos plen) do
+            (let ((end pos))
+              (declare (type (unsigned-byte 32) end))
+              (loop while (and (< end plen) (/= (aref *fs-norm* (+ base end)) 47)) do
+                (setq end (+ end 1)))
+              (let ((last-p (= end plen))
+                    (matched-dir (nnfs-rom-find-dir m dir (+ base pos) (+ base end))))
+                (declare (type (unsigned-byte 32) matched-dir))
+                (cond ((/= matched-dir +nnfs-rom-none+)
+                       (setq dir matched-dir pos (+ end 1) rnode matched-dir))
+                      (last-p
+                       (multiple-value-bind (fnode foff fsz) (nnfs-rom-find-file m dir (+ base pos) (+ base end))
+                         (declare (type (unsigned-byte 32) fnode) (type (unsigned-byte 64) foff fsz))
+                         (if (/= fnode +nnfs-rom-none+)
+                             (setq rkind 2 rnode fnode rfoff foff rfsize fsz)
+                             (setq rkind 0 rnode +nnfs-rom-none+ rfoff 0 rfsize 0)))
+                       (return))
+                      (t
+                       (setq rkind 0 rnode +nnfs-rom-none+ rfoff 0 rfsize 0)
+                       (return))))))
+          (when (= sd 0)
+            (nnfs-rom-path-cache-put gen h base plen rkind rnode rfoff rfsize))
+          (values rkind rnode rfoff rfsize))))))
 
 ;;; ---- mount implementations ------------------------------------------------------------------------
 
@@ -842,12 +964,22 @@
             (declare (type (unsigned-byte 32) r))
             (when (and (= r 0) (/= out-read 0)) (ww64 out-read *fs-out*))
             r)
-          (let* ((fsize (aref *nnfs-rf-size* s))
+          (let* ((m (aref *nnfs-rf-mnt* s))
+                 (sd (nnfs-mnt-sd-of m))
+                 (base (aref *nnfs-rf-off* s))
+                 (fsize (aref *nnfs-rf-size* s))
                  (avail (if (< offset fsize) (- fsize offset) 0))
                  (n (min size avail)))
-            (declare (type (unsigned-byte 64) fsize avail n))
+            (declare (type (unsigned-byte 32) m sd) (type (unsigned-byte 64) base fsize avail n))
             (when (> n 0)
-              (romfs-read (+ (aref *nnfs-rf-off* s) offset) buf n))
+              (when (/= sd 0)
+                (let ((img-sz (aref *nnfs-mnt-img-sz* m)))
+                  (declare (type (unsigned-byte 64) img-sz))
+                  (setq n (if (and (< base img-sz) (< offset (- img-sz base)))
+                              (min n (- (- img-sz base) offset))
+                              0))))
+              (when (> n 0)
+                (nnfs-img-read sd (+ base offset) buf n)))
             (when (/= out-read 0) (ww64 out-read n))
             0)))))
 
@@ -1006,11 +1138,22 @@
             (fss-close (aref *nnfs-mnt-fss* m)))
           (setf (aref *nnfs-mnt-kind* m) +nnfs-kind-free+
                 (aref *nnfs-mnt-fss* m) fs-none
+                (aref *nnfs-mnt-sd* m) 0
                 (aref *nnfs-mnt-cache-ok* m) 0
                 (aref *nnfs-mnt-dhash* m) 0
                 (aref *nnfs-mnt-dmeta* m) 0
                 (aref *nnfs-mnt-fhash* m) 0
                 (aref *nnfs-mnt-fmeta* m) 0
+                (aref *nnfs-mnt-dhash-off* m) 0
+                (aref *nnfs-mnt-dhash-sz* m) 0
+                (aref *nnfs-mnt-dmeta-off* m) 0
+                (aref *nnfs-mnt-dmeta-sz* m) 0
+                (aref *nnfs-mnt-fhash-off* m) 0
+                (aref *nnfs-mnt-fhash-sz* m) 0
+                (aref *nnfs-mnt-fmeta-off* m) 0
+                (aref *nnfs-mnt-fmeta-sz* m) 0
+                (aref *nnfs-mnt-data-off* m) 0
+                (aref *nnfs-mnt-img-sz* m) 0
                 (aref *nnfs-mnt-nlen* m) 0))))
   nil)
 
@@ -1430,7 +1573,8 @@
     (cond ((and (/= r 0) (/= m +nnfs-mounts+)) r)
           ((= m +nnfs-mounts+) (when (> *hook-depth* 0) (hook-original cpu)) 0)
           ((= size 0) +rc-nnfs-null-argument+)
-          ((= (aref *nnfs-mnt-kind* m) +nnfs-kind-rom+) (ww64 size *romfs-size*) 0)
+          ((= (aref *nnfs-mnt-kind* m) +nnfs-kind-rom+)
+           (ww64 size (if (/= (nnfs-mnt-sd-of m) 0) (aref *nnfs-mnt-img-sz* m) *romfs-size*)) 0)
           (t (ww64 size fs-total-space) 0))))
 
 (defun nnfs-time-stamp-impl (stamp path raw)
@@ -1593,13 +1737,75 @@
 
 (defhook nnfs-mount-system-data "_ZN2nn2fs15MountSystemDataEPKcNS_3ncm12SystemDataIdEPvm"
   :family nn-fs :ret :u32 :args ((name :addr) (id :u64) (cache :addr) (cache-size :u64))
-  (declare (ignore name id cache cache-size))
-  rc-fs-target-not-found)
+  (let ((rc (nnfs-check-mount-name name 0)))
+    (declare (type (unsigned-byte 32) rc))
+    (cond ((/= rc 0) rc)
+          ((and (= cache 0) (> cache-size 0)) +rc-nnfs-null-argument+)
+          ((/= (nnfs-find-mount name) +nnfs-mounts+) +rc-nnfs-mount-exists+)
+          (t
+           (let ((sd (sysdata-open id)))
+             (declare (type (unsigned-byte 32) sd))
+             (if (= sd 0)
+                 rc-fs-target-not-found
+                 (multiple-value-bind (ok dho dhs dmo dms fho fhs fmo fms doff img-sz) (nnfs-sd-parse-hdr sd)
+                   (declare (type (unsigned-byte 8) ok)
+                            (type (unsigned-byte 64) dho dhs dmo dms fho fhs fmo fms doff img-sz))
+                   (if (= ok 0)
+                       rc-fs-target-not-found
+                       (let ((need (logand (+ (max (+ dhs dms fhs fms) #x100) 7) (lognot 7))))
+                         (declare (type (unsigned-byte 64) need))
+                         (if (and (/= cache 0) (< cache-size need))
+                             +rc-nnfs-cache-too-small+
+                             (let ((slot (nnfs-alloc-mount name (nnfs-mount-len name) +nnfs-kind-rom+ fs-none 1 0)))
+                               (declare (type (unsigned-byte 32) slot))
+                               (if (= slot +nnfs-mounts+)
+                                   rc-out-of-handles
+                                   (progn
+                                     (setf (aref *nnfs-mnt-sd* slot) sd
+                                           (aref *nnfs-mnt-dhash-off* slot) dho
+                                           (aref *nnfs-mnt-dhash-sz* slot) dhs
+                                           (aref *nnfs-mnt-dmeta-off* slot) dmo
+                                           (aref *nnfs-mnt-dmeta-sz* slot) dms
+                                           (aref *nnfs-mnt-fhash-off* slot) fho
+                                           (aref *nnfs-mnt-fhash-sz* slot) fhs
+                                           (aref *nnfs-mnt-fmeta-off* slot) fmo
+                                           (aref *nnfs-mnt-fmeta-sz* slot) fms
+                                           (aref *nnfs-mnt-data-off* slot) doff
+                                           (aref *nnfs-mnt-img-sz* slot) img-sz)
+                                     (when (and (/= cache 0) (>= cache-size need))
+                                       (let* ((a-dhash cache)
+                                              (a-dmeta (+ a-dhash dhs))
+                                              (a-fhash (+ a-dmeta dms))
+                                              (a-fmeta (+ a-fhash fhs)))
+                                         (declare (type (unsigned-byte 64) a-dhash a-dmeta a-fhash a-fmeta))
+                                         (when (and (or (= dhs 0) (= (sysdata-read sd dho a-dhash dhs) 0))
+                                                    (or (= dms 0) (= (sysdata-read sd dmo a-dmeta dms) 0))
+                                                    (or (= fhs 0) (= (sysdata-read sd fho a-fhash fhs) 0))
+                                                    (or (= fms 0) (= (sysdata-read sd fmo a-fmeta fms) 0)))
+                                           (setf (aref *nnfs-mnt-cache-ok* slot) 1
+                                                 (aref *nnfs-mnt-dhash* slot) a-dhash
+                                                 (aref *nnfs-mnt-dmeta* slot) a-dmeta
+                                                 (aref *nnfs-mnt-fhash* slot) a-fhash
+                                                 (aref *nnfs-mnt-fmeta* slot) a-fmeta))))
+                                     0)))))))))))))
 
 (defhook nnfs-query-mount-system-data-cache-size "_ZN2nn2fs29QueryMountSystemDataCacheSizeEPmNS_3ncm12SystemDataIdE"
   :family nn-fs :ret :u32 :args ((size :addr) (id :u64))
-  (declare (ignore id))
-  (if (= size 0) +rc-nnfs-null-argument+ rc-fs-target-not-found))
+  (if (= size 0)
+      +rc-nnfs-null-argument+
+      (let ((sd (sysdata-open id)))
+        (declare (type (unsigned-byte 32) sd))
+        (if (= sd 0)
+            rc-fs-target-not-found
+            (multiple-value-bind (ok dho dhs dmo dms fho fhs fmo fms doff img-sz) (nnfs-sd-parse-hdr sd)
+              (declare (type (unsigned-byte 8) ok)
+                       (type (unsigned-byte 64) dho dhs dmo dms fho fhs fmo fms doff img-sz)
+                       (ignore dho dmo fho fmo doff img-sz))
+              (if (= ok 0)
+                  rc-fs-target-not-found
+                  (progn
+                    (ww64 size (logand (+ (max (+ dhs dms fhs fms) #x100) 7) (lognot 7)))
+                    0)))))))
 
 (defhook nnfs-ensure-save-data "_ZN2nn2fs14EnsureSaveDataERKNS_7account3UidE"
   :family nn-fs :ret :u32 :args ((uid :addr))

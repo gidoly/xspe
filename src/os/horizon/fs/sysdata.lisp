@@ -241,7 +241,7 @@
         (t *sd-empty-size*)))
 
 (defun sysdata-read (which off dst size)
-  "SIZE bytes at OFF of the image WHICH (inside it) to the wide space at DST"
+  "SIZE bytes at OFF of the image WHICH (inside it) to the wide space at DST -> 0, or -1 on error"
   (declare (type u32 which) (type u64 off dst size))
   (if (>= which +sd-fw-base+)
       (fw-read-wide (- which +sd-fw-base+) off dst size)
@@ -249,4 +249,5 @@
                         ((= which +sd-ngword2+) *sd-ngword2*)
                         (t *sd-empty*))))
         (declare (type u32 base))
-        (copy-to-wide (+ base (wrap 32 off)) dst size))))
+        (copy-to-wide (+ base (wrap 32 off)) dst size)
+        0)))
