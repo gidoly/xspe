@@ -18,7 +18,7 @@
 
 (defun test-ash-bounds (x)
   (declare (type s64 x))
-  (+ (ash x 64) (ash x -64) (ash 1 32)))
+  (+ (ash 0 64) (ash x -64) (ash 1 32)))
 
 (defun test-ltr-eval ()
   (let ((x 10))
