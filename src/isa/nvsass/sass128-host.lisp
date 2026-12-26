@@ -23,7 +23,8 @@
     (pred-s-not signed) (hi w) (dc scr) (e ue) (e kind)
     (a-abs b-neg ftz) (a-abs a-neg ftz) (a-neg b-abs ftz) (a-abs ftz sat) (a-neg ftz sat)
     (b-neg ftz sat) (b-abs ftz sat) (a-abs b-abs b80) (a-abs b80 b90) (b-abs b80 b90)
-    (ra vtx) (ra size) (vtx size) (ra vtx size) (ra vtx output) (ra vtx output size))
+    (ra vtx) (ra size) (vtx size) (ra vtx size) (ra vtx output) (ra vtx output size)
+    (dim mask))
   "Field modifier pairs planned together by GUEST-FRONT (:combine).")
 
 (defparameter *sm86-modifier-sets* *sass128-modifier-sets*
@@ -955,8 +956,8 @@
       bar membar shfl-ii shfl-ri shfl-ir shfl-rr ldg ldg-nou stg stg-nou lds sts sts-nou
       ;; UNVERIFIED: SM86 local/scratch memory lowered via 14-bit smem-read/smem-write; untested on retail Switch 2 hardware.
       ldl stl stl-nou
-      ;; textures (bound, bindless via sm86-track-handle, uniform queries and uniform handles)
+      ;; textures and formatted surfaces (bound, bindless via sm86-track-handle, uniform queries and uniform handles)
       txq txq-b txq-u tmml tex tex-b tex-u tld tld-u tld4 tld4-b tld4-u txd txd-u
-      ;; UNVERIFIED: SULD.P formatted 2D surface load lowered via core:shade-surf-load; untested on retail hardware.
-      suld-p)
+      ;; UNVERIFIED: SULD.P/SUST.P formatted surface load/store lowered via core:shade-surf-{load,store}; untested on retail hardware.
+      suld-p sust-p)
     "Host-neutral list of SM86 instructions lowered by runtime shader translators."))

@@ -355,10 +355,11 @@
          (lod-stub (%sass128-sym isa-sym "-TEX-LOD"))
          (lod-fn (if grad-stub-p lod-stub 'shade-tex-lod))
          (sload-fn (%sass128-sym isa-sym "-SURF-LOAD"))
-         (sstore-fn (%sass128-sym isa-sym "-SURF-STORE"))
+         (sstore-stub (%sass128-sym isa-sym "-SURF-STORE"))
+         (sstore-fn (if grad-stub-p sstore-stub 'shade-surf-store))
          (satom-fn (%sass128-sym isa-sym "-SURF-ATOM")))
     `(progn
-       (declaim (notinline ,@(when grad-stub-p (list grad-fn)) ,lod-stub ,sload-fn ,sstore-fn ,satom-fn))
+       (declaim (notinline ,@(when grad-stub-p (list grad-fn)) ,lod-stub ,sload-fn ,sstore-stub ,satom-fn))
 
        ,@(when grad-stub-p
            `((defun ,grad-fn (k handle dim flags x y z dx0 dx1 dx2 dy0 dy1 dy2)
@@ -382,7 +383,7 @@
                   (ignorable k handle dim x y z))
          0)
 
-       (defun ,sstore-fn (handle dim mask x y z c0 c1 c2 c3)
+       (defun ,sstore-stub (handle dim mask x y z c0 c1 c2 c3)
          "HYPOTHESIS: store components C0..C3 masked by MASK to surface HANDLE at X Y Z -> nil."
          (declare (type (unsigned-byte 8) dim mask)
                   (type (unsigned-byte 32) handle x y z c0 c1 c2 c3)
@@ -457,15 +458,27 @@
                        (shade-surf-load 2 h dim 0 tx ty tz)
                        (shade-surf-load 3 h dim 0 tx ty tz)))))))
 
-       (,def-mac sust-p (:doc "SUST.P: formatted surface store using bound handle (HYPOTHESIS)")
+       ;; UNVERIFIED: SM86 SUST.P wired to core:shade-surf-store (dim 0->1 1D, 3 2D, 4 2D_ARRAY, 5 3D); untested on retail hardware.
+       (,def-mac sust-p (:doc "SUST.P: formatted surface store using bound handle (UNVERIFIED)")
          (sass128-with-surface (h tx ty tz)
-           (let ((c0 0) (c1 0) (c2 0) (c3 0) (next 0))
-             (declare (type (unsigned-byte 32) c0 c1 c2 c3) (type (unsigned-byte 8) next))
-             (when (logbitp 0 mask) (setq c0 (reg gpr (sass128-tex-reg data next))) (incf next))
-             (when (logbitp 1 mask) (setq c1 (reg gpr (sass128-tex-reg data next))) (incf next))
-             (when (logbitp 2 mask) (setq c2 (reg gpr (sass128-tex-reg data next))) (incf next))
-             (when (logbitp 3 mask) (setq c3 (reg gpr (sass128-tex-reg data next))))
-             (,sstore-fn h dim mask tx ty tz c0 c1 c2 c3))))
+           ,(if grad-stub-p
+                `(let ((c0 0) (c1 0) (c2 0) (c3 0) (next 0))
+                   (declare (type (unsigned-byte 32) c0 c1 c2 c3) (type (unsigned-byte 8) next))
+                   (when (logbitp 0 mask) (setq c0 (reg gpr (sass128-tex-reg data next))) (incf next))
+                   (when (logbitp 1 mask) (setq c1 (reg gpr (sass128-tex-reg data next))) (incf next))
+                   (when (logbitp 2 mask) (setq c2 (reg gpr (sass128-tex-reg data next))) (incf next))
+                   (when (logbitp 3 mask) (setq c3 (reg gpr (sass128-tex-reg data next))))
+                   (,sstore-fn h dim mask tx ty tz c0 c1 c2 c3))
+                `(if (or (= dim 1) (= dim 2))
+                     (raise :not-described)
+                     (let ((sdim (if (= dim 0) 1 dim))
+                           (c0 (if (logbitp 0 mask) (reg gpr data) 0))
+                           (c1 (if (logbitp 1 mask) (reg gpr (sass128-tex-reg data (logand mask 1))) 0))
+                           (c2 (if (logbitp 2 mask) (reg gpr (sass128-tex-reg data (logcount (logand mask 3)))) 0))
+                           (c3 (if (logbitp 3 mask) (reg gpr (sass128-tex-reg data (logcount (logand mask 7)))) 0)))
+                       (declare (type (unsigned-byte 8) sdim)
+                                (type (unsigned-byte 32) c0 c1 c2 c3))
+                       (,sstore-fn h sdim mask tx ty tz c0 c1 c2 c3))))))
 
        (,def-mac sured (:doc "SURED: atomic surface reduction using bound handle (HYPOTHESIS)")
          (sass128-with-surface (h tx ty tz)
