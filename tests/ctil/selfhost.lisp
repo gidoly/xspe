@@ -47,7 +47,8 @@
     (setq r (sht-str-load
              "(defpackage :core (:use :cl)
                 (:export #:u8 #:u16 #:u32 #:u64 #:s8 #:s16 #:s32 #:s64
-                         #:defstore #:define-engine-entry #:*ctil-engines* #:*ctil-hosts* #:%engine))
+                         #:defstore #:define-engine-entry #:define-entry #:defhost
+                         #:*ctil-engines* #:*ctil-hosts* #:%engine))
               (in-package :core)
               (deftype u8 () '(unsigned-byte 8))
               (deftype u16 () '(unsigned-byte 16))
@@ -60,6 +61,16 @@
               (defun %engine (x) (declare (ignore x)) nil)
               (defvar *ctil-hosts* nil)
               (defvar *ctil-engines* nil)
+              (defmacro defhost (name params result &body reference)
+                `(progn
+                   (setq *ctil-hosts* (cons (list ',name ',params ',result)
+                                            (remove ',name *ctil-hosts* :key #'car)))
+                   (defun ,name ,(mapcar #'car params)
+                     (declare (ignorable ,@(mapcar #'car params)))
+                     ,@(or reference '(nil)))))
+              (defmacro define-entry (name cname params &body body)
+                (declare (ignore cname))
+                `(defun ,name ,params ,@body))
               (defmacro define-engine-entry (engine name c-name lambda-list &body body)
                 `(progn
                    (let ((e (assoc ',engine *ctil-engines*)))

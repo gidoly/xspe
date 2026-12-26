@@ -45,6 +45,7 @@ foreach(f ${FILES})
 
     # Compile Lisp-lowered C99 strictly with -std=c99 -Wall -Wextra -Werror
     get_filename_component(fdir "${f}" DIRECTORY)
+    file(GLOB _lw_harnesses "${CMAKE_CURRENT_LIST_DIR}/lw/*.harness.c")
     set(extra_c "${CMAKE_CURRENT_LIST_DIR}/lw/lw_host_stub.c")
     if(EXISTS "${fdir}/${stem}.harness.c")
         list(APPEND extra_c "${fdir}/${stem}.harness.c")

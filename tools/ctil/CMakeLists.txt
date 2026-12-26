@@ -744,6 +744,51 @@ else()
     ctil_program(ctil_moved ${CMAKE_CURRENT_BINARY_DIR}/moved ctil_engines4)
 endif()
 
+# Standalone zero-btil self-hosted ctil (Option 1C): all 12 ctilcore Lisp files lowered by
+# tools/ctil/src/lower.lisp and linked solely with tools/ctil/src/selfhost_cli.c (zero tools/btil/).
+set(ctil_selfhost_sources
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/package.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/heap.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ival.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/read.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/rdnum.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/print.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/eval.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/evprim.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/evseq.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/evfmt.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ltype.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/lower.lisp)
+string(REPLACE ";" "|" ctil_selfhost_sources_pipe "${ctil_selfhost_sources}")
+set(ctil_selfhost_stage1_c ${CMAKE_CURRENT_BINARY_DIR}/ctil_selfhost_stage1.c)
+add_custom_command(
+    OUTPUT ${ctil_selfhost_stage1_c}
+    COMMAND ${CMAKE_COMMAND}
+        -DCTIL=$<TARGET_FILE:ctil>
+        "-DENGINE=${ctil_engine_lisp_ctilcore}"
+        "-DSTART=${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp|${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp"
+        "-DSOURCES=${ctil_selfhost_sources_pipe}"
+        -DDRIVER=${PROJECT_SOURCE_DIR}/tests/ctil/selfhost.lisp
+        -DOUT_C=${ctil_selfhost_stage1_c}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/selfhost_gen.cmake
+    DEPENDS ctil ${ctil_selfhost_sources} ${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp
+            ${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp ${PROJECT_SOURCE_DIR}/tests/ctil/selfhost.lisp
+            ${CMAKE_CURRENT_SOURCE_DIR}/selfhost_gen.cmake
+    VERBATIM
+    COMMENT "ctil_selfhost: lowering 12 ctilcore Lisp files with lower.lisp (stage 1)")
+add_executable(ctil_selfhost ${ctil_selfhost_stage1_c} ${CMAKE_CURRENT_SOURCE_DIR}/src/selfhost_cli.c)
+target_compile_options(ctil_selfhost PRIVATE -std=c99 -Wall -Wextra -Werror)
+target_compile_definitions(ctil_selfhost PRIVATE
+    CTIL_PRELUDE="${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp"
+    CTIL_CLSYMS="${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp")
+if(WIN32)
+    if(MSVC)
+        target_link_options(ctil_selfhost PRIVATE /STACK:8388608)
+    else()
+        target_link_options(ctil_selfhost PRIVATE -Wl,--stack,8388608)
+    endif()
+endif()
+
 if(XSPE_ENABLE_TESTING)
     # the engines as the penultimate and final ctil stages lower them: the same C, the fixed point of a compiler
     # that compiles itself (ctil2 vs ctil on xcc; ctil3 vs ctil stage 4 under --multi-target or --gpu-cal).
