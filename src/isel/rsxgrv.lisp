@@ -770,7 +770,10 @@
 ;;; ---- FP sources, conditions, and writeback
 
 (declaim (type u32 *rsxgrv-wpos-w-input*))
-(defparameter *rsxgrv-wpos-w-input* 0)
+(defparameter *rsxgrv-wpos-w-input* 0
+  "0: WPOS.w is input 3, the window position's as the rasterizer gives it (1 / w, linear on the screen);
+   else the reciprocal of input N: a GPU host that interpolates each vertex's clip w with perspective
+   there (a8raster.lisp), whose interpolation of w is 1 / (1 / w linear)")
 
 (defun rg-wpos-w ()
   (if (= *rsxgrv-wpos-w-input* 0) (grv "input" :imm 3) (grv "frcp" (grv "input" :imm *rsxgrv-wpos-w-input*))))
@@ -1348,19 +1351,17 @@
   nil)
 
 ;;; ---- run time: vertex programs (RSXGRV-VP-GRAPH / RSXGRV-VP-STAGE-GRAPH)
-
-(defconstant +rv-out+ 256)
-(defconstant +rv-cc+ 320)
-(defconstant +rv-addr+ 328)
-(defconstant +rv-on+ 336)
-(defconstant +rv-pend+ 337)
-(defconstant +rv-steps+ 338)
-(defconstant +rv-slots+ 339)
-(defconstant +rv-none+ #xFFFFFFFF)
-(defconstant +rv-ret+ #xFFFFFFFE)
-(defconstant +rv-levels+ 32)
-(defconstant +rv-frames+ 17)
-
+;;; VP state slots: 0..255 R0..R63, 256..319 o[0..15], 320..327 CC, 328..335 A0..A1 (s32), 336 on (bool),
+;;; 337 pend (target slot, +RV-RET+, or +RV-NONE+ done), 338 steps (VP-RUN's instruction count).
+;;; Flow is VP-RUN's per lane as predication over reachable slots (RV-SCAN) in order (docs/shade.md):
+;;;   - a taken branch clears on and sets pend to its target; a target slot turns on lanes whose pend it is;
+;;;   - a backward branch forms a nested loop (head..last back-branch) as a θ carrying changed state + on/pend/steps;
+;;;   - CAL/CLI/CLB inline callees down to VP-RUN's stack of 16 (deeper -> done); RET returns or ends top frame;
+;;;   - BRB/CLB test uniform transform branch bits (param word 0); loops & post-loop slots check the step limit.
+(defconstant +rv-out+ 256) (defconstant +rv-cc+ 320) (defconstant +rv-addr+ 328)
+(defconstant +rv-on+ 336) (defconstant +rv-pend+ 337) (defconstant +rv-steps+ 338) (defconstant +rv-slots+ 339)
+(defconstant +rv-none+ #xFFFFFFFF) (defconstant +rv-ret+ #xFFFFFFFE)
+(defconstant +rv-levels+ 32) (defconstant +rv-frames+ 17)
 (declaim (type (simple-array u32 (339)) *rv-st*) (type (simple-array u8 (339)) *rv-mark*)
          (type (simple-array u32 (10848)) *rv-save* *rv-list*)
          (type (simple-array u8 (9248)) *rv-flags*) (type (simple-array u32 (9248)) *rv-lend*)
@@ -1384,11 +1385,8 @@
 (defvar *rv-w* (make-array 4 :element-type 'u32 :initial-element 0))
 (defvar *rv-program* (make-array 2176 :element-type 'u32 :initial-element 0))
 (defvar *rv-key* (make-rsx-shade-key))
-(defparameter *rv-level* 0)
-(defparameter *rv-limit* 0)
-(defparameter *rv-smax* 0)
-(defparameter *rv-budget* 0)
-(defparameter *rv-key-mode* 0)
+(defparameter *rv-level* 0) (defparameter *rv-limit* 0) (defparameter *rv-smax* 0)
+(defparameter *rv-budget* 0) (defparameter *rv-key-mode* 0)
 
 (defun rv-word (s) (declare (type u32 s)) (isa.rsx:vp-word *rv-program* s))
 (defun rv-flow (insn) (declare (type (unsigned-byte 128) insn)) (rsxgrv-vps-flow (isa.rsx:vp-decode-sca insn)))

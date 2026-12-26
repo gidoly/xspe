@@ -147,6 +147,65 @@
     (format t "spelling ~(~A~): ~(~A~)~%" name
             (car (prove-same form spelling :fields (mapcar (lambda (v) (cons v 32)) vars))))))
 
+;;; ---- the three hand-written DEFLANEs against their DEFINSN / core specs (#5257)
+
+;; 1. vp-arl-lane vs VARL's DEFINSN (executed via VP-RUN) over corner cases:
+;;    +/-0, denormals, fractions, ends of s32 range, large exponents, +/-Inf, NaNs
+(let ((prog (make-array 2176 :element-type '(unsigned-byte 32) :initial-element 0))
+      (sh (make-shade))
+      (insn (isa.rsx::vp-assemble :vec 'isa.rsx::varl :dtmp 0 :src0 (isa.rsx::vp-src-bits :input 0) :isrc 0 :end t))
+      (cases '(#x00000000 #x80000000 #x00000001 #x80000001 #x007FFFFF #x807FFFFF
+               #xBF000000 #x3F000000 #xBF7FFFFF #x3F7FFFFF #xBF800000 #x3F800000
+               #xBF800001 #x3F800001 #xBFC00000 #x3FC00000
+               #x4EFFFFFF #xCEFFFFFF #x4F000000 #xCF000000 #x4F000001 #xCF000001
+               #x4F800000 #xCF800000 #x5A800001 #xDA800001 #x5B000000 #xDB000000
+               #x5E800000 #xDE800000 #x5F000000 #xDF000000 #x7F7FFFFF #xFF7FFFFF
+               #x7F800000 #xFF800000 #x7FC00000 #x7F800001 #xFFC00000 #xFFFFFFFF))
+      (match 0) (miss 0))
+  (dotimes (w 4) (setf (aref prog w) (ldb (byte 32 (* 32 (- 3 w))) insn)))
+  (dolist (x cases)
+    (shade-reset sh)
+    (setf (aref (sh-in sh) 0) x)
+    (isa.rsx:vp-run sh prog 0 16)
+    (let ((want (aref (sh-addr sh) 0))
+          (got (isa.rsx::vp-arl-lane x)))
+      (if (= got want) (incf match)
+          (progn (incf miss) (format t "  vp-arl-lane ~8,'0X: got ~8,'0X, VARL ~8,'0X~%" x got want)))))
+  (format t "deflane vp-arl-lane: ~D match, ~D differ~%" match miss)
+  (when (> miss 0) (error "isel_rsxgrv: vp-arl-lane differed on ~D cases" miss)))
+
+;; 2. fp-signed-tex-lane vs texture.lisp +rsx-tex-snorm-*+ and UP4 (shade-unpack-snorm8) on all 256 unorm8 bytes
+(let ((match 0) (miss 0))
+  (dotimes (b 256)
+    (let* ((x (vec4-ref (shade-unpack-unorm8 b) 0))
+           (got (isa.rsx::fp-signed-tex-lane x))
+           (want-up4 (vec4-ref (shade-unpack-snorm8 b) 0))
+           (s (* (bits-f32 x) isa.rsx::+rsx-tex-snorm-scale+))
+           (v (if (>= s isa.rsx::+rsx-tex-snorm-half+) (- s isa.rsx::+rsx-tex-snorm-bias+) s))
+           (want-tex (f32-bits (max (/ v isa.rsx::+rsx-tex-snorm-max+) isa.rsx::+rsx-tex-snorm-floor+))))
+      (if (and (= got want-up4) (= got want-tex))
+          (incf match)
+          (progn (incf miss)
+                 (format t "  fp-signed-tex-lane byte ~D (~8,'0X): got ~8,'0X, up4 ~8,'0X, tex ~8,'0X~%"
+                         b x got want-up4 want-tex)))))
+  (format t "deflane fp-signed-tex-lane: ~D match, ~D differ~%" match miss)
+  (when (> miss 0) (error "isel_rsxgrv: fp-signed-tex-lane differed on ~D cases" miss)))
+
+;; 3. fp-z24-bits vs core:f32-round-half-up of clamp(x, 0, 1) * 16777215 over corner cases
+(let ((cases (list #x00000000 #x80000000 #xBF800000 #x00000001 #x80000001
+                   (f32-bits 0.25) (f32-bits 0.5) (f32-bits (/ 8388607.0 16777215.0))
+                   (f32-bits (/ 8388608.0 16777215.0)) (f32-bits (/ 8388609.0 16777216.0))
+                   (f32-bits 0.75) (f32-bits 0.99999994) (f32-bits 1.0) (f32-bits 2.0)
+                   #x7F800000 #xFF800000 #x7FC00000))
+      (match 0) (miss 0))
+  (dolist (x cases)
+    (let ((got (isa.rsx::fp-z24-bits x))
+          (want (f32-round-half-up (* (bits-f32 (fsat x)) 16777215.0))))
+      (if (= got want) (incf match)
+          (progn (incf miss) (format t "  fp-z24-bits ~8,'0X: got ~8,'0X, f32-round-half-up ~8,'0X~%" x got want)))))
+  (format t "deflane fp-z24-bits: ~D match, ~D differ~%" match miss)
+  (when (> miss 0) (error "isel_rsxgrv: fp-z24-bits differed on ~D cases" miss)))
+
 (format t "covered: ~D FP operations:~{ ~(~A~)~}~%" (length *rsxgrv-fp-planned*) *rsxgrv-fp-planned*)
 
 ;;; ---- random ALU programs

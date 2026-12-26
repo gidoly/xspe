@@ -102,7 +102,12 @@
         (vec4-swizzle raw sel)))
 
 (deflane vp-arl-lane (x)
-  "VARL's lane: floor(X) truncated to s32 mod 2^32 (exact for |X| < 2^31 via ffloor+f2i, bit-extracted for |X| >= 2^31)"
+  "VARL's lane: (wrap 32 (fcvt-to-int :f32 :rdn x -2^62 2^62)), written out for 32-bit grv.
+   Below 2^31 in magnitude the floor converted (F2I of FFLOOR, exact there); else X is whole and
+   its integer is the significand (with its hidden bit) shifted left by the exponent less 150
+   (8 to 31 for an exponent of 158 to 181), negated for a negative X, its low 32 bits; from 2^55
+   on (and an infinity, saturated to 2^62) the low 32 bits are 0, and a NaN (core's conversion of
+   one: 0) too: its exponent is 255."
   (if (= (flt :f32 (logand x #x7FFFFFFF) (fconst :f32 2147483648.0)) 1)
       (wrap 32 (fcvt-to-int :f32 :rtz (fround-int :f32 :rdn x) -2147483648 2147483647))
       (if (< x #x80000000)

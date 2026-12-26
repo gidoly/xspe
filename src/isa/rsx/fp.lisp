@@ -207,7 +207,7 @@
   (fp-result-precision (fp-half-if (fp-scale-lane x scale) dh) dh prec sat ex))
 
 (deflane fp-signed-tex-lane (x)
-  "RSX signed texture channel remap: unsigned [0, 1] texel X reinterpreted as snorm8 [-1, 1]"
+  "RSX signed texture channel remap (texture.lisp +rsx-tex-snorm-*+): unsigned [0, 1] texel X reinterpreted as snorm8 [-1, 1]"
   (fmax2 (fdiv :f32 :rne
                (if (= (fle :f32 (fconst :f32 127.5) (fmul :f32 :rne x (fconst :f32 255.0))) 1)
                    (fsub :f32 :rne (fmul :f32 :rne x (fconst :f32 255.0)) (fconst :f32 256.0))
@@ -216,7 +216,7 @@
          (fconst :f32 -1.0)))
 
 (deflane fp-z24-bits (x)
-  "RSX 24-bit depth texture unpack: round-half-up clamp(X, 0, 1) * 16777215 to a 24-bit unsigned integer"
+  "RSX 24-bit depth texture unpack: core:f32-round-half-up of clamp(X, 0, 1) * 16777215 to a 24-bit unsigned integer"
   (fcvt-to-int :f32 :rtz
                (if (= (flt :f32 (fmul :f32 :rne (fsat x) (fconst :f32 16777215.0)) (fconst :f32 8388608.0)) 1)
                    (fadd :f32 :rne (fmul :f32 :rne (fsat x) (fconst :f32 16777215.0)) (fconst :f32 0.5))

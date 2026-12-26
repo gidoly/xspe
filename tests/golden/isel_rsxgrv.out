@@ -17,6 +17,9 @@ spelling rsxgrv-sext8-0: proved
 spelling rsxgrv-sext8-8: proved
 spelling rsxgrv-sext8-16: proved
 spelling rsxgrv-sext8-24: proved
+deflane vp-arl-lane: 40 match, 0 differ
+deflane fp-signed-tex-lane: 256 match, 0 differ
+deflane fp-z24-bits: 17 match, 0 differ
 covered: 46 FP operations: mov mul add mad dp3 dp4 dst fmin fmax slt sge sle sgt sne seq frc flr pk4 up4 rcp rsq ex2 lg2 lit lrp str sfl fcos fsin pk2 up2 pow pkb upb pk16 up16 bem pkg upg dp2a refl dp2 nrm div divsq lif
 mov: 63 nodes live, 2310 match, 0 differ
 mul: 67 nodes live, 2310 match, 0 differ
