@@ -628,8 +628,8 @@
          (list (am-hash ws) (s16 (first ws)) (s16 (car (last ws)))))
        '(#xBB2B09B6 -19268 2735))
 (check "the resampler's tables, summed by weight"
-       (list (loop for x across os.horizon.service::*ard-lut4* for i from 1 sum (* x i))
-             (loop for x across os.horizon.service::*ard-lut8* for i from 1 sum (* x i)))
+       (list (loop for x across os.horizon.service::*ard-lut4* for i from 1 sum (* (round (* x 32768.0)) i))
+             (loop for x across os.horizon.service::*ard-lut8* for i from 1 sum (* (round (* x 32768.0)) i)))
        '(9669728176 19322895311))
 
 ;; renderer C2: REV4 (biquads in Q14), 48 kHz, 240 samples, 6 buffers, one voice at 44.1 kHz to the 6 buffers of

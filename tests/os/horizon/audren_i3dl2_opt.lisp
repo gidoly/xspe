@@ -261,3 +261,237 @@
                (< (aref *al-in* (+ l 12)) (aref *al-max* (+ l 12)))
                (< (aref *al-out* (+ l 12)) (aref *al-max* (+ l 12))))
     (error "audren_i3dl2_opt: 6ch hoisted cursors failed (lfe=~A ctr=~A)" lfe-peak ctr-peak)))
+
+;; Silent-on-pass Test 9: Bulk ADPCM decode bit-exactness (aligned 8B frames, odd offsets/counts, negative nibbles)
+(let* ((coef-addr #x200000)
+       (data-addr #x200100)
+       (coefs #(0 0 2048 0 0 2048 1024 1024 4096 -2048 3584 -1536 3072 -1024 4608 -2560))
+       (raw (make-array 40 :element-type '(unsigned-byte 8) :initial-element 0)))
+  (dotimes (i 16)
+    (let ((v (logand (aref coefs i) #xFFFF)))
+      (ww8 (+ coef-addr (* i 2)) (ldb (byte 8 0) v))
+      (ww8 (+ coef-addr (* i 2) 1) (ldb (byte 8 8) v))))
+  (dotimes (fr 5)
+    (let ((hdr (logior (ash (mod (+ fr 1) 8) 4) (mod (+ fr 2) 7))))
+      (setf (aref raw (* fr 8)) hdr)
+      (ww8 (+ data-addr (* fr 8)) hdr)
+      (dotimes (k 7)
+        (let ((b (logand (+ (* fr 37) (* k 29) #x85) #xFF)))
+          (setf (aref raw (+ (* fr 8) 1 k)) b)
+          (ww8 (+ data-addr (* fr 8) 1 k) b)))))
+  (flet ((ref-adpcm (st en offset want init-hdr init-yn0 init-yn1)
+           (let* ((start (+ st offset))
+                  (left (min want (- en start)))
+                  (pos (+ (* (floor start 14) 16) (mod start 14) (if (= (mod start 14) 0) 0 2)))
+                  (hdr init-hdr) (yn0 init-yn0) (yn1 init-yn1)
+                  (out (make-array left :element-type 's32 :initial-element 0))
+                  (wi 0))
+             (loop while (and (> left 0) (< (ash pos -1) 40)) do
+               (when (= (mod pos 16) 0)
+                 (setq hdr (aref raw (ash pos -1)) pos (+ pos 2)))
+               (let* ((scale (ash 1 (logand hdr 15)))
+                      (ci (ash (logand (ash hdr -4) 7) 1))
+                      (c0 (aref coefs ci))
+                      (c1 (aref coefs (+ ci 1)))
+                      (b (aref raw (ash pos -1)))
+                      (nib (if (logbitp 0 pos) (logand b 15) (logand (ash b -4) 15)))
+                      (code (if (>= nib 8) (- nib 16) nib))
+                      (smp (ash (+ (* (* code scale) 2048) #x400 (* c0 yn0) (* c1 yn1)) -11)))
+                 (setq smp (max -32768 (min 32767 smp))
+                       yn1 yn0 yn0 smp)
+                 (setf (aref out wi) smp)
+                 (setq wi (+ wi 1) pos (+ pos 1) left (- left 1))))
+             (values out hdr yn0 yn1)))
+         (setup-voice ()
+           (setf (aref *av-format* 0) ard-adpcm
+                 (aref *av-data* 0) coef-addr
+                 (aref *av-data-size* 0) 32
+                 (aref *aw-addr* 0) data-addr
+                 (aref *aw-size* 0) 40)))
+    ;; 9a: Full aligned 5 frames (70 samples)
+    (setup-voice)
+    (setf (aref *ac-adpcm-header* 0) 0 (aref *ac-yn0* 0) 0 (aref *ac-yn1* 0) 0)
+    (let ((got (ard-adpcm 0 0 0 0 70 0 70 0)))
+      (multiple-value-bind (exp eh ey0 ey1) (ref-adpcm 0 70 0 70 0 0 0)
+        (unless (and (= got 70) (= (aref *ac-adpcm-header* 0) eh)
+                     (= (aref *ac-yn0* 0) ey0) (= (aref *ac-yn1* 0) ey1))
+          (error "audren_i3dl2_opt: ADPCM aligned state mismatch"))
+        (dotimes (i 70)
+          (unless (= (aref *ard-temp* i) (aref exp i))
+            (error "audren_i3dl2_opt: ADPCM aligned sample ~D mismatch (~A vs ~A)" i (aref *ard-temp* i) (aref exp i))))))
+    ;; 9b: Odd start=3, offset=2 (start+off=5), odd want=37 across leading/middle/trailing frames
+    (setup-voice)
+    (let ((ih (aref raw 0)))
+      (setf (aref *ac-adpcm-header* 0) ih (aref *ac-yn0* 0) -1234 (aref *ac-yn1* 0) 567)
+      (let ((got (ard-adpcm 0 0 0 3 67 2 37 4)))
+        (multiple-value-bind (exp eh ey0 ey1) (ref-adpcm 3 67 2 37 ih -1234 567)
+          (unless (and (= got 37) (= (aref *ac-adpcm-header* 0) eh)
+                       (= (aref *ac-yn0* 0) ey0) (= (aref *ac-yn1* 0) ey1))
+            (error "audren_i3dl2_opt: ADPCM odd-offset state mismatch"))
+          (dotimes (i 37)
+            (unless (= (aref *ard-temp* (+ 4 i)) (aref exp i))
+              (error "audren_i3dl2_opt: ADPCM odd-offset sample ~D mismatch" i))))))
+    ;; 9c: want=40 (9 leading + 14 + 14 + 3 trailing) exercises trailing partial-frame header + lone high-nibble branch
+    (setup-voice)
+    (let ((ih (aref raw 0)))
+      (setf (aref *ac-adpcm-header* 0) ih (aref *ac-yn0* 0) -1234 (aref *ac-yn1* 0) 567)
+      (let ((got (ard-adpcm 0 0 0 3 67 2 40 4)))
+        (multiple-value-bind (exp eh ey0 ey1) (ref-adpcm 3 67 2 40 ih -1234 567)
+          (unless (and (= got 40) (= (aref *ac-adpcm-header* 0) eh)
+                       (= (aref *ac-yn0* 0) ey0) (= (aref *ac-yn1* 0) ey1))
+            (error "audren_i3dl2_opt: ADPCM trailing-3 state mismatch"))
+          (dotimes (i 40)
+            (unless (= (aref *ard-temp* (+ 4 i)) (aref exp i))
+              (error "audren_i3dl2_opt: ADPCM trailing-3 sample ~D mismatch" i))))))))
+
+;; Silent-on-pass Test 10: Bulk PCM16 (mono & stereo) and PCMF32 (mono) with odd lengths & negative samples
+(let ((pcm-addr #x200200)
+      (f32-addr #x200300))
+  ;; 11 mono PCM16 samples (2 full wr64 + 3 tail)
+  (dotimes (i 11)
+    (let ((s (logand (- (* i 3000) 15000) #xFFFF)))
+      (ww8 (+ pcm-addr (* i 2)) (ldb (byte 8 0) s))
+      (ww8 (+ pcm-addr (* i 2) 1) (ldb (byte 8 8) s))))
+  (setf (aref *av-format* 0) ard-pcm16 (aref *av-channels* 0) 1
+        (aref *aw-addr* 0) pcm-addr (aref *aw-size* 0) 22)
+  (unless (= (ard-pcm 0 0 0 0 11 0 11 0) 11)
+    (error "audren_i3dl2_opt: mono PCM16 count mismatch"))
+  (dotimes (i 11)
+    (let ((want (- (* i 3000) 15000)))
+      (unless (= (aref *ard-temp* i) want)
+        (error "audren_i3dl2_opt: mono PCM16 sample ~D got ~A want ~A" i (aref *ard-temp* i) want))))
+  ;; 7 stereo PCM16 frames (ch 0 and ch 1; 3 full wr64 + 1 tail)
+  (dotimes (i 7)
+    (let ((l (logand (- (* i 1000) 4000) #xFFFF))
+          (r (logand (- 3500 (* i 900)) #xFFFF)))
+      (ww8 (+ pcm-addr (* i 4)) (ldb (byte 8 0) l))
+      (ww8 (+ pcm-addr (* i 4) 1) (ldb (byte 8 8) l))
+      (ww8 (+ pcm-addr (* i 4) 2) (ldb (byte 8 0) r))
+      (ww8 (+ pcm-addr (* i 4) 3) (ldb (byte 8 8) r))))
+  (setf (aref *av-channels* 0) 2 (aref *aw-size* 0) 28)
+  (unless (and (= (ard-pcm 0 0 0 0 7 0 7 0) 7)
+               (= (ard-pcm 0 0 1 0 7 0 7 16) 7))
+    (error "audren_i3dl2_opt: stereo PCM16 count mismatch"))
+  (dotimes (i 7)
+    (unless (and (= (aref *ard-temp* i) (- (* i 1000) 4000))
+                 (= (aref *ard-temp* (+ 16 i)) (- 3500 (* i 900))))
+      (error "audren_i3dl2_opt: stereo PCM16 frame ~D mismatch" i)))
+  ;; 5 mono PCMF32 samples (2 full wr64 + 1 tail)
+  (let ((vals #(-1.0 -0.5 0.0 0.5 1.0))
+        (wants #(-32767 -16384 0 16384 32767)))
+    (dotimes (i 5)
+      (let ((bits (core::f32-bits (aref vals i))))
+        (ww8 (+ f32-addr (* i 4)) (ldb (byte 8 0) bits))
+        (ww8 (+ f32-addr (* i 4) 1) (ldb (byte 8 8) bits))
+        (ww8 (+ f32-addr (* i 4) 2) (ldb (byte 8 16) bits))
+        (ww8 (+ f32-addr (* i 4) 3) (ldb (byte 8 24) bits))))
+    (setf (aref *av-format* 0) ard-pcmf32 (aref *av-channels* 0) 1
+          (aref *aw-addr* 0) f32-addr (aref *aw-size* 0) 20)
+    (unless (= (ard-pcm 0 0 0 0 5 0 5 0) 5)
+      (error "audren_i3dl2_opt: mono PCMF32 count mismatch"))
+    (dotimes (i 5)
+      (unless (= (aref *ard-temp* i) (aref wants i))
+        (error "audren_i3dl2_opt: mono PCMF32 sample ~D got ~A want ~A" i (aref *ard-temp* i) (aref wants i))))))
+
+;; Silent-on-pass Test 11: ard-delay-run & ard-reverb-run negative truncation, decaying tail preservation, silent skip
+(progn
+  ;; 11a: Delay effect e=8 (2ch, 48kHz, 5ms = 240 samples, non-zero feedback/wet/dry)
+  (ard-effect-zero 8)
+  (setf (aref *ae-type* 8) ard-fx-delay)
+  (opt-put-u32 8 #xC (logior 2 (ash 2 16)))       ; count=2 at #xE (16-bit)
+  (opt-put-u32 8 #x10 10)                         ; max time 10 ms
+  (opt-put-u32 8 #x14 5)                          ; time 5 ms (240 samples)
+  (opt-put-u32 8 #x18 (* 48000 16384))            ; rate 48 kHz in Q14
+  (opt-put-u32 8 #x1C 16384)                      ; in-gain 1.0
+  (opt-put-u32 8 #x20 8192)                       ; feedback 0.5
+  (opt-put-u32 8 #x24 16384)                      ; wet 1.0
+  (opt-put-u32 8 #x28 16384)                      ; dry 1.0
+  (opt-put-u32 8 #x2C 0)                          ; spread 0
+  (opt-put-u32 8 #x30 0)                          ; low-pass 0
+  (ard-delay-init 8)
+  (unless (= (aref *afd-tail* 8) 0)
+    (error "audren_i3dl2_opt: delay tail should be 0 after init"))
+  ;; Silent frame with distinct outputs (fin 0,1 -> fout 2,3) must zero outputs cleanly
+  (setf (aref *ard-fin* 0) 0 (aref *ard-fin* 1) 1 (aref *ard-fout* 0) 2 (aref *ard-fout* 1) 3)
+  (opt-zero-buf 0 240) (opt-zero-buf 1 240)
+  (setf (aref *ard-buf* (* 2 240)) 999.0 (aref *ard-buf* (* 3 240)) -999.0)
+  (ard-delay-run 0 8 2)
+  (unless (and (= (aref *ard-buf* (* 2 240)) 0.0) (= (aref *ard-buf* (* 3 240)) 0.0))
+    (error "audren_i3dl2_opt: delay silent fast-path failed to zero distinct outputs"))
+  ;; Non-multiple-of-64 negative truncation toward zero: dry=0.5 (8192) on -1.0 -> v=-32 -> 0.0 (not -1.0)
+  (setf (aref *ard-fout* 0) 0 (aref *ard-fout* 1) 1)
+  (opt-put-u32 8 #x1C 0)                          ; in-gain 0
+  (opt-put-u32 8 #x24 0)                          ; wet 0
+  (opt-put-u32 8 #x28 8192)                       ; dry 0.5
+  (opt-zero-buf 0 240) (opt-zero-buf 1 240)
+  (setf (aref *ard-buf* 0) -1.0 (aref *ard-buf* 1) -3.0)
+  (ard-delay-run 0 8 2)
+  (unless (and (= (aref *ard-buf* 0) 0.0) (= (aref *ard-buf* 1) -1.0))
+    (error "audren_i3dl2_opt: delay negative non-multiple-of-64 truncation mismatch (~A ~A)"
+           (aref *ard-buf* 0) (aref *ard-buf* 1)))
+  (opt-put-u32 8 #x1C 16384)                      ; restore in-gain 1.0
+  (opt-put-u32 8 #x24 16384)                      ; restore wet 1.0
+  (opt-put-u32 8 #x28 16384)                      ; restore dry 1.0
+  ;; Negative impulse (-1000.0 at sample 0, -1.0 at sample 1) with dry=1.0, wet=1.0
+  (opt-zero-buf 0 240) (opt-zero-buf 1 240)
+  (setf (aref *ard-buf* 0) -1000.0 (aref *ard-buf* 1) -1.0 (aref *ard-buf* 240) -1000.0)
+  (ard-delay-run 0 8 2)
+  (unless (and (= (truncate (aref *ard-buf* 0)) -1000)
+               (= (truncate (aref *ard-buf* 1)) -1)
+               (> (aref *afd-tail* 8) 0))
+    (error "audren_i3dl2_opt: delay negative dry/tail mismatch (~A ~A tail=~A)"
+           (aref *ard-buf* 0) (aref *ard-buf* 1) (aref *afd-tail* 8)))
+  ;; Next silent frame MUST emit the delayed negative echo (never skipped while decaying!)
+  (opt-zero-buf 0 240) (opt-zero-buf 1 240)
+  (ard-delay-run 0 8 2)
+  (unless (< (aref *ard-buf* 0) -100.0)
+    (error "audren_i3dl2_opt: delay decaying negative tail lost (got ~A)" (aref *ard-buf* 0)))
+
+  ;; 11b: Reverb effect e=9 (2ch, 48kHz) negative signed truncation + decaying tail preservation
+  (ard-effect-zero 9)
+  (setf (aref *ae-type* 9) ard-fx-reverb)
+  (opt-put-u32 9 #xC (logior 2 (ash 2 16)))       ; count=2 at #xE
+  (opt-put-u32 9 #x10 (ash 48 14))                ; rate 48 kHz in Q14
+  (opt-put-u32 9 #x14 0)                          ; early mode 0
+  (opt-put-u32 9 #x18 16384)                      ; early gain 1.0
+  (opt-put-u32 9 #x1C 0)                          ; pre-delay 0 ms
+  (opt-put-u32 9 #x20 0)                          ; late mode 0
+  (opt-put-u32 9 #x24 16384)                      ; late gain 1.0
+  (opt-put-u32 9 #x28 (* 1 16384))                ; decay time 1.0 s
+  (opt-put-u32 9 #x2C 8192)                       ; hf decay ratio 0.5
+  (opt-put-u32 9 #x30 8192)                       ; coloration 0.5
+  (opt-put-u32 9 #x34 16384)                      ; base gain 1.0
+  (opt-put-u32 9 #x38 16384)                      ; wet 1.0
+  (opt-put-u32 9 #x3C 16384)                      ; dry 1.0
+  (unless (ard-reverb-init 9 nil)
+    (error "audren_i3dl2_opt: failed to init reverb e=9"))
+  (unless (= (aref *arv-tail* 9) 0)
+    (error "audren_i3dl2_opt: reverb tail should be 0 after init"))
+  ;; Verify signed truncation toward zero identity on negative Q14 values (-1, -63, -64, -65)
+  (dolist (qv '(-1 -63 -64 -65 -1000 0 1 63 64 65 1000))
+    (let ((fast (ash (+ qv (if (< qv 0) 63 0)) -6))
+          (exact (ard-qdiv qv (* 64 16384))))
+      (unless (= fast exact)
+        (error "audren_i3dl2_opt: reverb signed shift mismatch for ~D (~D vs ~D)" qv fast exact))))
+  ;; Silent frame with distinct outputs zeroes outputs cleanly
+  (setf (aref *ard-fin* 0) 0 (aref *ard-fin* 1) 1 (aref *ard-fout* 0) 2 (aref *ard-fout* 1) 3)
+  (opt-zero-buf 0 240) (opt-zero-buf 1 240)
+  (setf (aref *ard-buf* (* 2 240)) 777.0 (aref *ard-buf* (* 3 240)) -777.0)
+  (ard-reverb-run 0 9 2)
+  (unless (and (= (aref *ard-buf* (* 2 240)) 0.0) (= (aref *ard-buf* (* 3 240)) 0.0))
+    (error "audren_i3dl2_opt: reverb silent fast-path failed to zero distinct outputs"))
+  ;; Negative impulse produces non-zero decaying tail across subsequent silent frames
+  (setf (aref *ard-fout* 0) 0 (aref *ard-fout* 1) 1)
+  (opt-zero-buf 0 240) (opt-zero-buf 1 240)
+  (setf (aref *ard-buf* 0) -16384.0 (aref *ard-buf* 240) -16384.0)
+  (ard-reverb-run 0 9 2)
+  (unless (> (aref *arv-tail* 9) 0)
+    (error "audren_i3dl2_opt: reverb tail not armed after impulse"))
+  (let ((rv-peak 0.0))
+    (dotimes (f 12)
+      (opt-zero-buf 0 240) (opt-zero-buf 1 240)
+      (ard-reverb-run 0 9 2)
+      (let ((p (opt-max-abs-buf 0 240)))
+        (when (> p rv-peak) (setq rv-peak p))))
+    (unless (> rv-peak 10.0)
+      (error "audren_i3dl2_opt: reverb decaying tail lost (peak=~A)" rv-peak))))
