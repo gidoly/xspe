@@ -965,6 +965,84 @@
               (symbol-function 'host-dx12p-tex-cpu-begin) orig-cbeg
               (symbol-function 'host-dx12p-tex-cpu-end) orig-cend)))
 
+    ;; Shared dynamic-state dirty hint (present-dyn-hint-set/reset) parity checks (silent on pass)
+    (let ((ar (pr-arena p))
+          (cmd (pr-cmd p)))
+      (setf (gfx-ref g viewport count) 1
+            (gfx-ref g viewport 0 x) 0.0 (gfx-ref g viewport 0 y) 0.0
+            (gfx-ref g viewport 0 width) 64.0 (gfx-ref g viewport 0 height) 64.0
+            (gfx-ref g viewport 0 min-depth) 0.0 (gfx-ref g viewport 0 max-depth) 1.0
+            (gfx-ref g scissor count) 1
+            (gfx-ref g scissor 0 x) 0 (gfx-ref g scissor 0 y) 0
+            (gfx-ref g scissor 0 width) 64 (gfx-ref g scissor 0 height) 64
+            (gfx-ref g primitive topology) (gfx-code topology triangle-list)
+            (gfx-ref g vertex-binding count) 0)
+      (present-invalidate-dyn-state p)
+      (present-dyn-hint-set 0)
+      ;; When pr-dyn-valid == 0 (after command-list invalidate), hint 0 MUST emit all active groups
+      (let ((d0 (present-emit-dynamic-state p ar cmd g 0 0)))
+        (unless (and (/= (logand d0 +present-dyn-vp+) 0)
+                     (/= (logand d0 +present-dyn-sc+) 0)
+                     (= (present-dyn-hint-get) +present-dyn-all+))
+          (error "dx12_opt_parity: dyn-hint=0 with pr-dyn-valid=0 must emit vp+sc (got ~X)" d0)))
+      ;; When pr-dyn-valid == 1 and hint == 0, skip mutated non-hinted viewport, then unhinted draw emits vp
+      (setf (gfx-ref g viewport 0 width) 32.0)
+      (present-dyn-hint-set 0)
+      (let ((d1 (present-emit-dynamic-state p ar cmd g 0 0)))
+        (unless (and (= d1 0) (= (present-dyn-hint-get) +present-dyn-all+))
+          (error "dx12_opt_parity: dyn-hint=0 fast skip failed (got ~X)" d1)))
+      (let ((d1b (present-emit-dynamic-state p ar cmd g 0 0)))
+        (unless (= d1b +present-dyn-vp+)
+          (error "dx12_opt_parity: unhinted draw after hint=0 did not emit vp (got ~X)" d1b)))
+      ;; When +present-dyn-sc+ is hinted and both scissor & blend change, only scissor is emitted
+      (setf (gfx-ref g scissor 0 x) 4 (gfx-ref g scissor 0 width) 32
+            (gfx-ref g blend-constant r) 0.75)
+      (present-dyn-hint-set +present-dyn-sc+)
+      (let ((d2 (present-emit-dynamic-state p ar cmd g 0 0)))
+        (unless (= d2 +present-dyn-sc+)
+          (error "dx12_opt_parity: dyn-hint scissor-only emit failed (got ~X)" d2)))
+      (let ((d2b (present-emit-dynamic-state p ar cmd g 0 0)))
+        (unless (= d2b +present-dyn-blend+)
+          (error "dx12_opt_parity: unhinted draw after sc-hint did not emit blend (got ~X)" d2b)))
+      ;; Regression: topology change MUST emit even when hint == 0 (e.g. indexed/non-indexed strip expansion)
+      (setf (gfx-ref g primitive topology) (gfx-code topology triangle-strip))
+      (present-dyn-hint-set 0)
+      (let ((d3 (present-emit-dynamic-state p ar cmd g 0 0)))
+        (unless (/= (logand d3 +present-dyn-raster+) 0)
+          (error "dx12_opt_parity: topology change with hint=0 must emit raster (got ~X)" d3)))
+      ;; Regression: pr-dyn-dbias-valid == 0 MUST emit depth bias even when hint == 0
+      (when (/= (present-cap-dynamic-depth-bias) 0)
+        (setf (pr-dyn-dbias-valid p) 0)
+        (present-dyn-hint-set 0)
+        (let ((d4 (present-emit-dynamic-state p ar cmd g 0 0)))
+          (unless (/= (logand d4 +present-dyn-raster+) 0)
+            (error "dx12_opt_parity: dbias-valid=0 with hint=0 must emit raster (got ~X)" d4))))
+      ;; Regression: skip-views=1 -> 0 with hint == 0 MUST still emit viewport + scissor
+      (present-invalidate-dyn-state p)
+      (present-emit-dynamic-state p ar cmd g 0 1)
+      (present-dyn-hint-set 0)
+      (let ((d5 (present-emit-dynamic-state p ar cmd g 0 0)))
+        (unless (and (/= (logand d5 +present-dyn-vp+) 0) (/= (logand d5 +present-dyn-sc+) 0))
+          (error "dx12_opt_parity: skip-views 1->0 with hint=0 must emit vp+sc (got ~X)" d5)))
+      ;; Regression (HIGH 5): 0-vertex draw returns 1 WITHOUT advancing pr-dyn-draws so caller preserves dirty mask
+      (let ((dd0 (pr-dyn-draws p))
+            (pso-saved (pr-pipeline p)))
+        (setf (pr-pipeline p) 1)
+        (present-dyn-hint-set +present-dyn-vp+)
+        (let ((r0 (present-draw-call g 0 1 0 0 0 0 0 0 1 0)))
+          (unless (and (= r0 1) (= (pr-dyn-draws p) dd0) (= (present-dyn-hint-get) +present-dyn-vp+))
+            (error "dx12_opt_parity: 0-vertex draw should not advance pr-dyn-draws or consume hint (r=~D dd=~D/~D hint=~X)"
+                   r0 (pr-dyn-draws p) dd0 (present-dyn-hint-get))))
+        (setf (pr-pipeline p) pso-saved)
+        (present-dyn-hint-reset))
+      ;; Regression (LOW 7): present-pass-views respects *present-dyn-hint* without consuming it
+      (setf (gfx-ref g viewport 0 width) 16.0)
+      (present-dyn-hint-set 0)
+      (present-pass-views g)
+      (unless (= (present-dyn-hint-get) 0)
+        (error "dx12_opt_parity: present-pass-views consumed *present-dyn-hint*"))
+      (present-dyn-hint-reset))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

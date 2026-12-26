@@ -36,6 +36,7 @@
     #:present-emit-dynamic-state #:present-emit-vertex-buffer #:present-emit-upload-vb
     #:+present-dyn-vp+ #:+present-dyn-sc+ #:+present-dyn-depth+ #:+present-dyn-raster+
     #:+present-dyn-stencil+ #:+present-dyn-blend+ #:+present-dyn-all+
+    #:present-dyn-hint-set #:present-dyn-hint-reset #:present-dyn-hint-get
     #:pr-dyn-draws #:pr-dyn-emitted #:pr-dyn-skipped
     #:present-ubo-align #:present-ubo-alloc #:present-nan-preserve
     #:present-sample-image #:present-quad-vertices #:present-init-quad-gfx #:present-draw-texture-quad

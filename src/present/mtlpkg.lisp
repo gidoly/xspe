@@ -42,6 +42,7 @@
     #:pr-dyn-draws #:pr-dyn-emitted #:pr-dyn-skipped
     #:+present-dyn-vp+ #:+present-dyn-sc+ #:+present-dyn-depth+ #:+present-dyn-raster+
     #:+present-dyn-stencil+ #:+present-dyn-blend+ #:+present-dyn-all+
+    #:present-dyn-hint-set #:present-dyn-hint-reset #:present-dyn-hint-get
     #:present-emit-dynamic-state #:present-texture-upload-band
     #:*present-input-hits* #:*present-bufcache* #:pbc-active #:pbc-hits #:pbc-misses #:pbc-invalidated #:pbc-evicts
     #:present-stage-invalidate #:present-stage-invalidate-range #:present-stage-signal

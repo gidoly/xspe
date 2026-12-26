@@ -1028,29 +1028,36 @@
       (unless (= pipeline (pr-pipeline p))
         (vk-emit-bind-pipeline a (pr-cb p) pipeline)
         (setf (pr-pipeline p) pipeline)))
-    (let* ((cb (pr-cb p))
-           (ll (/= (gfx-ref gfx coordinates origin-bottom) 0))
-           (oh (if (> (gfx-ref gfx coordinates origin-height) 0)
-                   (gfx-ref gfx coordinates origin-height)
-                   (pr-pass-height p)))
-           (vpy (if ll (- (float oh 1.0) (gfx-ref gfx viewport 0 y)) (gfx-ref gfx viewport 0 y)))
-           (vph (if ll (- 0.0 (gfx-ref gfx viewport 0 height)) (gfx-ref gfx viewport 0 height))))
-      (declare (type u32 oh) (type f32 vpy vph))
-      (gfx-clamp-scissor pg gfx 0 (pr-pass-width p) (pr-pass-height p))
-      (present-emit-dynamic-state
-       p a cb
-       (gfx-ref gfx viewport 0 x) vpy
-       (gfx-ref gfx viewport 0 width) vph
-       (gfx-ref gfx viewport 0 min-depth) (gfx-ref gfx viewport 0 max-depth)
-       (gfx-ref pg scissor 0 x) (gfx-ref pg scissor 0 y)
-       (gfx-ref pg scissor 0 width) (gfx-ref pg scissor 0 height)
-       (if (= (pr-pass-depth p) 0) 0 (gfx-ref gfx depth test))
-       (if (= (pr-pass-depth p) 0) 0 (gfx-ref gfx depth write))
-       (gfx-ref gfx depth compare)
-       (gfx-ref gfx raster cull-mode) (gfx-ref gfx raster front-face)
-       (gfx-ref gfx stencil-face 0 reference) (gfx-ref gfx stencil-face 1 reference) 0
-       (gfx-ref gfx blend-constant r) (gfx-ref gfx blend-constant g)
-       (gfx-ref gfx blend-constant b) (gfx-ref gfx blend-constant a))
+    (let ((cb (pr-cb p)))
+      (declare (type u64 cb))
+      (if (and (= (pr-dyn-valid p) 1) (= (present-dyn-hint-get) 0))
+          (progn
+            (present-dyn-hint-reset)
+            (setf (pr-dyn-draws p) (+ (pr-dyn-draws p) 1)
+                  (pr-dyn-skipped p) (+ (pr-dyn-skipped p) 6)))
+          (let* ((ll (/= (gfx-ref gfx coordinates origin-bottom) 0))
+                 (oh (if (> (gfx-ref gfx coordinates origin-height) 0)
+                         (gfx-ref gfx coordinates origin-height)
+                         (pr-pass-height p)))
+                 (vpy (if ll (- (float oh 1.0) (gfx-ref gfx viewport 0 y)) (gfx-ref gfx viewport 0 y)))
+                 (vph (if ll (- 0.0 (gfx-ref gfx viewport 0 height)) (gfx-ref gfx viewport 0 height))))
+            (declare (type u32 oh) (type f32 vpy vph))
+            (when (or (= (pr-dyn-valid p) 0) (/= (logand (present-dyn-hint-get) +present-dyn-sc+) 0))
+              (gfx-clamp-scissor pg gfx 0 (pr-pass-width p) (pr-pass-height p)))
+            (present-emit-dynamic-state
+             p a cb
+             (gfx-ref gfx viewport 0 x) vpy
+             (gfx-ref gfx viewport 0 width) vph
+             (gfx-ref gfx viewport 0 min-depth) (gfx-ref gfx viewport 0 max-depth)
+             (gfx-ref pg scissor 0 x) (gfx-ref pg scissor 0 y)
+             (gfx-ref pg scissor 0 width) (gfx-ref pg scissor 0 height)
+             (if (= (pr-pass-depth p) 0) 0 (gfx-ref gfx depth test))
+             (if (= (pr-pass-depth p) 0) 0 (gfx-ref gfx depth write))
+             (gfx-ref gfx depth compare)
+             (gfx-ref gfx raster cull-mode) (gfx-ref gfx raster front-face)
+             (gfx-ref gfx stencil-face 0 reference) (gfx-ref gfx stencil-face 1 reference) 0
+             (gfx-ref gfx blend-constant r) (gfx-ref gfx blend-constant g)
+             (gfx-ref gfx blend-constant b) (gfx-ref gfx blend-constant a))))
       (dotimes (b (min 16 (gfx-ref gfx vertex-binding count)))
         (let ((vbuf (gfx-ref gfx vertex-buffer b buffer))
               (voff (gfx-ref gfx vertex-buffer b offset))

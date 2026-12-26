@@ -659,27 +659,46 @@
     (mx-derive-constants ch gfx)
     (mx-derive-stream-out ch gfx))
   (setf (aref *mx-3d-dirty* ch) 0
-        *mx-3d-last-ch* ch)
+        *mx-3d-last-ch* ch
+        *mx-3d-last-topology* topology
+        *mx-3d-dyn-dirty* 63)
   nil)
 
 (defun mx-3d-derive-dirty (ch topology)
-  "Derive *MX-GFX* from channel CH's 3D registers, skipping unchanged state groups (input is always derived)."
+  "Derive *MX-GFX* from channel CH's 3D registers, skipping unchanged state groups (input is always derived)
+   and accumulating the 6-bit dynamic-state dirty mask into *MX-3D-DYN-DIRTY*."
   (declare (type (unsigned-byte 32) ch topology))
   (let* ((gfx *mx-gfx*)
-         (dirty (if (= ch *mx-3d-last-ch*) (aref *mx-3d-dirty* ch) #xFF)))
-    (declare (type (unsigned-byte 8) dirty))
-    (when (/= (logand dirty #x3F) 0)
+         (dirty (if (= ch *mx-3d-last-ch*) (aref *mx-3d-dirty* ch) #xFF))
+         (dyn 0))
+    (declare (type (unsigned-byte 8) dirty) (type (unsigned-byte 32) dyn))
+    (when (/= (logand dirty #x01) 0)
       (mx-derive-targets ch gfx)
+      ;; Pass dimensions / depth attachment affect viewport flip, scissor clamp, and depth enable.
+      (setq dyn (logior dyn #x07)))
+    (when (/= (logand dirty #x02) 0)
       (mx-derive-viewports ch gfx)
+      (setq dyn (logior dyn #x03)))
+    (when (/= (logand dirty #x04) 0)
       (mx-derive-raster ch gfx)
+      (setq dyn (logior dyn #x08)))
+    (when (/= (logand dirty #x08) 0)
       (mx-derive-tests ch gfx)
-      (mx-derive-blend ch gfx))
+      (setq dyn (logior dyn #x14)))
+    (when (/= (logand dirty #x10) 0)
+      (mx-derive-blend ch gfx)
+      (setq dyn (logior dyn #x20)))
     (mx-derive-input ch gfx topology)
+    (when (/= topology *mx-3d-last-topology*)
+      (setq dyn (logior dyn #x08)))
     (when (/= (logand dirty #x40) 0)
       (mx-derive-constants ch gfx))
-    (mx-derive-stream-out ch gfx)
+    (when (/= (logand dirty #x20) 0)
+      (mx-derive-stream-out ch gfx))
     (setf (aref *mx-3d-dirty* ch) 0
-          *mx-3d-last-ch* ch))
+          *mx-3d-last-ch* ch
+          *mx-3d-last-topology* topology
+          *mx-3d-dyn-dirty* (logior *mx-3d-dyn-dirty* dyn)))
   nil)
 
 ;;; ---- the render enable ------------------------------------------------------------------------------------------
@@ -873,6 +892,8 @@
           (aref *mx-draw-instances* c) 1
           (aref *mx-3d-dirty* c) #xFF))
   (setq *mx-3d-last-ch* #xFFFFFFFF
+        *mx-3d-dyn-dirty* 63
+        *mx-3d-last-topology* #xFFFFFFFF
         *mx-draws* 0 *mx-clears* 0 *mx-render-off* 0 *mx-odd-values* 0 *mx-undrawn* 0)
   nil)
 
