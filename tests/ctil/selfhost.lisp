@@ -47,7 +47,7 @@
     (setq r (sht-str-load
              "(defpackage :core (:use :cl)
                 (:export #:u8 #:u16 #:u32 #:u64 #:s8 #:s16 #:s32 #:s64
-                         #:defstore #:define-engine-entry #:*ctil-engines* #:*ctil-hosts*))
+                         #:defstore #:define-engine-entry #:*ctil-engines* #:*ctil-hosts* #:%engine))
               (in-package :core)
               (deftype u8 () '(unsigned-byte 8))
               (deftype u16 () '(unsigned-byte 16))
@@ -57,6 +57,7 @@
               (deftype s16 () '(signed-byte 16))
               (deftype s32 () '(signed-byte 32))
               (deftype s64 () '(signed-byte 64))
+              (defun %engine (x) (declare (ignore x)) nil)
               (defvar *ctil-hosts* nil)
               (defvar *ctil-engines* nil)
               (defmacro define-engine-entry (engine name c-name lambda-list &body body)
