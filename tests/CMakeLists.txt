@@ -431,9 +431,12 @@ set(ctil_read_engine ${PROJECT_SOURCE_DIR}/src/core/package.lisp ${PROJECT_SOURC
     ${PROJECT_SOURCE_DIR}/tools/ctil/src/print.lisp ${PROJECT_SOURCE_DIR}/tools/ctil/src/eval.lisp
     ${PROJECT_SOURCE_DIR}/tools/ctil/src/evprim.lisp
     ${PROJECT_SOURCE_DIR}/tools/ctil/src/evseq.lisp
-    ${PROJECT_SOURCE_DIR}/tools/ctil/src/evfmt.lisp)
+    ${PROJECT_SOURCE_DIR}/tools/ctil/src/evfmt.lisp
+    ${PROJECT_SOURCE_DIR}/tools/ctil/src/ltype.lisp
+    ${PROJECT_SOURCE_DIR}/tools/ctil/src/lower.lisp)
 file(GLOB ctil_read_files ${xspe_tests}/ctil/rd/*.lisp ${xspe_tests}/reader/*.lisp)
 file(GLOB ctil_eval_files ${xspe_tests}/ctil/ev/*.lisp)
+file(GLOB ctil_lower_files ${xspe_tests}/ctil/lw/*.lisp)
 # a name defined in two files, the files of btil's tests eval_err_*_again and eval_err_*_over_*: one run each
 foreach(p macro_again defun_again defvar_again defun_over_macro defmacro_over_defun)
     list(APPEND ctil_eval_files "${xspe_tests}/eval/${p}_a.lisp+${xspe_tests}/eval/${p}_b.lisp")
@@ -465,6 +468,17 @@ set_tests_properties(ctil_read ctil_eval PROPERTIES LABELS golden)
 if(XSPE_ECL_ORACLE)
     set_tests_properties(ctil_read_ecl ctil_eval_ecl PROPERTIES LABELS oracle)
 endif()
+# ctil in Lisp's lowerer (tools/ctil/src/ltype.lisp, lower.lisp): differential test against ctil --emit
+file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/ctil_lower)
+add_test(NAME ctil_lower
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/ctil_lower.rsp
+        -DPREFIX=${XSPE_PREFIX} -DCC=${CMAKE_C_COMPILER} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+        "-DCORE=${XSPE_CORE}"
+        "-DENGINE=${ctil_read_engine}" "-DFILES=${ctil_lower_files}"
+        "-DSTART=${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp|${PROJECT_SOURCE_DIR}/tools/ctil/lisp/clsyms.lisp"
+        -DDRIVER=${xspe_tests}/ctil/lower.lisp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ctil_lower
+        -P ${xspe_tests}/ctil/lwcmp.cmake)
+set_tests_properties(ctil_lower PROPERTIES LABELS golden PASS_REGULAR_EXPRESSION "PASS")
 # ctil in Lisp's 512-bit integers (tools/ctil/src/ival.lisp) against the integers of the Lisp that runs them
 xspe_eval_test(ctil_ival ${PROJECT_SOURCE_DIR}/src/core/package.lisp ${PROJECT_SOURCE_DIR}/src/core/types.lisp
     ${PROJECT_SOURCE_DIR}/src/core/host.lisp ${PROJECT_SOURCE_DIR}/tools/ctil/src/package.lisp

@@ -411,6 +411,3 @@
                (ev-error-form form))))
           (t (ev-error-start form) (pr-lit "error: ") (ev-print-obj args 0) (ev-error-form form)))
     +nil+))
-
-;; the evaluator runs ctil's C of the entries of these files from here on, when ctil was built from them
-#+ctil (%engine 'ctilcore)
