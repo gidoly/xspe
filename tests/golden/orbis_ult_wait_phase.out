@@ -1,0 +1,7 @@
+first waits: ((1 41) (0 0) (0 0)) owner=free waiters=(1 0 1)
+second waits: ((1 41) (1 41) (0 0)) owner=free waiters=(2 0 2)
+signaled first ret=0: ((0 0) (1 0) (0 0)) owner=the first's waiters=(1 0 1)
+second retakes: ((0 0) (2 41) (0 0)) owner=the first's waiters=(0 1 1)
+unlocked second ret=0: ((0 0) (0 0) (0 0)) owner=the second's waiters=(0 0 0)
+destroy cond=0 mutex=0 waiters=(0 0 0)
+[exit 0]

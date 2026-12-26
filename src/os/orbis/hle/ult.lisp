@@ -109,16 +109,23 @@
   (declare (type u64 addr))
   (if (= addr 0) +ult-null+ +ult-state+))
 
-(defun ult-block (s field obj)
+(defun ult-block-phase (s field obj phase)
   "the current thread waits on OBJ, counted in field FIELD of slot S -> 0 (the call is made again when
-   woken, in phase 1); ULT_ERROR_AGAIN when it cannot block (in a guest-call)"
-  (declare (type u32 s) (type u64 field obj))
+   woken, in PHASE); ULT_ERROR_AGAIN when it cannot block (in a guest-call). PHASE is set before the
+   switch: after it, SET-THREAD-PHASE would write the next runnable thread's phase."
+  (declare (type u32 s) (type u64 field obj phase))
   (setf (uf s field) (+ (uf s field) 1))
-  (set-thread-phase 1)
+  (set-thread-phase phase)
   (if (= (thread-block +wait-ult+ obj 0) 1)
       0
       (progn (setf (uf s field) (- (uf s field) 1)) (set-thread-phase 0)
              (say 1 "ult: a wait in a guest-call, refused") +ult-again+)))
+
+(defun ult-block (s field obj)
+  "the current thread waits on OBJ, counted in field FIELD of slot S -> 0 (the call is made again when
+   woken, in phase 1); ULT_ERROR_AGAIN when it cannot block (in a guest-call)"
+  (declare (type u32 s) (type u64 field obj))
+  (ult-block-phase s field obj 1))
 
 (defun ult-unwait (s field ph)
   "a call made again after its wait (PH not 0) counts its waiter off field FIELD of slot S"
@@ -486,9 +493,7 @@
       (progn (setf (uf ms 2) (+ *cur-thread* 1) (uf ms 3) 1)
              (when (> (uf ms 6) 0) (setf (uf ms 6) (- (uf ms 6) 1)))
              0)
-      (let ((r (ult-block ms 4 m)))
-        (when (= r 0) (set-thread-phase 2))
-        r)))
+      (ult-block-phase ms 4 m 2)))
 
 (defhle "libSceUlt" "sceUltConditionVariableWait" :ret :i32 :args ((c :addr))
   (let* ((ph (thread-phase)) (s (ult-find c +ult-cond+))

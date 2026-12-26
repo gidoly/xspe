@@ -39,3 +39,14 @@ set(orbis_dmem_in ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86}
     ${PROJECT_SOURCE_DIR}/src/os/orbis/hle/kernel.lisp ${CMAKE_CURRENT_LIST_DIR}/dmemalias.lisp)
 xspe_eval_test(orbis_dmemalias ${orbis_dmem_in} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_orbis_dmemalias orbis_dmemalias NO_ECL ${orbis_dmem_in})
+# - orbis_ult_wait_phase: libSceUlt condition-variable retake marks its own thread phase 2 before the switch
+set(orbis_ult_in ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86}
+    ${PROJECT_SOURCE_DIR}/src/sys/x64/package.lisp ${PROJECT_SOURCE_DIR}/src/os/orbis/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/ps4/params.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp
+    ${PROJECT_SOURCE_DIR}/src/os/orbis/nid.lisp ${PROJECT_SOURCE_DIR}/src/os/orbis/self.lisp
+    ${PROJECT_SOURCE_DIR}/src/os/orbis/module.lisp ${PROJECT_SOURCE_DIR}/src/os/orbis/link.lisp
+    ${PROJECT_SOURCE_DIR}/src/os/orbis/cpu.lisp ${PROJECT_SOURCE_DIR}/src/os/orbis/display.lisp
+    ${PROJECT_SOURCE_DIR}/src/os/orbis/boot.lisp ${PROJECT_SOURCE_DIR}/src/os/orbis/hle/hle.lisp
+    ${PROJECT_SOURCE_DIR}/src/os/orbis/hle/kernel.lisp ${PROJECT_SOURCE_DIR}/src/os/orbis/hle/thread.lisp
+    ${PROJECT_SOURCE_DIR}/src/os/orbis/hle/ult.lisp ${CMAKE_CURRENT_LIST_DIR}/ultwaitphase.lisp)
+xspe_eval_test(orbis_ult_wait_phase ${orbis_ult_in})
