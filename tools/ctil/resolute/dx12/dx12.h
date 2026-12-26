@@ -785,6 +785,9 @@ void CTIL_N(host_dx12p_cs_bind_textures)(uint32_t mask, const uint32_t *srv_ids,
 void CTIL_N(host_dx12p_bind_uav_u1)(uint32_t dst_off, uint32_t upload_off, uint32_t bytes);
 int32_t CTIL_N(host_dx12p_copy_ssbo)(uint32_t dst_off, uint32_t src_off, uint32_t bytes);
 uint64_t CTIL_N(host_dx12p_ssbo_gpu_va)(uint32_t offset);
+int32_t CTIL_N(host_dx12p_copy_up_to_cb)(uint32_t dst_off, uint32_t up_off, uint32_t bytes);
+int32_t CTIL_N(host_dx12p_copy_ssbo_to_cb)(uint32_t dst_off, uint32_t ssbo_off, uint32_t bytes);
+uint64_t CTIL_N(host_dx12p_cb_gpu_va)(uint32_t offset);
 void CTIL_N(host_dx12p_cs_barrier)(void);
 int32_t CTIL_N(host_dx12p_read_ssbo)(uint32_t src_off, uint32_t bytes);
 int32_t CTIL_N(host_dx12p_read_ssbo_at)(uint32_t src_off, uint32_t dst_off, uint32_t bytes, uint32_t total_bytes);

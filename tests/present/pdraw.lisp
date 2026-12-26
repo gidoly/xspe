@@ -930,7 +930,67 @@
                (gfx-win-wb-mark-clear)
                (gfx-win-wb-mark-set 0)
                (unless (= (present-vk-flush-win-wb-marked p) #xFFFFFFFF)
-                 (error "present_pdraw: vk marked flush did not fall back when pr-in-flight=1")))
+                 (error "present_pdraw: vk marked flush did not fall back when pr-in-flight=1"))
+               ;; (f) partial multi-window CBUF overlap merges on GPU via present-vk-merge-wb-overlaps with 0 flushes
+               (let ((orig-cs (symbol-function 'host-vkp-copy-ssbo))
+                     (cs-log nil))
+                 (unwind-protect
+                     (progn
+                       (setf (symbol-function 'host-vkp-copy-ssbo)
+                             (lambda (d s n)
+                               (push (list d s n) cs-log)
+                               (funcall orig-cs d s n)))
+                       (present-cbuf-invalidate)
+                       (gfx-win-wb-reset)
+                       (gfx-win-wb-record #x730000 512 #x1000) ; older
+                       (gfx-win-wb-record #x730100 256 #x2000) ; newer
+                       (setf (gfx-ref g constant-buffer 0 address) #x72FF80
+                             (gfx-ref g constant-buffer 0 size) 768)
+                       (let ((bf-before bf-calls))
+                         (multiple-value-bind (mok mat)
+                             (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0)
+                           (declare (ignore mat))
+                           (let* ((calls (nreverse cs-log))
+                                  (c0 (first calls))
+                                  (c1 (second calls)))
+                             (unless (and (= mok 1) (= bf-calls bf-before)
+                                          (= (length calls) 2)
+                                          (= (second c0) #x1000) (= (third c0) 512)
+                                          (= (second c1) #x2000) (= (third c1) 256)
+                                          (= (- (first c1) (first c0)) #x100))
+                               (error "present_pdraw: partial CBUF GPU merge order/slices failed (ok=~D bf=~D->~D calls=~S)"
+                                      mok bf-before bf-calls calls)))))
+                       ;; (g) use-tcb = 1 & continuation cache must NOT intercept partial gfx-win-wb overlaps
+                       (let ((orig-up-sz (pr-upload-size p)))
+                         (present-cbuf-invalidate)
+                         (gfx-win-wb-reset)
+                         (setf (pr-upload-size p) (* 64 1024 1024))
+                         (setf (gfx-ref g constant-buffer 0 address) #x72FF80
+                               (gfx-ref g constant-buffer 0 size) 768)
+                         ;; First call with no pending wb populates continuation cache + TCB for #x72FF80
+                         (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0)
+                         ;; Now record a partial overlapping compute writeback window
+                         (gfx-win-wb-record #x730000 512 #x1000)
+                         (setq cs-log nil)
+                         (let ((bf-before bf-calls)
+                               (pcb-hits-before (pcb-hits *present-cbufcache*))
+                               (tcb-hits-before (pcb-tcb-hits *present-cbufcache*)))
+                           (multiple-value-bind (tok tat)
+                               (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0)
+                             (declare (ignore tat))
+                             (setf (pr-upload-size p) orig-up-sz)
+                             (let ((calls (nreverse cs-log)))
+                               (unless (and (= tok 1)
+                                            (= bf-calls bf-before)
+                                            (= (pcb-hits *present-cbufcache*) pcb-hits-before)
+                                            (= (pcb-tcb-hits *present-cbufcache*) tcb-hits-before)
+                                            (= (length calls) 1)
+                                            (= (second (first calls)) #x1000)
+                                            (= (third (first calls)) 512))
+                                 (error "present_pdraw: use-tcb/cont cache intercepted partial wb overlap (ok=~D bf=~D->~D pcb=~D->~D tcb=~D->~D calls=~S)"
+                                        tok bf-before bf-calls pcb-hits-before (pcb-hits *present-cbufcache*)
+                                        tcb-hits-before (pcb-tcb-hits *present-cbufcache*) calls)))))))
+                   (setf (symbol-function 'host-vkp-copy-ssbo) orig-cs))))
           (setq *present-stage-record-wb* 0)
           (gfx-win-wb-reset)
           (setf (symbol-function 'present-before-flush) orig-bf)))

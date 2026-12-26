@@ -27,7 +27,8 @@
   (when (and (/= *comp-test-flush-on-overlap* 0)
              (= (present-ssbo-staging-p) 0)
              *present* (> bytes 0)
-             (= (gfx-win-wb-overlaps-p address bytes) 1))
+             (or (= (gfx-win-wb-overlaps-p address bytes) 1)
+                 (and (= *comp-test-flush-on-overlap* 2) (= address #xD00000))))
     (present-dx12-flush-win-wb *present*)
     (gfx-win-wb-reset))
   (setq *comp-test-put-calls* (+ *comp-test-put-calls* 1))
@@ -268,14 +269,14 @@
             (aref (pr-cs-pso-key p) 0) cs-h
             (aref (pr-cs-pso-val p) 0) #x10002
             (pr-cs-pso-count p) 1)
-      (setq *comp-test-flush-on-overlap* 1)
+      (setq *comp-test-flush-on-overlap* 2)
       (let ((slice (present-upload-slice)))
-        ;; 8a. has-ssbo=0 with CB1 overlapping pending gfx-win-wb: must flip slot and bind active slot's CB GPU VAs
+        ;; 8a. has-ssbo=0 with CB1 triggering a flush: must flip slot and bind active slot's CB GPU VAs
         (present-frame p)
         (gfx-win-wb-reset)
         (gfx-win-wb-record #xC00000 512 4096)
         (setf (aref cb-addrs 0) #x100000 (aref cb-sizes 0) 256
-              (aref cb-addrs 1) #xC00000 (aref cb-sizes 1) 256)
+              (aref cb-addrs 1) #xD00000 (aref cb-sizes 1) 256)
         (let ((slot0 (pr-slot p)))
           (check "overlap CB (has-ssbo=0) dispatch succeeds"
                  (present-compute-dispatch p cs-h 4 1 1 3 cb-addrs cb-sizes #x100000000 0 0 0) 1)
@@ -289,13 +290,13 @@
                    (and (>= va0 base) (< va0 end)) t)
             (check "overlap CB (has-ssbo=0) CB1 GPU VA in active slot ring"
                    (and (>= va1 base) (< va1 end)) t)))
-        ;; 8b. has-ssbo=1 with CB1 overlapping pending gfx-win-wb: CB VAs in active slot ring & new SSBO preserved
+        ;; 8b. has-ssbo=1 with CB1 triggering a flush: CB VAs in active slot ring & new SSBO preserved
         (gfx-win-wb-reset)
         (gfx-win-wb-record #xC10000 512 4096)
         (gfx-win-reset)
         (gfx-win-add #xC20000 512)
         (setf (aref cb-addrs 0) #x100000 (aref cb-sizes 0) 256
-              (aref cb-addrs 1) #xC10000 (aref cb-sizes 1) 256)
+              (aref cb-addrs 1) #xD00000 (aref cb-sizes 1) 256)
         (let ((slot1 (pr-slot p)))
           (check "overlap CB (has-ssbo=1) dispatch succeeds"
                  (present-compute-dispatch p cs-h 4 1 1 3 cb-addrs cb-sizes #x100000000 1 0 1) 1)
@@ -460,6 +461,48 @@
                      (= (gfx-win-wb-live-bytes) 4096))
           (error "dx12_compute_win: marked extract order/live-bytes failed (cnt=~D rem=~D live=~D)"
                  cnt (gfx-win-wb-count) (gfx-win-wb-live-bytes))))
+      ;; 12. GPU-resident compute & graphics CB direct-bind + multi-window chronological merge (0 waits/readbacks)
+      (gfx-win-wb-reset)
+      (present-frame p)
+      (gfx-win-wb-record #xA00000 512 #x1000) ; older window [0xA00000, 0xA00200) -> ssbo off 0x1000 (256B-aligned)
+      (gfx-win-wb-record #xA00100 256 #x2000) ; newer window [0xA00100, 0xA00200) -> ssbo off 0x2000
+      ;; 12a. Direct-bind (allow-direct=1, full containment, 256B-aligned, sz=pad): uses ssbo-gpu-va, 0 copies/waits
+      (present-dx12-trace-reset t)
+      (let ((va (present-dx12-stage-cb-gpu p #xA00100 256 256 1)))
+        (unless (and (= va (+ #x200000000 #x2000))
+                     (= (trace-count "ssbo-gpu-va") 1)
+                     (= (trace-count "copy-ssbo-to-cb") 0)
+                     (= (trace-count "wait") 0))
+          (error "dx12_compute_win: CB direct-bind failed (va=~X ssva=~D cscb=~D w=~D)"
+                 va (trace-count "ssbo-gpu-va") (trace-count "copy-ssbo-to-cb") (trace-count "wait"))))
+      ;; 12b. Compute CB with has-ssbo=1 (allow-direct=0): copies into P.cs_cb_buf (no u1/CBV state hazard), 0 waits
+      (present-dx12-trace-reset t)
+      (let ((va (present-dx12-stage-cb-gpu p #xA00100 256 256 0)))
+        (unless (and (>= va #x300000000)
+                     (= (trace-count "copy-ssbo-to-cb") 1)
+                     (= (trace-count "cb-gpu-va") 1)
+                     (= (trace-count "wait") 0))
+          (error "dx12_compute_win: compute CB cs_cb_buf copy failed (va=~X cscb=~D cbva=~D w=~D)"
+                 va (trace-count "copy-ssbo-to-cb") (trace-count "cb-gpu-va") (trace-count "wait"))))
+      ;; 12c. Partial multi-window overlap [0x9FFF80, 0xA00280) (768 B): copies base + 2 overlapping windows oldest->newest
+      (present-dx12-trace-reset t)
+      (let* ((va (present-dx12-stage-cb-gpu p #x9FFF80 768 768 1))
+             (dst-base (wrap 32 (- va #x300000000)))
+             (copies nil))
+        (dolist (e *present-dx12-trace*)
+          (when (and (consp e) (equal (car e) "copy-ssbo-to-cb"))
+            (push (cdr e) copies)))
+        (unless (and (>= va #x300000000)
+                     (= (trace-count "copy-up-to-cb") 1)
+                     (= (length copies) 2)
+                     (equal (first copies) (list (+ dst-base #x80) #x1000 512))
+                     (equal (second copies) (list (+ dst-base #x180) #x2000 256))
+                     (= (trace-count "cb-gpu-va") 1)
+                     (= (trace-count "read-ssbo") 0)
+                     (= (trace-count "wait") 0))
+          (error "dx12_compute_win: partial multi-window CB merge failed (va=~X copies=~S up=~D cbva=~D w=~D)"
+                 va copies (trace-count "copy-up-to-cb")
+                 (trace-count "cb-gpu-va") (trace-count "wait"))))
       (gfx-win-wb-reset))))
 
 (dx12-compute-win-coherence-perf-main)

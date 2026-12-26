@@ -487,6 +487,18 @@
   (dx12p-trace "ssbo-gpu-va" offset)
   (wrap 64 (+ #x200000000 offset)))
 
+(defhost host-dx12p-copy-up-to-cb ((dst-off u32) (up-off u32) (bytes u32)) s32
+  (dx12p-trace "copy-up-to-cb" dst-off up-off bytes)
+  1)
+
+(defhost host-dx12p-copy-ssbo-to-cb ((dst-off u32) (src-off u32) (bytes u32)) s32
+  (dx12p-trace "copy-ssbo-to-cb" dst-off src-off bytes)
+  1)
+
+(defhost host-dx12p-cb-gpu-va ((offset u32)) u64
+  (dx12p-trace "cb-gpu-va" offset)
+  (wrap 64 (+ #x300000000 offset)))
+
 (defhost host-dx12p-cs-barrier () nil
   (dx12p-trace "cs-barrier")
   nil)
