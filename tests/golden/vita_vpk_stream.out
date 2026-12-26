@@ -1,0 +1,9 @@
+install(96KiB): r=23 written=3 same=0 stored-ok=T deflated-ok=T
+again(96KiB): r=23 written=0 same=3
+vita: bad_stored.vpk: member rom/big_stored.bin's CRC-32 is 010142F1, its entry gives 010142F0
+bad-stored: r=-2 dest=NIL tmp=NIL
+vita: bad_deflated.vpk: member rom/big_deflated.bin's CRC-32 is 718B0530, its entry gives 718B0531
+bad-deflated: r=-2 dest=NIL tmp=NIL
+vita: good.vpk: member sce_sys/param.sfo's 64 bytes need at least 34816 bytes in the staging area (16000 bytes free)
+tiny-stage(16KiB): r=-6 is-space=T dest=NIL tmp=NIL
+[exit 0]

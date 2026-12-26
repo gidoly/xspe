@@ -210,9 +210,10 @@
 
 ;;; ---- the bit reader ---------------------------------------------------------------------
 
-(declaim (type u32 *inf-in* *inf-in-start* *inf-in-end* *inf-out* *inf-out-start* *inf-out-end*)
+(declaim (type u32 *inf-in* *inf-in-start* *inf-in-end* *inf-out* *inf-out-start* *inf-out-end* *inf-stored-rem*)
          (type u64 *inf-bits*) (type (unsigned-byte 7) *inf-nbits*)
-         (type (unsigned-byte 1) *inf-error*))
+         (type (unsigned-byte 1) *inf-error*)
+         (type u8 *inf-state* *inf-final*))
 (defparameter *inf-in* 0)          ; next input byte
 (defparameter *inf-in-start* 0)    ; input span base (for native span kernel)
 (defparameter *inf-in-end* 0)
@@ -222,6 +223,13 @@
 (defparameter *inf-bits* 0)        ; bits not consumed yet, the next one lowest (upper bits always 0)
 (defparameter *inf-nbits* 0)       ; exact count of real bits in *INF-BITS* (0..64)
 (defparameter *inf-error* 0)       ; set by a read past the end
+(defparameter *inf-state* 0)       ; streaming inflate state: 0 head, 1 stored-hdr, 2 dyn-hdr, 3 codes, 4 stored-body, 5 done
+(defparameter *inf-final* 0)       ; 1 when the current streaming block is the last
+(defparameter *inf-stored-rem* 0)  ; bytes left in the current streaming stored block
+;; streaming inflate pump results (negative values are FMT-E-* errors)
+(defconstant inf-done 0)
+(defconstant inf-more 1)
+(defconstant inf-flush 2)
 ;; the host's addresses of the input's and the room's first byte (core/span.lisp), 0 where either is not one piece
 (declaim (type u64 *inf-in-at* *inf-out-at*))
 (defparameter *inf-in-at* 0)
@@ -623,23 +631,28 @@ stream may have, 0"
       (when (= r 0) (setq r (inf-step))))
     (if (= r 1) 0 r)))
 
-(defun inf-fixed ()
-  "a block with the fixed codes"
+(defun inf-fixed-tables ()
+  "build the fixed Huffman tables (RFC 1951 3.2.6)"
   (dotimes (s 288)
     (setf (aref *inf-lengths* s) (cond ((< s 144) 8) ((< s 256) 9) ((< s 280) 7) (t 8))))
   (inf-build-lit 288)
   (dotimes (s 30) (setf (aref *inf-lengths* (+ 288 s)) 5))
   (inf-build-dist 288 30)
+  nil)
+
+(defun inf-fixed ()
+  "a block with the fixed codes"
+  (inf-fixed-tables)
   (inf-codes))
 
-(defun inf-dynamic ()
-  "a block with codes sent in its header"
+(defun inf-dynamic-header ()
+  "parse a dynamic block's header and build its Huffman tables -> 0, or FMT-E-INFLATE"
   (let ((bits *inf-bits*) (nbits *inf-nbits*) (in *inf-in*) (in-end *inf-in-end*))
     (declare (type u64 bits) (type (unsigned-byte 7) nbits) (type u32 in in-end))
     (inf-refill-vars bits nbits in in-end)
     (when (< nbits 14)
       (setq *inf-bits* bits *inf-nbits* nbits *inf-in* in *inf-error* 1)
-      (return-from inf-dynamic fmt-e-inflate))
+      (return-from inf-dynamic-header fmt-e-inflate))
     (let ((nlen (wrap 32 (+ (ldb (byte 5 0) bits) 257)))
           (ndist (wrap 32 (+ (ldb (byte 5 5) bits) 1)))
           (ncode (wrap 32 (+ (ldb (byte 4 10) bits) 4))))
@@ -647,7 +660,7 @@ stream may have, 0"
       (setq bits (ash bits -14) nbits (wrap 7 (- nbits 14)))
       (when (or (> nlen 286) (> ndist 30))
         (setq *inf-bits* bits *inf-nbits* nbits *inf-in* in)
-        (return-from inf-dynamic fmt-e-inflate))
+        (return-from inf-dynamic-header fmt-e-inflate))
       ;; the code length code, built into *inf-lfast*[0..127]
       (dotimes (i 19) (setf (aref *inf-lengths* i) 0))
       (dotimes (i ncode)
@@ -655,12 +668,12 @@ stream may have, 0"
           (inf-refill-vars bits nbits in in-end)
           (when (< nbits 3)
             (setq *inf-bits* bits *inf-nbits* nbits *inf-in* in *inf-error* 1)
-            (return-from inf-dynamic fmt-e-inflate)))
+            (return-from inf-dynamic-header fmt-e-inflate)))
         (setf (aref *inf-lengths* (aref *inf-clen-order* i)) (wrap 8 (ldb (byte 3 0) bits)))
         (setq bits (ash bits -3) nbits (wrap 7 (- nbits 3))))
       (unless (inf-build-clen 19)
         (setq *inf-bits* bits *inf-nbits* nbits *inf-in* in)
-        (return-from inf-dynamic fmt-e-inflate))
+        (return-from inf-dynamic-header fmt-e-inflate))
       ;; Read code lengths directly into *inf-lengths*[0..total-1] using register BITS/NBITS
       (let ((i 0) (total (wrap 32 (+ nlen ndist))) (bad 0))
         (declare (type u32 i total) (type u8 bad))
@@ -698,10 +711,144 @@ stream may have, 0"
                     (setq i (wrap 32 (+ i rep))))))))
         (setq *inf-bits* bits *inf-nbits* nbits *inf-in* in)
         (when (or (= bad 1) (= (aref *inf-lengths* 256) 0))
-          (return-from inf-dynamic fmt-e-inflate))
+          (return-from inf-dynamic-header fmt-e-inflate))
         (unless (and (inf-build-lit (wrap 16 nlen)) (inf-build-dist (wrap 16 nlen) (wrap 16 ndist)))
-          (return-from inf-dynamic fmt-e-inflate))
-        (inf-codes)))))
+          (return-from inf-dynamic-header fmt-e-inflate))
+        0))))
+
+(defun inf-dynamic ()
+  "a block with codes sent in its header"
+  (let ((r (inf-dynamic-header)))
+    (declare (type (signed-byte 32) r))
+    (if (= r 0) (inf-codes) r)))
+
+(defun inflate-stream-init ()
+  "begin a streaming raw DEFLATE decode; feed input with INFLATE-STREAM-IN, output room with INFLATE-STREAM-OUT"
+  (setq *inf-in* 0 *inf-in-start* 0 *inf-in-end* 0
+        *inf-out* 0 *inf-out-start* 0 *inf-out-end* 0
+        *inf-bits* 0 *inf-nbits* 0 *inf-error* 0
+        *inf-in-at* 0 *inf-out-at* 0
+        *inf-state* 0 *inf-final* 0 *inf-stored-rem* 0)
+  nil)
+
+(defun inflate-stream-in (src n)
+  "supply N input bytes at guest SRC to the streaming DEFLATE decoder"
+  (declare (type u32 src n))
+  (setq *inf-in* src *inf-in-start* src *inf-in-end* (wrap 32 (+ src n))
+        *inf-in-at* (if (= n 0) 0 (host-mem-span src n)))
+  nil)
+
+(defun inflate-stream-out (base pos cap)
+  "set the streaming DEFLATE output buffer of CAP bytes at guest BASE, with POS bytes of prior window already at BASE"
+  (declare (type u32 base pos cap))
+  (setq *inf-out-start* base *inf-out* (wrap 32 (+ base pos)) *inf-out-end* (wrap 32 (+ base cap))
+        *inf-out-at* (if (= cap 0) 0 (host-mem-span base cap)))
+  nil)
+
+(defun inflate-stream-in-at ()
+  "current unread input address in the streaming DEFLATE input buffer"
+  *inf-in*)
+
+(defun inflate-stream-in-rem ()
+  "unread whole bytes left in the streaming DEFLATE input buffer"
+  (wrap 32 (- *inf-in-end* *inf-in*)))
+
+(defun inflate-stream-out-at ()
+  "current output write address in the streaming DEFLATE output buffer"
+  *inf-out*)
+
+(defun inf-rewind-bytes ()
+  "put whole unread bytes buffered in *INF-BITS* back into [*INF-IN*, *INF-IN-END*), leaving < 8 bits"
+  (setq *inf-in* (wrap 32 (- *inf-in* (ash *inf-nbits* -3)))
+        *inf-nbits* (logand *inf-nbits* 7)
+        *inf-bits* (ldb (byte *inf-nbits* 0) *inf-bits*))
+  nil)
+
+(defun inflate-stream-pump (eof)
+  "advance the streaming raw DEFLATE decoder (EOF 1 when no more input bytes exist) -> INF-DONE (0), INF-MORE (1),
+   INF-FLUSH (2), or a negative FMT-E-* error"
+  (declare (type u8 eof))
+  (loop
+    (case *inf-state*
+      (0                                ; block header (3 bits)
+       (when (and (< *inf-nbits* 3) (= *inf-in* *inf-in-end*))
+         (when (= eof 0) (inf-rewind-bytes) (return-from inflate-stream-pump inf-more))
+         (return-from inflate-stream-pump fmt-e-inflate))
+       (let* ((final (inf-bits 1)) (btype (inf-bits 2)))
+         (declare (type u32 final btype))
+         (when (= *inf-error* 1) (return-from inflate-stream-pump fmt-e-inflate))
+         (setq *inf-final* (wrap 8 final))
+         (case btype
+           (0 (inf-align-byte) (setq *inf-state* 1))
+           (1 (inf-fixed-tables) (setq *inf-state* 3))
+           (2 (setq *inf-state* 2))
+           (t (return-from inflate-stream-pump fmt-e-inflate)))))
+      (1                                ; stored block header (4 bytes, byte-aligned)
+       (when (< (wrap 32 (- *inf-in-end* *inf-in*)) 4)
+         (return-from inflate-stream-pump (if (= eof 0) inf-more fmt-e-inflate)))
+       (let ((len (le16 *inf-in*)) (nlen (le16 (wrap 32 (+ *inf-in* 2)))))
+         (declare (type u32 len nlen))
+         (setq *inf-in* (wrap 32 (+ *inf-in* 4)))
+         (when (/= (logxor len nlen) #xFFFF) (return-from inflate-stream-pump fmt-e-inflate))
+         (setq *inf-stored-rem* len *inf-state* 4)))
+      (2                                ; dynamic block header (at most 562 bytes)
+       (when (and (< (wrap 32 (- *inf-in-end* *inf-in*)) 600) (= eof 0))
+         (inf-rewind-bytes)
+         (return-from inflate-stream-pump inf-more))
+       (let ((r (inf-dynamic-header)))
+         (declare (type (signed-byte 32) r))
+         (when (/= r 0) (return-from inflate-stream-pump r))
+         (setq *inf-state* 3)))
+      (3                                ; Huffman block symbols
+       (loop
+         (let ((avail (wrap 32 (- *inf-in-end* *inf-in*)))
+               (room (wrap 32 (- *inf-out-end* *inf-out*))))
+           (declare (type u32 avail room))
+           (when (and (/= *inf-in-at* 0) (/= *inf-out-at* 0) (<= 64 avail) (<= 384 room))
+             (inf-rewind-bytes)
+             (let ((status (inf-spans (wrap 64 (+ *inf-in-at* (wrap 32 (- *inf-in* *inf-in-start*))))
+                                      (wrap 64 (+ *inf-in-at* (wrap 32 (- *inf-in-end* *inf-in-start*))))
+                                      (wrap 64 (+ *inf-out-at* (wrap 32 (- *inf-out* *inf-out-start*))))
+                                      *inf-out-at*
+                                      (wrap 64 (+ *inf-out-at* (wrap 32 (- *inf-out-end* *inf-out-start*)))))))
+               (declare (type u32 status))
+               (when (= status 1)
+                 (if (= *inf-final* 1)
+                     (progn (inf-align-byte) (setq *inf-state* 5) (return-from inflate-stream-pump inf-done))
+                     (progn (setq *inf-state* 0) (return))))
+               (when (= status 2) (return-from inflate-stream-pump fmt-e-inflate)))
+             (setq avail (wrap 32 (- *inf-in-end* *inf-in*))
+                   room (wrap 32 (- *inf-out-end* *inf-out*))))
+           (when (< room 258)
+             (return-from inflate-stream-pump inf-flush))
+           (when (and (< avail 16) (= eof 0))
+             (inf-rewind-bytes)
+             (return-from inflate-stream-pump inf-more))
+           (let ((r (inf-step)))
+             (declare (type (signed-byte 32) r))
+             (cond ((= r 1)
+                    (if (= *inf-final* 1)
+                        (progn (inf-align-byte) (setq *inf-state* 5) (return-from inflate-stream-pump inf-done))
+                        (progn (setq *inf-state* 0) (return))))
+                   ((/= r 0) (return-from inflate-stream-pump r)))))))
+      (4                                ; stored block payload
+       (if (= *inf-stored-rem* 0)
+           (if (= *inf-final* 1)
+               (progn (setq *inf-state* 5) (return-from inflate-stream-pump inf-done))
+               (setq *inf-state* 0))
+           (let ((avail (wrap 32 (- *inf-in-end* *inf-in*)))
+                 (room (wrap 32 (- *inf-out-end* *inf-out*))))
+             (declare (type u32 avail room))
+             (when (= room 0) (return-from inflate-stream-pump inf-flush))
+             (when (= avail 0)
+               (return-from inflate-stream-pump (if (= eof 0) inf-more fmt-e-inflate)))
+             (let ((k (min *inf-stored-rem* (min avail room))))
+               (declare (type u32 k))
+               (guest-move *inf-out* *inf-in* k)
+               (setq *inf-in* (wrap 32 (+ *inf-in* k))
+                     *inf-out* (wrap 32 (+ *inf-out* k))
+                     *inf-stored-rem* (wrap 32 (- *inf-stored-rem* k)))))))
+      (t (return-from inflate-stream-pump inf-done)))))
 
 (defun inflate (src n dst max)
   "the raw DEFLATE stream of N bytes at SRC into at most MAX bytes at DST

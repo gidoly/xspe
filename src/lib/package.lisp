@@ -161,6 +161,8 @@
     #:*gcm128-enc-hw-len* #:*gcm128-dec-hw-len* #:*gcm256-enc-hw-len* #:*gcm256-dec-hw-len*
     ;; zlib and DEFLATE (inflate.lisp), Zstd (zstd.lisp), LZMA (lzma.lisp), FLAC (flac.lisp), CHD (chd.lisp)
     #:inflate #:adler32 #:crc32 #:zlib-inflate #:zlib-deflate #:deflate-fixed
+    #:inf-done #:inf-more #:inf-flush #:inflate-stream-init #:inflate-stream-in #:inflate-stream-out
+    #:inflate-stream-in-at #:inflate-stream-in-rem #:inflate-stream-out-at #:inflate-stream-pump
     #:zstd-frame #:zbic-frame #:zstd-frame-wide #:zbic-frame-wide #:*zstd-used* #:xxh64 #:zstd-e-format #:zstd-e-space #:zstd-e-dict #:zstd-e-check
     #:lzma-decode #:lzma-decode-alone
     #:flac-decode #:*flac-consumed*

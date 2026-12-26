@@ -70,6 +70,8 @@ if(XSPE_MACHINE STREQUAL "vita")
         endif()
     endforeach()
     xspe_eval_test(vita_concplan ${vt_concplan_in} ${CMAKE_CURRENT_LIST_DIR}/concplan.lisp)
+    # streaming VPK install with a shrunk staging area: stored & deflated > staging, vpk-same-p, bad CRC cleanup, FMT-E-SPACE
+    xspe_eval_test(vita_vpk_stream ${vt_hookdecl_in} ${CMAKE_CURRENT_LIST_DIR}/vpk.lisp)
 endif()
 if(NOT XSPE_MACHINE STREQUAL "vita" OR NOT TARGET ${XSPE_PREFIX})
     return()
@@ -119,10 +121,10 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
         -DFS=${vt_out}/vpkfs-out -DNONE=${vt_out}/vpkfs-out/vita/ux0/app/TEST00004
         "-DPASS=out.vpk: member \\.\\./evil\\.bin names a file outside the game's folder" -P ${vt_t}/vpkout.cmake)
     set_tests_properties(vita_vpk_out PROPERTIES FIXTURES_REQUIRED vita_fix)
-    add_test(NAME vita_vpk_crc COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --insns 1M
-        --fs-root ${vt_out}/vpkfs-crc ${vt_out}/vpk/crc.vpk)
-    set_tests_properties(vita_vpk_crc PROPERTIES FIXTURES_REQUIRED vita_fix
-        PASS_REGULAR_EXPRESSION "crc.vpk: member eboot.bin's CRC-32 is [0-9A-F]+, its entry gives [0-9A-F]+\n")
+    add_test(NAME vita_vpk_crc COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DVPK=${vt_out}/vpk/crc.vpk
+        -DFS=${vt_out}/vpkfs-crc -DNONE=${vt_out}/vpkfs-crc/vita/ux0/app/TEST00004/eboot.bin
+        "-DPASS=crc\\.vpk: member eboot\\.bin's CRC-32 is [0-9A-F]+, its entry gives [0-9A-F]+\n" -P ${vt_t}/vpkout.cmake)
+    set_tests_properties(vita_vpk_crc PROPERTIES FIXTURES_REQUIRED vita_fix)
     add_test(NAME vita_vpk_update COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --insns 1M
         --update ${vt_out}/patch/TEST00001 ${vt_out}/vpk/TEST00004.vpk)
     set_tests_properties(vita_vpk_update PROPERTIES FIXTURES_REQUIRED vita_fix

@@ -21,6 +21,7 @@
 (defhost host-fs-stat ((path u32) (len u32)) s64 -1)
 (defhost host-fs-mkdir ((path u32) (len u32)) s32 0)
 (defhost host-fs-unlink ((path u32) (len u32)) s32 -1)
+(defhost host-fs-replace ((from u32) (flen u32) (to u32) (tlen u32)) s32 -1)
 (defhost host-fs-dirent ((path u32) (len u32) (index u32) (name u32) (max u32)) s32 -1)
 (defconstant +host-fs-isdir+ -3)
 (defconstant +host-fs-dirent-dir+ #x10000)
