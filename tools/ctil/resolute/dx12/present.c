@@ -221,11 +221,11 @@ static struct {
 	uint32_t smp_last_hash[DX12P_IN_FLIGHT];
 	int smp_last_valid[DX12P_IN_FLIGHT];
 	uint32_t cbv_desc_used[DX12P_IN_FLIGHT];
-	uint32_t cbv_last_count[DX12P_IN_FLIGHT][2];
-	uint32_t cbv_last_off[DX12P_IN_FLIGHT][2][DX12P_MAX_CBV_EXTRA_BANKS];
-	uint32_t cbv_last_sz[DX12P_IN_FLIGHT][2][DX12P_MAX_CBV_EXTRA_BANKS];
-	uint64_t cbv_last_gpu[DX12P_IN_FLIGHT][2];
-	int cbv_last_valid[DX12P_IN_FLIGHT][2];
+	uint32_t cbv_last_count[DX12P_IN_FLIGHT][3];
+	uint32_t cbv_last_off[DX12P_IN_FLIGHT][3][DX12P_MAX_CBV_EXTRA_BANKS];
+	uint32_t cbv_last_sz[DX12P_IN_FLIGHT][3][DX12P_MAX_CBV_EXTRA_BANKS];
+	uint64_t cbv_last_gpu[DX12P_IN_FLIGHT][3];
+	int cbv_last_valid[DX12P_IN_FLIGHT][3];
 	int heaps_bound;
 	uint32_t srv_root_slot;
 	uint32_t smp_root_slot;
@@ -3758,7 +3758,7 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 	D3D12_GPU_DESCRIPTOR_HANDLE gpu;
 
 	if (!P.open || !P.dev || !P.cl || !P.srv_heap || !offsets || !sizes || count == 0 ||
-	    count > DX12P_MAX_CBV_EXTRA_BANKS || stage >= 2u)
+	    count > DX12P_MAX_CBV_EXTRA_BANKS || stage >= 3u)
 		return;
 	CTIL_N(dx12_cmd_lock)();
 	if (!P.recording) {
@@ -3807,7 +3807,10 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 		P.cbv_last_valid[s][stage] = 1;
 	}
 
-	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, root_slot, gpu);
+	if (stage == 2u)
+		ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(P.cl, root_slot, gpu);
+	else
+		ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, root_slot, gpu);
 	CTIL_N(dx12_cmd_unlock)();
 }
 
@@ -4602,6 +4605,7 @@ uint64_t CTIL_N(host_dx12p_frame_begin)(void)
 	P.cbv_desc_used[P.slot] = 0;
 	P.cbv_last_valid[P.slot][0] = 0;
 	P.cbv_last_valid[P.slot][1] = 0;
+	P.cbv_last_valid[P.slot][2] = 0;
 	P.so_uav_used[P.slot] = 0;
 	P.so_last_valid[P.slot] = 0;
 

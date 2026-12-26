@@ -503,6 +503,17 @@
           (error "dx12_compute_win: partial multi-window CB merge failed (va=~X copies=~S up=~D cbva=~D w=~D)"
                  va copies (trace-count "copy-up-to-cb")
                  (trace-count "cb-gpu-va") (trace-count "wait"))))
+      ;; 13. Compute CB banks b8..b17: cb-mask with bit 17 binds param 11 (stage=2, count=10); b0-only skips it
+      (present-dx12-trace-reset t)
+      (check "cs b0-only dispatch skips extra cbv table"
+             (and (= (present-compute-dispatch p cs-h 1 1 1 1 cb-addrs cb-sizes #x100000000 0 0 0) 1)
+                  (= (trace-count "bind-cbv-table") 0))
+             t)
+      (present-dx12-trace-reset t)
+      (let ((ok (present-compute-dispatch p cs-h 1 1 1 (logior 1 (ash 1 17)) cb-addrs cb-sizes #x100000000 0 0 0))
+            (bind (find "bind-cbv-table" *present-dx12-trace* :key (lambda (e) (and (consp e) (car e))) :test #'equal)))
+        (check "cs b8..b17 dispatch succeeds" ok 1)
+        (check "cs b8..b17 binds root param 11 stage 2 count 10" bind '("bind-cbv-table" 11 2 10)))
       (gfx-win-wb-reset))))
 
 (dx12-compute-win-coherence-perf-main)
