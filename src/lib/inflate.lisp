@@ -723,7 +723,8 @@ stream may have, 0"
     (if (= r 0) (inf-codes) r)))
 
 (defun inflate-stream-init ()
-  "begin a streaming raw DEFLATE decode; feed input with INFLATE-STREAM-IN, output room with INFLATE-STREAM-OUT"
+  "begin a streaming raw DEFLATE decode; feed input with INFLATE-STREAM-IN (buffer capacity >= 600 bytes)
+   and output room with INFLATE-STREAM-OUT (buffer capacity >= 33026 bytes: 32 KiB window + >= 258 bytes room)"
   (setq *inf-in* 0 *inf-in-start* 0 *inf-in-end* 0
         *inf-out* 0 *inf-out-start* 0 *inf-out-end* 0
         *inf-bits* 0 *inf-nbits* 0 *inf-error* 0
@@ -732,14 +733,16 @@ stream may have, 0"
   nil)
 
 (defun inflate-stream-in (src n)
-  "supply N input bytes at guest SRC to the streaming DEFLATE decoder"
+  "supply N input bytes at guest SRC to the streaming DEFLATE decoder; callers must use an input buffer
+   of at least 600 bytes (dynamic Huffman block header lookahead threshold) so INF-MORE can always make progress"
   (declare (type u32 src n))
   (setq *inf-in* src *inf-in-start* src *inf-in-end* (wrap 32 (+ src n))
         *inf-in-at* (if (= n 0) 0 (host-mem-span src n)))
   nil)
 
 (defun inflate-stream-out (base pos cap)
-  "set the streaming DEFLATE output buffer of CAP bytes at guest BASE, with POS bytes of prior window already at BASE"
+  "set the streaming DEFLATE output buffer of CAP bytes at guest BASE, with POS bytes of prior window already at BASE;
+   requires CAP - POS >= 258 (so CAP >= 33026 with a full 32 KiB sliding window, or >= 33152 for INF-SPANS)"
   (declare (type u32 base pos cap))
   (setq *inf-out-start* base *inf-out* (wrap 32 (+ base pos)) *inf-out-end* (wrap 32 (+ base cap))
         *inf-out-at* (if (= cap 0) 0 (host-mem-span base cap)))
@@ -766,7 +769,7 @@ stream may have, 0"
 
 (defun inflate-stream-pump (eof)
   "advance the streaming raw DEFLATE decoder (EOF 1 when no more input bytes exist) -> INF-DONE (0), INF-MORE (1),
-   INF-FLUSH (2), or a negative FMT-E-* error"
+   INF-FLUSH (2), or a negative FMT-E-* error; requires input buffer >= 600 bytes and output room >= 258 bytes"
   (declare (type u8 eof))
   (loop
     (case *inf-state*

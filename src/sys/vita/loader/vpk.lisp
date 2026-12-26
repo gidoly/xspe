@@ -19,9 +19,10 @@
 ;;;; written again, so a VPK installed again writes nothing; a file there that
 ;;;; the VPK does not carry stays. Each member (stored or deflated) is streamed
 ;;;; through the staging area a piece at a time (up to 2 MiB, as Horizon's
-;;;; fs-chunk), its CRC-32 carried along, into a ".new" file that replaces the
-;;;; destination only once its size and CRC-32 match; on any error the partial
-;;;; ".new" file is removed. The existing file's CRC-32 is checked in pieces
+;;;; fs-chunk), its CRC-32 carried along, into a sibling temp file (".new",
+;;;; disambiguated if that path already exists) that replaces the destination
+;;;; only once its size and CRC-32 match; on any error the partial temp file
+;;;; is removed. The existing file's CRC-32 is checked in pieces
 ;;;; too, so members larger than the staging area (512 MiB) install and verify.
 ;;;;
 ;;;; The zip's records [APPNOTE 4.3.7, 4.3.12, 4.3.16]: the end of central
@@ -357,12 +358,18 @@
                                  out-done (+ out-done produce)))
                          (if (= st inf-done)
                              (progn
-                               (cond ((/= out-done usize)
-                                      (say 0 "vita: " (text path len) ": member " (text name n) " inflates to " (udec out-done)
-                                           " bytes, not the " (udec usize) " its entry gives (" (udec csize) " compressed)")
-                                      (setq r fmt-e-inflate))
-                                     ((/= crc want-crc)
-                                      (setq r (vpk-say-crc path len name n crc want-crc))))
+                               (let ((consumed (- in-done (inflate-stream-in-rem))))
+                                 (declare (type u32 consumed))
+                                 (cond ((/= out-done usize)
+                                        (say 0 "vita: " (text path len) ": member " (text name n) " inflates to " (udec out-done)
+                                             " bytes, not the " (udec usize) " its entry gives (" (udec csize) " compressed)")
+                                        (setq r fmt-e-inflate))
+                                       ((/= consumed csize)
+                                        (say 0 "vita: " (text path len) ": member " (text name n) " consumes " (udec consumed)
+                                             " of its " (udec csize) " compressed bytes")
+                                        (setq r fmt-e-inflate))
+                                       ((/= crc want-crc)
+                                        (setq r (vpk-say-crc path len name n crc want-crc)))))
                                (return))
                              (let ((keep (min have +vpk-window+)))
                                (declare (type u32 keep))
@@ -377,13 +384,49 @@
     (setq *stage-top* top)
     r))
 
+(defun vpk-path-exists-p (p n)
+  "1 when a file or directory exists at host-fs path P (N bytes), 0 otherwise"
+  (declare (type u32 p n))
+  (let ((s (host-fs-stat p n)))
+    (declare (type s64 s))
+    (if (or (>= s 0) (= s +host-fs-isdir+)) 1 0)))
+
+(defun vpk-pick-tmp (dest dn tmp)
+  "write a non-existing sibling temp path for DEST (DN bytes) into TMP (DN+12 bytes) -> length, or 0 if exhausted"
+  (declare (type u32 dest dn tmp))
+  (guest-move tmp dest dn)
+  (put-literal (+ tmp dn) ".new")
+  (let ((base (+ dn 4)))
+    (declare (type u32 base))
+    (when (= (vpk-path-exists-p tmp base) 0)
+      (return-from vpk-pick-tmp base))
+    (mem-write 8 (+ tmp base) 46)
+    (dotimes (i 1000)
+      (let ((pos (+ base 1)))
+        (declare (type u32 pos))
+        (cond ((< i 10)
+               (mem-write 8 (+ tmp pos) (+ 48 i))
+               (setq pos (+ pos 1)))
+              ((< i 100)
+               (mem-write 8 (+ tmp pos) (+ 48 (truncate i 10)))
+               (mem-write 8 (+ tmp pos 1) (+ 48 (mod i 10)))
+               (setq pos (+ pos 2)))
+              (t
+               (mem-write 8 (+ tmp pos) (+ 48 (truncate i 100)))
+               (mem-write 8 (+ tmp pos 1) (+ 48 (mod (truncate i 10) 10)))
+               (mem-write 8 (+ tmp pos 2) (+ 48 (mod i 10)))
+               (setq pos (+ pos 3))))
+        (when (= (vpk-path-exists-p tmp pos) 0)
+          (return-from vpk-pick-tmp pos))))
+    0))
+
 (defun vpk-member-write (path len h e folder fn)
   "the member of central directory entry E written below the platform's FOLDER (FN bytes) -> FMT-OK (0), or negative error"
   (declare (type u32 path len h e folder fn))
   (let* ((top *stage-top*) (name (+ e 46)) (n (ze16 e 28)) (dn (+ fn 1 n))
-         (dest (stage-alloc (+ dn 2))) (tmp (if (= dest 0) 0 (stage-alloc (+ dn 6))))
-         (tlen (+ dn 4)) (r fmt-ok))
-    (declare (type u32 top name n dn dest tmp tlen) (type (signed-byte 32) r))
+         (dest (stage-alloc (+ dn 2))) (tmp (if (= dest 0) 0 (stage-alloc (+ dn 12))))
+         (r fmt-ok))
+    (declare (type u32 top name n dn dest tmp) (type (signed-byte 32) r))
     (cond ((or (= dest 0) (= tmp 0))
            (say 0 "vita: " (text path len) ": member " (text name n) "'s path does not fit in the staging area ("
                 (udec (vpk-stage-free)) " bytes free)")
@@ -400,35 +443,40 @@
                     (if (= data-off 0)
                         (setq r *vpk-err*)
                         (progn
-                          (guest-move tmp dest dn)
-                          (put-literal (+ tmp dn) ".new")
                           (fs-mkdirs dest dn)
-                          (let ((f (host-fs-open tmp tlen +host-fs-create+)))
-                            (declare (type s32 f))
-                            (if (< f 0)
+                          (let ((tlen (vpk-pick-tmp dest dn tmp)))
+                            (declare (type u32 tlen))
+                            (if (= tlen 0)
                                 (progn
-                                  (say 0 "vita: " (text path len) ": member " (text name n) "'s file " (text tmp tlen)
-                                       " can't be made (error " (dec f) ")")
+                                  (say 0 "vita: " (text path len) ": member " (text name n) "'s temp file for "
+                                       (text dest dn) " collides with existing files")
                                   (setq r fmt-e-io))
-                                (progn
-                                  (setq r (if (= (ze16 e 10) 0)
-                                              (vpk-stream-stored path len h data-off (ze32 e 24) (ze32 e 16) name n f tmp tlen)
-                                              (vpk-stream-deflated path len h data-off (ze32 e 20) (ze32 e 24) (ze32 e 16) name n f tmp tlen)))
-                                  (let ((closed (host-fs-close f)))
-                                    (declare (type s32 closed))
-                                    (when (and (= r fmt-ok) (/= closed 0))
-                                      (say 0 "vita: " (text path len) ": member " (text name n) "'s file " (text tmp tlen)
-                                           " can't be closed (error " (dec closed) ")")
-                                      (setq r fmt-e-io)))
-                                  (if (= r fmt-ok)
-                                      (if (= (host-fs-replace tmp tlen dest dn) 0)
-                                          (setq *vpk-written* (+ *vpk-written* 1))
-                                          (progn
-                                            (host-fs-unlink tmp tlen)
-                                            (say 0 "vita: " (text path len) ": member " (text name n) "'s file " (text dest dn)
-                                                 " can't be moved into place")
+                                (let ((f (host-fs-open tmp tlen +host-fs-create+)))
+                                  (declare (type s32 f))
+                                  (if (< f 0)
+                                      (progn
+                                        (say 0 "vita: " (text path len) ": member " (text name n) "'s file " (text tmp tlen)
+                                             " can't be made (error " (dec f) ")")
+                                        (setq r fmt-e-io))
+                                      (progn
+                                        (setq r (if (= (ze16 e 10) 0)
+                                                    (vpk-stream-stored path len h data-off (ze32 e 24) (ze32 e 16) name n f tmp tlen)
+                                                    (vpk-stream-deflated path len h data-off (ze32 e 20) (ze32 e 24) (ze32 e 16) name n f tmp tlen)))
+                                        (let ((closed (host-fs-close f)))
+                                          (declare (type s32 closed))
+                                          (when (and (= r fmt-ok) (/= closed 0))
+                                            (say 0 "vita: " (text path len) ": member " (text name n) "'s file " (text tmp tlen)
+                                                 " can't be closed (error " (dec closed) ")")
                                             (setq r fmt-e-io)))
-                                      (host-fs-unlink tmp tlen))))))))))))
+                                        (if (= r fmt-ok)
+                                            (if (= (host-fs-replace tmp tlen dest dn) 0)
+                                                (setq *vpk-written* (+ *vpk-written* 1))
+                                                (progn
+                                                  (host-fs-unlink tmp tlen)
+                                                  (say 0 "vita: " (text path len) ": member " (text name n) "'s file " (text dest dn)
+                                                       " can't be moved into place")
+                                                  (setq r fmt-e-io)))
+                                            (host-fs-unlink tmp tlen))))))))))))))
     (setq *stage-top* top)
     r))
 

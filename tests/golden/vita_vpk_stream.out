@@ -6,4 +6,11 @@ vita: bad_deflated.vpk: member rom/big_deflated.bin's CRC-32 is 718B0530, its en
 bad-deflated: r=-2 dest=NIL tmp=NIL
 vita: good.vpk: member sce_sys/param.sfo's 64 bytes need at least 34816 bytes in the staging area (16000 bytes free)
 tiny-stage(16KiB): r=-6 is-space=T dest=NIL tmp=NIL
+collide-ok: r=23 foo-ok=T foo-new-ok=T tmp0=NIL
+vita: collide_bad.vpk: member rom/foo's CRC-32 is F58F4278, its entry gives F58F4279
+collide-bad: r=-2 foo=NIL foo-new-intact=T tmp0=NIL
+vita: trailing_comp.vpk: member rom/foo consumes 3803 of its 3819 compressed bytes
+trailing-comp: r=-5 is-inflate=T dest=NIL tmp=NIL
+vita: trunc_comp.vpk: member rom/foo's 3795 bytes are no DEFLATE stream (inflate's error -5)
+trunc-comp: r=-5 is-inflate=T dest=NIL tmp=NIL
 [exit 0]

@@ -185,12 +185,12 @@
       out)))
 
 (defun t-make-vpk (entries)
-  "ENTRIES: list of (name method raw-vec &optional bad-crc-p) -> VPK byte vector"
+  "ENTRIES: list of (name method raw-vec &optional bad-crc-p raw-payload) -> VPK byte vector"
   (let ((out (t-buf-new 65536))
         (dir (t-buf-new 1024)))
     (dolist (e entries)
-      (let* ((name (first e)) (method (second e)) (raw (third e)) (bad (fourth e))
-             (payload (if (= method 8) (t-deflate-vec raw) raw))
+      (let* ((name (first e)) (method (second e)) (raw (third e)) (bad (fourth e)) (override (fifth e))
+             (payload (or override (if (= method 8) (t-deflate-vec raw) raw)))
              (crc (logxor (t-crc32-vec raw) (if bad 1 0)))
              (off (cdr out))
              (nlen (length name))
@@ -294,3 +294,58 @@
           r (= r fmt-e-space)
           (not (null (gethash "/vita/ux0/app/TEST00009/rom/big_deflated.bin" *t-fs*)))
           (not (null (gethash "/vita/ux0/app/TEST00009/rom/big_deflated.bin.new" *t-fs*)))))
+
+;; 6. Temp-file collision avoidance: archive containing both foo.new and foo (and pre-existing foo.new on error)
+(defparameter *t-foo* (t-make-pattern 4096 31))
+(defparameter *t-foo-new* (t-make-pattern 2048 73))
+(setf (gethash "collide.vpk" *t-files*)
+      (t-make-vpk (list (list "sce_sys/param.sfo" 8 *t-sfo*)
+                        (list "rom/foo.new" 0 *t-foo-new*)
+                        (list "rom/foo" 8 *t-foo*))))
+(setf (gethash "collide_bad.vpk" *t-files*)
+      (t-make-vpk (list (list "sce_sys/param.sfo" 8 *t-sfo*)
+                        (list "rom/foo" 8 *t-foo* t))))
+
+(clrhash *t-fs*)
+(let ((r (t-run-install "collide.vpk" (* 96 1024))))
+  (format t "collide-ok: r=~D foo-ok=~A foo-new-ok=~A tmp0=~A~%"
+          r
+          (t-vec-equal (gethash "/vita/ux0/app/TEST00009/rom/foo" *t-fs*) *t-foo*)
+          (t-vec-equal (gethash "/vita/ux0/app/TEST00009/rom/foo.new" *t-fs*) *t-foo-new*)
+          (not (null (gethash "/vita/ux0/app/TEST00009/rom/foo.new.0" *t-fs*)))))
+
+(clrhash *t-fs*)
+(setf (gethash "/vita/ux0/app/TEST00009/rom/foo.new" *t-fs*) *t-foo-new*)
+(let ((r (t-run-install "collide_bad.vpk" (* 96 1024))))
+  (format t "collide-bad: r=~D foo=~A foo-new-intact=~A tmp0=~A~%"
+          r
+          (not (null (gethash "/vita/ux0/app/TEST00009/rom/foo" *t-fs*)))
+          (t-vec-equal (gethash "/vita/ux0/app/TEST00009/rom/foo.new" *t-fs*) *t-foo-new*)
+          (not (null (gethash "/vita/ux0/app/TEST00009/rom/foo.new.0" *t-fs*)))))
+
+;; 7. Compressed byte count mismatch on deflated member (trailing garbage and truncated stream)
+(let* ((good-comp (t-deflate-vec *t-foo*))
+       (trailing (let ((v (make-array (+ (length good-comp) 16) :element-type '(unsigned-byte 8) :initial-element #xAA)))
+                   (dotimes (i (length good-comp) v) (setf (aref v i) (aref good-comp i)))))
+       (trunc (let ((v (make-array (- (length good-comp) 8) :element-type '(unsigned-byte 8) :initial-element 0)))
+                (dotimes (i (length v) v) (setf (aref v i) (aref good-comp i))))))
+  (setf (gethash "trailing_comp.vpk" *t-files*)
+        (t-make-vpk (list (list "sce_sys/param.sfo" 8 *t-sfo*)
+                          (list "rom/foo" 8 *t-foo* nil trailing)))
+        (gethash "trunc_comp.vpk" *t-files*)
+        (t-make-vpk (list (list "sce_sys/param.sfo" 8 *t-sfo*)
+                          (list "rom/foo" 8 *t-foo* nil trunc)))))
+
+(clrhash *t-fs*)
+(let ((r (t-run-install "trailing_comp.vpk" (* 96 1024))))
+  (format t "trailing-comp: r=~D is-inflate=~A dest=~A tmp=~A~%"
+          r (= r fmt-e-inflate)
+          (not (null (gethash "/vita/ux0/app/TEST00009/rom/foo" *t-fs*)))
+          (not (null (gethash "/vita/ux0/app/TEST00009/rom/foo.new" *t-fs*)))))
+
+(clrhash *t-fs*)
+(let ((r (t-run-install "trunc_comp.vpk" (* 96 1024))))
+  (format t "trunc-comp: r=~D is-inflate=~A dest=~A tmp=~A~%"
+          r (= r fmt-e-inflate)
+          (not (null (gethash "/vita/ux0/app/TEST00009/rom/foo" *t-fs*)))
+          (not (null (gethash "/vita/ux0/app/TEST00009/rom/foo.new" *t-fs*)))))
