@@ -96,6 +96,7 @@
 #endif
 #endif
 #include "gpupick.h"
+#include "../common/gpu_slab.h"
 
 /* The paths of optional extensions compiled in: in a baked build those vklimits.h's constants allow (the build's
    device or profile has them), in a dynamic build (KIT_VK_DYNAMIC: vklimits.h's names read the run's device,
@@ -201,6 +202,7 @@ struct target {
 	uint32_t extent, layers, levels, flags;  /* textures: depth (3D), layers, levels, host_vkp_texture flags */
 	uint32_t host_transfer;                  /* 1: created with VK_IMAGE_USAGE_HOST_TRANSFER_BIT_EXT */
 	uint32_t poolable;                       /* 1: recyclable render target from host_vkp_image_layers */
+	struct gpu_slab_block slab_block;
 };
 
 #define RASTER_PIPES 64 /* the rasterizers' compute pipelines kept (raster.lisp makes 4, gsqueue.lisp 6; a machine's
@@ -382,11 +384,12 @@ static struct {
 	uint32_t nimg;
 	uint32_t img_gen[MAX_IMAGES];   /* how often free_slot gave each number (host_vkp_image_gen) */
 	/* images freed while a frame is recording or in flight: destroyed once that slot's fence completes */
-	struct target retire[FRAMES_IN_FLIGHT][MAX_IMAGES];
-	uint32_t nretire[FRAMES_IN_FLIGHT];
+	struct target *retire[FRAMES_IN_FLIGHT];
+	uint32_t nretire[FRAMES_IN_FLIGHT], capretire[FRAMES_IN_FLIGHT];
 	struct target rt_pool[RT_POOL_CAP];
 	uint32_t rt_pool_n;
 	uint64_t rt_pool_bytes;
+	struct gpu_slab_pool img_slabs;
 	/* image views and samplers freed while a frame is recording or in flight */
 	VkImageView *retire_views[FRAMES_IN_FLIGHT];
 	uint32_t nretire_views[FRAMES_IN_FLIGHT], cap_retire_views[FRAMES_IN_FLIGHT];
@@ -1005,6 +1008,130 @@ static void barrier_swapchain_acquire(VkCommandBuffer cb, VkImage image, uint32_
 #endif
 
 static uint32_t drain_rt_pool(void);
+static void destroy_image(struct target *t);
+
+static void vk_slab_free_cb(uint64_t backing, void *ctx)
+{
+	(void)ctx;
+	if (backing)
+		vkFreeMemory(P.dev, (VkDeviceMemory)backing, NULL);
+}
+
+static int alloc_dedicated_image_mem(VkImage img, VkMemoryRequirements *req, VkDeviceMemory *out_mem)
+{
+	VkMemoryAllocateInfo ai;
+	int32_t t = memory_type(req->memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+	VkResult r;
+#if defined(VK_VERSION_1_1)
+	VkMemoryDedicatedAllocateInfo dai;
+	memset(&dai, 0, sizeof dai);
+	dai.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO;
+	dai.image = img;
+#else
+	(void)img;
+#endif
+	if (t < 0)
+		return -1;
+	memset(&ai, 0, sizeof ai);
+	ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+#if defined(VK_VERSION_1_1)
+	ai.pNext = &dai;
+#endif
+	ai.allocationSize = req->size;
+	ai.memoryTypeIndex = (uint32_t)t;
+	r = vkAllocateMemory(P.dev, &ai, NULL, out_mem);
+	if (r != VK_SUCCESS && drain_rt_pool() > 0u)
+		r = vkAllocateMemory(P.dev, &ai, NULL, out_mem);
+	if (r != VK_SUCCESS) {
+		fail("vkAllocateMemory(dedicated)", r);
+		return -1;
+	}
+	return 0;
+}
+
+static int alloc_image_mem(VkImage img, VkMemoryRequirements *req, VkDeviceMemory *out_mem,
+	VkDeviceSize *out_off, struct gpu_slab_block *out_block)
+{
+	int requires_dedicated = 0;
+	memset(out_block, 0, sizeof *out_block);
+	*out_mem = VK_NULL_HANDLE;
+	*out_off = 0;
+#if defined(VK_VERSION_1_1)
+	{
+		VkImageMemoryRequirementsInfo2 info2;
+		VkMemoryDedicatedRequirements ded;
+		VkMemoryRequirements2 req2;
+		memset(&info2, 0, sizeof info2);
+		info2.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2;
+		info2.image = img;
+		memset(&ded, 0, sizeof ded);
+		ded.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS;
+		memset(&req2, 0, sizeof req2);
+		req2.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2;
+		req2.pNext = &ded;
+		vkGetImageMemoryRequirements2(P.dev, &info2, &req2);
+		*req = req2.memoryRequirements;
+		if (ded.requiresDedicatedAllocation)
+			requires_dedicated = 1;
+	}
+#else
+	vkGetImageMemoryRequirements(P.dev, img, req);
+#endif
+	if (requires_dedicated)
+		return alloc_dedicated_image_mem(img, req, out_mem);
+	if (req->size > 0u && req->size <= P.img_slabs.max_alloc) {
+		int32_t t = memory_type(req->memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+		if (t >= 0) {
+			uint64_t bk = 0u;
+			if (!gpu_slab_try_alloc(&P.img_slabs, (uint32_t)t, (uint64_t)req->size,
+						(uint64_t)req->alignment, out_block, &bk)) {
+				VkMemoryAllocateInfo ai;
+				VkDeviceMemory slab_mem = VK_NULL_HANDLE;
+				VkResult r;
+				memset(&ai, 0, sizeof ai);
+				ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+				ai.allocationSize = (VkDeviceSize)P.img_slabs.slab_size;
+				ai.memoryTypeIndex = (uint32_t)t;
+				r = vkAllocateMemory(P.dev, &ai, NULL, &slab_mem);
+				if (r != VK_SUCCESS && drain_rt_pool() > 0u) {
+					if (gpu_slab_try_alloc(&P.img_slabs, (uint32_t)t, (uint64_t)req->size,
+							       (uint64_t)req->alignment, out_block, &bk)) {
+						*out_mem = (VkDeviceMemory)bk;
+						*out_off = (VkDeviceSize)out_block->off;
+						return 0;
+					}
+					r = vkAllocateMemory(P.dev, &ai, NULL, &slab_mem);
+				}
+				if (r == VK_SUCCESS && slab_mem) {
+					int si = gpu_slab_add_slab(&P.img_slabs, (uint32_t)t,
+								   (uint64_t)slab_mem,
+								   P.img_slabs.slab_size);
+					if (si < 0 || !gpu_slab_alloc_from_slab(&P.img_slabs.slabs[si],
+										(uint32_t)si,
+										(uint64_t)req->size,
+										(uint64_t)req->alignment,
+										out_block)) {
+						if (si < 0)
+							vkFreeMemory(P.dev, slab_mem, NULL);
+						bk = 0u;
+					} else {
+						bk = (uint64_t)slab_mem;
+					}
+				}
+			}
+			if (bk && out_block->active) {
+				*out_mem = (VkDeviceMemory)bk;
+				*out_off = (VkDeviceSize)out_block->off;
+				return 0;
+			}
+		}
+	}
+	if (alloc_bind(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, out_mem)) {
+		if (drain_rt_pool() == 0u || alloc_bind(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, out_mem))
+			return -1;
+	}
+	return 0;
+}
 
 static int make_layered_image(struct target *t, uint32_t width, uint32_t height, uint32_t format,
 	uint32_t layers, VkImageUsageFlags usage)
@@ -1037,15 +1164,18 @@ static int make_layered_image(struct target *t, uint32_t width, uint32_t height,
 		fail("vkCreateImage", r);
 		return -1;
 	}
-	vkGetImageMemoryRequirements(P.dev, t->image, &req);
-	if (alloc_bind(&req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &t->mem)) {
-		if (drain_rt_pool() == 0u || alloc_bind(&req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &t->mem)) {
+	{
+		VkDeviceSize mem_off = 0;
+		if (alloc_image_mem(t->image, &req, &t->mem, &mem_off, &t->slab_block)) {
 			vkDestroyImage(P.dev, t->image, NULL);
 			t->image = VK_NULL_HANDLE;
 			return -1;
 		}
+		if (vkBindImageMemory(P.dev, t->image, t->mem, mem_off) != VK_SUCCESS) {
+			destroy_image(t);
+			return -1;
+		}
 	}
-	vkBindImageMemory(P.dev, t->image, t->mem, 0);
 	t->mem_bytes = (uint64_t)req.size;
 	t->width = width;
 	t->height = height;
@@ -1089,7 +1219,9 @@ static void destroy_image(struct target *t)
 		vkDestroyImageView(P.dev, t->view, NULL);
 	if (t->image)
 		vkDestroyImage(P.dev, t->image, NULL);
-	if (t->mem)
+	if (t->slab_block.active)
+		gpu_slab_free(&P.img_slabs, &t->slab_block);
+	else if (t->mem)
 		vkFreeMemory(P.dev, t->mem, NULL);
 	memset(t, 0, sizeof *t);
 }
@@ -1101,6 +1233,7 @@ static uint32_t drain_rt_pool(void)
 		destroy_image(&P.rt_pool[i]);
 	P.rt_pool_n = 0;
 	P.rt_pool_bytes = 0;
+	freed += gpu_slab_reclaim_empty(&P.img_slabs, 0, vk_slab_free_cb, NULL);
 	return freed;
 }
 
@@ -2963,6 +3096,7 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 		}
 		vkCreateFence(P.dev, &fi, NULL, &P.one_shot_fence);
 	}
+	gpu_slab_pool_init(&P.img_slabs, GPU_SLAB_DEFAULT_SIZE, GPU_SLAB_MAX_ALLOC);
 	if (make_upload())
 		goto open_fail_1;
 	{
@@ -3090,6 +3224,10 @@ open_fail_2:
 	return -2;
 #endif
 open_fail_1:
+	if (P.dev != VK_NULL_HANDLE) {
+		destroy_image(&P.out);
+		gpu_slab_pool_destroy(&P.img_slabs, vk_slab_free_cb, NULL);
+	}
 #ifdef PRESENT_WINDOW
 	if (P.window) {
 		uint32_t w;
@@ -3138,6 +3276,9 @@ void CTIL_N(host_vkp_close)(void)
 	P.pending_barrier_cb = VK_NULL_HANDLE;
 	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
 		drain_retire(i);
+		free(P.retire[i]);
+		P.retire[i] = NULL;
+		P.capretire[i] = 0;
 		free(P.retire_views[i]);
 		free(P.retire_samplers[i]);
 		P.retire_views[i] = NULL;
@@ -3291,6 +3432,7 @@ void CTIL_N(host_vkp_close)(void)
 	}
 #endif
 	pipe_cache_close();
+	gpu_slab_pool_destroy(&P.img_slabs, vk_slab_free_cb, NULL);
 	vkDestroyDevice(P.dev, NULL);
 	CTIL_N(vk_record_stop)();
 	CTIL_N(vk_device) = VK_NULL_HANDLE;
@@ -5578,14 +5720,17 @@ uint32_t CTIL_N(host_vkp_texture)(uint32_t width, uint32_t height, uint32_t dept
 			return 0;
 		}
 	}
-	vkGetImageMemoryRequirements(P.dev, t->image, &req);
-	if (alloc_bind(&req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &t->mem)) {
-		if (drain_rt_pool() == 0u || alloc_bind(&req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &t->mem)) {
+	{
+		VkDeviceSize mem_off = 0;
+		if (alloc_image_mem(t->image, &req, &t->mem, &mem_off, &t->slab_block)) {
+			destroy_image(t);
+			return 0;
+		}
+		if (vkBindImageMemory(P.dev, t->image, t->mem, mem_off) != VK_SUCCESS) {
 			destroy_image(t);
 			return 0;
 		}
 	}
-	vkBindImageMemory(P.dev, t->image, t->mem, 0);
 	t->mem_bytes = (uint64_t)req.size;
 	t->width = width;
 	t->height = height;
@@ -5616,14 +5761,26 @@ void CTIL_N(host_vkp_image_free)(uint32_t image)
 	if (P.lazy_wb.valid && P.lazy_wb.image == image)
 		materialize_lazy_writeback();
 	if (P.recording || P.submitted[0] || P.submitted[1]) {
-		if (P.nretire[s] < MAX_IMAGES) {
+		if (P.nretire[s] >= P.capretire[s]) {
+			uint32_t ncap = P.capretire[s] ? P.capretire[s] * 2u : 256u;
+			struct target *nr = (struct target *)realloc(P.retire[s], (size_t)ncap * sizeof *nr);
+			if (nr) {
+				P.retire[s] = nr;
+				P.capretire[s] = ncap;
+			}
+		}
+		if (P.nretire[s] < P.capretire[s]) {
 			P.retire[s][P.nretire[s]++] = P.img[image - 1];
 			memset(&P.img[image - 1], 0, sizeof P.img[image - 1]);
 			return;
 		}
-		device_wait_idle();
-		drain_retire(0);
-		drain_retire(1);
+		if (!P.recording) {
+			device_wait_idle();
+			drain_retire(0);
+			drain_retire(1);
+			rt_pool_put(&P.img[image - 1]);
+		}
+		return;
 	}
 	rt_pool_put(&P.img[image - 1]);
 }

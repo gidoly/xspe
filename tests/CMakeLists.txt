@@ -2096,6 +2096,10 @@ if(WIN32)
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
             -DTESTS=${xspe_tests} -P ${xspe_tests}/core/win32clock.cmake)
 endif()
+add_test(NAME gpu_slab
+    COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+        -DTESTS=${xspe_tests} -P ${xspe_tests}/core/gpu_slab.cmake)
 xspe_lower_test(pt ${XSPE_CORE} ${xspe_tests}/core/pt.lisp)
 xspe_lower_test(pt486 ${XSPE_CORE} ${xspe_tests}/core/pt486.lisp)
 xspe_lower_test(pt_sparse_tlb ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_tlb.lisp)

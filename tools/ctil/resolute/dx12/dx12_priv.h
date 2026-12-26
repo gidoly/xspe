@@ -163,6 +163,10 @@ HRESULT CTIL_N(dx12_create_committed_texture)(ID3D12Device *dev, const D3D12_HEA
 	D3D12_HEAP_FLAGS heap_flags, const D3D12_RESOURCE_DESC *rd, D3D12_RESOURCE_STATES initial_state,
 	D3D12_BARRIER_LAYOUT initial_layout, const D3D12_CLEAR_VALUE *clear_val,
 	D3D12_RESOURCE_STATES *out_actual_state, ID3D12Resource **out_res);
+HRESULT CTIL_N(dx12_create_placed_texture)(ID3D12Device *dev, ID3D12Heap *heap, UINT64 heap_offset,
+	const D3D12_RESOURCE_DESC *rd, D3D12_RESOURCE_STATES initial_state,
+	D3D12_BARRIER_LAYOUT initial_layout, const D3D12_CLEAR_VALUE *clear_val,
+	D3D12_RESOURCE_STATES *out_actual_state, ID3D12Resource **out_res);
 
 extern ID3D12Device *CTIL_N(dx12_device);
 extern ID3D12PipelineLibrary *CTIL_N(dx12_pso_lib);

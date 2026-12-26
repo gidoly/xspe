@@ -1244,6 +1244,49 @@ HRESULT CTIL_N(dx12_create_committed_texture)(ID3D12Device *dev, const D3D12_HEA
 						    &IID_ID3D12Resource, (void **)out_res);
 }
 
+HRESULT CTIL_N(dx12_create_placed_texture)(ID3D12Device *dev, ID3D12Heap *heap, UINT64 heap_offset,
+	const D3D12_RESOURCE_DESC *rd, D3D12_RESOURCE_STATES initial_state,
+	D3D12_BARRIER_LAYOUT initial_layout, const D3D12_CLEAR_VALUE *clear_val,
+	D3D12_RESOURCE_STATES *out_actual_state, ID3D12Resource **out_res)
+{
+	D3D12_RESOURCE_STATES legacy_init = initial_state;
+	if (!dev || !heap || !rd || !out_res)
+		return E_INVALIDARG;
+	*out_res = NULL;
+	if (CTIL_N(host_dx12_on)(dx12_cap_hash("enhanced-barriers")) &&
+	    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList7::Barrier")) &&
+	    (rd->Flags & D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS) == 0) {
+#ifdef __ID3D12Device10_INTERFACE_DEFINED__
+		ID3D12Device10 *dev10 = NULL;
+		if (SUCCEEDED(ID3D12Device_QueryInterface(dev, &DX12_IID_ID3D12Device10, (void **)&dev10)) && dev10) {
+			D3D12_RESOURCE_DESC1 rd1;
+			HRESULT hr;
+			memset(&rd1, 0, sizeof rd1);
+			rd1.Dimension = rd->Dimension; rd1.Alignment = rd->Alignment;
+			rd1.Width = rd->Width; rd1.Height = rd->Height;
+			rd1.DepthOrArraySize = rd->DepthOrArraySize; rd1.MipLevels = rd->MipLevels;
+			rd1.Format = rd->Format; rd1.SampleDesc = rd->SampleDesc;
+			rd1.Layout = rd->Layout; rd1.Flags = rd->Flags;
+			hr = ID3D12Device10_CreatePlacedResource2(dev10, heap, heap_offset, &rd1, initial_layout,
+								  clear_val, 0u, NULL, &IID_ID3D12Resource,
+								  (void **)out_res);
+			((IUnknown *)dev10)->lpVtbl->Release((IUnknown *)dev10);
+			if (out_actual_state)
+				*out_actual_state = initial_state;
+			return hr;
+		}
+#else
+		(void)initial_layout;
+#endif
+		/* Legacy fallback under enhanced barriers must start in COMMON (avoids id=1351). */
+		legacy_init = D3D12_RESOURCE_STATE_COMMON;
+	}
+	if (out_actual_state)
+		*out_actual_state = legacy_init;
+	return ID3D12Device_CreatePlacedResource(dev, heap, heap_offset, rd, legacy_init, clear_val,
+						 &IID_ID3D12Resource, (void **)out_res);
+}
+
 int CTIL_N(dx12_cmd_emit_enhanced_barriers)(ID3D12GraphicsCommandList *cl, UINT32 num_groups,
 	const D3D12_BARRIER_GROUP *groups)
 {

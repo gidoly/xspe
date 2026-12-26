@@ -598,6 +598,27 @@ presenters) bridges GPU presenters to `core:concplan`:
   `"dx12-pso-v2"` on DX12). Metal (`tools/ctil/resolute/metal/`, `MTLBinaryArchive` persistence)
   is a tracked parity follow-up and does not yet wire `pso_save.h`.
 
+## Shared GPU Memory Slab Sub-Allocator (`tools/ctil/resolute/common/gpu_slab.h`)
+
+To avoid steady-state kernel allocation/destruction churn (e.g. WDDM
+`NtGdiDdDDICreateAllocation2` / `NtGdiDdDDIDestroyAllocation2`) when textures
+and render targets are created, recycled, or evicted, presenters share the
+backend-agnostic `gpu_slab.h` sub-allocator:
+
+- **Slab geometry:** 64 MiB backing slabs (`VkDeviceMemory` per
+  `memoryTypeIndex` on Vulkan; `ID3D12Heap` per heap tier/class on DX12),
+  32 MiB max sub-allocation (larger or dedicated-required resources bypass to
+  dedicated allocations).
+- **Post-fence contract:** sub-allocated ranges are returned via
+  `gpu_slab_free()` strictly inside post-fence retirement/eviction paths
+  (`destroy_image` on Vulkan, `res_pool_put_locked` / `drain_res_pool` on DX12)
+  after GPU completion; backing slabs stay warm across steady-state churn and
+  reclaim on OOM drain or device close.
+- **DX12 placed RT/DS init:** placed RT/DS targets emit a one-time
+  `DiscardResource` before their first RT/DS use to satisfy D3D12 debug
+  layer initialization rules (`id=1422`), and use `CreatePlacedResource2`
+  when enhanced barriers are active.
+
 ## Tests (`tests/present`)
 
 | Test | What |
