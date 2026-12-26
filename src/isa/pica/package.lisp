@@ -30,7 +30,7 @@
     #:pg-batch #:pg-why #:pg-refused #:pg-result #:pg-gfx-indexed #:pg-gfx-vertices #:pg-lut-fog #:pg-lut-light #:pg-lut-proctex #:pica-proctex
     #:pg-lut-writes #:pg-vs-version
     #:pica-batch #:pb-words #:pb-count #:pb-triangles #:+pica-vertex-words+ #:+pica-batch-vertices+
-    #:pica-cmd-run #:pica-reg-write #:pica-read32 #:pica-write32 #:pica-triangles #:pica-refuse #:pica-derive
+    #:pica-cmd-run #:pica-reg-write #:pica-read32 #:pica-write32 #:pica-triangles #:pica-refuse #:pica-say-refuse #:pica-refuse-say #:pica-derive
     #:+pica-ok+ #:+pica-unsupported+ #:+pica-fault+
     ;; formats (format.lisp)
     #:pica-texture-format #:pica-color-format #:pica-fb-color-format #:pica-depth-format #:pica-pixel-bytes

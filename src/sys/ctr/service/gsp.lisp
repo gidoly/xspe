@@ -33,6 +33,7 @@
 
 (defconstant +gsp-first-init+ #x2A07)
 (defconstant +gsp-threads+ 4)
+;; Empirical placeholder delay (~15 us at 268 MHz) before delivering completed GX IRQs on the GSP event queue
 (defconstant +gsp-gx-delay-ticks+ 4096)
 
 (declaim (type u32 *gsp-block* *gsp-mask* *gsp-first* *gsp-other-regs* *gsp-gx* *gsp-dma*)
@@ -203,9 +204,9 @@
 
 ;;; ---- the GX queue ----------------------------------------------------------------------------------
 
-(defun gx-one (cmd)
-  "the GX command at CMD -> #x40 for synchronous RequestDma, or 0 when queued onto CTR-GX"
-  (declare (type u32 cmd))
+(defun gx-one (thread cmd)
+  "the GX command at CMD for GSP THREAD -> #x40 for synchronous RequestDma, or 0 when queued onto CTR-GX"
+  (declare (type u32 thread cmd))
   (setq *gsp-gx* (+ *gsp-gx* 1))
   (if (= (rd8 cmd) 0)
       ;; RequestDma(source, destination, size): drain prior GX commands, then copy in one address space
@@ -215,7 +216,7 @@
         (when (and (ctr-range-mapped-p src size) (ctr-range-mapped-p dst size))
           (dotimes (k size) (wr8 (+ dst k) (rd8 (+ src k)))))
         #x40)
-      (ctr-gx-run cmd)))
+      (ctr-gx-run-for thread cmd)))
 
 (defun gsp-next-event ()
   "the earliest scheduled GX completion tick across GSP threads, or #xFFFFFFFFFFFFFFFF"
@@ -235,7 +236,7 @@
       (declare (type u64 d))
       (when (and (/= d 0) (>= now d))
         (setf (aref *gsp-gx-due* thread) 0)
-        (let ((m (logior (aref *gsp-gx-dma-mask* thread) (ctr-gx-take-irq))))
+        (let ((m (logior (aref *gsp-gx-dma-mask* thread) (ctr-gx-take-irq thread))))
           (declare (type u32 m))
           (setf (aref *gsp-gx-dma-mask* thread) 0)
           (raise-mask thread m)))))
@@ -253,17 +254,19 @@
                      (progn (wr8 (+ q 2) 1) (setq go nil))
                      (let ((cmd (+ q #x20 (* index #x20))))
                        (if (= (rd8 cmd) 0)
-                           (setq dma-mask (logior dma-mask (gx-one cmd)))
-                           (progn (gx-one cmd) (setq had-gx 1)))
+                           (setq dma-mask (logior dma-mask (gx-one thread cmd)))
+                           (progn (gx-one thread cmd) (setq had-gx 1)))
                        (setq index (mod (+ index 1) 15) pending (- pending 1))
                        (when (/= (rd8 (+ cmd 2)) 0) (wr8 (+ q 2) 1)))))
         (wr8 q index)
         (wr8 (+ q 1) pending)
         (if (= had-gx 1)
             (progn
-              (setf (aref *gsp-gx-dma-mask* thread) (logior (aref *gsp-gx-dma-mask* thread) dma-mask)
-                    (aref *gsp-gx-due* thread) (+ *ticks* +gsp-gx-delay-ticks+))
-              (next-event))
+              (setf (aref *gsp-gx-dma-mask* thread) (logior (aref *gsp-gx-dma-mask* thread) dma-mask))
+              ;; Arm deadline only when not already scheduled so rapid bursts cannot slide/starve IRQs
+              (when (= (aref *gsp-gx-due* thread) 0)
+                (setf (aref *gsp-gx-due* thread) (+ *ticks* +gsp-gx-delay-ticks+))
+                (next-event)))
             (raise-mask thread dma-mask)))))
   +ok+)
 
@@ -291,6 +294,9 @@
   (declare (type u32 o))
   (let ((thread (if (= (ob o) 0) 4 (- (ob o) 1))))
     (when (< thread 4)
+      (setf (aref *gsp-gx-due* thread) 0
+            (aref *gsp-gx-dma-mask* thread) 0)
+      (ctr-gx-take-irq thread)
       (setq *gsp-mask* (logand *gsp-mask* (lognot (ash 1 thread))))
       (unless (= (aref *gsp-event* thread) 0)
         (obj-unref (aref *gsp-event* thread))

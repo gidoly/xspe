@@ -113,6 +113,7 @@
           (setq *vblanks* (+ *vblanks* 1) *next-vblank* (+ *next-vblank* +frame-ticks+))
           (hle-vblank)
           (ctr-gpu-vblank))
+        (ctr-gx-sync)
         (cond ((= r +cpu-go+) +run-go+)
               ((= *cpu-faulted* 1) +run-fault+)
               (t +run-exit+)))))

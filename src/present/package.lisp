@@ -252,7 +252,7 @@
     #:vgx-untranslated #:vgx-vp-up #:vgx-vp-off #:vgx-fp-up #:vgx-fp-off #:vgx-bound-up #:vgx-bound-vp #:vgx-bound-fp
     #:vgx-direct-vg #:vgx-direct-pso #:vgx-direct-vs #:vgx-direct-pass-open #:vgx-direct-img #:vgx-direct-w #:vgx-direct-h
     #:vgx-efb-dirty #:vgx-efb-cpu-newer #:vgx-efb-zdirty #:vgx-efb-zcpu-newer #:vgx-batch-count #:vgx-kept-used
-    #:present-vkgfx-reset #:present-vkgfx-skip #:present-vkgfx-cs-skip #:present-vkgfx-takes #:present-vkgfx-module #:present-vkgfx-env-module
+    #:present-vkgfx-reset #:present-vkgfx-skip #:present-vkgfx-cs-skip #:present-vkgfx-takes #:present-vkgfx-say-cap #:present-vkgfx-refuse-say #:present-vkgfx-module #:present-vkgfx-env-module
     #:present-vkgfx-progs-module #:present-vkgfx-depth-form #:present-vkgfx-local-read-p
     #:present-vkgfx-uniform-data #:present-vkgfx-upload-vertices
     #:present-vkgfx-texture-image #:present-vkgfx-prepare-textures #:present-vkgfx-prepare-env-textures

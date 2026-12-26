@@ -179,6 +179,27 @@
 (defparameter *vkgfx-int64-refused* 0 "the modules this device could not take, for their 64-bit integers")
 (defparameter *vkgfx-cube-arr-refused* 0 "the modules this device could not take, for SampledCubeArray")
 
+(defun present-vkgfx-say-cap (kind)
+  "print missing device capability refusal KIND (0 = shaderInt64, 1 = SampledCubeArray)"
+  (declare (type u8 kind))
+  (if (= kind 0)
+      (progn
+        (host-write-string "present: a shader with 64-bit integers is refused, for the device has no shaderInt64; what it")
+        (host-write-string " would draw is skipped, and counted in the status line")
+        (host-newline))
+      (progn
+        (host-write-string "present: a shader with SampledCubeArray is refused, for the device has no imageCubeArray; what it")
+        (host-write-string " would draw is skipped")
+        (host-newline)))
+  nil)
+
+(declaim (notinline present-vkgfx-refuse-say))
+(defun present-vkgfx-refuse-say (kind)
+  "sink for PRESENT-VKGFX-TAKES refusal messages (a machine with a worker thread may defer this)"
+  (declare (type u8 kind))
+  (present-vkgfx-say-cap kind)
+  nil)
+
 (defun present-vkgfx-takes (n)
   "N, the words of the SPIR-V module just compiled, or 0, which is a refusal, where it requires shaderInt64 or
    imageCubeArray and the device lacks it: counted, and said the first time. What would draw with it is skipped"
@@ -186,15 +207,11 @@
   (when (= n 0)
     (return-from present-vkgfx-takes 0))
   (when (and (/= isel:*gs-int64* 0) (= (host-vkp-shader-int64) 0))
-    (when (= *vkgfx-int64-refused* 0)
-      (host-write-string "present: a shader with 64-bit integers is refused, for the device has no shaderInt64; what it")
-      (host-write-string " would draw is skipped, and counted in the status line") (host-newline))
+    (when (= *vkgfx-int64-refused* 0) (present-vkgfx-refuse-say 0))
     (setq *vkgfx-int64-refused* (+ *vkgfx-int64-refused* 1))
     (return-from present-vkgfx-takes 0))
   (when (and (/= isel:*gs-cap-cube-arr* 0) (= (host-vkp-image-cube-array) 0))
-    (when (= *vkgfx-cube-arr-refused* 0)
-      (host-write-string "present: a shader with SampledCubeArray is refused, for the device has no imageCubeArray; what it")
-      (host-write-string " would draw is skipped") (host-newline))
+    (when (= *vkgfx-cube-arr-refused* 0) (present-vkgfx-refuse-say 1))
     (setq *vkgfx-cube-arr-refused* (+ *vkgfx-cube-arr-refused* 1))
     (return-from present-vkgfx-takes 0))
   n)

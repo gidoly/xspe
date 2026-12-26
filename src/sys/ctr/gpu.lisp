@@ -79,18 +79,63 @@
 
 (defconstant +ctr-gx-cmd-slots+ 128)
 (declaim (type (simple-array u32 (1024)) *ctr-gx-cmd-buf*)
-         (type u32 *ctr-gx-cmd-seq* *ctr-gx-done-irq*))
+         (type (simple-array u32 (4)) *ctr-gx-done-irq*)
+         (type u32 *ctr-gx-cmd-seq*)
+         (type u8 *ctr-pica-refuse-mask* *ctr-vkgfx-cap-mask*))
 (defparameter *ctr-gx-cmd-buf* (make-array 1024 :element-type 'u32 :initial-element 0))
 (defparameter *ctr-gx-cmd-seq* 0)
-(defparameter *ctr-gx-done-irq* 0)
-(define-run-variables *ctr-gx-cmd-buf* *ctr-gx-cmd-seq* *ctr-gx-done-irq*)
+;; Per-GSP-thread pending GX completion IRQ mask (persisted in save states so live pending IRQs survive save/load)
+(defparameter *ctr-gx-done-irq* (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *ctr-pica-refuse-mask* 0)
+(defparameter *ctr-vkgfx-cap-mask* 0)
+(define-run-variables *ctr-gx-cmd-buf* *ctr-gx-cmd-seq* *ctr-pica-refuse-mask* *ctr-vkgfx-cap-mask*)
+
+(declaim (notinline ctr-gpu-flush-cap))
+(defun ctr-gpu-flush-cap (mask)
+  "flush deferred presenter capability refusal messages on the main thread (defined again in present.lisp)"
+  (declare (type u8 mask) (ignore mask))
+  nil)
 
 (defunit ctr-gx
   :body ctr-gx-item :items 64 :batch 8 :arity 1
   :role :compute :work-ns 150000 :switches 1
   :reads (fcram vram) :writes (fb) :pass-op :gfx-raster
-  :syncs ((gx-sync :wait-ns 15000 :late-weight 3)))
+  :syncs ((gx-sync :wait-ns 15000 :late-weight 3))
+  :leaves ((ctr-gx-log-flush :once () (ctr-gx-log-flush-now))))
 (sched:define-unit-stream ctr-gx)
+
+(defun ctr-gx-sync-mem ()
+  (ctr-gx-sync)
+  nil)
+
+(defun ctr-gx-log-flush-now ()
+  "flush deferred PICA/presenter refusal logs on the main thread"
+  (let ((pm *ctr-pica-refuse-mask*) (cm *ctr-vkgfx-cap-mask*))
+    (declare (type u8 pm cm))
+    (setq *ctr-pica-refuse-mask* 0 *ctr-vkgfx-cap-mask* 0)
+    (when (/= pm 0)
+      (dotimes (why 8)
+        (when (logbitp why pm)
+          (isa.pica:pica-say-refuse (wrap 8 why)))))
+    (when (/= cm 0)
+      (ctr-gpu-flush-cap cm)))
+  nil)
+
+(defun ctr-gx-vkgfx-defer-cap (kind)
+  "record a presenter capability refusal KIND on the worker thread for main-thread flush"
+  (declare (type u8 kind))
+  (setq *ctr-vkgfx-cap-mask* (wrap 8 (logior *ctr-vkgfx-cap-mask* (ash 1 (logand kind 1)))))
+  (ctr-gx-log-flush)
+  nil)
+
+(defun isa.pica:pica-refuse-say (why)
+  (declare (type u8 why))
+  (if (ctr-gx-side-p)
+      (progn
+        (setq *ctr-pica-refuse-mask* (wrap 8 (logior *ctr-pica-refuse-mask* (ash 1 (min why 7)))))
+        (ctr-gx-log-flush))
+      (isa.pica:pica-say-refuse why))
+  nil)
 
 (declaim (notinline ctr-gpu-sync))
 (defun ctr-gpu-sync (va bytes)
@@ -260,28 +305,33 @@
        #x10)
       (otherwise 0))))
 
-(defun ctr-gx-item (slot)
-  "stream worker body for CTR-GX: execute snapshotted GX command at SLOT and accumulate its GSP IRQ mask"
-  (declare (type u64 slot))
-  (let ((irq (ctr-gx-exec-slot (logand (wrap 32 slot) (- +ctr-gx-cmd-slots+ 1)))))
-    (declare (type u32 irq))
-    (setq *ctr-gx-done-irq* (logior *ctr-gx-done-irq* irq)))
+(defun ctr-gx-item (arg)
+  "stream worker body for CTR-GX: execute snapshotted GX command and accumulate its GSP IRQ mask for its thread"
+  (declare (type u64 arg))
+  (let* ((slot (logand (wrap 32 arg) (- +ctr-gx-cmd-slots+ 1)))
+         (thread (logand (wrap 32 (ash arg -32)) 3))
+         (irq (ctr-gx-exec-slot slot)))
+    (declare (type u32 slot thread irq))
+    (setf (aref *ctr-gx-done-irq* thread) (logior (aref *ctr-gx-done-irq* thread) irq)))
   nil)
 
-(defun ctr-gx-take-irq ()
-  "drain CTR-GX and take the accumulated GSP interrupt mask raised by completed GX commands"
+(defun ctr-gx-take-irq (thread)
+  "drain CTR-GX and take the accumulated GSP interrupt mask raised by completed GX commands for GSP THREAD"
+  (declare (type u32 thread))
   (ctr-gx-sync)
-  (let ((m *ctr-gx-done-irq*))
-    (declare (type u32 m))
-    (setq *ctr-gx-done-irq* 0)
+  (let* ((tidx (logand thread 3))
+         (m (aref *ctr-gx-done-irq* tidx)))
+    (declare (type u32 tidx m))
+    (setf (aref *ctr-gx-done-irq* tidx) 0)
     m))
 
-(defun ctr-gx-run (cmd)
-  "enqueue the 8-word GX command at guest address CMD onto CTR-GX; completion IRQs are taken via CTR-GX-TAKE-IRQ"
-  (declare (type u32 cmd))
+(defun ctr-gx-run-for (thread cmd)
+  "enqueue the 8-word GX command at guest address CMD for GSP THREAD onto CTR-GX; completion IRQs are taken via CTR-GX-TAKE-IRQ"
+  (declare (type u32 thread cmd))
   (let* ((slot (logand *ctr-gx-cmd-seq* (- +ctr-gx-cmd-slots+ 1)))
-         (base (* slot 8)))
-    (declare (type u32 slot base))
+         (base (* slot 8))
+         (tidx (logand thread 3)))
+    (declare (type u32 slot base tidx))
     (setq *ctr-gx-cmd-seq* (wrap 32 (+ *ctr-gx-cmd-seq* 1)))
     (setf (aref *ctr-gx-cmd-buf* base) (rd32 cmd)
           (aref *ctr-gx-cmd-buf* (+ base 1)) (rd32 (+ cmd 4))
@@ -291,8 +341,13 @@
           (aref *ctr-gx-cmd-buf* (+ base 5)) (rd32 (+ cmd 20))
           (aref *ctr-gx-cmd-buf* (+ base 6)) (rd32 (+ cmd 24))
           (aref *ctr-gx-cmd-buf* (+ base 7)) (rd32 (+ cmd 28)))
-    (ctr-gx-push (the u64 slot))
+    (ctr-gx-push (logior (the u64 slot) (ash (the u64 tidx) 32)))
     0))
+
+(defun ctr-gx-run (cmd)
+  "enqueue the 8-word GX command at guest address CMD for GSP thread 0"
+  (declare (type u32 cmd))
+  (ctr-gx-run-for 0 cmd))
 
 ;;; ---- the registers ------------------------------------------------------------------------------
 
@@ -384,15 +439,17 @@
   (internal #x1EF01000 #xC00  :read (gpu-pica-io-read off) :write (gpu-pica-io-write off v)))
 
 (defun ctr-gx-reset-state ()
-  "reset CTR-GX stream ring and non-persisted command/IRQ accumulators after sync or state load"
+  "reset CTR-GX stream ring and non-persisted run accumulators after sync or state load
+   (preserves *CTR-GX-DONE-IRQ* which is saved in state for live pending GSP IRQs)"
   (ctr-gx-stream-reset)
-  (setq *ctr-gx-cmd-seq* 0 *ctr-gx-done-irq* 0)
+  (setq *ctr-gx-cmd-seq* 0 *ctr-pica-refuse-mask* 0 *ctr-vkgfx-cap-mask* 0)
   nil)
 
 (defun ctr-gpu-reset ()
   "reset external GPU registers, pending IRQ mask, and mark PICA for re-initialization"
   (ctr-gx-sync)
   (ctr-gx-reset-state)
+  (dotimes (i 4) (setf (aref *ctr-gx-done-irq* i) 0))
   (dotimes (i 1024) (setf (aref *gpu-ext* i) 0))
   (setq *gpu-io-irq* 0 *gpu-ready* 0)
   nil)

@@ -227,7 +227,14 @@
 
 ;;; ---- what is not described: counted, named once ---------------------------------------------------
 
-(defun nv2a-say-hex (prefix x digits suffix)
+(declaim (notinline nv2a-log-hex))
+(defun nv2a-log-hex (prefix x digits suffix)
+  "sink for NV2A-SAY-HEX (a machine with a worker thread may defer this to the main thread)"
   (declare (type string prefix suffix) (type u64 x) (type u8 digits))
   (host-write-string prefix) (host-write-hex x digits) (host-write-string suffix) (host-newline)
+  nil)
+
+(defun nv2a-say-hex (prefix x digits suffix)
+  (declare (type string prefix suffix) (type u64 x) (type u8 digits))
+  (nv2a-log-hex prefix x digits suffix)
   nil)

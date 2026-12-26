@@ -25,5 +25,5 @@
     ;; the display (display.lisp)
     ;; the GPU (gpu.lisp)
     #:gpu-tick #:gpu-say-status #:*gpu-done-at* #:*gpu-fences-written*
-    #:vita-gxm-thread-start #:vita-gxm-sync
+    #:vita-gxm-thread-start #:vita-gxm-sync #:vita-gxm-reset-state
     #:display-tick #:*dsp-vblanks* #:*dsp-flips* #:*dsp-shown* #:*dsp-next-vblank* #:*dsp-hash*))

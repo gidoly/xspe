@@ -274,9 +274,15 @@
           (dotimes (i n) (setf (aref *fc-owner* (+ first i)) +fc-linear+))
           (+ *linear-base* (* first +page+))))))
 
+(declaim (notinline ctr-gx-sync-mem))
+(defun ctr-gx-sync-mem ()
+  "drain queued GX commands before unaliasing FCRAM (defined again in gpu.lisp)"
+  nil)
+
 (defun fc-free (va size)
   "the FCRAM pages behind [VA, VA + SIZE) are free again; VA's pages outside the window are pages of their own"
   (declare (type u32 va size))
+  (ctr-gx-sync-mem)
   (dotimes (i (ash (+ size #xFFF) -12))
     (let ((v (+ va (* i +page+))))
       (cond ((and (>= v *linear-base*) (< v (+ *linear-base* *app-size*)))
@@ -337,6 +343,7 @@
 (defun ctr-unmirror (va size)
   "the SIZE bytes at VA no longer show other pages: pages of their own again (none in the window)"
   (declare (type u32 va size))
+  (ctr-gx-sync-mem)
   (unless (linear-p va)
     (host-fmem-unalias va size)
     (dotimes (k (ash size -12))

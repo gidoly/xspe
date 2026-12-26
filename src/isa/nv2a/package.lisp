@@ -16,4 +16,4 @@
     #:defmethod-kel #:kreg #:kelvin-method #:kel-sem-body #:kel-writes #:*kel-methods* #:nv2a-assemble
     #:nv2a-notify-write #:nv2a-run-vertex-program #:nv2a-polygon-stipple-pass
     #:nv2a-bump-env-uv #:nv2a-bump-env-lum #:nv2a-color-key-match-p #:nv2a-clip-plane-kill-p
-    #:nv2a-dot-reflect #:nv2a-shadow-compare))
+    #:nv2a-dot-reflect #:nv2a-shadow-compare #:nv2a-log-hex #:nv2a-log-kel-refuse))

@@ -54,7 +54,7 @@
   (and (= sys.vita::*game-title-from-sfo* 1)
        (title-bytes sys.vita::+game-title+ sys.vita::*game-title-len*)))
 (define-machine-counters :frames *dsp-vblanks* :insns *cpu-insns* :clock (floor *cpu-insns* +insns-per-usec+)
-                         :loaded ((apply-options) (rec-reset-if-any) (media-close-all) (sys.vita::ad-loaded)))
+                         :loaded ((apply-options) (vita-gxm-reset-state) (rec-reset-if-any) (media-close-all) (sys.vita::ad-loaded)))
 ;; a block translated before the HLE rewrote its code (an import stub a module's load binds) must not run again
 (defun sys.vita::cpu-code-changed () (rec-reset-if-any) nil)
 (defun machine-peek (address) (declare (type u32 address)) (mem-read 32 address :le))

@@ -80,10 +80,21 @@
   nil)
 
 (declaim (type u64 *xbox-nv2a-clock-ticks*)
-         (type u8 *xbox-nv2a-suppress-irq*))
+         (type u8 *xbox-nv2a-suppress-irq*)
+         (type (simple-array u8 (16)) *xbox-nv2a-hex-dig*)
+         (type (simple-array u64 (16)) *xbox-nv2a-hex-val*)
+         (type (simple-array u32 (32)) *xbox-nv2a-kel-meth*)
+         (type u32 *xbox-nv2a-hex-n* *xbox-nv2a-kel-n*))
 (defparameter *xbox-nv2a-clock-ticks* 0)
 (defparameter *xbox-nv2a-suppress-irq* 0)
-(define-run-variables *xbox-nv2a-clock-ticks* *xbox-nv2a-suppress-irq*)
+(defparameter *xbox-nv2a-hex-dig* (make-array 16 :element-type 'u8 :initial-element 0))
+(defparameter *xbox-nv2a-hex-val* (make-array 16 :element-type 'u64 :initial-element 0))
+(defparameter *xbox-nv2a-hex-n* 0)
+(defparameter *xbox-nv2a-kel-meth* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *xbox-nv2a-kel-n* 0)
+(define-run-variables *xbox-nv2a-clock-ticks* *xbox-nv2a-suppress-irq*
+                      *xbox-nv2a-hex-dig* *xbox-nv2a-hex-val* *xbox-nv2a-hex-n*
+                      *xbox-nv2a-kel-meth* *xbox-nv2a-kel-n*)
 
 (declaim (notinline xbox-clock-ticks))
 (defun xbox-clock-ticks ()
@@ -95,8 +106,66 @@
   :role :compute :work-ns 160000 :switches 1
   :reads (ram) :writes (fb) :pass-op :gfx-raster
   :syncs ((nv2a-sync :wait-ns 15000 :late-weight 3))
-  :leaves ((xbox-gpu-irq :once () (when (= *xbox-nv2a-suppress-irq* 0) (hle-interrupt +gpu-irq-level+)))))
+  :leaves ((xbox-gpu-irq :once () (when (= *xbox-nv2a-suppress-irq* 0) (hle-interrupt +gpu-irq-level+)))
+           (xbox-nv2a-log-flush :once () (xbox-nv2a-log-flush-now))))
 (sched:define-unit-stream xbox-nv2a)
+
+(defun xbox-nv2a-log-flush-now ()
+  "flush deferred NV2A refusal messages on the main thread"
+  (let ((hn *xbox-nv2a-hex-n*) (kn *xbox-nv2a-kel-n*))
+    (declare (type u32 hn kn))
+    (setq *xbox-nv2a-hex-n* 0 *xbox-nv2a-kel-n* 0)
+    (dotimes (i hn)
+      (let ((d (aref *xbox-nv2a-hex-dig* i)) (x (aref *xbox-nv2a-hex-val* i)))
+        (declare (type u8 d) (type u64 x))
+        (case d
+          (8 (host-write-string "nv2a: handle 0x") (host-write-hex x 8)
+             (host-write-string " has no valid RAMHT entry: counted") (host-newline))
+          (2 (host-write-string "nv2a: the methods of class 0x") (host-write-hex x 2)
+             (host-write-string " are not described: counted") (host-newline))
+          (3 (host-write-string "nv2a: PFIFO method 0x") (host-write-hex x 3)
+             (host-write-string " (below 0x100, not SET_OBJECT) is not described: counted") (host-newline))
+          (otherwise (host-write-string "nv2a: Kelvin method 0x") (host-write-hex x 4)
+             (host-write-string " is not a method of the class: counted") (host-newline)))))
+    (dotimes (i kn)
+      (host-write-string "nv2a: Kelvin method 0x")
+      (host-write-hex (aref *xbox-nv2a-kel-meth* i) 4)
+      (host-write-string " is refused: counted")
+      (host-newline)))
+  nil)
+
+(defun isa.nv2a:nv2a-log-hex (prefix x digits suffix)
+  (declare (type string prefix suffix) (type u64 x) (type u8 digits))
+  (if (xbox-nv2a-side-p)
+      (when (< *xbox-nv2a-hex-n* 16)
+        (let ((i *xbox-nv2a-hex-n*))
+          (declare (type u32 i))
+          (setf (aref *xbox-nv2a-hex-dig* i) digits
+                (aref *xbox-nv2a-hex-val* i) x
+                *xbox-nv2a-hex-n* (+ i 1))
+          (xbox-nv2a-log-flush)))
+      (progn (host-write-string prefix) (host-write-hex x digits) (host-write-string suffix) (host-newline)))
+  nil)
+
+(defun isa.nv2a:nv2a-log-kel-refuse (method what)
+  (declare (type u32 method) (type string what))
+  (if (xbox-nv2a-side-p)
+      (when (< *xbox-nv2a-kel-n* 32)
+        (let ((i *xbox-nv2a-kel-n*))
+          (declare (type u32 i))
+          (setf (aref *xbox-nv2a-kel-meth* i) method
+                *xbox-nv2a-kel-n* (+ i 1))
+          (xbox-nv2a-log-flush)))
+      (progn (host-write-string "nv2a: ") (host-write-string what) (host-write-string " is refused: counted")
+             (host-newline)))
+  nil)
+
+(defun xbox-nv2a-reset-state ()
+  "reset XBOX-NV2A stream ring and non-persisted run state after sync or state load"
+  (xbox-nv2a-stream-reset)
+  (setq *xbox-nv2a-clock-ticks* 0 *xbox-nv2a-suppress-irq* 0
+        *xbox-nv2a-hex-n* 0 *xbox-nv2a-kel-n* 0)
+  nil)
 
 (defun xbox-nv2a-discard ()
   "drain XBOX-NV2A while suppressing deferred GPU IRQ delivery (for reset and shutdown)"
@@ -161,7 +230,7 @@
 
 (defun gpu-reset ()
   (xbox-nv2a-discard)
-  (xbox-nv2a-stream-reset)
+  (xbox-nv2a-reset-state)
   (isa.nv2a:nv2a-reset *gpu*)
   (setq *gpu-runs-cut* 0 *apu-reads* 0 *apu-writes* 0 *apu-said* 0)
   nil)

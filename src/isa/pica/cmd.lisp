@@ -52,24 +52,37 @@
   (mem-write 32 pa v :le)
   nil)
 
+(defun pica-say-refuse (why)
+  "print the refusal message for PICA200 reason WHY"
+  (declare (type (unsigned-byte 8) why))
+  (host-write-string "pica: not described yet: ")
+  (case why
+    (1 (host-write-string "a draw through the geometry shader"))
+    (2 (host-write-string "fragment lighting's shadows or bump maps"))
+    (3 (host-write-string "the procedural texture unit"))
+    (4 (host-write-string "a cube, shadow or projected texture"))
+    (5 (host-write-string "a texture format the presenter cannot sample (ETC1, ETC1A4, I4, A4)"))
+    (6 (host-write-string "a command list larger than 16 MiB"))
+    (7 (host-write-string "a vertex shader instruction (DST, DSTI, LITP)"))
+    (otherwise (host-write-string "?")))
+  (host-write-string " (counted, said once)")
+  (host-newline)
+  nil)
+
+(declaim (notinline pica-refuse-say))
+(defun pica-refuse-say (why)
+  "sink for PICA-REFUSE messages (a machine with a worker thread may defer this to the main thread)"
+  (declare (type (unsigned-byte 8) why))
+  (pica-say-refuse why)
+  nil)
+
 (defun pica-refuse (g why)
   "a draw or setting not described yet: counted, named once (PICA-SAY-WHY)"
   (declare (type pica-gpu g) (type (unsigned-byte 8) why))
   (setf (pg-why g) why (aref (pg-refused g) (min why 7)) (wrap 32 (+ (aref (pg-refused g) (min why 7)) 1)))
   (unless (logbitp why (pg-said g))
     (setf (pg-said g) (logior (pg-said g) (ash 1 why)))
-    (host-write-string "pica: not described yet: ")
-    (case why
-      (1 (host-write-string "a draw through the geometry shader"))
-      (2 (host-write-string "fragment lighting's shadows or bump maps"))
-      (3 (host-write-string "the procedural texture unit"))
-      (4 (host-write-string "a cube, shadow or projected texture"))
-      (5 (host-write-string "a texture format the presenter cannot sample (ETC1, ETC1A4, I4, A4)"))
-      (6 (host-write-string "a command list larger than 16 MiB"))
-      (7 (host-write-string "a vertex shader instruction (DST, DSTI, LITP)"))
-      (otherwise (host-write-string "?")))
-    (host-write-string " (counted, said once)")
-    (host-newline))
+    (pica-refuse-say why))
   nil)
 
 ;;; ---- uploads ------------------------------------------------------------------------------------

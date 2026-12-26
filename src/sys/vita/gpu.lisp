@@ -51,6 +51,13 @@
   :leaves ((vita-wb-refused-flush :once () (gpu-wb-refused-flush))))
 (sched:define-unit-stream vita-gxm)
 
+(defun vita-gxm-reset-state ()
+  "reset VITA-GXM stream ring and deferred refusal state after sync or state load"
+  (vita-gxm-stream-reset)
+  (setq *vita-wb-refused-mask* 0)
+  (dotimes (i 3) (setf (aref *vita-wb-refused-addr* i) 0))
+  nil)
+
 (defun gpu-write-fences (n)
   "write the N oldest fences"
   (declare (type u32 n))

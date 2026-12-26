@@ -214,6 +214,14 @@
 
 ;;; ---- refusals ------------------------------------------------------------------------------------
 
+(declaim (notinline nv2a-log-kel-refuse))
+(defun nv2a-log-kel-refuse (method what)
+  "sink for KEL-REFUSE messages (a machine with a worker thread may defer this to the main thread)"
+  (declare (type u32 method) (type string what) (ignorable method))
+  (host-write-string "nv2a: ") (host-write-string what) (host-write-string " is refused: counted")
+  (host-newline)
+  nil)
+
 (defun kel-refuse (nv2a method what)
   "METHOD's value means what this area does not describe: counted, WHAT said the first time"
   (declare (type nv2a nv2a) (type u32 method) (type string what))
@@ -221,6 +229,5 @@
   (let ((k (logand (ash method -2) 2047)))
     (when (= (aref (nv2a-said nv2a) k) 0)
       (setf (aref (nv2a-said nv2a) k) 1)
-      (host-write-string "nv2a: ") (host-write-string what) (host-write-string " is refused: counted")
-      (host-newline)))
+      (nv2a-log-kel-refuse method what)))
   nil)

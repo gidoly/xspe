@@ -37,14 +37,14 @@
   (build-case (:threads-host (sched:sched-host-set (if (= *opt-deterministic* 1) 0 1))) (t nil)))
 
 (defun machine-before-save () (core:units-rest) nil)
-(defun machine-before-load () (core:units-rest) nil)
+(defun machine-before-load () (xbox-nv2a-discard) (core:units-rest) nil)
 
 (defun machine-size () (+ 640 (* 65536 480)))
 ;; EEPROM XC_VIDEO = 0 (no widescreen flag, kernel/misc.lisp): 4:3
 (defun machine-open () (present:present-video-mode 640 480 4 3) 0)
 (defun machine-title-id () (title-hex *xbe-title-id* 8))
 (define-machine-counters :frames *vblanks* :insns *cpu-insns* :clock (floor (* *ticks* 1000000) +cpu-hz+)
-                         :loaded ((apply-options) (mem-realias) (isa.i386:i386-cache-flush)))
+                         :loaded ((apply-options) (xbox-nv2a-reset-state) (mem-realias) (isa.i386:i386-cache-flush)))
 (defun machine-peek (address) (declare (type u32 address)) (mem-read 32 address :le))
 
 (defun machine-boot ()
@@ -65,6 +65,7 @@
       (setq *vblanks* (+ *vblanks* 1) *next-vblank* (+ *next-vblank* *frame-ticks*))
       (gpu-vblank)
       (hle-vblank))
+    (xbox-nv2a-sync)
     (cond ((= r +cpu-go+) +run-go+)
           ((= *cpu-faulted* 1) +run-fault+)
           (t +run-exit+))))
@@ -75,6 +76,7 @@
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
   (xbox-nv2a-discard)
+  (core:units-rest)
   (when (>= *fmt-verbose* 2) (say-trail))
   (hle-say-summary)
   (bus-say-summary)
