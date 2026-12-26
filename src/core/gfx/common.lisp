@@ -1062,7 +1062,8 @@
             (if (= (aref (pbc-valid bc) s) 1)
                 (when (and (= (aref (pbc-address bc) s) address)
                            (< (aref (pbc-offset bc) s) cur-up))
-                  (if (/= (present-wpg-written-since-p address (the u64 (aref (pbc-bytes bc) s)) (aref (pbc-wseen bc) s)) 0)
+                  (if (or (/= (present-wpg-written-since-p address (the u64 (aref (pbc-bytes bc) s)) (aref (pbc-wseen bc) s)) 0)
+                          (/= (gfx-win-wb-overlaps-p address (aref (pbc-bytes bc) s)) 0))
                       (progn
                         (setf (aref (pbc-valid bc) s) 0
                               (pbc-active bc) (- (pbc-active bc) 1)
@@ -1205,7 +1206,8 @@
                            (= (aref (pvr-stride vr) s) stride)
                            (= (aref (pvr-code vr) s) code)
                            (< (aref (pvr-offset vr) s) cur-up))
-                  (if (/= (present-wpg-written-since-p gbase (the u64 (aref (pvr-gbytes vr) s)) (aref (pvr-wseen vr) s)) 0)
+                  (if (or (/= (present-wpg-written-since-p gbase (the u64 (aref (pvr-gbytes vr) s)) (aref (pvr-wseen vr) s)) 0)
+                          (/= (gfx-win-wb-overlaps-p gbase (aref (pvr-gbytes vr) s)) 0))
                       (progn
                         (setf (aref (pvr-valid vr) s) 0
                               (pvr-active vr) (- (pvr-active vr) 1))
@@ -1323,9 +1325,12 @@
              (= (aref (ibmx-addr c) s) addr)
              (= (aref (ibmx-icnt c) s) icnt)
              (= (aref (ibmx-elem c) s) elem))
-        (if (/= (present-wpg-written-since-p addr (* (the u64 icnt) elem) (aref (ibmx-wseen c) s)) 0)
-            (progn (setf (aref (ibmx-gen c) s) 0) #xFFFFFFFF)
-            (aref (ibmx-maxv c) s))
+        (let ((span (* (the u64 icnt) elem)))
+          (declare (type u64 span))
+          (if (or (/= (gfx-win-wb-overlaps-p addr span) 0)
+                  (/= (present-wpg-written-since-p addr span (aref (ibmx-wseen c) s)) 0))
+              (progn (setf (aref (ibmx-gen c) s) 0) #xFFFFFFFF)
+              (aref (ibmx-maxv c) s)))
         #xFFFFFFFF)))
 
 (defun present-ibmax-store (addr icnt elem maxv)

@@ -52,9 +52,16 @@
   (declare (type u64 address) (type u32 bytes) (ignorable address bytes))
   0)
 
+(declaim (notinline present-stage-merge-wb))
+(defun present-stage-merge-wb (p dst-off address bytes)
+  "Overlay overlapping GPU-resident compute writebacks onto DST-OFF -> 1 if merged on GPU, 0 to fall back to CPU flush."
+  (declare (type present p) (type u32 dst-off bytes) (type u64 address) (ignorable p dst-off address bytes))
+  0)
+
 (defun present-stage (p address bytes &optional (align 1))
   "BYTES at guest ADDRESS into the upload space -> its offset, or #xFFFFFFFF when not staged.
    Directly binds GPU-resident compute writeback windows when covered and aligned to ALIGN (power of two);
+   overlays partial compute-writeback overlaps on the GPU when PRESENT-STAGE-MERGE-WB is supported;
    otherwise reuses a previously staged upload offset in the same upload epoch when valid and not invalidated."
   (declare (type present p) (type u64 address) (type u32 bytes align))
   (let ((goff (gfx-win-wb-locate address bytes)))
@@ -63,6 +70,38 @@
                (or (<= align 1) (= (logand goff (- align 1)) 0)))
       (gfx-win-wb-note-direct-bind bytes)
       (return-from present-stage goff)))
+  (when (= (gfx-win-wb-overlaps-p address bytes) 1)
+    (let ((at (present-upload-block p bytes)))
+      (declare (type u32 at))
+      (when (= at #xFFFFFFFF)
+        (setq *present-input-refused* (+ *present-input-refused* 1))
+        (return-from present-stage #xFFFFFFFF))
+      (setq *present-ssbo-staging* 1)
+      (let ((put-ok (present-guest-put at address bytes)))
+        (declare (type u32 put-ok))
+        (setq *present-ssbo-staging* 0)
+        (when (= put-ok 0)
+          (setq *present-input-refused* (+ *present-input-refused* 1))
+          (return-from present-stage #xFFFFFFFF)))
+      (when (= (present-stage-merge-wb p at address bytes) 1)
+        (gfx-win-wb-note-direct-bind bytes)
+        (setq *present-input-staged* (+ *present-input-staged* 1))
+        (return-from present-stage at))
+      ;; GPU merge unavailable or failed: fall back to coherent CPU flush + re-stage.
+      ;; If the CPU flush inside PRESENT-GUEST-PUT rotated the frame (PR-UPLOADS changed),
+      ;; re-allocate AT in the fresh upload ring and re-copy so AT never points to unallocated space.
+      (let ((up-gen (pr-uploads p)))
+        (declare (type u32 up-gen))
+        (when (= (present-guest-put at address bytes) 0)
+          (setq *present-input-refused* (+ *present-input-refused* 1))
+          (return-from present-stage #xFFFFFFFF))
+        (when (/= (pr-uploads p) up-gen)
+          (setq at (present-upload-block p bytes))
+          (when (or (= at #xFFFFFFFF) (= (present-guest-put at address bytes) 0))
+            (setq *present-input-refused* (+ *present-input-refused* 1))
+            (return-from present-stage #xFFFFFFFF)))
+        (setq *present-input-staged* (+ *present-input-staged* 1))
+        (return-from present-stage at))))
   (multiple-value-bind (hit slot) (present-bufcache-lookup p address bytes)
     (declare (type u32 hit slot))
     (unless (= hit #xFFFFFFFF)

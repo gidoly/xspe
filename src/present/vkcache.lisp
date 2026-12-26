@@ -771,6 +771,11 @@
                        (= (host-vkp-copy-ssbo d-off src-off ov-sz) 0))
               (return-from present-vk-merge-wb-overlaps 0))))))))
 
+(defun present-stage-merge-wb (p dst-off address bytes)
+  "Vulkan GPU-to-GPU merge of overlapping compute writeback windows into staged upload block DST-OFF -> 1/0."
+  (declare (type present p) (type u32 dst-off bytes) (type u64 address))
+  (present-vk-merge-wb-overlaps p dst-off address bytes))
+
 (defun present-stage-cbufs (p gfx va-limit max-cbuf-bytes mask0 mask1 fixed-data corner-mask win-used)
   "stage active constant banks of GFX (90 entries across 5 groups of 18, groups 0 and 4 masked by MASK0/MASK1)
    and optional global-memory windows (*PRESENT-WIN-ADDR*/*PRESENT-WIN-SIZE* when WIN-USED /= 0) into a 16 MiB

@@ -1261,6 +1261,44 @@
           (when (<= rt-hits 256)
             (error "present_pdraw: expanded present-rt-tmemo capacity expected >256 hits, got ~D" rt-hits))))
       (present-win-reset)
+      ;; Draw-input GPU-resident compute-wb reuse + partial-overlap merge + stale-cache invalidation (silent on pass)
+      (present-frame p)
+      (present-stage-invalidate)
+      (gfx-win-wb-reset)
+      (let ((at0 (present-stage p #xB00000 512 4)))
+        (unless (/= at0 #xFFFFFFFF)
+          (error "present_pdraw: initial present-stage failed"))
+        ;; Record compute writeback overlapping [0xB00080, 0xB00180) (256 B) at upload offset 0x2000
+        (gfx-win-wb-record #xB00080 256 #x2000)
+        ;; Stale bufcache entry at #xB00000 MUST be invalidated when gfx-win-wb overlaps it
+        (multiple-value-bind (bh bslot) (present-bufcache-lookup p #xB00000 512)
+          (declare (ignore bslot))
+          (unless (= bh #xFFFFFFFF)
+            (error "present_pdraw: present-bufcache-lookup returned stale hit ~X across gfx-win-wb" bh)))
+        ;; Full-cover direct-bind returns exact offset 0x2000 with 0 upload growth
+        (let ((up0 (pr-upload p))
+              (at-dir (present-stage p #xB00080 256 4)))
+          (unless (and (= at-dir #x2000) (= (pr-upload p) up0))
+            (error "present_pdraw: full-cover present-stage direct-bind failed (at=~X up=~D/~D)"
+                   at-dir (pr-upload p) up0)))
+        ;; Partial-overlap [0xB00000, 0xB00200) GPU-merges via present-stage-merge-wb without flushing
+        (let ((db0 *gfx-win-direct-binds*)
+              (at-part (present-stage p #xB00000 512 4)))
+          (unless (and (/= at-part #xFFFFFFFF) (/= at-part at0) (> *gfx-win-direct-binds* db0))
+            (error "present_pdraw: partial-overlap present-stage GPU-merge failed (at=~X db=~D/~D)"
+                   at-part *gfx-win-direct-binds* db0)))
+        ;; Stale vrepack entry overlapping gfx-win-wb MUST also miss
+        (present-vrepack-store p #xB00000 512 4 #x1F202 128 #x3000 0)
+        (multiple-value-bind (vh vslot) (present-vrepack-lookup p #xB00000 4 #x1F202 128)
+          (declare (ignore vslot))
+          (unless (= vh #xFFFFFFFF)
+            (error "present_pdraw: present-vrepack-lookup returned stale hit ~X across gfx-win-wb" vh)))
+        ;; Stale ibmax entry overlapping gfx-win-wb MUST also miss
+        (present-ibmax-store #xB00000 128 2 42)
+        (let ((ih (present-ibmax-lookup p #xB00000 128 2)))
+          (unless (= ih #xFFFFFFFF)
+            (error "present_pdraw: present-ibmax-lookup returned stale hit ~D across gfx-win-wb" ih))))
+      (gfx-win-wb-reset)
       ;; Hoisted vk-repack-span checks (count=0 no-op, stride=0 broadcast, strided 3-component)
       ;; and >256-entry present-vrepack cache hit + range invalidation
       (let ((sb (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -1312,6 +1350,45 @@
             (declare (ignore sl101))
             (when (= h101 #xFFFFFFFF)
               (error "present_pdraw: vrepack range invalidate evicted unrelated entry 101")))))
+      ;; 5. present-draw-repack-verts pre-pass: overlapping gfx-win-wb flushes and returns 0
+      ;;    WITHOUT mutating GFX or populating *present-vrepack* so caller retry sees pristine GFX
+      (let ((rgfx (make-gfx))
+            (orig-bf (symbol-function 'present-before-flush))
+            (bf-calls 0))
+        (setf (gfx-ref rgfx vertex-binding count) 1
+              (gfx-ref rgfx vertex-binding 0 stride) 12
+              (gfx-ref rgfx vertex-binding 0 input-rate) (gfx-code input-rate vertex)
+              (gfx-ref rgfx vertex-binding 0 divisor) 1
+              (gfx-ref rgfx vertex-buffer 0 address) #xD00000
+              (gfx-ref rgfx vertex-buffer 0 size) 64
+              (gfx-ref rgfx vertex-attribute 0 enable) 1
+              (gfx-ref rgfx vertex-attribute 0 binding) 0
+              (gfx-ref rgfx vertex-attribute 0 offset) 8
+              (gfx-ref rgfx vertex-attribute 0 format) #x1F202
+              (aref (pr-vb-staged p) 0) 64)
+        (present-vrepack-reset-ring)
+        (gfx-win-wb-reset)
+        (gfx-win-wb-record #xD00000 64 #x1000)
+        (unwind-protect
+            (progn
+              (setf (symbol-function 'present-before-flush)
+                    (lambda (pr)
+                      (setq bf-calls (+ bf-calls 1))
+                      (setf (pr-uploads pr) (+ (pr-uploads pr) 1))
+                      (gfx-win-wb-reset)
+                      nil))
+              (let ((rc (present-draw-repack-verts p rgfx)))
+                (multiple-value-bind (rh rsl) (present-vrepack-lookup p #xD00008 12 #x1F202 4)
+                  (declare (ignore rsl))
+                  (unless (and (= rc 0) (= bf-calls 1)
+                               (= (gfx-ref rgfx vertex-attribute 0 binding) 0)
+                               (= (gfx-ref rgfx vertex-attribute 0 offset) 8)
+                               (= rh #xFFFFFFFF))
+                    (error "present_pdraw: repack pre-pass failed (rc=~D bf=~D b=~D off=~D rh=~X)"
+                           rc bf-calls (gfx-ref rgfx vertex-attribute 0 binding)
+                           (gfx-ref rgfx vertex-attribute 0 offset) rh)))))
+          (setf (symbol-function 'present-before-flush) orig-bf)
+          (gfx-win-wb-reset)))
       (present-frame-end p 0)
       (present-close)
       (setq isa.vk:*vk-reference-model* nil)))

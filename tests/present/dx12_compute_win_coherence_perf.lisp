@@ -503,6 +503,49 @@
           (error "dx12_compute_win: partial multi-window CB merge failed (va=~X copies=~S up=~D cbva=~D w=~D)"
                  va copies (trace-count "copy-up-to-cb")
                  (trace-count "cb-gpu-va") (trace-count "wait"))))
+      ;; 12d. Stale bufcache/vrepack invalidation across gfx-win-wb + partial-overlap VB GPU-merge (0 waits, 0 readbacks)
+      (present-stage-invalidate)
+      (present-bufcache-store p #x9FFF80 768 #x4000 0)
+      (multiple-value-bind (bh bslot) (present-bufcache-lookup p #x9FFF80 768)
+        (declare (ignore bslot))
+        (unless (= bh #xFFFFFFFF)
+          (error "dx12_compute_win: present-bufcache-lookup returned stale hit ~X across gfx-win-wb" bh)))
+      (present-vrepack-store p #x9FFF80 768 4 #x1F202 64 #x4400 0)
+      (multiple-value-bind (vh vslot) (present-vrepack-lookup p #x9FFF80 4 #x1F202 64)
+        (declare (ignore vslot))
+        (unless (= vh #xFFFFFFFF)
+          (error "dx12_compute_win: present-vrepack-lookup returned stale hit ~X across gfx-win-wb" vh)))
+      (let ((gv (make-gfx))
+            (fmt-code (loop for f in *texfmts*
+                            when (and (not (tf-host f)) (member :vertex (tf-usage f))
+                                      (/= (dx12-format-of (tf-code f) :vertex) 0)
+                                      (= (dx12-format-transform (tf-code f) :vertex) 0))
+                            return (tf-code f))))
+        (setf (gfx-ref gv draw kind) (gfx-code draw-kind direct)
+              (gfx-ref gv draw count) 16
+              (gfx-ref gv draw first) 0
+              (gfx-ref gv draw instances) 1
+              (gfx-ref gv primitive topology) (gfx-code topology triangle-list)
+              (gfx-ref gv vertex-binding count) 1
+              (gfx-ref gv vertex-binding 0 stride) 16
+              (gfx-ref gv vertex-binding 0 input-rate) (gfx-code input-rate vertex)
+              (gfx-ref gv vertex-binding 0 divisor) 1
+              (gfx-ref gv vertex-buffer 0 address) #x9FFF80
+              (gfx-ref gv vertex-buffer 0 size) 768
+              (gfx-ref gv vertex-attribute 0 enable) 1
+              (gfx-ref gv vertex-attribute 0 binding) 0
+              (gfx-ref gv vertex-attribute 0 offset) 0
+              (gfx-ref gv vertex-attribute 0 format) fmt-code)
+        (present-dx12-trace-reset t)
+        (let ((ok (present-stage-inputs p gv)))
+          (unless (and (= ok 1)
+                       (>= (gfx-ref gv vertex-buffer 0 address) #x300000000)
+                       (>= (trace-count "copy-ssbo-to-cb") 1)
+                       (= (trace-count "read-ssbo") 0)
+                       (= (trace-count "wait") 0))
+            (error "dx12_compute_win: partial-overlap VB GPU-merge failed (ok=~D va=~X cscb=~D rs=~D w=~D)"
+                   ok (gfx-ref gv vertex-buffer 0 address)
+                   (trace-count "copy-ssbo-to-cb") (trace-count "read-ssbo") (trace-count "wait")))))
       ;; 13. Batched compute-wb + RT-wb enqueue (1 flush + 1 wait), overlap guard, and staging-overflow guard (silent on pass)
       (present-frame p)
       (gfx-win-wb-reset)
