@@ -1428,6 +1428,75 @@
                  (t (cons (car e) (mapcar #'to32 (cdr e)))))))
       (to32 expr)))
 
+  (defun guest-split-trap-core (e trap-place static-fn simp-fn split-fn)
+    "split viewed trap expression E into dynamic trap tree and promoted static guards -> (values tree guards),
+     :always when every path traps unconditionally; returns E unchanged if nothing static is promoted or dropped"
+    (let ((guards nil))
+      (labels ((spell (x)
+                 (cond ((atom x) x)
+                       ((equal x trap-place) 0)
+                       ((eq (car x) 'quote) x)
+                       ((and (eq (car x) 'b2i) (consp (second x)) (eq (car (second x)) 'if) (= (length (second x)) 4)
+                             (or (eq (third (second x)) t) (equal (third (second x)) (second (second x)))))
+                        (spell `(logior (b2i ,(second (second x))) (b2i ,(fourth (second x))))))
+                       (t (cons (car x) (mapcar #'spell (cdr x))))))
+               (flat (x) (if (and (consp x) (eq (car x) 'logior)) (mapcan #'flat (cdr x)) (list x)))
+               (always-p (x)
+                 (or (and (integerp x) (/= x 0))
+                     (and (consp x) (eq (car x) 'logior) (some #'always-p (cdr x)))))
+               (guard (g path) (push (if path `(or (not (and ,@(reverse path))) ,g) g) guards))
+               (leaf (x path)
+                 (let* ((terms (flat x))
+                        (dynamic (remove-if static-fn terms)))
+                   (dolist (s terms)
+                     (when (and (funcall static-fn s) (not (eql s 0)))
+                       (guard (if (and (consp s) (eq (car s) 'b2i) (= (length s) 2))
+                                  `(not ,(second s)) `(= ,s 0))
+                              path)))
+                   (cond ((null dynamic) 0) ((cdr dynamic) (cons 'logior dynamic)) (t (first dynamic)))))
+               (walk (x path)
+                 (cond ((and (consp x) (eq (car x) 'if) (= (length x) 4) (funcall static-fn (second x)))
+                        (let* ((c (second x)) (a (walk (third x) (cons c path)))
+                               (b (walk (fourth x) (cons `(not ,c) path))))
+                          (cond ((and (eq a :always) (eq b :always)) :always)
+                                ((eq a :always) (guard `(not ,c) path) b)
+                                ((eq b :always) (guard c path) a)
+                                ((equal a b) a)
+                                (t (list 'if c a b)))))
+                       ((always-p x) :always)
+                       (t (leaf x path)))))
+        (let ((tree (walk (funcall split-fn (funcall simp-fn (spell e))) nil)))
+          (values (if (or guards (eq tree :always) (eql tree 0)) tree e) (nreverse guards))))))
+
+  (defun fp-nan-fast-guard-writes (writes isa exact-lane-fn simp-fn)
+    "when WRITES is a single :v128 VMAP FP write under a :snan-first/:default guest NaN rule around one
+     exact vector FP op (fadd/fsub/fmul/fdiv/fsqrt/ffma on :f32/:f64), return a fast-path guarded write
+     pair ((target . X) ((:trap) . unord(X, X))) so non-NaN lanes run in 1 FP op + 1 unordered check and
+     rare NaN lanes jump to COLD-EXACT; nil otherwise"
+    (when (and (= (length writes) 1)
+               (member (float-mode-key isa :nan-rule) '(:snan-first :default)))
+      (let* ((w0 (first writes)) (target (car w0)) (expr (cdr w0)))
+        (when (and (consp expr) (eq (car expr) 'vmap) (member (second expr) '(32 64))
+                   (consp (third expr)) (eq (car (third expr)) 'lambda))
+          (let* ((lw (second expr)) (fmt (if (= lw 32) :f32 :f64))
+                 (params (second (third expr))) (vecs (cdddr expr))
+                 (unwrap (lambda (x)
+                           (if (and (consp x) (eq (car x) 'wrap) (eql (second x) lw)) (third x) x)))
+                 (cur (funcall unwrap (third (third expr))))
+                 (peeled nil))
+            (loop while (and (consp cur) (eq (car cur) 'if) (= (length cur) 4))
+                  do (setq peeled t cur (funcall unwrap (fourth cur))))
+            (when (and peeled (consp cur) (member (car cur) '(fadd fsub fmul fdiv fsqrt ffma))
+                       (eq (second cur) fmt))
+              (let* ((rm0 (third cur))
+                     (rm (if (keywordp rm0) rm0 (fp-rm-keyword rm0)))
+                     (x (and rm (funcall exact-lane-fn (car cur) fmt rm (cdddr cur)))))
+                (when x
+                  (let* ((val (list* 'vmap lw (list 'lambda params (funcall simp-fn x)) vecs))
+                         (mask (1- (ash 1 lw)))
+                         (trap (list 'vmap lw (list 'lambda '(a b) `(if (= (funord ,fmt a b) 1) ,mask 0)) val val)))
+                    (list (cons target val) (cons '(:trap) trap)))))))))))
+
   ;; Pre-export core RVSDG (grv) and float-lowering symbols before src/isel/package.lisp loads.
   (export '(*grv-float-model* defgrv-kind grv-kind-list grv-kind-number grv-kind-prop
             grv-reset grv grv-root +grv-none+
@@ -1440,5 +1509,6 @@
             fp-lane-fma-rule-form fp-directed-fadd64-p
             fp-cmp-clean fp-strip-nan-guard fp-clean-wraps fp-invalid-guard fp-inject-invalid
             fp-rm-keyword fp-canon-rm fp-unfold-first-nan fp-project-single-odd
-            fp-fused-single-steps fp-fused-odd fp-odd-operation fp-fused-single fp-fused-odd-differences)
+            fp-fused-single-steps fp-fused-odd fp-odd-operation fp-fused-single fp-fused-odd-differences
+            guest-split-trap-core fp-nan-fast-guard-writes)
           :core))

@@ -307,18 +307,18 @@
           (when ctrl (values (fourth r) ctrl))))))
 
   (defun x86-lane-host-alternatives (expr w)
-    "x86-derived immediate-bound lane alternatives for comparison masks (CMPPS) and float rounding (ROUNDPS/ROUNDPD)"
-    (or (when (and (= w 32) (eq (car expr) 'if) (= (length expr) 4) (eql (fourth expr) 0)
-                   (member (third expr) (list #xFFFFFFFF '(wrap 32 (ones 32))) :test #'equal)
+    "x86-derived immediate-bound lane alternatives for comparison masks (CMPPS/CMPPD) and float rounding (ROUNDPS/ROUNDPD)"
+    (or (when (and (member w '(32 64)) (eq (car expr) 'if) (= (length expr) 4) (eql (fourth expr) 0)
+                   (member (third expr) (list (1- (ash 1 w)) `(wrap ,w (ones ,w))) :test #'equal)
                    (consp (second expr)) (eq (car (second expr)) '=) (eql (third (second expr)) 1)
-                   (consp (second (second expr))) (eq (second (second (second expr))) :f32))
+                   (consp (second (second expr))) (eq (second (second (second expr))) (if (= w 32) :f32 :f64)))
           (let ((p (isa.x86:x86-fp-cmp-imm (car (second (second expr))))))
             (when p
               (destructuring-bind (op fmt x y) (second (second expr))
                 (declare (ignore op fmt))
                 (loop for tl in (x86-float-tiles)
                       for l = (first (getf tl :lanes))
-                      when (and (getf tl :exact) l (eql (first l) 32) (mentions-p (third l) '(funord)))
+                      when (and (getf tl :exact) l (eql (first l) w) (mentions-p (third l) '(funord)))
                         collect (let ((ps (second l)))
                                   (sublis (list (cons (first ps) x) (cons (second ps) y) (cons (third ps) p)) (third l))))))))
         (when (member w '(32 64))

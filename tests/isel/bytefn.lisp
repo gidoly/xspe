@@ -84,3 +84,7 @@
                 (sx-lane-writes (list (cons '(:effect trap-cond) '(trap-cond (= a 0)))) nil '(a) nil #'identity))
               :unsupported)
     (error "sx-lane-writes did not refuse lane-referencing trap-cond with unknown lanes")))
+;; Cold NaN guard unordered masks (:f32 and :f64) must cover in 1 packed VCMP* and Z3-prove:
+(let ((r '(:reg 1)))
+  (bf-cover "funord mask 4x f32" `(vmap 32 (lambda (a b) (if (= (funord :f32 a b) 1) #xFFFFFFFF 0)) ,r ,r) :v128)
+  (bf-cover "funord mask 2x f64" `(vmap 64 (lambda (a b) (if (= (funord :f64 a b) 1) #xFFFFFFFFFFFFFFFF 0)) ,r ,r) :v128))

@@ -313,7 +313,8 @@
      state SLOTS (the PPU's when nil)"
     (lambda (target e assume guards)
      (block cover-strategy-write
-      (let* ((kind (write-kind target)) (at (and (eq kind :i64) (eq (car target) :slot) (<= (third target) 32) (word-place target))))
+      (let* ((kind (if (and (eq (car target) :trap) (consp e) (eq (car e) 'vmap)) :v128 (write-kind target)))
+             (at (and (eq kind :i64) (eq (car target) :slot) (<= (third target) 32) (word-place target))))
         ;; a narrow slot of a host that holds a scalar in a vector register: that register, 0 beside the word
         (when at
           (return-from cover-strategy-write

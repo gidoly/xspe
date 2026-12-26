@@ -370,8 +370,8 @@
                         (if (= (feq ,fmt ,a ,b) 1) 2 3))))))
 
   (defun x86-fp-cmp-imm (op)
-    "the 3-bit CMPPS/CMPPD imm8 predicate for ordered comparison OP (flt fle feq), or nil"
-    (let ((nibble (case op (flt #b0010) (fle #b0110) (feq #b0100))))
+    "the 3-bit CMPPS/CMPPD imm8 predicate for comparison OP (flt fle feq funord), or nil"
+    (let ((nibble (case op (flt #b0010) (fle #b0110) (feq #b0100) (funord #b0001))))
       (and nibble
            (loop for k from 0 below 8
                  when (= (ldb (byte 4 (* 4 k)) (x86-cmp-truth-table)) nibble) return k))))

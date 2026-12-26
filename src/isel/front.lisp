@@ -376,50 +376,8 @@
       (if (and (consp c) (eq (car c) 'logior) (= (length c) 3) (eql (second c) 0)) (third c) c)))
 
   (defun guest-split-trap (e)
-    "split viewed trap expression E into dynamic trap tree and promoted static guards -> (values tree guards),
-     :always when every path traps unconditionally; returns E unchanged if nothing static is promoted or dropped"
-    (let ((guards nil))
-      (labels ((spell (x)
-                 (cond ((atom x) x)
-                       ((equal x *guest-trap-place*) 0)
-                       ((eq (car x) 'quote) x)
-                       ((and (eq (car x) 'b2i) (consp (second x)) (eq (car (second x)) 'if) (= (length (second x)) 4)
-                             (or (eq (third (second x)) t) (equal (third (second x)) (second (second x)))))
-                        (spell `(logior (b2i ,(second (second x))) (b2i ,(fourth (second x))))))
-                       (t (cons (car x) (mapcar #'spell (cdr x))))))
-               (flat (x)
-                 (if (and (consp x) (eq (car x) 'logior)) (mapcan #'flat (cdr x)) (list x)))
-               (always-p (x)
-                 (or (and (integerp x) (/= x 0))
-                     (and (consp x) (eq (car x) 'logior) (some #'always-p (cdr x)))))
-               (guard (g path)
-                 (push (if path `(or (not (and ,@(reverse path))) ,g) g) guards))
-               (leaf (x path)
-                 (let* ((terms (flat x))
-                        (dynamic (remove-if #'static-p terms)))
-                   (dolist (s terms)
-                     (when (and (static-p s) (not (eql s 0)))
-                       (guard (if (and (consp s) (eq (car s) 'b2i) (= (length s) 2))
-                                  `(not ,(second s))
-                                  `(= ,s 0))
-                              path)))
-                   (cond ((null dynamic) 0)
-                         ((cdr dynamic) (cons 'logior dynamic))
-                         (t (first dynamic)))))
-               (walk (x path)
-                 (cond ((and (consp x) (eq (car x) 'if) (= (length x) 4) (static-p (second x)))
-                        (let* ((c (second x))
-                               (a (walk (third x) (cons c path)))
-                               (b (walk (fourth x) (cons `(not ,c) path))))
-                          (cond ((and (eq a :always) (eq b :always)) :always)
-                                ((eq a :always) (guard `(not ,c) path) b)
-                                ((eq b :always) (guard c path) a)
-                                ((equal a b) a)
-                                (t (list 'if c a b)))))
-                       ((always-p x) :always)
-                       (t (leaf x path)))))
-        (let ((tree (walk (static-split (simp (spell e))) nil)))
-          (values (if (or guards (eq tree :always) (eql tree 0)) tree e) (nreverse guards))))))
+    "split viewed trap expression E into dynamic trap tree and promoted static guards -> (values tree guards)"
+    (guest-split-trap-core e *guest-trap-place* #'static-p #'simp #'static-split))
 
   (defun guest-per-field-writes-p (isa)
     "true when ISA keeps individual :flag writes as (:field slot pos width) instead of
@@ -1728,7 +1686,22 @@
                                                                     items)))
                                                  (search-with trap-source trap-memos trap-port-memo items)))
                                               ((or (null narrow-source) (guest-wide-state-p isa items sl fl))
-                                               (search-with pair-source memos port-memo))
+                                               (let* ((exact (search-with pair-source memos port-memo))
+                                                      (fast-items
+                                                        (when (and exact (not (eq strategy :best)))
+                                                          (let* ((ltiles (loop for tl in (funcall pair-source)
+                                                                               for b = (getf tl :body)
+                                                                               when (and (eq (getf tl :rkind) :v128)
+                                                                                         (consp b) (eq (car b) 'vmap) (member (second b) '(32 64))
+                                                                                         (consp (third b)) (eq (car (third b)) 'lambda))
+                                                                                 collect (list :exact t :rkind (second b)
+                                                                                               :params (second (third b)) :body (third (third b)))))
+                                                                 (*tile-source* (lambda () ltiles)))
+                                                            (loop for it in items
+                                                                  for fw = (fp-nan-fast-guard-writes (second it) isa #'host-exact-lane-inst #'simp)
+                                                                  when fw collect (list* (first it) fw (cddr it))))))
+                                                      (fast (and fast-items (search-with pair-source memos port-memo fast-items))))
+                                                 (if fast (append fast exact) exact)))
                                               (t (search-with narrow-source narrow-memos narrow-port-memo)))
                                         (car uncovered)))))))
                                      (when *guest-search-effort-log*
@@ -1790,10 +1763,11 @@
                                 :dead (contract-dead-masks guards)
                                 :assume field-assume :host host :slots (append sl seed-slots) :files fl
                                 :statics (and carried (list (cons cname cval)))
-                                ;; a trap guest's (:trap) plan, as the recompiled code tests it (REC-TRAP-CHECK)
+                                ;; a trap guest's (:trap) plan, as the recompiled code tests it (REC-TRAP-CHECK / REC-VTRAP-CHECK)
                                 :traps (let ((trap (cdr (assoc *guest-trap-place* writes :test #'equal))))
-                                         (and trap (list `(b2i (/= (wrap 32 ,(host-plan-expr trap host
-                                                                                              :uncovered '(throw 'uncovered :none)))
+                                         (and trap (list `(b2i (/= (wrap ,(if (and (consp trap) (eq (third trap) :v128)) 128 32)
+                                                                         ,(host-plan-expr trap host
+                                                                                          :uncovered '(throw 'uncovered :none)))
                                                                    0)))))
                                 :slot-value (when (or seeds carried-active pass-slots)
                                               (lambda (slot v)
@@ -1864,49 +1838,57 @@
                 (guest-proof-effects isa insn guards writes field-assume :host host :slots sl :files fl
                                      :extra-readers extra-readers :fpr-compat fpr-compat :carried cval
                                      :write-contract write-contract)
-              (cond ((or (eq effects :fail) (not (equal (mapcar #'car effects) (mapcar #'car writes))))
-                     (values (list :unsupported "symexec gives other writes") nil))
-                    ;; trap conditions: their plan first, then the rest where they are 0 (PROVE-TRAP-WRITES)
-                    ((assoc *guest-trap-place* effects :test #'equal)
-                     (values (prove-trap-writes effects writes host (guest-field-widths isa insn) sl
-                                                `(and ,@(and centry `((= ,cname ,cval)))
-                                                      ,@plain-guards ,@(and pin (list pin)))
-                                                isa)
-                             pin))
-                    ;; a seed is in the effects already (GUEST-PROOF-EFFECTS folds it): no test of the plans.
-                    ;; On a host with tiles that trap (:trap-tiles: x86's DIV under a guest's choice,
-                    ;; GUARD-DIVISORS), none of them traps where the variant runs (PROVE-NO-HOST-TRAPS)
-                    (t
-                     (let* ((assume `(and ,@(and centry `((= ,cname ,cval)))
-                                          ,@plain-guards ,@(and pin (list pin))))
-                            (r (prove-writes effects writes :host host
-                                                            :fields (guest-field-widths isa insn)
-                                                            :slots sl :assume assume :isa isa)))
-                       (values (if (and (eq (car r) :proved) (host-entry host :trap-tiles nil))
-                                   (static-sides-proved
-                                    (prove-no-host-traps writes host assume
-                                                         (list :fields (guest-field-widths isa insn) :slots sl
-                                                               :isa isa :reg-width (target-width isa '(:gpr nil))))
-                                    r)
-                                   r)
-                               pin))))))))))
+              (let ((eff-targets (mapcar #'car effects))
+                    (wr-targets (mapcar #'car writes))
+                    (has-wr-trap (assoc *guest-trap-place* writes :test #'equal)))
+                (cond ((or (eq effects :fail)
+                           (not (or (equal eff-targets wr-targets)
+                                    (and has-wr-trap (equal eff-targets (remove *guest-trap-place* wr-targets :test #'equal))))))
+                       (values (list :unsupported "symexec gives other writes") nil))
+                      ;; trap conditions (guest or synthetic host guard): prove under trap == 0 (PROVE-TRAP-WRITES)
+                      ((or (assoc *guest-trap-place* effects :test #'equal) has-wr-trap)
+                       (values (prove-trap-writes effects writes host (guest-field-widths isa insn) sl
+                                                  `(and ,@(and centry `((= ,cname ,cval)))
+                                                        ,@plain-guards ,@(and pin (list pin)))
+                                                  isa)
+                               pin))
+                      ;; a seed is in the effects already (GUEST-PROOF-EFFECTS folds it): no test of the plans.
+                      ;; On a host with tiles that trap (:trap-tiles: x86's DIV under a guest's choice,
+                      ;; GUARD-DIVISORS), none of them traps where the variant runs (PROVE-NO-HOST-TRAPS)
+                      (t
+                       (let* ((assume `(and ,@(and centry `((= ,cname ,cval)))
+                                            ,@plain-guards ,@(and pin (list pin))))
+                              (r (prove-writes effects writes :host host
+                                                              :fields (guest-field-widths isa insn)
+                                                              :slots sl :assume assume :isa isa)))
+                         (values (if (and (eq (car r) :proved) (host-entry host :trap-tiles nil))
+                                     (static-sides-proved
+                                      (prove-no-host-traps writes host assume
+                                                           (list :fields (guest-field-widths isa insn) :slots sl
+                                                                 :isa isa :reg-width (target-width isa '(:gpr nil))))
+                                      r)
+                                     r)
+                                 pin)))))))))))
 
   (defun prove-trap-writes (effects writes host fields slots assume isa)
-    "PROVE-WRITES of a variant with trap conditions, (:trap) among EFFECTS and WRITES: its plan's low 32 bits
-     (what the recompiler tests, emit.lisp's REC-TRAP-CHECK) not 0 exactly where the conditions are not;
-     the other writes where they are 0; and where they are 0, no host tile of any plan traps itself (its
-     :traps, PLAN-TRAP-EXPRS): the instruction runs natively only where the plans compute it"
+    "PROVE-WRITES of a variant with trap conditions, (:trap) among WRITES (guest trap or synthetic host guard):
+     when guest-trap is present, host-trap matches it; under trap == 0, no host tile traps and all other writes match"
     (let* ((guest-trap (cdr (assoc *guest-trap-place* effects :test #'equal)))
            (plan-trap (cdr (assoc *guest-trap-place* writes :test #'equal)))
+           (trap-w (if (and (consp plan-trap) (eq (third plan-trap) :v128)) 128 32))
            (operand (host-entry host :operand))
            (host-trap (catch 'unprovable (host-plan-expr plan-trap host)))
            (keys (list :fields fields :slots slots :isa isa :reg-width (target-width isa '(:gpr nil))))
-           (quiet `(and ,assume (= ,guest-trap 0)))
            (others (remove *guest-trap-place* writes :key #'car :test #'equal)))
       (when (and (consp host-trap) (eq (car host-trap) :unsupported))
         (return-from prove-trap-writes host-trap))
       (let* ((*prove-host-ieee-nan* (or *prove-host-ieee-nan* (fp-host-ieee-nan-p host)))
-             (r (apply #'prove-same `(b2i (/= ,guest-trap 0)) `(b2i (/= (wrap 32 ,(funcall operand :i64 host-trap)) 0)) :assume assume keys)))
+             (trap-val (if (= trap-w 128) host-trap (funcall operand :i64 host-trap)))
+             (quiet `(and ,assume (= ,(if guest-trap guest-trap `(wrap ,trap-w ,trap-val)) 0)))
+             (r (if guest-trap
+                    (apply #'prove-same `(b2i (/= ,guest-trap 0)) `(b2i (/= (wrap ,trap-w ,trap-val) 0))
+                           :assume assume keys)
+                    (list :proved 0))))
         (when (eq (car r) :proved) (setq r (static-sides-proved r (prove-no-host-traps others host quiet keys))))
         (if (eq (car r) :proved)
             (static-sides-proved r (prove-writes (remove *guest-trap-place* effects :key #'car :test #'equal) others
