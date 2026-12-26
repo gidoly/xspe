@@ -27,19 +27,23 @@
         (progn (with-isa (mips) (raise :float)) 1)
         0)))
 
-(defun mips-fp-flags (flags)
+(defmacro mips-fp-flags (flags)
   "core's IEEE flags (float.lisp: invalid 1, divide 2, overflow 4,
    underflow 8, inexact 16) as FCR31's (I 1, U 2, O 4, Z 8, V 16)"
-  (declare (type (unsigned-byte 8) flags))
-  (logior (if (/= (logand flags +fflag-invalid+) 0) +fcsr-v+ 0)
-          (if (/= (logand flags +fflag-divzero+) 0) +fcsr-z+ 0)
-          (if (/= (logand flags +fflag-overflow+) 0) +fcsr-o+ 0)
-          (if (/= (logand flags +fflag-underflow+) 0) +fcsr-u+ 0)
-          (if (/= (logand flags +fflag-inexact+) 0) +fcsr-i+ 0)))
+  (let ((fl (gensym "FL")))
+    `(let ((,fl ,flags))
+       (logior (if (/= (logand ,fl +fflag-invalid+) 0) +fcsr-v+ 0)
+               (if (/= (logand ,fl +fflag-divzero+) 0) +fcsr-z+ 0)
+               (if (/= (logand ,fl +fflag-overflow+) 0) +fcsr-o+ 0)
+               (if (/= (logand ,fl +fflag-underflow+) 0) +fcsr-u+ 0)
+               (if (/= (logand ,fl +fflag-inexact+) 0) +fcsr-i+ 0)))))
 
 ;; FCR31.RM as core's rounding mode code (float.lisp: 0 nearest even, 2
 ;; toward zero, 3 toward +inf, 4 toward -inf)
-(defmacro fp-rm () '(case (wrap 2 (mips-fcr31 cpu)) (0 0) (1 2) (2 3) (t 4)))
+(defmacro fp-rm ()
+  (let ((m (gensym "RM")))
+    `(let ((,m (bit-field (mips-fcr31 cpu) 0 2)))
+       (cond ((= ,m 0) 0) ((= ,m 1) 2) ((= ,m 2) 3) (t 4)))))
 
 
 (defmacro fp-clear-cause ()

@@ -1032,32 +1032,38 @@
         (walk x))))
 
   (defun fp-default-nan-form (expr q exact-fn)
-    "Rewrite a :default-nan guest float op (if NAN-TEST Q (if (fnan-p FMT OP) Q TAIL)) where TAIL is OP or
-     (fftz FMT OP) into (if (> (logand X MAG) INF) Q [TAIL with X]), where X is the host exact tile of OP."
-    (flet ((same-const-p (v) (or (eql v q) (and (symbolp v) (constantp v) (eql (symbol-value v) q)))))
+    "Rewrite a :default-nan guest float op (if NAN-TEST Q (if (fnan-p FMT OP) Q TAIL)) or
+     (if (fnan-p FMT OP) Q TAIL), where TAIL is OP or (fftz FMT OP), into
+     (if (> (logand X MAG) INF) Q [TAIL with X]), where X is the host exact tile of OP."
+    (labels ((same-const-p (v) (or (eql v q) (and (symbolp v) (constantp v) (eql (symbol-value v) q))))
+           (match-inner (inner test)
+             (when (and (consp inner) (eq (car inner) 'if) (= (length inner) 4) (same-const-p (third inner))
+                        (consp (second inner)) (eq (car (second inner)) 'fnan-p) (= (length (second inner)) 3))
+               (let* ((fmt (second (second inner)))
+                      (op (third (second inner)))
+                      (tail (fourth inner))
+                      (flush (and (consp tail) (eq (car tail) 'fftz) (= (length tail) 3)
+                                  (eq (second tail) fmt) (equal (third tail) op))))
+                 (when (and (member fmt '(:f32 :f64)) (or flush (equal tail op))
+                            (consp op) (member (car op) '(fadd fsub fmul fdiv fsqrt))
+                            (eq (second op) fmt) (keywordp (third op)))
+                   (let ((ok (if (null test)
+                                 t
+                                 (multiple-value-bind (nops nfmt) (fp-nan-disjunction-ops test 'fnan-p)
+                                   (let ((args (cdddr op)))
+                                     (and (eq nfmt fmt) (= (length nops) (length args))
+                                          (every (lambda (a) (member a nops :test #'equal)) args)))))))
+                     (when ok
+                       (let ((x (funcall exact-fn op)))
+                         (when x
+                           (destructuring-bind (mag inf quiet) (fp-fmt-bits fmt)
+                             (declare (ignore quiet))
+                             (list `(if (> (logand ,x ,mag) ,inf)
+                                        ,q
+                                        ,(if flush `(fftz ,fmt ,x) x)))))))))))))
       (when (and (consp expr) (eq (car expr) 'if) (= (length expr) 4) (same-const-p (third expr)))
-        (let ((test (second expr)) (inner (fourth expr)))
-          (when (and (consp inner) (eq (car inner) 'if) (= (length inner) 4) (same-const-p (third inner))
-                     (consp (second inner)) (eq (car (second inner)) 'fnan-p) (= (length (second inner)) 3))
-            (let* ((fmt (second (second inner)))
-                   (op (third (second inner)))
-                   (tail (fourth inner))
-                   (flush (and (consp tail) (eq (car tail) 'fftz) (= (length tail) 3)
-                               (eq (second tail) fmt) (equal (third tail) op))))
-              (when (and (member fmt '(:f32 :f64)) (or flush (equal tail op))
-                         (consp op) (member (car op) '(fadd fsub fmul fdiv fsqrt))
-                         (eq (second op) fmt) (keywordp (third op)))
-                (multiple-value-bind (nops nfmt) (fp-nan-disjunction-ops test 'fnan-p)
-                  (let ((args (cdddr op)))
-                    (when (and (eq nfmt fmt) (= (length nops) (length args))
-                               (every (lambda (a) (member a nops :test #'equal)) args))
-                      (let ((x (funcall exact-fn op)))
-                        (when x
-                          (destructuring-bind (mag inf quiet) (fp-fmt-bits fmt)
-                            (declare (ignore quiet))
-                            (list `(if (> (logand ,x ,mag) ,inf)
-                                       ,q
-                                       ,(if flush `(fftz ,fmt ,x) x))))))))))))))))
+        (or (match-inner expr nil)
+            (match-inner (fourth expr) (second expr))))))
 
   (defun float-call-p (x)
     "Is X a call of one of core's float primitives (second arg a known float format keyword)?"
@@ -1108,9 +1114,13 @@
     (let ((rule (and isa (float-mode-key isa :nan-rule))))
       (cond
         ((and (null lane-w) (eq rule :default) (consp expr) (eq (car expr) 'if) (= (length expr) 4)
-              (consp (fourth expr)) (eq (car (fourth expr)) 'if)
-              (consp (second (fourth expr))) (eq (car (second (fourth expr))) 'fnan-p))
-         (let ((q (float-mode-default-nan isa (second (second (fourth expr))))))
+              (or (and (consp (second expr)) (eq (car (second expr)) 'fnan-p))
+                  (and (consp (fourth expr)) (eq (car (fourth expr)) 'if)
+                       (consp (second (fourth expr))) (eq (car (second (fourth expr))) 'fnan-p))))
+         (let* ((fnan (if (and (consp (second expr)) (eq (car (second expr)) 'fnan-p))
+                          (second expr)
+                          (second (fourth expr))))
+                (q (float-mode-default-nan isa (second fnan))))
            (when q
              (mapcar simp-fn (fp-default-nan-form expr q (lambda (op) (values (funcall exact-fn op))))))))
         ((and (eq rule :snan-first) (consp expr) (eq (car expr) 'if) (= (length expr) 4))

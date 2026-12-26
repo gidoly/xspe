@@ -1,10 +1,9 @@
-vr4300 -> i386 (i486): 99 of 237 instructions with a proved plan (138 variants), 1 of them partial; 9 with only plans that write nothing (9 variants); 129 refused
-  52 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS::MIPS-FP-RAISE): round.w.s round.w.d round.l.s round.l.d trunc.w.s trunc.w.d trunc.l.s trunc.l.d ceil.w.s ceil.w.d ceil.l.s ceil.l.d floor.w.s floor.w.d floor.l.s floor.l.d cvt.w.s cvt.w.d cvt.l.s cvt.l.d c.f.s c.f.d c.un.s c.un.d c.eq.s c.eq.d c.ueq.s c.ueq.d c.olt.s c.olt.d c.ult.s c.ult.d c.ole.s c.ole.d c.ule.s c.ule.d c.sf.s c.sf.d c.ngle.s c.ngle.d c.seq.s c.seq.d c.ngl.s c.ngl.d c.lt.s c.lt.d c.nge.s c.nge.d c.le.s c.le.d c.ngt.s c.ngt.d
-  13 no case: a write it cannot take: (:EFFECT RAISE): syscall break bc2f bc2t bc2fl bc2tl c2 c2rsv lwc2 swc2 ldc2 sdc2 rfe
-  9 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS::FP-FINISH-D): add.d sub.d mul.d div.d sqrt.d abs.d neg.d cvt.d.s cvt.d.l
-  9 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS::FP-FINISH-S): add.s sub.s mul.s div.s sqrt.s abs.s neg.s cvt.s.d cvt.s.l
-  7 no covering: the host's tiles cover none of its cases: sub multu lwl lwr sd ldl ldr
-  4 no case: a write it cannot take: (:EFFECT ISA.MIPS::VR4300-FP-UNIMPLEMENTED): dcfc1 dctc1 c1 c1x
+vr4300 -> i386 (i486): 101 of 237 instructions with a proved plan (142 variants), 0 of them partial; 9 with only plans that write nothing (9 variants); 127 refused
+  44 no case: a write that does not split into 32-bit words: (:TRAP): add.s add.d sub.s sub.d mul.s mul.d div.s div.d sqrt.s sqrt.d abs.s abs.d neg.s neg.d cvt.s.d cvt.d.s cvt.s.w cvt.d.w cvt.s.l cvt.d.l c.f.d c.un.d c.eq.d c.ueq.d c.olt.d c.ult.d c.ole.d c.ule.d c.sf.s c.sf.d c.ngle.s c.ngle.d c.seq.s c.seq.d c.ngl.s c.ngl.d c.lt.s c.lt.d c.nge.s c.nge.d c.le.s c.le.d c.ngt.s c.ngt.d
+  20 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS::MIPS-FP-RAISE): round.w.s round.w.d round.l.s round.l.d trunc.w.s trunc.w.d trunc.l.s trunc.l.d ceil.w.s ceil.w.d ceil.l.s ceil.l.d floor.w.s floor.w.d floor.l.s floor.l.d cvt.w.s cvt.w.d cvt.l.s cvt.l.d
+  17 no case: a write it cannot take: (:EFFECT RAISE): syscall break bc2f bc2t bc2fl bc2tl c2 c2rsv lwc2 swc2 ldc2 sdc2 rfe dcfc1 dctc1 c1 c1x
+  7 no case: a write that does not split into 32-bit words: (:SLOT FCR31 32): c.un.s c.eq.s c.ueq.s c.olt.s c.ult.s c.ole.s c.ule.s
+  6 no covering: the host's tiles cover none of its cases: multu lwl lwr ldl ldr c.f.s
   4 no case: a write that does not split into 32-bit words: (:STORE): swl swr sdl sdr
   4 trivial: no covering of one of its cases: a write to (:WIDER-THAN-HOST (:GPR ISA.MIPS::RD)): srav dsllv dsrlv dsrav
   3 no case: a write it cannot take: (:PLACE (ISA.MIPS:MIPS-COP2L CPU)): mtc2 ctc2 dmtc2
@@ -18,15 +17,13 @@ vr4300 -> i386 (i486): 99 of 237 instructions with a proved plan (138 variants),
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:VR4300-COP0-WRITE): mtc0 dmtc0
   2 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS::VR4300-ADDRESS-ERROR): sc scd
   2 no case: a write it cannot take: (:PLACE (ISA.MIPS:MIPS-LLBIT CPU)): ll lld
-  2 trivial: no covering of one of its cases: a write to (:GPR (+ 32 ISA.MIPS::RD)): dsll dsrl32
   1 no case: a write it cannot take: (:EFFECT ISA.MIPS:VR4300-FPR-READ64): sdc1
   1 no case: a write it cannot take: (:EFFECT ISA.MIPS:VR4300-FPR-READ32): swc1
-  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::FP-FINISH-D): cvt.d.w
-  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::FP-FINISH-S): cvt.s.w
   1 no case: a branch target that reads a register under a condition: eret
   1 no case: a value symexec cannot follow: :UNSUPPORTED: tlbp
   1 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-TLBW): tlbr
   1 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS:VR4300-GAP): div
-  1 partial: no covering of one of its cases: a write to (:GPR ISA.MIPS::RT): ld
-with a plan: cache add addi addu addiu subu and or xor nor andi ori xori lui sll srl sra sllv srlv srav slt sltu slti sltiu mfhi mflo mthi mtlo lb lbu lh lhu lw sb sh sw beq bne blez bgtz bltz bgez bltzal bgezal j jal jr jalr dadd daddu daddi daddiu dsub dsubu dsll dsrl dsra dsll32 dsrl32 dsra32 dsllv dsrlv dsrav ld lwu beql bnel blezl bgtzl bltzl bgezl bltzall bgezall teq tne tge tgeu tlt tltu teqi tnei tgei tgeiu tlti tltiu sync sync.p mfc2 cfc2 dmfc2 mfc0 dmfc0 cfc0 ctc0 bc0f bc0t bc0fl bc0tl wait c0 bc1f bc1t bc1fl bc1tl mfc1 dmfc1 cfc1 ctc1
+  1 trivial: not proved: refuted: dsrl32
+  1 trivial: no covering of one of its cases: a write to (:GPR (+ 32 ISA.MIPS::RD)): dsll
+with a plan: cache add addi addu addiu sub subu and or xor nor andi ori xori lui sll srl sra sllv srlv srav slt sltu slti sltiu mfhi mflo mthi mtlo lb lbu lh lhu lw sb sh sw beq bne blez bgtz bltz bgez bltzal bgezal j jal jr jalr dadd daddu daddi daddiu dsub dsubu dsll dsrl dsra dsll32 dsrl32 dsra32 dsllv dsrlv dsrav ld sd lwu beql bnel blezl bgtzl bltzl bgezl bltzall bgezall teq tne tge tgeu tlt tltu teqi tnei tgei tgeiu tlti tltiu sync sync.p mfc2 cfc2 dmfc2 mfc0 dmfc0 cfc0 ctc0 bc0f bc0t bc0fl bc0tl wait c0 bc1f bc1t bc1fl bc1tl mfc1 dmfc1 cfc1 ctc1
 [exit 0]

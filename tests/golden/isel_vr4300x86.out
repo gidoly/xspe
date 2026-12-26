@@ -1,16 +1,16 @@
 vr4300 -> x86-64, cost model x86v4
-add [2016] when (/= rd 0)
-  (trap): (%1 (ofout1 add.r/m32.r32) (reg rs) (reg rt)) (%2 (cc cmp.r/m8.imm8 sete.r/m8) %1 1)
+add [1260] when (/= rd 0)
+  (trap): (%1 (ofout1 add.r/m32.r32) (reg rs) (reg rt))
   (gpr rd): (%1 add.r/m32.r32 (reg rs) (reg rt)) (%2 movsxd.r64.r/m32 %1)
-addi [2016] when (/= rt 0)
-  (trap): (%1 (ofout1 add.r/m32.imm32) (reg rs) (wrap 32 (sext 16 imm))) (%2 (cc cmp.r/m8.imm8 sete.r/m8) %1 1)
+addi [1260] when (/= rt 0)
+  (trap): (%1 (ofout1 add.r/m32.imm32) (reg rs) (wrap 32 (sext 16 imm)))
   (gpr rt): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm))) (%2 movsxd.r64.r/m32 %1)
 addu [504] when (/= rd 0)
   (gpr rd): (%1 add.r/m32.r32 (reg rs) (reg rt)) (%2 movsxd.r64.r/m32 %1)
 addiu [504] when (/= rt 0)
   (gpr rt): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm))) (%2 movsxd.r64.r/m32 %1)
-sub [2016] when (/= rd 0)
-  (trap): (%1 (ofout1 cmp.r/m32.r32) (reg rs) (reg rt)) (%2 (cc cmp.r/m8.imm8 sete.r/m8) %1 1)
+sub [1260] when (/= rd 0)
+  (trap): (%1 (ofout1 cmp.r/m32.r32) (reg rs) (reg rt))
   (gpr rd): (%1 sub.r/m32.r32 (reg rs) (reg rt)) (%2 movsxd.r64.r/m32 %1)
 subu [504] when (/= rd 0)
   (gpr rd): (%1 sub.r/m32.r32 (reg rs) (reg rt)) (%2 movsxd.r64.r/m32 %1)
@@ -54,18 +54,18 @@ mfhi [252] when (/= rd 0)
   (gpr rd):
 mflo [252] when (/= rd 0)
   (gpr rd):
-dadd [1764] when (/= rd 0)
-  (trap): (%1 (ofout1 add.r/m64.r64) (reg rs) (reg rt)) (%2 (cc cmp.r/m8.imm8 sete.r/m8) %1 1)
+dadd [1008] when (/= rd 0)
+  (trap): (%1 (ofout1 add.r/m64.r64) (reg rs) (reg rt))
   (gpr rd): (%1 add.r/m64.r64 (reg rs) (reg rt))
 daddu [252] when (/= rd 0)
   (gpr rd): (%1 add.r/m64.r64 (reg rs) (reg rt))
-daddi [1764] when (/= rt 0)
-  (trap): (%1 (ofout1 add.r/m64.imm32) (reg rs) (sext 16 imm)) (%2 (cc cmp.r/m8.imm8 sete.r/m8) %1 1)
+daddi [1008] when (/= rt 0)
+  (trap): (%1 (ofout1 add.r/m64.imm32) (reg rs) (sext 16 imm))
   (gpr rt): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm))
 daddiu [252] when (/= rt 0)
   (gpr rt): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm))
-dsub [2268] when (/= rd 0)
-  (trap): (%1 xor.r/m64.r64 (reg rt) (reg rs)) (%2 sub.r/m64.r64 (reg rs) (reg rt)) (%3 xor.r/m64.r64 (reg rs) %2) (%4 and.r/m64.r64 %1 %3) (%5 shr.r/m64.imm8 %4 63) (%6 and.r/m32.imm8 %5 1) (%7 (cc cmp.r/m8.imm8 sete.r/m8) %6 1)
+dsub [1008] when (/= rd 0)
+  (trap): (%1 (ofout1 cmp.r/m64.r64) (reg rs) (reg rt))
   (gpr rd): (%1 sub.r/m64.r64 (reg rs) (reg rt))
 dsubu [252] when (/= rd 0)
   (gpr rd): (%1 sub.r/m64.r64 (reg rs) (reg rt))
@@ -282,13 +282,13 @@ ld value: proved
 lwu address: proved
 lwu value: proved
 vr4300 -> x86-64, loads: 14 coverings, 14 proved, 0 refuted, 0 unknown, 0 unsupported
-vr4300 -> x86-64: 118 of 237 instructions with a proved plan (168 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 119 refused
-  52 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS::MIPS-FP-RAISE): round.w.s round.w.d round.l.s round.l.d trunc.w.s trunc.w.d trunc.l.s trunc.l.d ceil.w.s ceil.w.d ceil.l.s ceil.l.d floor.w.s floor.w.d floor.l.s floor.l.d cvt.w.s cvt.w.d cvt.l.s cvt.l.d c.f.s c.f.d c.un.s c.un.d c.eq.s c.eq.d c.ueq.s c.ueq.d c.olt.s c.olt.d c.ult.s c.ult.d c.ole.s c.ole.d c.ule.s c.ule.d c.sf.s c.sf.d c.ngle.s c.ngle.d c.seq.s c.seq.d c.ngl.s c.ngl.d c.lt.s c.lt.d c.nge.s c.nge.d c.le.s c.le.d c.ngt.s c.ngt.d
-  13 no case: a write it cannot take: (:EFFECT RAISE): syscall break bc2f bc2t bc2fl bc2tl c2 c2rsv lwc2 swc2 ldc2 sdc2 rfe
-  9 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS::FP-FINISH-D): add.d sub.d mul.d div.d sqrt.d abs.d neg.d cvt.d.s cvt.d.l
-  9 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS::FP-FINISH-S): add.s sub.s mul.s div.s sqrt.s abs.s neg.s cvt.s.d cvt.s.l
+vr4300 -> x86-64: 170 of 237 instructions with a proved plan (220 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 67 refused; 14 proved given a case that is sampled, not proved: inexact as two directed results (14), a directed result from the result to nearest and its residual's sign (10), overflow to nearest as an infinite result of finite operands (6), exact integer conversion (1), finite results by the operands' facts (1)
+  20 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS::MIPS-FP-RAISE): round.w.s round.w.d round.l.s round.l.d trunc.w.s trunc.w.d trunc.l.s trunc.l.d ceil.w.s ceil.w.d ceil.l.s ceil.l.d floor.w.s floor.w.d floor.l.s floor.l.d cvt.w.s cvt.w.d cvt.l.s cvt.l.d
+  17 no case: a write it cannot take: (:EFFECT RAISE): syscall break bc2f bc2t bc2fl bc2tl c2 c2rsv lwc2 swc2 ldc2 sdc2 rfe dcfc1 dctc1 c1 c1x
   9 no covering: the host's tiles cover none of its cases: lwl lwr swl swr ldl ldr sdl sdr mult
-  4 no case: a write it cannot take: (:EFFECT ISA.MIPS::VR4300-FP-UNIMPLEMENTED): dcfc1 dctc1 c1 c1x
+  6 warning: proved given overflow to nearest as an infinite result of finite operands; inexact as two directed results; a directed result from the result to nearest and its residual's sign: add.s add.d sub.s sub.d mul.s mul.d
+  4 warning: proved given inexact as two directed results; a directed result from the result to nearest and its residual's sign: div.s div.d sqrt.s sqrt.d
+  3 warning: proved given inexact as two directed results: cvt.s.w cvt.s.l cvt.d.l
   3 no case: a write it cannot take: (:PLACE (ISA.MIPS:MIPS-COP2L CPU)): mtc2 ctc2 dmtc2
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:VR4300-FPR-WRITE64): dmtc1 ldc1
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:VR4300-FPR-WRITE32): mtc1 lwc1
@@ -298,8 +298,7 @@ vr4300 -> x86-64: 118 of 237 instructions with a proved plan (168 variants), 0 o
   2 no case: a write it cannot take: (:PLACE (ISA.MIPS:MIPS-LLBIT CPU)): ll lld
   1 no case: a write it cannot take: (:EFFECT ISA.MIPS:VR4300-FPR-READ64): sdc1
   1 no case: a write it cannot take: (:EFFECT ISA.MIPS:VR4300-FPR-READ32): swc1
-  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::FP-FINISH-D): cvt.d.w
-  1 no case: a write it cannot take: (:EFFECT ISA.MIPS::FP-FINISH-S): cvt.s.w
+  1 warning: proved given inexact as two directed results; exact integer conversion; finite results by the operands' facts: cvt.d.w
   1 no case: a branch target that reads a register under a condition: eret
   1 no case: a value symexec cannot follow: :UNSUPPORTED: tlbp
   1 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-TLBW): tlbr

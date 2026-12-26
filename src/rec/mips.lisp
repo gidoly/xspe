@@ -239,7 +239,9 @@
       (cond ((funcall file name) (values (funcall file name) 0))
             ((and (> n 3) (string= "-HI" (subseq name (- n 3))) (funcall file (subseq name 0 (- n 3))))
              (values (funcall file (subseq name 0 (- n 3))) 1))
-            (t (let ((at (search "-L" name :from-end t)))
+            (t (let ((at (loop for i downfrom (- n 2) to 0
+                               when (and (char= (char name i) #\-) (char= (char name (1+ i)) #\L))
+                                 return i)))
                  (when (and at (> (- n at) 2) (every #'digit-char-p (subseq name (+ at 2)))
                             (funcall file (subseq name 0 at)))
                    (values (funcall file (subseq name 0 at)) (parse-integer name :start (+ at 2)))))))))
@@ -1093,16 +1095,19 @@
 ;; 32 to 63 on IA-32), each in its own place of the state's word (the host's
 ;; byte order: limb k at k host words past the register)
 (defmacro rec-state-off (slot)
-  (let ((place (mips-plan-place slot)))
-    (if place
-        (mips-control-off place)
-        (multiple-value-bind (f k) (mips-slot-limb slot)
-          (unless f (error "No MIPS plan place ~S: no control place, no register of a file of one" slot))
-          `(+ (slot-offset isa.mips::mips ,(state-slot 'isa.mips::mips (rf-slot f)))
-              ,(* k (floor (mips-limb-bits) 8)))))))
+  (if (and (symbolp slot) (string= (symbol-name slot) "REC-SCRATCH"))
+      (rec-scratch-off-form 'isa.mips::mips)
+      (let ((place (mips-plan-place slot)))
+        (if place
+            (mips-control-off place)
+            (multiple-value-bind (f k) (mips-slot-limb slot)
+              (unless f (error "No MIPS plan place ~S: no control place, no register of a file of one" slot))
+              `(+ (slot-offset isa.mips::mips ,(state-slot 'isa.mips::mips (rf-slot f)))
+                  ,(* k (floor (mips-limb-bits) 8))))))))
 (defmacro rec-state-width (slot)
   (let ((c (find-control 'isa.mips::mips)) (place (mips-plan-place slot)))
-    (cond ((equal place (getf c :nnpc)) (getf c :addr-width))
+    (cond ((and (symbolp slot) (string= (symbol-name slot) "REC-SCRATCH")) 32)
+          ((equal place (getf c :nnpc)) (getf c :addr-width))
           (place 64)
           ;; a register's place a host register holds: a host word of it at most
           (t (multiple-value-bind (f k) (mips-slot-limb slot)

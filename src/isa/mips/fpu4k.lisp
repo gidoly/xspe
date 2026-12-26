@@ -62,122 +62,162 @@
 (defconstant +f4-fs+ #x1000000)         ; flush tiny results
 (defconstant +f4-write+ #x0183FFFF)     ; what CTC1 writes
 
-(defun vr4300-fp-unimplemented (cpu)
+(deffloat-mode vr4300 :cop1
+  :formats (:f32 :f64)
+  :control (fcr31 (rm 0 2) (enables 7 5) (fs 24 1))
+  :rounding (:rne :rtz :rup :rdn :field (0 2) :codes (:rne :rtz :rup :rdn))
+  :nan-rule :default
+  :default-nan ((:f32 . #x7FBFFFFF) (:f64 . #x7FF7FFFFFFFFFFFF))
+  :tininess :after
+  :exceptions (:slot fcr31
+               :sticky ((:invalid 6) (:divzero 5) (:overflow 4) (:underflow 3) (:inexact 2))
+               :last ((:invalid 16) (:divzero 15) (:overflow 14) (:underflow 13) (:inexact 12)))
+  :inf-nan :ieee
+  :daz nil :daz-otherwise :trap
+  :ftz (24) :ftz-tiny :after
+  :fused nil)
+
+(defmacro vr4300-fp-unimplemented (c)
   "an unimplemented operation: Cause is E alone, and the FPE (no enable)"
-  (declare (type mips cpu))
-  (setf (mips-fcr31 cpu) (logior (logand (mips-fcr31 cpu) (wrap 32 (lognot +fcsr-cause+))) (ash +f4-e+ 12)))
-  (with-isa (vr4300) (raise :float)))
+  (unless (eq c 'cpu) (error "vr4300-fp-unimplemented expects CPU, got ~S" c))
+  `(progn
+     (setf (mips-fcr31 cpu) (logior (logand (mips-fcr31 cpu) (wrap 32 (lognot +fcsr-cause+))) (ash +f4-e+ 12)))
+     (raise :float)))
 
 ;;; ---- the register file ([AETHER64] r4300_fpr_read32 ... src_fs ft fd) ------------------
 
-(defmacro fr-on () '(/= (logand (vr-status) +vr-fr+) 0))
+(defmacro fr-on () '(= (bit-at (reg cop0 12) 26) 1))
 
 (defun vr4300-fpr-read32 (cpu n)
   "FPR N as a 32-bit move reads it"
   (declare (type mips cpu) (type (unsigned-byte 8) n))
-  (if (fr-on)
-      (wrap 32 (aref (mips-fpd cpu) n))
-      (let ((pair (aref (mips-fpd cpu) (logand n 30))))
-        (if (= (bit-at n 0) 1) (ash pair -32) (wrap 32 pair)))))
+  (with-isa (vr4300)
+    (if (fr-on)
+        (wrap 32 (aref (mips-fpd cpu) n))
+        (let ((pair (aref (mips-fpd cpu) (logand n 30))))
+          (if (= (bit-at n 0) 1) (ash pair -32) (wrap 32 pair))))))
 
 (defun vr4300-fpr-write32 (cpu n v)
   "a 32-bit move of V to FPR N: its low word, or with FR=0 and N odd the
    high word of N-1; the other word kept"
   (declare (type mips cpu) (type (unsigned-byte 8) n) (type (unsigned-byte 32) v))
-  (let* ((i (if (fr-on) n (logand n 30)))
-         (shift (if (and (not (fr-on)) (= (bit-at n 0) 1)) 32 0))
-         (r (aref (mips-fpd cpu) i)))
-    (setf (aref (mips-fpd cpu) i)
-          (logior (logand r (wrap 64 (lognot (ash #xFFFFFFFF shift)))) (ash v shift)))
-    nil))
+  (with-isa (vr4300)
+    (let* ((i (if (fr-on) n (logand n 30)))
+           (shift (if (and (not (fr-on)) (= (bit-at n 0) 1)) 32 0))
+           (r (aref (mips-fpd cpu) i)))
+      (setf (aref (mips-fpd cpu) i)
+            (logior (logand r (wrap 64 (lognot (ash #xFFFFFFFF shift)))) (ash v shift)))
+      nil)))
 
 (defun vr4300-fpr-read64 (cpu n)
   (declare (type mips cpu) (type (unsigned-byte 8) n))
-  (aref (mips-fpd cpu) (if (fr-on) n (logand n 30))))
+  (with-isa (vr4300)
+    (aref (mips-fpd cpu) (if (fr-on) n (logand n 30)))))
 
 (defun vr4300-fpr-write64 (cpu n v)
   (declare (type mips cpu) (type (unsigned-byte 8) n) (type (unsigned-byte 64) v))
-  (setf (aref (mips-fpd cpu) (if (fr-on) n (logand n 30))) v)
-  nil)
+  (with-isa (vr4300)
+    (setf (aref (mips-fpd cpu) (if (fr-on) n (logand n 30))) v)
+    nil))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun fp-wide-p (fmt) (member fmt '(:f64 :l))))
 
 ;; an operation's fs (the even register with FR=0), ft and fd (as numbered)
 (defmacro fs-val (fmt n)
-  `(let ((r (aref (mips-fpd cpu) (if (fr-on) ,n (logand ,n 30)))))
+  `(let ((r (if (fr-on) (reg fpd ,n) (reg fpd (logand ,n 30)))))
      ,(if (fp-wide-p fmt) 'r '(wrap 32 r))))
 (defmacro ft-val (fmt n)
-  (if (fp-wide-p fmt) `(aref (mips-fpd cpu) ,n) `(wrap 32 (aref (mips-fpd cpu) ,n))))
+  (if (fp-wide-p fmt) `(reg fpd ,n) `(wrap 32 (reg fpd ,n))))
 (defmacro fd-set (fmt n v)
-  `(setf (aref (mips-fpd cpu) ,n) ,(if (fp-wide-p fmt) v `(wrap 32 ,v))))
+  `(set-reg fpd ,n ,(if (fp-wide-p fmt) v `(wrap 32 ,v))))
 
 ;;; ---- operands and results ([AETHER64] classify, check_operands, finish) --------------
 
 ;; MIPS's NaNs: quiet with the fraction's top bit clear (what core calls
-;; signaling, IEEE 754-2008's), signaling with it set
+;; signaling, IEEE 754-2008's), signaling with it set (exp all-ones and
+;; fraction top bit set: magnitude >= #x7FC00000 / #x7FF8000000000000)
 (defmacro mips-qnan-p (fmt x) `(fsnan-p ,fmt ,x))
-(defmacro mips-snan-p (fmt x) `(let ((y ,x)) (and (fnan-p ,fmt y) (not (fsnan-p ,fmt y)))))
+(defmacro mips-snan-p (fmt x)
+  (if (eq fmt :f32)
+      `(>= (logand ,x #x7FFFFFFF) #x7FC00000)
+      `(>= (logand ,x #x7FFFFFFFFFFFFFFF) #x7FF8000000000000)))
 
 ;; the operands A and B (B = A for one) of an operation: unimplemented for
-;; a denormal or a quiet NaN, invalid for a signaling one -> t to go on
-(defmacro fp-operands-ok (fmt a b)
-  `(cond ((or (fsubnormal-p ,fmt ,a) (mips-qnan-p ,fmt ,a) (fsubnormal-p ,fmt ,b) (mips-qnan-p ,fmt ,b))
-          (vr4300-fp-unimplemented cpu)
-          nil)
-         ((or (mips-snan-p ,fmt ,a) (mips-snan-p ,fmt ,b))
-          (= (mips-fp-raise cpu +fcsr-v+) 0))
-         (t t)))
+;; a denormal or a quiet NaN, invalid for a signaling one; runs BODY when ok
+(defmacro with-fp-operands (fmt a b en &body body)
+  (let ((f (gensym "F")))
+    `(if (or (fsubnormal-p ,fmt ,a) (mips-qnan-p ,fmt ,a) (fsubnormal-p ,fmt ,b) (mips-qnan-p ,fmt ,b))
+         (vr4300-fp-unimplemented cpu)
+         (if (or (mips-snan-p ,fmt ,a) (mips-snan-p ,fmt ,b))
+             (let ((,f (mips-fcr31 cpu)))
+               (if (/= (logand +fcsr-v+ ,en) 0)
+                   (progn
+                     (setf (mips-fcr31 cpu) (logior ,f (ash +fcsr-v+ 12)))
+                     (raise :float))
+                   (progn
+                     (setf (mips-fcr31 cpu) (logior ,f (ash +fcsr-v+ 12) (ash +fcsr-v+ 2)))
+                     ,@body)))
+             (progn ,@body)))))
 
-;; (fp-finish-s cpu r flags), (fp-finish-d ...): the result R of an
-;; operation that raised core's FLAGS, as the VR4300 leaves it: a tiny R
-;; unimplemented or flushed (the header), the conditions signalled (an
-;; enabled one traps), a NaN the default NaN. The value to write when
-;; mips-exc stays 0.
-(defmacro define-fp-finish (name fmt)
+;; subnormal magnitude test: 1 <= |x| < min_normal, i.e. (|x| - 1) < (min_normal - 1) unsigned
+(defmacro fp-tiny-p (fmt x)
+  (if (eq fmt :f32)
+      `(< (wrap 32 (- (logand ,x #x7FFFFFFF) 1)) #x007FFFFF)
+      `(< (wrap 64 (- (logand ,x #x7FFFFFFFFFFFFFFF) 1)) #x000FFFFFFFFFFFFF)))
+
+;; finish R with core's FLAGS and write to fd unless the operation trapped:
+;; a tiny R unimplemented or flushed (the header), the conditions signalled
+;; (an enabled one traps), a NaN the default NaN.
+(defmacro fp-result (fmt r flags rm-raw en fs-bit)
   (destructuring-bind (we wm) (float-format fmt)
-    (let ((w (+ we wm 1)) (dnan (if (eq fmt :f32) #x7FBFFFFF #x7FF7FFFFFFFFFFFF)))
-      `(defun ,name (cpu r flags)
-         (declare (type mips cpu) (type (unsigned-byte ,w) r) (type (unsigned-byte 8) flags))
-         (let ((bits (mips-fp-flags flags)) (v r))
-           (when (or (/= (logand flags +fflag-underflow+) 0) (fsubnormal-p ,fmt r))
-             (if (or (= (logand (mips-fcr31 cpu) +f4-fs+) 0)
-                     (/= (logand (bit-field (mips-fcr31 cpu) 7 5) (logior +fcsr-u+ +fcsr-i+)) 0))
-                 (vr4300-fp-unimplemented cpu)
+    (let ((w (+ we wm 1)) (dnan (if (eq fmt :f32) #x7FBFFFFF #x7FF7FFFFFFFFFFFF))
+          (rv (gensym "R")) (fl (gensym "FL")) (bits (gensym "BITS"))
+          (v (gensym "V")) (neg (gensym "NEG")) (zero (gensym "ZERO"))
+          (f (gensym "F")))
+      `(let* ((,rv ,r) (,fl ,flags) (,bits (mips-fp-flags ,fl))
+              (,v (if (fnan-p ,fmt ,rv) ,dnan ,rv)))
+         (if (and (or (/= (logand ,fl +fflag-underflow+) 0) (fp-tiny-p ,fmt ,v))
+                  (or (= ,fs-bit 0)
+                      (/= (logand ,en (logior +fcsr-u+ +fcsr-i+)) 0)))
+             (vr4300-fp-unimplemented cpu)
+             (progn
+               (when (and (/= ,fs-bit 0) (or (/= (logand ,fl +fflag-underflow+) 0) (fp-tiny-p ,fmt ,v)))
                  ;; flushed: zero, or the smallest normal of the sign where
                  ;; the mode rounds away from zero (+inf for a positive, -inf
                  ;; for a negative)
-                 (let* ((neg (bit-at r ,(1- w))) (rm (wrap 2 (mips-fcr31 cpu)))
-                        (zero (ash neg ,(1- w))))
-                   (setq bits (logior bits +fcsr-u+ +fcsr-i+)
-                         v (if (or (and (= rm 2) (= neg 0)) (and (= rm 3) (= neg 1)))
-                               (logior zero ,(ash 1 wm))
-                               zero)))))
-           (when (and (= (mips-exc cpu) 0) (/= bits 0))
-             (mips-fp-raise cpu bits))
-           (if (fnan-p ,fmt v) ,dnan v))))))
-
-(define-fp-finish fp-finish-s :f32)
-(define-fp-finish fp-finish-d :f64)
-
-(defmacro fp-finish (fmt r flags)
-  `(,(if (eq fmt :f32) 'fp-finish-s 'fp-finish-d) cpu ,r ,flags))
-
-;; write the finished V to fd unless the operation trapped
-(defmacro fp-result (fmt r flags)
-  `(let ((v (fp-finish ,fmt ,r ,flags)))
-     (when (= (mips-exc cpu) 0) (fd-set ,fmt fd v))))
+                 (let* ((,neg (bit-at ,v ,(1- w)))
+                        (,zero (ash ,neg ,(1- w))))
+                   (setq ,bits (logior ,bits +fcsr-u+ +fcsr-i+)
+                         ,v (if (or (and (= ,rm-raw 2) (= ,neg 0)) (and (= ,rm-raw 3) (= ,neg 1)))
+                                (logior ,zero ,(ash 1 wm))
+                                ,zero))))
+               (let ((,f (mips-fcr31 cpu)))
+                 (if (/= (logand ,bits ,en) 0)
+                     (progn
+                       (setf (mips-fcr31 cpu) (logior ,f (ash ,bits 12) (ash (logand ,bits (wrap 5 (lognot ,en))) 2)))
+                       (raise :float))
+                     (progn
+                       (when (/= ,bits 0)
+                         (setf (mips-fcr31 cpu) (logior ,f (ash ,bits 12) (ash (logand ,bits (wrap 5 (lognot ,en))) 2))))
+                       (fd-set ,fmt fd ,v))))))))))
 
 ;;; ---- arithmetic ([AETHER64] fp_arith): ADD SUB MUL DIV SQRT ABS NEG ------------------
 
 ;; OP of core (fadd ...) on fs and ft in FCR31's rounding mode
 (defmacro fp-binary (fmt op)
   `(with-cop 1
-     (fp-clear-cause)
-     (let ((a (fs-val ,fmt fs)) (b (ft-val ,fmt ft)))
-       (when (fp-operands-ok ,fmt a b)
-         (fp-result ,fmt (,op ,fmt (fp-rm) a b)
-                    (fflags ,op ,fmt (fp-rm) a b :tiny :after))))))
+     (let ((rm-raw (bit-field (mips-fcr31 cpu) 0 2))
+           (rm (fp-rm))
+           (en (bit-field (mips-fcr31 cpu) 7 5))
+           (fs-bit (bit-at (mips-fcr31 cpu) 24))
+           (a (fs-val ,fmt fs))
+           (b (ft-val ,fmt ft)))
+       (fp-clear-cause)
+       (with-fp-operands ,fmt a b en
+         (fp-result ,fmt (,op ,fmt rm a b)
+                    (fflags ,op ,fmt rm a b :tiny :after)
+                    rm-raw en fs-bit)))))
 
 (defmips add.s (:only :vr4300) (:asm "add.s" fd fs ft) (:doc "Floating Point Add, single")
   (fp-binary :f32 fadd))
@@ -198,11 +238,16 @@
 
 (defmacro fp-sqrt (fmt)
   `(with-cop 1
-     (fp-clear-cause)
-     (let ((a (fs-val ,fmt fs)))
-       (when (fp-operands-ok ,fmt a a)
-         (fp-result ,fmt (fsqrt ,fmt (fp-rm) a)
-                    (fflags fsqrt ,fmt (fp-rm) a :tiny :after))))))
+     (let ((rm-raw (bit-field (mips-fcr31 cpu) 0 2))
+           (rm (fp-rm))
+           (en (bit-field (mips-fcr31 cpu) 7 5))
+           (fs-bit (bit-at (mips-fcr31 cpu) 24))
+           (a (fs-val ,fmt fs)))
+       (fp-clear-cause)
+       (with-fp-operands ,fmt a a en
+         (fp-result ,fmt (fsqrt ,fmt rm a)
+                    (fflags fsqrt ,fmt rm a :tiny :after)
+                    rm-raw en fs-bit)))))
 
 (defmips sqrt.s (:only :vr4300) (:asm "sqrt.s" fd fs) (:doc "Floating Point Square Root, single")
   (fp-sqrt :f32))
@@ -213,10 +258,13 @@
 ;; change here), no condition of their own
 (defmacro fp-sign (fmt op)
   `(with-cop 1
-     (fp-clear-cause)
-     (let ((a (fs-val ,fmt fs)))
-       (when (fp-operands-ok ,fmt a a)
-         (fp-result ,fmt (,op ,fmt a) 0)))))
+     (let ((rm-raw (bit-field (mips-fcr31 cpu) 0 2))
+           (en (bit-field (mips-fcr31 cpu) 7 5))
+           (fs-bit (bit-at (mips-fcr31 cpu) 24))
+           (a (fs-val ,fmt fs)))
+       (fp-clear-cause)
+       (with-fp-operands ,fmt a a en
+         (fp-result ,fmt (,op ,fmt a) 0 rm-raw en fs-bit)))))
 
 (defmips abs.s (:only :vr4300) (:asm "abs.s" fd fs) (:doc "Floating Point Absolute Value, single")
   (fp-sign :f32 fabs))
@@ -239,10 +287,15 @@
 ;; CVT.S.D, CVT.D.S: the operand checks of an operation
 (defmacro fp-cvt (to from)
   `(with-cop 1
-     (fp-clear-cause)
-     (let ((a (fs-val ,from fs)))
-       (when (fp-operands-ok ,from a a)
-         (fp-result ,to (fcvt ,to ,from (fp-rm) a) (fflags fcvt ,to ,from (fp-rm) a :tiny :after))))))
+     (let ((rm-raw (bit-field (mips-fcr31 cpu) 0 2))
+           (rm (fp-rm))
+           (en (bit-field (mips-fcr31 cpu) 7 5))
+           (fs-bit (bit-at (mips-fcr31 cpu) 24))
+           (a (fs-val ,from fs)))
+       (fp-clear-cause)
+       (with-fp-operands ,from a a en
+         (fp-result ,to (fcvt ,to ,from rm a) (fflags fcvt ,to ,from rm a :tiny :after)
+                    rm-raw en fs-bit)))))
 
 (defmips cvt.s.d (:only :vr4300) (:asm "cvt.s.d" fd fs) (:doc "Floating Point Convert to Single, from double")
   (fp-cvt :f32 :f64))
@@ -286,9 +339,14 @@
 ;; from a word or a long (beyond +-2^55 unimplemented)
 (defmacro fp-from-int (width fmt)
   `(with-cop 1
-     (fp-clear-cause)
-     (let ((v ,(if (= width 32) '(sext 32 (fs-val :f32 fs)) '(sext 64 (fs-val :f64 fs)))))
-       ,(let ((go `(fp-result ,fmt (int-to-f ,fmt (fp-rm) v) (fflags int-to-f ,fmt (fp-rm) v :tiny :after))))
+     (let ((rm-raw (bit-field (mips-fcr31 cpu) 0 2))
+           (rm (fp-rm))
+           (en (bit-field (mips-fcr31 cpu) 7 5))
+           (fs-bit (bit-at (mips-fcr31 cpu) 24))
+           (v ,(if (= width 32) '(sext 32 (fs-val :f32 fs)) '(sext 64 (fs-val :f64 fs)))))
+       (fp-clear-cause)
+       ,(let ((go `(fp-result ,fmt (int-to-f ,fmt rm v) (fflags int-to-f ,fmt rm v :tiny :after)
+                              rm-raw en fs-bit)))
           (if (= width 32)
               go
               `(if (or (>= v ,(ash 1 55)) (< v ,(- (ash 1 55))))
@@ -309,18 +367,26 @@
 ;;; signaling (invalid on any NaN, not only a signaling one). C <- the result.
 
 (defmacro fp-compare (fmt cnd)
-  `(with-cop 1
-     (fp-clear-cause)
-     (let* ((a (fs-val ,fmt fs)) (b (ft-val ,fmt ft))
-            (un (or (fnan-p ,fmt a) (fnan-p ,fmt b))))
-       (when (or (not un)
-                 ,@(unless (logbitp 3 cnd) `((not (or (mips-snan-p ,fmt a) (mips-snan-p ,fmt b)))))
-                 (= (mips-fp-raise cpu +fcsr-v+) 0))
-         (if (or ,@(when (logbitp 2 cnd) `((and (not un) (= (flt ,fmt a b) 1))))
-                 ,@(when (logbitp 1 cnd) `((and (not un) (= (feq ,fmt a b) 1))))
-                 ,@(when (logbitp 0 cnd) '(un)))
-             (setf (mips-fcr31 cpu) (logior (mips-fcr31 cpu) +f4-c+))
-             (setf (mips-fcr31 cpu) (logand (mips-fcr31 cpu) (wrap 32 (lognot +f4-c+)))))))))
+  (let ((f (gensym "F")) (en (gensym "EN")))
+    `(with-cop 1
+       (let* ((,en (bit-field (mips-fcr31 cpu) 7 5))
+              (a (fs-val ,fmt fs)) (b (ft-val ,fmt ft))
+              (un (= (funord ,fmt a b) 1))
+              (inv ,(if (logbitp 3 cnd) 'un `(or (mips-snan-p ,fmt a) (mips-snan-p ,fmt b)))))
+         (fp-clear-cause)
+         (let ((,f (mips-fcr31 cpu)))
+           (if (and inv (/= (logand +fcsr-v+ ,en) 0))
+               (progn
+                 (setf (mips-fcr31 cpu) (logior ,f (ash +fcsr-v+ 12)))
+                 (raise :float))
+               (progn
+                 (when inv
+                   (setf (mips-fcr31 cpu) (logior ,f (ash +fcsr-v+ 12) (ash +fcsr-v+ 2))))
+                 (if (or ,@(when (logbitp 2 cnd) `((= (flt ,fmt a b) 1)))
+                         ,@(when (logbitp 1 cnd) `((= (feq ,fmt a b) 1)))
+                         ,@(when (logbitp 0 cnd) '(un)))
+                     (setf (mips-fcr31 cpu) (logior (mips-fcr31 cpu) +f4-c+))
+                     (setf (mips-fcr31 cpu) (logand (mips-fcr31 cpu) (wrap 32 (lognot +f4-c+))))))))))))
 
 (defmacro define-fp-compares ()
   `(progn

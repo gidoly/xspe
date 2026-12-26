@@ -79,10 +79,10 @@ prog 38 budget 1000: state BD5D8E68DC3BE6D1 same
 prog 38 budget 6: state BD5D8E68DC3BE6D1 same
 prog 39 budget 1000: state 810935152BE5B52D same
 prog 39 budget 7: state 810935152BE5B52D same
-blocks 1008, run 871 (went on through links 15)
-instructions native 11624
-instructions fallback 2681
-branches 665 (native slots 284)
+blocks 1008, run 869 (went on through links 16)
+instructions native 12920
+instructions fallback 1385
+branches 665 (native slots 434)
 native loads: lb lbu lh lhu lw ld lwu
 bc1 branches: 4 native, 12/12 cases same
 branches to themselves: 5/5 cases same, instructions counted 784
