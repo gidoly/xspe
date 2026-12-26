@@ -212,6 +212,37 @@
   (slp-check (>= *slp-ring-turns* 256) 501)
   (slp-check (>= (aref *sched-lock-calls* +sched-lc-thread+) 256) 502)
 
+  ;; 6. Deferred wake-on-unlock: duplicate signal coalescing + signal-then-unlock + signal-then-wait without unlock
+  (let ((before-futex *sched-conc-futex-sleeps*))
+    (declare (type (unsigned-byte 64) before-futex))
+    (sched-lock-enter +sched-lc-loop+)
+    (setf (aref *thr-state* 7) thread-waiting
+          (aref *thr-wait* 7) 12
+          (aref *thr-deadline* 7) no-deadline
+          (aref *thr-host* 7) 1
+          (aref *thr-state* 8) thread-waiting
+          (aref *thr-wait* 8) 12
+          (aref *thr-deadline* 8) no-deadline
+          (aref *thr-host* 8) 1)
+    (slp-check (= (host-sched-start 7) 0) 601)
+    (slp-check (= (host-sched-start 8) 0) 602)
+    (loop while (< (- *sched-conc-futex-sleeps* before-futex) 2) do
+      (sched-lock-wait thread-max 500 +sched-lc-loop+))
+    ;; 6a. Duplicate signal coalescing + signal-then-unlock wakes slot 7 cleanly
+    (setf (aref *thr-state* 7) thread-zombie)
+    (dotimes (i 256)
+      (declare (ignorable i))
+      (host-sched-signal 7))
+    (sched-lock-leave)
+    (sched-lock-enter +sched-lc-loop+)
+    (slp-wait-hosts-clear 7 1)
+    (slp-check (= (aref *thr-host* 8) 1) 603)
+    ;; 6b. Signal-then-wait without unlock wakes slot 8 with zero deadlock
+    (setf (aref *thr-state* 8) thread-zombie)
+    (host-sched-signal 8)
+    (slp-wait-hosts-clear 8 1)
+    (sched-lock-leave))
+
   (host-write-string "lower_sched_lock_perf: PASS")
   (host-newline)
   nil)

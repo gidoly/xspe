@@ -5793,6 +5793,9 @@ static CONDITION_VARIABLE sched_cv[SCHED_WHO];
 #define SCHED_WAIT_WORDS ((SCHED_WHO + 63) / 64)
 static uint32_t sched_cv_waiters[SCHED_WHO];
 static uint64_t sched_cv_wait_mask[SCHED_WAIT_WORDS];
+static uint64_t sched_wake_mask[SCHED_WAIT_WORDS];
+static uint64_t sched_wake_all_mask[SCHED_WAIT_WORDS];
+static unsigned sched_wake_any;
 #ifdef CTIL_SYNC_NT_RAW
 /* Per-slot kernel semaphores waited directly via ntdll.dll!NtWaitForMultipleObjects.
  * Windows 8+ CRITICAL_SECTION / CONDITION_VARIABLE internally share the single per-thread
@@ -5801,6 +5804,9 @@ static uint64_t sched_cv_wait_mask[SCHED_WAIT_WORDS];
 static HANDLE sched_nt_sem[SCHED_WHO];
 static uint32_t sched_nt_waiters[SCHED_WHO];
 static uint64_t sched_nt_wait_mask[SCHED_WAIT_WORDS];
+static uint32_t sched_nt_wake_cnt[SCHED_WHO];
+static uint64_t sched_nt_wake_mask[SCHED_WAIT_WORDS];
+static unsigned sched_nt_wake_any;
 static int sched_nt_raw_ok;
 #endif
 
@@ -5986,10 +5992,99 @@ void CTIL_N(host_sched_lock)(void)
 	sched_held = 1;
 }
 
+static int sched_cv_wake_take(uint64_t out_mask[SCHED_WAIT_WORDS], uint64_t out_all[SCHED_WAIT_WORDS])
+{
+	unsigned w;
+	if (!sched_wake_any)
+		return 0;
+	for (w = 0; w < SCHED_WAIT_WORDS; w++) {
+		out_mask[w] = sched_wake_mask[w];
+		out_all[w] = sched_wake_all_mask[w];
+		sched_wake_mask[w] = 0;
+		sched_wake_all_mask[w] = 0;
+	}
+	sched_wake_any = 0;
+	return 1;
+}
+
+static void sched_cv_wake_fire(const uint64_t mask[SCHED_WAIT_WORDS], const uint64_t all_mask[SCHED_WAIT_WORDS])
+{
+	unsigned w;
+	for (w = 0; w < SCHED_WAIT_WORDS; w++) {
+		uint64_t m = mask[w];
+		uint64_t a = all_mask[w];
+		while (m) {
+			unsigned bit = sched_ctz64(m);
+			uint32_t who = (uint32_t)(w * 64u + bit);
+			m &= m - 1u;
+			if (who < SCHED_WHO) {
+				if ((a >> bit) & 1u)
+					WakeAllConditionVariable(&sched_cv[who]);
+				else
+					WakeConditionVariable(&sched_cv[who]);
+			}
+		}
+	}
+}
+
+#ifdef CTIL_SYNC_NT_RAW
+static int sched_nt_wake_take(uint64_t out_mask[SCHED_WAIT_WORDS], uint32_t out_cnt[SCHED_WHO])
+{
+	unsigned w;
+	if (!sched_nt_wake_any)
+		return 0;
+	for (w = 0; w < SCHED_WAIT_WORDS; w++) {
+		uint64_t m = sched_nt_wake_mask[w];
+		out_mask[w] = m;
+		sched_nt_wake_mask[w] = 0;
+		while (m) {
+			unsigned bit = sched_ctz64(m);
+			uint32_t who = (uint32_t)(w * 64u + bit);
+			m &= m - 1u;
+			if (who < SCHED_WHO) {
+				out_cnt[who] = sched_nt_wake_cnt[who];
+				sched_nt_wake_cnt[who] = 0;
+			}
+		}
+	}
+	sched_nt_wake_any = 0;
+	return 1;
+}
+
+static void sched_nt_wake_fire(const uint64_t mask[SCHED_WAIT_WORDS], const uint32_t cnt[SCHED_WHO])
+{
+	unsigned w;
+	for (w = 0; w < SCHED_WAIT_WORDS; w++) {
+		uint64_t m = mask[w];
+		while (m) {
+			unsigned bit = sched_ctz64(m);
+			uint32_t who = (uint32_t)(w * 64u + bit);
+			m &= m - 1u;
+			if (who < SCHED_WHO && cnt[who] > 0 && sched_nt_sem[who])
+				ReleaseSemaphore(sched_nt_sem[who], (LONG)cnt[who], NULL);
+		}
+	}
+}
+#endif
+
 void CTIL_N(host_sched_unlock)(void)
 {
+	uint64_t cv_mask[SCHED_WAIT_WORDS];
+	uint64_t cv_all[SCHED_WAIT_WORDS];
+	int have_cv = sched_cv_wake_take(cv_mask, cv_all);
+#ifdef CTIL_SYNC_NT_RAW
+	uint64_t nt_mask[SCHED_WAIT_WORDS];
+	uint32_t nt_cnt[SCHED_WHO];
+	int have_nt = sched_nt_wake_take(nt_mask, nt_cnt);
+#endif
 	sched_held = 0;
 	LeaveCriticalSection(&sched_cs);
+	if (have_cv)
+		sched_cv_wake_fire(cv_mask, cv_all);
+#ifdef CTIL_SYNC_NT_RAW
+	if (have_nt)
+		sched_nt_wake_fire(nt_mask, nt_cnt);
+#endif
 }
 
 #ifndef CTIL_HOST_BODY_HOST_SCHED_HELD
@@ -6002,6 +6097,8 @@ uint8_t CTIL_N(host_sched_held)(void)
 void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 {
 	DWORD ms;
+	uint64_t cv_mask[SCHED_WAIT_WORDS];
+	uint64_t cv_all[SCHED_WAIT_WORDS];
 	if (who >= SCHED_WHO)
 		return;
 #ifdef CTIL_SYNC_NT_RAW
@@ -6009,10 +6106,18 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 		const struct ctil_nt_raw_api *api = ctil_nt_raw_get();
 		ctil_ntstatus_t st = 0;
 		uint32_t idx = 0;
+		uint64_t nt_mask[SCHED_WAIT_WORDS];
+		uint32_t nt_cnt[SCHED_WHO];
+		int have_cv = sched_cv_wake_take(cv_mask, cv_all);
+		int have_nt = sched_nt_wake_take(nt_mask, nt_cnt);
 		int rc;
 		sched_nt_waiter_enter(who);
 		sched_held = 0;
 		LeaveCriticalSection(&sched_cs);
+		if (have_cv)
+			sched_cv_wake_fire(cv_mask, cv_all);
+		if (have_nt)
+			sched_nt_wake_fire(nt_mask, nt_cnt);
 		rc = ctil_nt_raw_wait_multiple_status(api, &sched_nt_sem[who], 1, 0,
 						      usec ? usec : UINT64_MAX, &idx, &st);
 		EnterCriticalSection(&sched_cs);
@@ -6039,6 +6144,8 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 					ReleaseSemaphore(sched_nt_sem[i], n, NULL);
 				}
 			}
+			if (sched_nt_wake_take(nt_mask, nt_cnt))
+				sched_nt_wake_fire(nt_mask, nt_cnt);
 		}
 		sched_nt_raw_ok = 0;
 		/* Return to caller so it re-checks its condition before sleeping on CONDITION_VARIABLE;
@@ -6046,6 +6153,8 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 		return;
 	}
 #endif
+	if (sched_cv_wake_take(cv_mask, cv_all))
+		sched_cv_wake_fire(cv_mask, cv_all);
 	if (!usec) {
 		sched_cv_waiter_enter(who);
 		SleepConditionVariableCS(&sched_cv[who], &sched_cs, INFINITE);
@@ -6066,15 +6175,39 @@ void CTIL_N(host_sched_signal)(uint32_t who)
 		return;
 #ifdef CTIL_SYNC_NT_RAW
 	if (sched_nt_raw_ok && sched_nt_sem[who]) {
-		if (sched_nt_waiters[who] > 0) {
-			sched_nt_waiter_leave(who);
-			ReleaseSemaphore(sched_nt_sem[who], 1, NULL);
+		if (!sched_held) {
+			int wake = 0;
+			int raw_ok;
+			EnterCriticalSection(&sched_cs);
+			raw_ok = sched_nt_raw_ok;
+			if (raw_ok && sched_nt_waiters[who] > 0 && sched_nt_sem[who]) {
+				sched_nt_waiter_leave(who);
+				wake = 1;
+			}
+			LeaveCriticalSection(&sched_cs);
+			if (wake)
+				ReleaseSemaphore(sched_nt_sem[who], 1, NULL);
+			if (raw_ok)
+				return;
+		} else {
+			if (sched_nt_waiters[who] > 0) {
+				sched_nt_waiter_leave(who);
+				sched_nt_wake_cnt[who]++;
+				sched_nt_wake_mask[who >> 6] |= (uint64_t)1u << (who & 63u);
+				sched_nt_wake_any = 1;
+			}
+			return;
 		}
-		return;
 	}
 #endif
-	if (sched_cv_waiters[who] > 0)
+	if (!sched_held) {
 		WakeConditionVariable(&sched_cv[who]);
+		return;
+	}
+	if (sched_cv_waiters[who] > 0) {
+		sched_wake_mask[who >> 6] |= (uint64_t)1u << (who & 63u);
+		sched_wake_any = 1;
+	}
 }
 
 void CTIL_N(host_sched_broadcast)(void)
@@ -6082,31 +6215,68 @@ void CTIL_N(host_sched_broadcast)(void)
 	unsigned w;
 #ifdef CTIL_SYNC_NT_RAW
 	if (sched_nt_raw_ok) {
-		for (w = 0; w < SCHED_WAIT_WORDS; w++) {
-			uint64_t m = sched_nt_wait_mask[w];
-			sched_nt_wait_mask[w] = 0;
-			while (m) {
-				unsigned bit = sched_ctz64(m);
-				uint32_t who = (uint32_t)(w * 64u + bit);
-				m &= m - 1u;
-				if (who < SCHED_WHO && sched_nt_waiters[who] > 0 && sched_nt_sem[who]) {
-					LONG n = (LONG)sched_nt_waiters[who];
-					sched_nt_waiters[who] = 0;
-					ReleaseSemaphore(sched_nt_sem[who], n, NULL);
+		if (!sched_held) {
+			uint64_t nt_mask[SCHED_WAIT_WORDS];
+			uint32_t nt_cnt[SCHED_WHO];
+			int any = 0;
+			int raw_ok;
+			EnterCriticalSection(&sched_cs);
+			raw_ok = sched_nt_raw_ok;
+			if (raw_ok) {
+				for (w = 0; w < SCHED_WAIT_WORDS; w++) {
+					uint64_t m = sched_nt_wait_mask[w];
+					sched_nt_wait_mask[w] = 0;
+					nt_mask[w] = 0;
+					while (m) {
+						unsigned bit = sched_ctz64(m);
+						uint32_t who = (uint32_t)(w * 64u + bit);
+						m &= m - 1u;
+						if (who < SCHED_WHO && sched_nt_waiters[who] > 0 && sched_nt_sem[who]) {
+							nt_cnt[who] = sched_nt_waiters[who];
+							sched_nt_waiters[who] = 0;
+							nt_mask[w] |= (uint64_t)1u << bit;
+							any = 1;
+						}
+					}
 				}
 			}
+			LeaveCriticalSection(&sched_cs);
+			if (any)
+				sched_nt_wake_fire(nt_mask, nt_cnt);
+			if (raw_ok)
+				return;
+		} else {
+			for (w = 0; w < SCHED_WAIT_WORDS; w++) {
+				uint64_t m = sched_nt_wait_mask[w];
+				sched_nt_wait_mask[w] = 0;
+				while (m) {
+					unsigned bit = sched_ctz64(m);
+					uint32_t who = (uint32_t)(w * 64u + bit);
+					m &= m - 1u;
+					if (who < SCHED_WHO && sched_nt_waiters[who] > 0 && sched_nt_sem[who]) {
+						sched_nt_wake_cnt[who] += sched_nt_waiters[who];
+						sched_nt_waiters[who] = 0;
+						sched_nt_wake_mask[w] |= (uint64_t)1u << bit;
+						sched_nt_wake_any = 1;
+					}
+				}
+			}
+			return;
 		}
-		return;
 	}
 #endif
+	if (!sched_held) {
+		uint32_t who;
+		for (who = 0; who < SCHED_WHO; who++)
+			WakeAllConditionVariable(&sched_cv[who]);
+		return;
+	}
 	for (w = 0; w < SCHED_WAIT_WORDS; w++) {
 		uint64_t m = sched_cv_wait_mask[w];
-		while (m) {
-			unsigned bit = sched_ctz64(m);
-			uint32_t who = (uint32_t)(w * 64u + bit);
-			m &= m - 1u;
-			if (who < SCHED_WHO)
-				WakeAllConditionVariable(&sched_cv[who]);
+		if (m) {
+			sched_wake_mask[w] |= m;
+			sched_wake_all_mask[w] |= m;
+			sched_wake_any = 1;
 		}
 	}
 }
