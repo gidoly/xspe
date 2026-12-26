@@ -3193,15 +3193,138 @@
             thereis (and (variant-traps-p (car tail))
                          (some (lambda (u) (not (variant-traps-p u))) (cdr tail))))))
 
+  (defun isa-zero-gpr (isa)
+    "hardwired zero GPR index of ISA from DEFREGS (:zero or :zero-reads), or #xFFFF when none"
+    (let* ((st (and isa (core:isa-state (core:find-isa isa))))
+           (gpr (and st (find :gpr (core:find-regs st nil) :key #'core::rf-role)))
+           (z (and gpr (or (core::rf-zero gpr) (core::rf-zero-reads gpr)))))
+      (if (integerp z) z #xFFFF)))
+
+  (defun isa-gpr-width (isa)
+    "bit width of ISA's :gpr register file from DEFREGS (using model-aware rf-static-bits), or nil"
+    (let* ((st (and isa (core:isa-state (core:find-isa isa))))
+           (gpr (and st (find :gpr (core:find-regs st nil) :key #'core::rf-role)))
+           (w (and gpr (or (and (fboundp 'core::rf-static-bits) (core::rf-static-bits isa gpr))
+                           (core::rf-width gpr)))))
+      (when (integerp w) w)))
+
+  (defun cfold-strip-wrap (expr gw)
+    "Strip (WRAP n x) only when n >= GW so narrow inner wraps are never discarded."
+    (if (and (consp expr) (symbolp (car expr))
+             (string= (symbol-name (car expr)) "WRAP")
+             (= (length expr) 3)
+             (integerp (second expr)) (>= (second expr) gw))
+        (cfold-strip-wrap (third expr) gw)
+        expr))
+
+  (defun cfold-pure-expr-p (expr field-names)
+    "true when EXPR uses only integer literals, decoded FIELD-NAMES, and pure static arithmetic ops"
+    (cond
+      ((integerp expr) t)
+      ((symbolp expr) (and (member expr field-names :test #'eq) t))
+      ((consp expr)
+       (and (symbolp (car expr))
+            (member (symbol-name (car expr))
+                    '("+" "-" "*" "ASH" "LOGAND" "LOGIOR" "LOGXOR" "LOGNOT"
+                      "SEXT" "WRAP" "LDB" "BYTE" "BIT-FIELD" "BIT-AT")
+                    :test #'string=)
+            (every (lambda (a) (cfold-pure-expr-p a field-names)) (cdr expr))))
+      (t nil)))
+
+  (defun cfold-unwrap-zreg-read (expr gw)
+    "if EXPR (stripped of >= GW WRAP) is (:REG r) or (IF (= r z) 0 (:REG r)), return (values r z); else (values nil nil)"
+    (let ((e (cfold-strip-wrap expr gw)))
+      (cond
+        ((and (consp e) (eq (car e) :reg) (symbolp (second e))) (values (second e) nil))
+        ((and (consp e) (eq (car e) 'if) (= (length e) 4) (eql (third e) 0)
+              (consp (second e)) (symbolp (car (second e)))
+              (member (symbol-name (car (second e))) '("=" "EQL") :test #'string=)
+              (= (length (second e)) 3)
+              (symbolp (second (second e))) (integerp (third (second e))))
+         (let ((rhs (cfold-strip-wrap (fourth e) gw)))
+           (if (and (consp rhs) (eq (car rhs) :reg) (eq (second rhs) (second (second e))))
+               (values (second (second e)) (third (second e)))
+               (values nil nil))))
+        (t (values nil nil)))))
+
+  (defun cfold-unwrap-zreg-write (rd expr gw)
+    "if EXPR is (IF (= rd z) (:REG rd) val), return (values val z); else (values expr nil)"
+    (if (and (symbolp rd) (consp expr) (eq (car expr) 'if) (= (length expr) 4)
+             (consp (second expr)) (symbolp (car (second expr)))
+             (member (symbol-name (car (second expr))) '("=" "EQL") :test #'string=)
+             (= (length (second expr)) 3)
+             (eq (second (second expr)) rd) (integerp (third (second expr)))
+             (equal (cfold-strip-wrap (third expr) gw) (list :reg rd)))
+        (values (fourth expr) (third (second expr)))
+        (values expr nil)))
+
+  (defun insn-const-add-imm (insn)
+    "if INSN's DEFINSN semantics is a pure full-width single-GPR addition Rd = wrap(gw, Rn + imm)
+     with no flags, memory, or control-flow effects, return (values rd rn imm-expr gw read-z write-z); else nil"
+    (let* ((isa (insn-isa insn))
+           (gw (isa-gpr-width isa))
+           (hbits (host-layer (rec-host-key) :word-bits))
+           (field-names (mapcar #'first (insn-fields insn))))
+      (when (and gw (member gw '(32 64)) (integerp hbits) (<= gw hbits))
+        (let* ((isel::*pure-fns* (isel::guest-readers isa))
+               (isel::*field-widths* (isel::guest-field-widths isa insn))
+               (isel::*static-split-depth* 16)
+               (raw (ignore-errors (isel::guest-writes insn nil))))
+          (when (and raw (= (length raw) 1)
+                     (consp (caar raw)) (eq (caaar raw) :reg) (symbolp (second (caar raw))))
+            (let ((rd (second (caar raw))))
+              (multiple-value-bind (val write-z) (cfold-unwrap-zreg-write rd (cdr (first raw)) gw)
+                (let ((e (cfold-strip-wrap val gw)))
+                  ;; Only match full-width WRAP gw (never narrow 32-bit add on 64-bit GPR)
+                  (when (and (consp val) (symbolp (car val)) (string= (symbol-name (car val)) "WRAP")
+                             (eql (second val) gw)
+                             (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "+")
+                             (or (= (length e) 3) (and (= (length e) 4) (eql (fourth e) 0))))
+                    (multiple-value-bind (rn read-z) (cfold-unwrap-zreg-read (second e) gw)
+                      (let ((imm (third e)))
+                        (when (and rn (cfold-pure-expr-p imm field-names))
+                          (values rd rn imm gw read-z write-z)))))))))))))
+
+  (defun variant-non-leaf-gpr-write-p (writes)
+    "true when WRITES is a single non-leaf, non-NOP (:gpr ... :i64) write (candidate for ADD-imm fold)"
+    (and (= (length writes) 1)
+         (let* ((w (first writes)) (tgt (car w)) (plan (cdr w)))
+           (and (consp tgt) (eq (car tgt) :gpr)
+                (eq (plan-kind tgt plan) :i64)
+                (not (static-leaf-expr-p plan))
+                (not (plan-same plan tgt))))))
+
+  (defun variant-const-producer (writes gw)
+    "if WRITES is a pure single-GPR static-constant :i64 write (e.g. ADRP/ADR/MOVZ/AUIPC/LUI/LIS)
+     with no trap, call, store, flag, or NPC write and guest width <= host word bits, return (values rd const-expr)"
+    (let ((hbits (host-layer (rec-host-key) :word-bits)))
+      (when (and gw (integerp hbits) (<= gw hbits)
+                 (= (length writes) 1)
+                 (let* ((w (first writes)) (tgt (car w)) (plan (cdr w)))
+                   (and (consp tgt) (eq (car tgt) :gpr)
+                        (eq (plan-kind tgt plan) :i64)
+                        (not (plan-same plan tgt))
+                        (static-leaf-expr-p plan))))
+        (let ((w (first writes)))
+          (values (second (car w)) (second (cdr w)))))))
+
   (defun gen-emitter (fn insn variants)
     "(FN insn emit) for INSN's VARIANTS ((cost guards writes assume) ...):
      the first whose guards hold emits (EMIT) or counts its registers -> t;
      none -> nil. A variant under a contract counts itself when it emits
      (*REC-CONTRACT-NATIVES*)"
     (let* ((fields (insn-fields insn)) (isel::*prove-isa* (insn-isa insn))
+           (zero-gpr (isa-zero-gpr (insn-isa insn)))
+           (isa-gw (isa-gpr-width (insn-isa insn)))
            ;; the barriers an access with an order of its own asks for (core's order.lisp)
            (ordered (mapcar (lambda (m) (and (/= m 0) `((rec-emit-order ,m)))) (multiple-value-list (insn-ordering insn))))
-           (fit (remove-if-not #'variant-fits-p variants)))
+           (fit (remove-if-not #'variant-fits-p variants))
+           (add-imm (when (and (null (first ordered)) (null (second ordered))
+                               (some (lambda (v)
+                                       (and (not (variant-traps-p v)) (not (variant-vec-p v))
+                                            (variant-non-leaf-gpr-write-p (third v))))
+                                     fit))
+                      (multiple-value-list (insn-const-add-imm insn)))))
       `(defun ,fn (insn emit)
          (declare (type ,*rec-gen-word-type* insn) (ignorable insn))
          (let ((isel::pc *rec-insn-pc*) ,@*rec-statics*
@@ -3214,13 +3337,33 @@
                      for fallback = (and (variant-traps-p v)
                                          (find-if-not #'variant-traps-p (cdr tail)))
                      collect (multiple-value-bind (emit count vars) (gen-variant (third v) (and fallback t))
-                               (let ((seeds (remove-if-not #'isel::seed-guard-p (second v)))
-                                     (contract (some #'isel::contract-guard-p (second v)))
-                                     (mode-pre (gen-variant-mode-prefix v))
-                                     (fb-count (when fallback
-                                                 (multiple-value-bind (fe fc fv) (gen-variant (third fallback))
-                                                   (declare (ignore fe fv))
-                                                   fc))))
+                               (let* ((seeds (remove-if-not #'isel::seed-guard-p (second v)))
+                                      (contract (some #'isel::contract-guard-p (second v)))
+                                      (mode-pre (gen-variant-mode-prefix v))
+                                      (fb-count (when fallback
+                                                  (multiple-value-bind (fe fc fv) (gen-variant (third fallback))
+                                                    (declare (ignore fe fv))
+                                                    fc)))
+                                      (pure-v (and (null (first ordered)) (null (second ordered))
+                                                   (null seeds) (not (variant-traps-p v))
+                                                   (not (variant-vec-p v))))
+                                      (prod (when pure-v
+                                              (multiple-value-list (variant-const-producer (third v) isa-gw))))
+                                      (prod-rd (first prod))
+                                      (prod-expr (second prod))
+                                      ;; Never attach ADD-imm fold to empty/NOP/plan-same or static-const producer variants
+                                      (can-fold (and pure-v (not prod-rd) (first add-imm)
+                                                     (variant-non-leaf-gpr-write-p (third v))))
+                                      (fold-rd (and can-fold (first add-imm)))
+                                      (fold-rn (and can-fold (second add-imm)))
+                                      (fold-imm (and can-fold (third add-imm)))
+                                      (fold-gw (and can-fold (fourth add-imm)))
+                                      (fold-rz (and can-fold (fifth add-imm)))
+                                      (fold-wz (and can-fold (sixth add-imm)))
+                                      (body (if seeds (seeded-emit seeds emit) emit))
+                                      (post-const (if prod-rd
+                                                      `((rec-note-const-gpr ,prod-rd (wrap 64 ,prod-expr) ,zero-gpr))
+                                                      '((rec-clear-const-gpr)))))
                                  `((and ,@(variant-cond-guards v))
                                    (if emit
                                        (let ,(mapcar (lambda (v) `(,(car v) 0)) vars)
@@ -3231,7 +3374,21 @@
                                          ,@(and contract '((setq *rec-contract-natives* (+ *rec-contract-natives* 1))))
                                          ,@(and (variant-vec-p v) '((rec-vec-begin)))
                                          ,@mode-pre
-                                         ,@(if seeds (seeded-emit seeds emit) emit)
+                                         ,@(if fold-rd
+                                               `((if (and (= *rec-aot* 0) (rec-const-sure-p)
+                                                          ,@(when fold-rz `((/= ,fold-rn ,fold-rz)))
+                                                          ,@(when fold-wz `((/= ,fold-rd ,fold-wz)))
+                                                          (= *rec-last-const-gpr* ,fold-rn))
+                                                     (let* ((folded (wrap ,fold-gw (+ *rec-last-const-val* ,fold-imm)))
+                                                            (want (rec-gpr-want ,fold-rd))
+                                                            (r (rec-const-in-want folded want)))
+                                                       (declare (type u64 folded) (type u8 want r))
+                                                       (rec-gpr-out ,fold-rd r)
+                                                       (rec-temp-free r 255)
+                                                       (setq *rec-const-folds* (+ *rec-const-folds* 1))
+                                                       (rec-note-const-gpr ,fold-rd folded ,zero-gpr))
+                                                     (progn ,@body ,@post-const)))
+                                               (append body post-const))
                                          ,@(second ordered))
                                        (progn ,@count ,@fb-count))
                                    t))))
@@ -3306,8 +3463,9 @@
   (*rec-store-pending* u8)
   ;; what the block's end reads of a branch
   (*rec-npc-set* u8) (*rec-writes-npc* u8) (*rec-no-sync* u8) (*rec-two-ways* u8)
-  ;; the counts of what was written
-  (*rec-field-commits* u64) (*rec-field-dead* u64) (*rec-contract-natives* u64))
+  ;; the counts of what was written and Pass-2 constant-GPR fold TLS state
+  (*rec-field-commits* u64) (*rec-field-dead* u64) (*rec-contract-natives* u64)
+  (*rec-last-const-gpr* u16) (*rec-last-const-val* u64) (*rec-const-folds* u64))
 
 (defmacro define-rec-refused (name isa)
   "(NAME ix): say, once an instruction, that the emitter of ISA's instruction IX (its decoder's index) was taken

@@ -1332,6 +1332,7 @@
              (declare (type u64 at) (type u32 i insn) (type u8 prev) (ignorable prev))
              (let ((kind (,kind insn)))
                (setq ,branches (+ ,branches 1))
+               (rec-clear-const-gpr)
                (setq *rec-br* 1 *rec-br-pc* (wrap 32 at) *rec-br-target* (wrap 32 (,target insn (wrap 32 at)))
                      *rec-br-reg* (if (/= (logand kind 8) 0) 1 0)
                      *rec-br-exit* (cond ((/= (logand kind 8) 0) 0)

@@ -789,6 +789,37 @@
   "0 while a glue asks an emitter only whether an instruction is native and what it notes (a32x86.lisp's
    liveness), counting none of its registers")
 
+(declaim (type u16 *rec-last-const-gpr*)
+         (type u64 *rec-last-const-val* *rec-const-folds*)
+         (type u8 *rec-pred-uncond*))
+(define-tls *rec-last-const-gpr* *rec-last-const-val* *rec-const-folds* *rec-pred-uncond*)
+(defparameter *rec-last-const-gpr* #xFFFF
+  "guest GPR holding a known static constant from the immediately preceding instruction, or #xFFFF for none")
+(defparameter *rec-last-const-val* 0
+  "64-bit constant value known to be in *REC-LAST-CONST-GPR*")
+(defparameter *rec-const-folds* 0
+  "count of 2-instruction constant-base ADD-imm folds performed in Pass 2")
+(defparameter *rec-pred-uncond* 1
+  "1 when the instruction being emitted executes unconditionally (0 when predicated)")
+
+(declaim (notinline rec-const-sure-p))
+(defun rec-const-sure-p ()
+  "true when the instruction being emitted executes unconditionally (predicated guests set *rec-pred-uncond*)"
+  (= *rec-pred-uncond* 1))
+
+(defun rec-clear-const-gpr ()
+  "invalidate the 1-entry Pass-2 constant-GPR fact"
+  (setq *rec-last-const-gpr* #xFFFF)
+  nil)
+
+(defun rec-note-const-gpr (g val zero-gpr)
+  "record that guest GPR G now holds static constant VAL (unless G is ZERO-GPR, AOT, or predicated)"
+  (declare (type u16 g zero-gpr) (type u64 val))
+  (if (and (= *rec-aot* 0) (rec-const-sure-p) (< g *rec-gprs-held*) (/= g zero-gpr))
+      (setq *rec-last-const-gpr* g *rec-last-const-val* val)
+      (setq *rec-last-const-gpr* #xFFFF))
+  nil)
+
 (defun rec-count (g)
   "count a use of guest GPR G (the translator's first pass; none for one no
    host register may hold, a loaded value's among them)"
@@ -865,6 +896,7 @@
 (defun rec-gpr-out (g r)
   "guest GPR G = host register R"
   (declare (type u16 g) (type u8 r))
+  (when (= g *rec-last-const-gpr*) (setq *rec-last-const-gpr* #xFFFF))
   (let ((a (aref *rec-alias* g)))
     (if (/= a +no-reg+)
         (progn (rec-mov a r)
@@ -925,6 +957,7 @@
   nil)
 
 (defun rec-load-hot ()
+  (rec-clear-const-gpr)
   (dotimes (g *rec-gprs-held*)
     (when (/= (aref *rec-alias* g) +no-reg+)
       (rec-load-gpr (aref *rec-alias* g) g)))
@@ -933,6 +966,7 @@
   nil)
 
 (defun rec-load-hot-entry ()
+  (rec-clear-const-gpr)
   (dotimes (g *rec-gprs-held*)
     (when (/= (aref *rec-alias* g) +no-reg+)
       (rec-load-gpr (aref *rec-alias* g) g)))
@@ -1324,7 +1358,8 @@
         *rec-scold-n* 0 *rec-tcold-n* 0 *rec-fp-cur-word* *rec-fp-chain-word* *rec-pc-preloaded* 0
         *rec-br-capture* #xFFFFFFFF *rec-br-kept* 0
         *rec-exit-probes* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
-        *rec-blk-known* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0)
+        *rec-blk-known* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0
+        *rec-last-const-gpr* #xFFFF *rec-last-const-val* 0 *rec-pred-uncond* 1)
   (rec-choose-saved)
   (when (= *rec-aot* 0)
     (rec-emit-epilogue))
@@ -1581,6 +1616,7 @@
         (when (and (= *rec-aot* 1) (rec-aot-own-p insn))
           (return-from rec-emit-fallback (rec-aot-own pc i insn)))
         (setq *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
+        (rec-clear-const-gpr)
         (rec-flush-dirty)
         (let ((saved-fp *rec-fp-cur-word*))
           (declare (type u32 saved-fp))
