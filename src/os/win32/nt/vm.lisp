@@ -592,31 +592,38 @@
   (declare (type u64 ret size-ptr req size) (type u32 type protect))
   (let* ((commit (/= (logand type +vm-commit-flag+) 0))
          (reserve (/= (logand type +vm-reserve-flag+) 0))
-         (n (vm-up size +vm-page+))
          (state (if commit +vm-committed+ +vm-reserved+))
          (prot (if commit protect 0))
          (cflag (if commit 1 0))
+         (n 0)
          (b 0))
     (declare (type u64 n b) (type u32 state prot cflag))
     (cond ((= req 0)
-           (setq b (if (/= (logand type +vm-top-down-flag+) 0) (vm-gap-down n) (vm-gap-up n)))
-           (if (= b 0)
+           (if (> size (- +vm-hi+ +vm-lo+))
+               +status-invalid-parameter+
                (progn
-                 ;; named: the guest's 1.75 GiB of regions (+VM-LO+ to +VM-HI+) has no gap of N bytes
-                 (when (= (aref *vm-said* 20) 0)
-                   (setf (aref *vm-said* 20) 1)
-                   (say 0 "win32: NtAllocateVirtualMemory of " (hex n 1) " bytes (type " (hex type 1)
-                        "): no free range of the regions, STATUS_NO_MEMORY")
-                   ;; the regions then, for --log 2: what fills the space
-                   (dotimes (i *vm-n*)
-                     (when (>= (vm-end i) +vm-lo+)
-                       (say 2 "win32:   region " (hex (aref *vm-base* i) 8) "-" (hex (vm-end i) 8) " of "
-                            (hex (aref *vm-alloc* i) 8) " state " (hex (aref *vm-state* i) 1) " type "
-                            (hex (aref *vm-type* i) 1)))))
-                 +status-no-memory+)
-               (vm-alloc-done ret size-ptr b n cflag (vm-claim b n state prot protect))))
+                 (setq n (vm-up size +vm-page+))
+                 (setq b (if (/= (logand type +vm-top-down-flag+) 0) (vm-gap-down n) (vm-gap-up n)))
+                 (if (= b 0)
+                     (progn
+                       ;; named: the guest's 1.75 GiB of regions (+VM-LO+ to +VM-HI+) has no gap of N bytes
+                       (when (= (aref *vm-said* 20) 0)
+                         (setf (aref *vm-said* 20) 1)
+                         (say 0 "win32: NtAllocateVirtualMemory of " (hex n 1) " bytes (type " (hex type 1)
+                              "): no free range of the regions, STATUS_NO_MEMORY")
+                         ;; the regions then, for --log 2: what fills the space
+                         (dotimes (i *vm-n*)
+                           (when (>= (vm-end i) +vm-lo+)
+                             (say 2 "win32:   region " (hex (aref *vm-base* i) 8) "-" (hex (vm-end i) 8) " of "
+                                  (hex (aref *vm-alloc* i) 8) " state " (hex (aref *vm-state* i) 1) " type "
+                                  (hex (aref *vm-type* i) 1)))))
+                       +status-no-memory+)
+                     (vm-alloc-done ret size-ptr b n cflag (vm-claim b n state prot protect))))))
+          ((or (> req +vm-hi+) (> size (- +vm-hi+ req)))
+           +status-invalid-parameter+)
           (reserve
            (setq b (vm-down req +vm-gran+))
+           (setq n (- (vm-up (+ req size) +vm-page+) b))
            (if (vm-free-range-p b n)
                (vm-alloc-done ret size-ptr b n cflag (vm-claim b n state prot protect))
                (progn (say 2 "win32: NtAllocateVirtualMemory: the reserve at " (hex b 8) " of " (hex n 1)
@@ -624,6 +631,7 @@
                       +status-conflicting-addresses+)))
           (t
            (setq b (vm-down req +vm-page+))
+           (setq n (- (vm-up (+ req size) +vm-page+) b))
            (cond ((vm-free-range-p b n)
                   (vm-alloc-done ret size-ptr b n cflag (vm-claim b n state prot protect)))
                  ((and (vm-covered-p b n +vm-reserved+) (vm-all-private-p b n))

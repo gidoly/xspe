@@ -232,6 +232,25 @@
   (cjh-check 2062 (mem-read 8 *prog-path*) 46)       ; '.'
   (cjh-check 2063 (mem-read 8 (+ *prog-path* 1)) 47) ; '/'
   (cjh-check 2064 (mem-read 8 (+ *prog-path* 2)) 97) ; 'a'
+  ;; Lowered C99 check for vm-allocate u64 wraparound (req=0 and req!=0) and unaligned MEM_COMMIT
+  (let ((ret #x249000) (szp #x249008))
+    (declare (type u64 ret szp))
+    (mem-write 64 ret 0 :le)
+    (mem-write 64 szp #xFFFFFFFFFFFFFFFF :le)
+    (cjh-check 2070 (vm-allocate ret szp 0 +vm-reserve-flag+ 4) +status-invalid-parameter+)
+    (mem-write 64 ret 0 :le)
+    (mem-write 64 szp #x10000 :le)
+    (cjh-check 2071 (vm-allocate ret szp 0 +vm-reserve-flag+ 4) 0)
+    (let ((vbase (mem-read 64 ret :le)))
+      (declare (type u64 vbase))
+      (mem-write 64 ret vbase :le)
+      (mem-write 64 szp #xFFFFFFFFFFFFFFFF :le)
+      (cjh-check 2072 (vm-allocate ret szp 0 +vm-commit-flag+ 4) +status-invalid-parameter+)
+      (mem-write 64 ret (+ vbase #xF00) :le)
+      (mem-write 64 szp #x200 :le)
+      (cjh-check 2073 (vm-allocate ret szp 0 +vm-commit-flag+ 4) 0)
+      (cjh-check 2074 (mem-read 64 ret :le) vbase)
+      (cjh-check 2075 (mem-read 64 szp :le) #x2000)))
   (when (= *cjh-fail* 0)
     (say 0 "PASS: win32 CRT/MMIO host-path jail"))
   nil)

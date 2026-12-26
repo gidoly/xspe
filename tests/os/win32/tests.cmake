@@ -245,6 +245,29 @@ add_test(NAME win32_audit5165 COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/w
          ${PROJECT_SOURCE_DIR}/src/os/win32/dll/dinput8.lisp
          ${CMAKE_CURRENT_LIST_DIR}/audit5165.lisp)
 set_tests_properties(win32_audit5165 PROPERTIES PASS_REGULAR_EXPRESSION "PASS: win32 audit 5165" FAIL_REGULAR_EXPRESSION "FAIL:")
+# - win32_5176: file data-loss fixes, transitive LoadLibrary, unaligned VirtualAlloc(MEM_COMMIT),
+#   and CreateWindowEx(WS_POPUP) without a parent (Refs #5176)
+add_test(NAME win32_5176 COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
+         ${XSPE_CORE} ${XSPE_X86} ${XSPE_CORE_ADDRSPACE}
+         ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+         ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/lib/window.lisp
+         ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp
+         ${PROJECT_SOURCE_DIR}/src/sys/x64/package.lisp ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp
+         ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/pe.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/package.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/win32.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/types.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/thread.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/context.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/vm.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/sync.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/file.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/pipe.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/reg.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/sysinfo.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/dlls.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/process.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/wnd.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/ntdll.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/kernelbase.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/ucrtbase.lisp
+         ${CMAKE_CURRENT_LIST_DIR}/files_vm_ldr.lisp)
+set_tests_properties(win32_5176 PROPERTIES PASS_REGULAR_EXPRESSION "PASS: win32 5176 files/vm/wnd/ldr" FAIL_REGULAR_EXPRESSION "FAIL:")
 # - win32_smoke: a minimal PE32+ executable built by mkwin32.c runs in the win32 kit with virtual DLLs
 #   (API-set import, stdout via WriteFile, exit status 42) and a faulting executable exits non-zero
 if(XSPE_MACHINE STREQUAL "win32" AND TARGET ${XSPE_PREFIX})

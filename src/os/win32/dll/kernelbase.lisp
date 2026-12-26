@@ -1141,28 +1141,47 @@
   "MoveFile / MoveFileEx: copy source to destination then remove source (host has no rename)"
   (declare (type u64 src-w dst-w) (type u32 flags))
   (cond ((or (= src-w 0) (= dst-w 0)) (w32-set-last-error 87) 0)
-        (t (let ((hs (kb-create-file-w src-w #x80000000 7 3 0))) ; GENERIC_READ, OPEN_EXISTING
-             (declare (type u64 hs))
-             (if (= hs #xFFFFFFFFFFFFFFFF)
-                 0
-                 (let* ((disp (if (/= (logand flags 1) 0) 2 1)) ; MOVEFILE_REPLACE_EXISTING ? CREATE_ALWAYS : CREATE_NEW
-                        (hd (kb-create-file-w dst-w #x40000000 0 disp 0)))
-                   (declare (type u32 disp) (type u64 hd))
-                   (cond ((= hd #xFFFFFFFFFFFFFFFF) (obj-close hs) 0)
-                         (t
-                          (let ((cbuf (kb-find-buf)) (ok 1) (done 0) (cnt (kb-li)))
-                            (declare (type u64 cbuf cnt) (type u32 ok done))
-                            (loop while (and (= ok 1) (= done 0)) do
-                              (if (= (kb-read-file hs cbuf 4096 cnt 0) 0)
-                                  (setq ok 0)
-                                  (let ((got (mem-read 32 cnt :le)))
-                                    (declare (type u32 got))
-                                    (if (= got 0)
-                                        (setq done 1)
-                                        (when (= (kb-write-file hd cbuf got cnt 0) 0) (setq ok 0))))))
-                            (obj-close hd)
-                            (obj-close hs)
-                            (if (= ok 1) (kb-delete-file-w src-w) 0))))))))))
+        (t
+         (let ((hs (kb-create-file-w src-w #x80000000 7 3 0))) ; GENERIC_READ, OPEN_EXISTING
+           (declare (type u64 hs))
+           (if (= hs #xFFFFFFFFFFFFFFFF)
+               0
+               ;; Compare resolved canonical host paths (case-insensitively) so \\?\ / .. / case
+               ;; aliases of the same file are caught before opening destination with CREATE_ALWAYS.
+               (let* ((sslot (file-of hs))
+                      (spath (aref *fo-path* sslot))
+                      (slen (aref *fo-plen* sslot))
+                      (ntb (kb-wpath1))
+                      (nbytes (kb-dos-to-nt-w dst-w ntb 4000))
+                      (oa (kb-init-oa (kb-oa) (kb-us) ntb nbytes))
+                      (dlen (file-oa-path oa +fs-out+))
+                      (same (if (and (> slen 0) (> dlen 0) (= slen (wrap 32 dlen))) 1 0)))
+                 (declare (type u32 sslot slen nbytes same) (type u64 spath ntb oa) (type s32 dlen))
+                 (when (= same 1)
+                   (dotimes (i slen)
+                     (when (/= (upcase8 (mem-read 8 (+ spath i)))
+                               (upcase8 (mem-read 8 (+ +fs-out+ i))))
+                       (setq same 0))))
+                 (cond ((= same 1) (obj-close hs) (w32-set-last-error 0) 1)
+                       (t
+                        (let* ((disp (if (/= (logand flags 1) 0) 2 1)) ; MOVEFILE_REPLACE_EXISTING ? CREATE_ALWAYS : CREATE_NEW
+                               (hd (kb-create-file-w dst-w #x40000000 0 disp 0)))
+                          (declare (type u32 disp) (type u64 hd))
+                          (cond ((= hd #xFFFFFFFFFFFFFFFF) (obj-close hs) 0)
+                                (t
+                                 (let ((cbuf (kb-find-buf)) (ok 1) (done 0) (cnt (kb-li)))
+                                   (declare (type u64 cbuf cnt) (type u32 ok done))
+                                   (loop while (and (= ok 1) (= done 0)) do
+                                     (if (= (kb-read-file hs cbuf 4096 cnt 0) 0)
+                                         (setq ok 0)
+                                         (let ((got (mem-read 32 cnt :le)))
+                                           (declare (type u32 got))
+                                           (if (= got 0)
+                                               (setq done 1)
+                                               (when (= (kb-write-file hd cbuf got cnt 0) 0) (setq ok 0))))))
+                                   (obj-close hd)
+                                   (obj-close hs)
+                                   (if (= ok 1) (kb-delete-file-w src-w) 0)))))))))))))
 
 ;; Directory enumeration (FindFirstFile / FindNextFile / FindClose)
 (defun kb-fill-find-data (entry out wide)
@@ -1483,15 +1502,29 @@
                 (m (module-of-key key)))
            (declare (type u32 nbuf nlen) (type u64 key) (type (signed-byte 32) m))
            (when (and (< m 0) (= load-disk 1))
-             (let ((fbuf (+ +buf-base+ #x91500)))
-               (declare (type u32 fbuf))
+             (let ((fbuf (+ +buf-base+ #x91500))
+                   (start *mod-count*))
+               (declare (type u32 fbuf start))
                (let ((flen (dll-file-name nbuf nlen fbuf)))
                  (declare (type u32 flen))
                  (setq m (load-dll fbuf flen))
                  (when (>= m 0)
-                   (pe-link (wrap 32 m))
-                   (vm-note-image (aref *mod-base* m) (aref *mod-size* m))
-                   (module-attach (wrap 32 m))))))
+                   (let ((k start))
+                     (declare (type u32 k))
+                     (loop while (< k *mod-count*) do
+                       (pe-link k)
+                       (setq k (+ k 1))))
+                   (let ((end *mod-count*))
+                     (declare (type u32 end))
+                     (loop for k from start below end do
+                       (vm-note-image (aref *mod-base* k) (aref *mod-size* k)))
+                     ;; Attach newly loaded modules in reverse load order (matching w32-start in nt/process.lisp:347,
+                     ;; since load-dll appends a module before recursively loading its dependencies via load-deps-of).
+                     (let ((k end))
+                       (declare (type u32 k))
+                       (loop while (> k start) do
+                         (setq k (- k 1))
+                         (module-attach k))))))))
            (when (< m 0)
              ;; Materialize virtual DLL as real PE32+ module so GetProcAddress/GetModuleHandle work
              (let ((fbuf (+ +buf-base+ #x91500)))
