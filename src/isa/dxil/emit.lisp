@@ -2302,7 +2302,8 @@
                                                (or (= (dxm-stage m) +dxil-stage-vs+) (= (dxm-stage m) +dxil-stage-gs+)))
                                           #x10000 0)
                                       (if (= (dxm-uses-i64 m) 1) #x100000 0)
-                                      (if (= (dxm-uses-wave m) 1) #x80000 0))))
+                                      (if (= (dxm-uses-wave m) 1) #x80000 0)
+                                      (if (dxil-vs-vp-rt-p m) #x200 0))))
                      (declare (type (unsigned-byte 64) shf))
                      (if (or (= (dxm-stage m) +dxil-stage-cs+) (/= shf 0))
                          (dxil-const-i64 m shf)
@@ -2817,9 +2818,18 @@
       (dotimes (k pad) (dxil-out-byte m 0))))
   0)
 
+(defun dxil-vs-vp-rt-p (m)
+  "T when M is a vertex shader outputting SV_RenderTargetArrayIndex (sv 4) or SV_ViewportArrayIndex (sv 5)"
+  (declare (type dxil-module m))
+  (and (= (dxm-stage m) +dxil-stage-vs+)
+       (dotimes (i (dxm-sig-out-n m) nil)
+         (let ((sv (aref (dxm-sig-out-sysval m) i)))
+           (declare (type (unsigned-byte 8) sv))
+           (when (or (= sv 4) (= sv 5)) (return t))))))
+
 (defun dxil-features (m)
   "the feature word of M's container (SFI0), any stage: 64-bit integers, wave operations, a typed UAV load of additional
-   formats, a UAV in a vertex or geometry shader; the module's own shader flags name the same"
+   formats, a UAV in a vertex or geometry shader, or VS viewport/RT array index; the module's own shader flags name the same"
   (declare (type dxil-module m))
   (let ((uav (if (> (dxm-uav-count m) 0) 1 0)) (tex-uav 0))
     (declare (type (unsigned-byte 1) uav tex-uav))
@@ -2829,6 +2839,7 @@
         (when (= (aref (dxm-res-shape m) r) +dxil-shape-tex2d+) (setq tex-uav 1))))
     (logior (if (= (dxm-uses-i64 m) 1) #x8000 0)
             (if (= (dxm-uses-wave m) 1) #x4000 0)
+            (if (dxil-vs-vp-rt-p m) #x2000 0)
             (if (= tex-uav 1) #x0800 0)
             (if (and (= uav 1) (or (= (dxm-stage m) +dxil-stage-vs+) (= (dxm-stage m) +dxil-stage-gs+))) #x0004 0))))
 

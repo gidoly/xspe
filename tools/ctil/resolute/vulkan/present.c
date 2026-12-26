@@ -2159,12 +2159,12 @@ static int make_device(void)
 			? VK_TRUE : VK_FALSE;
 	f2.features.textureCompressionETC2 =
 		!key_off("textureCompressionETC2") && KIT_VK_FEATURE_TEXTURE_COMPRESSION_ETC2 && has.textureCompressionETC2 ? VK_TRUE : VK_FALSE;
-	f12.samplerMirrorClampToEdge =
-		KIT_VK_FEATURE_SAMPLER_MIRROR_CLAMP_TO_EDGE && has12.samplerMirrorClampToEdge ? VK_TRUE : VK_FALSE;
-	f12.samplerFilterMinmax =
-		KIT_VK_FEATURE_SAMPLER_FILTER_MINMAX && has12.samplerFilterMinmax ? VK_TRUE : VK_FALSE;
-	f2.features.shaderClipDistance =
-		KIT_VK_FEATURE_SHADER_CLIP_DISTANCE && has.shaderClipDistance ? VK_TRUE : VK_FALSE; /* translated vertex programs */
+	f12.samplerMirrorClampToEdge = KIT_VK_FEATURE_SAMPLER_MIRROR_CLAMP_TO_EDGE && has12.samplerMirrorClampToEdge ? VK_TRUE : VK_FALSE;
+	f12.samplerFilterMinmax = KIT_VK_FEATURE_SAMPLER_FILTER_MINMAX && has12.samplerFilterMinmax ? VK_TRUE : VK_FALSE;
+	f12.shaderOutputLayer = has12.shaderOutputLayer;
+	f12.shaderOutputViewportIndex = has12.shaderOutputViewportIndex;
+	f2.features.multiViewport = has.multiViewport;
+	f2.features.shaderClipDistance = KIT_VK_FEATURE_SHADER_CLIP_DISTANCE && has.shaderClipDistance ? VK_TRUE : VK_FALSE; /* translated vertex programs */
 	/* the GS's rasterizer (raster.lisp's 32-bit memory) needs it; asked of this device, not the build's */
 	f2.features.robustBufferAccess = !key_off("robustBufferAccess") ? has.robustBufferAccess : VK_FALSE;
 	f2.features.independentBlend = has.independentBlend;
