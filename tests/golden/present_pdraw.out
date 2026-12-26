@@ -212,4 +212,5 @@ ok vk present-format-compare-p nil for R16_UNORM
 ok vk present-format-compare-p nil for R8G8B8A8_UNORM
 ok vk present-format-compare-p nil for R32_UINT
 ok vk present-format-compare-p nil for R8G8B8A8_SRGB
+ok vk present-vk-storage-format maps 1..11 + unsupported
 [exit 0]

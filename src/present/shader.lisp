@@ -258,14 +258,19 @@
                   h)))))))
 
 (defun present-vk-storage-format (vk)
-  "SPIR-V ImageFormat id for storage images of VkFormat VK without shaderStorageImageExtendedFormats
-   (Rgba32f 1, Rgba16f 2, R32f 3, Rgba8 4, Rgba8Snorm 5; 0 for another)"
+  "SPIR-V ImageFormat id (1..11) for storage images of VkFormat VK (0 for unsupported)"
   (declare (type u32 vk))
   (cond ((= vk (vk-value VK_FORMAT_R32G32B32A32_SFLOAT)) 1)
         ((= vk (vk-value VK_FORMAT_R16G16B16A16_SFLOAT)) 2)
         ((= vk (vk-value VK_FORMAT_R32_SFLOAT)) 3)
         ((or (= vk (vk-value VK_FORMAT_R8G8B8A8_UNORM)) (= vk (vk-value VK_FORMAT_R8G8B8A8_SRGB))) 4)
         ((= vk (vk-value VK_FORMAT_R8G8B8A8_SNORM)) 5)
+        ((= vk (vk-value VK_FORMAT_R32_UINT)) 6)
+        ((= vk (vk-value VK_FORMAT_R32_SINT)) 7)
+        ((= vk (vk-value VK_FORMAT_R32G32B32A32_UINT)) 8)
+        ((= vk (vk-value VK_FORMAT_R32G32B32A32_SINT)) 9)
+        ((= vk (vk-value VK_FORMAT_R16G16B16A16_UINT)) 10)
+        ((= vk (vk-value VK_FORMAT_R8G8B8A8_UINT)) 11)
         (t 0)))
 
 (defun present-vk-compute-writes (mask nunits samplers views layouts nsto sto-views &optional (sto-mask 0))

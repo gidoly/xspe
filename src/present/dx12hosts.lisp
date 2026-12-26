@@ -309,6 +309,9 @@
   (dx12p-trace "srv-free" srv-id)
   nil)
 
+(defhost host-dx12p-srv-base-image ((srv-id u32)) u32
+  srv-id)
+
 (defhost host-dx12p-sampler-make ((p-desc u64)) u32
   (declare (ignore p-desc))
   (let ((id *present-dx12-next-smp*))
@@ -482,6 +485,14 @@
     s32
   (declare (ignore img-ids dims))
   (dx12p-trace "cs-bind-uavs" mask)
+  1)
+
+(defhost host-dx12p-gfx-bind-uavs ((mask u32)
+                                   (img-ids (simple-array (unsigned-byte 32) (8)))
+                                   (dims (simple-array (unsigned-byte 32) (8))))
+    s32
+  (declare (ignore img-ids dims))
+  (dx12p-trace "gfx-bind-uavs" mask)
   1)
 
 (defhost host-dx12p-bind-uav-u1 ((dst-off u32) (upload-off u32) (bytes u32)) nil

@@ -1412,7 +1412,7 @@
                                (11 (isa.spirv::spv-enum ImageFormat Rgba8ui)) (otherwise (isa.spirv::spv-enum ImageFormat Rgba32f)))))))
              (let* ((ptr (isa.spirv:spv-op m isa.spirv::OpTypePointer :new 'isa.spirv::UniformConstant img)) (var (isa.spirv::spv-op-in m :types isa.spirv::OpVariable ptr :new 'isa.spirv::UniformConstant)))
                (declare (type u32 ptr var))
-               (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::DescriptorSet *gs-img-set*) (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::Binding (+ *gs-img-base* slot))
+               (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::DescriptorSet *gs-img-set*) (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::Binding (+ (if (= *gs-stage* (gfx-code shade-stage compute)) *gs-img-base* (+ *gs-img-base* 1)) slot))
                (setf (aref *gs-sto-img* slot) img (aref *gs-sto-var* slot) var (aref *gs-sto-meta* slot) meta))))
           ((/= (aref *gs-sto-meta* slot) meta) (gs-refuse 3 slot) (return-from gs-storage-img 0)))
     (if (= load 0) (aref *gs-sto-var* slot) (isa.spirv:spv-op m isa.spirv::OpLoad (aref *gs-sto-img* slot) :new (aref *gs-sto-var* slot)))))

@@ -136,26 +136,6 @@
         (vk-read a VkSampler out)
         0)))
 
-(defun vk-srgb-format-p (fmt)
-  "Non-nil when VkFormat FMT is an sRGB color format (which forbids VK_IMAGE_USAGE_STORAGE_BIT on views)."
-  (declare (type u32 fmt))
-  (or (= fmt (vk-value VK_FORMAT_R8_SRGB)) (= fmt (vk-value VK_FORMAT_R8G8_SRGB))
-      (= fmt (vk-value VK_FORMAT_R8G8B8_SRGB)) (= fmt (vk-value VK_FORMAT_B8G8R8_SRGB))
-      (= fmt (vk-value VK_FORMAT_R8G8B8A8_SRGB)) (= fmt (vk-value VK_FORMAT_B8G8R8A8_SRGB))
-      (= fmt (vk-value VK_FORMAT_A8B8G8R8_SRGB_PACK32))
-      (= fmt (vk-value VK_FORMAT_BC1_RGB_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_BC1_RGBA_SRGB_BLOCK))
-      (= fmt (vk-value VK_FORMAT_BC2_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_BC3_SRGB_BLOCK))
-      (= fmt (vk-value VK_FORMAT_BC7_SRGB_BLOCK))
-      (= fmt (vk-value VK_FORMAT_ETC2_R8G8B8_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK))
-      (= fmt (vk-value VK_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK))
-      (= fmt (vk-value VK_FORMAT_ASTC_4x4_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_ASTC_5x4_SRGB_BLOCK))
-      (= fmt (vk-value VK_FORMAT_ASTC_5x5_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_ASTC_6x5_SRGB_BLOCK))
-      (= fmt (vk-value VK_FORMAT_ASTC_6x6_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_ASTC_8x5_SRGB_BLOCK))
-      (= fmt (vk-value VK_FORMAT_ASTC_8x6_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_ASTC_8x8_SRGB_BLOCK))
-      (= fmt (vk-value VK_FORMAT_ASTC_10x5_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_ASTC_10x6_SRGB_BLOCK))
-      (= fmt (vk-value VK_FORMAT_ASTC_10x8_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_ASTC_10x10_SRGB_BLOCK))
-      (= fmt (vk-value VK_FORMAT_ASTC_12x10_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_ASTC_12x12_SRGB_BLOCK))))
-
 (defun vk-emit-image-view (a device image format view-type swizzle aspect levels layers)
   "a VkImageView of IMAGE (a VkImage): FORMAT, VIEW-TYPE (a VkImageViewType), SWIZZLE four
    canonical component-swizzle codes for R G B A (R in the low byte), ASPECT (VkImageAspectFlags),
@@ -187,21 +167,22 @@
         (vk-read a VkImageView out)
         0)))
 
-(defun vk-texture-writes (a mask views samplers layouts color-view)
+(defun vk-texture-writes (a mask views samplers layouts color-view &optional (sto-mask 0) sto-views)
   "-> the VkWriteDescriptorSet (in A) of the combined image samplers of the
    bindings in MASK (bit b: binding b): VIEWS, SAMPLERS and image LAYOUTS
-   (VkImageLayout) per binding; and with COLOR-VIEW not 0, binding 20, the
-   input attachment of the colour attachment read in place (its layout
-   GENERAL: the pass's, src/present/frame.lisp). Their set left to who
-   writes them; 0 when there is none or A is full"
-  (declare (type vk-arena a) (type u32 mask) (type (unsigned-byte 64) color-view)
+   (VkImageLayout) per binding; with COLOR-VIEW not 0, binding 20, the
+   input attachment of the colour attachment read in place; and with STO-MASK
+   not 0, storage images at bindings 21..28 from STO-VIEWS. Their set left to
+   who writes them; 0 when there is none or A is full"
+  (declare (type vk-arena a) (type u32 mask sto-mask) (type (unsigned-byte 64) color-view)
            (type (simple-array (unsigned-byte 64) (20)) views samplers)
            (type (simple-array (unsigned-byte 32) (20)) layouts))
-  (let* ((n (+ (logcount mask) (if (= color-view 0) 0 1)))
+  (let* ((sm (logand sto-mask #xFF))
+         (n (+ (logcount mask) (if (= color-view 0) 0 1) (logcount sm)))
          (writes (vk-alloc a VkWriteDescriptorSet n))
          (infos (vk-alloc a VkDescriptorImageInfo n))
          (k 0))
-    (declare (type u32 n k))
+    (declare (type u32 sm n k))
     (when (or (= n 0) (= (vka-overflow a) 1))
       (return-from vk-texture-writes 0))
     (dotimes (b 20)
@@ -220,7 +201,20 @@
                 :image-layout (vk-value VK_IMAGE_LAYOUT_GENERAL))
         (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
                 :dst-binding 20 :descriptor-count 1
-                :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT) :p-image-info info)))
+                :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT) :p-image-info info)
+        (setq k (+ k 1))))
+    (when (and (/= sm 0) sto-views)
+      (let ((sv sto-views))
+        (declare (type (simple-array (unsigned-byte 64) (8)) sv))
+        (dotimes (s 8)
+          (when (logbitp s sm)
+            (let ((info (vk-elt VkDescriptorImageInfo infos k)))
+              (vk-set a VkDescriptorImageInfo info :sampler 0 :image-view (aref sv s)
+                      :image-layout (vk-value VK_IMAGE_LAYOUT_GENERAL))
+              (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
+                      :dst-binding (+ 21 s) :descriptor-count 1
+                      :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) :p-image-info info)
+              (setq k (+ k 1)))))))
     writes))
 
 (defun vk-emit-push-descriptors (a cb layout n writes)

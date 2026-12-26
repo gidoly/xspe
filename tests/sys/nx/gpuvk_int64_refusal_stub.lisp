@@ -98,7 +98,7 @@
   (values 24 0 (logxor b #x12345) b 96))
 (defun mx-comp-key (tx ty tz lds &optional (sf 0))
   (logior tx (ash ty 10) (ash tz 20) (ash lds 30) (ash sf 40)))
-(defun mx-comp-resolve-surf-formats (gfx ch idx su) (declare (ignore gfx ch idx su)) 0)
+(defun mx-comp-resolve-surf-formats (gfx ch idx su &optional stage) (declare (ignore gfx ch idx su stage)) 0)
 (defun mx-comp-iface (iface in-map in-scale out-word out-reg)
   (declare (ignore iface in-map in-scale out-word out-reg))
   nil)

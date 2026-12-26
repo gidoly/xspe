@@ -82,44 +82,60 @@
         base
         (logxor base (wrap 64 (* (logior #x100000000 (the (unsigned-byte 64) surf-formats)) #x9E3779B97F4A7C15))))))
 
-(defun mx-comp-tic-surf-fmt (ch handle)
-  "Map TIC header at HANDLE's low 20-bit index to storage-image format id (1..5), or 0 if unsupported."
-  (declare (type (unsigned-byte 32) ch handle))
+(defun mx-comp-tic-surf-fmt (ch handle &optional (stage (gfx-code shade-stage compute)))
+  "Map TIC header at HANDLE's low 20-bit index to storage-image format id (1..11), or 0 if unsupported."
+  (declare (type (unsigned-byte 32) ch handle) (type (unsigned-byte 8) stage))
   (let* ((idx (logand handle #xFFFFF))
-         (pool (if (/= *mx-launch-tex-pool* 0) *mx-launch-tex-pool*
+         (use-comp (and (= stage (gfx-code shade-stage compute)) (/= *mx-launch-tex-pool* 0)))
+         (pool (if use-comp *mx-launch-tex-pool*
                    (mx-addr (reg-3d ch set-tex-header-pool-a) (reg-3d ch set-tex-header-pool-b))))
-         (tmax (if (/= *mx-launch-tex-pool* 0) *mx-launch-tex-max*
+         (tmax (if use-comp *mx-launch-tex-max*
                    (mxf :3d set-tex-header-pool-c maximum-index (reg-3d ch set-tex-header-pool-c)))))
     (declare (type (unsigned-byte 32) idx tmax) (type (unsigned-byte 64) pool))
     (if (or (= pool 0) (> idx tmax))
         0
         (let* ((w0 (mx-gpu-read32 (+ pool (ash (the (unsigned-byte 64) idx) 5))))
                (comps (logand w0 #x7F))
-               (tr (ldb (byte 3 7) w0)) (tg (ldb (byte 3 10) w0))
-               (tb (ldb (byte 3 13) w0)) (ta (ldb (byte 3 16) w0)))
-          (declare (type (unsigned-byte 32) w0 comps tr tg tb ta))
-          (cond ((and (= comps 1) (= tr 5) (= tg 5) (= tb 5) (= ta 5)) 1)   ; R32G32B32A32_FLOAT -> Rgba32f
-                ((and (= comps 3) (= tr 5) (= tg 5) (= tb 5) (= ta 5)) 2)   ; R16G16B16A16_FLOAT -> Rgba16f
-                ((and (= comps #xF) (= tr 5)) 3)                            ; R32_FLOAT -> R32f
-                ((and (= comps 8) (= tr 2) (= tg 2) (= tb 2) (= ta 2)) 4)   ; R8G8B8A8_UNORM / SRGB -> Rgba8
-                ((and (= comps 8) (= tr 1) (= tg 1) (= tb 1) (= ta 1)) 5)   ; R8G8B8A8_SNORM -> Rgba8Snorm
+               (tr (mx-tic-canon-type (ldb (byte 3 7) w0)))
+               (tg (mx-tic-canon-type (ldb (byte 3 10) w0)))
+               (tb (mx-tic-canon-type (ldb (byte 3 13) w0)))
+               (ta (mx-tic-canon-type (ldb (byte 3 16) w0)))
+               (t-fl (mxtv :tic-bl r-data-type num-float))
+               (t-un (mxtv :tic-bl r-data-type num-unorm))
+               (t-sn (mxtv :tic-bl r-data-type num-snorm))
+               (t-ui (mxtv :tic-bl r-data-type num-uint))
+               (t-si (mxtv :tic-bl r-data-type num-sint)))
+          (declare (type (unsigned-byte 32) w0 comps tr tg tb ta t-fl t-un t-sn t-ui t-si))
+          (cond ((and (= comps 1) (= tr t-fl) (= tg t-fl) (= tb t-fl) (= ta t-fl)) 1)   ; R32G32B32A32_FLOAT -> Rgba32f
+                ((and (= comps 3) (= tr t-fl) (= tg t-fl) (= tb t-fl) (= ta t-fl)) 2)   ; R16G16B16A16_FLOAT -> Rgba16f
+                ((and (= comps #xF) (= tr t-fl)) 3)                                     ; R32_FLOAT -> R32f
+                ((and (= comps 8) (= tr t-un) (= tg t-un) (= tb t-un) (= ta t-un)) 4)   ; R8G8B8A8_UNORM / SRGB -> Rgba8
+                ((and (= comps 8) (= tr t-sn) (= tg t-sn) (= tb t-sn) (= ta t-sn)) 5)   ; R8G8B8A8_SNORM -> Rgba8Snorm
+                ((and (= comps #xF) (= tr t-ui)) 6)                                     ; R32_UINT -> R32ui
+                ((and (= comps #xF) (= tr t-si)) 7)                                     ; R32_SINT -> R32i
+                ((and (= comps 1) (= tr t-ui) (= tg t-ui) (= tb t-ui) (= ta t-ui)) 8)   ; R32G32B32A32_UINT -> Rgba32ui
+                ((and (= comps 1) (= tr t-si) (= tg t-si) (= tb t-si) (= ta t-si)) 9)   ; R32G32B32A32_SINT -> Rgba32i
+                ((and (= comps 3) (= tr t-ui) (= tg t-ui) (= tb t-ui) (= ta t-ui)) 10)  ; R16G16B16A16_UINT -> Rgba16ui
+                ((and (= comps 8) (= tr t-ui) (= tg t-ui) (= tb t-ui) (= ta t-ui)) 11)  ; R8G8B8A8_UINT -> Rgba8ui
                 (t 0))))))
 
-(defun mx-comp-resolve-surf-formats (gfx ch idx surf-used)
+(defmacro mx-comp-resolve-surf-formats (gfx ch idx surf-used &optional (stage '(gfx-code shade-stage compute)))
   "Resolve 4-bit storage-image format nibbles for each slot in SURF-USED (bits 0..7) from cached program IDX -> packed u32, or 0."
-  (declare (type gfx gfx) (type (unsigned-byte 32) ch idx surf-used))
-  (let ((sf 0) (stage (gfx-code shade-stage compute)))
-    (declare (type (unsigned-byte 32) sf) (type (unsigned-byte 8) stage))
-    (dotimes (s 8 sf)
-      (when (logbitp s surf-used)
-        (let ((w (present::progs-unit idx s)))
-          (declare (type (unsigned-byte 32) w))
-          (when (= w #xFFFFFFFF) (return-from mx-comp-resolve-surf-formats 0))
-          (let* ((h (isel:mxgfx-unit-handle gfx ch stage (present::progs-unit-bindless idx s) w))
-                 (f (mx-comp-tic-surf-fmt ch h)))
-            (declare (type (unsigned-byte 32) h f))
-            (when (= f 0) (return-from mx-comp-resolve-surf-formats 0))
-            (setq sf (logior sf (ash f (* 4 s))))))))))
+  (let ((gv (gensym "GFX")) (cv (gensym "CH")) (iv (gensym "IDX")) (suv (gensym "SU")) (stv (gensym "ST"))
+        (sf (gensym "SF")) (s (gensym "S")) (w (gensym "W")) (h (gensym "H")) (f (gensym "F")))
+    `(let ((,gv ,gfx) (,cv ,ch) (,iv ,idx) (,suv ,surf-used) (,stv ,stage) (,sf 0))
+       (declare (type gfx ,gv) (type (unsigned-byte 32) ,cv ,iv ,suv ,sf) (type (unsigned-byte 8) ,stv))
+       (block mx-comp-resolve-surf-formats
+         (dotimes (,s 8 ,sf)
+           (when (logbitp ,s ,suv)
+             (let ((,w (present::progs-unit ,iv ,s)))
+               (declare (type (unsigned-byte 32) ,w))
+               (when (= ,w #xFFFFFFFF) (return-from mx-comp-resolve-surf-formats 0))
+               (let* ((,h (isel:mxgfx-unit-handle ,gv ,cv ,stv (present::progs-unit-bindless ,iv ,s) ,w))
+                      (,f (mx-comp-tic-surf-fmt ,cv ,h ,stv)))
+                 (declare (type (unsigned-byte 32) ,h ,f))
+                 (when (= ,f 0) (return-from mx-comp-resolve-surf-formats 0))
+                 (setq ,sf (logior ,sf (ash ,f (* 4 ,s))))))))))))
 
 (defun mx-comp-load-code64 (gva code max-words)
   "Load up to MAX-WORDS 64-bit SM53 compute instructions starting at GPU address GVA (no SPH header) -> count loaded."

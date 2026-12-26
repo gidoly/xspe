@@ -201,5 +201,8 @@ ok dx12-srgb-format-p nil for R16_UNORM
 ok dx12-srgb-format-p nil for R32_UINT
 ok dx12-srgb-format-p nil for D32_FLOAT
 ok dx12 non-depth R32_FLOAT shadow SRV+cmp-sampler bind
+ok dx12 present-dx12-storage-format maps 1..11 + unsupported
+ok dx12 present-uav-srv-conflict-p detects same-image SRV+UAV
+ok dx12 present-uav-srv-conflict-p allows distinct SRV+UAV
 PASS: dx12_opt_parity
 [exit 0]

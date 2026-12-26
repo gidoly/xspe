@@ -774,6 +774,7 @@ void CTIL_N(host_dx12p_tex_cpu_end)(void);
 uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t view_type, uint32_t mapping,
 	uint32_t levels);
 void CTIL_N(host_dx12p_srv_free)(uint32_t srv_id);
+uint32_t CTIL_N(host_dx12p_srv_base_image)(uint32_t srv_id);
 uint64_t CTIL_N(host_dx12p_sampler_create)(const Dx12SamplerDesc *desc);
 uint32_t CTIL_N(host_dx12p_sampler_make)(uint64_t p_desc);
 void CTIL_N(host_dx12p_sampler_free)(uint32_t smp_id);
@@ -783,6 +784,7 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, const uint32_t *smp_ids);
 void CTIL_N(host_dx12p_cs_bind_textures)(uint32_t mask, const uint32_t *srv_ids, const uint32_t *smp_ids);
 int32_t CTIL_N(host_dx12p_cs_bind_uavs)(uint32_t mask, const uint32_t *img_ids, const uint32_t *dims);
+int32_t CTIL_N(host_dx12p_gfx_bind_uavs)(uint32_t mask, const uint32_t *img_ids, const uint32_t *dims);
 void CTIL_N(host_dx12p_bind_uav_u1)(uint32_t dst_off, uint32_t upload_off, uint32_t bytes);
 int32_t CTIL_N(host_dx12p_copy_ssbo)(uint32_t dst_off, uint32_t src_off, uint32_t bytes);
 uint64_t CTIL_N(host_dx12p_ssbo_gpu_va)(uint32_t offset);

@@ -491,3 +491,21 @@
   (unless (and has-gn has-bal (/= lid-var 0) has-flat (= (sif-derivatives *gs-iface*) 0))
     (error "fs_vote_ballot missing SPIR-V FS subgroup ballot ops or set derivatives: gn=~S bal=~S lid=~D flat=~S deriv=~D"
            has-gn has-bal lid-var has-flat (sif-derivatives *gs-iface*))))
+
+;; 14. Fragment image-store4: binding 21..28 (offset +1 past input attachment 20), 1D/2D/3D + spirv-val
+(setq *gs-img-set* 0 *gs-img-base* 20)
+(dolist (spec '(("fs_sust_1d" 1 15 1) ("fs_sust_2d" 3 15 4) ("fs_sust_3d" 5 15 1)))
+  (destructuring-bind (name dim mask fmt) spec
+    (grv-reset)
+    (let* ((s (gsg "state0" :imm 0)) (z (gsk 0)) (v (gsk #x3F800000))
+           (imm (logior 0 (ash fmt 8) (ash dim 16) (ash mask 20))))
+      (grv-root (core:grvxl-guarded-image-store4 s 0 imm dim z z z v v v v)))
+    (let ((nw (gsg-emit name (gfx-code shade-stage fragment))) (has-b21 nil) (i 5))
+      (loop while (< i nw) do
+        (let* ((hdr (aref *gs-words* i)) (wc (ash hdr -16)) (op (logand hdr #xFFFF)))
+          (when (and (= op 71) (= wc 4)
+                     (= (aref *gs-words* (+ i 2)) (isa.spirv::spv-enum Decoration Binding))
+                     (= (aref *gs-words* (+ i 3)) 21))
+            (setq has-b21 t))
+          (setq i (+ i (max 1 wc)))))
+      (unless has-b21 (error "~A missing DescriptorSet 0 Binding 21 decoration" name)))))

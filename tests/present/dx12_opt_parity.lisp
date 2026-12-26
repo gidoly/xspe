@@ -1191,7 +1191,31 @@
            (smp (present-sampler p g 0 1 #x5A5A5A5A)))
       (present-unit-bind 0 srv smp)
       (check "dx12 non-depth R32_FLOAT shadow SRV+cmp-sampler bind"
-             (and (> img 0) (> srv 0) (> smp 0)) t))
+             (and (> img 0) (> srv 0) (> smp 0)) t)
+      (check "dx12 present-dx12-storage-format maps 1..11 + unsupported"
+             (and (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R32G32B32A32_FLOAT")) 1)
+                  (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R16G16B16A16_FLOAT")) 2)
+                  (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R32_FLOAT")) 3)
+                  (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM")) 4)
+                  (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM_SRGB")) 4)
+                  (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R8G8B8A8_SNORM")) 5)
+                  (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R32_UINT")) 6)
+                  (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R32_SINT")) 7)
+                  (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R32G32B32A32_UINT")) 8)
+                  (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R32G32B32A32_SINT")) 9)
+                  (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R16G16B16A16_UINT")) 10)
+                  (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R8G8B8A8_UINT")) 11)
+                  (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_D32_FLOAT")) 0))
+             t)
+      (present-unit-bind 0 img smp)
+      (present-uav-bind 0 img 3)
+      (check "dx12 present-uav-srv-conflict-p detects same-image SRV+UAV"
+             (present-uav-srv-conflict-p 1) 1)
+      (present-uav-bind 0 (+ img 99) 3)
+      (check "dx12 present-uav-srv-conflict-p allows distinct SRV+UAV"
+             (present-uav-srv-conflict-p 1) 0)
+      (present-uavs-unbind)
+      (present-units-unbind))
 
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))

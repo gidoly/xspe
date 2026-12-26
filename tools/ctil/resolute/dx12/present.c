@@ -206,6 +206,7 @@ static struct {
 	uint32_t sampler_inc;
 	uint32_t next_sampler;
 	uint8_t srv_view_used[DX12P_MAX_SRV_VIEWS];
+	uint32_t srv_view_img[DX12P_MAX_SRV_VIEWS];
 	uint32_t srv_gen[DX12P_MAX_SRV_VIEWS];
 	uint8_t smp_def_used[DX12P_MAX_SAMPLER_DEFS];
 	uint32_t srv_tbl_used[DX12P_IN_FLIGHT];
@@ -2506,6 +2507,12 @@ static int dx12p_uav_ok(DXGI_FORMAT fmt)
 	case DXGI_FORMAT_R8G8B8A8_UNORM:
 	case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
 	case DXGI_FORMAT_R8G8B8A8_SNORM:
+	case DXGI_FORMAT_R32_UINT:
+	case DXGI_FORMAT_R32_SINT:
+	case DXGI_FORMAT_R32G32B32A32_UINT:
+	case DXGI_FORMAT_R32G32B32A32_SINT:
+	case DXGI_FORMAT_R16G16B16A16_UINT:
+	case DXGI_FORMAT_R8G8B8A8_UINT:
 		return 1;
 	default:
 		return 0;
@@ -3766,6 +3773,7 @@ uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t v
 		P.dev, t->res, &srv, heap_cpu_at(P.srv_cpu_heap, P.srv_inc, DX12P_MAX_IMAGES + s));
 	CTIL_N(dx12_poll_debug_messages)("host_dx12p_srv_make");
 	P.srv_view_used[s] = 1;
+	P.srv_view_img[s] = image;
 	P.srv_gen[s] = (P.srv_gen[s] + 1u) ? (P.srv_gen[s] + 1u) : 1u;
 	return DX12P_MAX_IMAGES + 1u + s;
 }
@@ -3775,8 +3783,20 @@ void CTIL_N(host_dx12p_srv_free)(uint32_t srv_id)
 	if (srv_id > DX12P_MAX_IMAGES && srv_id <= DX12P_MAX_IMAGES + DX12P_MAX_SRV_VIEWS) {
 		uint32_t s = srv_id - 1u - DX12P_MAX_IMAGES;
 		P.srv_view_used[s] = 0;
+		P.srv_view_img[s] = 0;
 		P.srv_gen[s] = (P.srv_gen[s] + 1u) ? (P.srv_gen[s] + 1u) : 1u;
 	}
+}
+
+uint32_t CTIL_N(host_dx12p_srv_base_image)(uint32_t srv_id)
+{
+	if (srv_id >= 1u && srv_id <= DX12P_MAX_IMAGES)
+		return srv_id;
+	if (srv_id > DX12P_MAX_IMAGES && srv_id <= DX12P_MAX_IMAGES + DX12P_MAX_SRV_VIEWS) {
+		uint32_t s = srv_id - 1u - DX12P_MAX_IMAGES;
+		return P.srv_view_used[s] ? P.srv_view_img[s] : 0u;
+	}
+	return 0u;
 }
 
 uint64_t CTIL_N(host_dx12p_sampler_create)(const Dx12SamplerDesc *desc)
@@ -4059,7 +4079,7 @@ void CTIL_N(host_dx12p_cs_bind_textures)(uint32_t mask, const uint32_t *srv_ids,
 	dx12p_bind_textures(mask, srv_ids, smp_ids, 1);
 }
 
-int32_t CTIL_N(host_dx12p_cs_bind_uavs)(uint32_t mask, const uint32_t *img_ids, const uint32_t *dims)
+static int32_t dx12p_bind_uavs(uint32_t mask, const uint32_t *img_ids, const uint32_t *dims, int compute)
 {
 	uint32_t s, slot, tbl, base, i;
 	D3D12_UNORDERED_ACCESS_VIEW_DESC uav;
@@ -4088,7 +4108,10 @@ int32_t CTIL_N(host_dx12p_cs_bind_uavs)(uint32_t mask, const uint32_t *img_ids, 
 			t = &P.img[id - 1u];
 			res_3d = (t->flags & 2u) != 0 || t->d > 1u;
 			if (!t->res || !t->has_uav || t->is_depth || !dx12p_uav_ok(t->fmt) ||
-			    ((dims[s] == 5u) != res_3d)) {
+			    (t->flags & 4u) != 0 ||
+			    (dims[s] != 3u && dims[s] != 4u && dims[s] != 5u) ||
+			    ((dims[s] == 5u) != res_3d) ||
+			    (dims[s] == 3u && t->layers > 1u)) {
 				CTIL_N(dx12_cmd_unlock)();
 				return 0;
 			}
@@ -4147,11 +4170,25 @@ int32_t CTIL_N(host_dx12p_cs_bind_uavs)(uint32_t mask, const uint32_t *img_ids, 
 			P.dev, res, NULL, &uav, heap_cpu_at(P.srv_heap, P.srv_inc, base + 8u + s));
 	}
 	flush_pending_barriers();
-	ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(
-		P.cl, 10, heap_gpu_at(P.srv_heap, P.srv_inc, base));
-	CTIL_N(dx12_poll_debug_messages)("host_dx12p_cs_bind_uavs");
+	if (compute)
+		ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(
+			P.cl, 10, heap_gpu_at(P.srv_heap, P.srv_inc, base));
+	else
+		ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
+			P.cl, P.smp_root_slot + 1u, heap_gpu_at(P.srv_heap, P.srv_inc, base));
+	CTIL_N(dx12_poll_debug_messages)(compute ? "host_dx12p_cs_bind_uavs" : "host_dx12p_gfx_bind_uavs");
 	CTIL_N(dx12_cmd_unlock)();
 	return 1;
+}
+
+int32_t CTIL_N(host_dx12p_cs_bind_uavs)(uint32_t mask, const uint32_t *img_ids, const uint32_t *dims)
+{
+	return dx12p_bind_uavs(mask, img_ids, dims, 1);
+}
+
+int32_t CTIL_N(host_dx12p_gfx_bind_uavs)(uint32_t mask, const uint32_t *img_ids, const uint32_t *dims)
+{
+	return dx12p_bind_uavs(mask, img_ids, dims, 0);
 }
 
 void CTIL_N(host_dx12p_bind_uav_u1)(uint32_t dst_off, uint32_t upload_off, uint32_t bytes)

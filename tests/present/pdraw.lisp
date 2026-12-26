@@ -1425,7 +1425,22 @@
         (chk-fmt "vk present-format-compare-p nil for R32_UINT"
                  (present-format-compare-p (vk-value VK_FORMAT_R32_UINT)) nil)
         (chk-fmt "vk present-format-compare-p nil for R8G8B8A8_SRGB"
-                 (present-format-compare-p (vk-value VK_FORMAT_R8G8B8A8_SRGB)) nil))
+                 (present-format-compare-p (vk-value VK_FORMAT_R8G8B8A8_SRGB)) nil)
+        (chk-fmt "vk present-vk-storage-format maps 1..11 + unsupported"
+                 (and (= (present-vk-storage-format (vk-value VK_FORMAT_R32G32B32A32_SFLOAT)) 1)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_R16G16B16A16_SFLOAT)) 2)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_R32_SFLOAT)) 3)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_R8G8B8A8_UNORM)) 4)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_R8G8B8A8_SRGB)) 4)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_R8G8B8A8_SNORM)) 5)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_R32_UINT)) 6)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_R32_SINT)) 7)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_R32G32B32A32_UINT)) 8)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_R32G32B32A32_SINT)) 9)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_R16G16B16A16_UINT)) 10)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_R8G8B8A8_UINT)) 11)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_D32_SFLOAT)) 0))
+                 t))
       (present-frame-end p 0)
       (present-close)
       (setq isa.vk:*vk-reference-model* nil)))

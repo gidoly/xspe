@@ -1912,6 +1912,12 @@
       (when (= (present-pipeline g) 0) (return-from present-prepare-draw-units 3))))
   0)
 
+(defparameter *present-gfx-uav-mask* 0)
+(defparameter *present-cs-uav-imgs* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *present-cs-uav-dims* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 3))
+(declaim (type u32 *present-gfx-uav-mask*)
+         (type (simple-array (unsigned-byte 32) (8)) *present-cs-uav-imgs* *present-cs-uav-dims*))
+
 (defun present-draw (p g vs fs)
   "the draw of the state G with the vertex shader VS and the pixel shader FS (registered handles): its targets by
    guest address (PRESENT-PASS-TARGETS), its vertex formats translated, its pipeline bound, its texture units
@@ -1983,11 +1989,17 @@
             (cond ((= staged 0) (maybe-prof-dispatch-skip 4) (values 4 img))
                   ((= bound 0) (maybe-prof-dispatch-skip 5) (values 5 img))
                   (t (present-bind-units)
-                     (if (and (= *present-so-active* 1)
-                              (= (host-dx12p-so-bind (aref *present-so-buf* 0) (aref *present-so-buf* 1)
-                                                     (aref *present-so-buf* 2) (aref *present-so-buf* 3)
-                                                     *present-so-param-off*)
-                                 0))
+                     (if (or (and (= *present-so-active* 1) (/= *present-gfx-uav-mask* 0))
+                             (and (= *present-so-active* 1)
+                                  (= (host-dx12p-so-bind (aref *present-so-buf* 0) (aref *present-so-buf* 1)
+                                                         (aref *present-so-buf* 2) (aref *present-so-buf* 3)
+                                                         *present-so-param-off*)
+                                     0))
+                             (and (/= *present-gfx-uav-mask* 0)
+                                  (or (/= (present-uav-srv-conflict-p (logand *present-gfx-uav-mask* #xFF)) 0)
+                                      (= (host-dx12p-gfx-bind-uavs (logand *present-gfx-uav-mask* #xFF)
+                                                                   *present-cs-uav-imgs* *present-cs-uav-dims*)
+                                         0))))
                          (progn (maybe-prof-dispatch-skip 5) (values 5 img))
                          (if (= (present-draw-call g (gfx-ref g draw count) (max 1 (gfx-ref g draw instances))
                                                    (gfx-ref g draw first) (gfx-ref g draw first-instance)
@@ -1998,7 +2010,12 @@
                                                    (pr-pipeline p) 1)
                                 0)
                              (progn (maybe-prof-dispatch-skip 7) (values 7 img))
-                             (progn (maybe-prof-dispatch) (values 1 img))))))
+                             (progn
+                               (when (/= *present-gfx-uav-mask* 0)
+                                 (host-dx12p-cs-barrier)
+                                 (present-rt-tmemo-invalidate))
+                               (maybe-prof-dispatch)
+                               (values 1 img))))))
           (present-cmd-unlock)
           (values out-why out-img))))))
 
@@ -2746,10 +2763,6 @@
     (return-from present-dx12-flush-win-wb-range #xFFFFFFFF))
   (present-dx12-flush-win-wb-marked p caller))
 
-(defparameter *present-cs-uav-imgs* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *present-cs-uav-dims* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 3))
-(declaim (type (simple-array (unsigned-byte 32) (8)) *present-cs-uav-imgs* *present-cs-uav-dims*))
-
 (defun present-compute-dispatch (p cs-handle gx gy gz cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex
                                  &optional (win-written 0) (sto-mask 0) (sto-written 0))
   "Dispatch cached DXIL compute shader CS-HANDLE over (GX, GY, GZ) workgroups with inline CBs b0..b7, zeroed b8..b17 CBV table, u1 SSBOs, sampled textures, and u8..u15 UAVs -> 1/0.
@@ -2846,16 +2859,12 @@
               (tm (if (= has-tex 0) 0 (pu-unit-mask *present-units*))))
           (declare (type u32 sm tm))
           ;; Refuse same-image SRV+UAV aliasing in the same dispatch.
-          (when (and (/= tm 0) (/= sm 0))
-            (dotimes (u +present-tex-units+)
-              (when (logbitp u tm)
-                (let ((sv (aref (pu-unit-srvs c) u)))
-                  (declare (type u32 sv))
-                  (dotimes (s 8)
-                    (when (and (logbitp s sm) (/= sv 0) (= sv (aref *present-cs-uav-imgs* s)))
-                      (return-from present-compute-dispatch 0)))))))
+          (when (and (/= tm 0) (/= sm 0) (/= (present-uav-srv-conflict-p sm) 0))
+            (setf (pr-pipeline p) 0)
+            (return-from present-compute-dispatch 0))
           (host-dx12p-cs-bind-textures tm (pu-unit-srvs c) (pu-unit-smps c))
           (when (and (/= sm 0) (= (host-dx12p-cs-bind-uavs sm *present-cs-uav-imgs* *present-cs-uav-dims*) 0))
+            (setf (pr-pipeline p) 0)
             (return-from present-compute-dispatch 0)))
         (host-dx12-cmd-dispatch cmd gx gy gz)
         (when (or (/= sto-mask 0) (/= sto-written 0) (and (/= has-ssbo 0) (/= (present-dx12-barrier-mask 0 0 1) 0)))
@@ -2882,10 +2891,30 @@
       (host-dx12p-bind-textures (pu-unit-mask c) (pu-unit-srvs c) (pu-unit-smps c))))
   nil)
 
+(defun present-uav-srv-conflict-p (sm)
+  "1 when any active storage UAV in SM shares an underlying image with a bound sampled SRV, else 0."
+  (declare (type u32 sm))
+  (let* ((c *present-units*)
+         (tm (pu-unit-mask c)))
+    (declare (type u32 tm))
+    (when (and (/= sm 0) (/= tm 0))
+      (dotimes (s 8)
+        (when (logbitp s sm)
+          (let ((img (aref *present-cs-uav-imgs* s)))
+            (declare (type u32 img))
+            (when (/= img 0)
+              (dotimes (u +present-tex-units+)
+                (when (logbitp u tm)
+                  (let ((sv (aref (pu-unit-srvs c) u)))
+                    (declare (type u32 sv))
+                    (when (or (= sv img) (= (host-dx12p-srv-base-image sv) img))
+                      (return-from present-uav-srv-conflict-p 1))))))))))
+    0))
+
 (defun present-dx12-storage-format (dxf)
-  "Storage-image format id (1..5, matching present-vk-storage-format) for DXGI_FORMAT DXF, or 0."
+  "Storage-image format id (1..11, matching present-vk-storage-format) for DXGI_FORMAT DXF, or 0."
   (declare (type u32 dxf))
-  (case dxf (2 1) (10 2) (41 3) ((28 29) 4) (31 5) (otherwise 0)))
+  (case dxf (2 1) (10 2) (41 3) ((28 29) 4) (31 5) (42 6) (43 7) (3 8) (4 9) (12 10) (30 11) (otherwise 0)))
 
 (defun present-uav-bind (slot img dim)
   "Bind compute storage-image UAV slot (0..7 -> u8..u15) to host image IMG with SM53 DIM."

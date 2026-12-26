@@ -465,6 +465,8 @@ static struct {
 	VkDescriptorSetLayout comp_set_layout;
 	VkPipelineLayout comp_layout;
 	uint32_t comp_sto_bindings;
+	uint32_t frag_sto_bindings;
+	int frag_sto_ok;
 	VkDescriptorPool comp_pool[FRAMES_IN_FLIGHT];
 	uint32_t comp_sets[FRAMES_IN_FLIGHT];
 	/* occlusion queries (ZPASS_PIXEL_CNT / SAMPLES_PASSED) */
@@ -2403,6 +2405,7 @@ static int make_device(void)
 	f2.features.shaderFloat64 = has.shaderFloat64;
 	P.float64 = has.shaderFloat64 == VK_TRUE;
 	f2.features.fragmentStoresAndAtomics = has.fragmentStoresAndAtomics;
+	P.frag_sto_ok = has.fragmentStoresAndAtomics == VK_TRUE;
 	f2.features.imageCubeArray = has.imageCubeArray;
 	P.image_cube_array = has.imageCubeArray == VK_TRUE;
 	f2.features.vertexPipelineStoresAndAtomics = has.vertexPipelineStoresAndAtomics;
@@ -2706,41 +2709,70 @@ static int make_swapchains(void)
    and bound per draw (the description's planner: VK-EMIT-DESCRIPTORS) */
 static int make_texture_set_layout(void)
 {
-	VkDescriptorSetLayoutBinding b[TEXTURE_BINDINGS + 1];
+	VkDescriptorSetLayoutBinding b[TEXTURE_BINDINGS + 1 + 8];
 	VkDescriptorSetLayoutCreateInfo ci;
-	uint32_t i;
+	uint32_t i, n = 0, sto_n = 0;
 	memset(b, 0, sizeof b);
 	for (i = 0; i < TEXTURE_BINDINGS; i++) {
-		b[i].binding = i;
-		b[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-		b[i].descriptorCount = 1;
-		b[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+		b[n].binding = i;
+		b[n].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		b[n].descriptorCount = 1;
+		b[n].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+		n++;
 	}
-	/* binding 20: colour target 0 read in place (the description writes it with the textures) */
-	b[TEXTURE_BINDINGS].binding = TEXTURE_BINDINGS;
-	b[TEXTURE_BINDINGS].descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
-	b[TEXTURE_BINDINGS].descriptorCount = 1;
-	b[TEXTURE_BINDINGS].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+	if (P.local_read) {
+		/* binding 20: colour target 0 read in place (the description writes it with the textures) */
+		b[n].binding = TEXTURE_BINDINGS;
+		b[n].descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+		b[n].descriptorCount = 1;
+		b[n].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+		n++;
+	}
+	if (P.frag_sto_ok) {
+		VkPhysicalDeviceProperties props;
+		vkGetPhysicalDeviceProperties(P.pd, &props);
+		sto_n = props.limits.maxPerStageDescriptorStorageImages;
+		if (sto_n > 8u)
+			sto_n = 8u;
+		if (P.push_descriptor && n + sto_n > 32u)
+			sto_n = (32u > n) ? (32u - n) : 0u;
+		for (i = 0; i < sto_n; i++) {
+			b[n].binding = TEXTURE_BINDINGS + 1u + i;
+			b[n].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+			b[n].descriptorCount = 1;
+			b[n].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+			n++;
+		}
+	}
+	P.frag_sto_bindings = sto_n;
 	memset(&ci, 0, sizeof ci);
 	ci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
 	ci.flags = P.push_descriptor ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0;
-	ci.bindingCount = TEXTURE_BINDINGS + (P.local_read ? 1 : 0);
+	ci.bindingCount = n;
 	ci.pBindings = b;
 	if (vkCreateDescriptorSetLayout(P.dev, &ci, NULL, &P.tex_layout) != VK_SUCCESS)
 		return -1;
 	CTIL_N(vk_record_set_layout)(P.tex_layout, &ci);
 	if (!P.push_descriptor) {
-		VkDescriptorPoolSize ps[2];
+		VkDescriptorPoolSize ps[3];
 		VkDescriptorPoolCreateInfo pi;
-		uint32_t s;
+		uint32_t s, nps = 1;
 		ps[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 		ps[0].descriptorCount = TEXTURE_SETS * TEXTURE_BINDINGS;
-		ps[1].type = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
-		ps[1].descriptorCount = TEXTURE_SETS;
+		if (P.local_read) {
+			ps[nps].type = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+			ps[nps].descriptorCount = TEXTURE_SETS;
+			nps++;
+		}
+		if (sto_n > 0u) {
+			ps[nps].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+			ps[nps].descriptorCount = TEXTURE_SETS * sto_n;
+			nps++;
+		}
 		memset(&pi, 0, sizeof pi);
 		pi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
 		pi.maxSets = TEXTURE_SETS;
-		pi.poolSizeCount = P.local_read ? 2 : 1;
+		pi.poolSizeCount = nps;
 		pi.pPoolSizes = ps;
 		for (s = 0; s < FRAMES_IN_FLIGHT; s++) {
 			if (vkCreateDescriptorPool(P.dev, &pi, NULL, &P.tex_pool[s]) != VK_SUCCESS)
@@ -2748,6 +2780,11 @@ static int make_texture_set_layout(void)
 		}
 	}
 	return 0;
+}
+
+uint32_t CTIL_N(host_vkp_frag_sto_bindings)(void)
+{
+	return P.frag_sto_bindings;
 }
 
 /* the pool of texture sets (0 with push descriptors) and their layout, for the description's
@@ -3706,7 +3743,8 @@ uint64_t CTIL_N(host_vkp_image_layer_view)(uint32_t image, uint32_t layer)
 			memset(&vu, 0, sizeof vu);
 			vu.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO;
 			vu.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-				   VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+				   VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+				   (P.local_read ? VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT : 0u);
 			vi.pNext = &vu;
 		}
 		vi.image = t->image;

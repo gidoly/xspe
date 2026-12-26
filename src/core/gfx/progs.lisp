@@ -351,9 +351,9 @@
       (host-newline)))
   nil)
 
-(defmacro progs-resolve (b a stage key hash-fn translate-expr mask-arr entry-arr why-expr unshaded-fn)
+(defmacro progs-resolve (b a stage key hash-fn translate-expr mask-arr entry-arr why-expr unshaded-fn &optional (surf-shift 0))
   "Look up or translate program B (prefix A) of STAGE with KEY in *PROGS*, updating MASK-ARR/ENTRY-ARR and UNSHADED-FN."
-  (let ((slot (gensym "SLOT")) (i (gensym "I")) (hit (gensym "HIT")) (j (gensym "J")) (h (gensym "H")) (w (gensym "W")))
+  (let ((slot (gensym "SLOT")) (i (gensym "I")) (hit (gensym "HIT")) (j (gensym "J")) (h (gensym "H")) (w (gensym "W")) (ss (gensym "SS")))
     `(if (= ,b 0)
          (progn (,unshaded-fn 0) 0)
          (let* ((,slot (if (= ,stage (gfx-code shade-stage vertex)) 0 1))
@@ -364,11 +364,12 @@
                                                              ,a (ldb (byte 32 32) (progs-extra ,i))))
                                    0))))
                 (,j (if ,hit ,i ,translate-expr))
-                (,h (progs-handle ,j)))
-           (declare (type u32 ,slot ,i ,j) (type u64 ,h))
+                (,h (progs-handle ,j))
+                (,ss ,surf-shift))
+           (declare (type u32 ,slot ,i ,j ,ss) (type u64 ,h))
            (setf (aref ,mask-arr ,slot) (progs-mask ,j)
                  (aref ,entry-arr ,slot) ,j)
-           (when (= ,h 0)
+           (when (and (= ,h 0) (or (= ,ss 0) (= (logand (ash (progs-mask ,j) (- ,ss)) #xFF) 0)))
              (if ,hit
                  (,unshaded-fn 2)
                  (let ((,w ,why-expr))
