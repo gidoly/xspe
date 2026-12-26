@@ -593,9 +593,11 @@
     status))
 
 (declaim (type (unsigned-byte 8) *vi-parcel-busy*)
-         (type (unsigned-byte 32) *vi-parcel-waiters*))
+         (type (unsigned-byte 32) *vi-parcel-waiters*)
+         (type (simple-array (unsigned-byte 64) (6)) *vi-parcel-wait-mask*))
 (defparameter *vi-parcel-busy* 0)
 (defparameter *vi-parcel-waiters* 0)
+(defparameter *vi-parcel-wait-mask* (make-array 6 :element-type '(unsigned-byte 64) :initial-element 0))
 
 (defun vi-parcel-enter ()
   "Under sched_lock: serialize access to VI parcel scratch buffers across unlocked GPU waits."
@@ -612,16 +614,18 @@
             (ipc-suspend-save me))
           (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
                 *vi-parcel-waiters* (+ *vi-parcel-waiters* 1))
+          (sched-wmask-add *vi-parcel-wait-mask* me)
           (loop while (or (/= *vi-parcel-busy* 0)
                           (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me)))
                 do (sched-lock-wait me 0 +sched-lc-thread+))
+          (sched-wmask-del *vi-parcel-wait-mask* me)
           (setq *vi-parcel-waiters* (- *vi-parcel-waiters* 1)
                 *thr-current* saved-cur
                 *k-parked* kp *k-todo* kt *k-svc-switched* ks)
           (when (< me thread-max)
             (ipc-suspend-restore me)
             (hook-suspend-restore me))
-          (when (= *vi-parcel-waiters* 0) (sched-lock-signal thread-max)))))
+          (when (= *vi-parcel-waiters* 0) (sched-wmask-wake-all *vi-parcel-wait-mask*)))))
     (setq *vi-parcel-busy* 1))
   nil)
 
@@ -629,9 +633,7 @@
   "Under sched_lock: release VI parcel scratch serialization."
   (when (sched-host-mode-p)
     (setq *vi-parcel-busy* 0)
-    (if (> *vi-parcel-waiters* 0)
-        (sched-lock-broadcast)
-        (sched-lock-signal thread-max)))
+    (sched-wmask-wake-all *vi-parcel-wait-mask*))
   nil)
 
 (defun vi-binder-call (binder-id code parcel parcel-size reply reply-size)

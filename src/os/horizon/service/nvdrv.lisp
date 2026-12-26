@@ -377,9 +377,11 @@
 
 (defun gpu-ticks () "the GPU's timestamp at the virtual clock" (gpu-ticks-of-ns (* (clock-now) 1000)))
 
-(declaim (type u8 *nv-gpu-busy*) (type u32 *nv-gpu-waiters*))
+(declaim (type u8 *nv-gpu-busy*) (type u32 *nv-gpu-waiters*)
+         (type (simple-array u64 (6)) *nv-gpu-wait-mask*))
 (defparameter *nv-gpu-busy* 0)          ; 1: a thread is running maxwell-run unlocked
 (defparameter *nv-gpu-waiters* 0)       ; count of threads waiting for *nv-gpu-busy* == 0
+(defparameter *nv-gpu-wait-mask* (make-array 6 :element-type 'u64 :initial-element 0))
 
 (defun nv-gpu-wait-idle ()
   "Under sched_lock: wait until any in-flight unlocked maxwell-run or world-stop completes before touching GPU/GMMU state."
@@ -396,16 +398,18 @@
             (ipc-suspend-save me))
           (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
                 *nv-gpu-waiters* (+ *nv-gpu-waiters* 1))
+          (sched-wmask-add *nv-gpu-wait-mask* me)
           (loop while (or (/= *nv-gpu-busy* 0)
                           (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me)))
                 do (sched-lock-wait me 0 +sched-lc-thread+))
+          (sched-wmask-del *nv-gpu-wait-mask* me)
           (setq *nv-gpu-waiters* (- *nv-gpu-waiters* 1)
                 *thr-current* saved-cur
                 *k-parked* kp *k-todo* kt *k-svc-switched* ks)
           (when (< me thread-max)
             (ipc-suspend-restore me)
             (hook-suspend-restore me))
-          (when (= *nv-gpu-waiters* 0) (sched-lock-signal thread-max))))))
+          (when (= *nv-gpu-waiters* 0) (sched-wmask-wake-all *nv-gpu-wait-mask*))))))
   nil)
 
 (defun nv-gpu-run-unlocked (now)
@@ -433,9 +437,7 @@
         (when (< me thread-max)
           (ipc-suspend-restore me)
           (hook-suspend-restore me))
-        (if (> *nv-gpu-waiters* 0)
-            (sched-lock-broadcast)
-            (sched-lock-signal thread-max)))
+        (sched-wmask-wake-all *nv-gpu-wait-mask*))
       (maxwell-run now))
   nil)
 

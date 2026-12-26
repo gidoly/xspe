@@ -132,6 +132,51 @@
   (host-sched-broadcast)
   nil)
 
+(defun sched-wmask-add (mask who)
+  "Under sched_lock: record host-thread slot WHO in 6-word waiter bitmask MASK (word 5 = overflow count)."
+  (declare (type (simple-array (unsigned-byte 64) (6)) mask)
+           (type (unsigned-byte 32) who))
+  (if (< who 320)
+      (let ((w (ash who -6)))
+        (declare (type (unsigned-byte 32) w))
+        (setf (aref mask w) (logior (aref mask w) (ash 1 (logand who 63)))))
+      (setf (aref mask 5) (+ (aref mask 5) 1)))
+  nil)
+
+(defun sched-wmask-del (mask who)
+  "Under sched_lock: clear host-thread slot WHO from 6-word waiter bitmask MASK."
+  (declare (type (simple-array (unsigned-byte 64) (6)) mask)
+           (type (unsigned-byte 32) who))
+  (if (< who 320)
+      (let ((w (ash who -6)))
+        (declare (type (unsigned-byte 32) w))
+        (setf (aref mask w) (logand (aref mask w) (lognot (ash 1 (logand who 63))))))
+      (when (> (aref mask 5) 0)
+        (setf (aref mask 5) (- (aref mask 5) 1))))
+  nil)
+
+(defun sched-wmask-clear (mask)
+  "Under sched_lock: zero all 6 words of waiter bitmask MASK."
+  (declare (type (simple-array (unsigned-byte 64) (6)) mask))
+  (dotimes (i 6)
+    (setf (aref mask i) 0))
+  nil)
+
+(defun sched-wmask-wake-all (mask)
+  "Under sched_lock: signal only the host-thread slots recorded in MASK (falling back to broadcast on overflow)."
+  (declare (type (simple-array (unsigned-byte 64) (6)) mask))
+  (if (/= (aref mask 5) 0)
+      (sched-lock-broadcast)
+      (dotimes (w 5)
+        (let ((bits (aref mask w)))
+          (declare (type (unsigned-byte 64) bits))
+          (loop while (/= bits 0) do
+            (let ((who (+ (ash w 6) (ctz 64 bits))))
+              (declare (type (unsigned-byte 32) who))
+              (setq bits (logand bits (- bits 1)))
+              (sched-lock-signal who))))))
+  nil)
+
 (defun sched-lock-prof-set (on)
   "Enable (ON /= 0) or disable (ON = 0) per-caller sched_lock hold/wait profiling."
   (declare (type (unsigned-byte 8) on))

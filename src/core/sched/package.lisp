@@ -84,5 +84,6 @@
     #:sched-lock-check-set
     #:sched-lock-enter #:sched-lock-leave #:sched-lock-wait #:*sched-world-stop* #:unit-who
     #:sched-lock-signal #:sched-lock-broadcast
+    #:sched-wmask-add #:sched-wmask-del #:sched-wmask-clear #:sched-wmask-wake-all
     ;; a machine's units in windows of time or item streams (unit.lisp)
     #:define-unit-windows #:define-unit-stream #:define-unit-window-runs #:define-unit-runs))

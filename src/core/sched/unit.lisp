@@ -73,7 +73,7 @@
     "T under sched_lock when unit workers can make progress (neither stopped nor world-stopped)"
     '(and (= *sched-stop* sched-stop-running) (= *sched-world-stop* 0)))
 
-  (defun unit-wait-form (uid waiters test &optional taking locked-expr)
+  (defun unit-wait-form (uid waiters wait-mask test &optional taking locked-expr)
     "Under sched_lock: wait while TEST holds on the calling host thread's own slot (working for
      thread-max, guest host threads, and unit worker threads), coordinating with *SCHED-UNLOCKED* /
      *SCHED-WORLD-STOP* when an unlocked non-main thread (/= thread-max) waits without owning TAKING.
@@ -141,7 +141,9 @@
                    (setq *sched-conc-spin-hits* (+ *sched-conc-spin-hits* 1)))))
              (when ,test
                (setq ,waiters (+ ,waiters 1))
+               (sched-wmask-add ,wait-mask ,w-me)
                (loop while ,test do (sched-lock-wait ,w-me 0 +sched-lc-unit-sync+))
+               (sched-wmask-del ,wait-mask ,w-me)
                (setq ,waiters (- ,waiters 1)))
              (let* ((,w-t1 (host-sched-usec))
                     (,w-dt (min (if (> ,w-t1 ,w-t0) (- ,w-t1 ,w-t0) 1) #xFFFFFFFF)))
@@ -275,7 +277,9 @@
                    ;; the machinery's lock guards these: active turn, per-thread inline flags, waiting callers, serialized :leaves take (host-sched-self + 1), pending leaves, queued windows
                    (,(s "*~A-BUSY*") ,u8 0)
                    (,(s "*~A-INLINE*") (simple-array ,u8 (,(+ thread-max 1 unit-max))) (make-array ,(+ thread-max 1 unit-max) :element-type '(unsigned-byte 8) :initial-element 0))
-                   (,(s "*~A-WAITERS*") ,u32 0) (,(s "*~A-TAKING*") ,u32 0) (,(s "*~A-PENDING*") ,u8 0)
+                   (,(s "*~A-WAITERS*") ,u32 0)
+                   (,(s "*~A-WAIT-MASK*") (simple-array ,u64 (6)) (make-array 6 :element-type '(unsigned-byte 64) :initial-element 0))
+                   (,(s "*~A-TAKING*") ,u32 0) (,(s "*~A-PENDING*") ,u8 0)
                    (,(s "*~A-Q-HEAD*") ,u8 0) (,(s "*~A-Q-TAIL*") ,u8 0) (,(s "*~A-Q-COUNT*") ,u8 0)
                    (,(s "*~A-Q-FROM*") (simple-array ,u64 (,+unit-lag+)) ,times) (,(s "*~A-Q-QUOTA*") (simple-array ,u64 (,+unit-lag+)) ,times)
                    ,@(unit-left-vars name)))
@@ -338,7 +342,9 @@
                    ,@(when threaded
                        `((,busy ,u8 0)
                          (,(s "*~A-INLINE*") (simple-array ,u8 (,(+ thread-max 1 unit-max))) (make-array ,(+ thread-max 1 unit-max) :element-type '(unsigned-byte 8) :initial-element 0))
-                         (,(s "*~A-WAITERS*") ,u32 0) (,taking ,u32 0)
+                         (,(s "*~A-WAITERS*") ,u32 0)
+                         (,(s "*~A-WAIT-MASK*") (simple-array ,u64 (6)) (make-array 6 :element-type '(unsigned-byte 64) :initial-element 0))
+                         (,taking ,u32 0)
                          (,(s "*~A-PENDING*") ,u8 0)
                          (,(s "*~A-Q-HEAD*") ,u32 0) (,(s "*~A-Q-TAIL*") ,u32 0) (,(s "*~A-Q-COUNT*") ,u32 0)
                          (,(s "*~A-B-N*") ,u32 0)
@@ -423,7 +429,7 @@
       (let ((clock (unit-get name :clock)) (idle (unit-get name :idle)) (leaves (unit-get name :leaves)) (window (s "+~A-WINDOW+"))
             (thread (s "*~A-THREAD*")) (turns (s "*~A-TURNS*")) (flying (s "*~A-IN-FLIGHT*")) (windows (s "*~A-WINDOWS*")) (edge (s "*~A-EDGE*")) (given (s "*~A-GIVEN*"))
             (busy (s "*~A-BUSY*")) (inline (s "*~A-INLINE*"))
-            (waiters (s "*~A-WAITERS*")) (taking (s "*~A-TAKING*")) (pending (s "*~A-PENDING*"))
+            (waiters (s "*~A-WAITERS*")) (wmask (s "*~A-WAIT-MASK*")) (taking (s "*~A-TAKING*")) (pending (s "*~A-PENDING*"))
             (head (s "*~A-Q-HEAD*")) (tail (s "*~A-Q-TAIL*")) (count (s "*~A-Q-COUNT*")) (q-from (s "*~A-Q-FROM*")) (q-quota (s "*~A-Q-QUOTA*"))
             (ufrom (s "*~A-FROM*")) (uquota (s "*~A-QUOTA*"))
             (defer (unit-defer-form name))
@@ -444,10 +450,10 @@
              into *DONE* in FIFO order without overflowing the ring or racing with a woken worker"
             (let ((tid (host-sched-self)))
               (declare (type (unsigned-byte 32) tid))
-              ,(unit-wait-form uid waiters `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)) taking)
+              ,(unit-wait-form uid waiters wmask `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)) taking)
               (loop while (and (> ,count 0) (not ,active-w)) do
                 (if (or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0))
-                    ,(unit-wait-form uid waiters `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)) taking)
+                    ,(unit-wait-form uid waiters wmask `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)) taking)
                     (progn
                       (let ((f (aref ,q-from ,head))
                             (q (aref ,q-quota ,head)))
@@ -465,8 +471,8 @@
                         ,@(loop for l in leaves collect (unit-left-ended name l pending))
                         (setq ,windows (+ ,windows 1)
                               ,busy 0)
-                        (when (> ,waiters 0) (sched-lock-broadcast)))
-                      ,(unit-wait-form uid waiters `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)) taking))))
+                        (when (> ,waiters 0) (sched-wmask-wake-all ,wmask)))
+                      ,(unit-wait-form uid waiters wmask `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)) taking))))
               (when (and (> ,count 0) ,active-w) (sched-unit-wake ,uid)))
             nil)
           (defun ,(s "~A-WAIT") ()
@@ -481,7 +487,7 @@
                       (loop while (or (> ,count 0) (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)
                                       (and (/= ,taking 0) (/= ,taking me))) do
                         (if ,active-w
-                            ,(unit-wait-form uid waiters
+                            ,(unit-wait-form uid waiters wmask
                                `(or (and ,active-w (or (> ,count 0) (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)))
                                     (and (/= ,taking 0) (/= ,taking me)))
                                taking)
@@ -489,7 +495,7 @@
                               (when (or (> ,count 0) (/= ,busy 0) (/= (aref *unit-running* ,uid) 0))
                                 (,(s "~A-DRAIN-INLINE-LOCKED")))
                               (when (and (/= ,taking 0) (/= ,taking me))
-                                ,(unit-wait-form uid waiters `(and (/= ,taking 0) (/= ,taking me)) taking)))))
+                                ,(unit-wait-form uid waiters wmask `(and (/= ,taking 0) (/= ,taking me)) taking)))))
                       (if (= ,taking me)
                           (sched-lock-leave)
                           (progn
@@ -505,7 +511,7 @@
                                   (setq ,taking 0)
                                   (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0))
                                     (setq ,flying 0))
-                                  (when (> ,waiters 0) (sched-lock-broadcast))
+                                  (when (> ,waiters 0) (sched-wmask-wake-all ,wmask))
                                   (sched-lock-leave))
                                 (progn
                                   (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0))
@@ -524,7 +530,7 @@
                     (loop while (or (and (= active 1) (>= ,count +unit-lag+))
                                     (and (/= ,pending 0) (/= ,taking 0) (/= ,taking me))) do
                       (if ,active-w
-                          ,(unit-wait-form uid waiters
+                          ,(unit-wait-form uid waiters wmask
                              `(or (and (= active 1) ,active-w (>= ,count +unit-lag+))
                                   (and (/= ,pending 0) (/= ,taking 0) (/= ,taking me)))
                              taking)
@@ -532,7 +538,7 @@
                             (when (and (= active 1) (>= ,count +unit-lag+))
                               (,(s "~A-DRAIN-INLINE-LOCKED")))
                             (when (and (/= ,pending 0) (/= ,taking 0) (/= ,taking me))
-                              ,(unit-wait-form uid waiters `(and (/= ,pending 0) (/= ,taking 0) (/= ,taking me)) taking)))))
+                              ,(unit-wait-form uid waiters wmask `(and (/= ,pending 0) (/= ,taking 0) (/= ,taking me)) taking)))))
                     (when (= ,taking 0)
                       (setq has (,(s "~A-DRAIN-LOCKED")))
                       (when (= has 1) (setq ,taking me)))
@@ -559,7 +565,7 @@
                       (setq ,taking 0)
                       (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0))
                         (setq ,flying 0))
-                      (when (> ,waiters 0) (sched-lock-broadcast))
+                      (when (> ,waiters 0) (sched-wmask-wake-all ,wmask))
                       (sched-lock-leave)))))
             nil)
           (defun ,(s "~A-TURN") ()
@@ -582,7 +588,7 @@
                     (sched-lock-enter +sched-lc-unit-sync+)
                     (setq *sched-stop* sched-stop-running)
                     (setq ,thread (cond ((= (aref *unit-host* ,uid) 1)
-                                         (sched-lock-broadcast)
+                                         (sched-lock-signal (unit-who ,uid))
                                          1)
                                         ((>= (host-sched-start (unit-who ,uid)) 0)
                                          (setf (aref *unit-host* ,uid) 1)
@@ -604,7 +610,7 @@
              (thread (s "*~A-THREAD*")) (flying (s "*~A-IN-FLIGHT*"))
              (submitted (s "*~A-SUBMITTED*")) (completed (s "*~A-COMPLETED*")) (syncs (s "*~A-SYNCS*"))
              (busy (s "*~A-BUSY*")) (inline (s "*~A-INLINE*"))
-             (waiters (s "*~A-WAITERS*")) (taking (s "*~A-TAKING*"))
+             (waiters (s "*~A-WAITERS*")) (wmask (s "*~A-WAIT-MASK*")) (taking (s "*~A-TAKING*"))
              (pending (s "*~A-PENDING*"))
              (head (s "*~A-Q-HEAD*")) (tail (s "*~A-Q-TAIL*")) (count (s "*~A-Q-COUNT*"))
              (defer (unit-defer-form name))
@@ -632,13 +638,13 @@
                 (declare (type (unsigned-byte 8) locked-caller))
                 (let ((tid (host-sched-self)))
                   (declare (type (unsigned-byte 32) tid))
-                  ,(unit-wait-form uid waiters `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)) taking 'locked-caller)
+                  ,(unit-wait-form uid waiters wmask `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)) taking 'locked-caller)
                   (loop while (and (> ,count 0) (not ,active-w)
                                    (not (and (= *sched-world-stop* 1)
                                              (/= *sched-world-who* tid)
                                              (/= ,taking (+ tid 1))))) do
                     (if (or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0))
-                        ,(unit-wait-form uid waiters `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)) taking 'locked-caller)
+                        ,(unit-wait-form uid waiters wmask `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)) taking 'locked-caller)
                         (progn
                           (let ,(loop for p in params for k from 0
                                       collect `(,p (aref ,(s (format nil "*~~A-Q-A~D*" k)) ,head)))
@@ -667,8 +673,8 @@
                               ,@(loop for l in leaves collect (unit-left-ended name l pending))
                               (setq ,completed (+ ,completed 1)
                                     ,busy 0)
-                              (when (> ,waiters 0) (sched-lock-broadcast))))
-                          ,(unit-wait-form uid waiters `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)) taking 'locked-caller))))
+                              (when (> ,waiters 0) (sched-wmask-wake-all ,wmask))))
+                          ,(unit-wait-form uid waiters wmask `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)) taking 'locked-caller))))
                   (when (and (> ,count 0) ,active-w) (sched-unit-wake ,uid)))
                 nil)
               ,@(loop for locked-p in '(nil t)
@@ -695,11 +701,11 @@
                                                      (and (= *sched-world-stop* 1) (/= *sched-world-who* tid) (/= ,taking me))) do
                                        (cond
                                          ((and (= *sched-world-stop* 1) (/= *sched-world-who* tid) (/= ,taking me))
-                                          ,(unit-wait-form uid waiters
+                                          ,(unit-wait-form uid waiters wmask
                                              `(and (= *sched-world-stop* 1) (/= *sched-world-who* tid))
                                              taking (if locked-p t nil)))
                                          (,active-w
-                                          ,(unit-wait-form uid waiters
+                                          ,(unit-wait-form uid waiters wmask
                                              `(or (and ,active-w (or (> ,count 0) (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)))
                                                   (and (/= ,taking 0) (/= ,taking me)))
                                              taking (if locked-p t nil)))
@@ -707,7 +713,7 @@
                                           (when (or (> ,count 0) (/= ,busy 0) (/= (aref *unit-running* ,uid) 0))
                                             (,(s "~A-DRAIN-INLINE-LOCKED") ,(if locked-p 1 0)))
                                           (when (and (/= ,taking 0) (/= ,taking me))
-                                            ,(unit-wait-form uid waiters `(and (/= ,taking 0) (/= ,taking me))
+                                            ,(unit-wait-form uid waiters wmask `(and (/= ,taking 0) (/= ,taking me))
                                                              taking (if locked-p t nil))))))
                                      (when ,threaded
                                        (setq ,syncs (+ ,syncs 1)))
@@ -734,7 +740,7 @@
                                                        (setq ,taking 0)
                                                        (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0))
                                                          (setq ,flying 0))
-                                                       (when (> ,waiters 0) (sched-lock-broadcast))
+                                                       (when (> ,waiters 0) (sched-wmask-wake-all ,wmask))
                                                        (when (= track-u 1)
                                                          (when (= tid thread-max)
                                                            (setq *sched-main-unlocked* (- *sched-main-unlocked* 1)))
@@ -752,7 +758,7 @@
                                                        (setq ,taking 0)
                                                        (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0))
                                                          (setq ,flying 0))
-                                                       (when (> ,waiters 0) (sched-lock-broadcast))
+                                                       (when (> ,waiters 0) (sched-wmask-wake-all ,wmask))
                                                        (sched-lock-leave)))
                                                (progn
                                                  (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0))
@@ -785,10 +791,10 @@
                              ,@(unless locked-p `((sched-lock-enter +sched-lc-unit-sync+)))
                              (loop
                                (when (and (= *sched-world-stop* 1) (/= *sched-world-who* tid) (/= ,taking me))
-                                 ,(unit-wait-form uid waiters `(and (= *sched-world-stop* 1) (/= *sched-world-who* tid))
+                                 ,(unit-wait-form uid waiters wmask `(and (= *sched-world-stop* 1) (/= *sched-world-who* tid))
                                                   taking (if locked-p t nil)))
                                (when (and ,active-w (>= ,count ,cap))
-                                 ,(unit-wait-form uid waiters `(and ,active-w (>= ,count ,cap))
+                                 ,(unit-wait-form uid waiters wmask `(and ,active-w (>= ,count ,cap))
                                                   taking (if locked-p t nil)))
                                (when (and (not ,active-w)
                                           (not (and (= *sched-world-stop* 1) (/= *sched-world-who* tid) (/= ,taking me))))
@@ -822,7 +828,7 @@
                                       (when (and (= ,count 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0) (= ,taking 0))
                                         (setq ,flying 0))
                                       (when (and (> ,count 0) ,active-w) (sched-unit-wake ,uid))
-                                      (when (> ,waiters 0) (sched-lock-broadcast))
+                                      (when (> ,waiters 0) (sched-wmask-wake-all ,wmask))
                                       ,@(if locked-p
                                             `((loop while (and (= *sched-world-stop* 1) (/= *sched-world-who* tid) (/= ,taking me)) do
                                                 (sched-lock-wait tid 0 +sched-lc-unit-sync+))
@@ -857,7 +863,7 @@
                     (return-from ,(s "~A-INLINE-LOCKED") nil))
                   (loop while (or (/= ,busy 0)
                                   (and (= *sched-world-stop* 1) (/= *sched-world-who* tid) (/= ,taking me))) do
-                    ,(unit-wait-form uid waiters
+                    ,(unit-wait-form uid waiters wmask
                        `(or (/= ,busy 0)
                             (and (= *sched-world-stop* 1) (/= *sched-world-who* tid) (/= ,taking me)))
                        taking t))
@@ -880,7 +886,7 @@
                     (setf (aref ,inline tid) 0)
                     (setq ,completed (+ ,completed 1)
                           ,busy 0)
-                    (when (> ,waiters 0) (sched-lock-broadcast))
+                    (when (> ,waiters 0) (sched-wmask-wake-all ,wmask))
                     (loop while (and (= *sched-world-stop* 1) (/= *sched-world-who* tid) (/= ,taking me)) do
                       (sched-lock-wait tid 0 +sched-lc-unit-sync+))
                     (setq *thr-current* saved-cur)))
@@ -897,7 +903,7 @@
                   (when (= want 1)
                     (setq *sched-stop* sched-stop-running)
                     (setq ,thread (cond ((= (aref *unit-host* ,uid) 1)
-                                         (sched-lock-broadcast)
+                                         (sched-lock-signal (unit-who ,uid))
                                          1)
                                         ((>= (host-sched-start (unit-who ,uid)) 0)
                                          (setf (aref *unit-host* ,uid) 1)
@@ -924,7 +930,8 @@
                                   (count (funcall s "*~A-Q-COUNT*"))
                                   (bn (funcall s "*~A-B-N*"))
                                   (busy (funcall s "*~A-BUSY*"))
-                                  (waiters (funcall s "*~A-WAITERS*")))
+                                  (waiters (funcall s "*~A-WAITERS*"))
+                                  (wmask (funcall s "*~A-WAIT-MASK*")))
                              `((let ((n (if (< ,count ,batch) ,count ,batch)))
                                  (declare (type (unsigned-byte 32) n))
                                  (dotimes (i n)
@@ -937,7 +944,7 @@
                                        ,count (- ,count n)
                                        ,bn n
                                        ,busy 1)
-                                 (when (> ,waiters 0) (sched-lock-broadcast)))))
+                                 (when (> ,waiters 0) (sched-wmask-wake-all ,wmask)))))
                            `((setq ,(funcall s "*~A-FROM*") (aref ,(funcall s "*~A-Q-FROM*") ,(funcall s "*~A-Q-HEAD*"))
                                    ,(funcall s "*~A-QUOTA*") (aref ,(funcall s "*~A-Q-QUOTA*") ,(funcall s "*~A-Q-HEAD*"))
                                    ,(funcall s "*~A-BUSY*") 1)))))
@@ -968,13 +975,13 @@
                              (setq ,(funcall s "*~A-COMPLETED*") (+ ,(funcall s "*~A-COMPLETED*") ,(funcall s "*~A-B-N*"))
                                    ,(funcall s "*~A-B-N*") 0
                                    ,(funcall s "*~A-BUSY*") 0)
-                             (when (> ,(funcall s "*~A-WAITERS*") 0) (sched-lock-broadcast)))
+                             (when (> ,(funcall s "*~A-WAITERS*") 0) (sched-wmask-wake-all ,(funcall s "*~A-WAIT-MASK*"))))
                            `(,@(loop for l in (unit-get name :leaves) collect (unit-left-ended name l (funcall s "*~A-PENDING*")))
                              (setq ,(funcall s "*~A-Q-HEAD*") (logand (+ ,(funcall s "*~A-Q-HEAD*") 1) (- +unit-lag+ 1))
                                    ,(funcall s "*~A-Q-COUNT*") (- ,(funcall s "*~A-Q-COUNT*") 1)
                                    ,(funcall s "*~A-WINDOWS*") (+ ,(funcall s "*~A-WINDOWS*") 1)
                                    ,(funcall s "*~A-BUSY*") 0)
-                             (when (> ,(funcall s "*~A-WAITERS*") 0) (sched-lock-broadcast))))))
+                             (when (> ,(funcall s "*~A-WAITERS*") 0) (sched-wmask-wake-all ,(funcall s "*~A-WAIT-MASK*")))))))
           nil)
         (defun os-unit-role (u)
           (declare (type (unsigned-byte 32) u))
