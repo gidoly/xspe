@@ -332,6 +332,47 @@
     (nvn-window-finalize 0)
     (t-check "null window/queue present leaves presents unchanged" *nvn-presents* p0))
 
+  ;; 8b. present-interval pacer: initialization, cadence, late no-burst, and shown-at recording
+  (let ((wp (+ +t-obj-base+ #x2800))
+        (wbp (+ +t-obj-base+ #x2780)))
+    (nw64 (+ wp +win-pace+) #xDEADBEEF)
+    (dotimes (i +win-textures-max+)
+      (nw64 (+ wp +win-shown-at+ (* 8 i)) #xCAFEBABE))
+    (nvn-window-builder-set-defaults wbp)
+    (nvn-window-builder-set-textures wbp 3 texarr)
+    (nvn-window-builder-set-present-interval wbp 2)
+    (nvn-window-initialize wp wbp)
+    (t-check "WindowInitialize zeroes pace and shown-at slots"
+             (list (nr64 (+ wp +win-pace+))
+                   (nr64 (+ wp +win-shown-at+))
+                   (nr64 (+ wp +win-shown-at+ 24)))
+             '(0 0 0))
+    ;; interval = 0 (period = 0): immediate now
+    (t-check "pace period 0 returns now" (nvn-window-pace wp 50000 0) 50000)
+    ;; reset pace and verify interval = 1 (16667 us) cadence
+    (nw64 (+ wp +win-pace+) 0)
+    (t-check "pace first present starts at now" (nvn-window-pace wp 100000 +win-vsync-us+) 100000)
+    (t-check "pace early advances by 1 period" (nvn-window-pace wp 105000 +win-vsync-us+) 116667)
+    (t-check "pace late < period keeps cadence" (nvn-window-pace wp 140000 +win-vsync-us+) 133334)
+    (t-check "pace late >= period resets to now (no burst)"
+             (nvn-window-pace wp 200000 +win-vsync-us+) 200000)
+    ;; interval = 2 (33334 us) cadence
+    (t-check "pace interval 2 advances by 2*16667"
+             (nvn-window-pace wp 210000 (* 2 +win-vsync-us+)) 233334)
+    ;; present records shown-at[index] for interval > 0 and clears for interval <= 0
+    (nw64 (+ wp +win-pace+) 100000)
+    (nvn-queue-present-texture q wp 1)
+    (let ((s1 (nr64 (+ wp +win-shown-at+ 8))))
+      (t-check "present interval 2 records shown-at[1] == pace" s1 (nr64 (+ wp +win-pace+)))
+      (nvn-queue-present-texture q wp 2)
+      (t-check "second present interval 2 advances shown-at[2] by 33334"
+               (- (nr64 (+ wp +win-shown-at+ 16)) s1) (* 2 +win-vsync-us+)))
+    (nvn-window-set-present-interval wp 0)
+    (t-check "slot-wait returns 0 when interval set to 0" (nvn-window-slot-wait wp) 0)
+    (nvn-queue-present-texture q wp 0)
+    (t-check "present interval 0 clears shown-at[0]" (nr64 (+ wp +win-shown-at+)) 0)
+    (nvn-window-finalize wp))
+
   ;; 9. the finalize: the presents' syncpoint back to nvdrv
   (nvn-window-finalize win)
   (t-check "window syncpoint freed" (nr32 (+ win +win-sync+ +snc-syncpt+)) 0)

@@ -90,6 +90,19 @@ ok WindowGetHdrContentMetadata skips null max-fall: (1150681088 0)
 ok SetTextures with null array sets count 0: 0
 ok WindowInitialize rejects null window/builder: (0 0)
 ok null window/queue present leaves presents unchanged: 4
+nvn: window 1000012800: 3 textures, the first 32x32 format 25, present interval 2
+ok WindowInitialize zeroes pace and shown-at slots: (0 0 0)
+ok pace period 0 returns now: 50000
+ok pace first present starts at now: 100000
+ok pace early advances by 1 period: 116667
+ok pace late < period keeps cadence: 133334
+ok pace late >= period resets to now (no burst): 200000
+ok pace interval 2 advances by 2*16667: 233334
+nvn: the first present, texture 1 of window 1000012800
+ok present interval 2 records shown-at[1] == pace: 133334
+ok second present interval 2 advances shown-at[2] by 33334: 33334
+ok slot-wait returns 0 when interval set to 0: 0
+ok present interval 0 clears shown-at[0]: 0
 ok window syncpoint freed: 0
 ok window magic cleared: 0
 [exit 0]

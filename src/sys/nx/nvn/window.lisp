@@ -26,10 +26,13 @@
 ;;;;
 ;;;; Where the kit differs from ScarletNX (said in the PR):
 ;;;;
-;;;;   * No pace: ScarletNX holds an acquire until its texture's present had
-;;;;     its slot on the display (the present interval). Here the texture is
-;;;;     free when the GPU reached the present after its own, as vi's
-;;;;     frames are free when their fences are reached.
+;;;;   * Present-interval pacing: as ScarletNX's nvn_queue.c (pace /
+;;;;     slot_wait), each present records its display slot on the virtual
+;;;;     clock (+WIN-PACE+, +WIN-SHOWN-AT+) in multiples of the Switch 60 Hz
+;;;;     vertical refresh period (+WIN-VSYNC-US+, 16667 us = 1000000 / 60),
+;;;;     and AcquireTexture / QueueAcquireTexture parks the acquiring thread
+;;;;     on the virtual clock until the texture's slot arrives so lower-
+;;;;     priority worker threads sharing the core are not starved.
 ;;;;   * The color space and the HDR metadata (API 231, the Ounce's builder
 ;;;;     of 0x60 bytes and window of 0x180) have no body: the kit does not
 ;;;;     know the API version of the driver yet, and SDK 5's builder and
@@ -65,10 +68,15 @@
 (defconstant +win-value+ 112)              ; 4 x u32: ... reaches this value (syncpoint 0: free now)
 (defconstant +win-sync+ 128)               ; an NVNsync (0x20): the presents' fence
 (defconstant +win-wait+ 160)               ; an NVNsync (0x20): QueueAcquireTexture's wait, never finalized
+(defconstant +win-pace+ 192)               ; u64: last present's display slot on the virtual clock (us)
+(defconstant +win-shown-at+ 200)           ; 4 x u64: display slot (us) when texture i's last present is shown
 (defconstant +win-color-space+ #x148)      ; i32 (Ounce API 231, ScarletNX NVN_WIN_HDR)
 (defconstant +win-hdr+ #x14C)              ; 12 x f32
 
 (defconstant +win-textures-max+ 4)
+;; Switch 60 Hz display vertical refresh period (1000000 / 60 us; matches vi-period and
+;; [SCARLETNX] src/nx/gpu/nvn/nvn_queue.c:648-705).
+(defconstant +win-vsync-us+ 16667)
 
 (declaim (type (unsigned-byte 64) *nvn-win-device* *nvn-win-native* *nvn-presents* *nvn-presents-black*
                *nvn-presents-early*))
@@ -155,7 +163,7 @@
   (declare (type (unsigned-byte 64) w b))
   (when (or (= w 0) (= b 0))
     (return-from nvn-window-initialize 0))
-  (nvn-zero w (+ +win-wait+ #x20))
+  (nvn-zero w (+ +win-shown-at+ (* 8 +win-textures-max+)))
   (nw32 (+ w +win-magic+) +nvn-magic-win+)
   (nw32 (+ w +win-count+) (nr16 (+ b +winb-count+)))
   (nw32 (+ w +win-interval+) (nr32 (+ b +winb-interval+)))
@@ -258,10 +266,50 @@
     (declare (type (unsigned-byte 64) q))
     (if (and (/= q 0) (= (nr32 (+ q +q-magic+)) +nvn-magic-que+)) q 0)))
 
+(defun nvn-window-pace (w now period)
+  "next display slot in virtual us for window W ([SCARLETNX] src/nx/gpu/nvn/nvn_queue.c:699-705)"
+  (declare (type (unsigned-byte 64) w now period))
+  (let ((prev (nr64 (+ w +win-pace+))))
+    (declare (type (unsigned-byte 64) prev))
+    (let ((slot (if (or (= period 0) (= prev 0))
+                    now
+                    (let ((next (+ prev period)))
+                      (declare (type (unsigned-byte 64) next))
+                      (if (<= now next)
+                          next
+                          (if (< (- now next) period) next now))))))
+      (declare (type (unsigned-byte 64) slot))
+      (nw64 (+ w +win-pace+) slot)
+      slot)))
+
+(defun nvn-window-slot-wait (w)
+  "park acquiring thread on the virtual clock until the next texture's present slot arrives -> 1 if parked"
+  (declare (type (unsigned-byte 64) w))
+  (let ((iv (sext 32 (nr32 (+ w +win-interval+)))))
+    (declare (type (signed-byte 32) iv))
+    (when (<= iv 0)
+      (return-from nvn-window-slot-wait 0)))
+  (let* ((n (nvn-window-active w))
+         (i (if (> n 0) (mod (nr32 (+ w +win-next+)) n) 0))
+         (until (if (< i +win-textures-max+) (nr64 (+ w +win-shown-at+ (* 8 i))) 0))
+         (now (sched:clock-now))
+         (slot sched:*thr-current*))
+    (declare (type (unsigned-byte 32) n i slot) (type (unsigned-byte 64) until now))
+    (if (and (> until now)
+             (= (aref sched:*thr-state* slot) sched:thread-ready)
+             (/= os.horizon.nn::*hook-on-kcpu* 0))
+        (progn
+          (os.horizon.nn:hook-block-resume (aref os.horizon.kernel:*k-cpu* slot)
+                                            os.horizon.kernel:wait-sleep 0 (- until now))
+          1)
+        0)))
+
 (defun nvn-window-acquire-texture (w sync index)
-  "the next texture in turn at once, and SYNC fenced on the point where it is free -> NVN's SUCCESS (0)"
+  "the next texture in turn once its display slot arrives, and SYNC fenced on the point where it is free -> 0"
   (declare (type (unsigned-byte 64) w sync index))
   (when (= w 0) (return-from nvn-window-acquire-texture 0))
+  (when (/= (nvn-window-slot-wait w) 0)
+    (return-from nvn-window-acquire-texture 0))
   (let ((i (nvn-window-next w index)))
     (declare (type (unsigned-byte 32) i))
     (unless (= sync 0)
@@ -280,9 +328,11 @@
   0)
 
 (defun nvn-queue-acquire-texture (q w index)
-  "the next texture in turn, and Q's later work held until it is free -> NVN's SUCCESS (0)"
+  "the next texture in turn once its display slot arrives, and Q's later work held until it is free -> 0"
   (declare (type (unsigned-byte 64) q w index))
   (when (or (= q 0) (= w 0)) (return-from nvn-queue-acquire-texture 0))
+  (when (/= (nvn-window-slot-wait w) 0)
+    (return-from nvn-queue-acquire-texture 0))
   (let ((i (nvn-window-next w index)))
     (declare (type (unsigned-byte 32) i))
     (unless (nvn-window-free-p w i)
@@ -371,8 +421,14 @@
                "(counted)"))))
     (let ((ok (if (and (/= tex 0) (= (nr32 (+ tex +tex-magic+)) +nvn-magic-tex+))
                   (nvn-show-texture tex)
-                  (vi-show-gpu 0 0 0))))
-      (declare (type (unsigned-byte 32) ok))
+                  (vi-show-gpu 0 0 0)))
+          (iv (sext 32 (nr32 (+ w +win-interval+)))))
+      (declare (type (unsigned-byte 32) ok) (type (signed-byte 32) iv))
+      (let* ((period (if (> iv 0) (* (the (unsigned-byte 64) iv) +win-vsync-us+) 0))
+             (pslot (nvn-window-pace w (sched:clock-now) period)))
+        (declare (type (unsigned-byte 64) period pslot))
+        (when (and (>= index 0) (< index +win-textures-max+))
+          (nw64 (+ w +win-shown-at+ (* 8 index)) (if (> period 0) pslot 0))))
       (when (= ok 0)
         (setq *nvn-presents-black* (+ *nvn-presents-black* 1))
         (when (nvn-say-once 15)
