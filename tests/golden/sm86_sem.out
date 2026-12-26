@@ -176,9 +176,10 @@ sts.nou.u16 word 0x20                BBCC0000
 lds.s8 byte 1                        FFFFFFC3
 lds.u16 hi                           0000A1B2
 stl.u32 local 0x14                   A1B2C3D4
-stl.nou.u8 local 0x10                00000000
+stl.nou.u8 local 0x04 (ignores stride+ur) 00000000
 stl.nou.u8 non-zero                  0000CC00
-ldl.s16 local lo                     FFFFC3D4
+ldl.s16 local lo (ignores stride)    FFFFC3D4
+ldl/stl RZ base                      A1B2C3D4
 lds kind 7: refused                  00000002
 atomg.add old (rd=data)              0000000A
 atomg.add mem                        0000000F

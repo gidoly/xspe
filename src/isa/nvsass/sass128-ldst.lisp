@@ -115,16 +115,24 @@
 (defmacro sm86-load-reg (r k) `(if (= ,k 0) ,r (sm86-gpr-at ,r ,k)))
 
 (defmacro sm86-subword-read (word a kind)
-  `(case ,kind
-     (0 (bit-field ,word (* 8 (logand ,a 3)) 8))
-     (1 (wrap 32 (sext 8 (bit-field ,word (* 8 (logand ,a 3)) 8))))
-     (2 (bit-field ,word (* 8 (logand ,a 2)) 16))
-     (t (wrap 32 (sext 16 (bit-field ,word (* 8 (logand ,a 2)) 16))))))
+  `(let* ((w ,word)
+          (a32 (wrap 32 ,a))
+          (b16 (bit-at ,kind 1))
+          (sgn (bit-at ,kind 0))
+          (sh (ash (logand a32 (- 3 b16)) 3))
+          (mask (+ #xFF (* #xFF00 b16)))
+          (uval (logand (ash w (- sh)) mask))
+          (sb (* sgn (ash #x80 (ash b16 3)))))
+     (declare (type (unsigned-byte 32) w a32 b16 sgn sh mask uval sb))
+     (wrap 32 (- (logxor uval sb) sb))))
 
 (defmacro sm86-subword-write (word a kind v)
-  `(if (< ,kind 2)
-       (dpb ,v (byte 8 (* 8 (logand ,a 3))) ,word)
-       (dpb ,v (byte 16 (* 8 (logand ,a 2))) ,word)))
+  `(let* ((w ,word)
+          (b16 (bit-at ,kind 1))
+          (sh (ash (logand (wrap 32 ,a) (- 3 b16)) 3))
+          (mask (ash (+ #xFF (* #xFF00 b16)) sh)))
+     (declare (type (unsigned-byte 32) w b16 sh mask))
+     (logior (logand w (lognot mask)) (logand (ash ,v sh) mask))))
 
 (defmacro sm86-global-address (e-form ur-form ue-form)
   `(wrap 64 (+ (logior (reg gpr ra)
@@ -143,6 +151,11 @@
      (wrap 32 (+ (wrap 32 (ash (reg gpr ra) shift))
                  (sext 24 offset)
                  ,(if has-ur `(if (and (= ,has-ur 1) (< ,ur-expr 63)) (reg ugpr ,ur-expr) 0) 0)))))
+
+;; UNVERIFIED: DocumentSASS SM86 (sidl-sm86.lisp) LDL/STL have no stride field and STL.NOU has no uniform register; untested on retail Switch 2 hardware.
+(defmacro sm86-local-address (has-ur ur-expr)
+  `(wrap 32 (+ (reg gpr ra) (sext 24 offset)
+               ,(if has-ur `(if (and (= ,has-ur 1) (< ,ur-expr 63)) (reg ugpr ,ur-expr) 0) 0))))
 
 (defmacro sm86-global-load (ea-form)
   `(if (> kind 6)
@@ -197,25 +210,37 @@
                   (smem-write ,arr 16 32 (wrap 32 (+ base 8)) (reg gpr (sm86-store-reg data 2)) :word)
                   (smem-write ,arr 16 32 (wrap 32 (+ base 12)) (reg gpr (sm86-store-reg data 3)) :word)))))))
 
-(defmacro sm86-stack-load (word-place a-form)
+;; UNVERIFIED: SM86 local loads/stores lowered via 14-bit smem-read/smem-write (:window :local-load/:local-store); untested on retail Switch 2 hardware.
+(defmacro sm86-stack-load (arr-expr a-form)
   `(if (> kind 6)
        (raise :not-described)
-       (let* ((a ,a-form)
-              (widx (ash a -2)))
+       (let ((a ,a-form))
          (if (< kind 4)
-             (set-reg gpr rd (sm86-subword-read (,word-place widx) a kind))
-             (dotimes (k (sm86-mem-kind-words kind))
-               (set-reg gpr (sm86-load-reg rd k) (,word-place (wrap 32 (+ widx k)))))))))
+             (set-reg gpr rd (sm86-subword-read (smem-read ,arr-expr 14 32 (logand a (lognot 3)) :word) a kind))
+             (let ((base (logand a (lognot 3))))
+               (dotimes (k (sm86-mem-kind-words kind))
+                 (set-reg gpr (sm86-load-reg rd k) (smem-read ,arr-expr 14 32 (wrap 32 (+ base (* 4 k))) :word))))))))
 
-(defmacro sm86-stack-store (word-place a-form)
+(defmacro sm86-stack-store (arr-expr a-form)
   `(if (> kind 6)
        (raise :not-described)
-       (let* ((a ,a-form)
-              (widx (ash a -2)))
-         (if (< kind 4)
-             (setf (,word-place widx) (sm86-subword-write (,word-place widx) a kind (reg gpr data)))
-             (dotimes (k (sm86-mem-kind-words kind))
-               (setf (,word-place (wrap 32 (+ widx k))) (reg gpr (sm86-store-reg data k))))))))
+       (let ((a ,a-form))
+         (cond ((< kind 4)
+                (let ((base (logand a (lognot 3))))
+                  (smem-write ,arr-expr 14 32 base
+                              (sm86-subword-write (smem-read ,arr-expr 14 32 base :word) a kind (reg gpr data))
+                              :word)))
+               ((= kind 4) (smem-write ,arr-expr 14 32 (logand a (lognot 3)) (reg gpr data) :word))
+               ((= kind 5)
+                (let ((base (logand a (lognot 3))))
+                  (smem-write ,arr-expr 14 32 base (reg gpr data) :word)
+                  (smem-write ,arr-expr 14 32 (wrap 32 (+ base 4)) (reg gpr (sm86-store-reg data 1)) :word)))
+               (t
+                (let ((base (logand a (lognot 3))))
+                  (smem-write ,arr-expr 14 32 base (reg gpr data) :word)
+                  (smem-write ,arr-expr 14 32 (wrap 32 (+ base 4)) (reg gpr (sm86-store-reg data 1)) :word)
+                  (smem-write ,arr-expr 14 32 (wrap 32 (+ base 8)) (reg gpr (sm86-store-reg data 2)) :word)
+                  (smem-write ,arr-expr 14 32 (wrap 32 (+ base 12)) (reg gpr (sm86-store-reg data 3)) :word)))))))
 
 ;;; ---- SM89 load/store helpers ([DOCUMENTSASS] sm_89_instructions.txt) -----
 
@@ -329,6 +354,7 @@
   (let* ((isa-sym (%sass128-sym isa))
          (is-sm89 (eq isa-sym 'sm89))
          (shared (%sass128-gvar isa-sym "-SHARED"))
+         (local-slot (%sass128-sym isa-sym "-LOCAL"))
          (def-mac (%sass128-sym "DEF" isa-sym)))
     `(progn
        ,@(if is-sm89
@@ -418,9 +444,9 @@
                (,def-mac lds (:doc "LDS: load shared memory") (sm86-lds-load ,shared (sm86-stack-address b91 ur)))
                (,def-mac sts (:doc "STS: store shared memory") (sm86-lds-store ,shared (sm86-stack-address b91 ur)))
                (,def-mac sts-nou (:doc "STS.NOU: store shared memory without uniform form") (sm86-lds-store ,shared (sm86-stack-address b91 ur)))
-               (,def-mac ldl (:doc "LDL: load local memory") (sm86-stack-load local-word (sm86-stack-address b91 ur)))
-               (,def-mac stl (:doc "STL: store local memory") (sm86-stack-store local-word (sm86-stack-address b91 ur)))
-               (,def-mac stl-nou (:doc "STL.NOU: store local memory without uniform form") (sm86-stack-store local-word (sm86-stack-address b91 ur)))))
+               (,def-mac ldl (:doc "LDL: load local memory") (sm86-stack-load (,local-slot cpu) (sm86-local-address b91 ur)))
+               (,def-mac stl (:doc "STL: store local memory") (sm86-stack-store (,local-slot cpu) (sm86-local-address b91 ur)))
+               (,def-mac stl-nou (:doc "STL.NOU: store local memory without uniform form") (sm86-stack-store (,local-slot cpu) (sm86-local-address nil 0)))))
 
        ;; ---- Shared global and shared atomics --------------------------------
        (,def-mac atomg (:doc "ATOMG: global memory atomic")
