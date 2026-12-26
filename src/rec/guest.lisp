@@ -806,15 +806,21 @@
                                          `(entry-address ,call-hook))
                                      0)
                 *rec-blk-devirt* 0 *rec-blk-idiom* 0 *rec-blk-need-cell* 0 *rec-blk-key-hi* 0
-                *rec-blk-self-loop* 0 *rec-blk-inline-flush* 0)
+                *rec-blk-self-loop* 0 *rec-blk-inline-flush* 0 *rec-blk-host-addr* 0
+                *rec-blk-region* 0 *rec-reg-secondary* 0 *rec-reg-cell-imm* 0 *rec-reg-exit-n* 0)
           ,@(when p-cwidth
               `((setq ,p-now (ldb (byte ,p-cwidth ,p-abits) pc)
                       ,p-slot ,p-now)))
-          (let ((n 0) (first-hook 0) (end nil) ,@(when dv-exit '((dvk 0) (dvt 0) (dvw 0))))
-            (declare (type u32 n) (type u8 first-hook) ,@(when dv-exit '((type u8 dvk dvw) (type u64 dvt))))
+          (let ((n 0) (first-hook 0) (end nil)
+                (reg-on 0) (reg-br 0) (reg-join 0) (reg-skip 0) (reg-taken 0)
+                ,@(when dv-exit '((dvk 0) (dvt 0) (dvw 0))))
+            (declare (type u32 n reg-br reg-join reg-skip) (type u8 first-hook reg-on) (type u64 reg-taken)
+                     (ignorable reg-on reg-br reg-join reg-skip reg-taken)
+                     ,@(when dv-exit '((type u8 dvk dvw) (type u64 dvt))))
             ;; pass 1: the block's extent and its register uses
             (dotimes (g *rec-gprs-held*) (setf (aref *rec-uses* g) 0 (aref *rec-gpr-first* g) 0))
-            (setq *rec-temps-max* 0 *rec-blk-feats* 0 *rec-blk-start-pc* ,(if local 'pc base-pc))
+            (setq *rec-temps-max* 0 *rec-blk-feats* 0 *rec-blk-start-pc* ,(if local 'pc base-pc)
+                  *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
             (rec-vbegin-block)
             ;; the devirtualisation fold over the same instructions: the decision at the last one, its target
             ,@(when dv-exit `((,(first dv))))
@@ -826,7 +832,8 @@
                 (if (and (> n 0) (,hook insn))
                     (setq end t)                ; a hook starts its own block
                     (progn
-                      (setq *rec-insn-pc* ,(funcall at 'n))
+                      (setq *rec-insn-pc* ,(funcall at 'n)
+                            *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
                       ,@(when id-emit '((when (< n 8) (setf (aref *rjid-words* n) insn))))
                       ,(if p-guarded
                            `(progn
@@ -849,6 +856,79 @@
                       ,@(when stop-p `((when (,stop-p ,(funcall at 'n)) (setq end t))))
                       ;; Clean AOT zero-temp split boundary (bit 6 of +aot-mark+) for >64-word straight-line blocks
                       (when (and (= *rec-aot* 1) (rec-aot-split-p ,(funcall at 'n))) (setq end t))))))
+            ;; Host-neutral forward-skip diamond region probe (contiguously within [pc, pc + ib*span), span <= 64)
+            ,@(when (and chain (not local) (not explore) (not (rec-i386-p)) (not p-guarded) (not p-cwidth))
+                `((when (and end (= *rec-aot* 0) (= first-hook 0) (rec-diamond-host-p) (rec-link-pc-only-p)
+                             (not (rec-prefix-exit-p)) (= *rec-exit-ntargets* 2) (< n ,(- +rec-max-insns+ 2)))
+                    (let* ((ft ,(funcall at 'n))
+                           (t0 *rec-exit-target0*)
+                           (t1 *rec-exit-target1*)
+                           (tk (cond ((= t0 ft) t1) ((= t1 ft) t0) (t 0))))
+                      (declare (type u64 ft t0 t1 tk))
+                      (when (and (> tk ft) (< (wrap 32 ft) (wrap 32 tk))
+                                 (= (logand (- tk ft) ,(1- ib)) 0))
+                        (let ((sk (the u32 (ash (- tk ft) ,(- (integer-length (1- ib)))))))
+                          (declare (type u32 sk))
+                          (when (and (>= sk 1) (<= sk 8) (< (+ n sk) +rec-max-insns+))
+                            (let ((seen-pre 0) (wf-pre 0) (ok 1) (jm 0) (jend nil)
+                                  (fpre *rec-blk-feats*) (fm-on (rec-fm-active-p)))
+                              (declare (type u64 seen-pre wf-pre) (type u32 jm fpre) (type u8 ok fm-on))
+                              (dotimes (g (min *rec-gprs-held* 64))
+                                (let ((gf (aref *rec-gpr-first* g)))
+                                  (declare (type u8 gf))
+                                  (when (/= gf 0) (setq seen-pre (logior seen-pre (ash 1 g))))
+                                  (when (= gf 2) (setq wf-pre (logior wf-pre (ash 1 g))))))
+                              ;; Clear load/store bits before probing Arm/Join so Head loads/stores cannot mask them
+                              (setq *rec-blk-feats* (logandc2 *rec-blk-feats* (logior +rec-feat-load+ +rec-feat-store+)))
+                              ;; Probe Arm [n .. n + sk - 1]: pure-native straight-line, no hooks/branches/fallbacks
+                              (dotimes (a sk)
+                                (let* ((idx (+ n a))
+                                       (apc ,(funcall at 'idx))
+                                       (ainsn ,(funcall word 'apc)))
+                                  (declare (type u32 idx))
+                                  (when (or (,hook ainsn) (,ends ainsn)
+                                            ,@(when stop-p `((,stop-p apc))))
+                                    (setq ok 0) (return))
+                                  (setq *rec-insn-pc* apc)
+                                  (unless ,(if emit-mem
+                                               `(or (,native ainsn nil) (,emit-mem apc idx ainsn 0 nil))
+                                               `(,native ainsn nil))
+                                    (setq ok 0) (return))))
+                              ;; Probe Join [n + sk .. n + sk + jm - 1]: 1..8 pure-native insns, no hooks
+                              (when (= ok 1)
+                                (loop while (and (not jend) (< jm 8) (< (+ n sk jm) +rec-max-insns+)) do
+                                  (let* ((idx (+ n sk jm))
+                                         (jpc ,(funcall at 'idx))
+                                         (jinsn ,(funcall word 'jpc)))
+                                    (declare (type u32 idx))
+                                    (when (or (,hook jinsn)
+                                              ,@(when stop-p `((,stop-p jpc))))
+                                      (return))
+                                    (setq *rec-insn-pc* jpc)
+                                    (unless ,(if emit-mem
+                                                 `(or (,native jinsn nil) (,emit-mem jpc idx jinsn 0 nil))
+                                                 `(,native jinsn nil))
+                                      (setq ok 0) (return))
+                                    (setq jend (,ends jinsn)
+                                          jm (+ jm 1)))))
+                              ;; When fault-map is active, forbid faulting memory ops inside Arm/Join
+                              (when (and (= ok 1) (= fm-on 1)
+                                         (/= (logand *rec-blk-feats* (logior +rec-feat-load+ +rec-feat-store+)) 0))
+                                (setq ok 0))
+                              (setq *rec-blk-feats* (logior *rec-blk-feats* fpre))
+                              (if (and (= ok 1) (>= jm 1))
+                                  (progn
+                                    ;; Any GPR first-written only in Arm/Join must be read-first (not write-first)
+                                    (dotimes (g (min *rec-gprs-held* 64))
+                                      (when (and (= (aref *rec-gpr-first* g) 2) (not (logbitp g wf-pre)))
+                                        (setf (aref *rec-gpr-first* g) 1)))
+                                    (setq reg-on 1 reg-br n reg-join (+ n sk) reg-skip sk reg-taken tk
+                                          n (+ n sk jm)))
+                                  (dotimes (g (min *rec-gprs-held* 64))
+                                    (setf (aref *rec-gpr-first* g)
+                                          (cond ((not (logbitp g seen-pre)) 0)
+                                                ((logbitp g wf-pre) 2)
+                                                (t 1)))))))))))))
             (rec-choose-hot)
             ;; a block whose first pass ended at a branch may end in an exit with the table probe: room for its
             ;; call, and its stub written while *rec-code* is free
@@ -867,8 +947,11 @@
             (let ((entry (rec-emit-prologue)) (mask 0) (i 0) (bnat 0) (bfall 0))
               (declare (type u64 mask) (type u32 i bnat bfall))
               ,@(when id-emit `((when (,id-emit pc n) (setq *rec-blk-idiom* 1))))
+              (let ((taken-jmp 0) (d0 0) (vd0 0) (fp0 0) (reg-ok 0) (end-limit (if (= reg-on 1) reg-br n)))
+                (declare (type u32 taken-jmp vd0 fp0 end-limit) (type u64 d0) (type u8 reg-ok)
+                         (ignorable taken-jmp d0 vd0 fp0 reg-ok))
               (loop
-                (when (or (>= i n) (and (> i 0) (not (rec-room-p)))) (return))
+                (when (or (>= i end-limit) (and (> i 0) (not (rec-room-p)))) (return))
                 (let* ((at ,(funcall at 'i)) (insn ,(funcall word 'at)))
                   ,@(when explore '((rec-explore-mark i)))
                   (rec-begin-insn)
@@ -904,6 +987,29 @@
                 (setq i (+ i 1)))
               (when (and (= *rec-aot* 1) (= *rec-aot-ended* 0))
                 (rec-aot-fp-flush-local))
+              ,@(when (and chain (not local) (not explore) (not (rec-i386-p)) (not p-guarded) (not p-cwidth))
+                  `((when (and (= reg-on 1) (= i reg-br) (= *rec-npc-set* 1) (= *rec-exit-ntargets* 2)
+                               (or (= *rec-exit-target0* reg-taken) (= *rec-exit-target1* reg-taken))
+                               (rec-room-p) (< *rec-pos* (ash *rec-code-limit* -1)))
+                      (setq *rec-npc-set* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
+                            *rec-blk-inline-flush* 1
+                            taken-jmp (rec-emit-npc-ge-u32 (wrap 32 reg-taken))
+                            d0 *rec-dirty* vd0 *rec-vdirty* fp0 *rec-fp-cur-word*
+                            reg-ok 1)
+                      ;; Emit Arm + Join on fall-through path
+                      (loop while (< i n) do
+                        (let* ((at ,(funcall at 'i)) (insn ,(funcall word 'at)))
+                          (rec-begin-insn)
+                          (setq *rec-insn-pc* at *rec-insn-index* i *rec-insn-word* insn
+                                *rec-native-before* (logcount mask))
+                          (rec-fm-mark i *rec-pos* at)
+                          (if ,(if emit-mem
+                                   `(or (,native insn t) (,emit-mem at i insn (,step-address insn) t))
+                                   `(,native insn t))
+                              (setq bnat (+ bnat 1) mask (logior mask (ash 1 i)))
+                              (progn (rec-emit-fallback at i insn (,step-address insn))
+                                     (setq bfall (+ bfall 1)))))
+                        (setq i (+ i 1))))))
               ,@(when p-sync `((,p-sync)))
               ,@(when dv-exit '((setq dvw (if (= i n) 1 0))))
               (setq n i)
@@ -938,16 +1044,56 @@
                           ;; the guarded call: the block whole, its last instruction the branch the fold decided,
                           ;; written natively (placeholder cell 0, repatched under rec-lock at commit)
                           ,@(when dv-exit
-                              `((when (and (/= dvk 0) (= dvw 1) (> n 0) (logbitp (- n 1) mask) (= *rec-npc-set* 1)
+                              `((when (and (= reg-ok 0) (/= dvk 0) (= dvw 1) (> n 0) (logbitp (- n 1) mask) (= *rec-npc-set* 1)
                                            (= *rec-aot-frame* 0) (rec-room-p))
                                   (,dv-exit dvt n (if (and (= *rec-chain* 1) (= need-cell 1)) 0 +code-full+))
                                   (setq *rec-blk-devirt* 1))))
                           (rec-emit-end-exit ,(funcall at 'n) n nil)
+                          ,@(when (and chain (not local) (not (rec-i386-p)) (not p-guarded) (not p-cwidth))
+                              `((when (= reg-ok 1)
+                                  (let ((p-cimm *rec-cell-imm*) (p-known *rec-blk-known*)
+                                        (p-exn *rec-blk-exit-n*) (p-ext0 *rec-blk-exit-t0*) (p-ext1 *rec-blk-exit-t1*)
+                                        (p-djmp *rec-blk-direct-jmp*) (p-dmiss *rec-blk-direct-miss*) (p-dcmp *rec-blk-direct-cmp*)
+                                        (tn (- n reg-skip))
+                                        (j reg-join))
+                                    (declare (type u32 p-cimm p-djmp p-dmiss p-dcmp tn j)
+                                             (type u8 p-known p-exn) (type u64 p-ext0 p-ext1))
+                                    (rec-patch-rel32 taken-jmp)
+                                    (setq *rec-dirty* d0 *rec-vdirty* vd0 *rec-fp-cur-word* fp0
+                                          *rec-npc-set* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
+                                          *rec-link-known* 0 *rec-blk-known* 0 *rec-cell-imm* 0
+                                          *rec-blk-direct-jmp* +code-full+ *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+
+                                          *rec-reg-secondary* 1)
+                                    (loop while (< j n) do
+                                      (let* ((at ,(funcall at 'j)) (insn ,(funcall word 'at))
+                                             (tj (- j reg-skip)))
+                                        (declare (type u32 tj))
+                                        (rec-begin-insn)
+                                        (setq *rec-insn-pc* at *rec-insn-index* tj *rec-insn-word* insn
+                                              *rec-native-before* tj)
+                                        (if ,(if emit-mem
+                                                 `(or (,native insn t) (,emit-mem at tj insn (,step-address insn) t))
+                                                 `(,native insn t))
+                                            nil
+                                            (rec-emit-fallback at tj insn (,step-address insn))))
+                                      (setq j (+ j 1)))
+                                    (setq *rec-cell-now* (if (= need-cell 1) 0 +code-full+)
+                                          *rec-native-before* (if (>= (logcount mask) reg-skip) (- (logcount mask) reg-skip) 0))
+                                    (rec-emit-end-exit ,(funcall at 'n) tn nil tn)
+                                    (setq *rec-reg-secondary* 0
+                                          *rec-blk-region* 1
+                                          *rec-reg-cell-imm* *rec-cell-imm*
+                                          *rec-reg-exit-n* *rec-blk-exit-n*
+                                          *rec-reg-exit-t0* *rec-blk-exit-t0*
+                                          *rec-reg-exit-t1* *rec-blk-exit-t1*
+                                          *rec-cell-imm* p-cimm *rec-blk-known* p-known
+                                          *rec-blk-exit-n* p-exn *rec-blk-exit-t0* p-ext0 *rec-blk-exit-t1* p-ext1
+                                          *rec-blk-direct-jmp* p-djmp *rec-blk-direct-miss* p-dmiss *rec-blk-direct-cmp* p-dcmp)))))
                           (,flush-tcold)
                           (rec-emit-end-tail)
                           (setq *rec-blk-n* n *rec-blk-entry* entry *rec-blk-mask* mask
                                 *rec-comp-native* bnat *rec-comp-fallback* bfall)
-                          nil)))))))
+                          nil))))))))
         ,@(unless explore
             `((defun ,commit ,args
                 "allocate link cells, repatch *rec-code*, and publish the compiled block under rec-lock -> slot"
@@ -963,8 +1109,10 @@
                                                '(if (= *rec-blk-known* 1) (rec-new-cell) (rec-new-cell-pair)))
                                           +code-full+))
                                  0))
-                      ,@(when dv-exit '((dv-cell +code-full+))))
-                  (declare (type u32 cell ,@(when dv-exit '(dv-cell))))
+                      ,@(when dv-exit '((dv-cell +code-full+)))
+                      ,@(when (and chain (not local) (not (rec-i386-p))) '((reg-cell +code-full+))))
+                  (declare (type u32 cell ,@(when dv-exit '(dv-cell))
+                                 ,@(when (and chain (not local) (not (rec-i386-p))) '(reg-cell))))
                   ,@(when (and chain (not local) (not (rec-i386-p)))
                       '((when (and (= *rec-blk-need-cell* 1) (= *rec-blk-known* 1))
                           (setq *rec-cells-once* 1))))
@@ -980,9 +1128,17 @@
                       ,@(when (or (not local) probe) '((host-code-link-probe-set cell *rec-exit-probes*))))
                     ,@(when dv-exit
                         '((when (and (= *rec-blk-devirt* 1) (= *rec-chain* 1) (/= dv-cell +code-full+))
-                            (rec-cell-repatch-at *rec-dv-cell-imm* dv-cell)))))
-                  ,@(when (and chain (not local))
-                      '((when (and (= *rec-aot-cache-rec* 1) (= *rec-aot* 0)
+                            (rec-cell-repatch-at *rec-dv-cell-imm* dv-cell))))
+                    ,@(when (and chain (not local) (not (rec-i386-p)))
+                        `((when (and (= *rec-blk-region* 1) (= *rec-chain* 1) (> *rec-reg-cell-imm* 0))
+                            (setq reg-cell (rec-new-cell-pair))
+                            (when (= reg-cell +code-full+)
+                              (return-from ,commit +rec-no-room+))
+                            (rec-cell-repatch-at *rec-reg-cell-imm* reg-cell)
+                            (host-code-link-probe-set reg-cell *rec-exit-probes*)))))
+                  ,@(when (and chain (not local) (not emit-mem) (null *rec-gen-store-watch*))
+                      '((when (and (= *rec-aot-cache-rec* 1) (= *rec-aot* 0) (= *rec-blk-region* 0)
+                                   (= *rec-blk-host-addr* 0)
                                    (= *rec-comp-fallback* 0) (= *rec-tcold-n* 0)
                                    (= *rec-exit-probes* 0) (= *rec-space-cold-on* 0)
                                    (= *rec-blk-devirt* 0) (= *rec-blk-idiom* 0)
@@ -1004,7 +1160,14 @@
                         `((when (and (/= slot +rec-no-room+) (= *rec-blk-need-cell* 1) (> *rec-blk-exit-n* 0))
                             (rec-prelink-static cell *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*
                                                 ,(if (rec-i386-p) 1 '(if (= *rec-blk-known* 1) 1 2))
-                                                ,(if prelink-attach 1 0)))))
+                                                ,(if prelink-attach 1 0)))
+                          ,@(unless (rec-i386-p)
+                              `((when (and (/= slot +rec-no-room+) (= *rec-blk-region* 1) (/= reg-cell +code-full+) (> *rec-reg-exit-n* 0))
+                                  (rec-prelink-static reg-cell *rec-reg-exit-n* *rec-reg-exit-t0* *rec-reg-exit-t1*
+                                                      2 ,(if prelink-attach 1 0)))))))
+                    ,@(when (and chain (not local) (not (rec-i386-p)))
+                        '((when (and (/= slot +rec-no-room+) (= *rec-blk-region* 1))
+                            (setq *rec-regions* (+ *rec-regions* 1)))))
                     ,@(when dv-exit
                         '((when (and (/= slot +rec-no-room+) (= *rec-blk-devirt* 1))
                             (setq *rec-devirt-exits* (+ *rec-devirt-exits* 1)))))

@@ -2958,6 +2958,11 @@
                                       (cond ((eq same t) nil)
                                             (same `(unless ,same (setq *rec-writes-npc* 1)))
                                             (t '(setq *rec-writes-npc* 1)))))
+                  ,@(loop for w in writes
+                          for note = (and (not trap) (eq (caar w) :slot)
+                                          (string= (symbol-name (second (car w))) "NPC")
+                                          (plan-npc-note-form (cdr w)))
+                          when note collect note)
                   ;; the fields it writes of a slot its guest's glue follows through a block, and whether it reads
                   ;; that slot (*REC-NOTE-SLOTS*; emit.lisp, REC-NOTE-FIELD-WRITE)
                   ,@(loop for w in writes

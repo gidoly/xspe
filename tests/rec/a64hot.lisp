@@ -580,6 +580,17 @@
             (host-write-string "FAIL aot-cache warm DIFFER path=") (host-write-udec path) (host-newline))
           (unless (= *rec-blocks* b0)
             (host-write-string "FAIL aot-cache warm MISSED path=") (host-write-udec path) (host-newline))))
+      ;; 1b. Different kit digest with identical .text MUST miss (never load stale machine code across kit rebuilds)
+      (let ((lkit *rec-aot-cache-loaded*))
+        (declare (type u64 lkit))
+        (rec-reset)
+        (setq *rec-aot-cache-kit-override* (logxor (rec-aot-disk-kit) #x1111111111111111))
+        (rec-a64-disc-begin)
+        (rec-a64-disc-seed base base end)
+        (rec-a64-disc-pretranslate base end 64)
+        (setq *rec-aot-cache-kit-override* 0)
+        (when (> *rec-aot-cache-loaded* lkit)
+          (host-write-string "FAIL aot-cache different-kit hit") (host-newline)))
       ;; 2. 1-word .text tamper test: change ADD X0, X0, #4 (#x91001000) -> ADD X0, X0, #9 (#x91002400)
       ;;    Must cleanly miss the old cache key, recompile new code, and match interpreter bit-exact!
       (host-wmem-write32 (+ base #x24) #x91002400)
@@ -689,8 +700,48 @@
       (setf (aref (isa.a64::a64-x *hb*) 0) 7 (aref (isa.a64::a64-x *hb*) 1) 10 (aref (isa.a64::a64-x *hb*) 3) 5)
       (setq nb (rec-run *hb* +hot-none+ 500))
       (unless (and (= na nb) (hot-same-p *ha* *hb*))
-        (host-write-string "FAIL diamond SMC DIFFER") (host-newline))))
->>>>>>> 7c64587b69 (fixup! rec: persistent on-disk guest AOT code cache via blobcache)
+        (host-write-string "FAIL diamond SMC DIFFER") (host-newline)))
+    ;; Early-exit in Join without fault map (page-crossing LDR X4, [X5] bailing out to interpreter):
+    ;; Both taken (skip Arm -> retire Head only before bail) and fall-through (Head+Arm before bail)
+    ;; MUST report exact retired count na == nb and bit-exact state!
+    (let* ((ebase (+ +pt-org+ #x300))
+           (r0 *rec-regions*))
+      (declare (type u64 ebase r0))
+      (host-wmem-write32 (+ ebase #x00) #x92400022) ; AND X2, X1, #1
+      (host-wmem-write32 (+ ebase #x04) #xB5000082) ; CBNZ X2, +16 (#x14)
+      (host-wmem-write32 (+ ebase #x08) #x91002800) ; ADD X0, X0, #10 (Arm[0])
+      (host-wmem-write32 (+ ebase #x0C) #x91000463) ; ADD X3, X3, #1  (Arm[1])
+      (host-wmem-write32 (+ ebase #x10) #xCA030000) ; EOR X0, X0, X3  (Arm[2])
+      (host-wmem-write32 (+ ebase #x14) #xF94000A4) ; LDR X4, [X5]    (Join[0]: page-crossing bail!)
+      (host-wmem-write32 (+ ebase #x18) #x91000400) ; ADD X0, X0, #1  (Join[1])
+      (host-wmem-write32 (+ ebase #x1C) #x14000001) ; B +4 (#x20)     (Join[2]: ends Join natively)
+      (host-wmem-write32 (+ ebase #x20) #xD4200000) ; BRK #0
+      (host-wmem-write64 (+ +hot-data+ #xFF8) #x0123456789ABCDEF)
+      (host-wmem-write64 (+ +hot-data+ #x1000) #xFEDCBA9876543210)
+      (rec-reset)
+      (dotimes (taken 2)
+        (let ((na 0) (nb 0))
+          (declare (type u32 na nb))
+          (hot-zero-cpu *ha* ebase)
+          (setf (aref (isa.a64::a64-x *ha*) 0) 7
+                (aref (isa.a64::a64-x *ha*) 1) taken
+                (aref (isa.a64::a64-x *ha*) 3) 5
+                (aref (isa.a64::a64-x *ha*) 5) (+ +hot-data+ #xFFD))
+          (setq na (a64-run *ha* +hot-none+ 20))
+          (hot-zero-cpu *hb* ebase)
+          (setf (aref (isa.a64::a64-x *hb*) 0) 7
+                (aref (isa.a64::a64-x *hb*) 1) taken
+                (aref (isa.a64::a64-x *hb*) 3) 5
+                (aref (isa.a64::a64-x *hb*) 5) (+ +hot-data+ #xFFD))
+          (loop
+            (when (or (/= (isa.a64::a64-exc *hb*) 0) (>= nb 20)) (return))
+            (setq nb (+ nb (rec-run *hb* +hot-none+ 20))))
+          (unless (and (= na nb) (hot-same-p *ha* *hb*))
+            (host-write-string "FAIL diamond early-exit DIFFER taken=") (host-write-udec taken)
+            (host-write-string " na=") (host-write-udec na) (host-write-string " nb=") (host-write-udec nb)
+            (host-newline))))
+      (when (<= *rec-regions* r0)
+        (host-write-string "FAIL diamond early-exit *rec-regions* did not increment") (host-newline))))
   nil)
 
 (defmacro define-feat-idiom-words ()

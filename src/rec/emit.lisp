@@ -120,8 +120,9 @@
             *rec-blk-n* *rec-blk-entry* *rec-blk-mask* *rec-blk-hook*
             *rec-comp-native* *rec-comp-fallback* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*
             *rec-blk-known* *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi*
+            *rec-blk-region* *rec-reg-secondary* *rec-reg-cell-imm* *rec-reg-exit-n* *rec-reg-exit-t0* *rec-reg-exit-t1*
             *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*
-            *rec-loop-body* *rec-blk-self-loop* *rec-blk-inline-flush*)
+            *rec-loop-body* *rec-blk-self-loop* *rec-blk-inline-flush* *rec-blk-host-addr*)
 
 (defparameter *rec-code* (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)
   "the block being written (+CODE-BLOCK-MAX+ bytes)")
@@ -343,13 +344,17 @@
 
 ;; Thread-local outputs of lock-free block compilation, consumed by commit under rec-lock
 (declaim (type u32 *rec-blk-n* *rec-blk-entry* *rec-comp-native* *rec-comp-fallback* *rec-loop-body*
-                   *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*)
-         (type u64 *rec-blk-mask* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi* *rec-self-loops*)
+                   *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*
+                   *rec-reg-cell-imm* *rec-blk-host-addr*)
+         (type u64 *rec-blk-mask* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi* *rec-self-loops*
+                   *rec-reg-exit-t0* *rec-reg-exit-t1* *rec-regions*)
          (type u8 *rec-blk-hook* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*
-                  *rec-blk-known* *rec-blk-exit-n* *rec-blk-self-loop* *rec-blk-inline-flush*))
+                  *rec-blk-known* *rec-blk-exit-n* *rec-blk-self-loop* *rec-blk-inline-flush*
+                  *rec-blk-region* *rec-reg-secondary* *rec-reg-exit-n*))
 (defparameter *rec-loop-body* 0 "post-prologue offset in *rec-code* for intra-block self-loop back-edge")
 (defparameter *rec-blk-self-loop* 0 "1 when the compiled block emitted an intra-block self-loop fast back-edge")
 (defparameter *rec-blk-inline-flush* 0 "1 when the compiled block emitted any inline flush/reload slow path")
+(defparameter *rec-blk-host-addr* 0 "count of raw ASLR-dependent host addresses baked into the current block")
 (defparameter *rec-self-loops* 0 "blocks emitted with an intra-block self-loop fast back-edge")
 (defparameter *rec-blk-n* 0 "guest instructions in the block compiled into *rec-code*")
 (defparameter *rec-blk-entry* 0 "entry offset in *rec-code* of the compiled block")
@@ -365,6 +370,13 @@
 (defparameter *rec-blk-exit-t0* 0 "first statically known exit target PC of the compiled block")
 (defparameter *rec-blk-exit-t1* 0 "second statically known exit target PC of the compiled block")
 (defparameter *rec-blk-key-hi* 0 "upper 32-bit mode bits of the compiled block's table key (0 for bare-PC guests)")
+(defparameter *rec-blk-region* 0 "1 when the compiled block emitted a forward-skip diamond region with secondary exit")
+(defparameter *rec-reg-secondary* 0 "1 while emitting the taken secondary exit of a diamond region (suppresses direct-jmp)")
+(defparameter *rec-reg-cell-imm* 0 "offset in *rec-code* of the diamond region's secondary link-cell immediate")
+(defparameter *rec-reg-exit-n* 0 "static exit target count of the diamond region's secondary exit")
+(defparameter *rec-reg-exit-t0* 0 "first static exit target of the diamond region's secondary exit")
+(defparameter *rec-reg-exit-t1* 0 "second static exit target of the diamond region's secondary exit")
+(defparameter *rec-regions* 0 "total forward-skip diamond regions committed")
 (defparameter *rec-blk-direct-jmp* +code-full+
   "offset of direct E9 jmp rel32 in *rec-code* for a known-PC exit, or +code-full+ for none")
 (defparameter *rec-blk-direct-miss* 0
@@ -1466,6 +1478,11 @@
           (,access 4 1 r (if (rec-host-be-p) (+ (rec-npc-off) 4) (rec-npc-off)))
           (,access *rec-pc-bytes* 1 r (rec-npc-off))))
 
+    (defun rec-load-npc-u32 (r)
+      "zero-extending 32-bit load of low 32 bits of [context + npc] into host GPR R (endian-aware)"
+      (declare (type u8 r))
+      (,access 4 1 r (if (and (= *rec-pc-bytes* 8) (rec-host-be-p)) (+ (rec-npc-off) 4) (rec-npc-off))))
+
     (defun rec-copy-npc-to-pc ()
       "pc = npc in the state (after a native branch, or a call that left the block)"
       (if (and (= (rec-word-bytes) 4) (= *rec-pc-bytes* 8))
@@ -1611,6 +1628,7 @@
            `((when (and (= *rec-link-known* 1) (= *rec-blk-known* 1) (= *rec-cell-per-inst* 0)
                         (< *rec-chain-guard* 0) (rec-link-pc-only-p) (rec-link-budget-imm8-p))
                (setq *rec-guard-own* (rec-emit-link-guard))
+         (unless (= *rec-guard-own* 0) (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1)))
                (let ((short0 ,direct-cmp) (jmp-end 0))
                  (declare (type u32 short0 jmp-end))
                  (setq jmp-end ,direct-jmp)
@@ -1641,6 +1659,7 @@
          (when (= *rec-cell-per-inst* 1)
            ,step-inst)
          (setq *rec-guard-own* (rec-emit-link-guard))
+         (unless (= *rec-guard-own* 0) (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1)))
          ,@(when load-pc
              `((unless (= *rec-link-known* 1)
                  ,load-pc)))
@@ -1688,6 +1707,18 @@
         "emit a forward unconditional jump and return its patch position for rec-patch-rel32"
         (,skip)
         *rec-pos*)
+
+      ,@(if (fboundp 'rec-emit-cmp-u32-branch)
+            `((defun rec-diamond-host-p () t)
+              (defun rec-emit-npc-ge-u32 (imm)
+                "zero-extend low 32 bits of [context + npc] into RESULT and branch forward when >= IMM -> patch pos"
+                (declare (type u32 imm))
+                (rec-load-npc-u32 ,result)
+                (rec-emit-cmp-u32-branch ,result imm 1)))
+            `((defun rec-diamond-host-p () nil)
+              (defun rec-emit-npc-ge-u32 (imm)
+                (declare (type u32 imm) (ignore imm))
+                0)))
 
       ;; an ahead-of-time block's end, its pc stored (and after a native branch in the register rec-copy-npc-to-pc
       ;; loads it into): host-neutral aot.lisp redefines it; here, a return.
@@ -1792,8 +1823,9 @@
                (rec-fp-restore-chain)
                (let ((auto-known ,(if (rec-i386-p)
                                       nil
-                                      '(and (= *rec-link-known* 0) (= *rec-exit-ntargets* 1)
-                                            (= *rec-cell-per-inst* 0) (rec-link-pc-only-p)))))
+                                      '(and (= *rec-reg-secondary* 0) (= *rec-link-known* 0)
+                                            (= *rec-exit-ntargets* 1) (= *rec-cell-per-inst* 0)
+                                            (rec-link-pc-only-p)))))
                  (when (= *rec-link-known* 0)
                    (setq *rec-blk-exit-n* *rec-exit-ntargets*
                          *rec-blk-exit-t0* *rec-exit-target0*
@@ -1976,7 +2008,7 @@
       (defun rec-emit-call (addr has-ret exit-off exit-mask nargs a0 a1 a2 a3 a4)
         "save arguments across the hook, call the entry and reload the aliases"
         (declare (type u64 addr) (type u32 exit-off exit-mask) (type u8 has-ret nargs a0 a1 a2 a3 a4))
-        (setq *rec-blk-inline-flush* 1)
+        (setq *rec-blk-inline-flush* 1 *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
         (rec-flush-dirty)
         (let ((saved-fp *rec-fp-cur-word*))
           (declare (type u32 saved-fp))
