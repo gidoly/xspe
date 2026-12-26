@@ -656,7 +656,8 @@
   ;; events
   (draw (:event t)
     (serial u32) (kind (enum draw-kind)) (count u32) (instances u32) (first u32) (vertex-offset s32)
-    (first-instance u32) (buffer u64) (offset u64) (draw-count u32) (stride u32))
+    (first-instance u32) (buffer u64) (offset u64) (draw-count u32) (stride u32)
+    (count-buffer u64) (count-offset u64))
   (clear (:event t)
     (serial u32) (aspects u4)                           ; bit 0 colour, 1 depth, 2 stencil
     (write-mask u4 #xF)                                 ; colour channels written (RSX), bits R G B A
@@ -792,7 +793,16 @@
 (defgfxop draw-indirect ((kind (enum draw-kind)) (buffer u64) (offset u64) (draw-count u32) (stride u32))
   "DRAW-COUNT draws whose parameters are read from BUFFER at OFFSET, STRIDE apart"
   (setf (gs draw kind) kind (gs draw buffer) buffer (gs draw offset) offset
-        (gs draw draw-count) draw-count (gs draw stride) stride)
+        (gs draw draw-count) draw-count (gs draw stride) stride
+        (gs draw count-buffer) 0 (gs draw count-offset) 0)
+  (setf (gs draw serial) (wrap 32 (+ (gs draw serial) 1))))
+
+(defgfxop draw-indirect-count ((kind (enum draw-kind)) (buffer u64) (offset u64)
+                               (count-buffer u64) (count-offset u64) (max-draw-count u32) (stride u32))
+  "Up to MAX-DRAW-COUNT draws (actual count at COUNT-BUFFER + COUNT-OFFSET) from BUFFER + OFFSET, STRIDE apart"
+  (setf (gs draw kind) kind (gs draw buffer) buffer (gs draw offset) offset
+        (gs draw count-buffer) count-buffer (gs draw count-offset) count-offset
+        (gs draw draw-count) max-draw-count (gs draw stride) stride)
   (setf (gs draw serial) (wrap 32 (+ (gs draw serial) 1))))
 
 (defgfxop clear ((aspects u4) (attachment u8) (r f32) (g f32) (b f32) (a f32) (depth f32) (stencil u32)

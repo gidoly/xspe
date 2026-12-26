@@ -443,6 +443,8 @@ static struct {
 	uint32_t tex_cpu_len;
 	VkPipelineLayout layout;
 	PFN_vkCmdBindVertexBuffers2 cmd_bind_vb2;
+	PFN_vkCmdDrawIndirectCount cmd_draw_indirect_count;
+	PFN_vkCmdDrawIndexedIndirectCount cmd_draw_indexed_indirect_count;
 	/* translated programs: set 1 = the constant banks (dynamic offsets into
 	   the upload buffer); set 0 is empty without push descriptors */
 	VkDescriptorSetLayout prog_layout;
@@ -634,7 +636,8 @@ static int make_upload(void)
 		VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 	VkMemoryPropertyFlags local = 0, cached = 0;
 	VkBufferUsageFlags usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
-		VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+		VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+		VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
 	memset(&m3, 0, sizeof m3);
 	m3.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_3_PROPERTIES;
 	memset(&pp, 0, sizeof pp);
@@ -2487,6 +2490,7 @@ static int make_device(void)
 	f12.samplerFilterMinmax = KIT_VK_FEATURE_SAMPLER_FILTER_MINMAX && has12.samplerFilterMinmax ? VK_TRUE : VK_FALSE;
 	f12.shaderOutputLayer = has12.shaderOutputLayer;
 	f12.shaderOutputViewportIndex = has12.shaderOutputViewportIndex;
+	f12.drawIndirectCount = has12.drawIndirectCount;
 	f2.features.multiViewport = has.multiViewport;
 	f2.features.shaderClipDistance = KIT_VK_FEATURE_SHADER_CLIP_DISTANCE && has.shaderClipDistance ? VK_TRUE : VK_FALSE; /* translated vertex programs */
 	/* the GS's rasterizer (raster.lisp's 32-bit memory) needs it; asked of this device, not the build's */
@@ -2698,6 +2702,20 @@ static int make_device(void)
 		if (!P.cmd_bind_vb2 && !key_off("vkCmdBindVertexBuffers2EXT"))
 			P.cmd_bind_vb2 = (PFN_vkCmdBindVertexBuffers2)vkGetDeviceProcAddr(P.dev,
 				"vkCmdBindVertexBuffers2EXT");
+	}
+	P.cmd_draw_indirect_count = NULL;
+	P.cmd_draw_indexed_indirect_count = NULL;
+	if (f12.drawIndirectCount) {
+		P.cmd_draw_indirect_count = (PFN_vkCmdDrawIndirectCount)vkGetDeviceProcAddr(P.dev,
+			"vkCmdDrawIndirectCount");
+		if (!P.cmd_draw_indirect_count)
+			P.cmd_draw_indirect_count = (PFN_vkCmdDrawIndirectCount)vkGetDeviceProcAddr(P.dev,
+				"vkCmdDrawIndirectCountKHR");
+		P.cmd_draw_indexed_indirect_count = (PFN_vkCmdDrawIndexedIndirectCount)vkGetDeviceProcAddr(P.dev,
+			"vkCmdDrawIndexedIndirectCount");
+		if (!P.cmd_draw_indexed_indirect_count)
+			P.cmd_draw_indexed_indirect_count = (PFN_vkCmdDrawIndexedIndirectCount)vkGetDeviceProcAddr(P.dev,
+				"vkCmdDrawIndexedIndirectCountKHR");
 	}
 	return 0;
 }
@@ -7693,13 +7711,101 @@ int32_t CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, ui
 	memset(&mb, 0, sizeof mb);
 	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
 	mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-	mb.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT
+	mb.dstAccessMask = VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT
+		| VK_ACCESS_INDEX_READ_BIT
 		| VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT
 		| VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
 		| VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
 		| VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_READ_BIT;
 	vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-		VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
+		VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT
+		| VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
+		| VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT
+		| VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+		| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
+		| VK_PIPELINE_STAGE_HOST_BIT,
+		0, 1, &mb, 0, NULL, 0, NULL);
+}
+
+uint32_t CTIL_N(host_vkp_has_draw_indirect_count)(void)
+{
+	return (P.open && P.cmd_draw_indirect_count && P.cmd_draw_indexed_indirect_count) ? 1u : 0u;
+}
+
+void CTIL_N(host_vk_cmd_draw_indirect_count)(uint64_t command_buffer, uint64_t buffer, uint64_t offset,
+	uint64_t count_buffer, uint64_t count_offset, uint32_t max_draw_count, uint32_t stride)
+{
+	if (!command_buffer || !buffer || !count_buffer || max_draw_count == 0 || !P.cmd_draw_indirect_count ||
+	    (offset & 3u) != 0 || (count_offset & 3u) != 0 || stride < 16u || (stride & 3u) != 0)
+		return;
+	P.cmd_draw_indirect_count((VkCommandBuffer)(uintptr_t)command_buffer, (VkBuffer)(uintptr_t)buffer,
+		(VkDeviceSize)offset, (VkBuffer)(uintptr_t)count_buffer, (VkDeviceSize)count_offset,
+		max_draw_count, stride);
+}
+
+void CTIL_N(host_vk_cmd_draw_indexed_indirect_count)(uint64_t command_buffer, uint64_t buffer, uint64_t offset,
+	uint64_t count_buffer, uint64_t count_offset, uint32_t max_draw_count, uint32_t stride)
+{
+	if (!command_buffer || !buffer || !count_buffer || max_draw_count == 0 || !P.cmd_draw_indexed_indirect_count ||
+	    (offset & 3u) != 0 || (count_offset & 3u) != 0 || stride < 20u || (stride & 3u) != 0)
+		return;
+	P.cmd_draw_indexed_indirect_count((VkCommandBuffer)(uintptr_t)command_buffer, (VkBuffer)(uintptr_t)buffer,
+		(VkDeviceSize)offset, (VkBuffer)(uintptr_t)count_buffer, (VkDeviceSize)count_offset,
+		max_draw_count, stride);
+}
+
+void CTIL_N(host_vkp_compute_dispatch_indirect)(uint64_t pipeline, uint32_t offset, uint32_t n, uint64_t writes,
+	uint64_t ind_buffer, uint64_t ind_offset)
+{
+	VkWriteDescriptorSet *w = (VkWriteDescriptorSet *)(uintptr_t)writes;
+	VkDescriptorSetAllocateInfo ai;
+	VkDescriptorSet set;
+	VkMemoryBarrier mb;
+	uint32_t offsets[3], end, i;
+	if (!P.open || !P.comp_layout || !pipeline || !ind_buffer || (ind_offset & 3u) != 0 ||
+	    (n > 0 && !w) || n > TEXTURE_BINDINGS + STORAGE_BINDINGS ||
+	    P.up_chunk == 0 || (offset / P.up_chunk) >= P.up_n)
+		return;
+	CTIL_N(host_vkp_frame_begin)();
+	if (P.comp_sets[P.slot] >= COMPUTE_SETS)
+		return;
+	memset(&ai, 0, sizeof ai);
+	ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+	ai.descriptorPool = P.comp_pool[P.slot];
+	ai.descriptorSetCount = 1;
+	ai.pSetLayouts = &P.comp_set_layout;
+	if (vkAllocateDescriptorSets(P.dev, &ai, &set) != VK_SUCCESS)
+		return;
+	P.comp_sets[P.slot]++;
+	for (i = 0; i < n; i++)
+		w[i].dstSet = set;
+	if (n)
+		vkUpdateDescriptorSets(P.dev, n, w, 0, NULL);
+	offsets[0] = prog_offsets[0];
+	offsets[1] = prog_offsets[1];
+	offsets[2] = offset;
+	CTIL_N(host_vk_cmd_bind_pipeline)((uint64_t)(uintptr_t)P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+	vkCmdBindDescriptorSets(P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, P.comp_layout, 0, 1, &set, 0, NULL);
+	bind_program_set(P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, P.comp_layout, offsets, up_index(offset));
+	end = (up_index(offset) + 1u) * P.up_chunk;
+	if (end - offset > GCN_DATA_BYTES)
+		end = offset + GCN_DATA_BYTES;
+	if (end > P.up_gpu_end)
+		P.up_gpu_end = end;
+	flush_img_barriers(P.cb[P.slot]);
+	vkCmdDispatchIndirect(P.cb[P.slot], (VkBuffer)(uintptr_t)ind_buffer, (VkDeviceSize)ind_offset);
+	memset(&mb, 0, sizeof mb);
+	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+	mb.dstAccessMask = VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT
+		| VK_ACCESS_INDEX_READ_BIT
+		| VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT
+		| VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+		| VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+		| VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_READ_BIT;
+	vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+		VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT
+		| VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
 		| VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT
 		| VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
 		| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT

@@ -1746,3 +1746,5 @@ xspe_eval_test(i9_raster_ring ${XSPE_CORE} ${XSPE_I915_CFL}
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
     ${PROJECT_SOURCE_DIR}/src/present/i9frame.lisp ${PROJECT_SOURCE_DIR}/src/present/i9raster.lisp
     ${present_t}/i9ring.lisp)
+# core:gfx indirect draw / indirect count / indirect compute dispatch state ops
+xspe_eval_test(present_indirect_gfx ${XSPE_CORE} ${present_t}/indirect_gfx.lisp)

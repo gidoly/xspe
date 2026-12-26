@@ -51,6 +51,11 @@ void CTIL_N(host_mtl_4_render_command_encoder_draw_primitives_vertex_start_verte
 void CTIL_N(host_mtl_4_render_command_encoder_draw_indexed_primitives_index_count_index_type_index_buffer_index_buffer_length_instance_count_base_vertex_base_instance)(
 	uint64_t enc, uint64_t primitive_type, uint64_t index_count, uint64_t index_type, uint64_t index_buffer,
 	uint64_t index_buffer_length, uint64_t instance_count, int64_t base_vertex, uint64_t base_instance);
+void CTIL_N(host_mtl_4_render_command_encoder_draw_primitives_indirect)(
+	uint64_t enc, uint64_t primitive_type, uint64_t indirect_buffer_addr);
+void CTIL_N(host_mtl_4_render_command_encoder_draw_indexed_primitives_indirect)(
+	uint64_t enc, uint64_t primitive_type, uint64_t index_type, uint64_t index_buffer,
+	uint64_t index_buffer_length, uint64_t indirect_buffer_addr);
 uint64_t CTIL_N(host_mtl_4_command_buffer_render_command_encoder_with_descriptor)(uint64_t command_buffer,
 	uint64_t descriptor);
 void CTIL_N(host_mtl_4_command_buffer_use_residency_set)(uint64_t command_buffer, uint64_t residency_set);

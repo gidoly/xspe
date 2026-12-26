@@ -129,6 +129,7 @@
     #:present-compute-dispatch #:present-dx12-stage-ssbos #:present-dx12-flush-win-wb #:present-ssbo-staging-p
     #:present-uav-bind #:present-uavs-unbind #:present-dx12-storage-format #:*present-gfx-uav-mask* #:host-dx12p-gfx-bind-uavs
     #:present-mesh-supported #:present-mesh-pipeline #:present-mesh-pipeline-free #:present-draw-mesh-tasks
+    #:present-compute-dispatch-indirect
     #:+gfx-win-cap+ #:+gfx-win-wb-cap+ #:gfx-win-reset #:gfx-win-add #:gfx-win-count #:gfx-win-addr #:gfx-win-size
     #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-locate #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word
     #:gfx-win-wb-record #:gfx-win-wb-count #:gfx-win-wb-addr #:gfx-win-wb-size #:gfx-win-wb-off
@@ -236,6 +237,7 @@
     #:present-texture-gpu-detile #:present-dx12-detile-reset #:present-reserve-upload
     #:+texdec-astc+ #:+texdec-etc2-rgb+ #:+texdec-etc2-rgba+ #:+texdec-etc2-punch+
     #:+texdec-eac-unorm+ #:+texdec-eac-snorm+ #:+texdec-eac-rg-unorm+ #:+texdec-eac-rg-snorm+ #:+texdec-e5b9g9r9+
+    #:host-dx12p-execute-indirect
     #:host-dx12p-srv-make #:host-dx12p-srv-free #:host-dx12p-sampler-make #:host-dx12p-sampler-free
     #:host-dx12p-texture-slots #:host-dx12p-bind-cbv-table #:host-dx12p-bind-textures #:host-dx12p-shader-make #:host-dx12p-shader-free
     #:host-dx12p-upload-buffer #:host-dx12p-upload-gpu-va #:host-dx12p-upload-size

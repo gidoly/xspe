@@ -1327,6 +1327,33 @@
     (return-from present-mtl-texdec-dispatch 0))
   (present-mtl-detile-copy p image level layer x y z w h d dst-off row-pitch slice-bytes))
 
+(defun present-draw-indirect (p enc primitive-type indexed itype ibuf ilen indirect-addr draw-count stride)
+  "Symmetric Metal 4 indirect draw hook (UNVERIFIED on Apple hardware) -> 1/0."
+  (declare (type present p) (type u64 enc primitive-type itype ibuf ilen indirect-addr)
+           (type u8 indexed) (type u32 draw-count stride))
+  (when (or (= (pr-open p) 0) (= enc 0) (= indirect-addr 0) (/= (logand indirect-addr 3) 0))
+    (return-from present-draw-indirect 0))
+  (when (= draw-count 0)
+    (return-from present-draw-indirect 1))
+  (let ((step (if (> stride 0) stride (if (= indexed 0) 16 20))))
+    (declare (type u32 step))
+    (when (or (< step (if (= indexed 0) 16 20)) (/= (logand step 3) 0))
+      (return-from present-draw-indirect 0))
+    (dotimes (d draw-count)
+      (let ((addr (+ indirect-addr (* (wrap 64 d) step))))
+        (declare (type u64 addr))
+        (if (= indexed 0)
+            (host-mtl-4-render-command-encoder-draw-primitives-indirect enc primitive-type addr)
+            (host-mtl-4-render-command-encoder-draw-indexed-primitives-indirect enc primitive-type itype ibuf ilen addr))))
+    (setf (pr-draws p) (+ (pr-draws p) draw-count))
+    1))
+
+(defun present-compute-dispatch-indirect (p pipeline table data-at ind-addr tx ty tz &optional (win-written 0))
+  "Symmetric Metal 4 indirect compute dispatch hook (UNVERIFIED on Apple hardware) -> 1/0."
+  (declare (type present p) (type u64 pipeline table ind-addr) (type u32 data-at tx ty tz win-written)
+           (ignore p pipeline table data-at ind-addr tx ty tz win-written))
+  0)
+
 (defun present-wb-to-wmem (wb-off ea bytes)
   (declare (type u32 wb-off bytes) (type u64 ea) (ignore wb-off ea bytes))
   nil)

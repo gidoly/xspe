@@ -298,6 +298,37 @@ void CTIL_N(host_vk_cmd_draw_indexed)(uint64_t command_buffer, uint32_t index_co
 		first_index, vertex_offset, first_instance);
 }
 
+void CTIL_N(host_vk_cmd_draw_indirect)(uint64_t command_buffer, uint64_t buffer, uint64_t offset,
+	uint32_t draw_count, uint32_t stride)
+{
+	if (!command_buffer || !buffer || draw_count == 0 || (offset & 3u) != 0 ||
+	    (draw_count > 1 && (stride < 16u || (stride & 3u) != 0)))
+		return;
+	flush_pending_barriers((VkCommandBuffer)(uintptr_t)command_buffer);
+	vkCmdDrawIndirect((VkCommandBuffer)(uintptr_t)command_buffer, (VkBuffer)(uintptr_t)buffer,
+		(VkDeviceSize)offset, draw_count, stride);
+}
+
+void CTIL_N(host_vk_cmd_draw_indexed_indirect)(uint64_t command_buffer, uint64_t buffer, uint64_t offset,
+	uint32_t draw_count, uint32_t stride)
+{
+	if (!command_buffer || !buffer || draw_count == 0 || (offset & 3u) != 0 ||
+	    (draw_count > 1 && (stride < 20u || (stride & 3u) != 0)))
+		return;
+	flush_pending_barriers((VkCommandBuffer)(uintptr_t)command_buffer);
+	vkCmdDrawIndexedIndirect((VkCommandBuffer)(uintptr_t)command_buffer, (VkBuffer)(uintptr_t)buffer,
+		(VkDeviceSize)offset, draw_count, stride);
+}
+
+void CTIL_N(host_vk_cmd_dispatch_indirect)(uint64_t command_buffer, uint64_t buffer, uint64_t offset)
+{
+	if (!command_buffer || !buffer || (offset & 3u) != 0)
+		return;
+	flush_pending_barriers((VkCommandBuffer)(uintptr_t)command_buffer);
+	vkCmdDispatchIndirect((VkCommandBuffer)(uintptr_t)command_buffer, (VkBuffer)(uintptr_t)buffer,
+		(VkDeviceSize)offset);
+}
+
 struct vk_gfx_pso_job {
 	VkDevice dev;
 	VkPipelineCache cache;

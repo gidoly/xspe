@@ -9,6 +9,8 @@
     #:present-frame #:present-frame-end #:present-end-pass #:present-pass #:present-clear #:present-clear-masked
     #:present-pipeline #:present-pipeline-key #:present-depth-stencil #:present-draw #:present-dispatch #:present-compute-dispatch
     #:present-mesh-supported #:present-mesh-pipeline #:present-mesh-pipeline-free #:present-draw-mesh-tasks
+    #:present-draw-indirect
+    #:present-compute-dispatch-indirect
     #:+gfx-win-cap+ #:+gfx-win-wb-cap+ #:gfx-win-reset #:gfx-win-add #:gfx-win-count #:gfx-win-addr #:gfx-win-size
     #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-locate #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word
     #:gfx-win-wb-record #:gfx-win-wb-prune-covered #:gfx-win-wb-count #:gfx-win-wb-addr #:gfx-win-wb-size #:gfx-win-wb-off
@@ -64,6 +66,8 @@
     #:host-mtlp-compute-dispatch-tg
     #:host-mtlp-compute-end #:host-mtlp-read-texture #:host-mtlp-upload-texture #:host-mtlp-blit-image-rect #:host-mtlp-detile-copy
     #:present-copy-image-rect #:present-mtl-detile-copy #:present-mtl-texdec-dispatch
+    #:host-mtl-4-render-command-encoder-draw-primitives-indirect
+    #:host-mtl-4-render-command-encoder-draw-indexed-primitives-indirect
     ;; texture cache (texcache.lisp)
     #:texcache-reset #:texcache-wrote #:texcache-range-valid #:texcache-now #:texcache-range-now #:texcache-find
     #:texcache-uploaded #:texcache-image #:texcache-set-image #:texcache-say #:*texcache-fresh* #:*texcache-evicted*

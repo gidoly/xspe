@@ -294,6 +294,13 @@ static struct {
 	ID3D12Resource *ssbo_scratch;
 	uint64_t ssbo_scratch_cap;
 	D3D12_RESOURCE_STATES ssbo_scratch_state;
+	/* Cached ExecuteIndirect command signatures keyed by (kind, ByteStride) */
+	struct {
+		uint32_t kind;
+		uint32_t stride;
+		ID3D12CommandSignature *sig;
+	} ind_sigs[16];
+	uint32_t ind_sig_n;
 	/* Per-frame GPU-resident constant-buffer staging ring for compute/graphics CBs overlapping u1 writebacks */
 	ID3D12Resource *cs_cb_buf[DX12P_IN_FLIGHT];
 	D3D12_RESOURCE_STATES cs_cb_state[DX12P_IN_FLIGHT];
@@ -2298,6 +2305,13 @@ void CTIL_N(host_dx12p_close)(void)
 	}
 	P.ssbo_scratch_state = D3D12_RESOURCE_STATE_COMMON;
 	P.ssbo_state = D3D12_RESOURCE_STATE_COMMON;
+	for (i = 0; i < P.ind_sig_n && i < 16u; i++) {
+		if (P.ind_sigs[i].sig) {
+			ID3D12CommandSignature_Release(P.ind_sigs[i].sig);
+			P.ind_sigs[i].sig = NULL;
+		}
+	}
+	P.ind_sig_n = 0;
 	for (i = 0; i < DX12P_IN_FLIGHT; i++) {
 		if (P.cs_cb_buf[i]) {
 			ID3D12Resource_Release(P.cs_cb_buf[i]);
@@ -4793,6 +4807,140 @@ void CTIL_N(host_dx12p_cs_barrier)(void)
 		flush_pending_barriers();
 	}
 	CTIL_N(dx12_cmd_unlock)();
+}
+
+static ID3D12CommandSignature *dx12p_get_ind_sig_locked(uint32_t kind, uint32_t stride)
+{
+	uint32_t min_stride, i;
+	D3D12_INDIRECT_ARGUMENT_DESC arg;
+	D3D12_COMMAND_SIGNATURE_DESC desc;
+	ID3D12CommandSignature *sig = NULL;
+	if (!P.dev || kind > 2u)
+		return NULL;
+	min_stride = (kind == 0u) ? 16u : (kind == 1u ? 20u : 12u);
+	if (stride == 0u)
+		stride = min_stride;
+	if (stride < min_stride || (stride & 3u) != 0u)
+		return NULL;
+	for (i = 0; i < P.ind_sig_n && i < 16u; i++) {
+		if (P.ind_sigs[i].kind == kind && P.ind_sigs[i].stride == stride)
+			return P.ind_sigs[i].sig;
+	}
+	if (P.ind_sig_n >= 16u)
+		return NULL;
+	memset(&arg, 0, sizeof arg);
+	if (kind == 0u)
+		arg.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW;
+	else if (kind == 1u)
+		arg.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
+	else
+		arg.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH;
+	memset(&desc, 0, sizeof desc);
+	desc.ByteStride = stride;
+	desc.NumArgumentDescs = 1u;
+	desc.pArgumentDescs = &arg;
+	desc.NodeMask = 0u;
+	if (FAILED(ID3D12Device_CreateCommandSignature(P.dev, &desc, NULL,
+	                                               &IID_ID3D12CommandSignature, (void **)&sig)) || !sig)
+		return NULL;
+	P.ind_sigs[P.ind_sig_n].kind = kind;
+	P.ind_sigs[P.ind_sig_n].stride = stride;
+	P.ind_sigs[P.ind_sig_n].sig = sig;
+	P.ind_sig_n++;
+	return sig;
+}
+
+uint32_t CTIL_N(host_dx12p_execute_indirect)(uint32_t kind, uint32_t arg_src, uint64_t arg_off,
+	uint32_t count_src, uint64_t count_off, uint32_t max_count, uint32_t stride)
+{
+	ID3D12CommandSignature *sig;
+	ID3D12Resource *arg_res = NULL, *cnt_res = NULL;
+	uint64_t arg_limit = 0, cnt_limit = 0, need_bytes;
+	uint32_t min_stride;
+	if (!P.open || kind > 2u)
+		return 0u;
+	/* max_count == 0 is a clean no-op without issuing an invalid draw/dispatch */
+	if (max_count == 0u)
+		return 1u;
+	min_stride = (kind == 0u) ? 16u : (kind == 1u ? 20u : 12u);
+	if (stride == 0u)
+		stride = min_stride;
+	if (stride < min_stride || (stride & 3u) != 0u || (arg_off & 3u) != 0u)
+		return 0u;
+	if (count_src != 0u && (count_off & 3u) != 0u)
+		return 0u;
+	CTIL_N(dx12_cmd_lock)();
+	if (!P.recording || !P.cl) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	if (arg_src == 1u) {
+		arg_res = P.upload_buf;
+		arg_limit = P.upload_size;
+	} else if (arg_src == 2u) {
+		arg_res = P.ssbo_buf;
+		arg_limit = DX12P_SSBO_SIZE;
+	}
+	if (count_src == 1u) {
+		cnt_res = P.upload_buf;
+		cnt_limit = P.upload_size;
+	} else if (count_src == 2u) {
+		cnt_res = P.ssbo_buf;
+		cnt_limit = DX12P_SSBO_SIZE;
+	}
+	need_bytes = (uint64_t)(max_count - 1u) * (uint64_t)stride + (uint64_t)min_stride;
+	if (!arg_res || arg_off + need_bytes > arg_limit ||
+	    (count_src != 0u && (!cnt_res || count_off + 4u > cnt_limit))) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	sig = dx12p_get_ind_sig_locked(kind, stride);
+	if (!sig) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	/* For compute DispatchIndirect from P.ssbo_buf, copy the 12-byte grid args into P.ssbo_scratch
+	   so P.ssbo_buf stays in UNORDERED_ACCESS for u1 UAV reads/writes during the dispatched shader. */
+	if (kind == 2u && arg_src == 2u) {
+		if (!P.ssbo_scratch) {
+			uint64_t cap = 4u * 1024u * 1024u;
+			if (create_committed_buf(cap, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON,
+						 &P.ssbo_scratch) != 0) {
+				CTIL_N(dx12_cmd_unlock)();
+				return 0u;
+			}
+			P.ssbo_scratch_cap = cap;
+			P.ssbo_scratch_state = D3D12_RESOURCE_STATE_COMMON;
+		}
+		if (P.ssbo_state != D3D12_RESOURCE_STATE_COPY_SOURCE) {
+			queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+			P.ssbo_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
+		}
+		if (P.ssbo_scratch_state != D3D12_RESOURCE_STATE_COPY_DEST) {
+			queue_transition_barrier(P.ssbo_scratch, P.ssbo_scratch_state, D3D12_RESOURCE_STATE_COPY_DEST);
+			P.ssbo_scratch_state = D3D12_RESOURCE_STATE_COPY_DEST;
+		}
+		flush_pending_barriers();
+		ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.ssbo_scratch, 0u, P.ssbo_buf, arg_off, 12u);
+		queue_transition_barrier(P.ssbo_scratch, D3D12_RESOURCE_STATE_COPY_DEST,
+		                         D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+		P.ssbo_scratch_state = D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
+		queue_transition_barrier(P.ssbo_buf, D3D12_RESOURCE_STATE_COPY_SOURCE,
+		                         D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+		P.ssbo_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+		arg_res = P.ssbo_scratch;
+		arg_off = 0u;
+	} else if ((arg_src == 2u || count_src == 2u) && P.ssbo_state != D3D12_RESOURCE_STATE_GENERIC_READ) {
+		/* GENERIC_READ includes INDIRECT_ARGUMENT + VB/IB/SRV/COPY_SOURCE, avoiding state conflicts
+		   when P.ssbo_buf simultaneously backs vertices/indices and indirect draw arguments. */
+		queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_GENERIC_READ);
+		P.ssbo_state = D3D12_RESOURCE_STATE_GENERIC_READ;
+	}
+	flush_pending_barriers();
+	ID3D12GraphicsCommandList_ExecuteIndirect(P.cl, sig, max_count, arg_res, arg_off,
+	                                          cnt_res, cnt_res ? count_off : 0u);
+	CTIL_N(dx12_cmd_unlock)();
+	return 1u;
 }
 
 uint64_t CTIL_N(host_dx12p_ssbo_gpu_va)(uint32_t offset)

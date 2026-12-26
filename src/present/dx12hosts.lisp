@@ -334,6 +334,11 @@
                detile-gx detile-gy dec-gx dec-gy dst-byte-off image level layer x y z width height depth)
   (if (or (= dec-pso 0) (= image 0) (= width 0) (= height 0) (= dec-gx 0) (= dec-gy 0)) 0 1))
 
+(defhost host-dx12p-execute-indirect ((kind u32) (arg-src u32) (arg-off u64)
+                                      (count-src u32) (count-off u64) (max-count u32) (stride u32)) u32
+  (dx12p-trace "execute-indirect" kind arg-src (wrap 32 arg-off) count-src (wrap 32 count-off) max-count stride)
+  1)
+
 (defhost host-dx12p-srv-make ((image u32) (format u32) (view-type u32) (mapping u32) (levels u32)) u32
   (let ((id *present-dx12-next-srv*))
     (incf *present-dx12-next-srv*)

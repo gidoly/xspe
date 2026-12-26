@@ -95,6 +95,15 @@
 (defhost host-mtlp-compute-address ((table u64) (slot u32) (address u64)) nil nil)
 (defhost host-mtlp-compute-dispatch ((gx u32) (gy u32) (gz u32)) nil nil)
 (defhost host-mtlp-compute-dispatch-tg ((gx u32) (gy u32) (gz u32) (tx u32) (ty u32) (tz u32)) nil nil)
+(defhost host-mtl-4-render-command-encoder-draw-primitives-indirect
+    ((enc u64) (primitive-type u64) (indirect-buffer-addr u64)) nil
+  (declare (ignore enc primitive-type indirect-buffer-addr))
+  nil)
+(defhost host-mtl-4-render-command-encoder-draw-indexed-primitives-indirect
+    ((enc u64) (primitive-type u64) (index-type u64) (index-buffer u64) (index-buffer-length u64)
+     (indirect-buffer-addr u64)) nil
+  (declare (ignore enc primitive-type index-type index-buffer index-buffer-length indirect-buffer-addr))
+  nil)
 (defhost host-mtlp-compute-end () nil nil)
 (defhost host-mtlp-read-texture ((image u32) (x u32) (y u32) (w u32) (h u32) (offset u32) (texel-bytes u32)) s32 0)
 (defhost host-mtlp-upload-texture ((image u32) (x u32) (y u32) (w u32) (h u32) (offset u32) (texel-bytes u32)) nil nil)

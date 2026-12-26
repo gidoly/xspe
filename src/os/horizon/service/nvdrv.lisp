@@ -564,6 +564,38 @@
           (return)))))
   nil)
 
+(defun nv-gpu-try-indirect-unlocked (ch kind prim idx-type ind ib count-gva max-count stride)
+  "Invoke MX-TRY-GPU-INDIRECT without holding the MACHINE lock (matching NV-GPU-RUN-UNLOCKED)."
+  (declare (type u32 ch kind prim idx-type max-count stride)
+           (type u64 ind ib count-gva))
+  (let ((ok nil))
+    (if (sched-host-mode-p)
+        (let ((me (host-sched-self))
+              (saved-cur *thr-current*)
+              (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
+          (declare (type u32 me saved-cur) (type u8 kp kt ks))
+          (when (< me thread-max)
+            (hook-suspend-save me)
+            (ipc-suspend-save me))
+          (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
+                *nv-gpu-busy* 1)
+          (sched-host-unlock-step)
+          (without-lock (machine)
+            (setq ok (dev.gpu.nvgpu:mx-try-gpu-indirect ch kind prim idx-type ind ib count-gva max-count stride)))
+          (sched-host-relock-step saved-cur)
+          (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
+                do (sched-lock-wait me 0 +sched-lc-step+))
+          (setq *thr-current* saved-cur
+                *k-parked* kp *k-todo* kt *k-svc-switched* ks
+                *nv-gpu-busy* 0)
+          (when (< me thread-max)
+            (ipc-suspend-restore me)
+            (hook-suspend-restore me))
+          (sched-wmask-wake-all *nv-gpu-wait-mask*))
+        (without-lock (machine)
+          (setq ok (dev.gpu.nvgpu:mx-try-gpu-indirect ch kind prim idx-type ind ib count-gva max-count stride))))
+    ok))
+
 (defun nv-gpu-wait-idle ()
   "Under sched_lock: wait until any in-flight unlocked maxwell-run completes AND drain all staged GPFIFO batches."
   (let ((me (+ (host-sched-self) 1)))

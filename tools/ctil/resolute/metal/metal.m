@@ -370,6 +370,28 @@ void CTIL_N(host_mtl_4_render_command_encoder_draw_indexed_primitives_index_coun
 				baseInstance:(NSUInteger)base_instance];
 }
 
+void CTIL_N(host_mtl_4_render_command_encoder_draw_primitives_indirect)(
+	uint64_t enc, uint64_t primitive_type, uint64_t indirect_buffer_addr)
+{
+	id<MTL4RenderCommandEncoder> e = (id<MTL4RenderCommandEncoder>)(uintptr_t)enc;
+	if (e && indirect_buffer_addr)
+		[e drawPrimitives:(MTLPrimitiveType)primitive_type
+		   indirectBuffer:(MTLGPUAddress)indirect_buffer_addr];
+}
+
+void CTIL_N(host_mtl_4_render_command_encoder_draw_indexed_primitives_indirect)(
+	uint64_t enc, uint64_t primitive_type, uint64_t index_type, uint64_t index_buffer,
+	uint64_t index_buffer_length, uint64_t indirect_buffer_addr)
+{
+	id<MTL4RenderCommandEncoder> e = (id<MTL4RenderCommandEncoder>)(uintptr_t)enc;
+	if (e && indirect_buffer_addr)
+		[e drawIndexedPrimitives:(MTLPrimitiveType)primitive_type
+				   indexType:(MTLIndexType)index_type
+				 indexBuffer:(MTLGPUAddress)index_buffer
+			   indexBufferLength:(NSUInteger)index_buffer_length
+			      indirectBuffer:(MTLGPUAddress)indirect_buffer_addr];
+}
+
 /* ---- MTL4CommandBuffer / MTL4CommandEncoder ------------------------------------------------------ */
 
 uint64_t CTIL_N(host_mtl_4_command_buffer_render_command_encoder_with_descriptor)(uint64_t command_buffer,

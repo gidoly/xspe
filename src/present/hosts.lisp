@@ -471,6 +471,41 @@
   (present-ref-trace "compute-dispatch" offset n gx gy gz)
   1)
 
+(defhost host-vkp-compute-dispatch-indirect ((pipeline u64) (offset u32) (n u32) (writes u64)
+                                             (ind-buffer u64) (ind-offset u64)) nil
+  (declare (ignore pipeline ind-buffer))
+  (present-ref-trace "compute-dispatch-indirect" offset n (wrap 32 ind-offset))
+  nil)
+
+(defhost host-vkp-has-draw-indirect-count () u32 1)
+
+(defhost host-vk-cmd-draw-indirect ((command-buffer u64) (buffer u64) (offset u64) (draw-count u32) (stride u32)) nil
+  (declare (ignore command-buffer buffer))
+  (present-ref-trace "draw-indirect" (wrap 32 offset) draw-count stride)
+  nil)
+
+(defhost host-vk-cmd-draw-indexed-indirect ((command-buffer u64) (buffer u64) (offset u64) (draw-count u32) (stride u32)) nil
+  (declare (ignore command-buffer buffer))
+  (present-ref-trace "draw-indexed-indirect" (wrap 32 offset) draw-count stride)
+  nil)
+
+(defhost host-vk-cmd-draw-indirect-count ((command-buffer u64) (buffer u64) (offset u64)
+                                          (count-buffer u64) (count-offset u64) (max-draw-count u32) (stride u32)) nil
+  (declare (ignore command-buffer buffer count-buffer))
+  (present-ref-trace "draw-indirect-count" (wrap 32 offset) (wrap 32 count-offset) max-draw-count stride)
+  nil)
+
+(defhost host-vk-cmd-draw-indexed-indirect-count ((command-buffer u64) (buffer u64) (offset u64)
+                                                  (count-buffer u64) (count-offset u64) (max-draw-count u32) (stride u32)) nil
+  (declare (ignore command-buffer buffer count-buffer))
+  (present-ref-trace "draw-indexed-indirect-count" (wrap 32 offset) (wrap 32 count-offset) max-draw-count stride)
+  nil)
+
+(defhost host-vk-cmd-dispatch-indirect ((command-buffer u64) (buffer u64) (offset u64)) nil
+  (declare (ignore command-buffer buffer))
+  (present-ref-trace "dispatch-indirect" (wrap 32 offset))
+  nil)
+
 ;; BYTES of the upload buffer at OFFSET into guest memory at EA (after host-vkp-wait: what a
 ;; compute program stored there)
 (defhost host-vkp-upload-to-guest ((ea u32) (offset u32) (bytes u32)) nil
