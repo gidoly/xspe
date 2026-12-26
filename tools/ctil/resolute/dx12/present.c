@@ -3781,8 +3781,10 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 	} else {
 		half_cap = DX12P_MAX_EXTRA_CBV / 2u;
 		region_base = DX12P_MAX_IMAGES + DX12P_MAX_EXTRA_SRV + 16u + s * half_cap;
-		if (P.cbv_desc_used[s] + count > half_cap)
+		if (P.cbv_desc_used[s] + count > half_cap) {
 			P.cbv_desc_used[s] = 0;
+			P.cbv_last_valid[s][0] = P.cbv_last_valid[s][1] = P.cbv_last_valid[s][2] = 0;
+		}
 		desc_base = region_base + P.cbv_desc_used[s];
 		for (i = 0; i < count; i++) {
 			D3D12_CONSTANT_BUFFER_VIEW_DESC cbv;

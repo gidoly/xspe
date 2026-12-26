@@ -89,4 +89,8 @@ ok nested reused-inner-then-outer preserves reused GPU offset (1792)
 ok cs b0-only dispatch skips extra cbv table (T)
 ok cs b8..b17 dispatch succeeds (1)
 ok cs b8..b17 binds root param 11 stage 2 count 10 (("bind-cbv-table" 11 2 10))
+ok cs b8 boundary dispatch succeeds (1)
+ok cs b8 boundary binds root param 11 stage 2 count 10 (("bind-cbv-table" 11 2 10))
+ok cs second b8..b17 dispatch uses 0 extra upload bytes (0)
+ok cs second b8..b17 dispatch reuses zero cbv offset (T)
 [exit 0]

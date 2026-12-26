@@ -2745,7 +2745,7 @@
 
 (defun present-compute-dispatch (p cs-handle gx gy gz cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex
                                  &optional (win-written 0))
-  "Dispatch cached DXIL compute shader CS-HANDLE over (GX, GY, GZ) workgroups with CBs b0..b7, u1 SSBOs, and sampled textures -> 1/0.
+  "Dispatch cached DXIL compute shader CS-HANDLE over (GX, GY, GZ) workgroups with inline CBs b0..b7, zeroed b8..b17 CBV table, u1 SSBOs, and sampled textures -> 1/0.
    Written u1 windows stay GPU-resident across dispatches (ordered by UAV barrier) and are flushed lazily via PRESENT-DX12-FLUSH-WIN-WB."
   (declare (type present p) (type u64 cs-handle va-limit) (type u32 gx gy gz cb-mask has-ssbo has-tex win-written)
            (type (simple-array (unsigned-byte 64) (8)) cb-addrs)
@@ -2802,18 +2802,16 @@
                         (setf (aref *present-cs-cb-va* b) (present-upload-gpu-va at)))))
                 (setf (aref *present-cs-cb-va* b) 0)))
           (when (and (= restart 0) (/= (logand cb-mask #x3FF00) 0))
-            (let ((at (present-reserve-upload p 256 256 0)))
-              (declare (type u32 at))
-              (if (= at #xFFFFFFFF)
+            (let ((zoff (present-zero-cbv p)))
+              (declare (type u32 zoff))
+              (if (= zoff #xFFFFFFFF)
                   (if (and (= attempt 0) (= has-ssbo 0))
                       (progn
                         (present-flush p)
                         (present-frame p)
                         (setq restart 1))
                       (return-from present-compute-dispatch 0))
-                  (progn
-                    (present-zero at 256)
-                    (setq extra-cb-off at)))))
+                  (setq extra-cb-off zoff))))
           (when (= restart 0)
             (setq cb-ok 1)
             (return))))
