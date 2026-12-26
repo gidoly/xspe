@@ -310,7 +310,7 @@ ldg: 4 plans, verified 32/32
 ldg-nou: 3 plans, verified 24/24
 stg-nou: 13 plans, verified 72/72, 4 for the prover alone
 lds: 1 plans, verified 8/8
-ldl: 1 plans, verified 0/0
+ldl: 1 plans, verified 8/8
 bar: 1 plans, verified 0/0
 membar: 1 plans, verified 8/8
 ldg: proved
