@@ -4,35 +4,41 @@ add_test(NAME gui_ctil0_sources
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_LIST_DIR}/ctil0_sources.cmake)
 # xspe's own builder (tools/gui: a menu's "Make it", xmb --build) reads the tree's CMake files as CMake does, and configures
 # a kit
-if(CMAKE_HOST_UNIX AND NOT CMAKE_CROSSCOMPILING)
+if((CMAKE_HOST_UNIX OR CMAKE_HOST_WIN32) AND NOT CMAKE_CROSSCOMPILING)
     include(${PROJECT_SOURCE_DIR}/tools/gui/src/builder.cmake)
     xspe_gui_builder(gui_test_builder)
-    foreach(s cmakeprop cmakepath regex relpath truth)
-        add_test(NAME gui_builder_${s}
-            COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder>
-                -DSCRIPT=${PROJECT_SOURCE_DIR}/tools/gui/tests/${s}.cmake -P ${CMAKE_CURRENT_LIST_DIR}/builder.cmake)
-    endforeach()
-    add_test(NAME gui_builder_configures
-        COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DMACHINE=subleq -DSRC=${PROJECT_SOURCE_DIR}
-            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-kit -P ${CMAKE_CURRENT_LIST_DIR}/builder.cmake)
-    add_test(NAME gui_builder_sdl3
-        COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DSRC=${PROJECT_SOURCE_DIR}
-            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-sdl3 -P ${PROJECT_SOURCE_DIR}/tests/core/sdl3.cmake)
-    # and what it answers for try_compile and file(STRINGS) is what CMake answers, the host's network by its headers too
-    add_test(NAME gui_builder_trycompile
-        COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DTREE=${CMAKE_CURRENT_LIST_DIR}/trycompile
-            -DCC=${CMAKE_C_COMPILER} -DGENERATOR=${CMAKE_GENERATOR} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-trycompile
-            -P ${CMAKE_CURRENT_LIST_DIR}/builder.cmake)
-    add_test(NAME gui_builder_commands
-        COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DCOMMANDS=ON -DSRC=${PROJECT_SOURCE_DIR}
-            -P ${CMAKE_CURRENT_LIST_DIR}/builder.cmake)
-    add_test(NAME gui_builder_nextcc
-        COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DNEXT_CC=${CMAKE_C_COMPILER} -DSRC=${PROJECT_SOURCE_DIR}
-            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-nextcc -P ${CMAKE_CURRENT_LIST_DIR}/builder.cmake)
-    # it fetches, checks and unpacks a published plan set as CMake does, and says the same (cmake/planset.cmake)
-    add_test(NAME gui_builder_planset
-        COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DSRC=${PROJECT_SOURCE_DIR}
-            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-planset -P ${PROJECT_SOURCE_DIR}/tests/isel/plansetauto.cmake)
+    add_test(NAME gui_builder_hostinfo
+        COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder>
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-hostinfo
+            -P ${CMAKE_CURRENT_LIST_DIR}/hostinfo.cmake)
+    if(CMAKE_HOST_UNIX)
+        foreach(s cmakeprop cmakepath regex relpath truth)
+            add_test(NAME gui_builder_${s}
+                COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder>
+                    -DSCRIPT=${PROJECT_SOURCE_DIR}/tools/gui/tests/${s}.cmake -P ${CMAKE_CURRENT_LIST_DIR}/builder.cmake)
+        endforeach()
+        add_test(NAME gui_builder_configures
+            COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DMACHINE=subleq -DSRC=${PROJECT_SOURCE_DIR}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-kit -P ${CMAKE_CURRENT_LIST_DIR}/builder.cmake)
+        add_test(NAME gui_builder_sdl3
+            COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DSRC=${PROJECT_SOURCE_DIR}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-sdl3 -P ${PROJECT_SOURCE_DIR}/tests/core/sdl3.cmake)
+        # and what it answers for try_compile and file(STRINGS) is what CMake answers, the host's network by its headers too
+        add_test(NAME gui_builder_trycompile
+            COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DTREE=${CMAKE_CURRENT_LIST_DIR}/trycompile
+                -DCC=${CMAKE_C_COMPILER} -DGENERATOR=${CMAKE_GENERATOR} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-trycompile
+                -P ${CMAKE_CURRENT_LIST_DIR}/builder.cmake)
+        add_test(NAME gui_builder_commands
+            COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DCOMMANDS=ON -DSRC=${PROJECT_SOURCE_DIR}
+                -P ${CMAKE_CURRENT_LIST_DIR}/builder.cmake)
+        add_test(NAME gui_builder_nextcc
+            COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DNEXT_CC=${CMAKE_C_COMPILER} -DSRC=${PROJECT_SOURCE_DIR}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-nextcc -P ${CMAKE_CURRENT_LIST_DIR}/builder.cmake)
+        # it fetches, checks and unpacks a published plan set as CMake does, and says the same (cmake/planset.cmake)
+        add_test(NAME gui_builder_planset
+            COMMAND ${CMAKE_COMMAND} -DBUILDER=$<TARGET_FILE:gui_test_builder> -DSRC=${PROJECT_SOURCE_DIR}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-builder-planset -P ${PROJECT_SOURCE_DIR}/tests/isel/plansetauto.cmake)
+    endif()
 endif()
 # the menu with the C menu's tree of machines for its tests, which stays as it is when xspe gets another machine
 xspe_gui_machines(${CMAKE_CURRENT_BINARY_DIR}/gui-machines-test.lisp ${PROJECT_SOURCE_DIR}/tools/gui/tests/tree)

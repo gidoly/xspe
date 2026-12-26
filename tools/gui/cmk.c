@@ -4619,16 +4619,20 @@ static int cm_host_info(Cmk *m, Strs *a)
 	for (size_t i = 3; i < a->n; i++) {
 		char num[64];
 		const char *k = a->v[i];
-		if (!strcmp(k, "NUMBER_OF_PHYSICAL_CORES") || !strcmp(k, "NUMBER_OF_LOGICAL_CORES"))
+		if (!strcmp(k, "NUMBER_OF_PHYSICAL_CORES") || !strcmp(k, "NUMBER_OF_LOGICAL_CORES")) {
+			long n = 1; /* DOS */
 #ifdef _SC_NPROCESSORS_ONLN
-			snprintf(num, sizeof num, "%ld", sysconf(_SC_NPROCESSORS_ONLN));
-#else
-			snprintf(num, sizeof num, "1"); /* DOS */
+			long r = sysconf(_SC_NPROCESSORS_ONLN);
+			if (r > 0)
+				n = r;
 #endif
-		else if (!strcmp(k, "TOTAL_PHYSICAL_MEMORY")) {
+			snprintf(num, sizeof num, "%ld", n);
+		} else if (!strcmp(k, "TOTAL_PHYSICAL_MEMORY")) {
 			long long mib = 4096;
 #ifdef _SC_PHYS_PAGES
-			mib = (long long)sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGESIZE) / (1024 * 1024);
+			long pages = sysconf(_SC_PHYS_PAGES), ps = sysconf(_SC_PAGESIZE);
+			if (pages > 0 && ps > 0)
+				mib = (long long)pages * ps / (1024 * 1024);
 #endif
 			snprintf(num, sizeof num, "%lld", mib);
 		} else {

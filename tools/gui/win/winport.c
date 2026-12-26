@@ -131,7 +131,7 @@ long sysconf(int name)
 	if (name == _SC_PHYS_PAGES) {
 		MEMORYSTATUSEX m;
 		m.dwLength = sizeof m;
-		return GlobalMemoryStatusEx(&m) ? (long)(m.ullTotalPhys / si.dwPageSize) : -1;
+		return GlobalMemoryStatusEx(&m) && si.dwPageSize ? (long)(m.ullTotalPhys / si.dwPageSize) : -1;
 	}
 	return -1;
 }
