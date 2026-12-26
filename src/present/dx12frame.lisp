@@ -2500,6 +2500,28 @@
       (host-dx12p-bind-uav-u1 0 hdr-at hdr-bytes)
       1)))
 
+(defconstant +present-dx12-ssbo-size+ (* 64 1024 1024))
+
+(defun present-dx12-wb-windows-fit-p (live range-only)
+  "Pre-check that 0 < LIVE <= DX12P_SSBO_SIZE, every selected window has SZ > 0 and OFF + SZ <= DX12P_SSBO_SIZE,
+   and the selected window sizes sum to LIVE, preventing partial CopyBufferRegion recording on failure."
+  (declare (type u32 live) (type u8 range-only))
+  (let ((n (gfx-win-wb-count))
+        (sum 0))
+    (declare (type u32 n) (type u64 sum))
+    (when (or (= live 0) (> live +present-dx12-ssbo-size+))
+      (return-from present-dx12-wb-windows-fit-p 0))
+    (dotimes (i n)
+      (when (or (= range-only 0) (/= (gfx-win-wb-mark-p i) 0))
+        (let ((off (gfx-win-wb-off i))
+              (sz (gfx-win-wb-size i)))
+          (declare (type u32 off sz))
+          (when (or (= sz 0)
+                    (> (+ (the u64 off) (the u64 sz)) (the u64 +present-dx12-ssbo-size+)))
+            (return-from present-dx12-wb-windows-fit-p 0))
+          (setq sum (+ sum (the u64 sz))))))
+    (if (= sum (the u64 live)) 1 0)))
+
 (defun present-dx12-flush-win-wb (p &optional (caller 1))
   "Read back all pending GPU-resident compute storage windows into P.wb_ptr, using one coalesced span when dense
    or tightly packed per-window CopyBufferRegion calls when sparse -> base offset (0 or lo) or #xFFFFFFFF."
@@ -2513,7 +2535,8 @@
       (let ((span (- hi lo))
             (live (gfx-win-wb-live-bytes)))
         (declare (type u32 span live))
-        (when (= live 0) (return-from present-dx12-flush-win-wb #xFFFFFFFF))
+        (when (= (present-dx12-wb-windows-fit-p live 0) 0)
+          (return-from present-dx12-flush-win-wb #xFFFFFFFF))
         (if (or (<= span live) (<= (- span live) 4096))
             (if (= (host-dx12p-read-ssbo lo span) 0)
                 (progn
@@ -2554,7 +2577,8 @@
       (let ((span (- hi lo))
             (live (gfx-win-wb-live-bytes-range)))
         (declare (type u32 span live))
-        (when (= live 0) (return-from present-dx12-flush-win-wb-range #xFFFFFFFF))
+        (when (= (present-dx12-wb-windows-fit-p live 1) 0)
+          (return-from present-dx12-flush-win-wb-range #xFFFFFFFF))
         (if (or (<= span live) (<= (- span live) 4096))
             (if (= (host-dx12p-read-ssbo lo span) 0)
                 (let ((sel 0))

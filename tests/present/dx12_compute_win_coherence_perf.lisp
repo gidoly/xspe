@@ -422,6 +422,24 @@
       (let ((cnt (gfx-win-wb-extract-range #x700400 2048)))
         (unless (and (= cnt 2) (= (gfx-win-wb-count) 1) (= (gfx-win-wb-addr 0) #x800000))
           (error "dx12_compute_win: sparse packed extract failed (cnt=~D rem=~D)" cnt (gfx-win-wb-count))))
+      ;; Pre-validation rejects mid-batch OOB window before recording any read-ssbo-at call
+      (gfx-win-wb-reset)
+      (gfx-win-wb-record #x900000 4096 #x1000)
+      (gfx-win-wb-record #x910000 4096 (- +present-dx12-ssbo-size+ 2048))
+      (present-dx12-trace-reset t)
+      (let ((base (present-dx12-flush-win-wb p)))
+        (unless (and (= base #xFFFFFFFF)
+                     (= (trace-count "read-ssbo") 0)
+                     (= (trace-count "read-ssbo-at") 0))
+          (error "dx12_compute_win: OOB pre-validation failed (base=~X rs=~D rsa=~D)"
+                 base (trace-count "read-ssbo") (trace-count "read-ssbo-at"))))
+      (present-dx12-trace-reset t)
+      (let ((base (present-dx12-flush-win-wb-range p #x900000 #x20000)))
+        (unless (and (= base #xFFFFFFFF)
+                     (= (trace-count "read-ssbo") 0)
+                     (= (trace-count "read-ssbo-at") 0))
+          (error "dx12_compute_win: OOB range pre-validation failed (base=~X rs=~D rsa=~D)"
+                 base (trace-count "read-ssbo") (trace-count "read-ssbo-at"))))
       (gfx-win-wb-reset))))
 
 (dx12-compute-win-coherence-perf-main)

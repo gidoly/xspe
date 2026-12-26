@@ -3807,13 +3807,28 @@ uint64_t CTIL_N(host_dx12p_ssbo_gpu_va)(uint32_t offset)
 	return ID3D12Resource_GetGPUVirtualAddress(P.ssbo_buf) + (uint64_t)offset;
 }
 
+static void dx12p_restore_ssbo_from_copy_source(void)
+{
+	CTIL_N(dx12_cmd_lock)();
+	if (P.open && P.ssbo_buf && P.recording && P.cl &&
+	    P.ssbo_state == D3D12_RESOURCE_STATE_COPY_SOURCE) {
+		queue_transition_barrier(P.ssbo_buf, D3D12_RESOURCE_STATE_COPY_SOURCE,
+		                         D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+		P.ssbo_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+	}
+	CTIL_N(dx12_cmd_unlock)();
+}
+
 int32_t CTIL_N(host_dx12p_read_ssbo_at)(uint32_t src_off, uint32_t dst_off, uint32_t bytes, uint32_t total_bytes)
 {
 	uint64_t need_cap;
 	if (!P.open || !P.ssbo_buf || bytes == 0u || total_bytes == 0u ||
 	    (uint64_t)src_off + bytes > DX12P_SSBO_SIZE ||
-	    (uint64_t)dst_off + bytes > total_bytes || total_bytes > DX12P_SSBO_SIZE)
+	    (uint64_t)dst_off + bytes > total_bytes || total_bytes > DX12P_SSBO_SIZE) {
+		if (dst_off > 0u)
+			dx12p_restore_ssbo_from_copy_source();
 		return -1;
+	}
 	if (dst_off == 0u) {
 		if (P.wb_pending && P.wb_fence_val > 0) {
 			wait_fence_value(P.wb_fence_val);
@@ -3829,6 +3844,7 @@ int32_t CTIL_N(host_dx12p_read_ssbo_at)(uint32_t src_off, uint32_t dst_off, uint
 		if (ensure_wb_staging(need_cap) != 0)
 			return -1;
 	} else if (!P.wb_staging || (uint64_t)dst_off + bytes > P.wb_ptr_cap) {
+		dx12p_restore_ssbo_from_copy_source();
 		return -1;
 	}
 	CTIL_N(dx12_cmd_lock)();
