@@ -17,7 +17,7 @@
 ;;;;       not-present fault is part of the architecture (the i486's #PF):
 ;;;;       the sparse form keeps it. Without it a fault is the device's
 ;;;;       (the GMMU's): the sparse form has none.
-;;;;   (defpt NAME &key format storage root bounds form fault miss full on-change target)
+;;;;   (defpt NAME &key format storage root bounds form fault miss full on-change target tlb-bits)
 ;;;;       one table. FORMAT is a format, or a list of formats of which the
 ;;;;       table takes one at run time (the GMMU's two big page sizes:
 ;;;;       PT-SET-LAYOUT, as A64 takes its granule from TCR). STORAGE is
@@ -453,11 +453,21 @@
   (defun pt-hmask (tb) (- (ash 1 (pt-sbits tb)) 2))
 
   (defconstant +pt-tlb-max-bits+ 10
-    "maximum index bits for a :sparse L1 software TLB (2^10 = 1024 entries = 8 KiB packed)")
+    "default index bits for L1 software TLBs on < 36-bit VA formats (2^10 = 1024 entries = 8 KiB packed)")
+  (defconstant +pt-tlb-wide-va-bits+ 36
+    "minimum format :va-bits that automatically derives a wider L1 software TLB")
+  (defconstant +pt-tlb-wide-bits+ 14
+    "default index bits for L1 software TLBs on >= 36-bit VA formats (2^14 = 16384 entries = 128 KiB packed)")
 
   (defun pt-tlb-bits (tb)
-    "index bits T of TB's :sparse L1 TLB: min(10, kb) so the TLB never exceeds the virtual page count"
-    (min +pt-tlb-max-bits+ (pt-kbits tb)))
+    "index bits T of TB's L1 software TLB: explicit :tlb-bits when declared, else derived from
+     the format's :va-bits (>= 36 -> 14, else 10), clamped to kb"
+    (let* ((f (first (pt-formats tb)))
+           (base (or (getf tb :tlb-bits)
+                     (if (>= (getf f :va-bits) +pt-tlb-wide-va-bits+)
+                         +pt-tlb-wide-bits+
+                         +pt-tlb-max-bits+))))
+      (min base (pt-kbits tb))))
 
   (defun pt-sparse-attr-layout (tb)
     "((field . bit) ...): where each kept attribute sits in a sparse entry"
@@ -614,7 +624,7 @@
                                  (notany (lambda (g) (getf g :on)) (pt-top f))
                                  (notany (lambda (g) (getf g :on)) (pt-leaf f))))
                           fs))
-          (let* ((tbits (min +pt-tlb-max-bits+ kb))
+          (let* ((tbits (pt-tlb-bits tb))
                  (size (ash 1 tbits))
                  (mask (- size 1))
                  (tag-bits (- kb tbits))
@@ -1664,7 +1674,7 @@
                        (setq ,top 0 ,nfree 0 ,(pt-var name "LAYOUT") k)
                        1))))))))))
 
-(defmacro defpt (name &key format storage root (arena-base 0) bounds form fault miss full on-change (target '(:wide 64)))
+(defmacro defpt (name &key format storage root (arena-base 0) bounds form fault miss full on-change (target '(:wide 64)) tlb-bits)
   "a page table, see the header"
   (let* ((who (format nil "DEFPT ~S" name))
          (fnames (if (listp format) format (list format)))
@@ -1684,7 +1694,10 @@
                         (t (error "~A: the :cover ~S is not a constant" who cover))))
          (tb (list :name name :formats fnames :storage storage :root root :arena-base arena-base
                    :cover cover-v :leaf-bits (getf bounds :leaf-bits 12) :form fm :fault fault :miss miss
-                   :full full :on-change on-change :target target)))
+                   :full full :on-change on-change :target target :tlb-bits tlb-bits)))
+    (when tlb-bits
+      (unless (and (integerp tlb-bits) (<= 1 tlb-bits 20))
+        (error "~A: :tlb-bits ~S is not an integer in 1..20" who tlb-bits)))
     (unless (member (first storage) '(:arena :bus)) (error "~A: the :storage ~S is not (:arena) or (:bus prefix)" who storage))
     (dolist (f (rest fs))
       (unless (and (= (getf f :va-bits) (getf f0 :va-bits)) (= (getf f :eb) (getf f0 :eb))

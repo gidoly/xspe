@@ -86,3 +86,37 @@ ok wide span64 pa: 0000200000000100
 ok wide span64 len: 00000040
 ok wide span edge8 len: 00000008
 ok wide span cross9 len: 00000009
+ok va40 initial empty: 00000000
+ok va40 map base: 00000001
+ok va40 map +4MiB: 00000001
+ok va40 map +32MiB: 00000001
+ok va40 lookup base: 02000010
+ok va40 lookup +4MiB: 03000020
+ok va40 lookup +32MiB: 04000030
+ok va40 all 3 >4MiB strided pages live: 00000003
+ok va40 slot 256 populated: 00000001
+ok va40 slot 1280 populated: 00000001
+ok va40 slot 8448 populated: 00000001
+ok va40 map collide0 A: 00000001
+ok va40 map collide0 B: 00000001
+ok va40 lookup collide0 A: 05000040
+ok va40 slot 0 holds A: 00008000
+ok va40 lookup collide0 B: 06000040
+ok va40 slot 0 evicted to B: 00008081
+ok va40 single unmap cleared slot 1280: 00000000
+ok va40 single unmap kept 2 other slots: 00000002
+ok va40 after unmap miss: 0000BEEF
+ok va40 bulk map 4097 pages: 00000001
+ok va40 bulk map bumped gen: 00000001
+ok va40 bulk map invalidated all: 00000000
+ok va40 warm at gen limit: 08000000
+ok va40 1 live at gen limit: 00000001
+ok va40 wraparound reset gen: 00004000
+ok va40 wraparound cleared array: 00000000
+ok e12 map base: 00000001
+ok e12 map +4MiB: 00000001
+ok e12 lookup base: 02000004
+ok e12 lookup +4MiB: 03000008
+ok e12 both live: 00000002
+ok e12 slot 256 live: 00000001
+ok e12 slot 1280 live: 00000001

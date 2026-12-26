@@ -187,6 +187,7 @@
   (pt-protect gmmu gva size :attrs ((kind (logand kind #xFF))))
   nil)
 
+(declaim (inline gmmu-translate))
 (defun gmmu-translate (gva)
   (declare (type (unsigned-byte 64) gva))
   (ldb (byte 64 0) (pt-span gmmu gva 1 +pt-read+)))

@@ -1,10 +1,10 @@
 ;; Multi-threaded concurrent :sparse L1 software TLB tear-freedom test (src/core/pt.lisp).
 ;; Four host threads concurrently probe two 64-page ranges that collide on every TLB slot:
-;;   set A: VA 0x00000000 + p*4K -> PA 0x01000000 + p*4K, kind 11
-;;   set B: VA 0x08400000 + p*4K -> PA 0x02000000 + p*4K, kind 22
-;; Because key #x8400 has hi=#x21 and (#x21 ^ (#x21<<5) ^ (#x21>>5)) & #x3FF == 0,
-;; every page p in 0..63 maps to the exact same slot in both the old 64-entry direct-mapped
-;; TLB and the packed 1024-entry XOR-shift TLB.
+;;   set A: VA 0x000000000 + p*4K -> PA 0x01000000 + p*4K, kind 11
+;;   set B: VA 0x204000000 + p*4K -> PA 0x02000000 + p*4K, kind 22
+;; Because key #x204000 has hi=#x81 and (#x81 ^ (#x81<<7) ^ (#x81>>7)) & #x3FFF == 0,
+;; every page p in 0..63 maps to the exact same slot in the packed 16384-entry XOR-shift TLB
+;; auto-derived for 40-bit VA formats.
 ;; With a 2-word (TLB-KEY + TLB-VAL) TLB this fails with hundreds of thousands of torn reads;
 ;; with the single-word packed atomic TLB, torn reads must be 0.
 (in-package :core)
@@ -37,7 +37,7 @@
 (define-entry pt-mt-worker "pt_mt_worker" (tid)
   (declare (type u32 tid))
   (let ((errs 0)
-        (base-va (if (= (logand tid 1) 0) #x000000000 #x008400000))
+        (base-va (if (= (logand tid 1) 0) #x000000000 #x204000000))
         (base-pa (if (= (logand tid 1) 0) #x01000000 #x02000000))
         (want-kind (if (= (logand tid 1) 0) 11 22)))
     (declare (type u64 errs base-va base-pa) (type u32 want-kind))
@@ -62,7 +62,7 @@
   (host-wmem-reserve 39)
   (pt-reset mtt)
   (pt-map mtt #x000000000 #x01000000 #x40000 :attrs ((kind 11)))
-  (pt-map mtt #x008400000 #x02000000 #x40000 :attrs ((kind 22)))
+  (pt-map mtt #x204000000 #x02000000 #x40000 :attrs ((kind 22)))
   (host-pt-mt-run 4)
   (let ((tot (+ (aref *mt-errs* 0) (aref *mt-errs* 1) (aref *mt-errs* 2) (aref *mt-errs* 3))))
     (declare (type u64 tot))
