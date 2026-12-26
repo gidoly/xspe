@@ -413,7 +413,7 @@
     (nw64 handles (nvn-cmd-end-recording cb))
     (nvn-flush-gpfifo q ch (nvn-collect-handle q ch (nr64 handles) 0))
     (nvn-texture-pool-register tp 2 rt-tex 0 0)
-    (let ((jobs-1 *mx-njobs*)
+    (let ((jobs-1 (+ *mx-njobs* (os.horizon.service:nv-gpu-staged-count)))
           (reg-1 (mx-r3d ch (mxr :3d set-blend-const-red))))
       (nw32 bcol #xCAFEBABE)
       (nvn-cmd-begin-recording cb)
@@ -421,10 +421,10 @@
       (nw64 handles (nvn-cmd-end-recording cb))
       (nvn-flush-gpfifo q ch (nvn-collect-handle q ch (nr64 handles) 0))
       (nvn-texture-pool-register tp 2 rt-tex 0 0)
-      (let ((jobs-same *mx-njobs*)
+      (let ((jobs-same (+ *mx-njobs* (os.horizon.service:nv-gpu-staged-count)))
             (reg-same (mx-r3d ch (mxr :3d set-blend-const-red))))
         (nvn-texture-pool-register tp 2 tex-b 0 0)
-        (let ((jobs-2 *mx-njobs*)
+        (let ((jobs-2 (+ *mx-njobs* (os.horizon.service:nv-gpu-staged-count)))
               (reg-2 (mx-r3d ch (mxr :3d set-blend-const-red))))
           (nw32 bcol #xDEADBEEF)
           (nvn-cmd-begin-recording cb)
@@ -434,7 +434,8 @@
           (nvn-texture-pool-register tp 2 0 0 0)
           (t-check "pool overwrite drains queued jobs only when slot changes"
                    (list jobs-1 reg-1 jobs-same reg-same jobs-2 reg-2
-                         *mx-njobs* (mx-r3d ch (mxr :3d set-blend-const-red)))
+                         (+ *mx-njobs* (os.horizon.service:nv-gpu-staged-count))
+                         (mx-r3d ch (mxr :3d set-blend-const-red)))
                    (list 0 #x12345678 1 #x12345678 0 #xCAFEBABE 0 #xDEADBEEF)))))
     (nvn-texture-pool-finalize tp))
 

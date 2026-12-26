@@ -409,6 +409,13 @@
   (and (< *nv-stage-njobs* +nv-stage-jobs+)
        (<= (+ *nv-stage-nent* count) +nv-stage-entries+)))
 
+(defun nv-gpu-stage-has-channel-p (ch)
+  "Under sched_lock: T when any staged GPFIFO batch is queued for Maxwell channel CH."
+  (declare (type u32 ch))
+  (dotimes (j *nv-stage-njobs* nil)
+    (when (= (aref *nv-stage-ch* j) ch)
+      (return-from nv-gpu-stage-has-channel-p t))))
+
 (defun nv-gpu-stage-begin (ch count)
   "Under sched_lock: reserve COUNT GPFIFO entries in the staging ring for channel CH -> 1 ok, 0 full/invalid."
   (declare (type u32 ch count))
@@ -575,7 +582,8 @@
 (defun nv-gpu-run ()
   "the channels' queue runs now, then the ctrl slots whose value it reached are signaled"
   (nv-gpu-wait-busy)
-  (setq *maxwell-ticks* (gpu-ticks))
+  (setq *nv-gpu-kick* 0
+        *maxwell-ticks* (gpu-ticks))
   (nv-gpu-run-unlocked (clock-now))
   (nv-events-check)
   nil)
@@ -591,9 +599,13 @@
 (defparameter *nv-gpu-turns* 0)         ; the GPU thread's turns
 
 (defun nv-gpu-kick ()
-  "new work for the GPU: mle runs it now, on the calling thread; hle wakes the GPU thread"
-  (build-case (:gpu-thread (setq *nv-gpu-kick* 1) (sched-unit-wake +nv-gpu-unit+))
-              (t (nv-gpu-run)))
+  "new work for the GPU: mle or single-core host mode runs it inline; multi-core hle (or deterministic) kicks the GPU unit"
+  (build-case
+    (:gpu-thread
+     (if (and (sched-host-mode-p) (= (sched-conc-units-default-p) 0))
+         (nv-gpu-run)
+         (progn (setq *nv-gpu-kick* 1) (sched-unit-wake +nv-gpu-unit+))))
+    (t (nv-gpu-run)))
   nil)
 
 (defun nv-gpu-stage-drainable-p ()
@@ -881,14 +893,26 @@
       (setq num room))
     (if (= sp 0)
         nv-insufficient-memory
-        (let ((promised (maxwell-syncpt-promise sp incs)))
-          (declare (type u32 promised))
-          (when (= (maxwell-submit-begin sp num host wait-id fval) 1)
-            (dotimes (i num) (maxwell-submit-entry (if ex (wr64 (+ extra (* 8 i))) (d64 (+ 24 (* 8 i))))))
-            (nv-gpu-kick))
-          (sd32 16 sp)
-          (sd32 20 promised)
-          nv-ok))))
+        (progn
+          (nv-gpu-wait-idle)
+          (let ((promised (maxwell-syncpt-promise sp incs)))
+            (declare (type u32 promised))
+            (cond
+              ((and (= *nv-stage-njobs* 0)
+                    (= (maxwell-submit-begin sp num host wait-id fval) 1))
+               (dotimes (i num) (maxwell-submit-entry (if ex (wr64 (+ extra (* 8 i))) (d64 (+ 24 (* 8 i))))))
+               (nv-gpu-kick))
+              ((and (= host 0) (= wait-id +no-syncpt+)
+                    (= (nv-gpu-stage-begin sp num) 1))
+               (dotimes (i num) (nv-gpu-stage-entry (if ex (wr64 (+ extra (* 8 i))) (d64 (+ 24 (* 8 i))))))
+               (nv-gpu-kick))
+              ((and (not (nv-gpu-stage-has-channel-p sp))
+                    (= (maxwell-submit-begin sp num host wait-id fval) 1))
+               (dotimes (i num) (maxwell-submit-entry (if ex (wr64 (+ extra (* 8 i))) (d64 (+ 24 (* 8 i))))))
+               (nv-gpu-kick)))
+            (sd32 16 sp)
+            (sd32 20 promised)
+            nv-ok)))))
 
 (defun ioctl-gpu (fd cmd n extra extra-size)
   (declare (type u32 fd cmd n) (type u64 extra extra-size))

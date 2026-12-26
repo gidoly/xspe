@@ -132,6 +132,39 @@
   (declare (type (unsigned-byte 64) q))
   (nr32 (+ q +q-channel+)))
 
+(defun nvn-submit-one-entry (ch entry)
+  "Under sched_lock: submit one GPFIFO ENTRY on Maxwell channel CH preserving per-channel FIFO order
+   with respect to any staged batches. Never bypasses *NV-STAGE-NJOBS* > 0 and never releases sched_lock
+   in host mode (callers ensure room before allocating scratch GVA) -> 1 on success, 0 if full."
+  (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) entry))
+  (cond
+    ((and (= (os.horizon.service:nv-gpu-staged-count) 0)
+          (maxwell-submit-room-p 1)
+          (= (maxwell-submit-begin ch 1 0 +no-syncpt+ 0) 1))
+     (maxwell-submit-entry entry)
+     (setq *nvn-submits* (+ *nvn-submits* 1))
+     1)
+    ((= (os.horizon.service:nv-gpu-stage-begin ch 1) 1)
+     (os.horizon.service:nv-gpu-stage-entry entry)
+     (setq *nvn-submits* (+ *nvn-submits* 1))
+     1)
+    ((sched:sched-host-mode-p)
+     0)
+    (t
+     (nvn-sync-gpu-run)
+     (cond
+       ((and (= (os.horizon.service:nv-gpu-staged-count) 0)
+             (maxwell-submit-room-p 1)
+             (= (maxwell-submit-begin ch 1 0 +no-syncpt+ 0) 1))
+        (maxwell-submit-entry entry)
+        (setq *nvn-submits* (+ *nvn-submits* 1))
+        1)
+       ((= (os.horizon.service:nv-gpu-stage-begin ch 1) 1)
+        (os.horizon.service:nv-gpu-stage-entry entry)
+        (setq *nvn-submits* (+ *nvn-submits* 1))
+        1)
+       (t 0)))))
+
 (defun nvn-queue-submit-inline (q nwords)
   "submit NWORDS already written at Q's scratch GPU address"
   (declare (type (unsigned-byte 64) q) (type (unsigned-byte 32) nwords))
@@ -139,9 +172,7 @@
   (let ((ch (nr32 (+ q +q-channel+)))
         (gva (nr64 (+ q +q-scratch-gpu+))))
     (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) gva))
-    (maxwell-submit-begin ch 1 0 +no-syncpt+ 0)
-    (maxwell-submit-entry (logior gva (ash nwords 42)))
-    (setq *nvn-submits* (+ *nvn-submits* 1)))
+    (nvn-submit-one-entry ch (logior gva (ash nwords 42))))
   nil)
 
 (defun nvn-queue-initialize (q builder)
@@ -648,7 +679,9 @@
   nil)
 
 (defun nvn-flush-gpfifo (q ch n)
-  "stage N accumulated entries in *NVN-GPFIFO* by value for channel CH, retrying on ring-full -> 0"
+  "stage N accumulated entries in *NVN-GPFIFO* by value for channel CH -> 0.
+   In host mode, callers ensure staging room before populating *NVN-GPFIFO*, so we never release
+   sched_lock while *NVN-GPFIFO* holds live entries."
   (declare (type (unsigned-byte 64) q) (type (unsigned-byte 32) ch n))
   (when (and (> n 0) (< ch +channels+))
     (loop
@@ -661,6 +694,11 @@
             (prev-mx-njobs *mx-njobs*)
             (prev-mx-words *mx-words*))
         (declare (type (unsigned-byte 32) prev-stage prev-mx-njobs) (type (unsigned-byte 64) prev-mx-words))
+        (when (sched:sched-host-mode-p)
+          (when (nvn-refuse 70)
+            (say 0 "nvn: GPFIFO flush dropped " (udec n) " entries on channel " (udec ch)
+                 ": staging ring full (" (udec prev-stage) " staged, " (udec *mx-njobs*) " GPU jobs waiting)"))
+          (return))
         (nvn-sync-gpu-run)
         (when (and (not (os.horizon.service:nv-gpu-stage-room-p n))
                    (= (os.horizon.service:nv-gpu-staged-count) prev-stage)
