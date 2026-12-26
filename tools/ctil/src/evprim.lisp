@@ -68,7 +68,7 @@
   ("%CHARS-TO-STRING" 1 1 +p-chars-to-string+) ("SUBSEQ" 2 3 +p-subseq+) ("ELT" 2 2 +p-elt+)
   ("VECTOR" 0 #xFFFF +p-vector+) ("VECTORP" 1 1 +p-vectorp+) ("%LIST-TO-VECTOR" 1 1 +p-list-to-vector+)
   ("%SEQ-TO-LIST" 1 1 +p-seq-to-list+) ("SVREF" 2 2 +p-svref+) ("%SET-SVREF" 3 3 +p-set-svref+)
-  ("%MAKE-VECTOR" 2 2 +p-make-vector+) ("%MARK-CONSTANT" 1 1 +p-mark-constant+) ("FLOATP" 1 1 +p-floatp+)
+  ("%MAKE-VECTOR" 2 2 +p-make-vector+) ("%MAKE-PACKED" 4 4 +p-make-packed+) ("%MARK-CONSTANT" 1 1 +p-mark-constant+) ("FLOATP" 1 1 +p-floatp+)
   ("%KIND" 1 1 +p-kind+) ("BYTE" 2 2 +p-byte+) ("BYTE-SIZE" 1 1 +p-byte-size+)
   ("BYTE-POSITION" 1 1 +p-byte-position+) ("LDB" 2 2 +p-ldb+) ("DPB" 3 3 +p-dpb+)
   ("%SET-FDEFINITION" 2 2 +p-set-fdefinition+) ("FDEFINITION" 1 1 +p-fdefinition+)

@@ -91,6 +91,27 @@
                (setq r n))))
     r))
 
+(defun lt-array (elem alen)
+  "interned static array type ELEM[ALEN]"
+  (declare (type u32 elem alen))
+  (let ((et (lt-clamp elem)) (n (lts nt)) (found 0) (r +lt-id-none+))
+    (declare (type u32 et n found r))
+    (let ((i +lt-id-first+))
+      (declare (type u32 i))
+      (loop while (and (< i n) (= found 0))
+            do (when (and (= (lts kind i) +lt-array+)
+                          (= (lt-same (lts elem i) et) 1)
+                          (= (lts alen i) alen))
+                 (setq r i found 1))
+               (setq i (+ i 1))))
+    (when (= found 0)
+      (cond ((>= n +lt-cap+) (setf (lts full) 1) (setq r +lt-id-none+))
+            (t (setf (lts kind n) +lt-array+ (lts sgn n) 0 (lts bits n) 0
+                     (lts sname n) 0 (lts elem n) et (lts alen n) alen
+                     (lts nt) (+ n 1))
+               (setq r n))))
+    r))
+
 (defun lt-clamp-bits (bits)
   "storage width in bits for integer width BITS"
   (declare (type u32 bits))
@@ -184,5 +205,15 @@
           (lt-int 0 (h-index a1)))
          ((and (h-symbolp hd) (= (sym-name hd) (nm-literal "SIGNED-BYTE")) (h-imm-p a1))
           (lt-int 1 (h-index a1)))
+         ((and (h-symbolp hd)
+               (or (= (sym-name hd) (nm-literal "SIMPLE-ARRAY"))
+                   (= (sym-name hd) (nm-literal "ARRAY"))))
+          (let* ((et (lt-parse a1))
+                 (dims (hp-car (hp-cdr (hp-cdr spec))))
+                 (dim0 (if (and (h-consp dims) (= (hp-cdr dims) +nil+)) (hp-car dims) +nil+)))
+            (declare (type u32 et dims dim0))
+            (if (and (/= et +lt-id-none+) (h-imm-p dim0))
+                (lt-array et (h-index dim0))
+                +lt-id-none+)))
          (t +lt-id-none+))))
     (t +lt-id-none+)))
