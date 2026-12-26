@@ -89,6 +89,7 @@ void CTIL_N(host_vkp_title_fact)(uint32_t which);
 void CTIL_N(host_vkp_video_mode)(uint32_t width, uint32_t height);
 uint32_t CTIL_N(host_vkp_surface_size)(void);
 void CTIL_N(host_vkp_show_rect)(uint32_t x, uint32_t y, uint32_t w, uint32_t h);
+void CTIL_N(host_vkp_set_flip_v)(uint32_t flip);
 uint32_t CTIL_N(host_vkp_image)(uint32_t width, uint32_t height, uint32_t format);
 uint32_t CTIL_N(host_vkp_image_layers)(uint32_t width, uint32_t height, uint32_t format, uint32_t layers);
 uint64_t CTIL_N(host_vkp_image_view)(uint32_t image);

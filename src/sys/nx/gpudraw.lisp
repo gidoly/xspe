@@ -1851,14 +1851,14 @@
                  ((= kind +mx-event-draw-texture+) (mx-vk-draw-texture p ch))))))
   nil)
 
-(defun mx-show (gva width height)
+(defun mx-show (gva width height &optional (flip-v 0))
   "the display shows the presenter's image of the colour target the GPU drew at GVA, WIDTH x HEIGHT (vi's
    VI-SHOW-GPU, for NVN's QueuePresentTexture), the frame ended there -> 1; black when there is no such target
    (GVA 0, or one the GPU did not draw: a copy or the CPU wrote it) -> 0"
-  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height))
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height flip-v))
   (core:gpuuma-advance-present core:*gpuuma*)
   (core:gpuown-advance-present core:*gpuown*)
-  (present:present-show-target present:*present* gva width height))
+  (present:present-show-target present:*present* gva width height flip-v))
 
 (defun mx-vk-target-for-cpu (p cpu-addr width height)
   "a colour target of P whose GMMU address maps to CPU-ADDR, preferring WIDTH x HEIGHT and the highest

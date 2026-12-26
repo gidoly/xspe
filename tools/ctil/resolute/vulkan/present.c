@@ -318,6 +318,7 @@ static struct {
 	} host_bufs[64];
 #endif
 	uint32_t last_shown_img, read_stale;
+	uint8_t flip_v, last_shown_flip_v;
 	/* lazy display/surface write-back: deferred until readback/pixel/dump/free or superseded by next flip */
 	struct {
 		uint32_t valid, image, width, height, texel_bytes, ea, dst_pitch, swap;
@@ -3718,6 +3719,11 @@ void CTIL_N(host_vkp_show_rect)(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 	P.show_h = h;
 }
 
+void CTIL_N(host_vkp_set_flip_v)(uint32_t flip)
+{
+	P.flip_v = flip ? 1u : 0u;
+}
+
 /* the checkout's commit, from the header cmake/commit.cmake makes at each build of the binary; a binary built
  * without it (a test's) has none to say */
 #if defined(__has_include)
@@ -4488,8 +4494,12 @@ static void blit(VkCommandBuffer cb, struct target *src, VkImage dst, uint32_t d
 	}
 	if (src->layout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
 		barrier(cb, src->image, src->format, src->layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-	blit_rect(cb, src, dst, 0, 0, (int32_t)src->width, (int32_t)src->height, (int32_t)x, (int32_t)y, (int32_t)w,
-		  (int32_t)h, VK_FILTER_LINEAR);
+	{
+		int32_t sy = P.last_shown_flip_v ? (int32_t)src->height : 0;
+		int32_t sh = P.last_shown_flip_v ? -(int32_t)src->height : (int32_t)src->height;
+		blit_rect(cb, src, dst, 0, sy, (int32_t)src->width, sh, (int32_t)x, (int32_t)y, (int32_t)w,
+			  (int32_t)h, VK_FILTER_LINEAR);
+	}
 	if (src->layout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
 		barrier(cb, src->image, src->format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, src->layout);
 }
@@ -5662,6 +5672,8 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 	struct target *src = (image && image <= P.nimg && !P.img[image - 1].depth) ? &P.img[image - 1] : NULL;
 	if (!P.open)
 		return -1;
+	P.last_shown_flip_v = P.flip_v;
+	P.flip_v = 0u;
 	CTIL_N(host_vkp_frame_begin)();
 	{
 		uint32_t s = P.slot;

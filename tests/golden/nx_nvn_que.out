@@ -1,5 +1,5 @@
 ok subchannels bound: (45463 45504 41280 36909 45237)
-ok init SET_WINDOW_ORIGIN: 1
+ok init SET_WINDOW_ORIGIN: 16
 ok init SET_VIEWPORT_Z_CLIP: 0
 ok cmd mem size: 32768
 ok cmd mem used > 0: T
@@ -17,6 +17,7 @@ ok chunked GPFIFO ran all 1100 segments: 1100
 ok SubmitCommands drained without separate Flush: 1
 ok post-init DeviceSetWindowOriginMode synced on submit: T
 ok post-init DeviceSetDepthMode synced on submit: T
+ok post-init LOWER_LEFT sets mode=upper-left flip-y=true: T
 ok unchanged device modes emit no redundant methods: (0 0)
 ok queue memory usage counters track and reset: (T T 0 0)
 ok cmdbuf null guards emit nothing: 0

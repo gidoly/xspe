@@ -445,6 +445,10 @@
   (dx12p-trace "frame-submit" image)
   0)
 
+(defhost host-dx12p-set-flip-v ((flip u32)) nil
+  (dx12p-trace "set-flip-v" flip)
+  nil)
+
 (defhost host-dx12p-frame-present () s32
   (dx12p-trace "frame-present")
   0)

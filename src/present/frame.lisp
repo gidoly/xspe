@@ -2082,9 +2082,9 @@
           (host-vkp-image-use crop 1))))
     crop))
 
-(defun present-show-target (p gva width height)
+(defun present-show-target (p gva width height &optional (flip-v 0))
   "End the frame showing the cached target at (GVA, WIDTH, HEIGHT) -> 1 when found, else 0."
-  (declare (type present p) (type u64 gva) (type u32 width height))
+  (declare (type present p) (type u64 gva) (type u32 width height flip-v))
   (let ((image 0))
     (declare (type u32 image))
     (when (= (pr-open p) 0) (return-from present-show-target 0))
@@ -2093,6 +2093,7 @@
         (when (and (= image 0) (= (aref (pr-target-address p) i) gva)
                    (= (aref (pr-target-width p) i) width) (= (aref (pr-target-height p) i) height))
           (setq image (aref (pr-target-image p) i)))))
+    (host-vkp-set-flip-v flip-v)
     (present-frame-end p image)
     (if (= image 0) 0 1)))
 

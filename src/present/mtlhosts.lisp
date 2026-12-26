@@ -212,6 +212,10 @@
   (mtlp-trace "frame-end" image)
   0)
 
+(defhost host-mtlp-set-flip-v ((flip u32)) nil
+  (mtlp-trace "set-flip-v" flip)
+  nil)
+
 (defhost host-mtlp-wait () nil
   (mtlp-trace "wait")
   nil)

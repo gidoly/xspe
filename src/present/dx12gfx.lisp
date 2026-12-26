@@ -584,13 +584,14 @@
     (declare (type u32 srv smp))
     (if (or (= srv 0) (= smp 0)) 7 (progn (present-unit-bind u srv smp) 0))))
 
-(defun present-dx12gfx-show (gva &optional (s *dx12gfx*))
+(defun present-dx12gfx-show (gva &optional (s *dx12gfx*) (flip-v 0))
   "Present the DX12 target at guest VA GVA (falling back to last rendered image; black when GVA = 0)."
-  (declare (type u64 gva) (type dx12gfx s))
+  (declare (type u64 gva) (type dx12gfx s) (type u32 flip-v))
   (let ((p *present*))
     (when (or (null p) (= (pr-open p) 0)) (return-from present-dx12gfx-show 0))
     (let ((img (if (= gva 0) 0 (let ((i (rtcache-at gva))) (if (/= i 0) i (dgx-last-image s))))))
       (declare (type u32 img))
+      (host-dx12p-set-flip-v flip-v)
       (if (/= img 0) (progn (present-frame-end p img) 1) (progn (present-show-black) 0)))))
 
 (defmacro present-dx12gfx-repack-texel (code role uoff copy-bpp src r8 r16 r32 r64)

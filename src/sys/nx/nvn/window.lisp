@@ -363,15 +363,15 @@
     (#x97 6)                    ; BGR5A1
     (otherwise 0)))
 
-(defun nvn-show-texture (tex)
+(defun nvn-show-texture (tex &optional (flip-v 0))
   "present window texture TEX: the colour target the GPU drew, else the texture's guest memory (an NVN copy
    put the image there: the launcher composites that way) -> 1 when shown"
-  (declare (type (unsigned-byte 64) tex))
+  (declare (type (unsigned-byte 64) tex) (type (unsigned-byte 32) flip-v))
   (let ((gva (nr64 (+ tex +tex-gpu+)))
         (w (nr32 (+ tex +tex-width+)))
         (h (nr32 (+ tex +tex-height+))))
     (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) w h))
-    (let ((ok (vi-show-gpu gva w h)))
+    (let ((ok (vi-show-gpu gva w h flip-v)))
       (declare (type (unsigned-byte 32) ok))
       (if (/= ok 0) 1
           (multiple-value-bind (base is-3d linear pitch bpb uw uh ld lbh level-off layer-sz base-layer fmt)
@@ -384,7 +384,7 @@
                   (cfmt (nvn-fmt-nvcolor fmt)))
               (declare (type (unsigned-byte 64) mem size) (type (unsigned-byte 32) layout cfmt))
               (if (and (/= mem 0) (/= cfmt 0))
-                  (let ((ok2 (vi-show-gpu-cpu 0 mem w h pitch layout lbh cfmt size)))
+                  (let ((ok2 (vi-show-gpu-cpu 0 mem w h pitch layout lbh cfmt size flip-v)))
                     (say 2 "nvn: [trace] show texture gva " (hex gva 10) " cpu " (hex mem 10)
                            " layout " (udec layout) " bh " (udec lbh) " pitch " (udec pitch)
                            " fmt " (udec cfmt) " gpu " (udec ok) " cpu-show " (udec ok2))
@@ -419,11 +419,14 @@
         (when (nvn-say-once 14)
           (say 0 "nvn: a present is shown before its queue reached it (a channel waits): what the GPU drew so far "
                "(counted)"))))
-    (let ((ok (if (and (/= tex 0) (= (nr32 (+ tex +tex-magic+)) +nvn-magic-tex+))
-                  (nvn-show-texture tex)
-                  (vi-show-gpu 0 0 0)))
-          (iv (sext 32 (nr32 (+ w +win-interval+)))))
-      (declare (type (unsigned-byte 32) ok) (type (signed-byte 32) iv))
+    ;; Lower-left window rows count up, so NVN presents with FlipV ([SCARLETNX] nvn_queue.c:747-750).
+    (let* ((dev (nr64 (+ q +q-device+)))
+           (flip-v (if (and (/= dev 0) (= (nr32 (+ dev +dev-origin+)) +nvn-origin-upper-left+)) 0 1))
+           (ok (if (and (/= tex 0) (= (nr32 (+ tex +tex-magic+)) +nvn-magic-tex+))
+                   (nvn-show-texture tex flip-v)
+                   (vi-show-gpu 0 0 0)))
+           (iv (sext 32 (nr32 (+ w +win-interval+)))))
+      (declare (type (unsigned-byte 64) dev) (type (unsigned-byte 32) flip-v ok) (type (signed-byte 32) iv))
       (let* ((period (if (> iv 0) (* (the (unsigned-byte 64) iv) +win-vsync-us+) 0))
              (pslot (nvn-window-pace w (sched:clock-now) period)))
         (declare (type (unsigned-byte 64) period pslot))

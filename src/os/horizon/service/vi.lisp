@@ -390,27 +390,28 @@
   (nvn-lookups-say)                                     ; the NVN lookups' counts at --log 4, one time
   nil)
 
-(defun vi-show-gpu (gva width height)
+(defun vi-show-gpu (gva width height &optional (flip-v 0))
   "a frame of the shown layer that the GPU drew at GVA (WIDTH x HEIGHT; 0: none), as NVN's QueuePresentTexture
    queues its window's texture: the presenter's image of the colour target there (MX-SHOW), or black -> 1 when
    the image was found, else 0"
-  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height))
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height flip-v))
   (nv-gpu-wait-idle)
-  (let ((ok (mx-show gva width height)))
+  (let ((ok (mx-show gva width height flip-v)))
     (declare (type (unsigned-byte 32) ok))
     (vi-count-shown)
     ok))
 
-(defun vi-show-gpu-cpu (gva cpu width height pitch layout bhl format bytes)
+(defun vi-show-gpu-cpu (gva cpu width height pitch layout bhl format bytes &optional (flip-v 0))
   "a present of the window texture the GPU drew at GVA, else the texture's own guest memory at CPU: the
    target MX-SHOW finds, or the pixels NVN copied there (MX-SHOW-BUFFER's CPU surface) -> 1 when shown"
-  (declare (type (unsigned-byte 64) gva cpu bytes) (type (unsigned-byte 32) width height pitch layout bhl format))
+  (declare (type (unsigned-byte 64) gva cpu bytes) (type (unsigned-byte 32) width height pitch layout bhl format flip-v))
   (nv-gpu-wait-idle)
-  (let ((ok 0))
-    (declare (type (unsigned-byte 32) ok))
-    (when (/= gva 0) (setq ok (vi-show-gpu gva width height)))
+  (let ((ok 0)
+        (xfm (if (/= flip-v 0) 2 0)))
+    (declare (type (unsigned-byte 32) ok xfm))
+    (when (/= gva 0) (setq ok (vi-show-gpu gva width height flip-v)))
     (if (/= ok 0) 1
-        (mx-show-buffer cpu width height pitch layout bhl format 0 0 width height 0 bytes))))
+        (mx-show-buffer cpu width height pitch layout bhl format 0 0 width height xfm bytes))))
 
 (defun vi-show-slot (k)
   "queued slot K's NvGraphicBuffer resolved through nvmap to MX-SHOW-BUFFER -> 1 when a GPU target or guest frame

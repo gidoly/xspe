@@ -118,6 +118,7 @@ static struct {
 	size_t title_len;
 	uint32_t rect_x;
 	uint32_t rect_y;
+	uint8_t flip_v;
 	uint32_t rect_w;
 	uint32_t rect_h;
 } P;
@@ -831,10 +832,18 @@ void CTIL_N(host_mtlp_pass_barrier)(void)
 	pass_barrier_cb(P.cb[P.slot]);
 }
 
+void CTIL_N(host_mtlp_set_flip_v)(uint32_t flip)
+{
+	P.flip_v = flip ? 1u : 0u;
+}
+
 int32_t CTIL_N(host_mtlp_frame_end)(uint32_t image)
 {
+	uint8_t flip_v;
 	if (!P.open)
 		return -1;
+	flip_v = P.flip_v;
+	P.flip_v = 0u;
 	if (!P.frame_recording)
 		CTIL_N(host_mtlp_frame_begin)();
 	uint32_t s = P.slot;
@@ -870,15 +879,29 @@ int32_t CTIL_N(host_mtlp_frame_end)(uint32_t image)
 							       MTLStageDispatch | MTLStageBlit)
 						 beforeStages:MTLStageBlit
 					    visibilityOptions:MTL4VisibilityOptionDevice];
-				[comp copyFromTexture:src->tex
-					  sourceSlice:0
-					  sourceLevel:0
-					 sourceOrigin:MTLOriginMake(0, 0, 0)
-					   sourceSize:MTLSizeMake(cw, ch, 1)
-					    toTexture:dst
-				     destinationSlice:0
-				     destinationLevel:0
-				    destinationOrigin:MTLOriginMake(0, 0, 0)];
+				if (flip_v) {
+					for (NSUInteger y = 0; y < ch; y++) {
+						[comp copyFromTexture:src->tex
+							  sourceSlice:0
+							  sourceLevel:0
+							 sourceOrigin:MTLOriginMake(0, ch - 1u - y, 0)
+							   sourceSize:MTLSizeMake(cw, 1, 1)
+							    toTexture:dst
+						     destinationSlice:0
+						     destinationLevel:0
+						    destinationOrigin:MTLOriginMake(0, y, 0)];
+					}
+				} else {
+					[comp copyFromTexture:src->tex
+						  sourceSlice:0
+						  sourceLevel:0
+						 sourceOrigin:MTLOriginMake(0, 0, 0)
+						   sourceSize:MTLSizeMake(cw, ch, 1)
+						    toTexture:dst
+					     destinationSlice:0
+					     destinationLevel:0
+					    destinationOrigin:MTLOriginMake(0, 0, 0)];
+				}
 				[comp endEncoding];
 			}
 		}
@@ -890,15 +913,29 @@ int32_t CTIL_N(host_mtlp_frame_end)(uint32_t image)
 						       MTLStageDispatch | MTLStageBlit)
 					 beforeStages:MTLStageBlit
 				    visibilityOptions:MTL4VisibilityOptionDevice];
-			[comp copyFromTexture:src->tex
-				  sourceSlice:0
-				  sourceLevel:0
-				 sourceOrigin:MTLOriginMake(0, 0, 0)
-				   sourceSize:MTLSizeMake(src->w, src->h, 1)
-				     toBuffer:P.read_buf
-			    destinationOffset:0
-		       destinationBytesPerRow:(NSUInteger)src->w * 4u
-		     destinationBytesPerImage:(NSUInteger)bytes];
+			if (flip_v) {
+				for (NSUInteger y = 0; y < src->h; y++) {
+					[comp copyFromTexture:src->tex
+						  sourceSlice:0
+						  sourceLevel:0
+						 sourceOrigin:MTLOriginMake(0, (NSUInteger)src->h - 1u - y, 0)
+						   sourceSize:MTLSizeMake(src->w, 1, 1)
+						     toBuffer:P.read_buf
+					    destinationOffset:y * (NSUInteger)src->w * 4u
+				       destinationBytesPerRow:(NSUInteger)src->w * 4u
+				     destinationBytesPerImage:(NSUInteger)src->w * 4u];
+				}
+			} else {
+				[comp copyFromTexture:src->tex
+					  sourceSlice:0
+					  sourceLevel:0
+					 sourceOrigin:MTLOriginMake(0, 0, 0)
+					   sourceSize:MTLSizeMake(src->w, src->h, 1)
+					     toBuffer:P.read_buf
+				    destinationOffset:0
+			       destinationBytesPerRow:(NSUInteger)src->w * 4u
+			     destinationBytesPerImage:(NSUInteger)bytes];
+			}
 			[comp endEncoding];
 			P.read_w = src->w;
 			P.read_h = src->h;

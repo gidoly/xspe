@@ -821,6 +821,7 @@ uint64_t CTIL_N(host_dx12p_frame_begin)(void);
 void CTIL_N(host_dx12p_pass_barrier)(void);
 int32_t CTIL_N(host_dx12p_frame_prepare)(uint32_t image);
 int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image);
+void CTIL_N(host_dx12p_set_flip_v)(uint32_t flip);
 int32_t CTIL_N(host_dx12p_frame_present)(void);
 int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image);
 void CTIL_N(host_dx12p_wait)(void);

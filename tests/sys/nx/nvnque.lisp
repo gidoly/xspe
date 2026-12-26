@@ -31,7 +31,8 @@
            (list (mx-sub-class ch 0) (mx-sub-class ch 1) (mx-sub-class ch 2)
                  (mx-sub-class ch 3) (mx-sub-class ch 4))
            (list +class-3d+ +class-compute+ +class-i2m+ +class-2d+ +class-dma+))
-  (t-check "init SET_WINDOW_ORIGIN" (fourth (t-find-method 0 (mxr :3d set-window-origin))) 1)
+  (t-check "init SET_WINDOW_ORIGIN" (fourth (t-find-method 0 (mxr :3d set-window-origin)))
+           (mxw :3d set-window-origin (mode upper-left) (flip-y true)))
   (t-check "init SET_VIEWPORT_Z_CLIP" (fourth (t-find-method 0 (mxr :3d set-viewport-z-clip))) 0)
 
   ;; Secondary recording: Barrier + Texture/Sampler pools
@@ -100,9 +101,16 @@
     (let ((wo (find (mxr :3d set-window-origin) *t-calls* :key #'third))
           (zc (find (mxr :3d set-viewport-z-clip) *t-calls* :key #'third)))
       (t-check "post-init DeviceSetWindowOriginMode synced on submit"
-               (and wo (= (fourth wo) (mxw :3d set-window-origin (mode upper-left)))) t)
+               (and wo (= (fourth wo) (mxw :3d set-window-origin (mode upper-left) (flip-y false)))) t)
       (t-check "post-init DeviceSetDepthMode synced on submit"
                (and zc (= (fourth zc) (mxv :3d set-viewport-z-clip range zero-to-positive-w))) t))
+    ;; Switching back to LOWER_LEFT sets FLIP_Y=true with MODE=UPPER_LEFT
+    (nvn-device-set-window-origin-mode dev +nvn-origin-lower-left+)
+    (setq *t-calls* nil)
+    (nvn-queue-submit-commands q 1 handles)
+    (let ((wo (find (mxr :3d set-window-origin) *t-calls* :key #'third)))
+      (t-check "post-init LOWER_LEFT sets mode=upper-left flip-y=true"
+               (and wo (= (fourth wo) (mxw :3d set-window-origin (mode upper-left) (flip-y true)))) t))
     ;; Subsequent submit with unchanged device modes emits no redundant mode methods
     (setq *t-calls* nil)
     (nvn-queue-submit-commands q 1 handles)

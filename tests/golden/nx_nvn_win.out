@@ -103,6 +103,7 @@ ok present interval 2 records shown-at[1] == pace: 133334
 ok second present interval 2 advances shown-at[2] by 33334: 33334
 ok slot-wait returns 0 when interval set to 0: 0
 ok present interval 0 clears shown-at[0]: 0
+ok present flip-v follows device origin (LL=1 UL=0): (1 0)
 ok window syncpoint freed: 0
 ok window magic cleared: 0
 [exit 0]

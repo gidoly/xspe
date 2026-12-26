@@ -226,6 +226,11 @@
   (present-ref-trace "show-rect" x y w h)
   nil)
 
+;; vertically flip the next presented frame when FLIP is non-zero (auto-cleared on frame-end)
+(defhost host-vkp-set-flip-v ((flip u32)) nil
+  (present-ref-trace "set-flip-v" flip)
+  nil)
+
 ;; the shown frame, offscreen: pixel (x, y) as R G B A from the top byte
 (defhost host-vkp-pixel ((x u32) (y u32)) u32 0)
 

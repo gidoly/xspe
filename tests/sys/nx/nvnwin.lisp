@@ -9,9 +9,11 @@
 
 (defvar *t-shows* nil)
 (defvar *t-drawn* 0)
+(defvar *t-last-flip-v* 99)
 
-(defun dev.gpu.nvgpu:mx-show (gva width height)
-  (setq *t-shows* (append *t-shows* (list (list gva width height))))
+(defun dev.gpu.nvgpu:mx-show (gva width height &optional (flip-v 0))
+  (setq *t-shows* (append *t-shows* (list (list gva width height)))
+        *t-last-flip-v* flip-v)
   (if (and (/= gva 0) (= gva *t-drawn*)) 1 0))
 
 (defun t-put-cstr (addr text)
@@ -372,6 +374,17 @@
     (nvn-queue-present-texture q wp 0)
     (t-check "present interval 0 clears shown-at[0]" (nr64 (+ wp +win-shown-at+)) 0)
     (nvn-window-finalize wp))
+
+  ;; 8c. window origin mode controls FlipV on present (LOWER_LEFT -> 1, UPPER_LEFT -> 0)
+  (let ((f-ll 99) (f-ul 99))
+    (nvn-device-set-window-origin-mode dev +nvn-origin-lower-left+)
+    (nvn-queue-present-texture q win 0)
+    (setq f-ll *t-last-flip-v*)
+    (nvn-device-set-window-origin-mode dev +nvn-origin-upper-left+)
+    (nvn-queue-present-texture q win 0)
+    (setq f-ul *t-last-flip-v*)
+    (nvn-device-set-window-origin-mode dev +nvn-origin-lower-left+)
+    (t-check "present flip-v follows device origin (LL=1 UL=0)" (list f-ll f-ul) '(1 0)))
 
   ;; 9. the finalize: the presents' syncpoint back to nvdrv
   (nvn-window-finalize win)

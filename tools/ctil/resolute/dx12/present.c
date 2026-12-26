@@ -298,6 +298,8 @@ static struct {
 	uint32_t wb_count;
 	uint64_t wb_stage_used;
 	int d24_wb_is_float;
+	uint8_t flip_v;
+	uint8_t last_shown_flip_v;
 	/* Offscreen frame readback buffer + host copy */
 	ID3D12Resource *read_buf;
 	uint64_t read_cap;
@@ -3117,8 +3119,10 @@ static void copy_read_buf_to_host(const struct dx12p_target *src, const D3D12_PL
 		uint32_t y;
 		uint32_t copy_row = src->w * 4u;
 		const uint8_t *m = (const uint8_t *)mapped + fp->Offset;
-		for (y = 0; y < src->h; y++)
-			memcpy(P.read_host + (size_t)y * copy_row, m + (size_t)y * fp->Footprint.RowPitch, copy_row);
+		for (y = 0; y < src->h; y++) {
+			uint32_t sy = P.last_shown_flip_v ? (src->h - 1u - y) : y;
+			memcpy(P.read_host + (size_t)y * copy_row, m + (size_t)sy * fp->Footprint.RowPitch, copy_row);
+		}
 		ID3D12Resource_Unmap(P.read_buf, 0, &empty_wr);
 		P.read_w = src->w;
 		P.read_h = src->h;
@@ -4972,6 +4976,11 @@ int32_t CTIL_N(host_dx12p_frame_prepare)(uint32_t image)
 	return 0;
 }
 
+void CTIL_N(host_dx12p_set_flip_v)(uint32_t flip)
+{
+	P.flip_v = flip ? 1u : 0u;
+}
+
 int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 {
 	struct dx12p_target *src =
@@ -4985,10 +4994,14 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 	ID3D12CommandList *lists[1];
 	uint64_t val;
 	uint32_t s;
+	uint8_t flip_v;
 	HRESULT hr;
 
 	if (!P.open)
 		return -1;
+	flip_v = P.flip_v;
+	P.flip_v = 0u;
+	P.last_shown_flip_v = flip_v;
 	if (!P.window && !src) {
 		const char *dump_dir = CTIL_N(setting)("PRESENT_DUMP");
 		if (!(dump_dir && dump_dir[0])) {
@@ -5035,7 +5048,7 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 			return -1;
 		}
 		s = P.slot;
-		if (src && compatible_swapchain_format(src->fmt) == P.sc_fmt &&
+		if (src && !flip_v && compatible_swapchain_format(src->fmt) == P.sc_fmt &&
 		    src->w == P.sc_w && src->h == P.sc_h && P.rect_w == 0) {
 			queue_transition_barrier(P.sc_buf[bb], D3D12_RESOURCE_STATE_PRESENT,
 						 D3D12_RESOURCE_STATE_COPY_DEST);
@@ -5080,13 +5093,23 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 					src_loc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
 					src_loc.SubresourceIndex = 0;
 					box.left = 0;
-					box.top = 0;
 					box.front = 0;
 					box.right = cw;
-					box.bottom = ch;
 					box.back = 1;
-					ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dst_loc, dx, dy, 0,
-										    &src_loc, &box);
+					if (flip_v) {
+						uint32_t y;
+						for (y = 0; y < ch; y++) {
+							box.top = ch - 1u - y;
+							box.bottom = ch - y;
+							ID3D12GraphicsCommandList_CopyTextureRegion(
+								P.cl, &dst_loc, dx, dy + y, 0, &src_loc, &box);
+						}
+					} else {
+						box.top = 0;
+						box.bottom = ch;
+						ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dst_loc, dx, dy, 0,
+											    &src_loc, &box);
+					}
 					transition_target(src, prev_state);
 					queue_transition_barrier(P.sc_buf[bb], D3D12_RESOURCE_STATE_COPY_DEST,
 								 D3D12_RESOURCE_STATE_PRESENT);

@@ -118,6 +118,7 @@ uint64_t CTIL_N(host_mtlp_library_function)(uint64_t lib, const char *name);
 uint64_t CTIL_N(host_mtlp_frame_begin)(void);
 void CTIL_N(host_mtlp_pass_barrier)(void);
 int32_t CTIL_N(host_mtlp_frame_end)(uint32_t image);
+void CTIL_N(host_mtlp_set_flip_v)(uint32_t flip);
 void CTIL_N(host_mtlp_wait)(void);
 void CTIL_N(host_mtlp_flush)(void);
 int32_t CTIL_N(host_mtlp_read_image)(uint32_t image, uint32_t width, uint32_t height, uint32_t offset,
