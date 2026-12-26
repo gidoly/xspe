@@ -161,16 +161,21 @@
          (rec-prologue-finish entry)))))
 
 (defmacro define-rec-cell-repatch (imm64-bytes cell-reg imm64-fixed)
-  "define REC-CELL-REPATCH-AT by rewinding *rec-pos* over IMM64-BYTES and re-emitting IMM64-FIXED"
-  `(defun rec-cell-repatch-at (imm-pos cell)
-     "rewrite the fixed imm64 sequence ending at IMM-POS in *rec-code* to CELL's host address"
-     (declare (type u32 imm-pos cell))
-     (let ((saved *rec-pos*))
-       (declare (type u32 saved))
-       (setq *rec-pos* (- imm-pos ,imm64-bytes))
-       (,imm64-fixed ,cell-reg (host-code-link-at cell))
-       (setq *rec-pos* saved))
-     nil))
+  "define REC-CELL-IMM-BYTES and REC-CELL-REPATCH-AT by rewinding *rec-pos* over IMM64-BYTES
+   and re-emitting IMM64-FIXED"
+  `(progn
+     (defun rec-cell-imm-bytes ()
+       "byte width of the fixed imm64 sequence rewritten by rec-cell-repatch-at"
+       ,imm64-bytes)
+     (defun rec-cell-repatch-at (imm-pos cell)
+       "rewrite the fixed imm64 sequence ending at IMM-POS in *rec-code* to CELL's host address"
+       (declare (type u32 imm-pos cell))
+       (let ((saved *rec-pos*))
+         (declare (type u32 saved))
+         (setq *rec-pos* (- imm-pos ,imm64-bytes))
+         (,imm64-fixed ,cell-reg (host-code-link-at cell))
+         (setq *rec-pos* saved))
+       nil)))
 
 ;;; ---- open-addressed Fibonacci hash table probe stub (#3674 Decision E) -----------------------------
 
@@ -348,6 +353,7 @@
      (defun rec-emit-code-line-check (addr base shift lines-addr k l)
        "branch out when code-watch byte at LINES-ADDR[((ADDR - BASE) >> SHIFT)] is nonzero"
        (declare (type u8 addr shift k l) (type u32 base) (type u64 lines-addr))
+       (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
        (if (= base 0) (rec-mov-u32 k addr) ,code-line-sub)
        ,code-line-shr
        (rec-mov-imm l lines-addr)
@@ -356,6 +362,7 @@
      (defun rec-emit-stack-code-line-check (h membase off shift lines-addr k l)
        "branch out when code-watch byte for direct-stack store at H + OFF is nonzero"
        (declare (type u8 h membase shift k l) (type (signed-byte 32) off) (type u64 lines-addr))
+       (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
        ,stack-sub64
        (unless (= off 0) (rec-emit-stack-add k (wrap 32 off)))
        ,stack-shr64
@@ -421,6 +428,7 @@
        "call C link-guard predicate FN-ADDR(context, cell-index), preserving cell and chain record,
         and branch out when the returned C bool is nonzero -> patch pos"
        (declare (type u64 fn-addr))
+       (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
        ,save-cell-chain
        (rec-mov-imm ,ip0 (host-code-link-at 0))
        ,cell-index-shift

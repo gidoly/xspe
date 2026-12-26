@@ -374,7 +374,10 @@
 (defparameter *rec-last-direct-jmp* +code-full+
   "region byte offset of the most recently committed direct E9 jmp rel32, or +code-full+ for none")
 
-(declaim (notinline rec-link-chain-off rec-link-budget-imm8-p))
+(declaim (notinline rec-link-chain-off rec-link-budget-imm8-p rec-cell-imm-bytes))
+(defun rec-cell-imm-bytes ()
+  "byte width of the link-cell immediate sequence rewritten by rec-cell-repatch-at"
+  (rec-word-bytes))
 (defun rec-link-chain-off ()
   "byte offset from a target block's C entry to its post-prologue chain entry (0 when unused)"
   0)
@@ -1271,6 +1274,7 @@
 (defun rec-bytes-address (n)
   "the N bytes before *rec-pos* hold a host address of this run"
   (declare (type u8 n) (ignore n))
+  (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
   nil)
 
 (defun rec-bytes-block (key)
@@ -1614,13 +1618,19 @@
                  (rec-patch-rel32 short0)
                  (rec-patch-rel32 jmp-end)
                  (unless (= *rec-guard-own* 0) (rec-patch-rel32 *rec-guard-own*))
-                 ,load-cell
+                 (let ((ha *rec-blk-host-addr*))
+                   (declare (type u32 ha))
+                   ,load-cell
+                   (setq *rec-blk-host-addr* ha))
                  (setq *rec-cell-imm* *rec-pos*)
                  ,store-missed
                  ,zero-ret
                  (rec-emit-jmp *rec-exit*)
                  (return-from rec-emit-link nil)))))
-       ,load-cell
+       (let ((ha *rec-blk-host-addr*))
+         (declare (type u32 ha))
+         ,load-cell
+         (setq *rec-blk-host-addr* ha))
        (setq *rec-cell-imm* *rec-pos*)
        (let ((guard 0) (none0 0) (other0 0) (stale0 0) (stale1 0) (short0 0) (hit 0)
              (none1 0) (other1 0) (stale10 0) (stale11 0) (short1 0))

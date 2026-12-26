@@ -225,6 +225,12 @@
                (,fn-p ,tlo ,thi ,budget)))
         0)))
 
+(defmacro nx-pretranslate-omitted ()
+  "Number of blocks omitted from persistent AOT cache due to multi-part capacity, or 0 if no rec linked."
+  (let* ((p (find-package :rec))
+         (om (and p (find-symbol "*REC-AOT-CACHE-OMITTED*" p))))
+    (if om om 0)))
+
 (defun nx-pretranslate-modules ()
   "Deterministically discover and pre-translate A64 entrypoints (seeds, static CFG, RTTI vtables,
    and DEFABI prologues) across loaded 64-bit modules in fixed order under a bounded budget."
@@ -247,6 +253,10 @@
                       rem (if (>= done rem) 0 (- rem done)))))))))
     (when (> total 0)
       (say 2 "nx: pre-translated " (udec total) " blocks across " (udec *mod-count*) " modules"))
+    (let ((om (nx-pretranslate-omitted)))
+      (declare (type u64 om))
+      (when (> om 0)
+        (say 2 "nx: aot-cache omitted " (udec om) " blocks (cache cap reached)")))
     total))
 
 (defun machine-boot-direct ()

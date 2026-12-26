@@ -541,7 +541,156 @@
           (host-write-string "FAIL pretrans-cfg DIFFER path=") (host-write-udec path) (host-newline))
         (unless (= *rec-blocks* b0)
           (host-write-string "FAIL pretrans-cfg MISSED path=") (host-write-udec path)
-          (host-write-string " compiled=") (host-write-udec (- *rec-blocks* b0)) (host-newline)))))
+          (host-write-string " compiled=") (host-write-udec (- *rec-blocks* b0)) (host-newline))))
+    ;; Persistent on-disk AOT blobcache round-trip test (cold save -> rec-reset -> warm load -> 0 compiles + parity)
+    ;; Save succeeded on the cold run above (or blobcache disabled in test env -> check buffer round-trip directly):
+    (let ((saved0 *rec-aot-cache-saved*)
+          (loaded0 *rec-aot-cache-loaded*))
+      (declare (type u64 saved0 loaded0))
+      ;; 1. Warm load after rec-reset (simulating fresh process launch with cleared code cache & fresh link cells)
+      (rec-reset)
+      (let ((r1 *rec-prelink-resolved*))
+        (declare (type u64 r1))
+        (rec-a64-disc-begin)
+        (rec-a64-disc-seed base base end)
+        (let ((n (rec-a64-disc-pretranslate base end 64)))
+          (declare (type u32 n))
+          (when (< n 6)
+            (host-write-string "FAIL aot-cache warm n=") (host-write-udec n) (host-newline))
+          ;; If blobcache is writable in this environment, warm run MUST load >0 blocks from disk!
+          (when (and (> saved0 0) (<= *rec-aot-cache-loaded* loaded0))
+            (host-write-string "FAIL aot-cache warm loaded=0 despite saved=") (host-write-udec saved0) (host-newline))
+          (when (<= *rec-prelink-resolved* r1)
+            (host-write-string "FAIL aot-cache warm no upfront prelinks") (host-newline))))
+      ;; Execute BOTH paths on restored blocks: 0 runtime compiles + bit-exact parity!
+      (dotimes (path 2)
+        (let ((b0 *rec-blocks*) (na 0) (nb 0) (x1 (if (= path 0) 0 3)))
+          (declare (type u64 b0) (type u32 na nb x1))
+          (hot-zero-cpu *ha* base)
+          (setf (aref (isa.a64::a64-x *ha*) 0) 10
+                (aref (isa.a64::a64-x *ha*) 1) x1
+                (aref (isa.a64::a64-x *ha*) 31) (+ +hot-data+ #x4000))
+          (setq na (a64-run *ha* +hot-none+ 200))
+          (hot-zero-cpu *hb* base)
+          (setf (aref (isa.a64::a64-x *hb*) 0) 10
+                (aref (isa.a64::a64-x *hb*) 1) x1
+                (aref (isa.a64::a64-x *hb*) 31) (+ +hot-data+ #x4000))
+          (setq nb (rec-run *hb* +hot-none+ 200))
+          (unless (and (= na nb) (hot-same-p *ha* *hb*))
+            (host-write-string "FAIL aot-cache warm DIFFER path=") (host-write-udec path) (host-newline))
+          (unless (= *rec-blocks* b0)
+            (host-write-string "FAIL aot-cache warm MISSED path=") (host-write-udec path) (host-newline))))
+      ;; 2. 1-word .text tamper test: change ADD X0, X0, #4 (#x91001000) -> ADD X0, X0, #9 (#x91002400)
+      ;;    Must cleanly miss the old cache key, recompile new code, and match interpreter bit-exact!
+      (host-wmem-write32 (+ base #x24) #x91002400)
+      (rec-reset)
+      (rec-a64-disc-begin)
+      (rec-a64-disc-seed base base end)
+      (rec-a64-disc-pretranslate base end 64)
+      (hot-zero-cpu *ha* base)
+      (setf (aref (isa.a64::a64-x *ha*) 0) 10
+            (aref (isa.a64::a64-x *ha*) 1) 3
+            (aref (isa.a64::a64-x *ha*) 31) (+ +hot-data+ #x4000))
+      (a64-run *ha* +hot-none+ 200)
+      (hot-zero-cpu *hb* base)
+      (setf (aref (isa.a64::a64-x *hb*) 0) 10
+            (aref (isa.a64::a64-x *hb*) 1) 3
+            (aref (isa.a64::a64-x *hb*) 31) (+ +hot-data+ #x4000))
+      (rec-run *hb* +hot-none+ 200)
+      (unless (hot-same-p *ha* *hb*)
+        (host-write-string "FAIL aot-cache tamper DIFFER") (host-newline))
+      ;; 3. Truncated / corrupt blob buffer rejection test
+      (rec-reset)
+      (rec-aot-put-u32 0 #xDEADBEEF)
+      (unless (= (rec-aot-cache-load-buf 64 4 64 0) 0)
+        (host-write-string "FAIL aot-cache bad magic accepted") (host-newline))
+      (rec-aot-put-u32 0 +rec-aot-blob-magic+)
+      (rec-aot-put-u32 4 +rec-aot-blob-ver+)
+      (rec-aot-put-u32 8 1)
+      (rec-aot-put-u32 12 (the u32 (rec-fm-active-p)))
+      (unless (= (rec-aot-cache-load-buf 24 4 64 0) 0)
+        (host-write-string "FAIL aot-cache truncated header accepted") (host-newline))
+      ;; Corrupt cell-imm < rec-word-bytes (would underflow (- imm-pos w) without guard)
+      (rec-aot-put-u64 16 base)
+      (rec-aot-put-u32 24 1)
+      (rec-aot-put-u32 28 0)
+      (rec-aot-put-u32 32 16)
+      (rec-aot-put-u64 36 1)
+      (rec-aot-put-u32 44 1) ; invalid cell-imm = 1 < 8
+      (rec-aot-put-u32 48 +code-full+)
+      (rec-aot-put-u32 52 0)
+      (rec-aot-put-u32 56 +code-full+)
+      (rec-aot-put-u64 60 0)
+      (rec-aot-put-u64 68 0)
+      (rec-aot-put-u32 76 1)
+      (unless (= (rec-aot-cache-load-buf 96 4 64 0) 0)
+        (host-write-string "FAIL aot-cache underflow cell-imm accepted") (host-newline))
+      ;; Corrupt need-cell=1 with cell-imm=0 (would underflow (- 0 imm64-bytes) without guard)
+      (rec-aot-put-u32 44 0)
+      (unless (= (rec-aot-cache-load-buf 96 4 64 0) 0)
+        (host-write-string "FAIL aot-cache zero cell-imm with need-cell=1 accepted") (host-newline))
+      ;; Crafted djmp in [#xFFFFFFFB..#xFFFFFFFE] (would wrap (+ djmp 5) without (>= djmp clen))
+      (rec-aot-put-u32 44 16)
+      (rec-aot-put-u32 48 #xFFFFFFFD)
+      (unless (= (rec-aot-cache-load-buf 96 4 64 0) 0)
+        (host-write-string "FAIL aot-cache wrap djmp accepted") (host-newline))))
+  ;; Forward-skip diamond region differential test (all-taken, all-not-taken, alternating 50/50,
+  ;; tight budget truncation, SMC os-code-gone inside Arm & Join, exact na == nb & *rec-regions* > 0):
+  (let* ((base (+ +pt-org+ #x200)))
+    (declare (type u64 base))
+    (host-wmem-write32 (+ base #x00) #x92400022) ; AND X2, X1, #1
+    (host-wmem-write32 (+ base #x04) #xB5000082) ; CBNZ X2, +16 (#x14)
+    (host-wmem-write32 (+ base #x08) #x91002800) ; ADD X0, X0, #10
+    (host-wmem-write32 (+ base #x0C) #x91000463) ; ADD X3, X3, #1
+    (host-wmem-write32 (+ base #x10) #xCA030000) ; EOR X0, X0, X3
+    (host-wmem-write32 (+ base #x14) #x91000400) ; ADD X0, X0, #1
+    (host-wmem-write32 (+ base #x18) #xD1000421) ; SUB X1, X1, #1
+    (host-wmem-write32 (+ base #x1C) #xB5FFFF21) ; CBNZ X1, -28 (#x00)
+    (host-wmem-write32 (+ base #x20) #xD4200000) ; BRK #0
+    (rec-reset)
+    (let ((r0 *rec-regions*))
+      (declare (type u64 r0))
+      (dotimes (case-i 4)
+        (let ((x1 (case case-i (0 20) (1 1) (2 2) (t 6)))
+              (bud (if (= case-i 3) 3 500))
+              (na 0) (nb 0))
+          (declare (type u32 x1 bud na nb))
+          (hot-zero-cpu *ha* base)
+          (setf (aref (isa.a64::a64-x *ha*) 0) 7
+                (aref (isa.a64::a64-x *ha*) 1) x1
+                (aref (isa.a64::a64-x *ha*) 3) 5)
+          (setq na (a64-run *ha* +hot-none+ 500))
+          (hot-zero-cpu *hb* base)
+          (setf (aref (isa.a64::a64-x *hb*) 0) 7
+                (aref (isa.a64::a64-x *hb*) 1) x1
+                (aref (isa.a64::a64-x *hb*) 3) 5)
+          (loop
+            (when (or (/= (isa.a64::a64-exc *hb*) 0) (>= nb 500)) (return))
+            (setq nb (+ nb (rec-run *hb* +hot-none+ bud))))
+          (unless (and (= na nb) (hot-same-p *ha* *hb*))
+            (host-write-string "FAIL diamond DIFFER case=") (host-write-udec case-i)
+            (host-write-string " na=") (host-write-udec na) (host-write-string " nb=") (host-write-udec nb)
+            (host-newline))))
+      (when (<= *rec-regions* r0)
+        (host-write-string "FAIL diamond *rec-regions* did not increment") (host-newline)))
+    ;; SMC os-code-gone inside Arm (#x08) and inside Join (#x14) must invalidate the diamond block!
+    (host-wmem-write32 (+ base #x08) #x91005000) ; Arm[0]: ADD X0, X0, #20
+    (os.horizon.kernel::os-code-gone (+ base #x08) 4)
+    (when (/= *rec-stale* 0) (rec-drop-stale))
+    (host-wmem-write32 (+ base #x14) #x91000C00) ; Join[0]: ADD X0, X0, #3
+    (os.horizon.kernel::os-code-gone (+ base #x14) 4)
+    (when (/= *rec-stale* 0) (rec-drop-stale))
+    (let ((na 0) (nb 0))
+      (declare (type u32 na nb))
+      (hot-zero-cpu *ha* base)
+      (setf (aref (isa.a64::a64-x *ha*) 0) 7 (aref (isa.a64::a64-x *ha*) 1) 10 (aref (isa.a64::a64-x *ha*) 3) 5)
+      (setq na (a64-run *ha* +hot-none+ 500))
+      (hot-zero-cpu *hb* base)
+      (setf (aref (isa.a64::a64-x *hb*) 0) 7 (aref (isa.a64::a64-x *hb*) 1) 10 (aref (isa.a64::a64-x *hb*) 3) 5)
+      (setq nb (rec-run *hb* +hot-none+ 500))
+      (unless (and (= na nb) (hot-same-p *ha* *hb*))
+        (host-write-string "FAIL diamond SMC DIFFER") (host-newline))))
+>>>>>>> 7c64587b69 (fixup! rec: persistent on-disk guest AOT code cache via blobcache)
   nil)
 
 (defmacro define-feat-idiom-words ()

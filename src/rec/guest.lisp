@@ -981,6 +981,18 @@
                     ,@(when dv-exit
                         '((when (and (= *rec-blk-devirt* 1) (= *rec-chain* 1) (/= dv-cell +code-full+))
                             (rec-cell-repatch-at *rec-dv-cell-imm* dv-cell)))))
+                  ,@(when (and chain (not local))
+                      '((when (and (= *rec-aot-cache-rec* 1) (= *rec-aot* 0)
+                                   (= *rec-comp-fallback* 0) (= *rec-tcold-n* 0)
+                                   (= *rec-exit-probes* 0) (= *rec-space-cold-on* 0)
+                                   (= *rec-blk-devirt* 0) (= *rec-blk-idiom* 0)
+                                   (= *rec-call-hook-on* 0) (= *rec-blk-key-hi* 0)
+                                   (rec-link-pc-only-p))
+                          (rec-aot-cache-record pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask*
+                                                *rec-blk-hook* *rec-blk-need-cell* *rec-blk-known*
+                                                *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*
+                                                *rec-cell-imm* *rec-blk-direct-jmp*
+                                                *rec-blk-direct-miss* *rec-blk-direct-cmp*))))
                   (let ((slot ,(if local
                                    '(lcode-commit inst mem pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell *rec-blk-hook*)
                                    '(rec-commit-block pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask* cell *rec-blk-hook*))))
