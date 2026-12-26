@@ -291,6 +291,8 @@ static struct {
 	ID3D12RootSignature *detile_rs;
 	ID3D12PipelineState *detile_psos[64];
 	uint32_t ndetile_psos;
+
+	uint32_t pred_active;
 	ID3D12Resource *ssbo_scratch;
 	uint64_t ssbo_scratch_cap;
 	D3D12_RESOURCE_STATES ssbo_scratch_state;
@@ -2312,6 +2314,7 @@ void CTIL_N(host_dx12p_close)(void)
 		}
 	}
 	P.ind_sig_n = 0;
+	P.pred_active = 0u;
 	for (i = 0; i < DX12P_IN_FLIGHT; i++) {
 		if (P.cs_cb_buf[i]) {
 			ID3D12Resource_Release(P.cs_cb_buf[i]);
@@ -4943,6 +4946,56 @@ uint32_t CTIL_N(host_dx12p_execute_indirect)(uint32_t kind, uint32_t arg_src, ui
 	return 1u;
 }
 
+uint32_t CTIL_N(host_dx12p_set_predication)(uint32_t src, uint64_t offset, uint32_t invert)
+{
+	ID3D12Resource *res = NULL;
+	uint64_t limit = 0;
+	D3D12_PREDICATION_OP op;
+	if (!P.open)
+		return 0u;
+	CTIL_N(dx12_cmd_lock)();
+	if (!P.recording || !P.cl) {
+		P.pred_active = 0u;
+		CTIL_N(dx12_cmd_unlock)();
+		return (src == 0u) ? 1u : 0u;
+	}
+	if (src == 0u) {
+		if (P.pred_active) {
+			ID3D12GraphicsCommandList_SetPredication(P.cl, NULL, 0u, D3D12_PREDICATION_OP_EQUAL_ZERO);
+			P.pred_active = 0u;
+		}
+		CTIL_N(dx12_cmd_unlock)();
+		return 1u;
+	}
+	/* D3D12 SetPredication requires 8-byte alignment and reads a 64-bit UINT64 predicate. */
+	if ((offset & 7u) != 0u) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	if (src == 1u) {
+		res = P.upload_buf;
+		limit = P.upload_size;
+	} else if (src == 2u) {
+		res = P.ssbo_buf;
+		limit = DX12P_SSBO_SIZE;
+	}
+	if (!res || offset + 8u > limit) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	/* GENERIC_READ includes D3D12_RESOURCE_STATE_PREDICATION + VB/IB/INDIRECT_ARGUMENT. */
+	if (src == 2u && P.ssbo_state != D3D12_RESOURCE_STATE_GENERIC_READ) {
+		queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_GENERIC_READ);
+		P.ssbo_state = D3D12_RESOURCE_STATE_GENERIC_READ;
+	}
+	flush_pending_barriers();
+	op = invert ? D3D12_PREDICATION_OP_NOT_EQUAL_ZERO : D3D12_PREDICATION_OP_EQUAL_ZERO;
+	ID3D12GraphicsCommandList_SetPredication(P.cl, res, offset, op);
+	P.pred_active = 1u;
+	CTIL_N(dx12_cmd_unlock)();
+	return 1u;
+}
+
 uint64_t CTIL_N(host_dx12p_ssbo_gpu_va)(uint32_t offset)
 {
 	if (!P.open || !P.ssbo_buf || offset >= DX12P_SSBO_SIZE)
@@ -5461,6 +5514,8 @@ uint64_t CTIL_N(host_dx12p_frame_begin)(void)
 	memset(P.cs_uav_res, 0, sizeof P.cs_uav_res);
 	memset(P.cs_uav_img, 0, sizeof P.cs_uav_img);
 
+	P.pred_active = 0u;
+
 	P.cl = P.cl_slot[P.slot];
 	hr = ID3D12CommandAllocator_Reset(P.alloc[P.slot]);
 	if (FAILED(hr)) {
@@ -5925,7 +5980,10 @@ int32_t CTIL_N(host_dx12p_frame_present)(void)
 
 int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 {
-	int32_t rc = CTIL_N(host_dx12p_frame_prepare)(image);
+	int32_t rc;
+	if (P.pred_active)
+		CTIL_N(host_dx12p_set_predication)(0u, 0u, 0u);
+	rc = CTIL_N(host_dx12p_frame_prepare)(image);
 	if (rc != 0)
 		return rc;
 	rc = CTIL_N(host_dx12p_frame_submit)(image);
@@ -5979,6 +6037,10 @@ void CTIL_N(host_dx12p_flush)(void)
 		return;
 	}
 	s = P.slot;
+	if (P.pred_active && P.cl) {
+		ID3D12GraphicsCommandList_SetPredication(P.cl, NULL, 0u, D3D12_PREDICATION_OP_EQUAL_ZERO);
+		P.pred_active = 0u;
+	}
 	flush_pending_barriers();
 	hr = ID3D12GraphicsCommandList_Close(P.cl);
 	P.recording = 0;

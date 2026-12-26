@@ -736,6 +736,17 @@
            (ignore ch kind prim idx-type ind ib count-gva max-count stride))
   nil)
 
+(declaim (type (unsigned-byte 64) *mx-cond-draws-gpu*)
+         (notinline mx-try-gpu-condition))
+(defparameter *mx-cond-draws-gpu* 0)
+
+(defun mx-try-gpu-condition (ch gfx)
+  "Host-presenter override hook: when SET_RENDER_ENABLE_C is conditional and the report at
+   SET_RENDER_ENABLE_A/B is GPU-resident, populate GFX condition state for GPU predication -> T,
+   avoiding CPU mx-read32 stall; returns NIL to fall back to CPU mx-render-on-p."
+  (declare (type (unsigned-byte 32) ch) (type gfx gfx) (ignore ch gfx))
+  nil)
+
 ;;; ---- the draws ----------------------------------------------------------------------------------------------------
 
 (defun mx-gfx-rt-write-mask (gfx)
@@ -779,18 +790,22 @@
     (declare (type (unsigned-byte 32) instances))
     (setf (aref *mx-draw-instances* ch) 1)
     (when (> instances 0)
-      (if (not (mx-render-on-p ch))
-          (setq *mx-render-off* (+ *mx-render-off* 1))
-          (let ((gfx *mx-gfx*))
-            (mx-3d-derive-dirty ch (mx-draw-topology ch op))
-            (gfx-draw gfx (if (= indexed 1) (gfx-code draw-kind indexed) (gfx-code draw-kind direct))
-                      count instances first
-                      (sext 32 vertex-offset)
-                      (wrap 32 (+ (reg-3d ch set-global-base-instance-index) (aref *mx-instance* ch))))
-            (setq *mx-draws* (+ *mx-draws* 1))
-            (mx-stream-note-draw count (mx-gfx-draw-read-mask gfx) (mx-gfx-rt-write-mask gfx))
-            (mx-i2m-flush-all)
-            (mx-event ch +mx-event-draw+)))))
+      (let* ((gfx *mx-gfx*)
+             (gpu-cond (mx-try-gpu-condition ch gfx)))
+        (if (and (not gpu-cond) (not (mx-render-on-p ch)))
+            (setq *mx-render-off* (+ *mx-render-off* 1))
+            (progn
+              (unless gpu-cond
+                (gfx-condition gfx (gfx-code condition-mode always) 0 0 0 0))
+              (mx-3d-derive-dirty ch (mx-draw-topology ch op))
+              (gfx-draw gfx (if (= indexed 1) (gfx-code draw-kind indexed) (gfx-code draw-kind direct))
+                        count instances first
+                        (sext 32 vertex-offset)
+                        (wrap 32 (+ (reg-3d ch set-global-base-instance-index) (aref *mx-instance* ch))))
+              (setq *mx-draws* (+ *mx-draws* 1))
+              (mx-stream-note-draw count (mx-gfx-draw-read-mask gfx) (mx-gfx-rt-write-mask gfx))
+              (mx-i2m-flush-all)
+              (mx-event ch +mx-event-draw+))))))
   nil)
 
 (defun mx-instance-next (ch id)

@@ -238,6 +238,7 @@
     #:+texdec-astc+ #:+texdec-etc2-rgb+ #:+texdec-etc2-rgba+ #:+texdec-etc2-punch+
     #:+texdec-eac-unorm+ #:+texdec-eac-snorm+ #:+texdec-eac-rg-unorm+ #:+texdec-eac-rg-snorm+ #:+texdec-e5b9g9r9+
     #:host-dx12p-execute-indirect
+    #:host-dx12p-set-predication
     #:host-dx12p-srv-make #:host-dx12p-srv-free #:host-dx12p-sampler-make #:host-dx12p-sampler-free
     #:host-dx12p-texture-slots #:host-dx12p-bind-cbv-table #:host-dx12p-bind-textures #:host-dx12p-shader-make #:host-dx12p-shader-free
     #:host-dx12p-upload-buffer #:host-dx12p-upload-gpu-va #:host-dx12p-upload-size

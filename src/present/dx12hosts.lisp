@@ -339,6 +339,10 @@
   (dx12p-trace "execute-indirect" kind arg-src (wrap 32 arg-off) count-src (wrap 32 count-off) max-count stride)
   1)
 
+(defhost host-dx12p-set-predication ((src u32) (offset u64) (invert u32)) u32
+  (dx12p-trace "set-predication" src (wrap 32 offset) invert)
+  1)
+
 (defhost host-dx12p-srv-make ((image u32) (format u32) (view-type u32) (mapping u32) (levels u32)) u32
   (let ((id *present-dx12-next-srv*))
     (incf *present-dx12-next-srv*)

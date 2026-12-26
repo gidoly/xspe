@@ -210,6 +210,10 @@ uint64_t CTIL_N(host_vkp_query_read)(void);
 uint32_t CTIL_N(host_vkp_query_mark)(void);
 uint64_t CTIL_N(host_vkp_query_mark_read)(uint32_t id);
 void CTIL_N(host_vkp_query_marks_reset)(void);
+
+uint32_t CTIL_N(host_vkp_has_cond_render)(void);
+uint32_t CTIL_N(host_vkp_cond_begin)(uint64_t buffer, uint64_t offset, uint32_t invert);
+void CTIL_N(host_vkp_cond_end)(void);
 /* stream-out device-local buffers (set 2 bindings 8..12) */
 uint64_t CTIL_N(host_vkp_so_buf_make)(uint64_t bytes);
 void CTIL_N(host_vkp_so_buf_free)(uint64_t buf_h);

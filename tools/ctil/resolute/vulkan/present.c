@@ -445,6 +445,12 @@ static struct {
 	PFN_vkCmdBindVertexBuffers2 cmd_bind_vb2;
 	PFN_vkCmdDrawIndirectCount cmd_draw_indirect_count;
 	PFN_vkCmdDrawIndexedIndirectCount cmd_draw_indexed_indirect_count;
+	uint32_t cond_render;
+	uint32_t cond_active;
+#if defined(VK_EXT_conditional_rendering)
+	PFN_vkCmdBeginConditionalRenderingEXT cmd_begin_cond;
+	PFN_vkCmdEndConditionalRenderingEXT cmd_end_cond;
+#endif
 	/* translated programs: set 1 = the constant banks (dynamic offsets into
 	   the upload buffer); set 0 is empty without push descriptors */
 	VkDescriptorSetLayout prog_layout;
@@ -638,6 +644,10 @@ static int make_upload(void)
 	VkBufferUsageFlags usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
 		VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
 		VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+#if defined(VK_EXT_conditional_rendering)
+	if (P.cond_render)
+		usage |= VK_BUFFER_USAGE_CONDITIONAL_RENDERING_BIT_EXT;
+#endif
 	memset(&m3, 0, sizeof m3);
 	m3.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_3_PROPERTIES;
 	memset(&pp, 0, sizeof pp);
@@ -2333,8 +2343,23 @@ static int make_device(void)
 		qf2.pNext = &has_lr;
 	}
 #endif
+#if defined(VK_EXT_conditional_rendering)
+	VkPhysicalDeviceConditionalRenderingFeaturesEXT has_cond, cond_f;
+	memset(&has_cond, 0, sizeof has_cond);
+	has_cond.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CONDITIONAL_RENDERING_FEATURES_EXT;
+	if (has_extension(ext, next_n, VK_EXT_CONDITIONAL_RENDERING_EXTENSION_NAME)) {
+		has_cond.pNext = qf2.pNext;
+		qf2.pNext = &has_cond;
+	}
+#endif
 	vkGetPhysicalDeviceFeatures2(P.pd, &qf2);
 	has = qf2.features;
+	P.cond_render = 0;
+#if defined(VK_EXT_conditional_rendering)
+	if (has_cond.conditionalRendering && !key_off("VK_EXT_conditional_rendering") &&
+	    want_extension(ext, next_n, VK_EXT_CONDITIONAL_RENDERING_EXTENSION_NAME, names, &next))
+		P.cond_render = 1;
+#endif
 	/* the pipeline create info of src/isa/vk/emit.lisp chains these */
 	P.depth_clip = has_clip.depthClipEnable && want_extension(ext, next_n, "VK_EXT_depth_clip_enable", names, &next);
 	P.provoking_vertex = 0;
@@ -2579,6 +2604,15 @@ static int make_device(void)
 		f2.pNext = &lr_f;
 	}
 #endif
+#if defined(VK_EXT_conditional_rendering)
+	if (P.cond_render) {
+		memset(&cond_f, 0, sizeof cond_f);
+		cond_f.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CONDITIONAL_RENDERING_FEATURES_EXT;
+		cond_f.conditionalRendering = VK_TRUE;
+		cond_f.pNext = f2.pNext;
+		f2.pNext = &cond_f;
+	}
+#endif
 #if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
 	/* VK_KHR_present_id and VK_KHR_present_wait, where the device has both: the vblank each frame was shown at,
 	   the frame schedule's stamp (docs/hostisa.md) */
@@ -2717,6 +2751,19 @@ static int make_device(void)
 			P.cmd_draw_indexed_indirect_count = (PFN_vkCmdDrawIndexedIndirectCount)vkGetDeviceProcAddr(P.dev,
 				"vkCmdDrawIndexedIndirectCountKHR");
 	}
+#if defined(VK_EXT_conditional_rendering)
+	P.cmd_begin_cond = NULL;
+	P.cmd_end_cond = NULL;
+	P.cond_active = 0;
+	if (P.cond_render) {
+		P.cmd_begin_cond = (PFN_vkCmdBeginConditionalRenderingEXT)vkGetDeviceProcAddr(P.dev,
+			"vkCmdBeginConditionalRenderingEXT");
+		P.cmd_end_cond = (PFN_vkCmdEndConditionalRenderingEXT)vkGetDeviceProcAddr(P.dev,
+			"vkCmdEndConditionalRenderingEXT");
+		if (!P.cmd_begin_cond || !P.cmd_end_cond)
+			P.cond_render = 0;
+	}
+#endif
 	return 0;
 }
 
@@ -7717,14 +7764,22 @@ int32_t CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, ui
 		| VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
 		| VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
 		| VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_READ_BIT;
-	vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-		VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT
-		| VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
-		| VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT
-		| VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
-		| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
-		| VK_PIPELINE_STAGE_HOST_BIT,
-		0, 1, &mb, 0, NULL, 0, NULL);
+	{
+		VkPipelineStageFlags dst_stage = VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT
+			| VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
+			| VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT
+			| VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+			| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
+			| VK_PIPELINE_STAGE_HOST_BIT;
+#if defined(VK_EXT_conditional_rendering)
+		if (P.cond_render) {
+			mb.dstAccessMask |= VK_ACCESS_CONDITIONAL_RENDERING_READ_BIT_EXT;
+			dst_stage |= VK_PIPELINE_STAGE_CONDITIONAL_RENDERING_BIT_EXT;
+		}
+#endif
+		vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, dst_stage,
+			0, 1, &mb, 0, NULL, 0, NULL);
+	}
 }
 
 uint32_t CTIL_N(host_vkp_has_draw_indirect_count)(void)
@@ -7803,14 +7858,22 @@ void CTIL_N(host_vkp_compute_dispatch_indirect)(uint64_t pipeline, uint32_t offs
 		| VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
 		| VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
 		| VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_READ_BIT;
-	vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-		VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT
-		| VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
-		| VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT
-		| VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
-		| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
-		| VK_PIPELINE_STAGE_HOST_BIT,
-		0, 1, &mb, 0, NULL, 0, NULL);
+	{
+		VkPipelineStageFlags dst_stage = VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT
+			| VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
+			| VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT
+			| VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+			| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
+			| VK_PIPELINE_STAGE_HOST_BIT;
+#if defined(VK_EXT_conditional_rendering)
+		if (P.cond_render) {
+			mb.dstAccessMask |= VK_ACCESS_CONDITIONAL_RENDERING_READ_BIT_EXT;
+			dst_stage |= VK_PIPELINE_STAGE_CONDITIONAL_RENDERING_BIT_EXT;
+		}
+#endif
+		vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, dst_stage,
+			0, 1, &mb, 0, NULL, 0, NULL);
+	}
 	return 1;
 }
 
@@ -8120,12 +8183,49 @@ void CTIL_N(host_vkp_so_barrier)(uint64_t cb_h, uint64_t buf_h)
 			     0, 0, NULL, 1, &bb, 0, NULL);
 }
 
+uint32_t CTIL_N(host_vkp_has_cond_render)(void)
+{
+	return (P.open && P.cond_render) ? 1u : 0u;
+}
+
+uint32_t CTIL_N(host_vkp_cond_begin)(uint64_t buffer, uint64_t offset, uint32_t invert)
+{
+#if defined(VK_EXT_conditional_rendering)
+	VkConditionalRenderingBeginInfoEXT bi;
+	if (!P.open || !P.cond_render || !P.cmd_begin_cond || !P.recording || !buffer || (offset & 3u) != 0)
+		return 0u;
+	if (P.cond_active)
+		CTIL_N(host_vkp_cond_end)();
+	memset(&bi, 0, sizeof bi);
+	bi.sType = VK_STRUCTURE_TYPE_CONDITIONAL_RENDERING_BEGIN_INFO_EXT;
+	bi.buffer = (VkBuffer)(uintptr_t)buffer;
+	bi.offset = (VkDeviceSize)offset;
+	bi.flags = invert ? VK_CONDITIONAL_RENDERING_INVERTED_BIT_EXT : 0u;
+	P.cmd_begin_cond(P.cb[P.slot], &bi);
+	P.cond_active = 1u;
+	return 1u;
+#else
+	(void)buffer; (void)offset; (void)invert;
+	return 0u;
+#endif
+}
+
 uint32_t CTIL_N(host_vkp_mesh_supported)(void)
 {
 #ifdef VK_EXT_mesh_shader
 	return (P.open && P.mesh_shader && P.cmd_draw_mesh_tasks) ? 1u : 0u;
 #else
 	return 0u;
+#endif
+}
+
+void CTIL_N(host_vkp_cond_end)(void)
+{
+#if defined(VK_EXT_conditional_rendering)
+	if (P.open && P.cond_render && P.cmd_end_cond && P.recording && P.cond_active) {
+		P.cmd_end_cond(P.cb[P.slot]);
+		P.cond_active = 0u;
+	}
 #endif
 }
 

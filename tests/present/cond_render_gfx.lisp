@@ -1,0 +1,20 @@
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; cond_render_gfx.lisp - unit test for core:gfx condition op across condition-mode values.
+(in-package :core)
+
+(let ((g (make-gfx)))
+  (gfx-condition g (gfx-code condition-mode always) 0 0 0 0)
+  (assert (= (gfx-ref g condition mode) (gfx-code condition-mode always)))
+  (assert (= (gfx-ref g condition buffer) 0))
+  (gfx-condition g (gfx-code condition-mode never) 0 0 0 0)
+  (assert (= (gfx-ref g condition mode) (gfx-code condition-mode never)))
+  (gfx-condition g (gfx-code condition-mode non-zero) 0 #x10000 2 #x80)
+  (assert (= (gfx-ref g condition mode) (gfx-code condition-mode non-zero)))
+  (assert (= (gfx-ref g condition invert) 0))
+  (assert (= (gfx-ref g condition address) #x10000))
+  (assert (= (gfx-ref g condition buffer) 2))
+  (assert (= (gfx-ref g condition offset) #x80))
+  (gfx-condition g (gfx-code condition-mode non-zero) 1 #x10010 2 #x90)
+  (assert (= (gfx-ref g condition invert) 1))
+  (assert (= (gfx-ref g condition offset) #x90))
+  (format t "PASS present_cond_render_gfx~%"))

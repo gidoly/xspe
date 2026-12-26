@@ -862,6 +862,11 @@
         (gs copy-image filter) filter)
   (setf (gs copy-image serial) (wrap 32 (+ (gs copy-image serial) 1))))
 
+(defgfxop condition ((mode (enum condition-mode)) (invert u1) (address u64) (buffer u64) (offset u64))
+  "Set conditional rendering / predication state for subsequent draws"
+  (setf (gs condition mode) mode (gs condition invert) invert
+        (gs condition address) address (gs condition buffer) buffer (gs condition offset) offset))
+
 ;;; ---- topologies a host does not have -----------------------------------------------------------
 ;;;
 ;;; (defgfxrewrite from to &key group indices close): a draw of topology FROM

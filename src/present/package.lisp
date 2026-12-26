@@ -232,6 +232,7 @@
     #:host-vkp-shade-debug #:host-vkp-flush #:host-vkp-bind-vertex-buffer
     #:host-vkp-query-begin #:host-vkp-query-end #:host-vkp-query-room #:host-vkp-query-clear #:host-vkp-query-read
     #:host-vkp-query-mark #:host-vkp-query-mark-read #:host-vkp-query-marks-reset
+    #:host-vkp-has-cond-render #:host-vkp-cond-begin #:host-vkp-cond-end
     #:host-vkp-so-buf-make #:host-vkp-so-buf-free #:host-vkp-so-bind #:host-vkp-so-barrier
     #:*present-so-active* #:*present-so-param-off* #:*present-so-buf*
     #:host-vkp-raster-open #:host-vkp-recs-open #:host-vkp-recs-put32 #:host-vkp-recs-put-span #:host-vkp-raster-pipeline

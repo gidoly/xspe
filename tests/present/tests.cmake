@@ -1748,3 +1748,5 @@ xspe_eval_test(i9_raster_ring ${XSPE_CORE} ${XSPE_I915_CFL}
     ${present_t}/i9ring.lisp)
 # core:gfx indirect draw / indirect count / indirect compute dispatch state ops
 xspe_eval_test(present_indirect_gfx ${XSPE_CORE} ${present_t}/indirect_gfx.lisp)
+# core:gfx conditional rendering / predication state op
+xspe_eval_test(present_cond_render_gfx ${XSPE_CORE} ${present_t}/cond_render_gfx.lisp)

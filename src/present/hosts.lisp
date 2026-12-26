@@ -516,6 +516,17 @@
   (present-ref-trace "read-upload" offset bytes)
   0)
 
+(defhost host-vkp-has-cond-render () u32 1)
+
+(defhost host-vkp-cond-begin ((buffer u64) (offset u64) (invert u32)) u32
+  (declare (ignore buffer))
+  (present-ref-trace "cond-begin" (wrap 32 offset) invert)
+  1)
+
+(defhost host-vkp-cond-end () nil
+  (present-ref-trace "cond-end")
+  nil)
+
 (defhost host-vkp-read-upload-at ((offset u32) (dst-off u32) (bytes u32)) s32
   (present-ref-trace "read-upload-at" offset dst-off bytes)
   0)

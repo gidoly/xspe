@@ -1352,6 +1352,10 @@
   "Symmetric Metal 4 indirect compute dispatch hook (UNVERIFIED on Apple hardware) -> 1/0."
   (declare (type present p) (type u64 pipeline table ind-addr) (type u32 data-at tx ty tz win-written)
            (ignore p pipeline table data-at ind-addr tx ty tz win-written))
+(defun present-mtl-set-predication (p buffer offset invert)
+  "Symmetric Metal conditional rendering / predication hook (UNVERIFIED on Apple hardware) -> 1/0."
+  (declare (type present p) (type u64 buffer offset) (type u32 invert)
+           (ignore p buffer offset invert))
   0)
 
 (defun present-wb-to-wmem (wb-off ea bytes)
