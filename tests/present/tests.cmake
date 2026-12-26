@@ -1750,3 +1750,5 @@ xspe_eval_test(i9_raster_ring ${XSPE_CORE} ${XSPE_I915_CFL}
 xspe_eval_test(present_indirect_gfx ${XSPE_CORE} ${present_t}/indirect_gfx.lisp)
 # core:gfx conditional rendering / predication state op
 xspe_eval_test(present_cond_render_gfx ${XSPE_CORE} ${present_t}/cond_render_gfx.lisp)
+# core:gfx GPU-to-GPU linear buffer copy event op
+xspe_eval_test(present_copy_buffer_gfx ${XSPE_CORE} ${present_t}/copy_buffer_gfx.lisp)

@@ -642,7 +642,8 @@ static int make_upload(void)
 		VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 	VkMemoryPropertyFlags local = 0, cached = 0;
 	VkBufferUsageFlags usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
-		VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+		VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+		VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
 		VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
 #if defined(VK_EXT_conditional_rendering)
 	if (P.cond_render)
@@ -3542,6 +3543,7 @@ void CTIL_N(host_vkp_close)(void)
 	CTIL_N(vk_flush_barriers_fn) = NULL;
 	P.pending_img_barrier_n = 0u;
 	P.pending_barrier_cb = VK_NULL_HANDLE;
+	P.cond_active = 0u;
 	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
 		drain_retire(i);
 		free(P.retire[i]);
@@ -4414,6 +4416,7 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 	P.pending_barrier_cb = VK_NULL_HANDLE;
 	P.pending_barrier_src_stage = 0;
 	P.pending_barrier_dst_stage = 0;
+	P.cond_active = 0u;
 	prog_bound_valid = 0;
 	if (P.qpool[s]) {
 		if (P.q_dirty[s]) {
@@ -5748,6 +5751,8 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 	{
 		uint32_t s = P.slot;
 		VkCommandBuffer cb = P.cb[s];
+		if (P.cond_active)
+			CTIL_N(host_vkp_cond_end)();
 		if (P.q_active && P.qpool[s]) {
 			vkCmdEndQuery(cb, P.qpool[s], P.q_used[s]);
 			P.q_used[s]++;
@@ -6923,18 +6928,28 @@ int32_t CTIL_N(host_vkp_copy_ssbo)(uint32_t dst_off, uint32_t src_off, uint32_t 
 			0, 1, &pre, 0, NULL, 0, NULL);
 	}
 	vkCmdCopyBuffer(P.cb[P.slot], P.up_buf[sk], P.up_buf[dk], 1, &reg);
+	if (dst_off + bytes > P.up_gpu_end)
+		P.up_gpu_end = dst_off + bytes;
 	{
 		VkMemoryBarrier mb;
+		VkPipelineStageFlags dst_stage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT
+			| VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT
+			| VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+			| VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_HOST_BIT;
 		memset(&mb, 0, sizeof mb);
 		mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
 		mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 		mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT
 			| VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT
-			| VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT;
-		vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_TRANSFER_BIT,
-			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT
-			| VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
-			| VK_PIPELINE_STAGE_TRANSFER_BIT,
+			| VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT
+			| VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_READ_BIT;
+#if defined(VK_EXT_conditional_rendering)
+		if (P.cond_render) {
+			mb.dstAccessMask |= VK_ACCESS_CONDITIONAL_RENDERING_READ_BIT_EXT;
+			dst_stage |= VK_PIPELINE_STAGE_CONDITIONAL_RENDERING_BIT_EXT;
+		}
+#endif
+		vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_TRANSFER_BIT, dst_stage,
 			0, 1, &mb, 0, NULL, 0, NULL);
 	}
 	return 1;
@@ -7920,6 +7935,8 @@ void CTIL_N(host_vkp_flush)(void)
 	uint32_t s = P.slot;
 	if (!P.open || !P.recording)
 		return;
+	if (P.cond_active)
+		CTIL_N(host_vkp_cond_end)();
 	if (P.q_active && P.qpool[s]) {
 		vkCmdEndQuery(P.cb[s], P.qpool[s], P.q_used[s]);
 		P.q_used[s]++;

@@ -76,6 +76,7 @@
     #:+mx-scissor-full+ #:mx-derive-blend #:mx-derive-constants #:mx-derive-raster #:mx-derive-targets #:mx-derive-tests #:mx-derive-viewports #:mx-draw-topology #:mx-index-buffer-size #:mx-program-address #:mx-render-on-p #:mx-tex-refuse #:mx-tic-any-type-p #:mx-undrawn #:mx-value-case #:mx-vertex-stream-size #:mx-xfb-clear-reload #:mx-xfb-reload
     #:mx-try-gpu-indirect #:*mx-indirect-draws-gpu* #:*mx-indirect-dispatches-gpu*
     #:mx-try-gpu-condition #:*mx-cond-draws-gpu*
+    #:mx-try-gpu-dma #:*mx-dma-gpu-copies*
     #:+mx-root-tables+ #:+mx-root-words+ #:mx-root-reset #:mx-root-select #:mx-root-load #:mx-root-word
     #:+mx-c0-rec-bytes+ #:+mx-c0-max-bytes+ #:+mx-c0-max-words+ #:*mx-launch-c0* #:*mx-launch-c0-size*
     #:mx-compute-clear-c0rec #:mx-compute-set-c0rec-byte #:mx-compute-c0rec-byte #:mx-compute-set-c0-dst

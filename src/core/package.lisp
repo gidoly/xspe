@@ -45,6 +45,7 @@
     #:gfx-draw-indirect #:gfx-clear #:gfx-clear-masked #:gfx-descriptor #:gfx-dispatch #:gfx-dispatch-indirect #:gfx-copy-image #:gfx-collect-writes #:*gfx-fields* #:*gfx-enums* #:gfx-enum-names #:gfx-enum-code
     #:gfx-draw-indirect-count
     #:gfx-condition
+    #:gfx-copy-buffer
     #:gfx-find-field
     #:define-gfx-copy-fn #:gfx-copy-state #:gfx-copy-draw-state #:gfx-finite-f32 #:gfx-clamp01 #:gfx-clamp-rect
     #:gfx-normalize-viewports #:gfx-viewport-y-up-flip-p #:gfx-tex-dims-valid-p #:gfx-clamp-scissor #:gfx-clamp-scissors #:gfx-init-overlay-gfx #:gfx-init-clear-gfx

@@ -242,7 +242,7 @@
     #:host-vkp-has-draw-indirect-count #:host-vk-cmd-draw-indirect #:host-vk-cmd-draw-indexed-indirect
     #:host-vk-cmd-draw-indirect-count #:host-vk-cmd-draw-indexed-indirect-count
     #:host-vk-cmd-dispatch-indirect #:host-vkp-upload-to-guest
-    #:host-vkp-read-upload #:host-vkp-read-upload-at
+    #:host-vkp-read-upload #:host-vkp-read-upload-at #:host-vkp-copy-ssbo
     ;; block-compressed texture decode compute shaders (texdec.lisp)
     #:+texdec-bc1+ #:+texdec-bc2+ #:+texdec-bc3+ #:+texdec-bc4-unorm+ #:+texdec-bc4-snorm+
     #:+texdec-bc5-unorm+ #:+texdec-bc5-snorm+ #:+texdec-bc6h-uf16+ #:+texdec-bc6h-sf16+

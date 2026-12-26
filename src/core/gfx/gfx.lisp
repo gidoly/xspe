@@ -680,7 +680,9 @@
     (dst-x u32) (dst-y u32) (dst-w u32) (dst-h u32)
     (src-x u32) (src-y u32) (src-w u32) (src-h u32)
     (dst-layer u32) (src-layer u32)
-    (filter (enum filter))))
+    (filter (enum filter)))
+  (copy-buffer (:event t)                               ; GPU-to-GPU linear buffer copy
+    (serial u32) (dst u64) (dst-offset u64) (src u64) (src-offset u64) (bytes u64)))
 
 ;;; ---- for matchers ----------------------------------------------------------------------------------
 
@@ -866,6 +868,12 @@
   "Set conditional rendering / predication state for subsequent draws"
   (setf (gs condition mode) mode (gs condition invert) invert
         (gs condition address) address (gs condition buffer) buffer (gs condition offset) offset))
+(defgfxop copy-buffer ((dst u64) (dst-offset u64) (src u64) (src-offset u64) (bytes u64))
+  "GPU-to-GPU linear buffer copy of BYTES from SRC+SRC-OFFSET to DST+DST-OFFSET"
+  (setf (gs copy-buffer dst) dst (gs copy-buffer dst-offset) dst-offset
+        (gs copy-buffer src) src (gs copy-buffer src-offset) src-offset
+        (gs copy-buffer bytes) bytes)
+  (setf (gs copy-buffer serial) (wrap 32 (+ (gs copy-buffer serial) 1))))
 
 ;;; ---- topologies a host does not have -----------------------------------------------------------
 ;;;

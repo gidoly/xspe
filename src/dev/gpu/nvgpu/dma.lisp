@@ -426,6 +426,16 @@
                                       (aref *mx-dma-bh* side) (aref *mx-dma-bd* side)))))))
   nil)
 
+(declaim (type (unsigned-byte 64) *mx-dma-gpu-copies*)
+         (notinline mx-try-gpu-dma))
+(defparameter *mx-dma-gpu-copies* 0)
+
+(defun mx-try-gpu-dma (ch src dst bytes)
+  "Host-presenter override hook for GPU-to-GPU linear DMA buffer copies (returns T when handled without CPU stall)."
+  (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) src dst bytes)
+           (ignore ch src dst bytes))
+  nil)
+
 (defun mx-dma-release (ch type)
   "the completion semaphore (Eden's ReleaseSemaphore): one word, or the payload, 0 and the timestamp"
   (declare (type (unsigned-byte 32) ch type))
@@ -486,6 +496,11 @@
                (mx-dma-copy ch 64 (mx-dma-kind-sides width) 0 cs ns nd comps)
                (mx-stream-note-dma src dst width 1)
                (mx-dma-sync 1 0 width 1 1 1 1))
+              ((and (= remap 0) (= fill 0) (not kinds-differ) (= sbl 0) (= dbl 0)
+                    (or (= multi 0) (= lines 1)) (/= src dst)
+                    (mx-try-gpu-dma ch src dst width))
+               (setq *mx-dma-copies* (+ *mx-dma-copies* 1))
+               (mx-stream-note-dma src dst width 0))
               (t (when (= fill 0) (mx-dma-sync 0 multi width lines ein (if kinds-differ 1 0)))
                  (mx-dma-sync 1 multi width lines eout (if kinds-differ 1 0))
                  (when (and (= multi 0) kinds-differ (mx-say-once 11))
