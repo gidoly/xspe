@@ -1104,6 +1104,38 @@
                           lwb dev.gpu.nvgpu:gmmu-translate no-unmap 39)))))))))
     nil))
 
+(present:define-dx12-detile mx-dx12-bl-detile dev.gpu.nvgpu:mx-bl-offset 4)
+
+(defun present::present-texture-gpu-detile (p image level layer lw lh ld)
+  "Offload non-decoded, non-repacked Tegra block-linear texture upload onto DX12 GPU compute via grvdxil -> 1/0."
+  (declare (type present:present p) (type (unsigned-byte 32) image level layer lw lh ld))
+  (let ((x *mx-dx12-tex*))
+    (when (or (= (mxt-bl x) 0) (/= (mxt-dec-kind x) 0) (/= (mxt-xfm x) 0) (/= (mxt-ds-repack x) 0)
+              (= image 0) (= lw 0) (= lh 0) (= ld 0))
+      (return-from present::present-texture-gpu-detile 0))
+    (let* ((lwb (mxt-lwb x)) (lrows (mxt-lrows x)) (lbh (mxt-lbh x)) (lbd (mxt-lbd x))
+           (src-bytes64 (dev.gpu.nvgpu:mx-bl-size lwb lrows ld lbh lbd))
+           (out-pitch (logand (+ lwb 255) (lognot 255)))
+           (out-bytes64 (* (the (unsigned-byte 64) out-pitch) lrows ld))
+           (src-total64 (logand (+ 64 src-bytes64 3) (lognot 3)))
+           (dst-off64 (logand (+ src-total64 511) (lognot 511))))
+      (declare (type (unsigned-byte 32) lwb lrows lbh lbd out-pitch)
+               (type (unsigned-byte 64) src-bytes64 out-bytes64 src-total64 dst-off64))
+      (when (or (= lwb 0) (= lrows 0) (= src-bytes64 0)
+                (> (+ dst-off64 out-bytes64) present:+dx12-detile-window+))
+        (return-from present::present-texture-gpu-detile 0))
+      (let* ((src-bytes (wrap 32 src-bytes64))
+             (src-total (wrap 32 src-total64))
+             (at (present:present-reserve-upload p src-total 256 1)))
+        (declare (type (unsigned-byte 32) src-bytes src-total at))
+        (when (= at #xFFFFFFFF)
+          (return-from present::present-texture-gpu-detile 0))
+        (flet ((no-unmap (va) (declare (type (unsigned-byte 64) va) (ignore va)) nil))
+          (present:present-paged-put-wmem (wrap 32 (+ at 64)) (mxt-level-gva x) src-bytes
+                                          dev.gpu.nvgpu:gmmu-translate #'no-unmap 39))
+        (mx-dx12-bl-detile p at src-bytes lwb lrows ld image level layer 0 0 0 lw lh ld
+                           (if (= (logand lwb 3) 0) 1 0) lwb lrows lbh lbd)))))
+
 (defun present::present-texture-put (at layer level z count)
   (declare (type (unsigned-byte 32) at layer level z count) (ignore layer level))
   (let ((x *mx-dx12-tex*))

@@ -121,6 +121,8 @@ set(XSPE_PRESENT_DX12
     ${CMAKE_CURRENT_LIST_DIR}/dx12gfx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/replay.lisp)
 set(XSPE_PRESENT_DX12_GRV
+    ${CMAKE_CURRENT_LIST_DIR}/sxgrv.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/detilebody.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/progscbfold.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12grv.lisp)
 # on an Intel GPU (XSPE_GPU=i915): the GPU's fills of guest memory through the freebsd-drm host (i9frame.lisp),

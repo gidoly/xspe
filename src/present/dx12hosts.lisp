@@ -307,6 +307,18 @@
 (defhost host-dx12p-tex-cpu-end () nil
   nil)
 
+(defhost host-dx12p-detile-pso ((shader-handle u64) (shader-len u32)) u64
+  (dx12p-trace "detile-pso" shader-handle shader-len)
+  (if (or (= shader-handle 0) (= shader-len 0)) 0 1))
+
+(defhost host-dx12p-detile-dispatch-to-tex ((pso u64) (upload-off u32) (src-total-bytes u32)
+                                            (cbv-off u32) (dst-byte-off u32) (gx u32) (gy u32)
+                                            (image u32) (level u32) (layer u32)
+                                            (x u32) (y u32) (z u32) (width u32) (height u32) (depth u32)) u32
+  (dx12p-trace "detile-dispatch-to-tex" pso upload-off src-total-bytes cbv-off dst-byte-off gx gy
+               image level layer x y z width height depth)
+  (if (or (= pso 0) (= image 0) (= width 0) (= height 0) (= gx 0) (= gy 0)) 0 1))
+
 (defhost host-dx12p-srv-make ((image u32) (format u32) (view-type u32) (mapping u32) (levels u32)) u32
   (let ((id *present-dx12-next-srv*))
     (incf *present-dx12-next-srv*)

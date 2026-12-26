@@ -83,6 +83,7 @@
     (host-vkp-put32 (+ at 4) 16)
     (host-vkp-put32 (+ at 8) dst)
     (host-vkp-put32 (+ at 20) (max 16 (+ 15 src-words)))
+    (host-vkp-put32 (+ at 56) 0)
     at))
 
 (defun detile-begin ()

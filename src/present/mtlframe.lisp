@@ -1224,6 +1224,14 @@
                                (gfx-ref g copy-image dst-layer) (gfx-ref g copy-image src-layer)
                                linear)))
 
+(defun present-mtl-detile-copy (p image level layer x y z w h d offset row-pitch slice-bytes)
+  "Copy detiled linear rows from Metal upload/compute buffer into IMAGE (UNVERIFIED on Apple hardware) -> 1/0."
+  (declare (type present p) (type u32 image level layer x y z w h d offset row-pitch slice-bytes))
+  (when (= (pr-open p) 0) (return-from present-mtl-detile-copy 0))
+  (present-frame p)
+  (present-end-pass p)
+  (host-mtlp-detile-copy image level layer x y z w h d offset row-pitch slice-bytes))
+
 (defun present-wb-to-wmem (wb-off ea bytes)
   (declare (type u32 wb-off bytes) (type u64 ea) (ignore wb-off ea bytes))
   nil)

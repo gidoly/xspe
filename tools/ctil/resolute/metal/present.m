@@ -1273,3 +1273,31 @@ uint32_t CTIL_N(host_mtlp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t 
 	[comp endEncoding];
 	return 1;
 }
+
+/* Copy detiled linear rows from upload/compute buffer at OFFSET with ROW_PITCH into IMAGE (UNVERIFIED on Apple HW) */
+uint32_t CTIL_N(host_mtlp_detile_copy)(uint32_t image, uint32_t level, uint32_t layer, uint32_t x, uint32_t y, uint32_t z,
+	uint32_t w, uint32_t h, uint32_t d, uint32_t offset, uint32_t row_pitch, uint32_t slice_bytes)
+{
+	if (!P.open || !P.upload_buf || image == 0 || image > P.nimg || !P.img[image - 1].tex ||
+	    w == 0 || h == 0 || row_pitch == 0)
+		return 0;
+	if (!P.frame_recording)
+		CTIL_N(host_mtlp_frame_begin)();
+	id<MTL4CommandBuffer> cb = P.cb[P.slot];
+	id<MTL4ComputeCommandEncoder> comp = [cb computeCommandEncoder];
+	[comp barrierAfterQueueStages:(MTLStageVertex | MTLStageFragment | MTLStageTile | MTLStageDispatch |
+				       MTLStageBlit)
+			 beforeStages:MTLStageBlit
+		    visibilityOptions:MTL4VisibilityOptionDevice];
+	[comp copyFromBuffer:P.upload_buf
+		       sourceOffset:(NSUInteger)offset
+		  sourceBytesPerRow:(NSUInteger)row_pitch
+		sourceBytesPerImage:(NSUInteger)slice_bytes
+			 sourceSize:MTLSizeMake((NSUInteger)w, (NSUInteger)h, (NSUInteger)(d ? d : 1u))
+			  toTexture:P.img[image - 1].tex
+		   destinationSlice:(NSUInteger)layer
+		   destinationLevel:(NSUInteger)level
+		  destinationOrigin:MTLOriginMake((NSUInteger)x, (NSUInteger)y, (NSUInteger)z)];
+	[comp endEncoding];
+	return 1;
+}

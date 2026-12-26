@@ -3095,6 +3095,14 @@
                            (z 0)
                            (full-band-p (and (= y0 0) (= band-h lh) (= band-rows rows))))
                       (declare (type u32 slices most z))
+                      (when (and full-band-p (= stencil 0))
+                        (when (= image 0)
+                          (setq image (present-dx12-bump-image-gen
+                                       (host-dx12p-texture width height depth layers levels format dim-kind)))
+                          (texcache-set-image i image))
+                        (when (and (/= image 0)
+                                   (/= (present-texture-gpu-detile p image level layer lw lh ld) 0))
+                          (setq z ld)))
                       (loop while (< z ld)
                             do (let* ((n (min most (- ld z)))
                                       (at (present-reserve-tex-upload p (wrap 32 (* n up)) 512 (wrap 32 (* n st)) 1)))
@@ -3131,6 +3139,13 @@
       (host-dx12p-image-use image 1))
     (texcache-uploaded i)
     (values 1 0)))
+
+(declaim (notinline present-texture-gpu-detile))
+(defun present-texture-gpu-detile (p image level layer lw lh ld)
+  "Optional GPU compute detile fast path for a full mip/layer -> 1 if uploaded on GPU, 0 to fall back to CPU."
+  (declare (type present p) (type u32 image level layer lw lh ld)
+           (ignorable p image level layer lw lh ld))
+  0)
 
 (defun present-upload (size align)
   "Reserve SIZE bytes aligned to ALIGN in the current frame's upload ring chunk, flushing if full."

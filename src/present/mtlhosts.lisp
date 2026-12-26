@@ -106,6 +106,11 @@
           (= dw 0) (= dh 0) (= sw 0) (= sh 0) (/= dw sw) (/= dh sh) (/= linear 0))
       0 1))
 
+(defhost host-mtlp-detile-copy ((image u32) (level u32) (layer u32) (x u32) (y u32) (z u32)
+                                (w u32) (h u32) (d u32) (offset u32) (row-pitch u32) (slice-bytes u32)) u32
+  (mtlp-trace "detile-copy" image level layer x y z w h d offset row-pitch slice-bytes)
+  (if (or (= image 0) (= w 0) (= h 0) (= row-pitch 0)) 0 1))
+
 (defhost host-mtlp-image ((width u32) (height u32) (format u32)) u32
   (setq *ref-images* (+ *ref-images* 1))
   (mtlp-trace "image" width height format)
