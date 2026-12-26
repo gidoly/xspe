@@ -43,10 +43,16 @@
 (define-state :packages (:sys.vita) :variables (*state-version*))
 (define-state-version 1 :before-save ((core:units-rest)) :before-load ((core:units-rest)))
 
+(defun machine-deterministic-p ()
+  "T when Vita runs completely on the main thread (--deterministic, no host threads, or VITA-GXM inline)"
+  (or (= *opt-deterministic* 1)
+      (not (build-has :threads-host))
+      (and (= *vita-gxm-apart* 0) (= *vita-gxm-thread* 0))))
+
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3) *dsp-hash* (if (= *opt-hashes* 1) 1 0))
   (sched:sched-conc-set-deterministic (if (= *opt-deterministic* 1) 1 0))
-  (build-case (:threads-host (sched:sched-host-set (if (= *opt-deterministic* 1) 0 1))) (t nil)))
+  (build-case (:threads-host (sched:sched-host-set (if (machine-deterministic-p) 0 1))) (t nil)))
 
 (defun machine-size () (+ 960 (* 65536 544)))
 (defun machine-open () (present:present-video-mode 960 544 960 544) 0)

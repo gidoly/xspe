@@ -81,14 +81,16 @@
 (declaim (type (simple-array u32 (1024)) *ctr-gx-cmd-buf*)
          (type (simple-array u32 (4)) *ctr-gx-done-irq*)
          (type u32 *ctr-gx-cmd-seq*)
-         (type u8 *ctr-pica-refuse-mask* *ctr-vkgfx-cap-mask*))
+         (type u8 *ctr-gx-apart* *ctr-pica-refuse-mask* *ctr-vkgfx-cap-mask*))
 (defparameter *ctr-gx-cmd-buf* (make-array 1024 :element-type 'u32 :initial-element 0))
 (defparameter *ctr-gx-cmd-seq* 0)
 ;; Per-GSP-thread pending GX completion IRQ mask (persisted in save states so live pending IRQs survive save/load)
 (defparameter *ctr-gx-done-irq* (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *ctr-gx-apart* 0
+  "1: CTR-GX may run on its own worker thread; 0: inline on main thread (default until measured to win; #5288)")
 (defparameter *ctr-pica-refuse-mask* 0)
 (defparameter *ctr-vkgfx-cap-mask* 0)
-(define-run-variables *ctr-gx-cmd-buf* *ctr-gx-cmd-seq* *ctr-pica-refuse-mask* *ctr-vkgfx-cap-mask*)
+(define-run-variables *ctr-gx-cmd-buf* *ctr-gx-cmd-seq* *ctr-gx-apart* *ctr-pica-refuse-mask* *ctr-vkgfx-cap-mask*)
 
 (declaim (notinline ctr-gpu-flush-cap))
 (defun ctr-gpu-flush-cap (mask)
@@ -98,6 +100,7 @@
 
 (defunit ctr-gx
   :body ctr-gx-item :items 64 :batch 8 :arity 1
+  :apart (= *ctr-gx-apart* 1)
   :role :compute :work-ns 150000 :switches 1
   :reads (fcram vram) :writes (fb) :pass-op :gfx-raster
   :syncs ((gx-sync :wait-ns 15000 :late-weight 3))

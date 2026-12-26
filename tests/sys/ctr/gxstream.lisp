@@ -111,13 +111,19 @@
     (when (or (= h-inline 0) (/= th-inline 0))
       (say 0 "FAIL: inline run failed th=" (udec th-inline) " h=" (hex h-inline 16))
       (return-from main 1))
-    ;; 2. Real OS worker thread run: configure a 4-core table so concplan always picks threaded even on 1-core CI
+    ;; 2. Default-off inline check on 4-core non-deterministic host (#5288): *ctr-gx-apart* defaults to 0 -> 0 workers
     (sched:sched-conc-reset)
-    (setf (sched:ccrt-nclusters sched:*sched-conc-table*) 1
-          (sched:ccrt-total-cores sched:*sched-conc-table*) 4)
+    (setf (core:ccrt-nclusters sched:*sched-conc-table*) 1
+          (core:ccrt-total-cores sched:*sched-conc-table*) 4)
     (sched:sched-conc-set-cluster 0 0 4 4000 15 0)
     (sched:sched-conc-set-deterministic 0)
     (sched:sched-host-set 1)
+    (ctr-gx-thread-start)
+    (when (or (/= *ctr-gx-apart* 0) (/= *ctr-gx-thread* 0))
+      (say 0 "FAIL: default-off check failed apart=" (udec *ctr-gx-apart*) " th=" (udec *ctr-gx-thread*))
+      (return-from main 1))
+    ;; 3. Real OS worker thread run (opted in via *ctr-gx-apart* = 1)
+    (setq *ctr-gx-apart* 1)
     (ctr-gx-thread-start)
     (when (/= *ctr-gx-thread* 1)
       (say 0 "FAIL: threaded run did not start worker thread th=" (udec *ctr-gx-thread*))

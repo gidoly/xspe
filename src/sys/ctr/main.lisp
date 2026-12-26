@@ -51,10 +51,16 @@
 ;; the keys the load read and made (loader/crypt.lisp) are left out: a state is a file
 (define-state :packages (:sys.ctr) :except (*v-key* *v-tkey* *ck-gen* *ck-t* *sc-y* *sc-out* *dc-key* *dlc-tkey*))
 
+(defun machine-deterministic-p ()
+  "T when CTR runs completely on the main thread (--deterministic, no host threads, or CTR-GX inline)"
+  (or (= *opt-deterministic* 1)
+      (not (build-has :threads-host))
+      (and (= *ctr-gx-apart* 0) (= *ctr-gx-thread* 0))))
+
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3))
   (sched:sched-conc-set-deterministic (if (= *opt-deterministic* 1) 1 0))
-  (build-case (:threads-host (sched:sched-host-set (if (= *opt-deterministic* 1) 0 1))) (t nil)))
+  (build-case (:threads-host (sched:sched-host-set (if (machine-deterministic-p) 0 1))) (t nil)))
 
 (defun machine-before-save () (core:units-rest) nil)
 (defun machine-before-load () (core:units-rest) nil)

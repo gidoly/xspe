@@ -80,11 +80,13 @@
   nil)
 
 (declaim (type u64 *xbox-nv2a-clock-ticks*)
-         (type u8 *xbox-nv2a-suppress-irq*)
+         (type u8 *xbox-nv2a-apart* *xbox-nv2a-suppress-irq*)
          (type (simple-array u8 (16)) *xbox-nv2a-hex-dig*)
          (type (simple-array u64 (16)) *xbox-nv2a-hex-val*)
          (type (simple-array u32 (32)) *xbox-nv2a-kel-meth*)
          (type u32 *xbox-nv2a-hex-n* *xbox-nv2a-kel-n*))
+(defparameter *xbox-nv2a-apart* 0
+  "1: XBOX-NV2A may run on its own worker thread; 0: inline on main thread (default until measured to win; #5288)")
 (defparameter *xbox-nv2a-clock-ticks* 0)
 (defparameter *xbox-nv2a-suppress-irq* 0)
 (defparameter *xbox-nv2a-hex-dig* (make-array 16 :element-type 'u8 :initial-element 0))
@@ -92,7 +94,7 @@
 (defparameter *xbox-nv2a-hex-n* 0)
 (defparameter *xbox-nv2a-kel-meth* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *xbox-nv2a-kel-n* 0)
-(define-run-variables *xbox-nv2a-clock-ticks* *xbox-nv2a-suppress-irq*
+(define-run-variables *xbox-nv2a-apart* *xbox-nv2a-clock-ticks* *xbox-nv2a-suppress-irq*
                       *xbox-nv2a-hex-dig* *xbox-nv2a-hex-val* *xbox-nv2a-hex-n*
                       *xbox-nv2a-kel-meth* *xbox-nv2a-kel-n*)
 
@@ -103,6 +105,7 @@
 
 (defunit xbox-nv2a
   :body xbox-nv2a-item :items 64 :batch 8 :arity 1
+  :apart (= *xbox-nv2a-apart* 1)
   :role :compute :work-ns 160000 :switches 1
   :reads (ram) :writes (fb) :pass-op :gfx-raster
   :syncs ((nv2a-sync :wait-ns 15000 :late-weight 3))

@@ -38,13 +38,16 @@
 (defparameter *gpu-fence-due* (make-array 64 :element-type 'u64 :initial-element 0))
 
 (declaim (type (simple-array u32 (3)) *vita-wb-refused-addr*)
-         (type u8 *vita-wb-refused-mask*))
+         (type u8 *vita-gxm-apart* *vita-wb-refused-mask*))
+(defparameter *vita-gxm-apart* 0
+  "1: VITA-GXM may run on its own worker thread; 0: inline on main thread (default until measured to win; #5288)")
 (defparameter *vita-wb-refused-addr* (make-array 3 :element-type 'u32 :initial-element 0))
 (defparameter *vita-wb-refused-mask* 0)
-(define-run-variables *vita-wb-refused-addr* *vita-wb-refused-mask*)
+(define-run-variables *vita-gxm-apart* *vita-wb-refused-addr* *vita-wb-refused-mask*)
 
 (defunit vita-gxm
   :body vita-gxm-item :items 64 :batch 8 :arity 2
+  :apart (= *vita-gxm-apart* 1)
   :role :compute :work-ns 200000 :switches 1
   :reads (ram) :writes (fb) :pass-op :gfx-raster
   :syncs ((gpu-fence :wait-ns 20000 :late-weight 3))
