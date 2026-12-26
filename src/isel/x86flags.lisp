@@ -38,15 +38,11 @@
   (defun x86-flag-mode () (float-mode 'isa.x86::x86))
 
   (defun x86-flag-layout ()
-    "((core-bit . mxcsr-bit) ...) of core's five IEEE flags (fpflags.lisp's *FFLAG-BITS*), from x86's
-     declared float mode (:exceptions :sticky), each checked against the description's X86-MXCSR-FLAGS"
-    (let ((sticky (getf (getf (x86-flag-mode) :exceptions) :sticky)))
-      (loop for (name . b) in *fflag-bits*
-            collect (let ((at (second (assoc name sticky))))
-                      (unless (and at (eql (isa.x86::x86-mxcsr-flags (ash 1 b)) (ash 1 at)))
-                        (error "x86's declared ~S flag at ~S is not X86-MXCSR-FLAGS' ~S" name at
-                               (isa.x86::x86-mxcsr-flags (ash 1 b))))
-                      (cons b at)))))
+    "((core-bit . mxcsr-bit) ...) of core's five IEEE flags, checked against X86-MXCSR-FLAGS"
+    (let ((layout (float-mode-sticky-layout 'isa.x86::x86)))
+      (dolist (pair layout layout)
+        (unless (eql (isa.x86::x86-mxcsr-flags (ash 1 (car pair))) (ash 1 (cdr pair)))
+          (error "x86's declared flag ~S at ~S mismatches X86-MXCSR-FLAGS" (car pair) (cdr pair))))))
 
   (defun x86-flag-expand (x layout)
     "X, a float form's body, with each macro of x86's description expanded and X86-MXCSR-FLAGS written as
@@ -108,28 +104,11 @@
             ;; the form's operands as the scalar tile reads them: a double its register, a single its low 32 bits
             (let* ((h (simp (sublis (loop for p in params for w in widths when (eql w 64) collect (cons `(wrap 64 ,p) p))
                                     h :test #'equal)))
-                   (fl (let ((found nil))
-                         (labels ((walk (x)
-                                    (when (consp x)
-                                      (if (eq (car x) 'fflags) (pushnew x found :test #'equal) (mapc #'walk x)))))
-                           (walk h))
-                         (and (= (length found) 1) (first found))))
+                   (found (collect-fflags-forms h))
+                   (fl (and (= (length found) 1) (first found)))
                    (parts (and fl (fflags-parts fl))))
-              (when (and parts (eq (fifth parts) :after)
-                         (every (lambda (a) (or (member a params)
-                                                (and (consp a) (eq (car a) 'wrap) (eql (second a) 32) (member (third a) params))
-                                                ;; an integer converted, sign-extended from its register's low bits
-                                                (and (consp a) (eq (car a) 'sext) (member (second a) '(32 64))
-                                                     (member (third a) params))))
-                                (third parts))
-                         (= (length (remove-duplicates (third parts) :test #'equal)) (length (third parts)))
-                         (labels ((ok (x)
-                                    (cond ((and (symbolp x) x (not (keywordp x)) (not (eq x t)))
-                                           (or (member x params)
-                                               (member x '(fadd fsub fmul fdiv fsqrt ffma fcvt fcvt-to-int int-to-f))))
-                                          ((and (consp x) (not (eq (car x) 'quote))) (every #'ok (cdr x)))
-                                          (t t))))
-                           (ok h)))
+              (when (and parts (eq (fifth parts) :after) (fflags-args-valid-p (third parts) params)
+                         (fflags-body-ok-p h params))
                 (list :op (list :fpflags (second op)) :rkind :i64 :params params
                       :okinds (mapcar (lambda (p) (declare (ignore p)) :i64) params)
                       :widths widths :rwidth 32 :body h :exact t
@@ -152,19 +131,12 @@
     (let* ((op (getf tl :op)) (params (getf tl :params)) (okinds (getf tl :okinds)))
       (when (and (symbolp op) (eq (getf tl :rkind) :v128) params
                  (every (lambda (k) (eq k :v128)) okinds))
-        (let* ((f (isa.x86:find-x86-form op)) (h (and f (x86-flag-word f layout))) (found nil))
+        (let* ((f (isa.x86:find-x86-form op)) (h (and f (x86-flag-word f layout))))
           (when (and h (mentions-p h '(fflags)))
-            (labels ((walk (x) (when (consp x) (if (eq (car x) 'fflags) (pushnew x found :test #'equal) (mapc #'walk (cdr x)))))
-                     (ok (x)
-                       (cond ((and (symbolp x) x (not (keywordp x)) (not (eq x t)))
-                              (or (member x params)
-                                  (member x '(fadd fsub fmul fdiv fsqrt ffma fcvt fcvt-to-int int-to-f))))
-                             ((and (consp x) (not (eq (car x) 'quote))) (every #'ok (cdr x)))
-                             (t t))))
-              (walk h)
+            (let ((found (collect-fflags-forms h)))
               (multiple-value-bind (key nlanes tiny arg-params) (vec-fflags-lanes found #'fflags-parts params)
                 (when (and key (eq tiny :after) (= (length found) nlanes)
-                           (= (length arg-params) (length params)) (ok h))
+                           (= (length arg-params) (length params)) (fflags-body-ok-p h params))
                   (list :op (list :fpflags op) :rkind :i64 :params params :okinds okinds
                         :widths (mapcar (lambda (p) (declare (ignore p)) nil) params) :rwidth 32 :body h :exact t
                         :flags-of (list :vec nlanes key) :flag-args arg-params :flag-layout layout

@@ -347,7 +347,8 @@
     #:fadd #:fsub #:fmul #:fdiv #:fsqrt #:ffma #:ffma-scale #:frem #:fround-int #:fmin #:fmax #:fminnum #:fmaxnum
     #:fcvt #:fcvt-to-int #:fcvt-x32-form #:int-to-f #:feq #:flt #:fle #:funord #:fcmp-signals #:fneg #:fabs #:fcopysign
     #:fnan-p #:fsnan-p #:finf-p #:fzero-p #:fsubnormal-p #:fsign #:fquiet #:fdefault-nan #:fflags
-    #:*fflag-bits* #:fflags-parts #:fflags-swapped #:fflags-moved
+    #:*fflag-bits* #:fflags-parts #:fflags-swapped #:fflags-moved #:flag-arg-bind
+    #:float-mode-sticky-layout #:fflags-args-valid-p #:find-ieee-prim #:collect-fflags-forms #:fflags-body-ok-p
     #:vec-lane-extract #:vec-fflags-lanes
     #:fdaz #:fftz #:+fflag-invalid+ #:+fflag-divzero+ #:+fflag-overflow+ #:+fflag-underflow+
     #:+fflag-inexact+ #:*float-formats* #:*rounding-modes* #:float-format

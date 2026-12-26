@@ -473,6 +473,27 @@
                         :widths widths :rwidth (or (getf tl :rwidth) (case rkind (:f64 64) (:f32 32) (t nil)))
                         :exact t :traps nil :insn (getf tl :insn) :clobbers (getf tl :clobbers))))
 
+  (defun ppc-fp-flag-tiles (isa gpr-fp-tiles)
+    "FPSCR sticky-flag tiles (:fpflags OP) derived from DEFPPU FP instructions that write FPSCR"
+    (let* ((mode (float-mode 'isa.ppc::ppu)) (layout (float-mode-sticky-layout 'isa.ppc::ppu))
+           (tiny (getf mode :tininess)) (*pure-fns* (cons 'isa.ppc::fprf-class (ppu-readers)))
+           (fixed '((isa.ppc::rc . 0) ((:rf isa.ppc::fpscr) . 0))) (out nil))
+      (dolist (tl gpr-fp-tiles (nreverse out))
+        (let* ((op (getf tl :op)) (name (getf tl :insn)) (params (getf tl :params))
+               (insn (and (member :fpscr (getf tl :clobbers)) name (find-insn isa name)))
+               (prim (and insn (find-ieee-prim (getf tl :body))))
+               (fl (and prim `(fflags ,@prim :tiny ,tiny))) (parts (and fl (fflags-parts fl))))
+          (when (and parts (fflags-args-valid-p (third parts) params))
+            (let* ((base (remove-if (lambda (a) (assoc (car a) fixed :test #'equal)) (guest-assumptions insn)))
+                   (fw (find '(:place (:rf isa.ppc::fpscr)) (latest-writes (guest-writes insn (append fixed base))) :key #'car :test #'equal)))
+              (when (and fw (mentions-p (cdr fw) '(fflags)))
+                (push (list :op (list :fpflags (second op)) :rkind :i64 :params params
+                            :okinds (getf tl :okinds) :widths (getf tl :widths) :rwidth 32
+                            :body (simp (fflags-moved fl layout nil :up t)) :exact t :traps nil
+                            :insn name :clobbers '(:fpscr) :flags-of (second parts)
+                            :flag-args (third parts) :flag-layout layout :tininess tiny :status-reset 0)
+                      out))))))))
+
   ;; ---- assembled tile set, costs, leaves and host table -------------------------------------------------
 
   (defvar *ppc-tiles* (make-hash-table :test 'eq) "PowerPC model ISA -> its tiles")
@@ -481,17 +502,17 @@
   (defun ppc-tiles (&optional (isa (isa.ppc:ppu-host-isa)))
     "every PowerPC tile of ISA: base DEFPPU tiles (with CR0/XER clobbers), derived rlwinm/rldicl/rldicr
      masks and immediate shifts, 5-bit masked variable shifts, ra=0 loads/stores, CR0 comparisons, and
-     derived scalar FP / :fcc / GPR-hosted (:xmm ...) tiles"
+     derived scalar FP / :fcc / GPR-hosted (:xmm ...) / FPSCR (:fpflags ...) tiles"
     (or (gethash isa *ppc-tiles*)
         (let* ((fps (append (ppc-fp-tiles isa) (ppc-fcc-tiles isa)))
+               (gpr-fps (ppc-scalar-gpr-fp-tiles fps))
                (ts (append (ppc-base-tiles isa)
                            (ppc-rlwinm-mask-tiles isa)
                            (ppc-imm-shift-tiles isa)
                            (ppc-shift5-tiles isa)
                            (ppc-ra0-mem-tiles isa)
                            (ppc-cc-tiles isa)
-                           fps
-                           (ppc-scalar-gpr-fp-tiles fps)))
+                           fps gpr-fps (ppc-fp-flag-tiles isa gpr-fps)))
                (idx (make-hash-table :test #'equal)))
           (dolist (tl ts) (setf (gethash (getf tl :op) idx) tl))
           (setf (gethash isa *ppc-tile-index*) idx
@@ -510,6 +531,8 @@
                         (+ (cost (second op) kind)
                            (* 2 (count-if #'identity (getf tl :widths)))
                            (if (getf tl :rwidth) 2 0)))
+                       ((and (consp op) (eq (car op) :fpflags))
+                        (+ (cost (second op) kind) 9 (* 2 (count-if #'identity (getf tl :widths)))))
                        ((and (consp op) (eq (car op) :cc)) (+ (if (getf tl :invert) 4 3) (if (getf tl :sel) 4 0)))
                        ((and (consp op) (eq (car op) :fcc)) (if (getf tl :cror-ba) 4 3))
                        ((and (consp op) (member (car op) '(:shift5 :cf-chain))) 2)
@@ -609,6 +632,12 @@
            (list (encode-insn name '((isa.ppc::ra . 0)))))
           ((and (consp op) (eq (car op) :xmm))
            (ppc-encode-tile-sample (second op) isa))
+          ((and (consp op) (eq (car op) :fpflags))
+           (append (list (encode-insn 'isa.ppc::mtfsfi '((isa.ppc::bf . 0) (isa.ppc::u . 0) (isa.ppc::rc . 0))))
+                   (ppc-encode-tile-sample (second op) isa)
+                   (list (encode-insn 'isa.ppc::mffs '((isa.ppc::frt . 5) (isa.ppc::rc . 0)))
+                         (encode-insn 'isa.ppc::rlwinm '((isa.ppc::rs . 5) (isa.ppc::ra . 5) (isa.ppc::sh . 0)
+                                                         (isa.ppc::mb . 2) (isa.ppc::me . 6) (isa.ppc::rc . 0))))))
           ((and (consp op) (member (car op) '(:f32 :f32->f64)))
            (list (encode-insn name (getf tl :fixed))))
           ((and (consp op) (eq (car op) :fcc))

@@ -1,5 +1,5 @@
 ppc64 host abi: ppc64-elf, sp R1, link LR, align 16, red-zone 288, args 8/13/12, callee-saved 18, reserved toc=R2 tls=R13
-ppc64 derived tiles: 325 total, 149 of 149 SAT-checked against DEFPPU
+ppc64 derived tiles: 345 total, 149 of 149 SAT-checked against DEFPPU
 r3000a -> ppu: 29 one-result instructions, 29 covered
   add cost 2 (:OP (:CLRLWI 32) :I64 (:I64) (:OP ISA.PPC::ADD :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT))))
   addi cost 2 (:OP (:CLRLWI 32) :I64 (:I64) (:OP ISA.PPC::ADDI :I64 (:I64 (:FIELD 16)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF ISA.MIPS::IMM)))
@@ -92,4 +92,5 @@ ppc64 exact-fp table: 8 entries
   (FSQRT :F64 :RNE) (:SAME)
   (FSUB :F64 :RNE) (:SAME)
 ppc64 fp/sel encoder check: 7 ops, 12 words
+ppc64 fpscr :fpflags: 20 tiles, 80 words, 6 of 6 SAT-proved
 [exit 0]

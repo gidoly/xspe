@@ -877,8 +877,9 @@
                                  ((eql (second raw-b) #x80000000) (third raw-b))
                                  (t raw-b))
                            raw-b)))
-                (when (and (equal test `(or (fnan-p :f32 ,a) (fnan-p :f32 ,b) (fnan-p :f32 ,c)))
-                           (equal nan `(fquiet :f32 (if (fnan-p :f32 ,a) ,a (if (fnan-p :f32 ,b) ,b ,c)))))
+                (multiple-value-bind (nops nfmt) (fp-nan-disjunction-ops test 'fnan-p)
+                  (when (and (eq nfmt :f32) (equal nops (list a b c))
+                             (equal nan `(fquiet :f32 (if (fnan-p :f32 ,a) ,a (if (fnan-p :f32 ,b) ,b ,c)))))
                   (multiple-value-bind (x ind own) (funcall host-fn 'ffma :f32 mode (list a c raw-b))
                     ;; OWN: the host's own choice among NaN operands, taken where its invalid NaN is the rule's
                     (when (and x (or (not own) (eql ind #x7FC00000)))
@@ -899,7 +900,7 @@
                                     `(if ,(funcall nanp a) ,x1
                                          (if ,(funcall nanp b)
                                              (if ,(funcall nanp c) (logior ,b #x00400000) ,x1)
-                                             ,x1)))))))))))))))))
+                                             ,x1))))))))))))))))))
 
 ;; ---- a fused result rounded to odd and narrowed to a single, from results to nearest ----------------------
   ;; A single-precision fused multiply-add of doubles is x = a*c + b rounded once: x rounded to odd in binary64,

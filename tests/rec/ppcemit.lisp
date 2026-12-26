@@ -337,7 +337,7 @@
              (mem-p (ppc-mem-tile-p tl insn-name))
              (ra0-p (and (consp op) (eq (car op) :ra0))))
         (when (and (member rkind '(:i64 :effect))
-                   (not (and (consp op) (eq (car op) :xmm)))
+                   (not (and (consp op) (member (car op) '(:xmm :fpflags))))
                    (every (lambda (k) (or (eq k :i64) (and (consp k) (eq (car k) :field)))) okinds))
           (seed-window ea-base)
           (seed-window (+ mem-base ea-base))

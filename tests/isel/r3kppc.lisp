@@ -131,4 +131,21 @@
   (let ((fp-ops '(isa.ppc::fadd isa.ppc::fadds (:f32 isa.ppc::fctiwz) isa.ppc::fcfid
                   (:fcc :f32 :le) (:xmm isa.ppc::fadds) (:cc isa.ppc::cmp 32 :lt :sel))))
     (format t "ppc64 fp/sel encoder check: ~D ops, ~D words~%"
-            (length fp-ops) (loop for op in fp-ops sum (length (ppc-encode-tile-sample op 'isa.ppc::ppu))))))
+            (length fp-ops) (loop for op in fp-ops sum (length (ppc-encode-tile-sample op 'isa.ppc::ppu)))))
+
+  ;; 7. Derived FPSCR :fpflags tiles: encoder round-trip and SAT proofs on :ppc host
+  (with-isel-host ((isel-host :ppc))
+    (let* ((fts (host-flag-tiles))
+           (words (loop for tl in fts sum (length (ppc-encode-tile-sample (getf tl :op) 'isa.ppc::ppu))))
+           (cases (list '(fflags fadd :f64 :rne (:reg a) (:reg b) :tiny :after)
+                        '(fflags fcvt :f32 :f64 :rne (:reg a) :tiny :before)
+                        '(fflags fcvt :f32 :f64 :rne (:reg a) :tiny :after)
+                        '(fflags fcvt-to-int :f64 :rtz (:reg a) -2147483648 2147483647)
+                        '(fflags fcvt-to-int :f64 :rtz (:reg a) -9223372036854775808 9223372036854775807)
+                        '(fflags int-to-f :f64 :rne (sext 64 (:reg a)))))
+           (proved (count-if (lambda (g)
+                               (let ((alt (first (fp-flag-word-alternatives g))))
+                                 (and alt (eq (first (prove-same g alt :reg-width 64)) :proved))))
+                             cases)))
+      (format t "ppc64 fpscr :fpflags: ~D tiles, ~D words, ~D of ~D SAT-proved~%"
+              (length fts) words proved (length cases)))))

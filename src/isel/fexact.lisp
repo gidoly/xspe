@@ -1705,15 +1705,19 @@
                (args (and (consp op-form) (eq (second op-form) :f32)
                           (cond ((member (car op-form) '(fmax fmin)) (cddr op-form))
                                 ((member (car op-form) '(fadd fsub fmul fdiv)) (cdddr op-form))))))
-          (when (and (= (length args) 2) (consp test) (eq (car test) 'or) (= (length test) 3)
-                     (equal (second test) `(fnan-p :f32 ,(first args)))
-                     (equal (third test) `(fnan-p :f32 ,(second args)))
-                     (consp nan) (eq (car nan) 'fquiet) (eq (second nan) :f32))
+          (multiple-value-bind (nops nfmt) (fp-nan-disjunction-ops test 'fnan-p)
+            (when (and (= (length args) 2) (eq nfmt :f32)
+                       (consp nan) (eq (car nan) 'fquiet) (eq (second nan) :f32)
+                       (or (equal nops args)
+                           (and (= (length nops) 1) (equal (first nops) (second args))
+                                (let ((a0 (if (and (consp (first args)) (eq (car (first args)) 'fdaz)) (third (first args)) (first args))))
+                                  (and (integerp a0) (<= (logand a0 #x7FFFFFFF) #x7F800000))))))
             (destructuring-bind (a b) args
               ;; the NaN arm: the first NaN of A, B quieted, however its tests are written
               (let ((first-nan (simp (third nan))))
-                (when (equal (simp (static-fold (simp `(if (fnan-p :f32 ,a) ,a ,b))))
-                             (simp (static-fold (simp (cond-as-if first-nan)))))
+                (when (or (and (= (length nops) 1) (equal first-nan (simp b)))
+                          (equal (simp (static-fold (simp `(if (fnan-p :f32 ,a) ,a ,b))))
+                                 (simp (static-fold (simp (cond-as-if first-nan))))))
                   (multiple-value-bind (x ind own)
                       (host-exact-lane-inst (car op-form) :f32 (and (= (length op-form) 5) (third op-form)) args)
                     (when x
@@ -1722,7 +1726,7 @@
                                (list `(if (= ,x ,ind) (if (= ,a ,ind) ,x (if (= ,b ,ind) ,x #x7FC00000)) ,out)))
                               ;; A read here where it is a NaN; B's NaN alone and the invalid one are X's own
                               ((member ind '(nil #x7FC00000))
-                               (list `(if (> (logand ,a #x7FFFFFFF) #x7F800000) (logior ,a #x00400000) ,out)))))))))))))))
+                               (list `(if (> (logand ,a #x7FFFFFFF) #x7F800000) (logior ,a #x00400000) ,out))))))))))))))))
 
   (defun fp-lane-default-nan-alternatives (expr w)
     "a guest's binary64 lane (OP :f64 MODE A B) of fadd fsub fmul fdiv, or (ffma :f64 MODE A B C), whose

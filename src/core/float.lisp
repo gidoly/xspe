@@ -988,7 +988,13 @@
            (e (if ow (third expr) expr)))
       (flet ((unwrap-mm (x)
                (let* ((w (and (consp x) (eq (car x) 'wrap) (= (length x) 3) (integerp (second x)) (second x)))
-                      (c (if w (third x) x)))
+                      (c0 (if w (third x) x))
+                      (c (if (and (consp c0) (eq (car c0) 'fftz) (= (length c0) 3)
+                                  (consp (third c0)) (member (car (third c0)) '(fmin fmax))
+                                  (eq (second (third c0)) (second c0)) (= (length (third c0)) 4)
+                                  (every (lambda (a) (and (consp a) (eq (car a) 'fdaz) (eq (second a) (second c0))))
+                                         (cddr (third c0))))
+                             (third c0) c0)))
                  (when (and (consp c) (member (car c) '(fmin fmax)) (member (second c) '(:f32 :f64))
                             (= (length c) 4)
                             (let ((fw (if (eq (second c) :f32) 32 64)))
@@ -1484,4 +1490,53 @@
                           (setq bases bs seen (logior seen (ash 1 k)))
                           (setq ok nil))))
                   (when (and ok (= seen (1- (ash 1 nlanes))))
-                    (return-from vec-fflags-lanes (values key nlanes tiny bases same))))))))))))
+                    (return-from vec-fflags-lanes (values key nlanes tiny bases same)))))))))))
+
+  (defun flag-arg-bind (p a &optional uwidth-fn)
+    "the binding (param . value) that makes the flag tile's operand P, a param, its (wrap k param) or its
+     (sext k param), the guest's operand A; nil where none does. A (sext k param) takes A's own (sext k X)
+     as X, and an A of fewer than k bits (its sign bit clear, via UWIDTH-FN) as it is"
+    (cond ((symbolp p) (cons p a))
+          ((and (consp p) (eq (car p) 'wrap)) (cons (third p) a))
+          ((and (consp p) (eq (car p) 'sext) (integerp (second p)))
+           (cond ((and (consp a) (eq (car a) 'sext) (eql (second a) (second p))) (cons (third p) (third a)))
+                 ((and uwidth-fn (let ((u (funcall uwidth-fn a))) (and u (< u (second p))))) (cons (third p) a))
+                 (t nil)))
+          (t nil)))
+
+  (defun float-mode-sticky-layout (mode-name)
+    "((core-bit . status-bit) ...) of core's five IEEE flags from MODE-NAME's declared DEFFLOAT-MODE"
+    (let ((sticky (getf (getf (float-mode mode-name) :exceptions) :sticky)))
+      (loop for (name . b) in *fflag-bits*
+            collect (cons b (or (second (assoc name sticky))
+                                (error "float-mode-sticky-layout: missing ~S in ~S :exceptions :sticky" name mode-name))))))
+
+  (defun fflags-args-valid-p (args params)
+    "non-nil when every arg in ARGS is a distinct param, (wrap 32 param), or (sext 32|64 param) of PARAMS"
+    (and (every (lambda (a) (or (member a params)
+                                (and (consp a) (eq (car a) 'wrap) (eql (second a) 32) (member (third a) params))
+                                (and (consp a) (eq (car a) 'sext) (member (second a) '(32 64)) (member (third a) params))))
+                args)
+         (= (length (remove-duplicates args :test #'equal)) (length args))))
+
+  (defun find-ieee-prim (expr)
+    "first IEEE 754 primitive form inside EXPR, or nil"
+    (when (consp expr)
+      (if (member (car expr) '(fadd fsub fmul fdiv fsqrt ffma fcvt fcvt-to-int int-to-f))
+          expr
+          (some #'find-ieee-prim (cdr expr)))))
+
+  (defun collect-fflags-forms (expr)
+    "distinct (fflags ...) subforms inside EXPR"
+    (let ((found nil))
+      (labels ((walk (x) (when (consp x) (if (eq (car x) 'fflags) (pushnew x found :test #'equal) (mapc #'walk x)))))
+        (walk expr))
+      found))
+
+  (defun fflags-body-ok-p (expr params)
+    "non-nil when every free symbol in EXPR is in PARAMS or an IEEE 754 primitive name"
+    (cond ((and (symbolp expr) expr (not (keywordp expr)) (not (eq expr t)))
+           (or (member expr params)
+               (member expr '(fadd fsub fmul fdiv fsqrt ffma fcvt fcvt-to-int int-to-f))))
+          ((and (consp expr) (not (eq (car expr) 'quote))) (every (lambda (y) (fflags-body-ok-p y params)) (cdr expr)))
+          (t t))))

@@ -48,6 +48,22 @@
 
 (in-package :isa.ppc)
 
+;; PowerPC Book I ch. 4 float mode declared for isel (src/core/fmode.lisp, src/isel/ppc.lisp)
+(deffloat-mode ppu :fpscr
+  :formats (:f32 :f64)
+  :control (fpscr (rn 0 2))
+  :rounding (:rne :rtz :rup :rdn :field (0 2) :codes (:rne :rtz :rup :rdn))
+  :nan-rule :first-operand
+  :default-nan ((:f32 . #x7FC00000) (:f64 . #x7FF8000000000000))
+  :snan :quieted
+  :tininess :before
+  :exceptions (:slot fpscr
+               :sticky ((:invalid 29) (:divzero 26) (:overflow 28) (:underflow 27) (:inexact 25))
+               :traps (3 7))
+  :inf-nan :ieee
+  :denormals :ieee
+  :fused t)
+
 ;;; FPSCR bits, MSB-0 within the 32-bit FPSCR ([PPCISA] 4.2.2, p. 86-88)
 
 (defconstant +fx+ 0) (defconstant +fex+ 1) (defconstant +vx+ 2) (defconstant +ox+ 3)
@@ -71,10 +87,13 @@
 (defconstant +f64-qnan+ #x7FF8000000000000)   ; PowerPC's default NaN
 (defconstant +f64-inf+ #x7FF0000000000000)
 
-;;; what an instruction records in the FPSCR beside its value: left out of an
-;;; hle build (the header)
+;;; what an instruction records in the FPSCR beside its value: left out when
+;;; a PowerPC guest runs an hle build (kept when PPU is the host ISA)
 (defmacro fp-flags (&body body)
-  (if (build-has :hle) nil `(progn ,@body)))
+  (if (and (build-has :hle)
+           (member (build-value :cpu) '(:cell :cellhv :xenon :gekko :broadway :espresso nil)))
+      nil
+      `(progn ,@body)))
 
 ;;; fpx: what the operation reports to fp-commit. Its IEEE flags (the
 ;;; `fflags` mask: invalid 1, divide-by-zero 2, overflow 4, underflow 8,

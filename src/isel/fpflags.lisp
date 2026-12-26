@@ -313,22 +313,10 @@
         (setq *host-flag-tiles-cache* (cons tiles (remove-if-not (lambda (tl) (getf tl :flags-of)) tiles))))
       (cdr *host-flag-tiles-cache*)))
 
-  (defun flag-arg-bind (p a)
-    "the binding (param . value) that makes the flag tile's operand P, a param, its (wrap k param) or its
-     (sext k param), the guest's operand A; nil where none does. A (sext k param) takes A's own (sext k X)
-     as X, and an A of fewer than k bits (its sign bit clear) as it is"
-    (cond ((symbolp p) (cons p a))
-          ((and (consp p) (eq (car p) 'wrap)) (cons (third p) a))
-          ((and (consp p) (eq (car p) 'sext) (integerp (second p)))
-           (cond ((and (consp a) (eq (car a) 'sext) (eql (second a) (second p))) (cons (third p) (third a)))
-                 ((let ((u (uwidth a))) (and u (< u (second p)))) (cons (third p) a))
-                 (t nil)))
-          (t nil)))
-
   (defun host-flag-word (tl args)
     "the flag tile TL's body on the operands ARGS (its :flag-args bound to them, FLAG-ARG-BIND): the host's
      status word; nil where an operand does not bind"
-    (let ((binds (loop for p in (getf tl :flag-args) for a in args collect (flag-arg-bind p a))))
+    (let ((binds (loop for p in (getf tl :flag-args) for a in args collect (flag-arg-bind p a #'uwidth))))
       (unless (member nil binds)
         ;; an operand under the tile's (sext k param) is bound after the word is simplified: its sext of a
         ;; narrower value stays, the tile's own form for the cover to match
@@ -390,7 +378,7 @@
                                           (fp-fcvt-tiny-before-test (second key) (third key) (first args))))
                           ;; a conversion to/from int or widening fcvt is never tiny: its underflow flag is 0
                           (same (or (eq tiny (getf tl :tininess)) (member (car key) '(fcvt-to-int int-to-f))
-                                    (and (eq (car key) 'fcvt) (null fcvt-tiny))))
+                                    (and (eq (car key) 'fcvt) (<= (float-width (third key)) (float-width (second key))))))
                           (bits (loop for (name . b) in *fflag-bits*
                                       unless (and (eq name :underflow) (not same)) collect b))
                           (moved (fflags-moved h (getf tl :flag-layout) bits)))
