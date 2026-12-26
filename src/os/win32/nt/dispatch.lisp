@@ -19,6 +19,7 @@
   (msg-reset)
   (disp-reset)
   (d3-reset)
+  (setq *crt-stub-said* 0 *sh32-stub-said* 0 *wgl-stub-said* 0)
   nil)
 
 (define-win32-dispatch)

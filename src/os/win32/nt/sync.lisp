@@ -325,6 +325,24 @@
            (when (= (aref *sy-aux* idx) 1) (setf (aref *sy-state* idx) 0))))
     ab))
 
+(defun sy-abandon-mutants (tid)
+  "every mutant owned by exiting thread TID is abandoned: count 0, owner 0, abandoned flag 1; waiters woken
+   [WINESRC] server/mutex.c, abandon_mutexes"
+  (declare (type u32 tid))
+  (let ((woke 0))
+    (declare (type u32 woke))
+    (dotimes (idx +sy-max+)
+      (when (and (= (aref *sy-used* idx) 1)
+                 (= (aref *sy-kind* idx) +obj-mutant+)
+                 (> (aref *sy-state* idx) 0)
+                 (= (aref *sy-aux* idx) tid))
+        (setf (aref *sy-state* idx) 0
+              (aref *sy-aux* idx) 0
+              (aref *sy-aux2* idx) 1)
+        (setq woke 1)))
+    (when (= woke 1) (thread-wake +wait-objects+ 0)))
+  nil)
+
 ;;; ---- the threads' wait and alert states ---------------------------------------------------------------------
 
 (defun sy-th (tid)

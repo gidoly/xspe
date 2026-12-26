@@ -81,7 +81,7 @@
 (declaim (type (unsigned-byte 64) *crt-state-base* *crt-strtok-ptr* *crt-wcstok-ptr*
                *crt-parse-end* *crt-rand-state* *crt-argv-pool-top*)
          (type (unsigned-byte 32) *crt-rand-seed* *crt-atexit-count* *crt-rename-warned*
-               *crt-purecall-warned* *crt-argv-ready* *crt-wargv-ready*
+               *crt-purecall-warned* *crt-stub-said* *crt-argv-ready* *crt-wargv-ready*
                *crt-env-ready* *crt-wenv-ready*)
          (type (simple-array (unsigned-byte 64) (#.+crt-heap-classes+)) *crt-heap-free*)
          (type (simple-array (unsigned-byte 8) (#.+crt-fd-max+))
@@ -102,6 +102,7 @@
 (defparameter *crt-atexit-count* 0)
 (defparameter *crt-rename-warned* 0)
 (defparameter *crt-purecall-warned* 0)
+(defparameter *crt-stub-said* 0)
 (defparameter *crt-argv-ready* 0)
 (defparameter *crt-wargv-ready* 0)
 (defparameter *crt-env-ready* 0)
@@ -1484,8 +1485,8 @@
               (if (= single-p 1) (fneg :f32 nan) (fneg :f64 nan))
               nan))))
     ;; Scan numeric token (decimal or 0x hex float)
-    (let ((start i) (hex 0) (seen 0) (base 10))
-      (declare (type (unsigned-byte 64) start) (type (unsigned-byte 32) hex seen base))
+    (let ((start i) (hex 0) (seen 0) (nonzero 0) (base 10))
+      (declare (type (unsigned-byte 64) start) (type (unsigned-byte 32) hex seen nonzero base))
       (when (and (= (crt-char-at s i wide-p) 48)
                  (let ((c1 (crt-char-at s (+ i 1) wide-p))) (or (= c1 120) (= c1 88))))
         (let ((c2 (crt-char-at s (+ i 2) wide-p)) (c3 (crt-char-at s (+ i 3) wide-p)))
@@ -1493,10 +1494,12 @@
           (when (or (< (crt-digit-val c2) 16) (and (= c2 46) (< (crt-digit-val c3) 16)))
             (setq hex 1 base 16 i (+ i 2)))))
       (loop while (< (crt-digit-val (crt-char-at s i wide-p)) base) do
+        (when (> (crt-digit-val (crt-char-at s i wide-p)) 0) (setq nonzero 1))
         (setq seen 1 i (+ i 1)))
       (when (= (crt-char-at s i wide-p) 46)
         (setq i (+ i 1))
         (loop while (< (crt-digit-val (crt-char-at s i wide-p)) base) do
+          (when (> (crt-digit-val (crt-char-at s i wide-p)) 0) (setq nonzero 1))
           (setq seen 1 i (+ i 1))))
       (when (= seen 0)
         (when (/= endptr 0) (mem-write 64 endptr s :le))
@@ -1527,10 +1530,17 @@
                 (declare (type (unsigned-byte 64) bits))
                 (setq *stage-top* top)
                 (if (= single-p 1)
-                    (let ((f (fcvt :f32 :f64 :rne bits)))
-                      (declare (type (unsigned-byte 64) f))
+                    (let* ((f (fcvt :f32 :f64 :rne bits))
+                           (exp32 (logand f #x7F800000)))
+                      (declare (type (unsigned-byte 64) f exp32))
+                      (when (or (= exp32 #x7F800000) (and (= nonzero 1) (= exp32 0)))
+                        (crt-set-errno +crt-erange+))
                       (if (= neg 1) (fneg :f32 f) f))
-                    (if (= neg 1) (fneg :f64 bits) bits)))))))))
+                    (let ((exp64 (logand bits #x7FF0000000000000)))
+                      (declare (type (unsigned-byte 64) exp64))
+                      (when (or (= exp64 #x7FF0000000000000) (and (= nonzero 1) (= exp64 0)))
+                        (crt-set-errno +crt-erange+))
+                      (if (= neg 1) (fneg :f64 bits) bits))))))))))
 
 ;;; ---- Integer math, div/ldiv/lldiv, rand/srand/rand_s ----------------------------------------------
 
@@ -2640,6 +2650,26 @@
                     (host-file-remove d1 (wrap 32 l1)))))))))
     (setq *stage-top* top)
     (if (= rc 0) 0 (progn (crt-set-errno +crt-enoent+) (wrap 64 -1)))))
+
+(defmacro crt-stub-once (bit name)
+  `(when (= (logand *crt-stub-said* ,bit) 0)
+     (setq *crt-stub-said* (logior *crt-stub-said* ,bit))
+     (say 0 "win32: " ,name ": stub (returns 0)")))
+
+(defun crt-fflush (fp)
+  (declare (type (unsigned-byte 64) fp) (ignorable fp))
+  (crt-stub-once 1 "fflush")
+  0)
+
+(defun crt-stub-mkdir (path)
+  (declare (type (unsigned-byte 64) path) (ignorable path))
+  (crt-stub-once 2 "_mkdir")
+  0)
+
+(defun crt-stub-dup (fd)
+  (declare (type (unsigned-byte 64) fd) (ignorable fd))
+  (crt-stub-once 4 "_dup")
+  0)
 
 (defun crt-access (path mode wide-p)
   "check file accessibility through NT path jail -> 0 or -1 with errno set"
@@ -4149,7 +4179,7 @@
 (defwin32-cdecl "ftell" :ret :i32 :args ((fp :addr)) (wrap 64 (sext 32 (wrap 32 (crt-ftell fp)))))
 (defwin32-cdecl "_ftelli64" :ret :i64 :args ((fp :addr)) (crt-ftell fp))
 (defwin32-cdecl "rewind" :ret :void :args ((fp :addr)) (crt-fseek fp 0 0) (let ((fd (crt-file-fd fp))) (when (< fd +crt-fd-max+) (setf (aref *crt-fd-eof* fd) 0 (aref *crt-fd-err* fd) 0))) nil)
-(defwin32-cdecl "fflush" :ret :i32 :args ((fp :addr)) 0)
+(defwin32-cdecl "fflush" :ret :i32 :args ((fp :addr)) (crt-fflush fp))
 (defwin32-cdecl "feof" :ret :i32 :args ((fp :addr)) (let ((fd (crt-file-fd fp))) (if (< fd +crt-fd-max+) (aref *crt-fd-eof* fd) 0)))
 (defwin32-cdecl "ferror" :ret :i32 :args ((fp :addr)) (let ((fd (crt-file-fd fp))) (if (< fd +crt-fd-max+) (aref *crt-fd-err* fd) 0)))
 (defwin32-cdecl "clearerr" :ret :void :args ((fp :addr)) (let ((fd (crt-file-fd fp))) (when (< fd +crt-fd-max+) (setf (aref *crt-fd-eof* fd) 0 (aref *crt-fd-err* fd) 0))) nil)
@@ -4179,6 +4209,8 @@
 (defwin32-cdecl "rename" :ret :i32 :args ((oldp :addr) (newp :addr)) (crt-rename oldp newp 0))
 (defwin32-cdecl "_wrename" :ret :i32 :args ((oldp :addr) (newp :addr)) (crt-rename oldp newp 1))
 (defwin32-cdecl "_access" :ret :i32 :args ((path :addr) (mode :i32)) (crt-access path mode 0))
+(defwin32-cdecl "_dup" :ret :i32 :args ((fd :i32)) (crt-stub-dup fd))
+(defwin32-cdecl "_mkdir" :ret :i32 :args ((path :addr)) (crt-stub-mkdir path))
 (defwin32-cdecl "_access_s" :ret :i32 :args ((path :addr) (mode :i32)) (crt-access-s path mode 0))
 (defwin32-cdecl "_waccess" :ret :i32 :args ((path :addr) (mode :i32)) (crt-access path mode 1))
 (defwin32-cdecl "_waccess_s" :ret :i32 :args ((path :addr) (mode :i32)) (crt-access-s path mode 1))
@@ -4520,7 +4552,6 @@
 (defwin32-stub "_dsin")
 (defwin32-cdecl "_dtest" :ret :u64 :args ((ptr1 :addr)))
 (defwin32-stub "_dunscale")
-(defwin32-cdecl "_dup" :ret :u64 :args ((long1 :i64)))
 (defwin32-cdecl "_dup2" :ret :u64 :args ((long1 :i64) (long2 :i64)))
 (defwin32-cdecl "_dupenv_s" :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (str3 :addr)))
 (defwin32-cdecl "_ecvt" :ret :addr :args ((double1 :f64) (long2 :i32) (ptr3 :addr) (ptr4 :addr)) :win-ret win-_acrtimp-char* :win-args (win-double win-int win-int* win-int*))
@@ -4917,7 +4948,6 @@
 (defwin32-cdecl "_memccpy" :ret :addr :args ((ptr1 :addr) (ptr2 :addr) (long3 :i32) (long4 :usize)) :win-ret win-_acrtimp-void* :win-args (win-void* win-void* win-int win-size_t))
 (defwin32-cdecl "_memicmp" :ret :u64 :args ((str1 :addr) (str2 :addr) (long3 :i64)))
 (defwin32-cdecl "_memicmp_l" :ret :u64 :args ((str1 :addr) (str2 :addr) (long3 :i64) (ptr4 :addr)))
-(defwin32-cdecl "_mkdir" :ret :u64 :args ((str1 :addr)))
 (defwin32-cdecl "_mkgmtime32" :ret :u64 :args ((ptr1 :addr)))
 (defwin32-cdecl "_mkgmtime64" :ret :u64 :args ((ptr1 :addr)))
 (defwin32-cdecl "_mktemp" :ret :addr :args ((str1 :addr)) :win-ret win-_acrtimp-char* :win-args (win-char*))

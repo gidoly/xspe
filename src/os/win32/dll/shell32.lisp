@@ -14,6 +14,9 @@
 ;;; Facts from [WINESRC] (dlls/shell32/shellpath.c, shlfileop.c, shlexec.c, dlls/shcore/main.c)
 ;;; and Microsoft Shell32 documentation.
 
+(declaim (type u32 *sh32-stub-said*))
+(defparameter *sh32-stub-said* 0)
+
 (defmacro sh32-put-lit (dst wide lit)
   "Write ASCII literal LIT to guest DST (ANSI if WIDE=0, UTF-16LE if WIDE=1) + NUL -> char count."
   (let ((n (length lit)))
@@ -198,16 +201,20 @@
             (wbuf (+ (adv-scratch) #x5800)))
         (declare (type u32 wfunc) (type u64 pfrom wbuf))
         (put-u32 (+ lp-op 36) 0) ; fAnyOperationsAborted = FALSE
-        (when (and (= wfunc 3) (/= pfrom 0)) ; FO_DELETE
-          (let ((pos pfrom) (step (if (= wide 1) 2 1)))
-            (declare (type u64 pos) (type u32 step))
-            (loop while (/= (ws-char-at pos 0 wide) 0) do
-              (let* ((wlen (sh32-copy-norm-w pos wide wbuf 1020))
-                     (r (nt-path-to-host wbuf (wrap 32 (* 2 wlen)) fs-out)))
-                (declare (type u32 wlen) (type s32 r))
-                (when (and (>= r 0) (= *nt-found* 1) (= *nt-dir* 0) (= *nt-ro* 0))
-                  (host-file-remove fs-out (wrap 32 r)))
-                (setq pos (+ pos (* step (+ wlen 1))))))))
+        (cond ((and (= wfunc 3) (/= pfrom 0)) ; FO_DELETE
+               (let ((pos pfrom) (step (if (= wide 1) 2 1)))
+                 (declare (type u64 pos) (type u32 step))
+                 (loop while (/= (ws-char-at pos 0 wide) 0) do
+                   (let* ((wlen (sh32-copy-norm-w pos wide wbuf 1020))
+                          (r (nt-path-to-host wbuf (wrap 32 (* 2 wlen)) fs-out)))
+                     (declare (type u32 wlen) (type s32 r))
+                     (when (and (>= r 0) (= *nt-found* 1) (= *nt-dir* 0) (= *nt-ro* 0))
+                       (host-file-remove fs-out (wrap 32 r)))
+                     (setq pos (+ pos (* step (+ wlen 1))))))))
+              ((/= wfunc 3)
+               (when (= (logand *sh32-stub-said* 1) 0)
+                 (setq *sh32-stub-said* (logior *sh32-stub-said* 1))
+                 (say 0 "win32: SHFileOperation: operation " (udec wfunc) " is not implemented (returns 0)"))))
         0)))
 
 ;;; ---- Shell32 exports ----------------------------------------------------------------------------

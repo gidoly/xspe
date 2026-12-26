@@ -38,7 +38,7 @@
 (defconstant +fs-zero+ (+ +file-scratch+ #x21000))  ; zeros for a file's growth (1000h bytes)
 
 (declaim (type (simple-array u8 (#.+file-max+)) *fo-used* *fo-dir* *fo-ro* *fo-delete*)
-         (type (simple-array u32 (#.+file-max+)) *fo-host* *fo-plen* *fo-access* *fo-options*
+         (type (simple-array u32 (#.+file-max+)) *fo-host* *fo-plen* *fo-access* *fo-share* *fo-options*
                *fo-dpos* *fo-mlen*)
          (type (simple-array u64 (#.+file-max+)) *fo-pos* *fo-path* *fo-mask*)
          (type (simple-array u8 (32)) *file-said*)
@@ -52,6 +52,7 @@
 (defparameter *fo-host* (make-array +file-max+ :element-type 'u32 :initial-element +fo-none+))
 (defparameter *fo-plen* (make-array +file-max+ :element-type 'u32 :initial-element 0))
 (defparameter *fo-access* (make-array +file-max+ :element-type 'u32 :initial-element 0))
+(defparameter *fo-share* (make-array +file-max+ :element-type 'u32 :initial-element 0))
 (defparameter *fo-options* (make-array +file-max+ :element-type 'u32 :initial-element 0))
 (defparameter *fo-dpos* (make-array +file-max+ :element-type 'u32 :initial-element 0))
 (defparameter *fo-mlen* (make-array +file-max+ :element-type 'u32 :initial-element 0))
@@ -510,18 +511,78 @@
 
 ;;; ---- the path's file object: open and create (NtCreateFile, NtOpenFile) -----------------------
 
-(defun file-open (handle-out access oa io disp options)
+(defun file-share-access-bits (access)
+  "the FILE_SHARE_* bits (1 read, 2 write, 4 delete) that ACCESS conflicts with when unshared
+   [WINESRC] server/fd.c, check_sharing"
+  (declare (type u32 access))
+  (let ((bits 0))
+    (declare (type u32 bits))
+    ;; Read: FILE_READ_DATA (#x1), FILE_EXECUTE (#x20), GENERIC_READ (#x80000000), GENERIC_EXECUTE (#x20000000), GENERIC_ALL (#x10000000)
+    (when (/= (logand access #xB0000021) 0) (setq bits (logior bits 1)))
+    ;; Write: FILE_WRITE_DATA (#x2), FILE_APPEND_DATA (#x4), GENERIC_WRITE (#x40000000), GENERIC_ALL (#x10000000)
+    (when (/= (logand access #x50000006) 0) (setq bits (logior bits 2)))
+    ;; Delete: DELETE (#x10000), GENERIC_ALL (#x10000000)
+    (when (/= (logand access #x10010000) 0) (setq bits (logior bits 4)))
+    ;; MAXIMUM_ALLOWED (#x02000000): treat as read+write so it does not bypass sharing checks
+    (when (/= (logand access #x02000000) 0) (setq bits (logior bits 3)))
+    bits))
+
+(defun file-path-ieq (a alen b blen)
+  "1 when ALEN UTF-8 bytes at A and BLEN at B name the same normalized path (ASCII case-insensitive)"
+  (declare (type u64 a b) (type u32 alen blen))
+  (if (/= alen blen)
+      0
+      (let ((same 1))
+        (declare (type u32 same))
+        (dotimes (k alen)
+          (when (= same 1)
+            (let ((ca (mem-read 8 (+ a k)))
+                  (cb (mem-read 8 (+ b k))))
+              (declare (type u32 ca cb))
+              (when (and (>= ca 65) (<= ca 90)) (setq ca (+ ca 32)))
+              (when (and (>= cb 65) (<= cb 90)) (setq cb (+ cb 32)))
+              (when (= ca 92) (setq ca 47))
+              (when (= cb 92) (setq cb 47))
+              (when (/= ca cb) (setq same 0)))))
+        same)))
+
+(defun file-share-conflict-p (path plen access sharing)
+  "1 when opening the regular file PATH (PLEN bytes) with ACCESS and SHARING conflicts with an open handle"
+  (declare (type u64 path) (type u32 plen access sharing))
+  (let ((new-acc (file-share-access-bits access))
+        (new-sh (logand sharing 7))
+        (conflict 0))
+    (declare (type u32 new-acc new-sh conflict))
+    (when (/= new-acc 0)
+      (dotimes (i +file-max+)
+        (when (and (= conflict 0)
+                   (= (aref *fo-used* i) 1)
+                   (= (aref *fo-dir* i) 0)
+                   (/= (aref *fo-host* i) +fo-none+)
+                   (/= (aref *fo-host* i) +fo-console+)
+                   (= (file-path-ieq (aref *fo-path* i) (aref *fo-plen* i) path plen) 1))
+          (let ((old-acc (file-share-access-bits (aref *fo-access* i)))
+                (old-sh (logand (aref *fo-share* i) 7)))
+            (declare (type u32 old-acc old-sh))
+            (when (and (/= old-acc 0)
+                       (or (/= (logand new-acc (logand (lognot old-sh) 7)) 0)
+                           (/= (logand old-acc (logand (lognot new-sh) 7)) 0)))
+              (setq conflict 1))))))
+    conflict))
+
+(defun file-open (handle-out access oa io sharing disp options)
   "NtCreateFile and NtOpenFile: the object OA names, opened (DISP: FILE_SUPERSEDE .. FILE_OVERWRITE_IF) with
-   ACCESS and OPTIONS (FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_DELETE_ON_CLOSE): its handle at
-   HANDLE-OUT, IO's status and information set -> the status. [WINESRC] dlls/ntdll/unix/file.c, NtCreateFile"
-  (declare (type u64 handle-out oa io) (type u32 access disp options))
+   ACCESS, SHARING (FILE_SHARE_READ/WRITE/DELETE) and OPTIONS (FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE,
+   FILE_DELETE_ON_CLOSE): its handle at HANDLE-OUT, IO's status and information set -> the status.
+   [WINESRC] dlls/ntdll/unix/file.c, NtCreateFile"
+  (declare (type u64 handle-out oa io) (type u32 access sharing disp options))
   (if (= (pipe-name-p oa) 1)
       (pipe-open handle-out access oa io)
-      (file-open-path handle-out access oa io disp options)))
+      (file-open-path handle-out access oa io sharing disp options)))
 
-(defun file-open-path (handle-out access oa io disp options)
+(defun file-open-path (handle-out access oa io sharing disp options)
   "FILE-OPEN of a name that is not a pipe's: a host file or directory"
-  (declare (type u64 handle-out oa io) (type u32 access disp options))
+  (declare (type u64 handle-out oa io) (type u32 access sharing disp options))
   (let ((st 0) (info 0) (plen -1) (act -1) (ro 0) (found 0) (isdir 0) (want-dir 0) (no-dir 0)
         (hn +fo-none+) (slot +file-max+) (h2 0) (pa 0))
     (declare (type u32 st info found isdir want-dir no-dir hn slot h2 ro) (type u64 pa) (type s32 plen act))
@@ -546,6 +607,9 @@
             (t (setq act (if (= want-dir 1) 3 2) info 2))))
     (when (and (= st 0) (= ro 1) (or (>= act 1) (= (file-wants-write access) 1)))
       (setq st +status-access-denied+))
+    (when (and (= st 0) (= isdir 0) (= want-dir 0) (/= act 3)
+               (= (file-share-conflict-p +fs-out+ (wrap 32 plen) access sharing) 1))
+      (setq st +status-sharing-violation+))
     (when (= st 0)
       (cond ((= act 0)
              (if (= isdir 1)
@@ -579,6 +643,7 @@
               (aref *fo-ro* slot) ro
               (aref *fo-delete* slot) (if (/= (logand options #x1000) 0) 1 0)
               (aref *fo-access* slot) access
+              (aref *fo-share* slot) (logand sharing 7)
               (aref *fo-options* slot) options
               (aref *fo-pos* slot) 0
               (aref *fo-dpos* slot) 0

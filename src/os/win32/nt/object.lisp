@@ -54,6 +54,7 @@
 (defconstant +status-object-name-collision+ #xC0000035)
 (defconstant +status-object-path-invalid+ #xC0000039)
 (defconstant +status-object-path-not-found+ #xC000003A)
+(defconstant +status-sharing-violation+ #xC0000043)
 (defconstant +status-mutant-not-owned+ #xC0000046)
 (defconstant +status-semaphore-limit-exceeded+ #xC0000047)
 (defconstant +status-invalid-image-format+ #xC000007B)

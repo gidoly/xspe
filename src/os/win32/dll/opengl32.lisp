@@ -36,7 +36,8 @@
 
 (declaim (type u64 *wgl-cur-ctx* *wgl-cur-dc* *wgl-str-vendor* *wgl-str-renderer* *wgl-str-version*
                *wgl-str-ext* *wgl-str-wglext*)
-         (type u32 *wgl-err* *wgl-clear-r* *wgl-clear-g* *wgl-clear-b* *wgl-clear-a* *wgl-clears*)
+         (type u32 *wgl-err* *wgl-clear-r* *wgl-clear-g* *wgl-clear-b* *wgl-clear-a* *wgl-clears*
+               *wgl-stub-said*)
          (type s32 *wgl-vp-x* *wgl-vp-y* *wgl-vp-w* *wgl-vp-h* *wgl-swap-iv*)
          (type (simple-array u8 (#.+wgl-ctx-max+)) *wgl-ctx-used*)
          (type (simple-array u64 (#.+wgl-ctx-max+)) *wgl-ctx-dc*)
@@ -56,6 +57,7 @@
 (defparameter *wgl-clear-b* 0)
 (defparameter *wgl-clear-a* 0)
 (defparameter *wgl-clears* 0)
+(defparameter *wgl-stub-said* 0)
 (defparameter *wgl-vp-x* 0)
 (defparameter *wgl-vp-y* 0)
 (defparameter *wgl-vp-w* 1280)
@@ -196,10 +198,20 @@
                  (setf (aref *wgl-dc-handle* slot) hdc (aref *wgl-dc-pfd* slot) pf)))
              1))))
 
-(defwin32-stdcall "wglSwapBuffers" :ret :i32 :args ((hdc :addr)) :win-ret win-bool :win-args (win-hdc)
+(defun wgl-swap-buffers (hdc)
+  (declare (type u64 hdc))
+  (when (= (logand *wgl-stub-said* 1) 0)
+    (setq *wgl-stub-said* (logior *wgl-stub-said* 1))
+    (say 0 "win32: wglSwapBuffers: stub (no present)"))
   (if (= hdc 0) 0 1))
 
+(defwin32-stdcall "wglSwapBuffers" :ret :i32 :args ((hdc :addr)) :win-ret win-bool :win-args (win-hdc)
+  (wgl-swap-buffers hdc))
+
 (defwin32-stdcall "wglSwapLayerBuffers" :ret :i32 :args ((hdc :addr) (fu-planes :u32)) :win-ret win-bool :win-args (win-hdc win-uint)
+  (when (= (logand *wgl-stub-said* 2) 0)
+    (setq *wgl-stub-said* (logior *wgl-stub-said* 2))
+    (say 0 "win32: wglSwapLayerBuffers: stub (no present)"))
   (if (= hdc 0) 0 1))
 
 ;; WGL extension thunks returned by wglGetProcAddress

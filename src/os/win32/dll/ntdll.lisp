@@ -542,10 +542,10 @@
 ;;; ---- the system calls: files (nt/file.lisp) ----
 ;; [WINESRC] dlls/ntdll/unix/file.c, NtCreateFile (facts); the helpers are in nt/file.lisp
 (defwin32-stdcall "NtCreateFile" :ret :i32 :args ((handle :addr) (access :u32) (attr :addr) (io :addr) (alloc-size :addr) (attributes :u32) (sharing :u32) (disposition :u32) (options :u32) (ea-buffer :addr) (ea-length :u32))
-  (file-open handle (wrap 32 access) attr io (wrap 32 disposition) (wrap 32 options)))
+  (file-open handle (wrap 32 access) attr io (wrap 32 sharing) (wrap 32 disposition) (wrap 32 options)))
 ;; [WINESRC] dlls/ntdll/unix/file.c, NtOpenFile (facts); the helpers are in nt/file.lisp
 (defwin32-stdcall "NtOpenFile" :ret :i32 :args ((handle :addr) (access :u32) (attr :addr) (io :addr) (sharing :u32) (options :u32))
-  (file-open handle (wrap 32 access) attr io 1 (wrap 32 options)))
+  (file-open handle (wrap 32 access) attr io (wrap 32 sharing) 1 (wrap 32 options)))
 ;; [WINESRC] dlls/ntdll/unix/file.c, NtReadFile (facts); the helpers are in nt/file.lisp
 (defwin32-stdcall "NtReadFile" :ret :i32 :args ((handle :addr) (event :addr) (apc :addr) (apc-user :addr) (io :addr) (buffer :addr) (length :u32) (offset :addr) (key :addr))
   (file-io handle event io buffer length offset 0))

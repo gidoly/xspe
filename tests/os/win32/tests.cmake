@@ -254,3 +254,24 @@ if(XSPE_MACHINE STREQUAL "win32" AND TARGET ${XSPE_PREFIX})
             -P ${CMAKE_CURRENT_LIST_DIR}/smoke.cmake)
     set_tests_properties(win32_smoke PROPERTIES TIMEOUT 120)
 endif()
+# - win32_5176_p4: stub one-time notices, strtod ERANGE, abandoned mutexes, and file share modes (issue #5176)
+add_test(NAME win32_5176_p4 COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
+         ${XSPE_CORE} ${XSPE_X86} ${XSPE_CORE_ADDRSPACE}
+         ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+         ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp
+         ${PROJECT_SOURCE_DIR}/src/sys/x64/package.lisp ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp
+         ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/pe.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/package.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/win32.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/types.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/thread.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/context.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/vm.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/sync.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/file.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/pipe.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/reg.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/sysinfo.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/dlls.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/process.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/ntdll.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/dll/kernelbase.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/advapi32.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/dll/ws2_32.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/ucrtbase.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/dll/opengl32.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/shell32.lisp
+         ${CMAKE_CURRENT_LIST_DIR}/w32p4.lisp)
+set_tests_properties(win32_5176_p4 PROPERTIES PASS_REGULAR_EXPRESSION "PASS: win32 stubs, mutex, share modes" FAIL_REGULAR_EXPRESSION "FAIL:")

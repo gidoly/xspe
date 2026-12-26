@@ -728,8 +728,9 @@
              (w32-set-ntstatus st) 0)
             (t
              (when (= *sy-new* 1)
-               (setf (aref *sy-state* *sy-cur*) (if (/= owned 0) 0 1)
-                     (aref *sy-aux* *sy-cur*) (if (/= owned 0) (thread-current) 0)))
+               (setf (aref *sy-state* *sy-cur*) (if (/= owned 0) 1 0)
+                     (aref *sy-aux* *sy-cur*) (if (/= owned 0) (thread-current) 0)
+                     (aref *sy-aux2* *sy-cur*) 0))
              (w32-set-last-error (if (= st +status-object-name-exists+) 183 0))
              (mem-read 64 hbuf :le))))))
 
@@ -747,17 +748,16 @@
   (let ((st (sy-check h +obj-mutant+)))
     (declare (type u32 st))
     (cond ((/= st 0) (w32-set-ntstatus st) 0)
-          (t (let ((idx (obj-payload h)))
-               (declare (type u32 idx))
-               (cond ((/= (aref *sy-aux* idx) (thread-current))
-                      (w32-set-last-error 288) 0) ; ERROR_NOT_OWNER
-                     (t (let ((prev (aref *sy-state* idx)))
-                          (declare (type u32 prev))
-                          (setf (aref *sy-state* idx) (wrap 32 (+ prev 1)))
-                          (when (= (aref *sy-state* idx) 1)
-                            (setf (aref *sy-aux* idx) 0)
-                            (thread-wake +wait-objects+ 0))
-                          1))))))))
+           (t (let* ((idx (obj-payload h))
+                     (prev (aref *sy-state* idx)))
+                (declare (type u32 idx prev))
+                (cond ((or (= prev 0) (/= (aref *sy-aux* idx) (thread-current)))
+                       (w32-set-last-error 288) 0) ; ERROR_NOT_OWNER
+                      (t (setf (aref *sy-state* idx) (- prev 1))
+                         (when (= (aref *sy-state* idx) 0)
+                           (setf (aref *sy-aux* idx) 0)
+                           (thread-wake +wait-objects+ 0))
+                         1)))))))
 
 (defun kb-create-sem-w (initial max-cnt name-w access)
   (declare (type s32 initial max-cnt) (type u64 name-w) (type u32 access))
@@ -866,8 +866,8 @@
                     (declare (type u32 tid) (type u64 at))
                     (if (and (/= alertable 0) (= (sy-alert-take tid) 1))
                         (progn (sy-done tid) #xC0)
-                        (let ((sat 0) (res 0))
-                          (declare (type u32 sat res))
+                        (let ((sat 0) (res 0) (ab 0))
+                          (declare (type u32 sat res ab))
                           (if (/= wait-all 0)
                               (let ((ok 1))
                                 (declare (type u32 ok))
@@ -876,13 +876,15 @@
                                 (when (= ok 1)
                                   (dotimes (i count)
                                     (let ((h (aref *sy-wt-h* i)))
-                                      (when (/= (obj-kind h) +obj-thread+) (sy-take (obj-payload h) tid))))
-                                  (setq sat 1 res 0)))
+                                      (when (and (/= (obj-kind h) +obj-thread+) (= (sy-take (obj-payload h) tid) 1))
+                                        (setq ab 1))))
+                                  (setq sat 1 res (if (= ab 1) +status-abandoned-wait-0+ 0))))
                               (dotimes (i count)
                                 (when (and (= sat 0) (= (kb-wait-handle-ready (aref *sy-wt-h* i)) 1))
                                   (let ((h (aref *sy-wt-h* i)))
-                                    (when (/= (obj-kind h) +obj-thread+) (sy-take (obj-payload h) tid)))
-                                  (setq sat 1 res i))))
+                                    (when (and (/= (obj-kind h) +obj-thread+) (= (sy-take (obj-payload h) tid) 1))
+                                      (setq ab 1)))
+                                  (setq sat 1 res (if (= ab 1) (+ +status-abandoned-wait-0+ i) i)))))
                           (if (= sat 1)
                               (progn (sy-done tid) res)
                               (let ((us (nt-timeout-usec at)))
@@ -892,7 +894,7 @@
 ;;; ---- Files / Console / Pipes ([PROTON-WINE] dlls/kernelbase/file.c, console.c) ----
 
 (defun kb-create-file-w (name-w access sharing creation attrs)
-  (declare (type u64 name-w) (type u32 access sharing creation attrs) (ignorable sharing))
+  (declare (type u64 name-w) (type u32 access sharing creation attrs))
   (cond ((= name-w 0) (w32-set-last-error 3) #xFFFFFFFFFFFFFFFF)
         (t
          (let ((disp (cond ((= creation 1) 2)  ; CREATE_NEW -> FILE_CREATE
@@ -915,7 +917,7 @@
                    (setq opts (logior opts #x1000)))
                  (when (= (logand attrs #x02000000) 0) ; not FILE_FLAG_BACKUP_SEMANTICS
                    (setq opts (logior opts #x40))) ; FILE_NON_DIRECTORY_FILE
-                 (let ((st (file-open hbuf access oa io disp opts)))
+                 (let ((st (file-open hbuf access oa io sharing disp opts)))
                    (declare (type u32 st))
                    (cond ((/= st 0) (w32-set-ntstatus st) #xFFFFFFFFFFFFFFFF)
                          (t
@@ -1116,7 +1118,7 @@
                   (nbytes (kb-dos-to-nt-w path-w ntb 4000))
                   (oa (kb-init-oa (kb-oa) (kb-us) ntb nbytes))
                   (hbuf (kb-hout))
-                  (st (file-open hbuf #x100001 oa (kb-io) 2 1))) ; FILE_CREATE, FILE_DIRECTORY_FILE
+                  (st (file-open hbuf #x100001 oa (kb-io) 7 2 1))) ; FILE_CREATE, FILE_DIRECTORY_FILE
              (declare (type u64 ntb oa hbuf) (type u32 nbytes st))
              (if (= st 0)
                  (progn (obj-close (mem-read 64 hbuf :le)) 1)
@@ -1214,7 +1216,7 @@
              (let* ((nbytes (kb-dos-to-nt-w dir-w ntb 2000))
                     (oa (kb-init-oa (kb-oa) (kb-us) ntb nbytes))
                     (hbuf (kb-hout))
-                    (st (file-open hbuf #x100001 oa (kb-io) 1 1))) ; OPEN, FILE_DIRECTORY_FILE
+                    (st (file-open hbuf #x100001 oa (kb-io) 7 1 1))) ; OPEN, FILE_DIRECTORY_FILE
                (declare (type u64 oa hbuf) (type u32 nbytes st))
                (if (/= st 0)
                    (progn (w32-set-ntstatus st) #xFFFFFFFFFFFFFFFF)
