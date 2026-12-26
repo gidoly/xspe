@@ -177,6 +177,15 @@
     (declare (type s64 span num))
     (wrap 32 (+ rmin (floor num 65535)))))
 
+(defun di-scale-trigger (v rmin rmax)
+  "Map host trigger axis V (0..32767) into [RMIN, RMAX]"
+  (declare (type s32 v rmin rmax))
+  (let* ((clamped (max 0 (min 32767 v)))
+         (span (- (the s64 rmax) (the s64 rmin)))
+         (num (* (the s64 clamped) span)))
+    (declare (type s32 clamped) (type s64 span num))
+    (wrap 32 (+ rmin (floor num 32767)))))
+
 (defun di-pov-of (buttons)
   (declare (type u64 buttons))
   (let ((u (if (logbitp 4 buttons) 1 0)) (r (if (logbitp 5 buttons) 1 0))
@@ -352,29 +361,33 @@
              +di-ok+))))
 
 (defwin32-stdcall "$di8dev$Acquire" :ret :u64 :args ((this :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (when (< s +di-dev-max+) (setf (aref *di-dev-acq* s) 1))
-    +di-ok+))
+  (if (= this 0) +di-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (when (< s +di-dev-max+) (setf (aref *di-dev-acq* s) 1))
+        +di-ok+)))
 
 (defwin32-stdcall "$di8dev$Unacquire" :ret :u64 :args ((this :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (when (< s +di-dev-max+) (setf (aref *di-dev-acq* s) 0))
-    +di-ok+))
+  (if (= this 0) +di-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (when (< s +di-dev-max+) (setf (aref *di-dev-acq* s) 0))
+        +di-ok+)))
 
 (defwin32-stdcall "$di8dev$Poll" :ret :u64 :args ((this :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (when (and (< s +di-dev-max+) (= (aref *di-dev-kind* s) +di-kind-pad+))
-      (host-hid-sample (aref *di-dev-pad* s)))
-    +di-ok+))
+  (if (= this 0) +di-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (when (and (< s +di-dev-max+) (= (aref *di-dev-kind* s) +di-kind-pad+))
+          (host-hid-sample (aref *di-dev-pad* s)))
+        +di-ok+)))
 
 (defwin32-stdcall "$di8dev$SetDataFormat" :ret :u64 :args ((this :addr) (df :addr))
   (if (or (= this 0) (= df 0)) +di-e-invalidarg+ +di-ok+))
 
 (defwin32-stdcall "$di8dev$SetCooperativeLevel" :ret :u64 :args ((this :addr) (hwnd :addr) (flags :u32))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (when (< s +di-dev-max+)
-      (setf (aref *di-dev-hwnd* s) hwnd (aref *di-dev-coop* s) (wrap 32 flags)))
-    +di-ok+))
+  (if (= this 0) +di-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (when (< s +di-dev-max+)
+          (setf (aref *di-dev-hwnd* s) hwnd (aref *di-dev-coop* s) (wrap 32 flags)))
+        +di-ok+)))
 
 (defwin32-stdcall "$di8dev$GetDeviceState" :ret :u64 :args ((this :addr) (cb :u32) (data :addr))
   (cond ((or (= this 0) (= data 0) (= cb 0)) +di-e-invalidarg+)
@@ -415,10 +428,10 @@
                           (when (logbitp 32 st)
                             (mem-write 32 data (di-scale-axis (host-hid-axis p hid-lx) rmin rmax) :le)
                             (mem-write 32 (+ data 4) (di-scale-axis (host-hid-axis p hid-ly) rmin rmax) :le)
-                            (mem-write 32 (+ data 8) (di-scale-axis (host-hid-axis p hid-lt) rmin rmax) :le)
+                            (mem-write 32 (+ data 8) (di-scale-trigger (host-hid-axis p hid-lt) rmin rmax) :le)
                             (mem-write 32 (+ data 12) (di-scale-axis (host-hid-axis p hid-rx) rmin rmax) :le)
                             (mem-write 32 (+ data 16) (di-scale-axis (host-hid-axis p hid-ry) rmin rmax) :le)
-                            (mem-write 32 (+ data 20) (di-scale-axis (host-hid-axis p hid-rt) rmin rmax) :le)
+                            (mem-write 32 (+ data 20) (di-scale-trigger (host-hid-axis p hid-rt) rmin rmax) :le)
                             (mem-write 32 (+ data 32) (di-pov-of st) :le)
                             (dotimes (b 16)
                               (mem-write 8 (+ data 48 b) (if (logbitp b st) #x80 0)))))))))

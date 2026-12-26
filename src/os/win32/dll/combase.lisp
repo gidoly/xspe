@@ -48,6 +48,7 @@
 (defun com-alloc (size)
   "Allocate SIZE bytes of guest memory with a 16-byte header for CoTaskMem* / RpcString* / KnownFolder."
   (declare (type u64 size))
+  (when (> size #x7FFFFFFFFFFF0000) (return-from com-alloc 0))
   (let* ((sz (max 1 size))
          (base (vm-alloc (+ 16 sz))))
     (declare (type u64 sz base))
@@ -74,8 +75,9 @@
   (declare (type u64 ptr size))
   (cond ((= ptr 0) (com-alloc size))
         ((= size 0) (com-free ptr) 0)
+        ((< ptr 16) 0)
         (t (let* ((old-base (- ptr 16))
-                  (old-sz (if (and (>= ptr 16) (= (mem-read 32 old-base :le) +com-alloc-magic+))
+                  (old-sz (if (= (mem-read 32 old-base :le) +com-alloc-magic+)
                               (mem-read 64 (+ old-base 8) :le)
                               0))
                   (np (com-alloc size)))

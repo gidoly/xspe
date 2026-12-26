@@ -10619,7 +10619,6 @@ code is never translated or copied. Cite the file and the commit.
 - **[MSDOCS-AVRT]** Microsoft Learn. *Multimedia Class Scheduler Service (`avrt.dll`)* *(unverified: online API reference, facts only)*.
 - **[MSDOCS-MF]** Microsoft Learn. *Media Foundation Platform APIs (`mfplat.dll`)* *(unverified: online API reference, facts only)*.
 - **[RFC1321]** R. Rivest. *The MD5 Message-Digest Algorithm*, RFC 1321, April 1992. Used for `src/os/win32/dll/{advapi32,bcrypt}.lisp`.
-- **[RFC2104]** H. Krawczyk, M. Bellare, R. Canetti. *HMAC: Keyed-Hashing for Message Authentication*, RFC 2104, February 1997. Used for `src/os/win32/dll/bcrypt.lisp`.
 - **[RFC2898]** B. Kaliski. *PKCS #5: Password-Based Cryptography Specification Version 2.0*, RFC 2898, September 2000. Used for `src/os/win32/dll/bcrypt.lisp`.
 - **[RFC4122]** P. Leach, M. Mealling, R. Salz. *A Universally Unique IDentifier (UUID) URN Namespace*, RFC 4122, July 2005. Used for `src/os/win32/dll/{combase,rpcrt4}.lisp`.
 

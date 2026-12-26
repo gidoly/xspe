@@ -421,8 +421,13 @@
 (defun adv-reg-delete-tree-idx (k)
   "Recursively remove key index K and all its descendants."
   (declare (type (signed-byte 32) k))
-  (loop while (>= (reg-nth-child k 0) 0)
-        do (adv-reg-delete-tree-idx (reg-nth-child k 0)))
+  (let ((prev -1) (guard 0))
+    (declare (type (signed-byte 32) prev) (type u32 guard))
+    (loop while (and (< guard 256) (>= (reg-nth-child k 0) 0) (/= (reg-nth-child k 0) prev)) do
+      (let ((c (reg-nth-child k 0)))
+        (declare (type (signed-byte 32) c))
+        (setq prev c guard (+ guard 1))
+        (adv-reg-delete-tree-idx c))))
   (let ((h (obj-new +adv-obj-key+ (wrap 32 k) #xF003F)))
     (declare (type u64 h))
     (when (/= h 0) (reg-delete-key-handle h) (obj-close h)))

@@ -186,7 +186,7 @@
 (defwin32-stdcall "GetCurrentProcessExplicitAppUserModelID" :ret :i32 :args ((appid :addr)) :win-ret win-hresult :win-args (win-wchar**)
   (cond ((= appid 0) +shc-hr-invalidarg+)
         ((= *shc-appid-len* 0) (mem-write 64 appid 0 :le) +shc-hr-fail+)
-        (t (let ((buf (vm-alloc (* 2 (+ *shc-appid-len* 1)))))
+        (t (let ((buf (com-alloc (* 2 (+ *shc-appid-len* 1)))))
              (declare (type u64 buf))
              (if (= buf 0)
                  #x8007000E

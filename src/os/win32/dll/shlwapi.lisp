@@ -375,7 +375,7 @@
                      (= (ws-char-at src (+ i 1) wide) 88)))
             (progn
               (setq i (+ i 2))
-              (loop while (/= (ws-hex-digit (ws-char-at src i wide)) 255) do
+              (loop while (< (ws-hex-digit (ws-char-at src i wide)) 16) do
                 (setq val (wrap 32 (+ (* val 16) (ws-hex-digit (ws-char-at src i wide))))
                       got 1 i (+ i 1))))
             (loop while (let ((c (ws-char-at src i wide))) (and (>= c 48) (<= c 57))) do
@@ -490,27 +490,33 @@
   (shlw-strcmp-n wstr1 wstr2 #x7FFFFFFF 1 1))
 
 (defwin32-stdcall "StrCmpNIA" :ret :i32 :args ((str1 :addr) (str2 :addr) (long3 :i32)) :win-ret win-int :win-args (win-lpcstr win-lpcstr win-int)
-  (if (<= long3 0) 0 (shlw-strcmp-n str1 str2 (wrap 32 long3) 0 1)))
+  (let ((n (sext 32 (wrap 32 long3))))
+    (declare (type s32 n))
+    (if (<= n 0) 0 (shlw-strcmp-n str1 str2 (wrap 32 n) 0 1))))
 
 (defwin32-stdcall "StrCmpNIW" :ret :i32 :args ((wstr1 :addr) (wstr2 :addr) (long3 :i32)) :win-ret win-int :win-args (win-lpcwstr win-lpcwstr win-int)
-  (if (<= long3 0) 0 (shlw-strcmp-n wstr1 wstr2 (wrap 32 long3) 1 1)))
+  (let ((n (sext 32 (wrap 32 long3))))
+    (declare (type s32 n))
+    (if (<= n 0) 0 (shlw-strcmp-n wstr1 wstr2 (wrap 32 n) 1 1))))
 
 (defwin32-stdcall "StrCpyNW" :ret :addr :args ((ptr1 :addr) (wstr2 :addr) (long3 :i32)) :win-ret win-lpwstr :win-args (win-lpwstr win-lpcwstr win-int)
-  (when (and (/= ptr1 0) (> long3 0))
-    (let ((lim (wrap 32 (- long3 1))) (i 0))
-      (declare (type u32 lim i))
-      (when (/= wstr2 0)
-        (loop while (and (< i lim) (/= (mem-read 16 (+ wstr2 (* 2 i)) :le) 0)) do
-          (mem-write 16 (+ ptr1 (* 2 i)) (mem-read 16 (+ wstr2 (* 2 i)) :le) :le)
-          (setq i (+ i 1))))
-      (mem-write 16 (+ ptr1 (* 2 i)) 0 :le)))
+  (let ((n (sext 32 (wrap 32 long3))))
+    (declare (type s32 n))
+    (when (and (/= ptr1 0) (> n 0))
+      (let ((lim (wrap 32 (- n 1))) (i 0))
+        (declare (type u32 lim i))
+        (when (/= wstr2 0)
+          (loop while (and (< i lim) (/= (mem-read 16 (+ wstr2 (* 2 i)) :le) 0)) do
+            (mem-write 16 (+ ptr1 (* 2 i)) (mem-read 16 (+ wstr2 (* 2 i)) :le) :le)
+            (setq i (+ i 1))))
+        (mem-write 16 (+ ptr1 (* 2 i)) 0 :le))))
   ptr1)
 
 (defwin32-stdcall "StrCatBuffA" :ret :addr :args ((str1 :addr) (str2 :addr) (long3 :i32)) :win-ret win-lpstr :win-args (win-lpstr win-lpcstr win-int)
-  (shlw-strcat-buff str1 str2 long3 0))
+  (shlw-strcat-buff str1 str2 (sext 32 (wrap 32 long3)) 0))
 
 (defwin32-stdcall "StrCatBuffW" :ret :addr :args ((wstr1 :addr) (wstr2 :addr) (long3 :i32)) :win-ret win-lpwstr :win-args (win-lpwstr win-lpcwstr win-int)
-  (shlw-strcat-buff wstr1 wstr2 long3 1))
+  (shlw-strcat-buff wstr1 wstr2 (sext 32 (wrap 32 long3)) 1))
 
 (defwin32-stdcall "StrToIntA" :ret :i32 :args ((str1 :addr)) :win-ret win-int :win-args (win-lpcstr)
   (let ((sc (+ (adv-scratch) #x6800)))

@@ -117,7 +117,7 @@
 (defparameter *u32-clip-r* 0)
 (defparameter *u32-clip-b* 0)
 
-(defun u32-scratch () (+ +buf-base+ #xA0000))
+(defun u32-scratch () (+ +buf-base+ #xD0000))
 
 ;;; ---- String & UNICODE_STRING helpers ----
 
@@ -1160,9 +1160,11 @@
                                        (when (= c 48) (setq zpad 1))
                                        (setq si (+ si 1))
                                        (setq c (if (/= wide 0) (mem-read 16 (+ spec (* 2 si)) :le) (mem-read 8 (+ spec si)))))
-                              ;; width
+                              ;; width (clamped to wsprintf 1024-char buffer bound)
                               (loop while (and (>= c 48) (<= c 57))
-                                    do (setq width (+ (* width 10) (- c 48)) si (+ si 1))
+                                    do (when (< width 1024)
+                                         (setq width (min 1024 (+ (* width 10) (- c 48)))))
+                                       (setq si (+ si 1))
                                        (setq c (if (/= wide 0) (mem-read 16 (+ spec (* 2 si)) :le) (mem-read 8 (+ spec si)))))
                               ;; precision (skip digits)
                               (when (= c 46)
@@ -1179,8 +1181,12 @@
                                     ((= c 104) (setq is-short 1 si (+ si 1)))
                                     ((= c 73)
                                      (setq si (+ si 1))
-                                     (when (= (if (/= wide 0) (mem-read 16 (+ spec (* 2 si)) :le) (mem-read 8 (+ spec si))) 54)
-                                       (setq is64 1 si (+ si 2)))))
+                                     (let ((c1 (if (/= wide 0) (mem-read 16 (+ spec (* 2 si)) :le) (mem-read 8 (+ spec si)))))
+                                       (declare (type u32 c1))
+                                       (when (= c1 54)
+                                         (let ((c2 (if (/= wide 0) (mem-read 16 (+ spec (* 2 (+ si 1))) :le) (mem-read 8 (+ spec (+ si 1))))))
+                                           (declare (type u32 c2))
+                                           (when (= c2 52) (setq is64 1 si (+ si 2))))))))
                               (setq c (if (/= wide 0) (mem-read 16 (+ spec (* 2 si)) :le) (mem-read 8 (+ spec si))))
                               (when (/= c 0) (setq si (+ si 1)))
                               (cond ((= c 37) (setq out (u32-fmt-putc dst out 37 wide)))
@@ -1188,7 +1194,9 @@
                                      (let* ((a (u32-fmt-arg argi is-va va-ptr))
                                             (sv (if (/= is64 0) (sext 64 a) (sext 64 (sext 32 (wrap 32 a)))))
                                             (neg (if (< sv 0) 1 0))
-                                            (uv (if (< sv 0) (wrap 64 (- sv)) (wrap 64 sv))))
+                                            (uv (cond ((and (/= is64 0) (= a #x8000000000000000)) #x8000000000000000)
+                                                      ((< sv 0) (wrap 64 (- sv)))
+                                                      (t (wrap 64 sv)))))
                                        (declare (type u64 a uv) (type s64 sv) (type u32 neg))
                                        (setq argi (+ argi 1)
                                              out (u32-fmt-uint dst out uv 10 0 width zpad left neg wide))))

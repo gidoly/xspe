@@ -28,6 +28,9 @@
                *concrt-cs-owner* *concrt-cs-count*
                *concrt-rw-writer* *concrt-rw-readers*
                *concrt-cv-gen*)
+         (type (simple-array (unsigned-byte 8) (64)) *concrt-wt-used* *concrt-wt-woken*)
+         (type (simple-array (unsigned-byte 32) (64)) *concrt-wt-tid*)
+         (type (simple-array (unsigned-byte 64) (64)) *concrt-wt-cv*)
          (type (simple-array (unsigned-byte 32) (16)) *concrt-def-policy*))
 
 (defparameter *concrt-base* 0)
@@ -42,6 +45,10 @@
 (defparameter *concrt-rw-readers* (make-array +concrt-slot-max+ :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *concrt-cv-used* (make-array +concrt-slot-max+ :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *concrt-cv-gen* (make-array +concrt-slot-max+ :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *concrt-wt-used* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *concrt-wt-woken* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *concrt-wt-tid* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *concrt-wt-cv* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *concrt-def-policy* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun concrt-ensure-init ()
@@ -51,6 +58,9 @@
             (aref *concrt-ev-used* i) 0 (aref *concrt-ev-sig* i) 0
             (aref *concrt-rw-used* i) 0 (aref *concrt-rw-writer* i) 0 (aref *concrt-rw-readers* i) 0
             (aref *concrt-cv-used* i) 0 (aref *concrt-cv-gen* i) 0))
+    (dotimes (i 64)
+      (setf (aref *concrt-wt-used* i) 0 (aref *concrt-wt-woken* i) 0
+            (aref *concrt-wt-tid* i) 0 (aref *concrt-wt-cv* i) 0))
     ;; Default SchedulerPolicy values ([WINESRC] dlls/concrt140/concrt140.c)
     (setf (aref *concrt-def-policy* 0) 0   ; SchedulerKind = ThreadScheduler
           (aref *concrt-def-policy* 1) 1   ; MaxConcurrency = 1
@@ -68,10 +78,48 @@
             *concrt-default-sched* (+ b #x100))
       (when (/= b 0)
         (mem-write 64 b +concrt-magic+ :le)
-        ;; Default scheduler object at +0x100: refcount at +0, id at +8
-        (mem-write 32 (+ b #x100) 1 :le)
-        (mem-write 32 (+ b #x108) 0 :le))))
+        ;; Concurrency::Scheduler vtable at +0x180 (13 virtual slots, MSVC ABI)
+        (macrolet ((crt-th (name) `(+ +thunk-base+ (* 16 (hle-resolve ,(import-key-of "concrt140.dll" name))))))
+          (let ((vt (+ b #x180)))
+            (declare (type (unsigned-byte 64) vt))
+            (mem-write 64 (+ vt 0)  (crt-th "$concrt$Sched$Dtor") :le)
+            (mem-write 64 (+ vt 8)  (crt-th "$concrt$Sched$Id") :le)
+            (mem-write 64 (+ vt 16) (crt-th "$concrt$Sched$NumVProcs") :le)
+            (mem-write 64 (+ vt 24) (crt-th "$concrt$Sched$GetPolicy") :le)
+            (mem-write 64 (+ vt 32) (crt-th "$concrt$Sched$Ref") :le)
+            (mem-write 64 (+ vt 40) (crt-th "$concrt$Sched$Release") :le)
+            (mem-write 64 (+ vt 48) (crt-th "$concrt$Sched$Noop") :le)
+            (mem-write 64 (+ vt 56) (crt-th "$concrt$Sched$Noop") :le)
+            (mem-write 64 (+ vt 64) (crt-th "$concrt$Sched$Zero") :le)
+            (mem-write 64 (+ vt 72) (crt-th "$concrt$Sched$Zero") :le)
+            (mem-write 64 (+ vt 80) (crt-th "$concrt$Sched$ScheduleTask") :le)
+            (mem-write 64 (+ vt 88) (crt-th "$concrt$Sched$ScheduleTask") :le)
+            (mem-write 64 (+ vt 96) (crt-th "$concrt$Sched$One") :le)
+            ;; Default scheduler object at +0x100: vtable at +0, refcount at +8, id at +12
+            (mem-write 64 (+ b #x100) vt :le)
+            (mem-write 32 (+ b #x108) 1 :le)
+            (mem-write 32 (+ b #x10C) 0 :le))))))
   *concrt-base*)
+
+(defwin32-cdecl "$concrt$Sched$Dtor" :ret :addr :args ((this :addr) (flags :u32)) this)
+(defwin32-cdecl "$concrt$Sched$Id" :ret :u32 :args ((this :addr))
+  (if (= this 0) 0 (mem-read 32 (+ this 12) :le)))
+(defwin32-cdecl "$concrt$Sched$NumVProcs" :ret :u32 :args ((this :addr)) 1)
+(defwin32-cdecl "$concrt$Sched$GetPolicy" :ret :addr :args ((this :addr) (sret :addr))
+  (when (/= sret 0) (concrt-policy-init sret)) sret)
+(defwin32-cdecl "$concrt$Sched$Ref" :ret :u32 :args ((this :addr))
+  (if (= this 0) 0
+      (let ((n (wrap 32 (+ (mem-read 32 (+ this 8) :le) 1))))
+        (mem-write 32 (+ this 8) n :le) n)))
+(defwin32-cdecl "$concrt$Sched$Release" :ret :u32 :args ((this :addr))
+  (if (= this 0) 0
+      (let* ((c (mem-read 32 (+ this 8) :le)) (n (if (> c 1) (- c 1) 1)))
+        (mem-write 32 (+ this 8) n :le) n)))
+(defwin32-cdecl "$concrt$Sched$Noop" :ret :void :args ((this :addr)) nil)
+(defwin32-cdecl "$concrt$Sched$Zero" :ret :addr :args ((this :addr)) 0)
+(defwin32-cdecl "$concrt$Sched$One" :ret :u8 :args ((this :addr)) 1)
+(defwin32-cdecl "$concrt$Sched$ScheduleTask" :ret :void :args ((this :addr) (proc :addr) (data :addr))
+  (when (/= proc 0) (guest-call proc data 0 0 0)) nil)
 
 ;;; ---- critical_section & BlockingLock / PPLLock ----------------------------------------------------
 
@@ -139,7 +187,9 @@
         (t
          (let ((us (if (= (wrap 32 ms) +concrt-timeout+) 0 (* (wrap 32 ms) 1000))))
            (declare (type (unsigned-byte 64) us))
-           (if (= (thread-block +wait-keyed+ obj us) 1) 0 1)))))
+           (if (= (thread-block +wait-keyed+ obj us) 1)
+               0
+               (concrt-cs-try-lock obj reentrant))))))
 
 (defun concrt-cs-unlock (obj)
   (declare (type (unsigned-byte 64) obj))
@@ -360,33 +410,93 @@
     (when (/= obj 0) (mem-write 64 obj 0 :le)))
   nil)
 
+(defun concrt-wt-find (tid)
+  (declare (type (unsigned-byte 32) tid))
+  (let ((r 64))
+    (declare (type (unsigned-byte 32) r))
+    (dotimes (i 64)
+      (when (and (= r 64) (= (aref *concrt-wt-used* i) 1) (= (aref *concrt-wt-tid* i) tid))
+        (setq r (wrap 32 i))))
+    r))
+
+(defun concrt-wt-alloc (tid cv)
+  (declare (type (unsigned-byte 32) tid) (type (unsigned-byte 64) cv))
+  (let ((r 64))
+    (declare (type (unsigned-byte 32) r))
+    (dotimes (i 64)
+      (when (and (= r 64) (= (aref *concrt-wt-used* i) 0))
+        (setq r (wrap 32 i))))
+    (when (< r 64)
+      (setf (aref *concrt-wt-used* r) 1
+            (aref *concrt-wt-woken* r) 0
+            (aref *concrt-wt-tid* r) tid
+            (aref *concrt-wt-cv* r) cv))
+    r))
+
 (defun concrt-cv-wait-for (cv cs ms)
   "atomic unlock CS, wait for notify on CV or timeout MS, re-lock CS -> 1 signalled, 0 timed out"
   (declare (type (unsigned-byte 64) cv cs ms))
-  (let ((s (concrt-cv-slot cv)))
-    (declare (type (unsigned-byte 32) s))
-    (cond ((thread-timed-out-p)
-           (concrt-cs-lock-for cs +concrt-timeout+ 0)
-           0)
-          ((and (< s +concrt-slot-max+) (/= (aref *concrt-cv-gen* s) 0))
-           (setf (aref *concrt-cv-gen* s) (- (aref *concrt-cv-gen* s) 1))
-           (concrt-cs-lock-for cs +concrt-timeout+ 0)
-           1)
-          (t
-           (concrt-cs-unlock cs)
-           (let ((us (if (= (wrap 32 ms) +concrt-timeout+) 0 (max 1 (* (wrap 32 ms) 1000)))))
-             (declare (type (unsigned-byte 64) us))
-             (if (= (thread-block +wait-keyed+ cv us) 1)
-                 1
-                 (progn (concrt-cs-lock-for cs +concrt-timeout+ 0) 0)))))))
+  (concrt-ensure-init)
+  (let* ((tid (thread-current))
+         (w (concrt-wt-find tid))
+         (us (if (= (wrap 32 ms) +concrt-timeout+) 0 (* (wrap 32 ms) 1000))))
+    (declare (type (unsigned-byte 32) tid w) (type (unsigned-byte 64) us))
+    (cond
+      ;; First entry: unlock CS once and enter keyed wait on CV
+      ((= w 64)
+       (cond ((= (wrap 32 ms) 0) 0)
+             (t
+              (setq w (concrt-wt-alloc tid cv))
+              (if (= w 64)
+                  0
+                  (progn
+                    (concrt-cs-unlock cs)
+                    (if (= (thread-block +wait-keyed+ cv us) 1)
+                        0
+                        (progn
+                          (setf (aref *concrt-wt-used* w) 0)
+                          (concrt-cs-try-lock cs 0)
+                          0)))))))
+      ;; Re-entry: woken or timed out -> reacquire CS (preserving woken/timeout across CS contention)
+      ((/= (aref *concrt-wt-woken* w) 0)
+       (if (= (concrt-cs-try-lock cs 0) 1)
+           (let ((res (if (= (aref *concrt-wt-woken* w) 1) 1 0)))
+             (declare (type (unsigned-byte 32) res))
+             (setf (aref *concrt-wt-used* w) 0)
+             res)
+           (if (= (thread-block +wait-keyed+ cs 0) 1)
+               0
+               (progn (setf (aref *concrt-wt-used* w) 0) 0))))
+      ;; Re-entry still waiting: check timeout or re-block on CV
+      ((thread-timed-out-p)
+       (setf (aref *concrt-wt-woken* w) 2)
+       (if (= (concrt-cs-try-lock cs 0) 1)
+           (progn (setf (aref *concrt-wt-used* w) 0) 0)
+           (if (= (thread-block +wait-keyed+ cs 0) 1)
+               0
+               (progn (setf (aref *concrt-wt-used* w) 0) 0))))
+      (t
+       (if (= (thread-block +wait-keyed+ cv us) 1)
+           0
+           (progn
+             (setf (aref *concrt-wt-woken* w) 2)
+             (if (= (concrt-cs-try-lock cs 0) 1)
+                 (progn (setf (aref *concrt-wt-used* w) 0) 0)
+                 (progn (setf (aref *concrt-wt-used* w) 0) 0))))))))
 
 (defun concrt-cv-notify (cv all-p)
   (declare (type (unsigned-byte 64) cv) (type (unsigned-byte 32) all-p))
-  (let ((s (concrt-cv-slot cv)))
-    (declare (type (unsigned-byte 32) s))
-    (when (< s +concrt-slot-max+)
-      (setf (aref *concrt-cv-gen* s) (+ (aref *concrt-cv-gen* s) (if (= all-p 1) 8 1)))
-      (thread-wake +wait-keyed+ cv)))
+  (concrt-ensure-init)
+  (let ((woke 0))
+    (declare (type (unsigned-byte 32) woke))
+    (dotimes (i 64)
+      (when (and (= (aref *concrt-wt-used* i) 1)
+                 (= (aref *concrt-wt-woken* i) 0)
+                 (= (aref *concrt-wt-cv* i) cv)
+                 (or (= all-p 1) (= woke 0)))
+        (setf (aref *concrt-wt-woken* i) 1)
+        (setq woke (+ woke 1))))
+    (when (> woke 0) (thread-wake +wait-keyed+ cv)))
   nil)
 
 ;;; ---- _SpinWait<0/1> & SchedulerPolicy -------------------------------------------------------------

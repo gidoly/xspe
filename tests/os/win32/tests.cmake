@@ -206,6 +206,45 @@ add_test(NAME win32_vmpage COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win3
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/vm.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/vmpage.lisp
          ${CMAKE_CURRENT_LIST_DIR}/vmpage.lisp)
 set_tests_properties(win32_vmpage PROPERTIES PASS_REGULAR_EXPRESSION "PASS: page rights" FAIL_REGULAR_EXPRESSION "FAIL:")
+# - win32_audit5165: post-merge audit fixes for the 55 virtual DLLs (issue #5165)
+add_test(NAME win32_audit5165 COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
+         ${XSPE_CORE} ${XSPE_X86} ${XSPE_CORE_ADDRSPACE}
+         ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+         ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp
+         ${XSPE_STEPS}
+         ${PROJECT_SOURCE_DIR}/src/core/crypto/aes-modes.lisp
+         ${PROJECT_SOURCE_DIR}/src/core/crypto/crc-modes.lisp
+         ${PROJECT_SOURCE_DIR}/src/core/crypto/aes-gcm.lisp
+         ${PROJECT_SOURCE_DIR}/src/lib/hidkeys.lisp ${PROJECT_SOURCE_DIR}/src/lib/hid.lisp
+         ${PROJECT_SOURCE_DIR}/src/sys/x64/package.lisp ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp
+         ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/pe.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/package.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/win32.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/types.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/thread.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/context.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/vm.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/sync.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/file.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/pipe.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/reg.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/sysinfo.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/wnd.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/msg.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/disp.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/dlls.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/process.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/ntdll.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/kernelbase.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/kernel32.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/advapi32.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/bcrypt.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/ws2_32.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/shlwapi.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/user32.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/ucrtbase.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/combase.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/oleaut32.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/crypt32.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/mfplat.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/concrt140.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/dll/dinput8.lisp
+         ${CMAKE_CURRENT_LIST_DIR}/audit5165.lisp)
+set_tests_properties(win32_audit5165 PROPERTIES PASS_REGULAR_EXPRESSION "PASS: win32 audit 5165" FAIL_REGULAR_EXPRESSION "FAIL:")
 # - win32_smoke: a minimal PE32+ executable built by mkwin32.c runs in the win32 kit with virtual DLLs
 #   (API-set import, stdout via WriteFile, exit status 42) and a faulting executable exits non-zero
 if(XSPE_MACHINE STREQUAL "win32" AND TARGET ${XSPE_PREFIX})

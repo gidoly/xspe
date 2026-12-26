@@ -345,12 +345,96 @@
 
 (defwin32-stdcall "MFHeapFree" :ret :void :args ((p :addr)) :win-ret win-void :win-args (win-void*) nil)
 
+(defun mfp-u64-abs (x)
+  "Unsigned magnitude of two's-complement s64 X as u64 without signed negation trap."
+  (declare (type u64 x))
+  (cond ((= x 0) 0)
+        ((/= (ash x -63) 0) (+ (logxor x #xFFFFFFFFFFFFFFFF) 1))
+        (t x)))
+
+(defun mfp-muldiv-i64 (val num denom factor)
+  "128-bit intermediate (VAL * NUM + FACTOR) / DENOM with saturation, no s64/u64 overflow traps."
+  (declare (type u64 val num denom factor))
+  (let* ((na (if (/= (ash val -63) 0) 1 0))
+         (nb (if (/= (ash num -63) 0) 1 0))
+         (nc (if (/= (ash denom -63) 0) 1 0))
+         (nd (if (/= (ash factor -63) 0) 1 0))
+         (ua (mfp-u64-abs val))
+         (ub (mfp-u64-abs num))
+         (uc (mfp-u64-abs denom))
+         (ud (mfp-u64-abs factor))
+         (p-neg (logxor na nb)))
+    (declare (type u32 na nb nc nd p-neg) (type u64 ua ub uc ud))
+    ;; 64x64 -> 128-bit unsigned product (p-hi, p-lo) via 32-bit limbs
+    (let* ((a0 (logand ua #xFFFFFFFF))
+           (a1 (ash ua -32))
+           (b0 (logand ub #xFFFFFFFF))
+           (b1 (ash ub -32))
+           (p0 (* a0 b0))
+           (p1 (* a0 b1))
+           (p2 (* a1 b0))
+           (p3 (* a1 b1))
+           (mid (+ (ash p0 -32) (logand p1 #xFFFFFFFF) (logand p2 #xFFFFFFFF)))
+           (p-lo (logior (logand p0 #xFFFFFFFF) (ash (logand mid #xFFFFFFFF) 32)))
+           (p-hi (+ p3 (ash p1 -32) (ash p2 -32) (ash mid -32))))
+      (declare (type u64 a0 a1 b0 b1 p0 p1 p2 p3 mid p-lo p-hi))
+      (when (and (= p-hi 0) (= p-lo 0)) (setq p-neg 0))
+      ;; Add signed factor (nd, ud) to (p-neg, p-hi, p-lo)
+      (when (/= ud 0)
+        (if (= p-neg nd)
+            (let ((room (- #xFFFFFFFFFFFFFFFF p-lo)))
+              (declare (type u64 room))
+              (if (> ud room)
+                  (setq p-lo (- (- ud 1) room) p-hi (+ p-hi 1))
+                  (setq p-lo (+ p-lo ud))))
+            (cond ((> p-hi 0)
+                   (if (>= p-lo ud)
+                       (setq p-lo (- p-lo ud))
+                       (setq p-lo (+ p-lo (- #xFFFFFFFFFFFFFFFF ud) 1) p-hi (- p-hi 1))))
+                  ((>= p-lo ud)
+                   (setq p-lo (- p-lo ud)))
+                  (t
+                   (setq p-lo (- ud p-lo) p-neg nd)))))
+      (when (and (= p-hi 0) (= p-lo 0)) (setq p-neg 0))
+      (when (= uc 0)
+        (return-from mfp-muldiv-i64 (if (= p-neg 1) #x8000000000000000 #x7FFFFFFFFFFFFFFF)))
+      (let ((r-neg (logxor p-neg nc)))
+        (declare (type u32 r-neg))
+        (when (>= p-hi uc)
+          (return-from mfp-muldiv-i64 (if (= r-neg 1) #x8000000000000000 #x7FFFFFFFFFFFFFFF)))
+        ;; 128-bit by 64-bit unsigned long division (quotient fits in u64 since p-hi < uc)
+        (let ((rem p-hi) (lo p-lo) (q 0))
+          (declare (type u64 rem lo q))
+          (dotimes (bit 64)
+            (declare (ignorable bit))
+            (let ((top (ash rem -63)))
+              (declare (type u64 top))
+              (setq rem (logior (ash (logand rem #x7FFFFFFFFFFFFFFF) 1) (ash lo -63))
+                    lo (ash (logand lo #x7FFFFFFFFFFFFFFF) 1)
+                    q (ash (logand q #x7FFFFFFFFFFFFFFF) 1))
+              (when (or (= top 1) (>= rem uc))
+                (setq rem (if (= top 1) (+ rem (- #xFFFFFFFFFFFFFFFF uc) 1) (- rem uc))
+                      q (logior q 1)))))
+          (cond ((= q 0) 0)
+                ((= r-neg 0) (if (> q #x7FFFFFFFFFFFFFFF) #x7FFFFFFFFFFFFFFF q))
+                ((>= q #x8000000000000000) #x8000000000000000)
+                (t (+ (logxor q #xFFFFFFFFFFFFFFFF) 1))))))))
+
 (defwin32-stdcall "MFllMulDiv" :ret :i64 :args ((val :i64) (num :i64) (denom :i64) (factor :i64)) :win-ret win-longlong :win-args (win-longlong win-longlong win-longlong win-longlong)
-  (let ((a (sext 64 val)) (b (sext 64 num)) (c (sext 64 denom)) (d (sext 64 factor)))
-    (declare (type s64 a b c d))
-    (if (= c 0)
-        (wrap 64 #x7FFFFFFFFFFFFFFF)
-        (wrap 64 (truncate (+ (* a b) d) c)))))
+  (mfp-muldiv-i64 val num denom factor))
+
+(defun mfp-com-addref (obj)
+  "Call IUnknown::AddRef (vtable slot 1) on guest COM pointer OBJ."
+  (declare (type u64 obj))
+  (when (/= obj 0)
+    (let ((vt (mem-read 64 obj :le)))
+      (declare (type u64 vt))
+      (when (/= vt 0)
+        (let ((fn (mem-read 64 (+ vt 8) :le)))
+          (declare (type u64 fn))
+          (when (/= fn 0)
+            (guest-call fn obj 0 0 0))))))
+  nil)
 
 ;;; ---- COM vtable methods ----
 
@@ -422,7 +506,11 @@
           (t (let ((idx (mfp-kv-find s key)))
                (if (= idx +mfp-kv-per-attr+)
                    (progn (mem-write 64 out 0 :le) +mfp-e-attr-not-found+)
-                   (progn (mem-write 64 out (aref *mfp-kv-v0* (+ (* s +mfp-kv-per-attr+) idx)) :le) +mfp-s-ok+)))))))
+                   (let ((obj (aref *mfp-kv-v0* (+ (* s +mfp-kv-per-attr+) idx))))
+                     (declare (type u64 obj))
+                     (mem-write 64 out obj :le)
+                     (mfp-com-addref obj)
+                     +mfp-s-ok+)))))))
 
 (defwin32-stdcall "$mfp$Attr$SetUINT32" :ret :u64 :args ((this :addr) (key :addr) (val :u32))
   (let ((s (mfp-attr-slot-of this)))
@@ -444,7 +532,11 @@
 
 (defwin32-stdcall "$mfp$Attr$SetUnknown" :ret :u64 :args ((this :addr) (key :addr) (val :addr))
   (let ((s (mfp-attr-slot-of this)))
-    (if (or (= s +mfp-attr-max+) (= key 0)) +mfp-e-invalidarg+ (mfp-kv-put s key 13 val 0))))
+    (cond ((or (= s +mfp-attr-max+) (= key 0)) +mfp-e-invalidarg+)
+          (t (let ((hr (mfp-kv-put s key 13 val 0)))
+               (declare (type u64 hr))
+               (when (= hr +mfp-s-ok+) (mfp-com-addref val))
+               hr)))))
 
 (defwin32-stdcall "$mfp$Attr$DeleteItem" :ret :u64 :args ((this :addr) (key :addr))
   (let ((s (mfp-attr-slot-of this)))
@@ -485,141 +577,190 @@
 
 ;; IMFMediaBuffer
 (defwin32-stdcall "$mfp$Buf$Lock" :ret :u64 :args ((this :addr) (ppbuf :addr) (pmax :addr) (pcur :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (cond ((or (= this 0) (= ppbuf 0) (>= s +mfp-buf-max+)) +mfp-e-invalidarg+)
-          (t (mem-write 64 ppbuf (aref *mfp-b-mem* s) :le)
-             (when (/= pmax 0) (mem-write 32 pmax (aref *mfp-b-max* s) :le))
-             (when (/= pcur 0) (mem-write 32 pcur (aref *mfp-b-cur* s) :le))
-             +mfp-s-ok+))))
+  (if (or (= this 0) (= ppbuf 0))
+      +mfp-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (if (>= s +mfp-buf-max+)
+            +mfp-e-invalidarg+
+            (progn
+              (mem-write 64 ppbuf (aref *mfp-b-mem* s) :le)
+              (when (/= pmax 0) (mem-write 32 pmax (aref *mfp-b-max* s) :le))
+              (when (/= pcur 0) (mem-write 32 pcur (aref *mfp-b-cur* s) :le))
+              +mfp-s-ok+)))))
 
 (defwin32-stdcall "$mfp$Buf$GetCurrentLength" :ret :u64 :args ((this :addr) (out :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (if (or (= this 0) (= out 0) (>= s +mfp-buf-max+)) +mfp-e-invalidarg+
-        (progn (mem-write 32 out (aref *mfp-b-cur* s) :le) +mfp-s-ok+))))
+  (if (or (= this 0) (= out 0))
+      +mfp-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (if (>= s +mfp-buf-max+) +mfp-e-invalidarg+
+            (progn (mem-write 32 out (aref *mfp-b-cur* s) :le) +mfp-s-ok+)))))
 
 (defwin32-stdcall "$mfp$Buf$SetCurrentLength" :ret :u64 :args ((this :addr) (len :u32))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))) (n (wrap 32 len)))
-    (declare (type u32 s n))
-    (cond ((or (= this 0) (>= s +mfp-buf-max+) (> n (aref *mfp-b-max* s))) +mfp-e-invalidarg+)
-          (t (setf (aref *mfp-b-cur* s) n) +mfp-s-ok+))))
+  (if (= this 0)
+      +mfp-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))) (n (wrap 32 len)))
+        (declare (type u32 s n))
+        (cond ((or (>= s +mfp-buf-max+) (> n (aref *mfp-b-max* s))) +mfp-e-invalidarg+)
+              (t (setf (aref *mfp-b-cur* s) n) +mfp-s-ok+)))))
 
 (defwin32-stdcall "$mfp$Buf$GetMaxLength" :ret :u64 :args ((this :addr) (out :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (if (or (= this 0) (= out 0) (>= s +mfp-buf-max+)) +mfp-e-invalidarg+
-        (progn (mem-write 32 out (aref *mfp-b-max* s) :le) +mfp-s-ok+))))
+  (if (or (= this 0) (= out 0))
+      +mfp-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (if (>= s +mfp-buf-max+) +mfp-e-invalidarg+
+            (progn (mem-write 32 out (aref *mfp-b-max* s) :le) +mfp-s-ok+)))))
 
 ;; IMFSample
 (defwin32-stdcall "$mfp$Smp$GetSampleFlags" :ret :u64 :args ((this :addr) (out :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (if (or (= this 0) (= out 0) (>= s +mfp-smp-max+)) +mfp-e-invalidarg+
-        (progn (mem-write 32 out (aref *mfp-s-flags* s) :le) +mfp-s-ok+))))
+  (if (or (= this 0) (= out 0))
+      +mfp-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (if (>= s +mfp-smp-max+) +mfp-e-invalidarg+
+            (progn (mem-write 32 out (aref *mfp-s-flags* s) :le) +mfp-s-ok+)))))
 
 (defwin32-stdcall "$mfp$Smp$SetSampleFlags" :ret :u64 :args ((this :addr) (fl :u32))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (when (< s +mfp-smp-max+) (setf (aref *mfp-s-flags* s) (wrap 32 fl))) +mfp-s-ok+))
+  (when (/= this 0)
+    (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+      (when (< s +mfp-smp-max+) (setf (aref *mfp-s-flags* s) (wrap 32 fl)))))
+  +mfp-s-ok+)
 
 (defwin32-stdcall "$mfp$Smp$GetSampleTime" :ret :u64 :args ((this :addr) (out :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (if (or (= this 0) (= out 0) (>= s +mfp-smp-max+)) +mfp-e-invalidarg+
-        (progn (mem-write 64 out (wrap 64 (aref *mfp-s-time* s)) :le) +mfp-s-ok+))))
+  (if (or (= this 0) (= out 0))
+      +mfp-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (if (>= s +mfp-smp-max+) +mfp-e-invalidarg+
+            (progn (mem-write 64 out (wrap 64 (aref *mfp-s-time* s)) :le) +mfp-s-ok+)))))
 
 (defwin32-stdcall "$mfp$Smp$SetSampleTime" :ret :u64 :args ((this :addr) (tm :i64))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (when (< s +mfp-smp-max+) (setf (aref *mfp-s-time* s) (sext 64 tm))) +mfp-s-ok+))
+  (when (/= this 0)
+    (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+      (when (< s +mfp-smp-max+) (setf (aref *mfp-s-time* s) (sext 64 tm)))))
+  +mfp-s-ok+)
 
 (defwin32-stdcall "$mfp$Smp$GetSampleDuration" :ret :u64 :args ((this :addr) (out :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (if (or (= this 0) (= out 0) (>= s +mfp-smp-max+)) +mfp-e-invalidarg+
-        (progn (mem-write 64 out (wrap 64 (aref *mfp-s-dur* s)) :le) +mfp-s-ok+))))
+  (if (or (= this 0) (= out 0))
+      +mfp-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (if (>= s +mfp-smp-max+) +mfp-e-invalidarg+
+            (progn (mem-write 64 out (wrap 64 (aref *mfp-s-dur* s)) :le) +mfp-s-ok+)))))
 
 (defwin32-stdcall "$mfp$Smp$SetSampleDuration" :ret :u64 :args ((this :addr) (dur :i64))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (when (< s +mfp-smp-max+) (setf (aref *mfp-s-dur* s) (sext 64 dur))) +mfp-s-ok+))
+  (when (/= this 0)
+    (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+      (when (< s +mfp-smp-max+) (setf (aref *mfp-s-dur* s) (sext 64 dur)))))
+  +mfp-s-ok+)
 
 (defwin32-stdcall "$mfp$Smp$GetBufferCount" :ret :u64 :args ((this :addr) (out :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (if (or (= this 0) (= out 0) (>= s +mfp-smp-max+)) +mfp-e-invalidarg+
-        (progn (mem-write 32 out (aref *mfp-s-nbuf* s) :le) +mfp-s-ok+))))
+  (if (or (= this 0) (= out 0))
+      +mfp-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (if (>= s +mfp-smp-max+) +mfp-e-invalidarg+
+            (progn (mem-write 32 out (aref *mfp-s-nbuf* s) :le) +mfp-s-ok+)))))
 
 (defwin32-stdcall "$mfp$Smp$GetBufferByIndex" :ret :u64 :args ((this :addr) (idx :u32) (out :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))) (ix (wrap 32 idx)))
-    (declare (type u32 s ix))
-    (cond ((or (= this 0) (= out 0) (>= s +mfp-smp-max+) (>= ix (aref *mfp-s-nbuf* s))) +mfp-e-invalidarg+)
-          (t (let ((b (aref *mfp-s-bufs* (+ (* s 8) ix))))
-               (mem-write 64 out b :le)
-               (when (/= b 0) (mem-write 64 (+ b 16) (wrap 64 (+ (mem-read 64 (+ b 16) :le) 1)) :le))
-               +mfp-s-ok+)))))
+  (if (or (= this 0) (= out 0))
+      +mfp-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))) (ix (wrap 32 idx)))
+        (declare (type u32 s ix))
+        (cond ((or (>= s +mfp-smp-max+) (>= ix (aref *mfp-s-nbuf* s))) +mfp-e-invalidarg+)
+              (t (let ((b (aref *mfp-s-bufs* (+ (* s 8) ix))))
+                   (mem-write 64 out b :le)
+                   (mfp-com-addref b)
+                   +mfp-s-ok+))))))
 
 (defwin32-stdcall "$mfp$Smp$ConvertToContiguous" :ret :u64 :args ((this :addr) (out :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (cond ((or (= this 0) (= out 0) (>= s +mfp-smp-max+) (= (aref *mfp-s-nbuf* s) 0)) +mfp-e-invalidarg+)
-          (t (let ((b (aref *mfp-s-bufs* (* s 8))))
-               (mem-write 64 out b :le)
-               (when (/= b 0) (mem-write 64 (+ b 16) (wrap 64 (+ (mem-read 64 (+ b 16) :le) 1)) :le))
-               +mfp-s-ok+)))))
+  (if (or (= this 0) (= out 0))
+      +mfp-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (cond ((or (>= s +mfp-smp-max+) (= (aref *mfp-s-nbuf* s) 0)) +mfp-e-invalidarg+)
+              (t (let ((b (aref *mfp-s-bufs* (* s 8))))
+                   (mem-write 64 out b :le)
+                   (mfp-com-addref b)
+                   +mfp-s-ok+))))))
 
 (defwin32-stdcall "$mfp$Smp$AddBuffer" :ret :u64 :args ((this :addr) (buf :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (cond ((or (= this 0) (= buf 0) (>= s +mfp-smp-max+) (>= (aref *mfp-s-nbuf* s) 8)) +mfp-e-invalidarg+)
-          (t (let ((n (aref *mfp-s-nbuf* s)))
-               (setf (aref *mfp-s-bufs* (+ (* s 8) n)) buf (aref *mfp-s-nbuf* s) (+ n 1)))
-             +mfp-s-ok+))))
+  (if (or (= this 0) (= buf 0))
+      +mfp-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (cond ((or (>= s +mfp-smp-max+) (>= (aref *mfp-s-nbuf* s) 8)) +mfp-e-invalidarg+)
+              (t (let ((n (aref *mfp-s-nbuf* s)))
+                   (setf (aref *mfp-s-bufs* (+ (* s 8) n)) buf (aref *mfp-s-nbuf* s) (+ n 1)))
+                 (mfp-com-addref buf)
+                 +mfp-s-ok+)))))
 
 (defwin32-stdcall "$mfp$Smp$RemoveBufferByIndex" :ret :u64 :args ((this :addr) (idx :u32))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))) (ix (wrap 32 idx)))
-    (declare (type u32 s ix))
-    (cond ((or (= this 0) (>= s +mfp-smp-max+) (>= ix (aref *mfp-s-nbuf* s))) +mfp-e-invalidarg+)
-          (t (let ((n (- (aref *mfp-s-nbuf* s) 1)))
-               (declare (type u32 n))
-               (loop for j of-type u32 from ix below n
-                     do (setf (aref *mfp-s-bufs* (+ (* s 8) j)) (aref *mfp-s-bufs* (+ (* s 8) j 1))))
-               (setf (aref *mfp-s-nbuf* s) n))
-             +mfp-s-ok+))))
+  (if (= this 0)
+      +mfp-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))) (ix (wrap 32 idx)))
+        (declare (type u32 s ix))
+        (cond ((or (>= s +mfp-smp-max+) (>= ix (aref *mfp-s-nbuf* s))) +mfp-e-invalidarg+)
+              (t (let ((n (- (aref *mfp-s-nbuf* s) 1)))
+                   (declare (type u32 n))
+                   (loop for j of-type u32 from ix below n
+                         do (setf (aref *mfp-s-bufs* (+ (* s 8) j)) (aref *mfp-s-bufs* (+ (* s 8) j 1))))
+                   (setf (aref *mfp-s-nbuf* s) n))
+                 +mfp-s-ok+)))))
 
 (defwin32-stdcall "$mfp$Smp$RemoveAllBuffers" :ret :u64 :args ((this :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (when (< s +mfp-smp-max+) (setf (aref *mfp-s-nbuf* s) 0)) +mfp-s-ok+))
+  (when (/= this 0)
+    (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+      (when (< s +mfp-smp-max+) (setf (aref *mfp-s-nbuf* s) 0))))
+  +mfp-s-ok+)
 
 (defwin32-stdcall "$mfp$Smp$GetTotalLength" :ret :u64 :args ((this :addr) (out :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (cond ((or (= this 0) (= out 0) (>= s +mfp-smp-max+)) +mfp-e-invalidarg+)
-          (t (let ((tot 0))
-               (declare (type u32 tot))
-               (dotimes (i (aref *mfp-s-nbuf* s))
-                 (let* ((b (aref *mfp-s-bufs* (+ (* s 8) i)))
-                        (bs (if (/= b 0) (wrap 32 (mem-read 64 (+ b 8) :le)) +mfp-buf-max+)))
-                   (when (< bs +mfp-buf-max+) (setq tot (wrap 32 (+ tot (aref *mfp-b-cur* bs)))))))
-               (mem-write 32 out tot :le)
-               +mfp-s-ok+)))))
+  (if (or (= this 0) (= out 0))
+      +mfp-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (cond ((>= s +mfp-smp-max+) +mfp-e-invalidarg+)
+              (t (let ((tot 0))
+                   (declare (type u32 tot))
+                   (dotimes (i (aref *mfp-s-nbuf* s))
+                     (let* ((b (aref *mfp-s-bufs* (+ (* s 8) i)))
+                            (bs (if (and (/= b 0) (= (mem-read 64 b :le) *mfp-vt-buf*))
+                                    (wrap 32 (mem-read 64 (+ b 8) :le))
+                                    +mfp-buf-max+)))
+                       (when (< bs +mfp-buf-max+) (setq tot (wrap 32 (+ tot (aref *mfp-b-cur* bs)))))))
+                   (mem-write 32 out tot :le)
+                   +mfp-s-ok+))))))
 
 ;; IMFAsyncResult
 (defwin32-stdcall "$mfp$AR$GetState" :ret :u64 :args ((this :addr) (out :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (cond ((or (= this 0) (= out 0) (>= s +mfp-ar-max+)) +mfp-e-invalidarg+)
-          (t (let ((st (aref *mfp-ar-state* s)))
-               (mem-write 64 out st :le)
-               (when (/= st 0) (mem-write 64 (+ st 16) (wrap 64 (+ (mem-read 64 (+ st 16) :le) 1)) :le))
-               +mfp-s-ok+)))))
+  (if (or (= this 0) (= out 0))
+      +mfp-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (if (>= s +mfp-ar-max+)
+            +mfp-e-invalidarg+
+            (let ((st (aref *mfp-ar-state* s)))
+              (mem-write 64 out st :le)
+              (mfp-com-addref st)
+              +mfp-s-ok+)))))
 
 (defwin32-stdcall "$mfp$AR$GetStatus" :ret :u64 :args ((this :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (if (or (= this 0) (>= s +mfp-ar-max+)) +mfp-e-invalidarg+ (aref *mfp-ar-status* s))))
+  (if (= this 0) +mfp-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (if (>= s +mfp-ar-max+) +mfp-e-invalidarg+ (aref *mfp-ar-status* s)))))
 
 (defwin32-stdcall "$mfp$AR$SetStatus" :ret :u64 :args ((this :addr) (st :i32))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (when (< s +mfp-ar-max+) (setf (aref *mfp-ar-status* s) (wrap 32 st))) +mfp-s-ok+))
+  (when (/= this 0)
+    (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+      (when (< s +mfp-ar-max+) (setf (aref *mfp-ar-status* s) (wrap 32 st)))))
+  +mfp-s-ok+)
 
 (defwin32-stdcall "$mfp$AR$GetObject" :ret :u64 :args ((this :addr) (out :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (cond ((or (= this 0) (= out 0) (>= s +mfp-ar-max+)) +mfp-e-invalidarg+)
-          (t (let ((obj (aref *mfp-ar-obj* s)))
-               (mem-write 64 out obj :le)
-               (when (/= obj 0) (mem-write 64 (+ obj 16) (wrap 64 (+ (mem-read 64 (+ obj 16) :le) 1)) :le))
-               +mfp-s-ok+)))))
+  (if (or (= this 0) (= out 0))
+      +mfp-e-invalidarg+
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (if (>= s +mfp-ar-max+)
+            +mfp-e-invalidarg+
+            (let ((obj (aref *mfp-ar-obj* s)))
+              (mem-write 64 out obj :le)
+              (mfp-com-addref obj)
+              +mfp-s-ok+)))))
 
 (defwin32-stdcall "$mfp$AR$GetStateNoAddRef" :ret :addr :args ((this :addr))
-  (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
-    (if (or (= this 0) (>= s +mfp-ar-max+)) 0 (aref *mfp-ar-state* s))))
+  (if (= this 0) 0
+      (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
+        (if (>= s +mfp-ar-max+) 0 (aref *mfp-ar-state* s)))))
 
 ;;; STUBS (tools/winspec): 167. A stub says its name at its first call and returns 0.
 (defwin32-stub "FormatTagFromWfx")
