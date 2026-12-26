@@ -15,6 +15,8 @@
     #:*set-language*
     ;; nvdrv syncpoint allocator & unlocked GPU execution gate (nvdrv.lisp)
     #:nv-syncpt-alloc #:nv-syncpt-free #:nv-gpu-wait-idle #:nv-gpu-run-unlocked
+    #:nv-gpu-stage-begin #:nv-gpu-stage-entry #:nv-gpu-stage-room-p
+    #:nv-gpu-kick #:nv-gpu-staged-count #:nv-syncpt-wake-hook
     ;; a frame the GPU drew, shown (vi.lisp)
     #:vi-show-gpu #:vi-show-gpu-cpu
     ;; Switch 2 gsv native image lookup for NVN native-handle memory pools (gsv.lisp)

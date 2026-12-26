@@ -47,6 +47,10 @@
         (when (= *nvn-sync-wait-count* 0) (return)))))
   nil)
 
+(defun nv-syncpt-wake-hook ()
+  "wake sleeping NVNsync waiter threads whenever nv-events-check observes GPU syncpoint progress"
+  (nvn-sync-wake-waiters))
+
 (defun nvn-sync-gpu-run ()
   "sync *maxwell-ticks* and *nvn-now* with the Horizon clock, run Maxwell channels unlocked, check nvdrv events and wake NVN waiters"
   (nv-gpu-wait-idle)
@@ -54,7 +58,6 @@
   (setq *nvn-now* (max *nvn-now* (sched:clock-now)))
   (nv-gpu-run-unlocked *nvn-now*)
   (os.horizon.service::nv-events-check)
-  (nvn-sync-wake-waiters)
   nil)
 
 ;;; ---- NVNqueueBuilder ---------------------------------------------------------------------------------------
@@ -628,20 +631,42 @@
       (nvn-sync-gpu-run)))
   nil)
 
+(defun nvn-ensure-stage-room (need)
+  "Under sched_lock (with *NVN-GPFIFO* empty): drain GPU until the staging ring can accept NEED entries."
+  (declare (type (unsigned-byte 32) need))
+  (loop while (not (os.horizon.service:nv-gpu-stage-room-p need)) do
+    (let ((prev-stage (os.horizon.service:nv-gpu-staged-count))
+          (prev-mx-njobs *mx-njobs*)
+          (prev-mx-words *mx-words*))
+      (declare (type (unsigned-byte 32) prev-stage prev-mx-njobs) (type (unsigned-byte 64) prev-mx-words))
+      (nvn-sync-gpu-run)
+      (when (and (not (os.horizon.service:nv-gpu-stage-room-p need))
+                 (= (os.horizon.service:nv-gpu-staged-count) prev-stage)
+                 (= *mx-njobs* prev-mx-njobs)
+                 (= *mx-words* prev-mx-words))
+        (return))))
+  nil)
+
 (defun nvn-flush-gpfifo (q ch n)
-  "submit N accumulated entries in *NVN-GPFIFO* to channel CH, draining Maxwell if the job queue is full -> 0"
+  "stage N accumulated entries in *NVN-GPFIFO* by value for channel CH, retrying on ring-full -> 0"
   (declare (type (unsigned-byte 64) q) (type (unsigned-byte 32) ch n))
-  (when (> n 0)
-    (nv-gpu-wait-idle)
-    (let ((ok (maxwell-submit-begin ch n 0 +no-syncpt+ 0)))
-      (declare (type (unsigned-byte 8) ok))
-      (when (= ok 0)
-        (nvn-sync-gpu-run)
-        (setq ok (maxwell-submit-begin ch n 0 +no-syncpt+ 0)))
-      (when (= ok 1)
-        (dotimes (i n) (maxwell-submit-entry (aref *nvn-gpfifo* i)))
+  (when (and (> n 0) (< ch +channels+))
+    (loop
+      (when (= (os.horizon.service:nv-gpu-stage-begin ch n) 1)
+        (dotimes (i n) (os.horizon.service:nv-gpu-stage-entry (aref *nvn-gpfifo* i)))
         (nw64 (+ q +q-submits+) (+ (nr64 (+ q +q-submits+)) 1))
-        (setq *nvn-submits* (+ *nvn-submits* 1)))))
+        (setq *nvn-submits* (+ *nvn-submits* 1))
+        (return))
+      (let ((prev-stage (os.horizon.service:nv-gpu-staged-count))
+            (prev-mx-njobs *mx-njobs*)
+            (prev-mx-words *mx-words*))
+        (declare (type (unsigned-byte 32) prev-stage prev-mx-njobs) (type (unsigned-byte 64) prev-mx-words))
+        (nvn-sync-gpu-run)
+        (when (and (not (os.horizon.service:nv-gpu-stage-room-p n))
+                   (= (os.horizon.service:nv-gpu-staged-count) prev-stage)
+                   (= *mx-njobs* prev-mx-njobs)
+                   (= *mx-words* prev-mx-words))
+          (return)))))
   0)
 
 (defun nvn-collect-handle (q ch handle count)
@@ -668,7 +693,8 @@
                  (setq cmd-b (+ cmd-b (* 4 (the (unsigned-byte 64) nw)))
                        ctl-b (+ ctl-b 16))
                  (when (>= n +nvn-gpfifo-max+)
-                   (setq n (nvn-flush-gpfifo q ch n)))
+                   (setq n (nvn-flush-gpfifo q ch n))
+                   (nvn-ensure-stage-room +nvn-gpfifo-max+))
                  (setf (aref *nvn-gpfifo* n) (logior gva (ash nw 42)))
                  (setq n (+ n 1) cur (if last-p 0 (+ cur 16)))))
               ((= tag +nvn-ctl-call+)
@@ -696,6 +722,7 @@
                (setq n (nvn-flush-gpfifo q ch n))
                (nvn-sync-gpu-run)
                (nvn-exec-indirect q cur)
+               (nvn-ensure-stage-room +nvn-gpfifo-max+)
                (setq cur (if last-p 0 (+ cur 48))))
               (t
                (when (nvn-refuse 9)
@@ -717,6 +744,13 @@
             (q-dmode (nr32 (+ q +q-depth-mode+))))
         (declare (type (unsigned-byte 32) origin dmode q-origin q-dmode))
         (when (or (/= origin q-origin) (/= dmode q-dmode))
+          (nv-gpu-wait-idle)
+          (when (/= *mx-njobs* 0)
+            (nvn-sync-gpu-run))
+          (setq origin (nr32 (+ dev +dev-origin+))
+                dmode (nr32 (+ dev +dev-depth-mode+))
+                q-origin (nr32 (+ q +q-origin+))
+                q-dmode (nr32 (+ q +q-depth-mode+)))
           (let ((gva (nr64 (+ q +q-scratch-gpu+)))
                 (i 0))
             (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) i))
@@ -742,11 +776,11 @@
   nil)
 
 (defun nvn-queue-submit-commands (q num-commands handles)
-  "submit NUM-COMMANDS NVNcommandHandles from guest array HANDLES to queue Q's Maxwell channel"
+  "submit NUM-COMMANDS NVNcommandHandles from guest array HANDLES to queue Q's Maxwell channel asynchronously"
   (declare (type (unsigned-byte 64) q handles) (type (unsigned-byte 32) num-commands))
   (when (and (/= q 0) (/= handles 0) (> num-commands 0) (< num-commands #x80000000))
-    (nv-gpu-wait-idle)
     (nvn-queue-sync-device-modes q)
+    (nvn-ensure-stage-room +nvn-gpfifo-max+)
     (let ((ch (nr32 (+ q +q-channel+)))
           (n 0))
       (declare (type (unsigned-byte 32) ch n))
@@ -757,12 +791,13 @@
             (setq n (nvn-collect-handle q ch h n)))))
       (when (> n 0)
         (nvn-flush-gpfifo q ch n))
-      (nvn-sync-gpu-run)))
+      (os.horizon.service:nv-gpu-kick)))
   nil)
 
 (defun nvn-queue-flush (q)
   (declare (type (unsigned-byte 64) q) (ignore q))
-  (nvn-sync-gpu-run)
+  (setq *nvn-now* (max *nvn-now* (sched:clock-now)))
+  (os.horizon.service:nv-gpu-kick)
   nil)
 
 (defun nvn-queue-finish (q)
