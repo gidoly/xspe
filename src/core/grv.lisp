@@ -354,6 +354,7 @@
 (defgrv-kind "mesh-out-store" (s vidx val) :state :effect t :fold nil :cse nil :okinds (:state :u32 :u32) 0)    ; store VAL to component IMM & 3 of per-vertex output slot IMM >> 2 at vertex VIDX
 (defgrv-kind "mesh-prim-store" (s pidx val) :state :effect t :fold nil :cse nil :okinds (:state :u32 :u32) 0)   ; store VAL to component IMM & 3 of per-primitive output slot IMM >> 2 at primitive PIDX
 (defgrv-kind "task-emit-mesh" () :state :effect t :fold nil :cse nil 0)                                         ; operands s gx gy gz; dispatch (gx, gy, gz) mesh workgroups with task payload; IMM = payload bytes
+(defgrv-kind "image-atomic" () :tuple :uniform :never :effect t :fold nil :cse nil 0)                           ; operands s u v w val; IMM = slot | fmt<<8 | dim<<16 | aop<<20; out 0 = old u32, out 1 = state
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun grv-kind-prop (name key) (getf (rest (gethash name *grv-kinds-by-name*)) key))
@@ -1815,6 +1816,31 @@
           (grv-region-close re 1)
           (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+)))))
 
+(defun grvxl-image-atomic (mem imm u v w val)
+  "Emit an image-atomic tuple node (out 0 = old u32, out 1 = state)."
+  (declare (type u32 mem imm u v w val))
+  (grv-stage 0 mem) (grv-stage 1 u) (grv-stage 2 v) (grv-stage 3 w) (grv-stage 4 val)
+  (grv-make-n (grv-kind "image-atomic") +grv-tuple+ imm 5))
+
+(defun grvxl-guarded-image-atomic (mem guard imm u v w val)
+  "Emit an image-atomic predicated by 1-based GUARD (0 = unconditional) -> tuple node (out 0 = old u32, out 1 = state)."
+  (declare (type u32 mem guard imm u v w val))
+  (if (= guard 0)
+      (grvxl-image-atomic mem imm u v w val)
+      (let ((rt (grv-region-open)))
+        (declare (type u32 rt))
+        (let ((at (grvxl-image-atomic mem imm u v w val)))
+          (declare (type u32 at))
+          (grv-stage 0 (grv-out at 0 +grv-u32+))
+          (grv-stage 1 (grv-out at 1 +grv-state+)))
+        (grv-region-close rt 2)
+        (let ((re (grv-region-open)))
+          (declare (type u32 re))
+          (grv-stage 0 (grv "const" :imm 0))
+          (grv-stage 1 mem)
+          (grv-region-close re 2)
+          (grv-gamma (- guard 1) rt re)))))
+
 (defun grvxl-emit-barrier (mem)
   "Emit a workgroup barrier on state MEM -> new state node."
   (declare (type u32 mem))
@@ -2035,7 +2061,7 @@
                 grv-live-p grv-has-store-p grv-write-kind grv-write-node
                 grvxl-aligned-word64 grvxl-byte-addr64 grvxl-ubfe32 grvxl-ibfe32 grvxl-bfi grvxl-umulhi grvxl-smulhi grvxl-flush-f32
                 grvxl-storage-at grvxl-table-at grvxl-bank-header grvxl-storage-word *grv-bank-n* grvxl-subword-store grvxl-guarded-store grvxl-guarded-local-store grvxl-local-load grvxl-local-form
-                grvxl-guarded-lds-store grvxl-guarded-image-store4 grvxl-emit-barrier grvxl-compute-id
+                grvxl-guarded-lds-store grvxl-guarded-image-store4 grvxl-guarded-image-atomic grvxl-emit-barrier grvxl-compute-id
                 define-grv-tables grvxl-window-load64 grvxl-window-store64
                 grvxl-corner-coord grvxl-in-i32-p
                 grvxl-tex-invalid-p grvxl-array-at-cbank

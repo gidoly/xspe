@@ -31,3 +31,15 @@ cs_suld_2darr_rgba32ui: 179 words, hash 3F815534
 cs_suld_3d_rgba32i: 215 words, hash 6F80D205
 cs_suld_2d_rgba16ui: 181 words, hash CE21D0F4
 cs_suld_2d_rgba8ui: 181 words, hash 293665BD
+cs_suatom_1d_add_u32: 169 words, hash 3BC3F47E
+cs_suatom_2d_umin_u32: 181 words, hash 325BF89C
+cs_suatom_2d_umax_u32: 181 words, hash 9AA83736
+cs_suatom_2d_smin_i32: 209 words, hash 880CF9E0
+cs_suatom_2d_smax_i32: 209 words, hash F0EC501E
+cs_suatom_2darr_and_u32: 179 words, hash D2CA5A2F
+cs_suatom_3d_or_u32: 179 words, hash 4B87177C
+cs_suatom_2d_xor_i32: 209 words, hash 56464C3A
+cs_suatom_2d_exch_u32: 181 words, hash 144513D4
+cs_suatom_2d_pred: 201 words, hash D8D83A71
+refuse_suatom_float_fmt: refused why 3 (ok)
+refuse_suatom_bad_aop: refused why 3 (ok)

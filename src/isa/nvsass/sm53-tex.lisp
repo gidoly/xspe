@@ -387,20 +387,13 @@
 ;;; ---- Batch C hooks and helpers (surfaces, gradients, LOD query, gather) ----
 ;;; HYPOTHESIS: derived from [SCARLETNX] sm53_texture.sail, emit_texture.c, and forms.c (unverified against GM20B hardware captures).
 
-(declaim (notinline sm53-tex-lod sm53-surf-atom))
+(declaim (notinline sm53-tex-lod))
 
 (defun sm53-tex-lod (k handle dim flags x y z)
   "HYPOTHESIS: component K (0 mip level, 1 lambda in 24.8 fixed point, 2..3 zero) of TMML for HANDLE -> its bits. Here 0"
   (declare (type (unsigned-byte 8) k dim flags)
            (type (unsigned-byte 32) handle x y z)
            (ignorable k handle dim flags x y z))
-  0)
-
-(defun sm53-surf-atom (handle dim op dtype x y z val)
-  "HYPOTHESIS: atomic/reduction OP (0..8) of DTYPE (0 U32, 1 S32, 6 U32) with VAL on surface HANDLE at X Y Z -> old word. Here 0"
-  (declare (type (unsigned-byte 8) dim op dtype)
-           (type (unsigned-byte 32) handle x y z val)
-           (ignorable handle dim op dtype x y z val))
   0)
 
 ;;; ---- TXQ.B ([SCARLETNX] execute_TXQ, shader_tex_txq) ----------------------------
@@ -623,7 +616,7 @@
       (surf-coords (tx ty tz)
         (let ((h (surf-handle (= bound 1) offset)))
           (declare (type (unsigned-byte 32) h))
-          (sm53-surf-atom h dim op dtype tx ty tz (reg gpr rd))
+          (shade-surf-atom h dim op dtype tx ty tz (reg gpr rd))
           nil))))
 
 (defsm53 suatom (:doc "SUATOM: atomic operation returning prior value on a surface (HYPOTHESIS)")
@@ -635,4 +628,6 @@
         (t (surf-coords (tx ty tz)
              (let ((h (surf-handle (= bindless 0) offset)))
                (declare (type (unsigned-byte 32) h))
-               (set-reg gpr rd (sm53-surf-atom h dim op dtype tx ty tz (reg gpr rb))))))))
+               (let ((old (shade-surf-atom h dim op dtype tx ty tz (reg gpr rb))))
+                 (declare (type (unsigned-byte 32) old))
+                 (set-reg gpr rd old)))))))

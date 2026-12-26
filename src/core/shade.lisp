@@ -671,7 +671,7 @@
 ;;; are pure: the same arguments give the same bits, so a translator takes
 ;;; the four components of one sample from one host sample. Here each is 0;
 ;;; a harness with textures defines them again.
-(declaim (notinline shade-tex-sample shade-tex-sample4 shade-tex-fetch shade-tex-gather shade-tex-query shade-tex-grad shade-tex-lod shade-surf-load shade-surf-store))
+(declaim (notinline shade-tex-sample shade-tex-sample4 shade-tex-fetch shade-tex-gather shade-tex-query shade-tex-grad shade-tex-lod shade-surf-load shade-surf-store shade-surf-atom))
 
 (defun shade-surf-load (k handle dim raw x y z)
   "component K of surface HANDLE at integer X Y Z (DIM: 1 buffer, 3 2d, 4 2d-array, 5 3d; RAW 1 for unformatted) -> its bits. Here 0"
@@ -682,6 +682,11 @@
   "store components C0..C3 masked by MASK into surface HANDLE at integer X Y Z (DIM: 1 1d, 3 2d, 4 2d-array, 5 3d) -> nil"
   (declare (type u8 dim mask) (type u32 handle x y z c0 c1 c2 c3) (ignorable handle dim mask x y z c0 c1 c2 c3))
   nil)
+
+(defun shade-surf-atom (handle dim op dtype x y z val)
+  "atomic OP (0..8) of DTYPE (0/6 u32, 1 s32) with VAL on surface HANDLE at integer X Y Z (DIM: 1/3/4/5) -> old u32. Here 0"
+  (declare (type u8 dim op dtype) (type u32 handle x y z val) (ignorable handle dim op dtype x y z val))
+  0)
 
 (defun shade-tex-sample (k handle dim lod-kind flags x y z ref lod)
   "component K of texture HANDLE sampled at X Y Z (REF, LOD: above) -> its bits. Here 0"

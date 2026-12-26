@@ -143,8 +143,8 @@
   :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th :sv isa.nvsass::sv)
   :track-handle sm53-dxr-htrack
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
-  :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
-          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::sust isa.nvsass::tex isa.nvsass::tld isa.nvsass::txd isa.nvsass::ast
+  :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::mov-c isa.nvsass::isetp-i isa.nvsass::fadd-r isa.nvsass::f2i-r
+          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::sust isa.nvsass::suatom isa.nvsass::sured isa.nvsass::tex isa.nvsass::tld isa.nvsass::txd isa.nvsass::ast
           isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::iadd3-r isa.nvsass::vmnmx isa.nvsass::tld4
           isa.nvsass::shfl isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::texs isa.nvsass::ipa isa.nvsass::f2f-r isa.nvsass::pixld))
 
@@ -161,13 +161,14 @@
                      (sm53dxr-unit-base x) 0
                      (sm53dxr-unit-count x) 16)
                (let ((nb (sm53dxr-translate x n 0 0)))
-                 (dxr-check label
-                            (and (> nb 0)
-                                 (= (sm53dxr-why x) 0)
-                                 (dxr-dxbc-p (sm53dxr-words x) nb)
-                                 (= (sm53dxr-win-written x)
-                                    (if (some (lambda (it) (and (consp it) (eq (car it) 'stg))) insns) 1 0))
-                                 (if expect-win (= (sm53dxr-win-used x) 1) t)))))))
+                 (unless (and (> nb 0)
+                              (= (sm53dxr-why x) 0)
+                              (dxr-dxbc-p (sm53dxr-words x) nb)
+                              (= (sm53dxr-win-written x)
+                                 (if (some (lambda (it) (and (consp it) (eq (car it) 'stg))) insns) 1 0))
+                              (if expect-win (= (sm53dxr-win-used x) 1) t))
+                   (error "isel_dxil_refusals: FAILED ~A (nb=~D why=~D gd-why=~D gd-kind=~D)"
+                          label nb (sm53dxr-why x) *grvdxil-why* *grvdxil-why-kind*))))))
     (run-sm53 "sm53-dxil-vs-ldg64" (gfx-code shade-stage vertex)
               '((ldg :rd 4 :ra 12 :offset 16 :size 4 :e 1) (exit)) t)
     (run-sm53 "sm53-dxil-ps-ldg64" (gfx-code shade-stage fragment)
@@ -297,7 +298,7 @@
             (run-sm53 lbl (gfx-code shade-stage compute)
                       `((suld :rd 16 :ra 18 :mask 15 :dim ,dim :bound 1 :raw 0 :offset 8)
                         (sust :rd 16 :ra 18 :mask 15 :dim ,dim :bound 1 :raw 0 :offset 8) (exit)) nil)
-            (dxr-check (concatenate 'string lbl "-uav-load-flag") (= (dxr-features (sm53dxr-words x)) #x0800))))
+            (dxr-check (concatenate 'string lbl "-uav-load-flag") (= (dxr-features (sm53dxr-words x)) (if (or (= fmt 6) (= fmt 7)) 0 #x0800)))))
         (setf (sm53dxr-surf-formats x) 12)
         (refused "sm53-dxil-cs-suld-bad-fmt" '((suld :rd 16 :ra 18 :mask 15 :dim 3 :bound 1 :raw 0 :offset 8) (exit)) +gpuxl-why-texture+)
         (setf (sm53dxr-surf-formats x) 4)
@@ -306,6 +307,67 @@
         (setf (sm53dxr-unit-base x) 1 (sm53dxr-surf-formats x) #x40)
         (refused "sm53-dxil-cs-sust-on-buffer" stboth +gpuxl-why-range+)
         (setf (sm53dxr-unit-base x) 0 (sm53dxr-surf-formats x) 0)
+        ;; SUATOM / SURED: formatted surface atomics (all 9 ops, 1D/2D/2DArray/3D, R32ui/R32i, SULD+SUATOM, SUST+SUATOM, refusals)
+        (flet ((atomics ()
+                 (loop for i below core:*grv-n* count (and (core:grv-live-p i) (= (aref core:*grv-kind* i) (core:grv-kind "image-atomic"))))))
+          (dolist (spec '(("sm53-dxil-cs-suatom-1d-add" 1 6 0 0) ("sm53-dxil-cs-suatom-2d-umin" 3 6 1 0)
+                          ("sm53-dxil-cs-suatom-2d-smin" 3 7 1 1) ("sm53-dxil-cs-suatom-2darr-umax" 4 6 2 0)
+                          ("sm53-dxil-cs-suatom-3d-smax" 5 7 2 1) ("sm53-dxil-cs-suatom-2d-and" 3 6 5 0)
+                          ("sm53-dxil-cs-suatom-2d-or" 3 6 6 0) ("sm53-dxil-cs-suatom-2d-xor" 3 6 7 0)
+                          ("sm53-dxil-cs-suatom-2d-exch" 3 6 8 0)))
+            (destructuring-bind (lbl dim fmt op dtype) spec
+              (setf (sm53dxr-surf-formats x) fmt)
+              (run-sm53 lbl (gfx-code shade-stage compute)
+                        `((suatom :rd 16 :ra 18 :rb 20 :op ,op :dtype ,dtype :dim ,dim :bindless 0 :offset 8) (exit)) nil)
+              (dxr-check (concatenate 'string lbl "-single-node") (= (atomics) 1))))
+          (setf (sm53dxr-surf-formats x) 6)
+          (run-sm53 "sm53-dxil-cs-suatom-rd-rz" (gfx-code shade-stage compute)
+                    '((suatom :rd 255 :ra 18 :rb 20 :op 0 :dtype 0 :dim 3 :bindless 0 :offset 8) (exit)) nil)
+          (dxr-check "sm53-dxil-cs-suatom-rd-rz-single-node" (= (atomics) 1))
+          (run-sm53 "sm53-dxil-cs-suatom-bindless" (gfx-code shade-stage compute)
+                    '((isa.nvsass::mov-c :rd 22 :cbuf-bank 2 :cbuf-offset 8 :mask 15)
+                      (suatom :rd 16 :ra 18 :rb 20 :op 0 :dtype 0 :dim 3 :bindless 1 :offset 176) (exit)) nil)
+          (dxr-check "sm53-dxil-cs-suatom-bindless-single-node" (= (atomics) 1))
+          (run-sm53 "sm53-dxil-cs-sured-2d-add" (gfx-code shade-stage compute)
+                    '((sured :ra 18 :rd 20 :op 0 :dtype 0 :dim 3 :bound 1 :offset 8) (exit)) nil)
+          (dxr-check "sm53-dxil-cs-sured-2d-add-single-node" (= (atomics) 1))
+          (setf (sm53dxr-surf-formats x) 7)
+          (run-sm53 "sm53-dxil-cs-sured-2d-smin" (gfx-code shade-stage compute)
+                    '((sured :ra 18 :rd 20 :op 1 :dtype 1 :dim 3 :bound 1 :offset 8) (exit)) nil)
+          (dxr-check "sm53-dxil-cs-sured-2d-smin-single-node" (= (atomics) 1))
+          (setf (sm53dxr-surf-formats x) 6)
+          (run-sm53 "sm53-dxil-cs-suatom-pred" (gfx-code shade-stage compute)
+                    '((s2r :rd 2 :sv #x21)
+                      (isa.nvsass::isetp-i :pred-d 0 :pred-dn 7 :pred-s 7 :pred-s-not 0 :ra 2 :imm 0 :imm-sign 0 :cmp 5 :signed 0 :bop 0 :x 0)
+                      (suatom :rd 16 :ra 18 :rb 20 :op 0 :dtype 0 :dim 3 :bindless 0 :offset 8 :pred 0 :pred-not 0) (exit)) nil)
+          (dxr-check "sm53-dxil-cs-suatom-pred-single-node" (= (atomics) 1))
+          (run-sm53 "sm53-dxil-cs-suld-plus-suatom-r32ui" (gfx-code shade-stage compute)
+                    '((suld :rd 16 :ra 18 :mask 1 :dim 3 :bound 1 :raw 0 :offset 8)
+                      (suatom :rd 17 :ra 18 :rb 16 :op 0 :dtype 0 :dim 3 :bindless 0 :offset 8) (exit)) nil)
+          (run-sm53 "sm53-dxil-cs-sust-plus-suatom-r32ui" (gfx-code shade-stage compute)
+                    '((sust :rd 16 :ra 18 :mask 1 :dim 3 :bound 1 :raw 0 :offset 8)
+                      (suatom :rd 17 :ra 18 :rb 16 :op 8 :dtype 0 :dim 3 :bindless 0 :offset 8) (exit)) nil)
+          (refused "sm53-dxil-cs-suatom-inc-refused"
+                   '((suatom :rd 16 :ra 18 :rb 20 :op 3 :dtype 0 :dim 3 :bindless 0 :offset 8) (exit)) +gpuxl-why-plan+)
+          (refused "sm53-dxil-cs-suatom-dec-refused"
+                   '((suatom :rd 16 :ra 18 :rb 20 :op 4 :dtype 0 :dim 3 :bindless 0 :offset 8) (exit)) +gpuxl-why-plan+)
+          (run-sm53 "sm53-dxil-cs-suatom-b32-exch" (gfx-code shade-stage compute)
+                    '((suatom :rd 16 :ra 18 :rb 20 :op 8 :dtype 6 :dim 3 :bindless 0 :offset 8) (exit)) nil)
+          (dxr-check "sm53-dxil-cs-suatom-b32-exch-single-node" (= (atomics) 1))
+          (refused "sm53-dxil-cs-suatom-bad-dtype-refused"
+                   '((suatom :rd 16 :ra 18 :rb 20 :op 0 :dtype 2 :dim 3 :bindless 0 :offset 8) (exit)) +gpuxl-why-plan+)
+          (refused "sm53-dxil-cs-sured-inc-refused"
+                   '((sured :ra 18 :rd 20 :op 3 :dtype 0 :dim 3 :bound 1 :offset 8) (exit)) +gpuxl-why-plan+)
+          (setf (sm53dxr-surf-formats x) 4)
+          (refused "sm53-dxil-cs-suatom-float-fmt-refused"
+                   '((suatom :rd 16 :ra 18 :rb 20 :op 0 :dtype 0 :dim 3 :bindless 0 :offset 8) (exit)) +gpuxl-why-texture+)
+          (setf (sm53dxr-surf-formats x) 0)
+          ;; Direct grvdxil refusal: invalid atomic op aop=9
+          (core:grv-reset)
+          (let* ((s (core:grv "state0" :imm 0)) (z (core:grv "const" :imm 0))
+                 (at (core:grvxl-guarded-image-atomic s 0 (logior 0 (ash 6 8) (ash 3 16) (ash 9 20)) z z z z)))
+            (core:grv-root (core:grv-out at 1 core:+grv-state+)))
+          (dxr-check "grvdxil-refuse-suatom-bad-aop" (and (= (isel:grvdxil-compile-stage isa.dxil:+dxil-stage-cs+) 0) (= isel:*grvdxil-why* 3))))
         ;; Direct grvdxil refusal checks: bad dim=2 and mismatched fmt on same UAV slot
         (core:grv-reset)
         (let ((s (core:grv "state0" :imm 0)) (z (core:grv "const" :imm 0)))
