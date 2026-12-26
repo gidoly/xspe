@@ -96,6 +96,7 @@ void CTIL_N(winraw_register)(HWND hwnd);
 void CTIL_N(winraw_input)(HWND hwnd, LPARAM lparam, uint64_t ns);
 void CTIL_N(winraw_blur)(uint64_t ns);
 void CTIL_N(winraw_pointer)(uint32_t pid, int down, int is_touch, uint64_t ns);
+void CTIL_N(winraw_device_change)(void);
 #endif
 
 #if defined(WM_POINTERDOWN) && (defined(CTIL_INPUT_WINMM) || defined(CTIL_INPUT_RAWINPUT) || defined(CTIL_WINRAW_KB))
@@ -871,6 +872,10 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 	case WM_INPUT:
 		CTIL_N(winraw_input)(hwnd, lp, CTIL_N(win_now_ns)());
 		break; /* DefWindowProc frees the input [W32-RAW] */
+	case WM_DEVICECHANGE:
+		if (wp == 0x0007u || wp == 0x8000u) /* DBT_DEVNODES_CHANGED | DBT_DEVICEARRIVAL */
+			CTIL_N(winraw_device_change)();
+		break;
 #endif
 #if defined(WM_POINTERDOWN) && (defined(CTIL_INPUT_WINMM) || defined(CTIL_INPUT_RAWINPUT) || defined(CTIL_WINRAW_KB))
 	case WM_POINTERDOWN:

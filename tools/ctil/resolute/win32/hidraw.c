@@ -53,8 +53,11 @@ void CTIL_N(winraw_register)(HWND hwnd);
 void CTIL_N(winraw_input)(HWND hwnd, LPARAM lparam, uint64_t ns);
 void CTIL_N(winraw_blur)(uint64_t ns);
 void CTIL_N(winraw_pointer)(uint32_t pid, int down, int is_touch, uint64_t ns);
+void CTIL_N(winraw_device_change)(void);
 #ifdef CTIL_XINPUT
 void CTIL_N(ctil_xinput_pump)(void);
+void CTIL_N(ctil_xinput_enable)(void);
+void CTIL_N(ctil_xinput_on_device_change)(void);
 int CTIL_N(ctil_xinput_pad)(uint32_t slot, uint32_t *digital, int16_t axis[6]);
 uint64_t CTIL_N(ctil_xinput_stamp)(uint32_t slot);
 #endif
@@ -529,8 +532,18 @@ static uint64_t rawhid_read_stamp(uint32_t idx)
 }
 #endif
 
+void CTIL_N(winraw_device_change)(void)
+{
+#ifdef CTIL_XINPUT
+	CTIL_N(ctil_xinput_on_device_change)();
+#endif
+}
+
 void CTIL_N(winraw_register)(HWND hwnd)
 {
+#ifdef CTIL_XINPUT
+	CTIL_N(ctil_xinput_enable)();
+#endif
 #ifdef CTIL_RAWINPUT_HID
 	RAWINPUTDEVICE d[4];
 	UINT count = 4;

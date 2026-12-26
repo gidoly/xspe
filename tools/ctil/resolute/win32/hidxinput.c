@@ -21,6 +21,8 @@
 #include "../window/window.h"
 
 void CTIL_N(ctil_xinput_pump)(void);
+void CTIL_N(ctil_xinput_enable)(void);
+void CTIL_N(ctil_xinput_on_device_change)(void);
 int CTIL_N(ctil_xinput_pad)(uint32_t slot, uint32_t *digital, int16_t axis[6]);
 uint64_t CTIL_N(ctil_xinput_stamp)(uint32_t slot);
 
@@ -146,15 +148,40 @@ static void xinput_map(const struct xinput_gamepad *g, uint32_t *digital, int16_
 	*digital = d;
 }
 
+/* Lazy fallback interval (5.0s) for disconnected XInput slots when no WM_DEVICECHANGE arrived.
+ * Disconnected XInputGetState() calls trigger synchronous PnP device-interface scans inside
+ * xinput1_4.dll (CM_Get_Device_Interface_ListW / DeviceIoControl), so hotplug rescanning is
+ * driven primarily by WM_DEVICECHANGE and skipped completely in headless mode. */
+#define XINPUT_DISCONNECTED_FALLBACK_NS 5000000000ULL
+
 static uint64_t pad_probe_ns[XINPUT_SLOTS];
+static volatile LONG xinput_windowed;
+static volatile LONG xinput_rescan;
+
+void CTIL_N(ctil_xinput_enable)(void)
+{
+	InterlockedExchange(&xinput_rescan, 1);
+	InterlockedExchange(&xinput_windowed, 1);
+}
+
+void CTIL_N(ctil_xinput_on_device_change)(void)
+{
+	InterlockedExchange(&xinput_rescan, 1);
+}
 
 void CTIL_N(ctil_xinput_pump)(void)
 {
 	DWORD i;
-	uint64_t now = CTIL_N(win_now_ns)();
+	uint64_t now;
+	LONG rescan;
+	if (!InterlockedCompareExchange(&xinput_windowed, 0, 0))
+		return;
+	now = CTIL_N(win_now_ns)();
+	rescan = InterlockedExchange(&xinput_rescan, 0);
 	for (i = 0; i < XINPUT_SLOTS; i++) {
 		struct xinput_state st;
-		if (!pad_connected[i] && pad_probe_ns[i] != 0 && (now - pad_probe_ns[i]) < 250000000ULL)
+		if (!pad_connected[i] && !rescan && pad_probe_ns[i] != 0 &&
+		    (now - pad_probe_ns[i]) < XINPUT_DISCONNECTED_FALLBACK_NS)
 			continue;
 		if (xinput_read(i, &st) == 0) {
 			if (!pad_connected[i] || st.packet_number != pad_packet[i]) {

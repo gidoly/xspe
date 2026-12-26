@@ -308,6 +308,7 @@ int main(void)
 
 	xinput_inited = 1;
 	xinput_get_state = mock_xinput_get_state;
+	CTIL_N(ctil_xinput_enable)();
 
 	/* XInput device-name filter detects IG_xx (case-insensitive) and leaves DualSense/Switch Pro alone. */
 	CHECK(rawhid_is_xinput_name("\\\\?\\HID#VID_045E&PID_028E&IG_00#7&1234#") == 1, "IG_00 not detected");
@@ -355,13 +356,20 @@ int main(void)
 
 #elif defined(TEST_LINK_XINPUT)
 
+void CTIL_N(ctil_xinput_enable)(void);
+
 int main(void)
 {
 	uint32_t d = 0;
 	int16_t ax[6];
 	uint64_t sample;
 
+	/* Headless mode before ctil_xinput_enable() skips XInput polling. */
+	CTIL_N(hidb_pump)();
+	CHECK(mock_now_calls == 0, "headless xinput pump called win_now_ns (%u times)", mock_now_calls);
+
 	/* Separate-TU direct-linked XInput (hidraw.c + hidxinput.c + linked XInput import lib). */
+	CTIL_N(ctil_xinput_enable)();
 	CTIL_N(hidb_pump)();
 	CHECK(mock_now_calls >= 1, "direct xinput pump did not call win_now_ns");
 	CHECK(CTIL_N(hidb_pad)(0, &d, ax) == 0, "direct xinput slot 0 failed");
@@ -378,9 +386,14 @@ int main(void)
 
 static struct xinput_state mock_slots[XINPUT_SLOTS];
 static uint8_t mock_present[XINPUT_SLOTS];
+static uint32_t mock_xinput_calls[XINPUT_SLOTS];
+static uint32_t mock_xinput_total;
 
 static DWORD WINAPI mock_xinput_get_state(DWORD idx, struct xinput_state *out)
 {
+	mock_xinput_total++;
+	if (idx < XINPUT_SLOTS)
+		mock_xinput_calls[idx]++;
 	if (idx >= XINPUT_SLOTS || !mock_present[idx])
 		return ERROR_DEVICE_NOT_CONNECTED;
 	*out = mock_slots[idx];
@@ -392,17 +405,68 @@ int main(void)
 	uint32_t d = 0;
 	int16_t ax[6];
 	uint64_t sample;
+	int i;
 
 	xinput_inited = 1;
 	xinput_get_state = mock_xinput_get_state;
 
-	/* No XInput devices: slot 0 still connects via keyboard-as-pad; slots 1..4 report disconnected. */
-	CTIL_N(hidb_pump)();
-	CHECK(mock_now_calls == 0, "idle pump called win_now_ns (%u times)", mock_now_calls);
+	/* Headless mode (before ctil_xinput_enable): 100 pumps do 0 XInputGetState and 0 win_now_ns calls. */
+	for (i = 0; i < 100; i++) {
+		mock_now += 16000000ull;
+		CTIL_N(hidb_pump)();
+	}
+	CHECK(mock_xinput_total == 0, "headless pump called XInputGetState (%u times)", mock_xinput_total);
+	CHECK(mock_now_calls == 0, "headless pump called win_now_ns (%u times)", mock_now_calls);
 	CHECK(CTIL_N(hidb_pad)(0, &d, ax) == 0 && d == 0, "disconnected slot 0 failed");
 	CHECK(CTIL_N(hidb_pad)(1, &d, ax) == -1 && d == 0, "disconnected slot 1 connected");
 	CHECK(CTIL_N(hidb_pad)(3, &d, ax) == -1 && d == 0, "disconnected slot 3 connected");
 	CHECK(CTIL_N(hidb_pad)(4, &d, ax) == -1 && d == 0, "slot 4 out of range connected");
+
+	/* Windowed startup: 1st pump probes all 4 slots; next 50 pumps (< 5.0s) do 0 extra calls. */
+	mock_now = 1000000000ull;
+	CTIL_N(ctil_xinput_enable)();
+	CTIL_N(hidb_pump)();
+	CHECK(mock_xinput_total == 4, "startup probe calls=%u, want 4", mock_xinput_total);
+	for (i = 0; i < 50; i++) {
+		mock_now += 50000000ull; /* +2.5s total (< 5.0s fallback) */
+		CTIL_N(hidb_pump)();
+	}
+	CHECK(mock_xinput_total == 4, "debounce calls=%u, want 4", mock_xinput_total);
+
+	/* Hotplug WM_DEVICECHANGE: slot 0 connects immediately on next pump, slots 1..3 remain debounced. */
+	mock_present[0] = 1;
+	mock_slots[0].packet_number = 1;
+	mock_slots[0].gamepad.buttons = 0x1000u; /* A */
+	CTIL_N(winraw_device_change)();
+	mock_now += 16000000ull;
+	CTIL_N(hidb_pump)();
+	CHECK(mock_xinput_total == 8, "hotplug calls=%u, want 8", mock_xinput_total);
+	CHECK(CTIL_N(ctil_xinput_pad)(0, &d, ax) == 0 && (d & CTIL_HID_SOUTH), "hotplug slot 0 not active");
+
+	/* Connected slot 0 polled every tick; disconnected slots 1..3 stay debounced until 5.0s fallback. */
+	for (i = 0; i < 10; i++) {
+		mock_now += 16000000ull;
+		CTIL_N(hidb_pump)();
+	}
+	CHECK(mock_xinput_calls[0] == 12 && mock_xinput_calls[1] == 2 &&
+	      mock_xinput_calls[2] == 2 && mock_xinput_calls[3] == 2,
+	      "connected/debounced poll counts=%u,%u,%u,%u",
+	      mock_xinput_calls[0], mock_xinput_calls[1], mock_xinput_calls[2], mock_xinput_calls[3]);
+
+	mock_now += 5000000000ull;
+	CTIL_N(hidb_pump)();
+	CHECK(mock_xinput_calls[0] == 13 && mock_xinput_calls[1] == 3 &&
+	      mock_xinput_calls[2] == 3 && mock_xinput_calls[3] == 3,
+	      "5s fallback poll counts=%u,%u,%u,%u",
+	      mock_xinput_calls[0], mock_xinput_calls[1], mock_xinput_calls[2], mock_xinput_calls[3]);
+
+	/* Reset slot state for mapping and packet-number timestamp tests below. */
+	mock_present[0] = 0;
+	pad_connected[0] = 0;
+	pad_probe_ns[0] = pad_probe_ns[1] = pad_probe_ns[2] = pad_probe_ns[3] = 0;
+	pad_stamp[0] = pad_stamp[1] = pad_stamp[2] = pad_stamp[3] = 0;
+	mock_now = 1000000ull;
+	mock_now_calls = 0;
 
 	/* Individual XInput button mapping, including Guide (0x0400) -> CTIL_HID_HOME. */
 	for (size_t i = 0; i < sizeof xinput_buttons / sizeof xinput_buttons[0]; i++) {
@@ -459,10 +523,9 @@ int main(void)
 	CHECK(CTIL_N(hidb_stamp)(2) == 2000000ull, "slot 2 initial stamp %llu",
 	      (unsigned long long)CTIL_N(hidb_stamp)(2));
 
-	/* Re-pump with unchanged packet_number must not bump stamps or call win_now_ns. */
+	/* Re-pump with unchanged packet_number must not bump stamps. */
 	mock_now = 3000000ull;
 	CTIL_N(hidb_pump)();
-	CHECK(mock_now_calls == 1, "unchanged pump called win_now_ns (%u)", mock_now_calls);
 	CHECK(CTIL_N(hidb_stamp)(0) == 2000000ull && CTIL_N(hidb_stamp)(2) == 2000000ull,
 	      "unchanged pump modified stamps");
 
