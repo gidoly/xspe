@@ -6,6 +6,12 @@
   (nw8 (+ addr (length text)) 0)
   addr)
 
+(defparameter *t-forget-calls* 0)
+(defun dev.gpu.nvgpu:mx-tex-units-forget (remapped)
+  (declare (type (unsigned-byte 8) remapped) (ignore remapped))
+  (setq *t-forget-calls* (+ *t-forget-calls* 1))
+  nil)
+
 (t-reset)
 
 (let* ((objs (t-setup-basic))
@@ -272,6 +278,32 @@
       (t-check "event on CPU-only pool (gpu=0) keeps evt-gpu 0"
                (list (nvn-event-initialize ev evb) (nr64 (+ ev +evt-gpu+))) '(1 0))
       (nw64 (+ mp +mp-gpu+) pgpu)))
+
+  ;; 7. Host-sync coherency: nvn-sync-wait, nvdrv EVENT_WAIT_ASYNC (nv-events-check), and SYNCPT_INCR call mx-tex-units-forget
+  (nvn-queue-fence-sync q1 snc 0 0)
+  (let ((c0 *t-forget-calls*))
+    (t-check "SyncWait satisfied triggers mx-tex-units-forget"
+             (list (nvn-sync-wait snc 0) (> *t-forget-calls* c0))
+             (list +nvn-sync-condition-satisfied+ t)))
+  (let ((c1 *t-forget-calls*))
+    (t-check "SyncWait already-signaled triggers mx-tex-units-forget"
+             (list (nvn-sync-wait snc 0) (> *t-forget-calls* c1))
+             (list +nvn-sync-already-signaled+ t)))
+  (let* ((sp 24)
+         (cur (maxwell-syncpt-read sp))
+         (c2 *t-forget-calls*))
+    (setf (aref os.horizon.service::*nvev-id* 0) sp
+          (aref os.horizon.service::*nvev-thresh* 0) cur
+          (aref os.horizon.service::*nvev-armed* 0) 1)
+    (os.horizon.service::nv-events-check)
+    (t-check "nv-events-check EVENT_WAIT_ASYNC completion triggers mx-tex-units-forget"
+             (> *t-forget-calls* c2) t)
+    (let ((c3 *t-forget-calls*))
+      (os.horizon.service::sd32 0 sp)
+      (os.horizon.service::ioctl-ctrl 0 #x15 4)
+      (t-check "nvdrv SYNCPT_INCR triggers mx-tex-units-forget"
+               (list (maxwell-syncpt-read sp) (> *t-forget-calls* c3))
+               (list (+ cur 1) t))))
 
   (nvn-event-finalize ev)
   (nvn-sync-finalize snc)

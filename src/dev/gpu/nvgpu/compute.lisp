@@ -341,20 +341,30 @@
   (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) at))
   (let ((q *mx-qmd*))
     (dotimes (k 64) (setf (aref q k) (mx-read32 (+ at (* 4 k)))))
-    (setq *mx-launch-code* (mx-model-case
-                            (:ga10f (mx-addr (mxq q program-address-upper) (mxq q program-address-lower)))
-                            (t (wrap 64 (+ (mx-addr (reg-comp ch set-program-region-a)
-                                                    (reg-comp ch set-program-region-b))
-                                           (mxq q program-offset)))))
-          *mx-launch-shared* (mxq q shared-memory-size)
-          *mx-launch-cb-on* 0
-          *mx-launch-tex-pool* (mx-addr (reg-comp ch set-tex-header-pool-a) (reg-comp ch set-tex-header-pool-b))
-          *mx-launch-smp-pool* (mx-addr (reg-comp ch set-tex-sampler-pool-a) (reg-comp ch set-tex-sampler-pool-b))
-          *mx-launch-tex-max* (mxf :compute set-tex-header-pool-c maximum-index (reg-comp ch set-tex-header-pool-c))
-          *mx-launch-smp-max* (mxf :compute set-tex-sampler-pool-c maximum-index (reg-comp ch set-tex-sampler-pool-c))
-          *mx-launch-smp-mode* (mxq q sampler-index)
-          *mx-launch-tex-bank* (mxf :compute set-bindless-texture constant-buffer-slot-select
-                                    (reg-comp ch set-bindless-texture)))
+    (let ((old-tp *mx-launch-tex-pool*) (old-sp *mx-launch-smp-pool*)
+          (old-tm *mx-launch-tex-max*) (old-sm *mx-launch-smp-max*)
+          (old-md *mx-launch-smp-mode*))
+      (declare (type (unsigned-byte 64) old-tp old-sp) (type (unsigned-byte 32) old-tm old-sm old-md))
+      (setq *mx-launch-code* (mx-model-case
+                              (:ga10f (mx-addr (mxq q program-address-upper) (mxq q program-address-lower)))
+                              (t (wrap 64 (+ (mx-addr (reg-comp ch set-program-region-a)
+                                                      (reg-comp ch set-program-region-b))
+                                             (mxq q program-offset)))))
+            *mx-launch-shared* (mxq q shared-memory-size)
+            *mx-launch-cb-on* 0
+            *mx-launch-tex-pool* (mx-addr (reg-comp ch set-tex-header-pool-a) (reg-comp ch set-tex-header-pool-b))
+            *mx-launch-smp-pool* (mx-addr (reg-comp ch set-tex-sampler-pool-a) (reg-comp ch set-tex-sampler-pool-b))
+            *mx-launch-tex-max* (mxf :compute set-tex-header-pool-c maximum-index (reg-comp ch set-tex-header-pool-c))
+            *mx-launch-smp-max* (mxf :compute set-tex-sampler-pool-c maximum-index (reg-comp ch set-tex-sampler-pool-c))
+            *mx-launch-smp-mode* (mxq q sampler-index)
+            *mx-launch-tex-bank* (mxf :compute set-bindless-texture constant-buffer-slot-select
+                                      (reg-comp ch set-bindless-texture)))
+      (when (or (/= *mx-launch-tex-pool* old-tp) (/= *mx-launch-smp-pool* old-sp)
+                (/= *mx-launch-tex-max* old-tm) (/= *mx-launch-smp-max* old-sm)
+                (/= *mx-launch-smp-mode* old-md)
+                (/= (mxq q invalidate-texture-header-cache) 0)
+                (/= (mxq q invalidate-texture-sampler-cache) 0))
+        (mx-tex-units-forget 0)))
     (setf (aref *mx-launch-grid* 0) (mxq q cta-raster-width) (aref *mx-launch-grid* 1) (mxq q cta-raster-height)
           (aref *mx-launch-grid* 2) (mxq q cta-raster-depth)
           (aref *mx-launch-block* 0) (mxq q cta-thread-dimension0)
@@ -478,6 +488,13 @@
   (setq *mx-launches* 0 *mx-launch-unscheduled* 0 *mx-pcas-unrun* 0 *mx-dep-refused* 0
         *mx-qmd-wait-n* 0 *mx-launch-c0-size* 0)
   nil)
+
+(defmacro define-mx-compute-tex-units-forget (&rest methods)
+  `(progn ,@(mapcar (lambda (m) `(defmethod-mx :compute ,m (ch v i last) (declare (ignore ch v i last)) (mx-tex-units-forget 0) nil)) methods)))
+(define-mx-compute-tex-units-forget invalidate-texture-header-cache invalidate-texture-header-cache-no-wfi
+                                    invalidate-sampler-cache invalidate-sampler-cache-no-wfi)
+(mx-model-case (:ga10f nil)
+               (t (define-mx-compute-tex-units-forget invalidate-texture-header-cache-all invalidate-sampler-cache-all)))
 
 (defmethod-mx :i2m launch-dma (ch v i last)
   (mx-i2m-launch ch 2 (reg-i2m ch line-length-in) (reg-i2m ch line-count) (reg-i2m ch offset-out-upper)

@@ -545,6 +545,7 @@
       (progn
         (setf (aref *mx-park* ch) kind (aref *mx-park-addr* ch) addr (aref *mx-park-val* ch) val
               (aref *mx-park-geq* ch) geq)
+        (mx-tex-units-forget 0)
         (if (mx-park-met ch)
             (setf (aref *mx-park* ch) 0)
             (setf (aref *mx-park-end* ch) (+ now +wait-limit-us+)))))
@@ -553,13 +554,14 @@
 (defun mx-park-over (ch now)
   "T when channel CH's wait is over: met, or timed out (said once, counted)"
   (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) now))
-  (cond ((mx-park-met ch) (setf (aref *mx-park* ch) 0) t)
+  (cond ((mx-park-met ch) (setf (aref *mx-park* ch) 0) (mx-tex-units-forget 0) t)
         ((>= now (aref *mx-park-end* ch))
          (setq *mx-timeouts* (+ *mx-timeouts* 1))
          (when (mx-say-once 3)
            (say 0 "maxwell: channel " (udec ch) " waited 2 s for a value that did not come ("
                 (udec (aref *mx-park-val* ch)) "), and goes on"))
          (setf (aref *mx-park* ch) 0)
+         (mx-tex-units-forget 0)
          t)
         (t nil)))
 

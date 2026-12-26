@@ -73,4 +73,8 @@ ok event offset at pool size refused: 0
 ok event last valid 4-byte slot accepted: 1
 ok event null builder clears stale magic: (0 0)
 ok event on CPU-only pool (gpu=0) keeps evt-gpu 0: (1 0)
+ok SyncWait satisfied triggers mx-tex-units-forget: (1 T)
+ok SyncWait already-signaled triggers mx-tex-units-forget: (0 T)
+ok nv-events-check EVENT_WAIT_ASYNC completion triggers mx-tex-units-forget: T
+ok nvdrv SYNCPT_INCR triggers mx-tex-units-forget: (1 T)
 [exit 0]
