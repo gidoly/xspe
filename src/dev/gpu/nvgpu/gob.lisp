@@ -54,7 +54,7 @@
 (defconstant +gob-size+ 512)
 (defconstant +gob-block-log2-max+ 5)    ; a block is at most 32 GOBs high or deep
 
-(declaim (inline mx-gob-x mx-gob-y))
+(declaim (inline mx-gob-x mx-gob-y mx-bl-gobs-x mx-bl-block-rows mx-bl-block-size mx-bl-x))
 (mx-model-case
   (:ga10f
    (deflane mx-gob-x (x)

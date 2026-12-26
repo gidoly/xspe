@@ -112,4 +112,12 @@
 (case-of #xE0000 32 (4 #x1C3 #x10 32 16 1 0 #x00000005) (4 #x100 0 #x10003 0 #xE0000 32 0 21 3) (4 #xC0 #x280))
 ;; 10: overlapping backward copy (#x10FF8 -> #x10FF9, 24 bytes) crossing the #x11000 page boundary
 (case-of #x10FF8 8 (4 #x100 0 #x10FF8 0 #x10FF9 0 0 24 1) (4 #xC0 #x180))
+;; 11: multi-page pitch (#x10000, 512B/line) -> block-linear (#xD0000, 512x16, bh=1) crossing 4 KiB pages,
+;;     then roundtrip back to pitch (#xE4000) and verify exact byte-for-byte recovery
+(case-of #xD0000 16 (4 #x1C3 #x10 512 16 1 0 0) (4 #x100 0 #x10000 0 #xD0000 512 0 512 16) (4 #xC0 #x280))
+(case-of #xE4000 32 (4 #x1CA #x10 512 16 1 0 0) (4 #x100 0 #xD0000 0 #xE4000 0 512 512 16) (4 #xC0 #x300))
+;; 13: sparse/unmapped page boundary fallback: source crosses #xFF000 (mapped) -> #x100000 (unmapped)
+(case-of #xE8000 16 (4 #x100 0 #xFFFE0 0 #xE8000 0 0 64 1) (4 #xC0 #x180))
+;; 14: overlapping 16-byte copy within a single 16B aligned region (#x12000 -> #x12004, 16 bytes)
+(case-of #x12000 8 (4 #x100 0 #x12000 0 #x12004 0 0 16 1) (4 #xC0 #x180))
 (format t "copies ~D, refused ~D, unrun ~D~%" *mx-dma-copies* *mx-refused* *mx-unrun*)
