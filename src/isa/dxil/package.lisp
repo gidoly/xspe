@@ -13,6 +13,7 @@
     #:dxil-module #:make-dxil-module #:dxil-finish #:dxil-bytes
     #:dxm-out #:dxm-out-len #:dxm-stage #:dxm-overflow #:dxm-viewid-vals #:dxm-term-n
     #:+dxil-stage-cs+ #:+dxil-stage-vs+ #:+dxil-stage-ps+ #:+dxil-stage-gs+ #:+dxil-stage-as+ #:+dxil-stage-ms+ #:+dxil-stage-hs+ #:+dxil-stage-ds+
+    #:dxil-stage-of-gfx
     #:+dxil-sem-texcoord+ #:+dxil-sem-sv-position+ #:+dxil-sem-color+ #:+dxil-sem-sv-target+
     #:+dxil-sem-sv-depth+ #:+dxil-sem-sv-isfrontface+ #:+dxil-sem-sv-clipdistance+
     #:+dxil-sem-psize+ #:+dxil-sem-sv-vertexid+ #:+dxil-sem-sv-instanceid+

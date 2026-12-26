@@ -1952,9 +1952,11 @@
       (when (= (aref out-word i) want) (return i)))))
 
 (defun grvxl-guarded-mesh-store (mem guard prim-p slot-comp idx val)
-  "Emit a per-vertex or per-primitive mesh output store predicated by 1-based GUARD -> state node."
+  "Emit a per-vertex (0), per-primitive (1), or TCS control-point (2) output store predicated by 1-based GUARD -> state node."
   (declare (type u32 mem guard prim-p slot-comp idx val))
-  (let ((k (if (= prim-p 0) (grv-kind "mesh-out-store") (grv-kind "mesh-prim-store"))))
+  (let ((k (cond ((= prim-p 2) (grv-kind "tess-out-store"))
+                 ((= prim-p 1) (grv-kind "mesh-prim-store"))
+                 (t (grv-kind "mesh-out-store")))))
     (declare (type u32 k))
     (if (= guard 0)
         (progn (grv-stage 0 mem) (grv-stage 1 idx) (grv-stage 2 val) (grv-make-n k +grv-state+ slot-comp 3))
@@ -2054,12 +2056,13 @@
     (1 (if (or (= e 0) (= f 0) (not (grv-const-p (- e 1))) (not (grv-const-p (- f 1))))
            #xFFFFFFFF
            (grvxl-guarded-mesh-prim mem guard (- a 1) (- b 1) (- c 1) (- d 1) (grv-imm-of (- e 1)) (grv-imm-of (- f 1)))))
-    ((2 3)
+    ((2 3 5)
      (if (or (= a 0) (not (grv-const-p (- a 1))))
          #xFFFFFFFE
          (let ((sc (grvxl-out-slot-for-word out-word (grv-imm-of (- a 1)))))
            (declare (type u32 sc))
-           (if (= sc #xFFFFFFFF) #xFFFFFFFE (grvxl-guarded-mesh-store mem guard (if (= op 3) 1 0) sc (- b 1) (- c 1))))))
+           (if (= sc #xFFFFFFFF) #xFFFFFFFE
+               (grvxl-guarded-mesh-store mem guard (cond ((= op 5) 2) ((= op 3) 1) (t 0)) sc (- b 1) (- c 1))))))
     (t (if (or (= d 0) (not (grv-const-p (- d 1))))
            #xFFFFFFFF
            (grvxl-guarded-task-emit mem guard (- a 1) (- b 1) (- c 1) (grv-imm-of (- d 1)))))))
@@ -2295,16 +2298,25 @@
                1)
               (t 0)))))
 
-(defun grvxl-out-slot-klim (kind)
-  "Component count (1 scalar or 4 vec4) for stage output shade-slot KIND."
-  (declare (type u8 kind))
-  (if (or (= kind (gfx-code shade-slot depth))
-          (= kind (gfx-code shade-slot clip-distance))
-          (= kind (gfx-code shade-slot point-size))
-          (= kind (gfx-code shade-slot layer))
-          (= kind (gfx-code shade-slot viewport-index))
-          (= kind (gfx-code shade-slot primitive-id)))
-      1 4))
+(defun grvxl-out-slot-klim (kind &optional (dom 0))
+  "Component count for stage output shade-slot KIND (and optional tess-domain DOM)."
+  (declare (type u8 kind dom))
+  (cond ((or (= kind (gfx-code shade-slot depth))
+             (= kind (gfx-code shade-slot clip-distance))
+             (= kind (gfx-code shade-slot point-size))
+             (= kind (gfx-code shade-slot layer))
+             (= kind (gfx-code shade-slot viewport-index))
+             (= kind (gfx-code shade-slot primitive-id)))
+         1)
+        ((= kind (gfx-code shade-slot tess-level-outer))
+         (cond ((= dom (gfx-code tess-domain tri)) 3)
+               ((= dom (gfx-code tess-domain isoline)) 2)
+               (t 4)))
+        ((= kind (gfx-code shade-slot tess-level-inner))
+         (cond ((= dom (gfx-code tess-domain tri)) 1)
+               ((= dom (gfx-code tess-domain isoline)) 0)
+               (t 2)))
+        (t 4)))
 
 (defun grvxl-tex-invalid-p (what dim mode flags frag int-p full-p)
   "1 when texture operation (WHAT 0=sample,1=fetch,2=gather,3=query,4=grad,5=lod) violates rules."
@@ -2547,7 +2559,61 @@
                 grv-daz-flushed-p grv-gpu-cost grv-gpu-i2f-alternatives grv-gpu-any-nan-rnd-relax
                 grv-gpu-float-kind-sig grvxl-modes grvxl-array-banks grvxl-array-cost
                 grvxl-float-op-p grvxl-f32-exact-op-p grvxl-combine-for
-                grv-gpu-int-extra-tiles grv-gpu-window-tiles grv-gpu-window64-tiles grv-gpu-mesh-tiles)))
+                grv-gpu-int-extra-tiles grv-gpu-window-tiles grv-gpu-window64-tiles grv-gpu-mesh-tiles
+                grv-stage-input-v-p grv-stage-barrier-p grv-tcs-main-uses-ocp-p)))
     (export syms :core)
     (when (find-package :isel)
       (export syms :isel))))
+
+(defun grv-stage-input-v-p (stage)
+  "1 when shader STAGE supports per-vertex indexed inputs (geometry, tess-control, tess-eval), else 0."
+  (declare (type u8 stage))
+  (if (or (= stage (gfx-code shade-stage geometry))
+          (= stage (gfx-code shade-stage tess-control))
+          (= stage (gfx-code shade-stage tess-eval)))
+      1 0))
+
+(declaim (type (simple-array u8 (*)) *grv-ocp-taint*))
+(defvar *grv-ocp-taint* (make-array +grv-nodes+ :element-type 'u8 :initial-element 0))
+
+(defun grv-tcs-main-uses-ocp-p (iface)
+  "1 when any TCS control-point output or side effect transitively reads a tess-out-load, else 0."
+  (declare (type shade-iface iface))
+  (let ((n *grv-n*) (k-ocp (grv-kind "tess-out-load")) (k-os (grv-kind "tess-out-store"))
+        (k-ps (grv-kind "tess-patch-store")) (k-out (grv-kind "output"))
+        (k-st (grv-kind "store")) (k-ls (grv-kind "lds-store")) (k-los (grv-kind "local-store"))
+        (k-is (grv-kind "image-store")) (k-tb (grv-kind "tess-barrier")))
+    (declare (type u32 n k-ocp k-os k-ps k-out k-st k-ls k-los k-is k-tb))
+    (dotimes (x n 0)
+      (setf (aref *grv-ocp-taint* x) 0)
+      (when (grv-live-p x)
+        (let ((k (aref *grv-kind* x)) (na (aref *grv-nargs* x)))
+          (declare (type u32 k na))
+          (cond ((= k k-ocp) (setf (aref *grv-ocp-taint* x) 1))
+                ((or (= k k-ps) (= k k-tb)) nil)
+                (t (let ((start (if (= (aref *grv-kind-effect* k) 1) 1 0)) (hit 0))
+                     (declare (type u32 start) (type u8 hit))
+                     (loop for i from start below na do
+                       (let ((a (grv-arg-of x i)))
+                         (declare (type u32 a))
+                         (when (and (< a x) (= (aref *grv-ocp-taint* a) 1)) (setq hit 1))))
+                     (when (= hit 1)
+                       (let ((sink (or (= k k-os) (= k k-st) (= k k-ls) (= k k-los) (= k k-is)
+                                       (and (= k k-out)
+                                            (let* ((sl (ash (grv-imm-of x) -2))
+                                                   (ok (if (< sl 32) (aref (sif-out-kind iface) sl) 0)))
+                                              (declare (type u32 sl) (type u8 ok))
+                                              (not (or (= ok (gfx-code shade-slot tess-level-outer))
+                                                       (= ok (gfx-code shade-slot tess-level-inner))
+                                                       (= ok (gfx-code shade-slot patch-varying)))))))))
+                         (when sink (return-from grv-tcs-main-uses-ocp-p 1))
+                         (setf (aref *grv-ocp-taint* x) 1)))))))))))
+
+(defun grv-stage-barrier-p (stage)
+  "1 when shader STAGE supports execution barriers (compute, tess-control, task, mesh), else 0."
+  (declare (type u8 stage))
+  (if (or (= stage (gfx-code shade-stage compute))
+          (= stage (gfx-code shade-stage tess-control))
+          (= stage (gfx-code shade-stage task))
+          (= stage (gfx-code shade-stage mesh)))
+      1 0))

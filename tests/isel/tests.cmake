@@ -438,6 +438,25 @@ add_test(NAME isel_grvdxil_tess
         -DDXC=${XSPE_DXC_GRV} -DDXILVAL=${grvdxil_dxilval_target} -DDXIL_DLL=${grvdxil_dxil_dll}
         "-DINPUT=${grvdxil_tess_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvdxil_tess
         -P ${CMAKE_CURRENT_LIST_DIR}/grvdxiltess.cmake)
+set(tess_sm53_in ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM53} ${XSPE_SPIRV} ${XSPE_DXIL}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_DXIL} ${grvspv_grv_exact}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${grvspv_plans_exact}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${grvdxil_plans_exact} ${XSPE_ISEL_GRVXL}
+    ${CMAKE_CURRENT_LIST_DIR}/tess_sm53.lisp)
+add_test(NAME isel_tess_sm53
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvdxil_gfx.rsp
+        -DVAL=${XSPE_SPIRV_VAL} -DDXC=${XSPE_DXC_GRV} -DDXILVAL=${grvdxil_dxilval_target} -DDXIL_DLL=${grvdxil_dxil_dll}
+        -DN_SPV=2 -DN_DXO=2 "-DINPUT=${tess_sm53_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_tess_sm53
+        -P ${CMAKE_CURRENT_LIST_DIR}/tess_nvsass.cmake)
+set(tess_sm86_in ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM86} ${XSPE_SPIRV}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${grvspv_grv_exact}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${grvspv_plans_exact} ${XSPE_ISEL_GRVXL}
+    ${CMAKE_CURRENT_LIST_DIR}/tess_sm86.lisp)
+add_test(NAME isel_tess_sm86
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvspv_gfx.rsp
+        -DVAL=${XSPE_SPIRV_VAL} -DN_SPV=2 -DN_DXO=0
+        "-DINPUT=${tess_sm86_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_tess_sm86
+        -P ${CMAKE_CURRENT_LIST_DIR}/tess_nvsass.cmake)
 set(grvdxil64_in ${XSPE_CORE} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${grvspv_grv_exact}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${grvdxil_plans_exact}
     ${CMAKE_CURRENT_LIST_DIR}/grvdxil.lisp ${CMAKE_CURRENT_LIST_DIR}/grvspvk.lisp ${CMAKE_CURRENT_LIST_DIR}/grvdxil64.lisp)

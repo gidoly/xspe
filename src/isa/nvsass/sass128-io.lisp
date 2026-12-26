@@ -81,7 +81,8 @@
        (,def-mac ald (:doc "ALD: attribute words to registers")
          (let ((a (logandc2 (wrap 32 (+ (attr-base ra) addr)) 3))
                (n (+ size 1)))
-           (if (or (/= patch-phys 0) (and (= output 1) (/= vtx 255)))
+           ;; UNVERIFIED: Switch 2 GA10F SM86 tessellation ALD patch/vtx hardware capture unverified.
+           (if (or (> patch-phys 1) (and (/= vtx 255) (or (= patch-phys 1) (= output 1))))
                (raise :not-described)
                (with-attr (a n)
                  (let ((vi (if (/= vtx 255) (reg gpr vtx) 0)))
@@ -95,7 +96,8 @@
        (,def-mac ast (:doc "AST: registers to output attribute words")
          (let ((a (logandc2 (wrap 32 (+ (attr-base ra) addr)) 3))
                (n (+ size 1)))
-           (if (or (/= patch-phys 0) ,@(when is-sm89 '((/= vtx 255))))
+           ;; UNVERIFIED: Switch 2 GA10F SM86 tessellation/mesh AST patch/vtx hardware capture unverified.
+           (if (or (> patch-phys 1) (and (= patch-phys 1) (/= vtx 255)) ,@(when is-sm89 '((/= vtx 255))))
                (raise :not-described)
                (if (/= vtx 255)
                    ;; UNVERIFIED: per-vertex mesh output store (AST with vtx /= RZ); Switch 2 hardware unverified.

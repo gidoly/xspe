@@ -590,6 +590,11 @@
          (declare (type (unsigned-byte 32) next err-k err-a))
          (when (/= err-k 0) (mx-sph-refuse err-k err-a))
          (setq ins next))
+       ;; implicit invocation-id attribute at 0x3f4 (S2R SR_INVOCATION_ID #x11)
+       (when (< ins 32)
+         (shade-iface-input f ins (gfx-code shade-slot invocation-id) 0 0)
+         (mx-sph-in in-map in-scale #x3f4 ins 0 0)
+         (setq ins (+ ins 1)))
        ;; TCS outputs: refuse unplaced ranges; accept tessellation levels (0x10..0x24) plus VTG per-vertex outputs
        (let ((gap (min (mx-sph-omap-gap words 0 #x10)
                        (mx-sph-omap-gap words #x28 #x60)

@@ -778,22 +778,23 @@
   (declare (type present p) (type u32 dst-off bytes) (type u64 address))
   (present-vk-merge-wb-overlaps p dst-off address bytes))
 
-(defun present-stage-cbufs (p gfx va-limit max-cbuf-bytes mask0 mask1 fixed-data corner-mask win-used)
-  "stage active constant banks of GFX (90 entries across 5 groups of 18, groups 0 and 4 masked by MASK0/MASK1)
-   and optional global-memory windows (*PRESENT-WIN-ADDR*/*PRESENT-WIN-SIZE* when WIN-USED /= 0) into a 16 MiB
-   storage-buffer-aligned upload window, optionally writing fixed point-size/alpha-ref words (308..309) and global-memory
-   descriptors (count at 310, entries {base_lo, base_hi, size_bytes, first_word} at 312 + 4*k), and bind via
-   HOST-VKP-BIND-GCN -> (values ok data-at).
-   Deduplicates identical banks shared across groups 0 and 4 within a draw and reuses unchanged blocks across draws."
+(defun present-stage-cbufs (p gfx va-limit max-cbuf-bytes mask0 mask1 fixed-data corner-mask win-used
+                            &optional (mask2 0) (mask3 0))
+  "stage active constant banks of GFX (90 entries across 5 groups of 18: VS=0, TCS=1, TES=2, FS=4 masked by
+   MASK0/MASK2/MASK3/MASK1) and optional global-memory windows (*PRESENT-WIN-ADDR*/*PRESENT-WIN-SIZE* when WIN-USED /= 0)
+   into a 16 MiB storage-buffer-aligned upload window, optionally writing fixed point-size/alpha-ref words (308..309) and
+   global-memory descriptors (count at 310, entries {base_lo, base_hi, size_bytes, first_word} at 312 + 4*k), and bind
+   via HOST-VKP-BIND-GCN -> (values ok data-at).
+   Deduplicates identical banks shared across groups within a draw and reuses unchanged blocks across draws."
   (declare (type present p) (type gfx gfx)
-           (type u64 va-limit max-cbuf-bytes mask0 mask1)
+           (type u64 va-limit max-cbuf-bytes mask0 mask1 mask2 mask3)
            (type u32 fixed-data corner-mask win-used))
   (let* ((cc *present-cbufcache*)
          (ps (if (/= fixed-data 0) (gfx-ref gfx raster point-size) 1.0))
          (ps-bits (if (/= fixed-data 0) (f32-bits (if (> ps 0.0) ps 1.0)) 0))
          (aref-bits (if (/= fixed-data 0) (f32-bits (gfx-ref gfx alpha-test reference)) 0)))
     (declare (type single-float ps) (type u32 ps-bits aref-bits))
-    (when (and (= *present-stage-record-wb* 0)
+    (when (and (= *present-stage-record-wb* 0) (= mask2 0) (= mask3 0)
                (= (present-cbuf-match-p cc p gfx va-limit max-cbuf-bytes mask0 mask1
                                         fixed-data corner-mask ps-bits aref-bits win-used)
                   1))
@@ -891,9 +892,9 @@
           (host-vkp-put32 (+ at (* 4 309)) aref-bits))
         ;; zero the full 90-entry header table in one call; only active non-empty banks write entries
         (host-vkp-zero at (* 8 90))
-        (dotimes (g 2)
-          (let ((base (if (= g 0) 0 72))
-                (mask (if (= g 0) mask0 mask1)))
+        (dotimes (g 4)
+          (let ((base (case g (0 0) (1 18) (2 36) (otherwise 72)))
+                (mask (case g (0 mask0) (1 mask2) (2 mask3) (otherwise mask1))))
             (declare (type u32 base) (type u64 mask))
             (dotimes (bank 18)
               (when (/= (logand (ash mask (- bank)) 1) 0)

@@ -94,7 +94,7 @@
 ;;; ---- ALD, AST ([SCARLETNX] execute_ALD, execute_AST) ---------------------------
 (defsm53 ald (:doc "ALD: attribute words to registers")
   (let ((a (logandc2 (wrap 32 (+ (attr-base ra) offset)) 3)) (n (+ size 1)))
-    (if (or (= patch 1) (and (= output 1) (/= rc 255)))
+    (if (and (/= rc 255) (or (= patch 1) (= output 1)))
         (raise :not-described)
         (with-attr (a n)
           (let ((v (if (/= rc 255) (reg gpr rc) 0)))
@@ -121,7 +121,7 @@
 
 (defsm53 ast (:doc "AST: registers to output attribute words")
   (let ((a (logandc2 (wrap 32 (+ (attr-base ra) offset)) 3)) (n (+ size 1)))
-    (if (or (= patch 1) (/= rc 255))
+    (if (and (= patch 1) (/= rc 255))
         (raise :not-described)
         (with-attr (a n)
           (setf (aout-word a) (reg gpr rd))

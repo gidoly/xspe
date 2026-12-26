@@ -333,7 +333,7 @@
   (let ((slot (gensym "SLOT")) (i (gensym "I")) (hit (gensym "HIT")) (j (gensym "J")) (h (gensym "H")) (w (gensym "W")) (ss (gensym "SS")))
     `(if (= ,b 0)
          (progn (,unshaded-fn 0) 0)
-         (let* ((,slot (if (= ,stage (gfx-code shade-stage vertex)) 0 1))
+         (let* ((,slot (if (< ,stage 4) ,stage 1))
                 (,i (progs-find ,b ,a ,stage ,key))
                 (,hit (and (/= ,i (+progs-entries+))
                            (or (= (progs-fast-hit-p ,i) 1)

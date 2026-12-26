@@ -287,7 +287,7 @@
     (when (= (vka-overflow a) 1)
       (return-from vk-emit-graphics-pipeline 0))
     (when (and (or (/= tcs 0) (/= tes 0) (= (gs primitive topology) (gfx-code topology patch-list)))
-               (or (= tcs 0) (= tes 0) (< pp 1) (> pp 32)))
+               (or (= tcs 0) (= tes 0) (/= (gs primitive topology) (gfx-code topology patch-list)) (< pp 1) (> pp 32)))
       (return-from vk-emit-graphics-pipeline 0))
     ;; shaders: the program's modules, entry point "main"
     (vk-set a "uint32_t" entry #x6E69616D)              ; "main", then a zero word

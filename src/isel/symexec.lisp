@@ -156,7 +156,7 @@
 
   (defun sx-own-store-p (w base)
     "does a branch whose writes are W (BASE the writes before the test) store to memory, a write of its own?"
-    (some (lambda (p) (and (consp (car p)) (eq (caar p) :effect) (member (second (car p)) '(mem-write wmem-write smem-write))))
+    (some (lambda (p) (and (consp (car p)) (eq (caar p) :effect) (member (second (car p)) '(mem-write wmem-write smem-write shade-mesh-out-store))))
           (sx-writes-after w base)))
 
   (defvar *sx-count-tests* nil
@@ -170,7 +170,7 @@
      different number of times?"
     (let ((na (sx-writes-after wa base)) (nb (sx-writes-after wb base)))
       (some (lambda (p)
-              (and (consp (car p)) (eq (caar p) :effect) (member (second (car p)) '(mem-write wmem-write smem-write))
+              (and (consp (car p)) (eq (caar p) :effect) (member (second (car p)) '(mem-write wmem-write smem-write shade-mesh-out-store))
                    (/= (count (car p) na :key #'car :test #'equal) (count (car p) nb :key #'car :test #'equal))))
             (append na nb))))
 
@@ -818,7 +818,7 @@
            (and (consp (car p)) (eq (caar p) :effect)
                 (symbolp (second (car p)))
                 (not (string= (symbol-name (second (car p))) "RAISE"))
-                (not (member (second (car p)) '(mem-write wmem-write smem-write trap-cond)))
+                (not (member (second (car p)) '(mem-write wmem-write smem-write shade-mesh-out-store trap-cond)))
                 (not (core:find-call (second (car p))))
                 (not (member (symbol-name (second (car p))) *guarded-effects* :test #'string=))))))
 
@@ -1071,7 +1071,7 @@
           (let* ((a (assoc (car p) wa :test #'equal)) (b (assoc (car p) wb :test #'equal))
                  ;; an effect's own occurrences in each branch, the oldest first
                  (store-p (and (consp (car p)) (eq (caar p) :effect)
-                               (member (second (car p)) '(mem-write wmem-write smem-write shade-atomic-global-void shade-atomic-global-cas-void shade-atomic-shared-void shade-atomic-shared-cas-void))))
+                               (member (second (car p)) '(mem-write wmem-write smem-write shade-mesh-out-store shade-atomic-global-void shade-atomic-global-cas-void shade-atomic-shared-void shade-atomic-shared-cas-void))))
                  (own-pair (when store-p
                              (flet ((own (w) (reverse (remove-if-not (lambda (q) (equal (car q) (car p)))
                                                                      (sx-writes-after w base)))))

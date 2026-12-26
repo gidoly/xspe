@@ -29,6 +29,19 @@
 (defconstant +dxil-stage-hs+ 6)
 (defconstant +dxil-stage-ds+ 7)
 
+(defun dxil-stage-of-gfx (stage harness)
+  "Map core:gfx shade-stage code STAGE (with HARNESS=1 forcing CS) to a +dxil-stage-*+ code."
+  (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 32) harness))
+  (cond ((= harness 1) +dxil-stage-cs+)
+        ((= stage (gfx-code shade-stage vertex)) +dxil-stage-vs+)
+        ((= stage (gfx-code shade-stage tess-control)) +dxil-stage-hs+)
+        ((= stage (gfx-code shade-stage tess-eval)) +dxil-stage-ds+)
+        ((= stage (gfx-code shade-stage geometry)) +dxil-stage-gs+)
+        ((= stage (gfx-code shade-stage fragment)) +dxil-stage-ps+)
+        ((= stage (gfx-code shade-stage task)) +dxil-stage-as+)
+        ((= stage (gfx-code shade-stage mesh)) +dxil-stage-ms+)
+        (t +dxil-stage-cs+)))
+
 ;; Built-in signature semantic name codes (static subset, zero runtime string alloc)
 (defconstant +dxil-sem-texcoord+        0)
 (defconstant +dxil-sem-sv-position+     1)

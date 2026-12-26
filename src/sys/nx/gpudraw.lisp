@@ -108,13 +108,13 @@
   nil)
 
 (declaim (type (simple-array (unsigned-byte 32) (20)) *mx-sph-a* *mx-sph-b* *mx-sph*)
-         (type (simple-array (unsigned-byte 64) (2)) *mx-vk-mask*))
+         (type (simple-array (unsigned-byte 64) (4)) *mx-vk-mask*))
 (defvar *mx-sph-a* (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *mx-sph-b* (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *mx-sph* (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *mx-vk-mask* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0)) ; this draw's banks
-(declaim (type (simple-array (unsigned-byte 32) (2)) *mx-vk-entry*))
-(defparameter *mx-vk-entry* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0)) ; their cache entries
+(defparameter *mx-vk-mask* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)) ; this draw's banks
+(declaim (type (simple-array (unsigned-byte 32) (4)) *mx-vk-entry*))
+(defparameter *mx-vk-entry* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)) ; their cache entries
 
 (defun mx-vk-vs-base-key (ch)
   "bitmask of enabled vertex attribute numeric kinds (bits 0..31), fixed point-size mode (bits 40..41),
@@ -1370,25 +1370,56 @@
                         (logbitp u fs-su) (not (logbitp u fs-tu)))
                    0
                    (mx-vk-unit p ch stage entry u word))))
-        (present:present-texpart-resolve
-          (p *mx-gfx* e0 e1 k0 k1 sgen *mx-vk-tex-part-hits* *mx-vk-tex-part-misses*
-             *mx-vk-tex-part-why* *mx-vk-cont-vtex-kept* *mx-vk-cont-vtex-miss*)
-          :unit-fn one-unit)))))
+        (let ((why (present:present-texpart-resolve
+                     (p *mx-gfx* e0 e1 k0 k1 sgen *mx-vk-tex-part-hits* *mx-vk-tex-part-misses*
+                        *mx-vk-tex-part-why* *mx-vk-cont-vtex-kept* *mx-vk-cont-vtex-miss*)
+                     :unit-fn one-unit)))
+          (declare (type (unsigned-byte 32) why))
+          (when (/= why 0) (return-from mx-vk-units why))
+          ;; Stage any TCS/TES texture units (units 16..19); refuse on binding collision with VS/FS/other tess stage.
+          (let ((e2 (aref *mx-vk-entry* 2)) (e3 (aref *mx-vk-entry* 3)))
+            (declare (type (unsigned-byte 32) e2 e3))
+            (when (or (/= e2 0) (/= e3 0))
+              (dotimes (u 4)
+                (let* ((slot (+ 16 u))
+                       (w0 (present::progs-unit e0 slot))
+                       (w1 (present::progs-unit e1 slot))
+                       (w2 (if (/= e2 0) (present::progs-unit e2 slot) 0))
+                       (w3 (if (/= e3 0) (present::progs-unit e3 slot) 0))
+                       (nused (+ (if (/= w0 0) 1 0) (if (/= w1 0) 1 0) (if (/= w2 0) 1 0) (if (/= w3 0) 1 0))))
+                  (declare (type (unsigned-byte 32) slot w0 w1 w2 w3 nused))
+                  (when (> nused 1) (return-from mx-vk-units 7))
+                  (when (/= w2 0)
+                    (let ((rw (mx-vk-unit p ch (gfx-code shade-stage tess-control) e2 slot w2)))
+                      (declare (type (unsigned-byte 32) rw))
+                      (when (/= rw 0) (return-from mx-vk-units rw))))
+                  (when (/= w3 0)
+                    (let ((rw (mx-vk-unit p ch (gfx-code shade-stage tess-eval) e3 slot w3)))
+                      (declare (type (unsigned-byte 32) rw))
+                      (when (/= rw 0) (return-from mx-vk-units rw))))))))
+          0)))))
 
 (defun mx-vk-data (p)
   "the draw's data block: the table of the constant banks of *MX-GFX* (90 entries), the banks the programs read
-   (*MX-VK-MASK*: the vertex stage's group 0, the fragment stage's group 4), and any bound storage buffers when
+   (*MX-VK-MASK*: VS group 0, TCS group 1, TES group 2, FS group 4), and any bound storage buffers when
    a stage executes global loads (bit 63 of *MX-VK-MASK*), staged and bound -> 1, 0 when there is no room"
   (declare (type present:present p))
   (let* ((m0 (aref *mx-vk-mask* 0))
          (m1 (aref *mx-vk-mask* 1))
+         (m2 (aref *mx-vk-mask* 2))
+         (m3 (aref *mx-vk-mask* 3))
          (vs-win (if (logbitp 63 m0) 1 0))
          (fs-win (if (logbitp 63 m1) 1 0))
-         (win-used (logior vs-win fs-win)))
-    (declare (type (unsigned-byte 64) m0 m1) (type (unsigned-byte 32) vs-win fs-win win-used))
+         (tcs-win (if (logbitp 63 m2) 1 0))
+         (tes-win (if (logbitp 63 m3) 1 0))
+         (win-used (logior vs-win fs-win tcs-win tes-win)))
+    (declare (type (unsigned-byte 64) m0 m1 m2 m3)
+             (type (unsigned-byte 32) vs-win fs-win tcs-win tes-win win-used))
     (when (/= win-used 0)
       (present:present-win-reset)
       (when (= vs-win 1) (mx-collect-stage-ssbos (gfx-code shade-stage vertex) #x44 0 present:present-win-add))
+      (when (= tcs-win 1) (mx-collect-stage-ssbos (gfx-code shade-stage tess-control) #x84 0 present:present-win-add))
+      (when (= tes-win 1) (mx-collect-stage-ssbos (gfx-code shade-stage tess-eval) #xc4 0 present:present-win-add))
       (when (= fs-win 1) (mx-collect-stage-ssbos (gfx-code shade-stage fragment) #x144 0 present:present-win-add))
       (dotimes (k present::*present-win-count*)
         (let ((wa (aref present::*present-win-addr* k))
@@ -1400,7 +1431,7 @@
               (mx-vk-sync-rt-before-read wa ws))))))
     (multiple-value-bind (ok at)
         (present:present-stage-cbufs p *mx-gfx* +gmmu-va-limit+ #x10000
-                                     m0 m1 *mx-vk-fixed-data* *mx-vk-fs-corner* win-used)
+                                     m0 m1 *mx-vk-fixed-data* *mx-vk-fs-corner* win-used m2 m3)
       (declare (type (unsigned-byte 8) ok) (type (unsigned-byte 32) at))
       (when (= ok 1) (setq *mx-vk-data-at* at))
       ok)))
@@ -1568,30 +1599,44 @@
   "the draw of *MX-GFX*: its two programs, its data block, then the presenter's draw (src/present/pdraw.lisp)"
   (declare (type present:present p) (type (unsigned-byte 32) ch))
   (let* ((gfx *mx-gfx*)
-         (top (gs primitive topology)))
-    (declare (type (unsigned-byte 8) top))
+         (top (gs primitive topology))
+         (pp (gs primitive patch-points))
+         (tess-on (and (= top (gfx-code topology patch-list))
+                       (/= (gs program (gfx-code shade-stage tess-control) identity) 0)
+                       (/= (gs program (gfx-code shade-stage tess-eval) identity) 0)
+                       (>= pp 1) (<= pp 32))))
+    (declare (type (unsigned-byte 8) top pp))
     ;; Vulkan forbids PATCH_LIST without tessellation stages and adjacency topologies without a geometry stage
-    (when (= (gfx-topology-direct-p top) 0)
-      (return-from mx-vk-draw (mx-vk-unshaded p 2))))
-  (gfx-sync-draw-inputs *mx-gfx* +gmmu-va-limit+
-                        (/= (present:rtcache-dirty-p) 0)
-                        mx-vk-sync-rt-before-read)
-  (present:present-frame p)
-  (mx-stage-look)
-  (let ((zpass (mx-vk-zpass ch)))
-    (declare (type (unsigned-byte 8) zpass))
-    (when (and (= zpass 1) (= (present:present-query-room) 0))
-      (present:present-flush p)
-      (present:present-gpu-wait)
-      (present:present-frame p))
-    (setf (aref *mx-vk-mask* 0) 0 (aref *mx-vk-mask* 1) 0)
-    (let* ((so-hash (gfx-so-layout-hash *mx-gfx*))
-           (vs-base (logior (mx-vk-vs-base-key ch)
-                            (if (= so-hash 0) 0 (ash (the (unsigned-byte 64) (+ 1 (mod so-hash 7))) 61))))
-           (fs-base (mx-vk-fs-base-key))
-           (vs (mx-vk-program p ch (gfx-code shade-stage vertex) vs-base 0)))
-      (declare (type (unsigned-byte 64) so-hash vs-base fs-base vs))
-      (when (= vs 0) (return-from mx-vk-draw nil))
+    (when (and (= (gfx-topology-direct-p top) 0) (not tess-on))
+      (return-from mx-vk-draw (mx-vk-unshaded p 2)))
+    (gfx-sync-draw-inputs *mx-gfx* +gmmu-va-limit+
+                          (/= (present:rtcache-dirty-p) 0)
+                          mx-vk-sync-rt-before-read)
+    (present:present-frame p)
+    (mx-stage-look)
+    (let ((zpass (mx-vk-zpass ch)))
+      (declare (type (unsigned-byte 8) zpass))
+      (when (and (= zpass 1) (= (present:present-query-room) 0))
+        (present:present-flush p)
+        (present:present-gpu-wait)
+        (present:present-frame p))
+      (setf (aref *mx-vk-mask* 0) 0 (aref *mx-vk-mask* 1) 0
+            (aref *mx-vk-mask* 2) 0 (aref *mx-vk-mask* 3) 0
+            (aref *mx-vk-entry* 2) 0 (aref *mx-vk-entry* 3) 0)
+      (let* ((so-hash (gfx-so-layout-hash *mx-gfx*))
+             (vs-base (logior (mx-vk-vs-base-key ch)
+                              (if (= so-hash 0) 0 (ash (the (unsigned-byte 64) (+ 1 (mod so-hash 7))) 61))))
+             (fs-base (mx-vk-fs-base-key))
+             (vs (mx-vk-program p ch (gfx-code shade-stage vertex) vs-base 0))
+             (tcs 0) (tes 0))
+        (declare (type (unsigned-byte 64) so-hash vs-base fs-base vs tcs tes))
+        (when (= vs 0) (return-from mx-vk-draw nil))
+        (when tess-on
+          (setq tcs (mx-vk-program p ch (gfx-code shade-stage tess-control) 0 0))
+          (when (= tcs 0) (return-from mx-vk-draw nil))
+          (setq tes (mx-vk-program p ch (gfx-code shade-stage tess-eval)
+                                   (the (unsigned-byte 64) (reg-3d ch set-tessellation-parameters)) 0))
+          (when (= tes 0) (return-from mx-vk-draw nil)))
       (let* ((gfx *mx-gfx*)
              (so-no-fs (and (= (gfx-ref gfx stream-out enable) 1)
                             (= (gs program (gfx-code shade-stage fragment) identity) 0)))
@@ -1648,11 +1693,13 @@
               (unless (= why 0) (return-from mx-vk-draw (mx-vk-unshaded p why)))))
           (present:progs-prune-attrs *mx-gfx* (present:progs-in-mask ev))
           (if (mx-ms-special-p ch *mx-gfx*)
-              (progn
-                (setq *mx-3d-dyn-dirty* 63)
-                (when (= (mx-vk-cov-draw p ch vs fs) 1)
-                  (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))
-                  (mx-vk-note-target-writes p 0)))
+              (if tess-on
+                  (return-from mx-vk-draw (mx-vk-unshaded p 2))
+                  (progn
+                    (setq *mx-3d-dyn-dirty* 63)
+                    (when (= (mx-vk-cov-draw p ch vs fs) 1)
+                      (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))
+                      (mx-vk-note-target-writes p 0))))
               (progn
                 (let* ((so-on (mx-vk-so-prepare p ch *mx-gfx*))
                        (fs-mask (if so-no-fs 0 (aref *mx-vk-mask* 1)))
@@ -1730,7 +1777,7 @@
                         (setf (present:pr-zpass-count p) (if (= zpass 1) 1 0))
                         (present:present-dyn-hint-set *mx-3d-dyn-dirty*)
                         (let ((draw-up-gen (present:pr-uploads p))
-                              (ok (present::present-draw p *mx-gfx* vs fs)))
+                              (ok (present::present-draw p *mx-gfx* vs fs tcs tes)))
                           (declare (type (unsigned-byte 32) draw-up-gen) (type (unsigned-byte 8) ok))
                           ;; If a CPU-read fallback inside PRESENT-DRAW triggered a mid-draw flush,
                           ;; re-stage MX-VK-DATA + units + SO in the new frame and retry the draw once.
@@ -1744,7 +1791,7 @@
                                 (unless (and (/= so-hash 0) (= so-on 0))
                                   (setf (present:pr-zpass-count p) (if (= zpass 1) 1 0))
                                   (present:present-dyn-hint-set *mx-3d-dyn-dirty*)
-                                  (setq ok (present::present-draw p *mx-gfx* vs fs))))))
+                                  (setq ok (present::present-draw p *mx-gfx* vs fs tcs tes))))))
                           (present:present-dyn-hint-reset)
                           (setf (present:pr-zpass-count p) 0
                                 present:*present-so-active* 0)
@@ -1767,7 +1814,7 @@
                             (when (= so-on 1) (mx-vk-so-finish *mx-gfx*))
                             (when (= zpass 2) (setq *mx-zpass-missed* (+ *mx-zpass-missed* 1)))
                             (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))
-                            (mx-vk-note-target-writes p 0))))))))))))
+                            (mx-vk-note-target-writes p 0)))))))))))))
   nil)
 
 (defun present::present-gpu-open (p)
