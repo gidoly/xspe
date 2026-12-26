@@ -568,6 +568,7 @@
   "Invoke MX-TRY-GPU-INDIRECT without holding the MACHINE lock (matching NV-GPU-RUN-UNLOCKED)."
   (declare (type u32 ch kind prim idx-type max-count stride)
            (type u64 ind ib count-gva))
+  (nv-gpu-wait-busy)
   (let ((ok nil))
     (if (sched-host-mode-p)
         (let ((me (host-sched-self))

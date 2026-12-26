@@ -771,9 +771,9 @@
                  (when (= ikind +nvn-ind-compute+)
                    (setq comp-b (+ comp-b 256)))
                  (setq n (nvn-flush-gpfifo q ch n))
+                 (nvn-sync-gpu-run)
                  (unless (os.horizon.service::nv-gpu-try-indirect-unlocked
                           ch ikind prim idx-type ind ib count-gva max-count stride)
-                   (nvn-sync-gpu-run)
                    (nvn-exec-indirect q cur))
                  (nvn-ensure-stage-room +nvn-gpfifo-max+)
                  (setq cur (if last-p 0 (+ cur 48)))))

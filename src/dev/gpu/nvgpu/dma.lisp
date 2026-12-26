@@ -498,7 +498,7 @@
                (mx-dma-sync 1 0 width 1 1 1 1))
               ((and (= remap 0) (= fill 0) (not kinds-differ) (= sbl 0) (= dbl 0)
                     (or (= multi 0) (= lines 1)) (/= src dst)
-                    (mx-try-gpu-dma ch src dst width))
+                    (progn (mx-i2m-flush-all) (mx-try-gpu-dma ch src dst width)))
                (setq *mx-dma-copies* (+ *mx-dma-copies* 1))
                (mx-stream-note-dma src dst width 0))
               (t (when (= fill 0) (mx-dma-sync 0 multi width lines ein (if kinds-differ 1 0)))

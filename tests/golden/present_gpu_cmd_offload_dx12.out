@@ -1,0 +1,19 @@
+ok expand triangle-list
+ok expand triangle-fan
+ok expand indexed tri-strip no-restart
+ok expand indexed tri-strip with-restart
+ok indirect draw rc
+ok indirect draw trace
+ok indirect draw-count=0 rc
+ok indirect draw-count=0 no-op
+ok multi-indirect-count rc
+ok multi-indirect-count trace
+ok predicated indirect rc
+ok predication bracket order
+ok condition never rc
+ok condition never skips predication
+ok condition never skips draw
+ok copy-ssbo rc
+ok copy-ssbo trace
+PASS present_gpu_cmd_offload_dx12
+[exit 0]

@@ -1,0 +1,89 @@
+;;;; gpu_cmd_offload.lisp - defhost trace tests for indirect draw, conditional rendering / predication,
+;;;; topology expansion refusal, and GPU-to-GPU DMA buffer copy.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :present)
+
+(defun check (label got want)
+  (if (equal got want)
+      (format t "ok ~A~%" label)
+      (error "FAIL ~A: got ~S, want ~S" label got want)))
+
+(defun find-trace (tag)
+  (let ((out nil))
+    (dolist (ev (reverse *present-dx12-trace*))
+      (when (and (consp ev) (string= (car ev) tag))
+        (push ev out)))
+    (nreverse out)))
+
+(defun gpu-cmd-offload-main ()
+  (let ((p *present*) (g (make-gfx)))
+    (present-open 64 64 2)
+    (present-frame p)
+    ;; Seed an active pipeline so present-draw-call records draw commands through the defhost trace.
+    (setf (pr-pipeline p) 1)
+    (setf (gfx-ref g primitive topology) (gfx-code topology triangle-list))
+
+    ;; 1. DX12 topology expansion guard (triangle-fan & indexed triangle-strip with restart must fall back)
+    (check "expand triangle-list"
+           (not (null (present-dx12-expand-topology-p (gfx-code topology triangle-list) 0 0))) nil)
+    (check "expand triangle-fan"
+           (not (null (present-dx12-expand-topology-p (gfx-code topology triangle-fan) 0 0))) t)
+    (check "expand indexed tri-strip no-restart"
+           (not (null (present-dx12-expand-topology-p (gfx-code topology triangle-strip) 1 0))) nil)
+    (check "expand indexed tri-strip with-restart"
+           (not (null (present-dx12-expand-topology-p (gfx-code topology triangle-strip) 1 1))) t)
+
+    ;; 2. Indirect draw emits execute-indirect trace; draw-count=0 is a clean no-op
+    (setq *present-dx12-trace* (list :start))
+    (gfx-condition g (gfx-code condition-mode always) 0 0 0 0)
+    (gfx-draw-indirect g (gfx-code draw-kind indirect) 2 256 1 16)
+    (check "indirect draw rc" (present-draw-call g 0 1 0 0 0 0 0 0 1 1) 1)
+    (check "indirect draw trace" (find-trace "execute-indirect")
+           '(("execute-indirect" 0 2 256 0 0 1 16)))
+
+    (setq *present-dx12-trace* (list :start))
+    (gfx-draw-indirect g (gfx-code draw-kind indirect) 2 256 0 16)
+    (check "indirect draw-count=0 rc" (present-draw-call g 0 1 0 0 0 0 0 0 1 1) 1)
+    (check "indirect draw-count=0 no-op" (find-trace "execute-indirect") nil)
+
+    ;; 3. MultiDrawIndexedIndirectCount with custom ByteStride=32
+    (setq *present-dx12-trace* (list :start))
+    (gfx-draw-indirect-count g (gfx-code draw-kind indexed-indirect) 2 512 2 64 4 32)
+    (check "multi-indirect-count rc" (present-draw-call g 0 1 0 0 1 0 0 0 1 1) 1)
+    (check "multi-indirect-count trace" (find-trace "execute-indirect")
+           '(("execute-indirect" 1 2 512 2 64 4 32)))
+
+    ;; 4. Conditional rendering: predication set before draw and cleared after draw (ordering + zero leak)
+    (setq *present-dx12-trace* (list :start))
+    (gfx-condition g (gfx-code condition-mode non-zero) 0 #x10000 2 128)
+    (gfx-draw-indirect g (gfx-code draw-kind indirect) 2 256 1 16)
+    (check "predicated indirect rc" (present-draw-call g 0 1 0 0 0 0 0 0 1 1) 1)
+    (let ((seq nil))
+      (dolist (ev (reverse *present-dx12-trace*))
+        (when (and (consp ev) (or (string= (car ev) "set-predication")
+                                  (string= (car ev) "execute-indirect")))
+          (push ev seq)))
+      (check "predication bracket order" (nreverse seq)
+             '(("set-predication" 2 128 0)
+               ("execute-indirect" 0 2 256 0 0 1 16)
+               ("set-predication" 0 0 0))))
+
+    ;; 5. condition-mode never skips draw completely with zero predication or draw calls
+    (setq *present-dx12-trace* (list :start))
+    (gfx-condition g (gfx-code condition-mode never) 0 0 0 0)
+    (gfx-draw-indirect g (gfx-code draw-kind indirect) 2 256 1 16)
+    (check "condition never rc" (present-draw-call g 0 1 0 0 0 0 0 0 1 1) 1)
+    (check "condition never skips predication" (find-trace "set-predication") nil)
+    (check "condition never skips draw" (find-trace "execute-indirect") nil)
+
+    ;; 6. GPU-to-GPU DMA linear buffer copy trace
+    (setq *present-dx12-trace* (list :start))
+    (check "copy-ssbo rc" (host-dx12p-copy-ssbo 4096 1024 512) 1)
+    (check "copy-ssbo trace" (find-trace "copy-ssbo")
+           '(("copy-ssbo" 4096 1024 512)))
+
+    (present-close)
+    (format t "PASS present_gpu_cmd_offload_dx12~%")))
+
+(gpu-cmd-offload-main)

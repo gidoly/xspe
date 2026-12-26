@@ -1752,3 +1752,5 @@ xspe_eval_test(present_indirect_gfx ${XSPE_CORE} ${present_t}/indirect_gfx.lisp)
 xspe_eval_test(present_cond_render_gfx ${XSPE_CORE} ${present_t}/cond_render_gfx.lisp)
 # core:gfx GPU-to-GPU linear buffer copy event op
 xspe_eval_test(present_copy_buffer_gfx ${XSPE_CORE} ${present_t}/copy_buffer_gfx.lisp)
+# defhost trace tests for indirect draw, predication bracketing, topology expansion guard, and copy-ssbo
+xspe_eval_test(present_gpu_cmd_offload_dx12 ${XSPE_CORE} ${present_t}/mtlvfmt.lisp ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/gpu_cmd_offload.lisp)
