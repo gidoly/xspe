@@ -172,6 +172,57 @@
 (define-machine-counters :frames (nx-frames) :insns *nx-insns* :clock (build-case (:services (horizon-clock)) (t 0))
                          :loaded ((apply-options) (rec-reset-if-any)))
 
+(defconstant +nx-pretrans-budget+ 8192
+  "default deterministic pre-translation block budget across loaded modules")
+
+(defmacro nx-pretranslate-module (tlo thi entry budget)
+  "Deterministically discover & pre-translate one module [TLO, THI) when a JIT recompiler is linked."
+  (let* ((p (find-package :rec))
+         (fn-b (and p (find-symbol "REC-A64-DISC-BEGIN" p)))
+         (fn-s (and p (find-symbol "REC-A64-DISC-SEED" p)))
+         (fn-r (and p (find-symbol "REC-A64-DISC-RTTI-SEED" p)))
+         (fn-p (and p (find-symbol "REC-A64-DISC-PRETRANSLATE" p)))
+         (en   (and p (find-symbol "*REC-ENABLED*" p))))
+    (if (and fn-b fn-s fn-r fn-p en)
+        `(if (= ,en 0)
+             0
+             (progn
+               (,fn-b)
+               (,fn-s ,tlo ,tlo ,thi)
+               (when (and (>= ,entry ,tlo) (< ,entry ,thi) (/= ,entry ,tlo))
+                 (,fn-s ,entry ,tlo ,thi))
+               (dotimes (k nx-rtti-nmethods)
+                 (let ((a (nx-rtti-method k)))
+                   (declare (type u64 a))
+                   (when (and (>= a ,tlo) (< a ,thi))
+                     (,fn-r a ,tlo ,thi))))
+               (,fn-p ,tlo ,thi ,budget)))
+        0)))
+
+(defun nx-pretranslate-modules ()
+  "Deterministically discover and pre-translate A64 entrypoints (seeds, static CFG, RTTI vtables,
+   and DEFABI prologues) across loaded 64-bit modules in fixed order under a bounded budget."
+  (let ((rem +nx-pretrans-budget+)
+        (total 0))
+    (declare (type u32 rem total))
+    (dotimes (m *mod-count*)
+      (when (= rem 0) (return))
+      (let* ((base (aref *mod-base* m))
+             (tsize (aref *mod-text-size* m)))
+        (declare (type u64 base tsize))
+        (when (and (/= (aref *mod-size* m) 0) (> tsize 0))
+          (let* ((tlo (wrap 64 (+ base (aref *mod-text* m))))
+                 (thi (wrap 64 (+ tlo tsize))))
+            (declare (type u64 tlo thi))
+            (when (< tlo thi)
+              (let ((done (nx-pretranslate-module tlo thi *program-entry* rem)))
+                (declare (type u32 done))
+                (setq total (+ total done)
+                      rem (if (>= done rem) 0 (- rem done)))))))))
+    (when (> total 0)
+      (say 2 "nx: pre-translated " (udec total) " blocks across " (udec *mod-count*) " modules"))
+    total))
+
 (defun machine-boot-direct ()
   "the payload into IRAM, the T210 at reset (soc/boot.lisp): the wide space holds IRAM and DRAM at their
    physical addresses"
@@ -253,7 +304,9 @@
                                (setq r fmt-e-unsupported))))
                 (t (let ((cpu *nx-cpu*))
                      (setf (a64-pc cpu) *program-entry*
-                           (aref (a64-x cpu) 31) +stack-top+)))))
+                           (aref (a64-x cpu) 31) +stack-top+))))
+              (when (and (= r fmt-ok) (= *npdm-is64* 1))
+                (nx-pretranslate-modules)))
             r)))))
 
 (defun machine-run (until)

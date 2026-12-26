@@ -355,10 +355,11 @@
                 (push `(,(core:insn-index insn) ,form) cases))))))
       (sort cases #'< :key #'car))))
 
-(defmacro define-rec-discover (prefix &key isa abi decode fetch (max-funcs 4096) (max-blocks 16384))
+(defmacro define-rec-discover (prefix &key isa abi decode fetch lookup (max-funcs 4096) (max-blocks 16384))
   "Generate a zero-allocation, bounded, ISA-agnostic AOT function & CFG discovery engine for ISA and ABI:
    PREFIX-BEGIN, PREFIX-SEED, PREFIX-RTTI-SEED, PREFIX-RUN, PREFIX-HAS-FUNC-P, PREFIX-VISITED-P,
-   PREFIX-SATURATED-P, and PREFIX-CLASSIFY (all pure scalar CTIL C99-safe)."
+   PREFIX-SATURATED-P, and PREFIX-CLASSIFY (all pure scalar CTIL C99-safe).
+   When LOOKUP is provided, also generate PREFIX-PRETRANSLATE with 50% code-cache headroom caps."
   (unless (and (integerp max-funcs) (>= max-funcs 1))
     (error "define-rec-discover: :max-funcs must be a positive integer (got ~S)" max-funcs))
   (unless (and (integerp max-blocks) (>= max-blocks 1))
@@ -405,6 +406,7 @@
            (fn-seed (disc-sym prefix "SEED"))
            (fn-rtti-seed (disc-sym prefix "RTTI-SEED"))
            (fn-run (disc-sym prefix "RUN"))
+           (fn-pretrans (disc-sym prefix "PRETRANSLATE"))
            (fn-sat-p (disc-sym prefix "SATURATED-P")))
       `(progn
          (declaim (type (simple-array u64 (,max-funcs)) ,s-funcs)
@@ -636,4 +638,25 @@
                    (declare (type u64 next))
                    (when (<= next addr) (return))
                    (setq addr next)))))
-           ,s-nfuncs)))))
+           ,s-nfuncs)
+
+         ,@(when lookup
+             `((defun ,fn-pretrans (text-lo text-hi max-budget)
+                 "Drain CFG + DEFABI prologue discovery for already-seeded [TEXT-LO, TEXT-HI) and pre-translate
+                  up to MAX-BUDGET entrypoints via LOOKUP, stopping early at 50% code-cache headroom -> count."
+                 (declare (type u64 text-lo text-hi) (type u32 max-budget))
+                 (when (= max-budget 0) (return-from ,fn-pretrans 0))
+                 (let ((nf (,fn-run text-lo text-hi))
+                       (done 0)
+                       (code-cap (ash (min *rec-region-limit* +code-size+) -1))
+                       (held-cap (ash +rec-held-max+ -1))
+                       (cell-cap (ash +code-links+ -1)))
+                   (declare (type u32 nf done code-cap held-cap cell-cap))
+                   (dotimes (i nf done)
+                     (when (or (>= done max-budget)
+                               (>= (host-code-used) code-cap)
+                               (>= *rec-held* held-cap)
+                               (>= *rec-cells* cell-cap))
+                       (return done))
+                     (,lookup (aref ,s-funcs i))
+                     (setq done (+ done 1)))))))))))

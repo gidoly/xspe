@@ -28,6 +28,7 @@
     #:*mod-count* #:*mod-base* #:*mod-size* #:*mod-text* #:*mod-text-size* #:*mod-ro* #:*mod-ro-size*
     #:*mod-data* #:*mod-data-size* #:*mod-bss* #:*mod-mod0* #:*mod-dynamic* #:*mod-bss-start* #:*mod-bss-end*
     #:*mod-eh-start* #:*mod-eh-end* #:*mod-symtab* #:*mod-strtab* #:*mod-strsz* #:*mod-nsyms* #:*mod-name*
+    #:nx-rtti-nmethods #:nx-rtti-method
     #:*mod-namelen* #:+sym-size+ #:*mod-kind* #:+mod-nso+ #:+mod-nro+ #:*mod-next* #:module-reset #:module-place
     #:module-clear
     #:nso-load #:nro-load #:mod0-read

@@ -79,14 +79,17 @@
   (let ((named (program-rtti-declare)))
     (declare (type u32 named))
     (nx-vtsym-check)
+    (setq nx-rtti-nmethods 0)
     (if (= relocated 1)
-        (nx-vtsym-feed)
+        (progn
+          (nx-vtsym-feed)
+          (nx-rtti-collect-methods))
         ;; the program relocates itself: relocated here as it will be, read, and put back
         (let* ((top *stage-top*) (bound (relocate-bound))
                (j (if (< bound #x1000000) (stage-alloc (wrap 32 (* 16 bound))) 0)))
           (declare (type u32 top j) (type u64 bound))
           (if (= j 0)
-              (progn (nx-vtsym-reset) (nx-rtti-reset)
+              (progn (nx-vtsym-reset) (nx-rtti-reset) (setq nx-rtti-nmethods 0)
                      (say 1 "rtti: no room in the staging area to keep the " (udec bound)
                           " words the relocations write: the modules are not read before they relocate themselves"))
               (progn
@@ -98,8 +101,10 @@
                 (if (/= *rel-journal-lost* 0)
                     (progn (say 0 "rtti: " (udec *rel-journal-lost*) " words written past the journal's "
                                 (udec bound) ": the program's words are not all put back")
-                           (nx-rtti-reset))
-                    (nx-vtsym-feed))
+                           (nx-rtti-reset) (setq nx-rtti-nmethods 0))
+                    (progn
+                      (nx-vtsym-feed)
+                      (nx-rtti-collect-methods)))
                 (relocate-undo)
                 (relocate-reset)))
           (setq *stage-top* top)))

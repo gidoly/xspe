@@ -272,6 +272,84 @@
         (host-write-string (if (and (= na nb) mem-ok (hot-same-p *ha* *hb*)) " same" " DIFFER"))
         (host-newline)))))
 
+;;; ---- Program 3: Declarative discovery + pre-translation (0 runtime compiles + parity + budget cap) ----
+
+(defconstant +pt-org+ #x8010000 "pre-translation test code region")
+(defconstant +pt-end+ #x8010080 "pre-translation test code region end")
+
+(defmacro define-pretrans-words ()
+  (flet ((w (name &rest fields) (apply #'isa-encode 'isa.a64::a64 name fields))
+         (rel (from to bits) (ldb (byte bits 0) (ash (- to from) -2))))
+    ;; Layout in [+pt-org+, +pt-end+) (32 words = 128 bytes):
+    ;;  0..1   (#x00): f-entry  (seed):   ADD X0, X0, #1; BL f-callee
+    ;;  8..9   (#x20): f-callee (BL):     ADD X0, X0, #10; BRK #0
+    ;;  16..17 (#x40): f-rtti   (RTTI):   ADD X0, X0, #100; BRK #0
+    ;;  24..27 (#x60): f-prolog (DEFABI): STP X29, X30, [SP, #-32]!; ADD X0, X0, #7; LDP X29, X30, [SP], #32; BRK #0
+    (let ((arr (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)))
+      (setf (aref arr 0)  (w 'isa.a64::add-addsub-imm-64 :rd 0 :rn 0 :imm12 1 :sh 0)
+            (aref arr 1)  (w 'isa.a64::bl :imm26 (rel 4 #x20 26))
+            (aref arr 8)  (w 'isa.a64::add-addsub-imm-64 :rd 0 :rn 0 :imm12 10 :sh 0)
+            (aref arr 9)  (w 'isa.a64::brk :imm16 0)
+            (aref arr 16) (w 'isa.a64::add-addsub-imm-64 :rd 0 :rn 0 :imm12 100 :sh 0)
+            (aref arr 17) (w 'isa.a64::brk :imm16 0)
+            (aref arr 24) (w 'isa.a64::stp-64-pre :rt 29 :rt2 30 :rn 31 :imm7 (ldb (byte 7 0) -4))
+            (aref arr 25) (w 'isa.a64::add-addsub-imm-64 :rd 0 :rn 0 :imm12 7 :sh 0)
+            (aref arr 26) (w 'isa.a64::ldp-64-post :rt 29 :rt2 30 :rn 31 :imm7 4)
+            (aref arr 27) (w 'isa.a64::brk :imm16 0))
+      `(progn
+         (defconstant +pt-nwords+ 32)
+         (declaim (type (simple-array u32 (32)) *pt-words*))
+         (defparameter *pt-words* ,(make-array 32 :element-type '(unsigned-byte 32)
+                                                  :initial-contents (coerce arr 'list)))))))
+
+(define-pretrans-words)
+
+(defun pt-run-one (entry)
+  "Run ENTRY in both interpreter and JIT; fail loudly if JIT differs or compiles any new block."
+  (declare (type u64 entry))
+  (let ((b0 *rec-blocks*) (na 0) (nb 0))
+    (declare (type u64 b0) (type u32 na nb))
+    (hot-zero-cpu *ha* entry)
+    (setf (aref (isa.a64::a64-x *ha*) 0) 5
+          (aref (isa.a64::a64-x *ha*) 31) (+ +hot-data+ #x4000))
+    (setq na (a64-run *ha* +hot-none+ 100))
+    (hot-zero-cpu *hb* entry)
+    (setf (aref (isa.a64::a64-x *hb*) 0) 5
+          (aref (isa.a64::a64-x *hb*) 31) (+ +hot-data+ #x4000))
+    (setq nb (rec-run *hb* +hot-none+ 100))
+    (unless (and (= na nb) (hot-same-p *ha* *hb*))
+      (host-write-string "pretrans DIFFER at ") (host-write-hex entry 8) (host-newline))
+    (unless (= *rec-blocks* b0)
+      (host-write-string "pretrans MISSED (compiled ") (host-write-udec (- *rec-blocks* b0))
+      (host-write-string ") at ") (host-write-hex entry 8) (host-newline))))
+
+(defun run-pretrans ()
+  (dotimes (i +pt-nwords+)
+    (host-wmem-write32 (+ +pt-org+ (* 4 i)) (aref *pt-words* i)))
+  ;; Full pre-translation of seed + BL + RTTI + DEFABI prologue (pure scalar C99 API)
+  (rec-reset)
+  (rec-a64-disc-begin)
+  (rec-a64-disc-seed +pt-org+ +pt-org+ +pt-end+)
+  (rec-a64-disc-rtti-seed (+ +pt-org+ #x40) +pt-org+ +pt-end+)
+  (let ((n (rec-a64-disc-pretranslate +pt-org+ +pt-end+ 64)))
+    (declare (type u32 n))
+    (unless (= n 4)
+      (host-write-string "pretrans count=") (host-write-udec n) (host-write-string " want 4") (host-newline)))
+  ;; All 3 entrypoints must execute with 0 runtime compiles and bit-exact parity!
+  (pt-run-one +pt-org+)
+  (pt-run-one (+ +pt-org+ #x40))
+  (pt-run-one (+ +pt-org+ #x60))
+  ;; Budget cap test: max-budget=1 must stop at 1 block
+  (rec-reset)
+  (rec-a64-disc-begin)
+  (rec-a64-disc-seed +pt-org+ +pt-org+ +pt-end+)
+  (rec-a64-disc-rtti-seed (+ +pt-org+ #x40) +pt-org+ +pt-end+)
+  (let ((nb (rec-a64-disc-pretranslate +pt-org+ +pt-end+ 1)))
+    (declare (type u32 nb))
+    (unless (= nb 1)
+      (host-write-string "pretrans budget=1 got ") (host-write-udec nb) (host-newline)))
+  nil)
+
 (define-entry main "main" ()
   (host-wmem-reserve 39)
   ;; 1. Polymorphic BLR/RET/BR indirect branch loop (cold, warm, budgeted)
@@ -300,6 +378,8 @@
   (run-mem "ldp/stp/q cold" 1000)
   (run-mem "ldp/stp/q warm" 1000)
   (run-mem "ldp/stp/q budget 3" 3)
+  ;; 4. Declarative discovery + pre-translation (0 runtime compiles + parity + budget cap)
+  (run-pretrans)
   0)
 
 #-ctil (main)

@@ -79,7 +79,8 @@ if(xspe_rec_pairs)
         ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp  # which flags a condition reads, for guest.lisp
         ${CMAKE_CURRENT_LIST_DIR}/guest.lisp
         ${CMAKE_CURRENT_LIST_DIR}/devirt.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/idiom.lisp)
+        ${CMAKE_CURRENT_LIST_DIR}/idiom.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/discover.lisp)
     if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/emit${xspe_rec_family}idiom.lisp)
         list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/emit${xspe_rec_family}idiom.lisp)
     endif()

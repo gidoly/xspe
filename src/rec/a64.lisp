@@ -141,6 +141,11 @@
 ;; run that stops at 0 may go on through links
 (define-rec-run-loops :a64 :step a64-step :run-chain host-code-run-chain-wide :no-block-at (0))
 
+;; Declarative CFG + DEFABI prologue + RTTI pre-translation engine (100% OS-agnostic)
+(define-rec-discover rec-a64-disc :isa a64 :abi core::aapcs64
+  :decode a64-decode :fetch rec-fetch :lookup rec-lookup
+  :max-funcs 16384 :max-blocks 65536)
+
 ;; a program that writes its own code says so by IC IVAU, a line at a time (sys.lisp, CODE-LINE-GONE)
 (defmacro define-a64-icache ()
   `(progn
