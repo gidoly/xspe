@@ -15,6 +15,10 @@
 (defun maxwell-method (ch sub class method value last)
   (setq *engine-calls* (append *engine-calls* (list (list ch sub class method value last))))
   (when (= method #x674) (setq *marks* (append *marks* (list value)))))
+(defun mx-burst-pool (ch cls m mode pool-idx n ends-header)
+  (declare (ignore ch cls m mode pool-idx n ends-header)) 0)
+(defun mx-burst-pa (ch cls m mode src-pa n ends-header)
+  (declare (ignore ch cls m mode src-pa n ends-header)) 0)
 
 ;;; gpu_park.c's helpers: the GPU's pages 0x0000-0xFFFF show guest memory at 0x10_0000_0000 (as its gmmu_map does
 ;;; for its own array); the pushbuffers 256 bytes apart from PUSH, the semaphores at SEM
