@@ -167,7 +167,14 @@
 (defconstant +ty-texcubearray-i32-ptr+    96)
 (defconstant +ty-texcubearray-u32-struct+ 97)
 (defconstant +ty-texcubearray-u32-ptr+    98)
-(defconstant +ty-gfx-ext-count+           99)
+(defconstant +ty-fn-texstore+             99) ; textureStore.f32
+(defconstant +ty-rwtex1d-struct+          100) ; %class.RWTexture1D<vector<float, 4> >
+(defconstant +ty-rwtex1d-ptr+             101)
+(defconstant +ty-rwtex2darray-struct+     102) ; %class.RWTexture2DArray<vector<float, 4> >
+(defconstant +ty-rwtex2darray-ptr+        103)
+(defconstant +ty-rwtex3d-struct+          104) ; %class.RWTexture3D<vector<float, 4> >
+(defconstant +ty-rwtex3d-ptr+             105)
+(defconstant +ty-gfx-ext-count+           106)
 (defconstant +ty-fn-stream+               +ty-gfx-ext-count+) ; emitStream / cutStream : void (i32, i8) (GS only)
 (defconstant +ty-gfx-gs-count+            (+ +ty-gfx-ext-count+ 1))
 (defconstant +ty-lds-arr+               +ty-gfx-ext-count+)       ; [lds-dwords x i32] (when lds-dwords > 0)
@@ -224,9 +231,11 @@
 (defconstant +dfn-gs-instance-id+       44)
 (defconstant +dfn-primitive-id+         45)
 (defconstant +dfn-sample-index+         46)
-(defconstant +dfn-count+                47)
+(defconstant +dfn-texturestore+         47)
+(defconstant +dfn-count+                48)
 
-;; SM 6.0 GS & wave/quad/sample dx.op.* opcodes (kept here because src/isa/dxil/gen/ops.lisp is gated by Rule 4)
+;; SM 6.0 GS & wave/quad/sample/surface dx.op.* opcodes (kept here because src/isa/dxil/gen/ops.lisp is gated by Rule 4)
+(defconstant +dxop-texturestore+         67)
 (defconstant +dxop-sample-index+         90)
 (defconstant +dxop-emit-stream+          97)
 (defconstant +dxop-cut-stream+           98)
@@ -312,6 +321,7 @@
   (has-ret 0 :type (unsigned-byte 1))
   (has-ext 0 :type (unsigned-byte 1))
   (uses-i64 0 :type (unsigned-byte 8))
+  (uses-tex-uav-load 0 :type (unsigned-byte 1))
   (uses-wave 0 :type (unsigned-byte 1))
   (term-n 0 :type (unsigned-byte 32))
   (num-threads-x 1 :type (unsigned-byte 32))
@@ -921,6 +931,7 @@
         (dxm-has-ret m) 0
         (dxm-has-ext m) (if (= stage +dxil-stage-gs+) 1 0)
         (dxm-uses-i64 m) 0
+        (dxm-uses-tex-uav-load m) 0
         (dxm-uses-wave m) 0
         (dxm-term-n m) 0
         (dxm-stage m) stage
@@ -1017,6 +1028,12 @@
   "Mark module M as requiring SM 6.0 Int64Ops (#x100000)."
   (declare (type dxil-module m))
   (setf (dxm-uses-i64 m) 1)
+  0)
+
+(defun dxil-set-uses-tex-uav-load (m)
+  "Mark module M as requiring TypedUAVLoadAdditionalFormats (#x2000 / SFI0 #x0800)."
+  (declare (type dxil-module m))
+  (setf (dxm-uses-tex-uav-load m) 1)
   0)
 
 (defun dxil-add-res (m kind id reg shape extra)
@@ -1295,6 +1312,28 @@
         (c-off (dxil-const-undef m +ty-i32+)))
     (dxil-push-ins m +ins-call+ +dfn-textureload-i32+ +ty-fn-texload-i32+ 1 9
                    c-op srv mip c0 c1 c2 c-off c-off c-off)))
+
+(defun dxil-emit-texture-store (m uav c0 c1 c2 v0 v1 v2 v3 mask)
+  (declare (type dxil-module m) (type (unsigned-byte 32) uav c0 c1 c2 v0 v1 v2 v3) (type (unsigned-byte 8) mask))
+  (setf (dxm-has-ext m) 1)
+  (dxil-mark-fn m +dfn-texturestore+)
+  (dxil-push-ins18 m +ins-call+ +dfn-texturestore+ +ty-fn-texstore+ 0 10
+                   (dxil-const-i32 m +dxop-texturestore+) uav c0 c1 c2 v0 v1 v2 v3 (dxil-const-i8 m mask)
+                   0 0 0 0 0 0 0 0))
+
+(defun dxil-uav-tex-shape-p (shape)
+  (declare (type (unsigned-byte 8) shape))
+  (or (= shape +dxil-shape-tex1d+) (= shape +dxil-shape-tex2d+)
+      (= shape +dxil-shape-tex3d+) (= shape +dxil-shape-tex2darray+)))
+
+(defun dxil-rwtex-ptr-ty (shape)
+  (declare (type (unsigned-byte 8) shape))
+  (case shape
+    (#.+dxil-shape-tex1d+ +ty-rwtex1d-ptr+)
+    (#.+dxil-shape-tex2d+ +ty-rwtex2d-ptr+)
+    (#.+dxil-shape-tex2darray+ +ty-rwtex2darray-ptr+)
+    (#.+dxil-shape-tex3d+ +ty-rwtex3d-ptr+)
+    (otherwise +ty-uav-ptr+)))
 
 (defun dxil-emit-get-dimensions (m srv mip)
   (declare (type dxil-module m) (type (unsigned-byte 32) srv mip))
@@ -1673,6 +1712,23 @@
       (dxil-rec-str m +type-struct-name+ "class.TextureCubeArray<vector<unsigned int, 4> >")
       (dxil-rec5 m +type-struct-named+ 0 +ty-i32+ +ty-i32+ +ty-i32+ +ty-i32+)
       (dxil-rec2 m +type-pointer+ +ty-texcubearray-u32-struct+ 0)
+      ;; 99: textureStore.f32 : void (i32, Handle, i32, i32, i32, f32, f32, f32, f32, i8)
+      (dxil-rec-hdr m +type-function+ 12)
+      (dxil-rec-op m 0) (dxil-rec-op m +ty-void+)
+      (dxil-rec-op m +ty-i32+) (dxil-rec-op m +ty-handle+)
+      (dxil-rec-op m +ty-i32+) (dxil-rec-op m +ty-i32+) (dxil-rec-op m +ty-i32+)
+      (dxil-rec-op m +ty-f32+) (dxil-rec-op m +ty-f32+) (dxil-rec-op m +ty-f32+) (dxil-rec-op m +ty-f32+)
+      (dxil-rec-op m +ty-i8+)
+      ;; 100..105: RWTexture1D/2DArray/3D<vector<float, 4> > + pointers
+      (dxil-rec-str m +type-struct-name+ "class.RWTexture1D<vector<float, 4> >")
+      (dxil-rec2 m +type-struct-named+ 0 +ty-v4f32+)
+      (dxil-rec2 m +type-pointer+ +ty-rwtex1d-struct+ 0)
+      (dxil-rec-str m +type-struct-name+ "class.RWTexture2DArray<vector<float, 4> >")
+      (dxil-rec2 m +type-struct-named+ 0 +ty-v4f32+)
+      (dxil-rec2 m +type-pointer+ +ty-rwtex2darray-struct+ 0)
+      (dxil-rec-str m +type-struct-name+ "class.RWTexture3D<vector<float, 4> >")
+      (dxil-rec2 m +type-struct-named+ 0 +ty-v4f32+)
+      (dxil-rec2 m +type-pointer+ +ty-rwtex3d-struct+ 0)
       (when gs-p
         ;; +ty-fn-stream+: emitStream / cutStream : void (i32, i8)
         (dxil-rec4 m +type-function+ 0 +ty-void+ +ty-i32+ +ty-i8+))
@@ -1726,6 +1782,7 @@
     (44 +ty-fn-u0i+)
     (45 +ty-fn-u0i+)
     (46 +ty-fn-u0i+)
+    (47 +ty-fn-texstore+)
     (t +ty-fn-u1i+)))
 
 (defun dxil-fn-attr-of (slot)
@@ -1739,7 +1796,7 @@
          (= slot +dfn-gather+) (= slot +dfn-gather-cmp+)
          (= slot +dfn-textureload-i32+) (= slot +dfn-gather-i32+)
          (= slot +dfn-wave-lane-idx+)) 2)
-    ((or (= slot +dfn-bufferstore+) (= slot +dfn-atomic-bin+)
+    ((or (= slot +dfn-bufferstore+) (= slot +dfn-texturestore+) (= slot +dfn-atomic-bin+)
          (= slot +dfn-atomic-cas+) (= slot +dfn-barrier+)
          (= slot +dfn-storeoutput+) (= slot +dfn-storeoutput-i32+)
          (= slot +dfn-discard+)
@@ -1796,7 +1853,8 @@
     (43 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.emitThenCutStream"))
     (44 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.gsInstanceID.i32"))
     (45 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.primitiveID.i32"))
-    (46 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.sampleIndex.i32")))
+    (46 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.sampleIndex.i32"))
+    (47 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.textureStore.f32")))
   0)
 
 (defun dxil-resolve-vref (m vref cst-base)
@@ -1933,9 +1991,9 @@
           ((= kind +dxil-res-cbv+)
            (dxil-const-undef m +ty-cb-ptr+))
           ((= kind +dxil-res-uav+)
-           (dxil-const-i32 m (if (= shape +dxil-shape-tex2d+) +dxil-shape-tex2d+ 12))
+           (dxil-const-i32 m (if (dxil-uav-tex-shape-p shape) shape 12))
            (dxil-const-i1 m 0)
-           (dxil-const-undef m (if (= shape +dxil-shape-tex2d+) +ty-rwtex2d-ptr+ +ty-uav-ptr+)))
+           (dxil-const-undef m (dxil-rwtex-ptr-ty shape)))
           ((= kind +dxil-res-smp+)
            (dxil-const-undef m +ty-smp-ptr+))))))
   (dotimes (i (dxm-sig-in-n m))
@@ -2048,7 +2106,7 @@
                  (otherwise (setq n-srv-f32 (wrap 8 (+ n-srv-f32 1))))))
               ((= k +dxil-res-uav+)
                (setq n-uav (wrap 8 (+ n-uav 1)))
-               (when (= (aref (dxm-res-shape m) r) +dxil-shape-tex2d+)
+               (when (dxil-uav-tex-shape-p (aref (dxm-res-shape m) r))
                  (setq n-srv-f32 (wrap 8 (+ n-srv-f32 1)))))
               ((= k +dxil-res-cbv+) (setq n-cbv (wrap 8 (+ n-cbv 1))))
               ((= k +dxil-res-smp+) (setq n-smp (wrap 8 (+ n-smp 1)))))))
@@ -2104,8 +2162,8 @@
                (dxil-rec-op m r-sh) (dxil-rec-op m ref-c0) (dxil-rec-op m r-tag)))
             ((= k +dxil-res-uav+)
              (let* ((sh (aref (dxm-res-shape m) r))
-                    (tex-p (= sh +dxil-shape-tex2d+))
-                    (pty (if tex-p +ty-rwtex2d-ptr+ +ty-uav-ptr+))
+                    (tex-p (dxil-uav-tex-shape-p sh))
+                    (pty (dxil-rwtex-ptr-ty sh))
                     (r-sh r12)
                     (r-tag (if tex-p ref-srv-f32 ref-uav-tag)))
                (declare (type (unsigned-byte 8) sh) (type (unsigned-byte 32) pty r-sh r-tag))
@@ -2291,8 +2349,8 @@
             (dxil-const-i32 m extra)
             (cond ((= k +dxil-res-cbv+) (dxil-const-undef m +ty-cb-ptr+))
                   ((= k +dxil-res-uav+)
-                   (if (= sh +dxil-shape-tex2d+)
-                       (progn (dxil-const-i32 m 9) (dxil-const-i32 m sh) (dxil-const-undef m +ty-rwtex2d-ptr+))
+                   (if (dxil-uav-tex-shape-p sh)
+                       (progn (dxil-const-i32 m 9) (dxil-const-i32 m sh) (dxil-const-undef m (dxil-rwtex-ptr-ty sh)))
                        (dxil-const-undef m +ty-uav-ptr+)))
                   ((= k +dxil-res-srv+)
                    (dxil-const-i32 m (dxil-srv-elem-tag extra))
@@ -2311,9 +2369,9 @@
          (c-shf  (progn
                    (dotimes (r (dxm-res-n m))
                      (when (= (aref (dxm-res-kind m) r) +dxil-res-uav+)
-                       (if (= (aref (dxm-res-shape m) r) +dxil-shape-tex2d+) (setq has-tex-uav t) (setq has-raw-uav t))))
+                       (if (dxil-uav-tex-shape-p (aref (dxm-res-shape m) r)) (setq has-tex-uav t) (setq has-raw-uav t))))
                    (let ((shf (logior (if (or (> (dxm-uav-count m) 0) has-raw-uav) 16 0)
-                                      (if has-tex-uav #x2000 0) ; typed UAV load, additional formats
+                                      (if (= (dxm-uses-tex-uav-load m) 1) #x2000 0) ; typed UAV load, additional formats
                                       (if (and (or (> (dxm-uav-count m) 0) has-raw-uav has-tex-uav)
                                                (or (= (dxm-stage m) +dxil-stage-vs+) (= (dxm-stage m) +dxil-stage-gs+)))
                                           #x10000 0)
@@ -2474,7 +2532,7 @@
                                  (4 (setq n-srv-i32 (wrap 8 (+ n-srv-i32 1))))
                                  (5 (setq n-srv-u32 (wrap 8 (+ n-srv-u32 1))))
                                  (otherwise (setq n-srv-f32 (wrap 8 (+ n-srv-f32 1))))))
-                              ((and (= k +dxil-res-uav+) (= (aref (dxm-res-shape m) r) +dxil-shape-tex2d+))
+                              ((and (= k +dxil-res-uav+) (dxil-uav-tex-shape-p (aref (dxm-res-shape m) r)))
                                (setq n-srv-f32 (wrap 8 (+ n-srv-f32 1)))))))
                     (when (> n-srv-f32 0)
                       (let ((rv 0))
@@ -2509,8 +2567,8 @@
                         (cond
                           ((= k +dxil-res-uav+)
                            (let* ((sh (aref (dxm-res-shape m) r))
-                                  (tex-p (= sh +dxil-shape-tex2d+))
-                                  (pty (if tex-p +ty-rwtex2d-ptr+ +ty-uav-ptr+))
+                                  (tex-p (dxil-uav-tex-shape-p sh))
+                                  (pty (dxil-rwtex-ptr-ty sh))
                                   (r-sh r12)
                                   (r-tag (if tex-p rsrv-f32 rt)))
                              (declare (type (unsigned-byte 8) sh) (type (unsigned-byte 32) pty r-sh r-tag))
@@ -2841,9 +2899,8 @@
   (let ((uav (if (> (dxm-uav-count m) 0) 1 0)) (tex-uav 0))
     (declare (type (unsigned-byte 1) uav tex-uav))
     (dotimes (r (dxm-res-n m))
-      (when (= (aref (dxm-res-kind m) r) +dxil-res-uav+)
-        (setq uav 1)
-        (when (= (aref (dxm-res-shape m) r) +dxil-shape-tex2d+) (setq tex-uav 1))))
+      (when (= (aref (dxm-res-kind m) r) +dxil-res-uav+) (setq uav 1)))
+    (setq tex-uav (dxm-uses-tex-uav-load m))
     (logior (if (= (dxm-uses-i64 m) 1) #x8000 0)
             (if (= (dxm-uses-wave m) 1) #x4000 0)
             (if (= tex-uav 1) #x0800 0)
@@ -3001,7 +3058,7 @@
         (when (= (aref (dxm-res-kind m) r) +dxil-res-uav+)
           (let* ((reg (aref (dxm-res-reg m) r))
                  (sh (aref (dxm-res-shape m) r))
-                 (tex-p (= sh +dxil-shape-tex2d+)))
+                 (tex-p (dxil-uav-tex-shape-p sh)))
             (dxil-out-u32 m (if tex-p 6 8)) (dxil-out-u32 m 0) (dxil-out-u32 m reg)
             (dxil-out-u32 m reg) (dxil-out-u32 m (if tex-p sh 12)) (dxil-out-u32 m 0)))))
     (dxil-out-u32 m strtab-sz)
@@ -3153,7 +3210,7 @@
           (when (= (aref (dxm-res-kind m) r) +dxil-res-uav+)
             (let* ((reg (aref (dxm-res-reg m) r))
                    (sh (aref (dxm-res-shape m) r))
-                   (tex-p (= sh +dxil-shape-tex2d+)))
+                   (tex-p (dxil-uav-tex-shape-p sh)))
               (dxil-out-u32 m (if tex-p 6 8)) (dxil-out-u32 m 0) (dxil-out-u32 m reg)
               (dxil-out-u32 m reg) (dxil-out-u32 m (if tex-p sh 12)) (dxil-out-u32 m 0)))))
       (dxil-out-u32 m 8)    ; StringTableSize

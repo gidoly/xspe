@@ -326,7 +326,7 @@
 (defgrv-kind "lds-load" (s a) :u32 :fold nil 0)                                 ; dword at byte A of workgroup memory
 (defgrv-kind "lds-store" (s a v) :state :effect t :fold nil 0)                  ; V to byte A of workgroup memory
 (defgrv-kind "image-load4" (s u v) :tuple :uniform :never :fold nil :cse nil 0) ; IMM = slot | fmt<<8; out 0..3 = rgba
-(defgrv-kind "image-store4" () :state :effect t :fold nil :cse nil 0)           ; operands s u v r g b a; IMM = slot | fmt<<8
+(defgrv-kind "image-store4" () :state :effect t :fold nil :cse nil 0)           ; operands s coord... r g b a; IMM = slot | fmt<<8 | dim<<16 | mask<<20
 ;; subgroup / 2x2 quad lane operations and per-invocation local memory (declared last: earlier kind numbers stay fixed)
 (defgrv-kind "lane-id" () :u32 :uniform :never :fold nil :hoist t 0)            ; lane index within the 32-lane warp (0..31)
 (defgrv-kind "quad-swap" (a) :u32 :uniform :never :fold nil :cse nil 0)         ; IMM = direction (0 horiz ^1, 1 vert ^2, 2 diag ^3)
@@ -1754,6 +1754,32 @@
           (grv-region-close re 1)
           (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+)))))
 
+(defun grvxl-image-store4 (mem imm dim u v w r g b a)
+  "Emit an image-store4 node on state MEM with encoded IMM (7 args for 1D/2D, 8 args for 2D-array/3D)."
+  (declare (type u32 mem imm dim u v w r g b a))
+  (let ((has-w (if (or (= dim 4) (= dim 5)) 1 0)))
+    (declare (type u8 has-w))
+    (grv-stage 0 mem) (grv-stage 1 u) (grv-stage 2 v)
+    (when (= has-w 1) (grv-stage 3 w))
+    (grv-stage (+ 3 has-w) r) (grv-stage (+ 4 has-w) g)
+    (grv-stage (+ 5 has-w) b) (grv-stage (+ 6 has-w) a)
+    (grv-make-n (grv-kind "image-store4") +grv-state+ imm (+ 7 has-w))))
+
+(defun grvxl-guarded-image-store4 (mem guard imm dim u v w r g b a)
+  "Emit an image-store4 predicated by 1-based GUARD (0 = unconditional) -> state node."
+  (declare (type u32 mem guard imm dim u v w r g b a))
+  (if (= guard 0)
+      (grvxl-image-store4 mem imm dim u v w r g b a)
+      (let ((rt (grv-region-open)))
+        (declare (type u32 rt))
+        (grv-stage 0 (grvxl-image-store4 mem imm dim u v w r g b a))
+        (grv-region-close rt 1)
+        (let ((re (grv-region-open)))
+          (declare (type u32 re))
+          (grv-stage 0 mem)
+          (grv-region-close re 1)
+          (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+)))))
+
 (defun grvxl-emit-barrier (mem)
   "Emit a workgroup barrier on state MEM -> new state node."
   (declare (type u32 mem))
@@ -1973,7 +1999,7 @@
                 grv-live-p grv-has-store-p grv-write-kind grv-write-node
                 grvxl-aligned-word64 grvxl-byte-addr64 grvxl-ubfe32 grvxl-ibfe32 grvxl-bfi grvxl-umulhi grvxl-smulhi grvxl-flush-f32
                 grvxl-storage-at grvxl-table-at grvxl-bank-header grvxl-storage-word *grv-bank-n* grvxl-subword-store grvxl-guarded-store grvxl-guarded-local-store grvxl-local-load grvxl-local-form
-                grvxl-guarded-lds-store grvxl-emit-barrier grvxl-compute-id
+                grvxl-guarded-lds-store grvxl-guarded-image-store4 grvxl-emit-barrier grvxl-compute-id
                 define-grv-tables grvxl-window-load64 grvxl-window-store64
                 grvxl-corner-coord grvxl-in-i32-p
                 grvxl-tex-invalid-p grvxl-array-at-cbank

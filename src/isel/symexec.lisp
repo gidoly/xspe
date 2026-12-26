@@ -983,6 +983,7 @@
      whose definition is pure (PURE-DEFINITION-P)"
     (and (effectful-by-name-p f)
          (not (and *sx-state-view* (not (core:find-call f))
+                   (not (member (symbol-name f) *effectful-vocabulary* :test #'string=))
                    (not (eq (symbol-package f) (find-package :isel)))
                    (pure-definition-p f)))))
 

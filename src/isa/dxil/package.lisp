@@ -23,13 +23,13 @@
     #:+ty-i1+ #:+ty-i8+ #:+ty-i32+ #:+ty-i64+ #:+ty-f32+ #:+ty-f32-ptr+ #:+ty-i32-ptr+
     #:+dxil-cty-default+ #:+dxil-cty-f32+ #:+dxil-cty-u32+ #:+dxil-cty-i32+
     #:+dxil-elem-f32+ #:+dxil-elem-i32+ #:+dxil-elem-u32+
-    #:dxil-init-stage #:dxil-set-gs-props #:dxil-add-sig-in #:dxil-add-sig-out #:dxil-set-uses-i64
+    #:dxil-init-stage #:dxil-set-gs-props #:dxil-add-sig-in #:dxil-add-sig-out #:dxil-set-uses-i64 #:dxil-set-uses-tex-uav-load
     #:dxil-set-sig-in-cty #:dxil-set-sig-out-cty #:dxil-set-viewid #:dxil-set-viewid-arr #:dxil-setup-viewid-full
     #:dxil-tex-cty #:dxil-sig-interp #:dxil-sample-shape
     #:dxil-add-res #:dxil-emit-create-handle #:dxil-emit-cbuf-load
     #:dxil-emit-sample #:dxil-emit-sample-bias #:dxil-emit-sample-level
     #:dxil-emit-sample-grad #:dxil-emit-sample-cmp #:dxil-emit-sample-cmplz
-    #:dxil-emit-texture-load #:dxil-emit-texture-load-i32 #:dxil-emit-get-dimensions
+    #:dxil-emit-texture-load #:dxil-emit-texture-load-i32 #:dxil-emit-texture-store #:dxil-emit-get-dimensions
     #:dxil-emit-texture-gather #:dxil-emit-texture-gather-i32 #:dxil-emit-texture-gather-cmp
     #:dxil-emit-discard #:dxil-emit-derivx #:dxil-emit-derivy
     #:dxil-emit-sample-index #:dxil-emit-wave-get-lane-index #:dxil-emit-quad-read-lane-at #:dxil-emit-quad-op

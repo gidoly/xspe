@@ -632,7 +632,7 @@
       (dolist (p w)
         (let* ((place (car p)) (v (cdr p))
                (store-p (and (consp place) (eq (car place) :effect)
-                             (member (second place) '(mem-write wmem-write smem-write)))))
+                             (member (second place) '(mem-write wmem-write smem-write shade-surf-store)))))
           (when (or store-p (not (member place seen :test #'equal)))
             (unless store-p (push place seen))
             (let ((target
@@ -644,7 +644,7 @@
                            (list* :branch (guest-state-view isa (second place) :slots sl :files fl) (cddr place)))
                           ((eq (car place) :reg) (list :gpr (second place)))
                           ((and (eq (car place) :effect)
-                                (member (second place) '(mem-write wmem-write smem-write)))
+                                (member (second place) '(mem-write wmem-write smem-write shade-surf-store)))
                            '(:store))
                           ((and (eq (car place) :effect) (core:find-call (second place))) :call)
                           ((eq (car place) :effect) :fail)

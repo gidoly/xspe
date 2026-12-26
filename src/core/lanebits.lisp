@@ -16,7 +16,7 @@
   ;; ---- what a form reads -----------------------------------------------------------------------------------
 
   (defparameter *effectful-vocabulary*
-    '("MEM-WRITE" "WMEM-WRITE" "SMEM-WRITE" "SET-MEM" "RAISE" "BRANCH-TO" "BRANCH-NOW" "NULLIFY" "SET-REG-LOAD"
+    '("MEM-WRITE" "WMEM-WRITE" "SMEM-WRITE" "SHADE-SURF-STORE" "SET-MEM" "RAISE" "BRANCH-TO" "BRANCH-NOW" "NULLIFY" "SET-REG-LOAD"
       "END-BLOCK" "PUSH-TOKEN" "POP-TOKEN" "UNSOURCED" "NO-CORE-BODY")
     "core vocabulary forms that have an effect (guest memory writes, an
      exception, a write of the next pc, the end of a block, a control

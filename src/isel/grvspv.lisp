@@ -320,7 +320,7 @@
                *gs-dim-img* *gs-dim-si* *gs-dim-ptr* *gs-smp-pre-dim* *gs-smp-pre-flags*)
          (type (simple-array (unsigned-byte 8) (32)) *gs-out-dirty* *gs-smp-pre-seen*)
          (type (simple-array u32 (20)) *gs-cbank* *gs-cbank-used* *gs-cbank-size*)
-         (type (simple-array u32 (8)) *gs-sto-var* *gs-sto-img*)
+         (type (simple-array u32 (8)) *gs-sto-var* *gs-sto-img* *gs-sto-meta*)
          (type (simple-array u32 (128)) *gs-out-comp*)
          (type (simple-array (unsigned-byte 64) (1024)) *gs-ckey*)
          (type (simple-array u32 (1024)) *gs-cid* *gs-const-pool-data* *gs-const-pool-ids*)
@@ -335,7 +335,7 @@
                *gs-p-in-u32* *gs-p-in-arr-v4f32* *gs-p-in-arr-f32* *gs-p-out-v4f32* *gs-p-out-f32* *gs-p-out-u32* *gs-p-img-u32* *gs-params* *gs-wgid* *gs-lid* *gs-gid* *gs-sg-lid* *gs-cap-shfl* *gs-harness-sb* *gs-p-harness-u32*
                *gs-clip-var* *gs-stage* *gs-use-iface* *gs-harness* *gs-nan-preserve* *gs-denorm-preserve* *gs-denorm*
                *gs-spvxl* *gs-fma* *gs-cap-fma* *gs-cap-subgroup* *gs-cap-quad* *gs-cap-mv* *gs-cap-streams* *gs-cap-geom-psize* *gs-relaxed* *gs-reconverge* *gs-sb-clamp* *gs-cbank-set* *gs-cbank-range*
-               *gs-allow-fpow* *gs-allow-shfl* *gs-depth-out* *gs-clip-cap* *gs-demote* *gs-cap-1d* *gs-cap-cube-arr*
+               *gs-allow-fpow* *gs-allow-shfl* *gs-depth-out* *gs-clip-cap* *gs-demote* *gs-cap-1d* *gs-cap-img1d* *gs-cap-cube-arr*
                *gs-cap-query* *gs-cap-ext-img* *gs-last-deriv* *gs-sb-readonly* *gs-sb-flat* *gs-const-pool-words* *gs-priv-words*
                *gs-pool-var* *gs-priv-var* *gs-p-priv-u32* *gs-raster-mem-bits* *gs-rmem-img* *gs-rmem-var*
                *gs-rout-img* *gs-rout-var* *gs-color-in-var* *gs-color-in-img*
@@ -352,7 +352,7 @@
   (u32 32 *gs-in-var* *gs-out-var* *gs-smp-var* *gs-smp-type* *gs-smp-img* *gs-dim-img* *gs-dim-si* *gs-dim-ptr*
           *gs-smp-pre-dim* *gs-smp-pre-flags*)
   (u32 20 *gs-cbank* *gs-cbank-used* *gs-cbank-size*)
-  (u32 8 *gs-sto-var* *gs-sto-img*)
+  (u32 8 *gs-sto-var* *gs-sto-img* *gs-sto-meta*)
   (u32 128 *gs-out-comp*)
   ((unsigned-byte 8) 32 *gs-out-dirty* *gs-smp-pre-seen*)
   ((unsigned-byte 64) 1024 *gs-ckey*)
@@ -371,7 +371,7 @@
   *gs-p-in-arr-v4f32* *gs-p-in-arr-f32* *gs-p-out-v4f32* *gs-p-out-f32* *gs-p-out-u32* *gs-p-img-u32*
   *gs-params* *gs-wgid* *gs-lid* *gs-gid* *gs-sg-lid* *gs-cap-shfl* *gs-harness-sb* *gs-p-harness-u32* *gs-clip-var* *gs-use-iface* *gs-harness* *gs-allow-fpow*
   *gs-denorm* *gs-spvxl* *gs-fma* *gs-cap-fma* *gs-cap-subgroup* *gs-cap-quad* *gs-cap-mv* *gs-cap-streams* *gs-cap-geom-psize* *gs-relaxed* *gs-reconverge* *gs-sb-clamp* *gs-cbank-range*
-  *gs-depth-out* *gs-clip-cap* *gs-demote* *gs-cap-1d* *gs-cap-cube-arr* *gs-cap-query* *gs-cap-ext-img* *gs-last-deriv*
+  *gs-depth-out* *gs-clip-cap* *gs-demote* *gs-cap-1d* *gs-cap-img1d* *gs-cap-cube-arr* *gs-cap-query* *gs-cap-ext-img* *gs-last-deriv*
   *gs-sb-readonly* *gs-sb-flat* *gs-const-pool-words* *gs-priv-words* *gs-pool-var* *gs-priv-var* *gs-p-priv-u32*
   *gs-raster-mem-bits* *gs-rmem-img* *gs-rmem-var* *gs-rout-img* *gs-rout-var*
   *gs-color-in-var* *gs-color-in-img* *gs-img-set* *gs-lds-dwords* *gs-lds-var* *gs-p-wg-u32*
@@ -1390,22 +1390,24 @@
       (declare (type u32 dw idx))
       (isa.spirv:spv-op m isa.spirv::OpAccessChain *gs-p-wg-u32* :new *gs-lds-var* idx))))
 
-(defun gs-storage-img (slot fmt)
-  "loaded 2D float storage image at (*GS-IMG-SET*, *GS-IMG-BASE* + SLOT) with ImageFormat FMT (1..5), or 0"
-  (declare (type u32 slot fmt))
-  (when (>= slot 8) (gs-refuse 3 slot) (return-from gs-storage-img 0))
-  (let ((m *gs-m*))
-    (when (= (aref *gs-sto-var* slot) 0)
-      (let* ((sf (case fmt (2 (isa.spirv::spv-enum ImageFormat Rgba16f)) (3 (isa.spirv::spv-enum ImageFormat R32f))
-                       (4 (isa.spirv::spv-enum ImageFormat Rgba8)) (5 (isa.spirv::spv-enum ImageFormat Rgba8Snorm))
-                       (otherwise (isa.spirv::spv-enum ImageFormat Rgba32f))))
-             (img (isa.spirv:spv-op m isa.spirv::OpTypeImage :new *gs-t-f32* (isa.spirv::spv-enum Dim "2D") 0 0 0 2 sf))
-             (ptr (isa.spirv:spv-op m isa.spirv::OpTypePointer :new 'isa.spirv::UniformConstant img))
-             (var (isa.spirv::spv-op-in m :types isa.spirv::OpVariable ptr :new 'isa.spirv::UniformConstant)))
-        (declare (type u32 sf img ptr var))
-        (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::DescriptorSet *gs-img-set*)
-        (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::Binding (+ *gs-img-base* slot))
-        (setf (aref *gs-sto-img* slot) img (aref *gs-sto-var* slot) var)))
+(defun gs-storage-img (slot fmt dim)
+  "loaded float storage image at (*GS-IMG-SET*, *GS-IMG-BASE* + SLOT) with ImageFormat FMT (1..5) and DIM (0/3=2D,1=1D,4=2DArray,5=3D), or 0"
+  (declare (type u32 slot fmt dim))
+  (when (or (>= slot 8) (> fmt 5) (and (/= dim 0) (/= dim 1) (/= dim 3) (/= dim 4) (/= dim 5))) (gs-refuse 3 slot) (return-from gs-storage-img 0))
+  (let* ((m *gs-m*) (nd (if (= dim 0) 3 dim)) (nf (if (= fmt 0) 1 fmt)) (meta (logior nf (ash nd 8))))
+    (declare (type u32 nd nf meta))
+    (cond ((= (aref *gs-sto-var* slot) 0)
+           (when (and (= nd 1) (= *gs-cap-img1d* 0)) (setq *gs-cap-img1d* 1) (isa.spirv:spv-op m isa.spirv::OpCapability 'isa.spirv::Image1D))
+           (let ((img 0)) (declare (type u32 img))
+             (dotimes (j 8) (when (and (/= (aref *gs-sto-var* j) 0) (= (aref *gs-sto-meta* j) meta)) (setq img (aref *gs-sto-img* j))))
+             (when (= img 0)
+               (setq img (isa.spirv:spv-op m isa.spirv::OpTypeImage :new *gs-t-f32* (case nd (1 (isa.spirv::spv-enum Dim "1D")) (5 (isa.spirv::spv-enum Dim "3D")) (t (isa.spirv::spv-enum Dim "2D")))
+                           0 (if (= nd 4) 1 0) 0 2 (case nf (2 (isa.spirv::spv-enum ImageFormat Rgba16f)) (3 (isa.spirv::spv-enum ImageFormat R32f)) (4 (isa.spirv::spv-enum ImageFormat Rgba8)) (5 (isa.spirv::spv-enum ImageFormat Rgba8Snorm)) (otherwise (isa.spirv::spv-enum ImageFormat Rgba32f))))))
+             (let* ((ptr (isa.spirv:spv-op m isa.spirv::OpTypePointer :new 'isa.spirv::UniformConstant img)) (var (isa.spirv::spv-op-in m :types isa.spirv::OpVariable ptr :new 'isa.spirv::UniformConstant)))
+               (declare (type u32 ptr var))
+               (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::DescriptorSet *gs-img-set*) (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::Binding (+ *gs-img-base* slot))
+               (setf (aref *gs-sto-img* slot) img (aref *gs-sto-var* slot) var (aref *gs-sto-meta* slot) meta))))
+          ((/= (aref *gs-sto-meta* slot) meta) (gs-refuse 3 slot) (return-from gs-storage-img 0)))
     (isa.spirv:spv-op m isa.spirv::OpLoad (aref *gs-sto-img* slot) :new (aref *gs-sto-var* slot))))
 
 (defun gs-out (x)
@@ -1618,37 +1620,37 @@
                              (gs-u32 (if (> *gs-lds-dwords* 0)
                                          (isa.spirv::spv-enum MemorySemantics AcquireRelease UniformMemory WorkgroupMemory)
                                          (isa.spirv::spv-enum MemorySemantics AcquireRelease UniformMemory)))))
-          ((or (= k (grv-kind "lds-load")) (= k (grv-kind "local-load")))
+          ((or (= k (grv-kind "lds-load")) (= k (grv-kind "local-load")) (= k (grv-kind "lds-store")) (= k (grv-kind "local-store")))
            (let ((ptr (gs-lds-ptr (gs-val (grv-arg-of x 1)) k)))
              (declare (type u32 ptr))
-             (unless (= ptr 0) (setf (aref *gs-id* x) (isa.spirv:spv-op m isa.spirv::OpLoad *gs-t-u32* :new ptr)))))
-          ((or (= k (grv-kind "lds-store")) (= k (grv-kind "local-store")))
-           (let ((ptr (gs-lds-ptr (gs-val (grv-arg-of x 1)) k)))
-             (declare (type u32 ptr))
-             (unless (= ptr 0) (isa.spirv:spv-op m isa.spirv::OpStore ptr (gs-val (grv-arg-of x 2))))))
+             (unless (= ptr 0)
+               (if (or (= k (grv-kind "lds-load")) (= k (grv-kind "local-load")))
+                   (setf (aref *gs-id* x) (isa.spirv:spv-op m isa.spirv::OpLoad *gs-t-u32* :new ptr))
+                   (isa.spirv:spv-op m isa.spirv::OpStore ptr (gs-val (grv-arg-of x 2)))))))
           ((= k (grv-kind "image-load4"))
-           (let* ((imm (grv-imm-of x)) (img (gs-storage-img (logand imm #xFF) (ash imm -8))))
+           (let* ((imm (grv-imm-of x)) (img (gs-storage-img (logand imm #xFF) (logand (ash imm -8) #xFF) 3)))
              (declare (type u32 imm img))
              (unless (= img 0)
-               (let ((coord (isa.spirv:spv-op m isa.spirv::OpCompositeConstruct (gs-v2u32) :new
-                                              (gs-val (grv-arg-of x 1)) (gs-val (grv-arg-of x 2)))))
-                 (declare (type u32 coord))
-                 (setq *gs-float* 1)
-                 (setf (aref *gs-id* x) (isa.spirv:spv-op m isa.spirv::OpImageRead (gs-v4f32) :new img coord))))))
+               (setq *gs-float* 1)
+               (setf (aref *gs-id* x)
+                     (isa.spirv:spv-op m isa.spirv::OpImageRead (gs-v4f32) :new img
+                                       (isa.spirv:spv-op m isa.spirv::OpCompositeConstruct (gs-v2u32) :new (gs-val (grv-arg-of x 1)) (gs-val (grv-arg-of x 2))))))))
           ((= k (grv-kind "image-store4"))
-           (let* ((imm (grv-imm-of x)) (img (gs-storage-img (logand imm #xFF) (ash imm -8))))
-             (declare (type u32 imm img))
+           (let* ((imm (grv-imm-of x)) (dim (logand (ash imm -16) 7)) (m0 (logand (ash imm -20) 15)) (mask (if (= m0 0) 15 m0))
+                  (hw (if (or (= dim 4) (= dim 5)) 1 0)) (img (gs-storage-img (logand imm #xFF) (logand (ash imm -8) #xFF) dim)))
+             (declare (type u32 imm dim m0 mask hw img))
              (unless (= img 0)
-               (let ((coord (isa.spirv:spv-op m isa.spirv::OpCompositeConstruct (gs-v2u32) :new
-                                              (gs-val (grv-arg-of x 1)) (gs-val (grv-arg-of x 2))))
-                     (texel (isa.spirv:spv-op m isa.spirv::OpCompositeConstruct (gs-v4f32) :new
-                                              (gs-bitcast *gs-t-f32* (gs-val (grv-arg-of x 3)))
-                                              (gs-bitcast *gs-t-f32* (gs-val (grv-arg-of x 4)))
-                                              (gs-bitcast *gs-t-f32* (gs-val (grv-arg-of x 5)))
-                                              (gs-bitcast *gs-t-f32* (gs-val (grv-arg-of x 6))))))
-                 (declare (type u32 coord texel))
+               (let* ((coord (cond ((= dim 1) (gs-val (grv-arg-of x 1)))
+                                   ((= hw 1) (isa.spirv:spv-op m isa.spirv::OpCompositeConstruct (gs-v3u32) :new (gs-val (grv-arg-of x 1)) (gs-val (grv-arg-of x 2)) (gs-val (grv-arg-of x 3))))
+                                   (t (isa.spirv:spv-op m isa.spirv::OpCompositeConstruct (gs-v2u32) :new (gs-val (grv-arg-of x 1)) (gs-val (grv-arg-of x 2))))))
+                      (old (if (= mask 15) 0 (isa.spirv:spv-op m isa.spirv::OpImageRead (gs-v4f32) :new img coord)))
+                      (v0 (if (logbitp 0 mask) (gs-bitcast *gs-t-f32* (gs-val (grv-arg-of x (+ 3 hw)))) (isa.spirv:spv-op m isa.spirv::OpCompositeExtract *gs-t-f32* :new old 0)))
+                      (v1 (if (logbitp 1 mask) (gs-bitcast *gs-t-f32* (gs-val (grv-arg-of x (+ 4 hw)))) (isa.spirv:spv-op m isa.spirv::OpCompositeExtract *gs-t-f32* :new old 1)))
+                      (v2 (if (logbitp 2 mask) (gs-bitcast *gs-t-f32* (gs-val (grv-arg-of x (+ 5 hw)))) (isa.spirv:spv-op m isa.spirv::OpCompositeExtract *gs-t-f32* :new old 2)))
+                      (v3 (if (logbitp 3 mask) (gs-bitcast *gs-t-f32* (gs-val (grv-arg-of x (+ 6 hw)))) (isa.spirv:spv-op m isa.spirv::OpCompositeExtract *gs-t-f32* :new old 3))))
+                 (declare (type u32 coord old v0 v1 v2 v3))
                  (setq *gs-float* 1)
-                 (isa.spirv:spv-op m isa.spirv::OpImageWrite img coord texel)))))
+                 (isa.spirv:spv-op m isa.spirv::OpImageWrite img coord (isa.spirv:spv-op m isa.spirv::OpCompositeConstruct (gs-v4f32) :new v0 v1 v2 v3))))))
           ((= (grv-p-atomic-kind-p k) 1) (gs-atomic x))
           ((and (= *gs-ban-srem* 1) (= k (grv-kind "srem")))
            (let* ((a0 (gs-val (grv-arg-of x 0))) (a1 (gs-val (grv-arg-of x 1)))
@@ -1783,14 +1785,14 @@
             (aref *gs-smp-pre-dim* i) 0 (aref *gs-smp-pre-flags* i) 0))
     (dotimes (i 128) (setf (aref *gs-out-comp* i) 0))
     (dotimes (i 20) (setf (aref *gs-cbank* i) 0 (aref *gs-cbank-used* i) 0 (aref *gs-cbank-size* i) 0))
-    (dotimes (i 8) (setf (aref *gs-sto-var* i) 0 (aref *gs-sto-img* i) 0))
+    (dotimes (i 8) (setf (aref *gs-sto-var* i) 0 (aref *gs-sto-img* i) 0 (aref *gs-sto-meta* i) 0))
     (dotimes (x *grv-n*) (setf (aref *gs-id* x) 0))
     (setq *gs-stage* stage *gs-cn* 0 *gs-c64n* 0 *gs-float* 0 *gs-int64* 0 *gs-float64* 0 *gs-approx* 0 *gs-phi-n* 0
           *gs-t-i32* 0 *gs-t-v2f32* 0 *gs-t-v3f32* 0 *gs-t-v4f32* 0 *gs-t-v2u32* 0 *gs-t-v3u32* 0 *gs-t-v4u32* 0 *gs-t-v4i32* 0
           *gs-t-pair* 0 *gs-t-u64* 0 *gs-t-f64* 0 *gs-p-sb-u32* 0 *gs-p-uni-u32* 0 *gs-p-uni-v4f32* 0 *gs-p-uni-f32* 0
           *gs-p-in-v3u32* 0 *gs-p-in-v4f32* 0 *gs-p-in-v2f32* 0 *gs-p-in-f32* 0 *gs-p-in-bool* 0 *gs-p-in-u32* 0
           *gs-p-in-arr-v4f32* 0 *gs-p-in-arr-f32* 0 *gs-p-out-v4f32* 0 *gs-p-out-f32* 0 *gs-p-out-u32* 0 *gs-p-img-u32* 0 *gs-params* 0 *gs-wgid* 0 *gs-lid* 0 *gs-gid* 0 *gs-sg-lid* 0 *gs-cap-shfl* 0 *gs-harness-sb* 0 *gs-p-harness-u32* 0 *gs-clip-var* 0
-          *gs-depth-out* 0 *gs-clip-cap* 0 *gs-demote* 0 *gs-cap-1d* 0 *gs-cap-cube-arr* 0 *gs-cap-query* 0 *gs-cap-ext-img* 0
+          *gs-depth-out* 0 *gs-clip-cap* 0 *gs-demote* 0 *gs-cap-1d* 0 *gs-cap-img1d* 0 *gs-cap-cube-arr* 0 *gs-cap-query* 0 *gs-cap-ext-img* 0
           *gs-cap-fma* 0 *gs-cap-subgroup* 0 *gs-cap-quad* 0 *gs-cap-mv* 0 *gs-cap-streams* 0 *gs-cap-geom-psize* 0 *gs-last-deriv* 0 *gs-color-in-var* 0 *gs-color-in-img* 0 *gs-lds-var* 0 *gs-p-wg-u32* 0
           *gs-pool-var* 0 *gs-priv-var* 0 *gs-p-priv-u32* 0 *gs-rmem-img* 0 *gs-rmem-var* 0 *gs-rout-img* 0 *gs-rout-var* 0)
     (if (= *gs-use-iface* 0)

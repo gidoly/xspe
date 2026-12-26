@@ -199,5 +199,5 @@
       hset2-r hset2-c hset2-i hsetp2-r hsetp2-c hsetp2-i
       vadd vmnmx vabsdiff vmad vset vsetp vshl vshr
       ldc ldg stg ldl stl lds sts al2p ald ast ipa isberd pixld
-      texs tlds tld4s tex tld tld4 txq txd tmml tex-b tld-b tld4-b txq-b txd-b tmml-b suld)
+      texs tlds tld4s tex tld tld4 txq txd tmml tex-b tld-b tld4-b txq-b txd-b tmml-b suld sust)
     "Host-neutral SM53 instruction list lowered by runtime shader translators (shared by SPIR-V and DXIL)."))

@@ -1,6 +1,6 @@
 ;; Standalone SM53 shader ISA smoke test: loads ONLY XSPE_CORE, XSPE_LIB, and XSPE_NVSASS_SM53
 ;; (no nvmme and no XSPE_SM53_ENGINE_<MODEL>). Verifies integer/FP execution, assembly/decode,
-;; and default decoupled surface stubs (shade-surf-load, sm53-surf-store).
+;; and default decoupled surface stubs (shade-surf-load, shade-surf-store).
 (in-package :isa.nvsass)
 
 (defvar *cpu* (make-sm53))
@@ -32,7 +32,7 @@
       (sm53-exc *cpu*) 0)
 (sm53-execute *cpu* (isa-encode 'sm53 'suld :rd 8 :ra 10 :offset 7 :bound 1 :dim 3 :mask 1 :pred 7 :pred-not 0))
 (check "decoupled surf stubs"
-       (list (shade-surf-load 0 1 3 0 2 3 0) (sm53-surf-store 1 3 1 2 3 0 1 2 3 4)
+       (list (shade-surf-load 0 1 3 0 2 3 0) (shade-surf-store 1 3 1 2 3 0 1 2 3 4)
              (aref (sm53-r *cpu*) 8) (sm53-exc *cpu*))
        '(0 nil 0 0))
 

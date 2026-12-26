@@ -387,7 +387,7 @@
 ;;; ---- Batch C hooks and helpers (surfaces, gradients, LOD query, gather) ----
 ;;; HYPOTHESIS: derived from [SCARLETNX] sm53_texture.sail, emit_texture.c, and forms.c (unverified against GM20B hardware captures).
 
-(declaim (notinline sm53-tex-lod sm53-surf-store sm53-surf-atom))
+(declaim (notinline sm53-tex-lod sm53-surf-atom))
 
 (defun sm53-tex-lod (k handle dim flags x y z)
   "HYPOTHESIS: component K (0 mip level, 1 lambda in 24.8 fixed point, 2..3 zero) of TMML for HANDLE -> its bits. Here 0"
@@ -395,14 +395,6 @@
            (type (unsigned-byte 32) handle x y z)
            (ignorable k handle dim flags x y z))
   0)
-
-
-(defun sm53-surf-store (handle dim mask x y z c0 c1 c2 c3)
-  "Store components C0..C3 masked by MASK into surface HANDLE at X Y Z -> nil"
-  (declare (type (unsigned-byte 8) dim mask)
-           (type (unsigned-byte 32) handle x y z c0 c1 c2 c3)
-           (ignorable handle dim mask x y z c0 c1 c2 c3))
-  nil)
 
 (defun sm53-surf-atom (handle dim op dtype x y z val)
   "HYPOTHESIS: atomic/reduction OP (0..8) of DTYPE (0 U32, 1 S32, 6 U32) with VAL on surface HANDLE at X Y Z -> old word. Here 0"
@@ -617,13 +609,12 @@
       (raise :not-described)
       (surf-coords (tx ty tz)
         (let ((h (surf-handle (= bound 1) offset))
-              (r rd) (c0 0) (c1 0) (c2 0) (c3 0))
-          (declare (type (unsigned-byte 32) h c0 c1 c2 c3) (type (unsigned-byte 8) r))
-          (when (logbitp 0 mask) (setq c0 (reg gpr r) r (tex-reg r 1)))
-          (when (logbitp 1 mask) (setq c1 (reg gpr r) r (tex-reg r 1)))
-          (when (logbitp 2 mask) (setq c2 (reg gpr r) r (tex-reg r 1)))
-          (when (logbitp 3 mask) (setq c3 (reg gpr r)))
-          (sm53-surf-store h dim mask tx ty tz c0 c1 c2 c3)))))
+              (c0 (if (logbitp 0 mask) (reg gpr rd) 0))
+              (c1 (if (logbitp 1 mask) (reg gpr (tex-reg rd (logand mask 1))) 0))
+              (c2 (if (logbitp 2 mask) (reg gpr (tex-reg rd (logcount (logand mask 3)))) 0))
+              (c3 (if (logbitp 3 mask) (reg gpr (tex-reg rd (logcount (logand mask 7)))) 0)))
+          (declare (type (unsigned-byte 32) h c0 c1 c2 c3))
+          (shade-surf-store h dim mask tx ty tz c0 c1 c2 c3)))))
 
 (defsm53 sured (:doc "SURED: atomic reduction on a bound or bindless surface (HYPOTHESIS)")
   (if (or (not (or (= dim 1) (= dim 3) (= dim 4) (= dim 5)))

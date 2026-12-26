@@ -53,7 +53,7 @@
   (declare (type (unsigned-byte 8) k dim raw) (type (unsigned-byte 32) handle x y z) (ignore raw))
   (aref *test-surf* (surf-slot handle dim x y z k)))
 
-(defun sm53-surf-store (handle dim mask x y z c0 c1 c2 c3)
+(defun core:shade-surf-store (handle dim mask x y z c0 c1 c2 c3)
   (declare (type (unsigned-byte 8) dim mask) (type (unsigned-byte 32) handle x y z c0 c1 c2 c3))
   (let ((vals (vector c0 c1 c2 c3)))
     (dotimes (k 4)

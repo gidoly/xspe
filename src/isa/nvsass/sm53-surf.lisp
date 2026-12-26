@@ -1,4 +1,4 @@
-;;;; surf.lisp - SM53 GPU engine surface implementations: TIC/GMMU backing for shade-surf-load and sm53-surf-store.
+;;;; sm53-surf.lisp - SM53 GPU engine surface implementations: TIC/GMMU backing for shade-surf-load and shade-surf-store.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; HYPOTHESIS: derived from [SCARLETNX] sm53_texture.sail, emit_texture.c, and forms.c (unverified against GM20B hardware captures).
 
@@ -279,10 +279,11 @@
                           (t 0))
                     (sm53-surf-swiz-channel addr comps (ldb (byte 3 7) w0) w0 k))))))))
 
-(defun sm53-surf-store (handle dim mask x y z c0 c1 c2 c3)
+(defun core:shade-surf-store (handle dim mask x y z c0 c1 c2 c3)
   "Store components C0..C3 masked by MASK into surface HANDLE at X Y Z -> nil"
   (declare (type (unsigned-byte 8) dim mask)
            (type (unsigned-byte 32) handle x y z c0 c1 c2 c3))
+  (when (= (logand mask #xF) 0) (return-from core:shade-surf-store nil))
   (let ((tic (sm53-surf-tic-addr handle)))
     (declare (type (unsigned-byte 64) tic))
     (when (/= tic 0)
