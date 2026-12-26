@@ -86,4 +86,7 @@ ok nested reused-inner-then-outer records both windows (2)
 ok nested reused-inner-then-outer outer written back first (3428352)
 ok nested reused-inner-then-outer reused inner written back last (3428608)
 ok nested reused-inner-then-outer preserves reused GPU offset (1792)
+ok cs b0-only dispatch skips extra cbv table (T)
+ok cs b8..b17 dispatch succeeds (1)
+ok cs b8..b17 binds root param 11 stage 2 count 10 (("bind-cbv-table" 11 2 10))
 [exit 0]
