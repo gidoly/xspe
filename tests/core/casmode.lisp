@@ -5,4 +5,4 @@
 (in-package :core)
 
 (defmodel build :family build :role :build :machine :test :mode :hle
-  :features (:a64-cas :ppc-cas :spu-cas))
+  :features (:a64-cas :host-cas128 :ppc-cas :spu-cas))

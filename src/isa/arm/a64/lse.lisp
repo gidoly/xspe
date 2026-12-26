@@ -13,9 +13,10 @@
 ;;;; LDADDL, LDADDAL, CASA, CASL, CASAL ... share one body); LDCLR is an
 ;;;; AND with the operand inverted. Core's RMW-MEM is that primitive: with
 ;;;; the a64-cas switch (XSPE_THREADS_HOST, guest threads on host threads)
-;;;; a host atomic in the stripe of the address's 128-byte line, as the
-;;;; store-exclusives are (ldst.lisp), else the plain read and write. As
-;;;; ldst.lisp: no alignment fault, little-endian data.
+;;;; a hardware host atomic directly when :host-cas128 is on (x86-64/aarch64),
+;;;; or wrapped in line-locked when the host lacks 16-byte CAS (e.g. riscv64)
+;;;; so 128-bit fallback CAS and narrower atomics stay mutually serialized,
+;;;; else the plain read and write. As ldst.lisp: no alignment fault, little-endian data.
 ;;;;
 ;;;; CASP: a pair of words is one 64-bit word, Xs (and Xt) the low word; a
 ;;;; pair of doublewords one of 128 bits. An odd Rs or Rt is UNDEFINED
@@ -31,10 +32,12 @@
 
 ;; the operation on the word at Xn or the SP, -> the word it held
 (defmacro lse-rmw (n op v &optional (cmp 0))
-  (let ((a (gensym "A")))
-    (if (build-has :a64-cas)
-        `(let ((,a (xreg-sp rn 64))) (line-locked ,a (rmw-mem ,n ,a ,op ,v :cmp ,cmp)))
-        `(rmw-mem ,n (xreg-sp rn 64) ,op ,v :cmp ,cmp :atomic nil))))
+  (if (build-has :a64-cas)
+      (if (build-has :host-cas128)
+          `(rmw-mem ,n (xreg-sp rn 64) ,op ,v :cmp ,cmp)
+          (let ((a (gensym "A")))
+            `(let ((,a (xreg-sp rn 64))) (line-locked ,a (rmw-mem ,n ,a ,op ,v :cmp ,cmp)))))
+      `(rmw-mem ,n (xreg-sp rn 64) ,op ,v :cmp ,cmp :atomic nil)))
 
 ;; LD<op> and SWP: Xs the operand, the old word to Xt
 (defmacro lse-ld (regsize datasize op)

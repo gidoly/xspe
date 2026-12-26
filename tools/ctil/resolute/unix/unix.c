@@ -8172,14 +8172,17 @@ static pthread_mutex_t cas_lock = PTHREAD_MUTEX_INITIALIZER;
 void CTIL_N(host_cas_lock)(void) { pthread_mutex_lock(&cas_lock); }
 void CTIL_N(host_cas_unlock)(void) { pthread_mutex_unlock(&cas_lock); }
 
-/* the lines' stripes: a spin lock each, 4096 of them, by the line's
-   address; two lines of one stripe only wait for each other */
+/* the lines' stripes: a cache-line-padded spin lock each, 4096 of them, by the
+   line's address; padding avoids false sharing between adjacent stripes */
 #define LINE_STRIPES 4096
-static unsigned char line_stripe[LINE_STRIPES];
+static struct {
+	unsigned char lock;
+	unsigned char pad[63];
+} __attribute__((aligned(64))) line_stripe[LINE_STRIPES];
 
 void CTIL_N(host_line_lock)(uint64_t ea)
 {
-	unsigned char *l = &line_stripe[(ea >> 7) & (LINE_STRIPES - 1)];
+	unsigned char *l = &line_stripe[(ea >> 7) & (LINE_STRIPES - 1)].lock;
 	while (__atomic_test_and_set(l, __ATOMIC_ACQUIRE))
 		while (__atomic_load_n(l, __ATOMIC_RELAXED))
 			sched_yield();
@@ -8187,18 +8190,18 @@ void CTIL_N(host_line_lock)(uint64_t ea)
 
 void CTIL_N(host_line_unlock)(uint64_t ea)
 {
-	__atomic_clear(&line_stripe[(ea >> 7) & (LINE_STRIPES - 1)], __ATOMIC_RELEASE);
+	__atomic_clear(&line_stripe[(ea >> 7) & (LINE_STRIPES - 1)].lock, __ATOMIC_RELEASE);
 }
 
 uint8_t CTIL_N(host_wmem_cas128)(uint64_t ea, uint64_t oldlo, uint64_t oldhi, uint64_t newlo, uint64_t newhi)
 {
 	uint8_t r;
-#if defined(__xspe_cc__)
+#if !defined(CTIL_FORCE_CAS128_FALLBACK) && defined(__xspe_cc__)
 	if (!(ea & 15)) {
 		uint64_t exp[2] = { oldlo, oldhi };
 		return (uint8_t)__builtin_cbc_cas128((void *)CTIL_N(wmem_at)(ea), exp, newlo, newhi);
 	}
-#elif defined(__x86_64__) && !(defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+#elif !defined(CTIL_FORCE_CAS128_FALLBACK) && defined(__x86_64__) && !(defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
 	if (!(ea & 15)) {
 		/* cmpxchg16b: RDX:RAX the old value, RCX:RBX the new, ZF on success */
 		uint64_t lo = oldlo, hi = oldhi;
@@ -8207,6 +8210,12 @@ uint8_t CTIL_N(host_wmem_cas128)(uint64_t ea, uint64_t oldlo, uint64_t oldhi, ui
 				     : "b"(newlo), "c"(newhi)
 				     : "cc", "memory");
 		return r;
+	}
+#elif !defined(CTIL_FORCE_CAS128_FALLBACK) && defined(__GCC_HAVE_SYNC_COMPARE_AND_SWAP_16) && !(defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+	if (!(ea & 15)) {
+		unsigned __int128 exp = ((unsigned __int128)oldhi << 64) | (unsigned __int128)oldlo;
+		unsigned __int128 des = ((unsigned __int128)newhi << 64) | (unsigned __int128)newlo;
+		return __sync_bool_compare_and_swap((unsigned __int128 *)(void *)CTIL_N(wmem_at)(ea), exp, des) ? 1u : 0u;
 	}
 #endif
 	CTIL_N(host_cas_lock)();
@@ -8222,13 +8231,13 @@ uint8_t CTIL_N(host_wmem_cas128)(uint64_t ea, uint64_t oldlo, uint64_t oldhi, ui
 CTIL_N(u128) CTIL_N(host_wmem_cmpxchg128)(uint64_t ea, CTIL_N(u128) v, CTIL_N(u128) c)
 {
 	CTIL_N(u128) old;
-#if defined(__xspe_cc__)
+#if !defined(CTIL_FORCE_CAS128_FALLBACK) && defined(__xspe_cc__)
 	if (!(ea & 15)) {
 		uint64_t exp[2] = { c.lo, c.hi };
 		(void)__builtin_cbc_cas128((void *)CTIL_N(wmem_at)(ea), exp, v.lo, v.hi);
 		return CTIL_N(mk128)(exp[1], exp[0]);
 	}
-#elif defined(__x86_64__) && !(defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+#elif !defined(CTIL_FORCE_CAS128_FALLBACK) && defined(__x86_64__) && !(defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
 	if (!(ea & 15)) {
 		/* cmpxchg16b: RDX:RAX the compare value, RCX:RBX the new; RDX:RAX what the bytes held after it */
 		uint64_t lo = c.lo, hi = c.hi;
@@ -8237,6 +8246,13 @@ CTIL_N(u128) CTIL_N(host_wmem_cmpxchg128)(uint64_t ea, CTIL_N(u128) v, CTIL_N(u1
 				     : "b"(v.lo), "c"(v.hi)
 				     : "cc", "memory");
 		return CTIL_N(mk128)(hi, lo);
+	}
+#elif !defined(CTIL_FORCE_CAS128_FALLBACK) && defined(__GCC_HAVE_SYNC_COMPARE_AND_SWAP_16) && !(defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+	if (!(ea & 15)) {
+		unsigned __int128 exp = ((unsigned __int128)c.hi << 64) | (unsigned __int128)c.lo;
+		unsigned __int128 des = ((unsigned __int128)v.hi << 64) | (unsigned __int128)v.lo;
+		unsigned __int128 got = __sync_val_compare_and_swap((unsigned __int128 *)(void *)CTIL_N(wmem_at)(ea), exp, des);
+		return CTIL_N(mk128)((uint64_t)(got >> 64), (uint64_t)got);
 	}
 #endif
 	CTIL_N(host_cas_lock)();

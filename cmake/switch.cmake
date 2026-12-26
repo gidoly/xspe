@@ -941,6 +941,13 @@ xspe_switch(audio-free VAR XSPE_AUDIO_FREE
     DOC "no wait for the audio device in the build (XSPE_AUDIO_PACE=free): a full ring drops the period; a device host plays only when KIT_AUDIO names it")
 xspe_switch(a64-cas VAR XSPE_A64_CAS DEFAULT ${XSPE_THREADS_HOST}
     DOC "A64's store-exclusives are host compare-and-swaps and its LSE atomics host atomics (src/isa/arm/a64/ldst.lisp, lse.lisp): on with threads-host")
+if(XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64")
+    set(xspe_host_cas128_default ON)
+else()
+    set(xspe_host_cas128_default OFF)
+endif()
+xspe_switch(host-cas128 VAR XSPE_HOST_CAS128 DEFAULT ${xspe_host_cas128_default}
+    DOC "the host has hardware 16-byte CAS (x86-64 cmpxchg16b, aarch64 __sync_*_16): A64 store-exclusives and LSE atomics run lock-free without line-locked (src/isa/arm/a64/ldst.lisp, lse.lisp); off on hosts without 16-byte CAS (e.g. rv64) so 128-bit and narrower atomics share line-locked")
 xspe_switch(ppc-cas VAR XSPE_PPC_CAS DEFAULT ${XSPE_THREADS_HOST}
     DOC "the PowerPC's store-conditionals are host compare-and-swaps (src/isa/ppc/ldst.lisp): on with threads-host")
 xspe_switch(spu-cas VAR XSPE_SPU_CAS DEFAULT ${XSPE_THREADS_HOST}

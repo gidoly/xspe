@@ -42,6 +42,30 @@ xspe_eval_test(a64_ldst ${XSPE_CORE} ${XSPE_A64_A78C} ${a64_t}/ldst.lisp)
 # XSPE_THREADS_HOST): with one thread, the same results, evaluated and lowered
 ctil_golden(a64_ldst_cas --eval ${XSPE_GOLDEN_DIR}/a64_ldst.out
     ${XSPE_CORE} ${xspe_tests}/core/casmode.lisp ${XSPE_A64_A78C} ${a64_t}/ldst.lisp)
+xspe_eval_test(a64_cas_lockfree ${XSPE_CORE} ${xspe_tests}/core/casmode.lisp ${XSPE_A64_A78C} ${a64_t}/cas_lockfree.lisp)
+xspe_eval_test(a64_cas_fallback_locked ${XSPE_CORE} ${a64_t}/casmode_no128.lisp ${XSPE_A64_A78C} ${a64_t}/cas_lockfree.lisp)
+if(WIN32)
+    add_executable(a64_cas128_fallback_race ${a64_t}/cas128_fallback_race.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32/win32.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/media.c)
+    target_include_directories(a64_cas128_fallback_race PRIVATE
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32)
+    target_link_libraries(a64_cas128_fallback_race PRIVATE Threads::Threads)
+else()
+    add_executable(a64_cas128_fallback_race ${a64_t}/cas128_fallback_race.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/unix.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/media.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/oss.c)
+    target_include_directories(a64_cas128_fallback_race PRIVATE
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix)
+    target_link_libraries(a64_cas128_fallback_race PRIVATE Threads::Threads m)
+endif()
+target_compile_definitions(a64_cas128_fallback_race PRIVATE
+    CTIL_PREFIX=kit "CTIL_ENV_PREFIX=\"KIT_\"" CTIL_FORCE_CAS128_FALLBACK)
+add_test(NAME a64_cas128_fallback_race COMMAND a64_cas128_fallback_race)
 add_test(NAME lower_a64_cas
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_a64_cas.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower

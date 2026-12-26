@@ -307,10 +307,19 @@
 ;;; into a wide load's value: cpu.h's stx) and the memory still holds the
 ;;; value, then clears it. Rs gets 0 when stored, else 1. With the a64-cas
 ;;; switch (XSPE_THREADS_HOST: guest threads on host threads, src/core/sched) the
-;;; compare and the store are one host compare-and-swap (core's cas-mem), so
-;;; that no other thread's store comes between them. It runs in the stripe of
-;;; the address's 128-byte line (core's line-locked), atomic with the other
-;;; reservation stores of that line (another ISA's: the PS3's SPU putllc).
+;;; compare and the store are one host compare-and-swap (core's cas-mem /
+;;; cas-mem128), so that no other thread's store comes between them. On hosts
+;;; with hardware 16-byte CAS (:host-cas128, e.g. x86-64 cmpxchg16b, aarch64
+;;; __sync_*_16), 8/16/32/64/128-bit host atomics are mutually atomic without
+;;; taking the software line-locked spinlock. On hosts without 16-byte CAS
+;;; (e.g. riscv64), host_wmem_cas128 falls back to host_cas_lock, so all A64
+;;; atomics keep line-locked to serialize 128-bit and narrower ops on the same
+;;; address (chosen at build time, zero cost on x86-64/aarch64).
+
+(defun a64-cas-wrap (addr form)
+  (if (build-has :host-cas128)
+      form
+      `(line-locked ,addr ,form)))
 
 ;;; In a57 the monitor is the architecture's, on physical addresses
 ;;; (AArch64.SetExclusiveMonitors, ExclusiveMonitorsPass): the access must be
@@ -375,7 +384,7 @@
               (data (xreg rt ,datasize))
               (ok (and (= (a64-excl-on cpu) 1) (= (a64-excl-addr cpu) addr)
                        (<= ,(- (integer-length datasize) 4) (logand (a64-excl-size cpu) 3))
-                       (= (line-locked addr (cas-mem ,datasize addr (wrap ,datasize (a64-excl-lo cpu)) data)) 1))))
+                       (= ,(a64-cas-wrap 'addr `(cas-mem ,datasize addr (wrap ,datasize (a64-excl-lo cpu)) data)) 1))))
          (setf (a64-excl-on cpu) 0)
          (set-x rs 32 (if ok 0 1)))
       `(let* ((addr (xreg-sp rn 64))
@@ -450,12 +459,12 @@
       `(let* ((addr (xreg-sp rn 64))
               (data (logior (xreg rt 32) (ash (xreg rt2 32) 32)))
               (ok (and (= (a64-excl-on cpu) 1) (= (a64-excl-addr cpu) addr) (= (a64-excl-size cpu) 18)
-                       (= (line-locked addr (cas-mem 64 addr (a64-excl-lo cpu) data)) 1))))
+                       (= ,(a64-cas-wrap 'addr '(cas-mem 64 addr (a64-excl-lo cpu) data)) 1))))
          (setf (a64-excl-on cpu) 0)
          (set-x rs 32 (if ok 0 1)))
       `(let* ((addr (xreg-sp rn 64))
               (ok (and (= (a64-excl-on cpu) 1) (= (a64-excl-addr cpu) addr) (= (a64-excl-size cpu) 19)
-                       (= (line-locked addr (cas-mem128 addr (a64-excl-lo cpu) (a64-excl-hi cpu) (xreg rt 64) (xreg rt2 64))) 1))))
+                       (= ,(a64-cas-wrap 'addr '(cas-mem128 addr (a64-excl-lo cpu) (a64-excl-hi cpu) (xreg rt 64) (xreg rt2 64))) 1))))
          (setf (a64-excl-on cpu) 0)
          (set-x rs 32 (if ok 0 1)))))
 

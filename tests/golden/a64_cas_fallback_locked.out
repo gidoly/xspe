@@ -1,0 +1,9 @@
+stx1-el0-32: line-locked=1
+stx1-el0-64: line-locked=1
+stxp-cas-32: line-locked=1
+stxp-cas-64: line-locked=1
+lse-rmw-32: line-locked=1
+lse-rmw-64: line-locked=1
+cas128-aligned: ok1=1 ok2=0 lo=#xCAFEBABE12345678 hi=#xDEADBEEF87654321
+cas128-unaligned: ok3=1 lo=#xAAAABBBBCCCCDDDD hi=#xEEEEFFFF00001111
+[exit 0]
