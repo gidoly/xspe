@@ -1232,6 +1232,16 @@
   (present-end-pass p)
   (host-mtlp-detile-copy image level layer x y z w h d offset row-pitch slice-bytes))
 
+(defun present-mtl-texdec-dispatch (p pipeline table data-at gx gy image level layer x y z w h d dst-off row-pitch slice-bytes)
+  "Dispatch Metal grvair texdec compute shader and copy decoded texels into IMAGE (UNVERIFIED on Apple hardware) -> 1/0."
+  (declare (type present p) (type u64 pipeline table)
+           (type u32 data-at gx gy image level layer x y z w h d dst-off row-pitch slice-bytes))
+  (when (or (= (pr-open p) 0) (= pipeline 0) (= gx 0) (= gy 0))
+    (return-from present-mtl-texdec-dispatch 0))
+  (when (= (present-compute-dispatch p pipeline table data-at gx gy 1 64 1 1 0) 0)
+    (return-from present-mtl-texdec-dispatch 0))
+  (present-mtl-detile-copy p image level layer x y z w h d dst-off row-pitch slice-bytes))
+
 (defun present-wb-to-wmem (wb-off ea bytes)
   (declare (type u32 wb-off bytes) (type u64 ea) (ignore wb-off ea bytes))
   nil)

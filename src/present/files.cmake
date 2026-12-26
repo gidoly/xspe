@@ -122,6 +122,9 @@ set(XSPE_PRESENT_DX12
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/replay.lisp)
 set(XSPE_PRESENT_DX12_GRV
     ${CMAKE_CURRENT_LIST_DIR}/sxgrv.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sxcd.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sxgcd.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/texdecg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/detilebody.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/progscbfold.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12grv.lisp)

@@ -1107,11 +1107,44 @@
 (present:define-dx12-detile mx-dx12-bl-detile dev.gpu.nvgpu:mx-bl-offset 4)
 
 (defun present::present-texture-gpu-detile (p image level layer lw lh ld)
-  "Offload non-decoded, non-repacked Tegra block-linear texture upload onto DX12 GPU compute via grvdxil -> 1/0."
+  "Offload Tegra block-linear detile and/or ASTC/ETC2/EAC/E5B9G9R9 decode onto DX12 GPU compute via grvdxil -> 1/0."
   (declare (type present:present p) (type (unsigned-byte 32) image level layer lw lh ld))
   (let ((x *mx-dx12-tex*))
-    (when (or (= (mxt-bl x) 0) (/= (mxt-dec-kind x) 0) (/= (mxt-xfm x) 0) (/= (mxt-ds-repack x) 0)
-              (= image 0) (= lw 0) (= lh 0) (= ld 0))
+    (when (or (/= (mxt-xfm x) 0) (/= (mxt-ds-repack x) 0) (= image 0) (= lw 0) (= lh 0) (= ld 0))
+      (return-from present::present-texture-gpu-detile 0))
+    ;; Path A: Compressed codec decode (ASTC / ETC2 / EAC / E5B9G9R9), pitch-linear or fused block-linear.
+    (when (/= (mxt-dec-kind x) 0)
+      (when (> ld 1) (return-from present::present-texture-gpu-detile 0))
+      (let* ((kind (mxt-dec-kind x)) (bw (mxt-dec-bw x)) (bh (mxt-dec-bh x)) (out-bpp (mxt-copy-bpp x))
+             (flags (if (and (= kind present:+texdec-astc+) (/= (mxt-dec-srgb x) 0)) 1 0))
+             (bl (/= (mxt-bl x) 0))
+             (lwb (mxt-lwb x)) (lrows (mxt-lrows x)) (lbh (mxt-lbh x)) (lbd (mxt-lbd x))
+             (lpitch (mxt-lpitch x))
+             (src-bytes64 (if bl (dev.gpu.nvgpu:mx-bl-size lwb lrows 1 lbh lbd) (* (the (unsigned-byte 64) lwb) lrows))))
+        (declare (type (unsigned-byte 32) kind bw bh out-bpp flags lwb lrows lbh lbd lpitch)
+                 (type (unsigned-byte 64) src-bytes64))
+        (when (or (= lwb 0) (= lrows 0) (= src-bytes64 0) (> src-bytes64 present:+dx12-detile-window+))
+          (return-from present::present-texture-gpu-detile 0))
+        (let* ((det-pso (if bl (mx-dx12-bl-detile-pso) 0))
+               (src-bytes (wrap 32 src-bytes64))
+               (src-total (logand (+ 64 src-bytes 3) (lognot 3)))
+               (at (present:present-reserve-upload p src-total 256 1)))
+          (declare (type (unsigned-byte 64) det-pso) (type (unsigned-byte 32) src-bytes src-total at))
+          (when (or (and bl (= det-pso 0)) (= at #xFFFFFFFF))
+            (return-from present::present-texture-gpu-detile 0))
+          (flet ((no-unmap (va) (declare (type (unsigned-byte 64) va) (ignore va)) nil))
+            (if (or bl (= lpitch lwb))
+                (present:present-paged-put-wmem (wrap 32 (+ at 64)) (mxt-level-gva x) src-bytes
+                                                dev.gpu.nvgpu:gmmu-translate #'no-unmap 39)
+                (dotimes (y lrows)
+                  (present:present-paged-put-wmem (wrap 32 (+ at 64 (* y lwb)))
+                                                  (wrap 64 (+ (mxt-level-gva x) (* (the (unsigned-byte 64) y) lpitch)))
+                                                  lwb dev.gpu.nvgpu:gmmu-translate #'no-unmap 39))))
+          (return-from present::present-texture-gpu-detile
+            (present:dx12-texdec-dispatch p det-pso kind at src-bytes lwb lrows lbh lbd
+                                          lw lh bw bh out-bpp flags image level layer 0)))))
+    ;; Path B: Uncompressed Tegra block-linear detile.
+    (when (= (mxt-bl x) 0)
       (return-from present::present-texture-gpu-detile 0))
     (let* ((lwb (mxt-lwb x)) (lrows (mxt-lrows x)) (lbh (mxt-lbh x)) (lbd (mxt-lbd x))
            (src-bytes64 (dev.gpu.nvgpu:mx-bl-size lwb lrows ld lbh lbd))

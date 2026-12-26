@@ -94,6 +94,7 @@
             (host-vkp-put32 (+ at 28) flags)
             (host-vkp-put32 (+ at 32) bw)
             (host-vkp-put32 (+ at 36) bh)
+            (host-vkp-put32 (+ at 56) 0)
             (present-end-pass p)
             (host-vkp-compute-dispatch pipe at 0 0 gx gy 1)
             (+ at (* 4 *detile-dst*)))))))

@@ -778,6 +778,12 @@ uint64_t CTIL_N(host_dx12p_detile_pso)(uint64_t shader_handle, uint32_t shader_l
 uint32_t CTIL_N(host_dx12p_detile_dispatch_to_tex)(uint64_t pso, uint32_t upload_off, uint32_t src_total_bytes,
 	uint32_t cbv_off, uint32_t dst_byte_off, uint32_t gx, uint32_t gy, uint32_t image, uint32_t level,
 	uint32_t layer, uint32_t x, uint32_t y, uint32_t z, uint32_t width, uint32_t height, uint32_t depth);
+uint32_t CTIL_N(host_dx12p_texdec_init_pool)(uint32_t upload_off, uint32_t pool_bytes);
+uint32_t CTIL_N(host_dx12p_texdec_dispatch_to_tex)(uint64_t detile_pso, uint64_t dec_pso, uint32_t upload_off,
+	uint32_t src_total_bytes, uint32_t detile_cbv_off, uint32_t dec_cbv_off, uint32_t dec_hdr_up_off,
+	uint32_t dec_hdr_uav_off, uint32_t detile_gx, uint32_t detile_gy, uint32_t dec_gx, uint32_t dec_gy,
+	uint32_t dst_byte_off, uint32_t image, uint32_t level, uint32_t layer, uint32_t x, uint32_t y, uint32_t z,
+	uint32_t width, uint32_t height, uint32_t depth);
 uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t view_type, uint32_t mapping,
 	uint32_t levels);
 void CTIL_N(host_dx12p_srv_free)(uint32_t srv_id);

@@ -319,6 +319,21 @@
                image level layer x y z width height depth)
   (if (or (= pso 0) (= image 0) (= width 0) (= height 0) (= gx 0) (= gy 0)) 0 1))
 
+(defhost host-dx12p-texdec-init-pool ((upload-off u32) (pool-bytes u32)) u32
+  (dx12p-trace "texdec-init-pool" upload-off pool-bytes)
+  (if (= pool-bytes 0) 0 (logand (+ pool-bytes 255) (lognot 255))))
+
+(defhost host-dx12p-texdec-dispatch-to-tex ((detile-pso u64) (dec-pso u64) (upload-off u32) (src-total-bytes u32)
+                                            (detile-cbv-off u32) (dec-cbv-off u32)
+                                            (dec-hdr-up-off u32) (dec-hdr-uav-off u32)
+                                            (detile-gx u32) (detile-gy u32) (dec-gx u32) (dec-gy u32)
+                                            (dst-byte-off u32) (image u32) (level u32) (layer u32)
+                                            (x u32) (y u32) (z u32) (width u32) (height u32) (depth u32)) u32
+  (dx12p-trace "texdec-dispatch-to-tex" detile-pso dec-pso upload-off src-total-bytes
+               detile-cbv-off dec-cbv-off dec-hdr-up-off dec-hdr-uav-off
+               detile-gx detile-gy dec-gx dec-gy dst-byte-off image level layer x y z width height depth)
+  (if (or (= dec-pso 0) (= image 0) (= width 0) (= height 0) (= dec-gx 0) (= dec-gy 0)) 0 1))
+
 (defhost host-dx12p-srv-make ((image u32) (format u32) (view-type u32) (mapping u32) (levels u32)) u32
   (let ((id *present-dx12-next-srv*))
     (incf *present-dx12-next-srv*)

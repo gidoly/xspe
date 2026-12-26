@@ -1152,6 +1152,13 @@ xspe_ctil_opts(TESTS present_dx12_detile_grv OPTS --workers ${XSPE_CTIL_WORKERS}
 set_tests_properties(present_dx12_detile_grv PROPERTIES
     PROCESSORS ${XSPE_CTIL_WORKERS}
     PASS_REGULAR_EXPRESSION "PASS: dx12_detile_grv")
+add_test(NAME present_dx12_texdec_grv
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/present_dx12_texdec_grv.rsp --eval ${xspe_ctil_cache_args}
+        ${present_dx12_detile_lisp} ${present_t}/dx12_texdec_grv.lisp)
+xspe_ctil_opts(TESTS present_dx12_texdec_grv OPTS --workers ${XSPE_CTIL_WORKERS})
+set_tests_properties(present_dx12_texdec_grv PROPERTIES
+    PROCESSORS ${XSPE_CTIL_WORKERS}
+    PASS_REGULAR_EXPRESSION "PASS: dx12_texdec_grv")
 set(present_mx_dx12_mle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${PROJECT_SOURCE_DIR}/tests/sys/nx/mode_mle.lisp
     ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
     ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53} ${XSPE_NVSASS_SM53_SURF} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL}
