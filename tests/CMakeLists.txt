@@ -1902,6 +1902,7 @@ add_test(NAME lower_loop_scalar_promo_c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_loop_scalar_promo_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=loop_scalar_promo_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/loop_scalar_promo.lisp"
         "-DMATCH=v_lsp_k_;v_lsp_s_"
+        "-DNOMATCH=lsp_cond_w.*v_lsp_k_;lsp_narrow.*v_lsp_k_"
         -P ${xspe_tests}/cmatch.cmake)
 # independent loops (src/core/par.lisp): a tile loop on the resolute's workers, a leaf row loop in lanes, a leaf
 # loop alone, a loop of a count that is not a constant (split, or workers where the pool was not measured); the

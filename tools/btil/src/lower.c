@@ -7702,6 +7702,7 @@ typedef struct {
 	int reads;
 	int writes;
 	int uncond;
+	int uncond_write;
 	int promote;
 	L ksym;
 	L ssym;
@@ -7792,6 +7793,36 @@ static int lsp_is_pure_prim(nview nv)
 
 static int lsp_pure_form(L form, L fenv, L bound, L visited, int depth);
 
+static int lsp_params_pure(L params, L fenv, L visited, int depth, L *bound_out)
+{
+	L p, bound = NIL;
+	if (depth > 48)
+		return 0;
+	for (p = params; CONSP(p); p = CDR(p)) {
+		L spec = CAR(p);
+		if (SYMBOLP(spec)) {
+			if (SYM_NAME(spec)[0] != '&')
+				bound = cons(spec, bound);
+		} else if (CONSP(spec)) {
+			L var = CAR(spec);
+			if (CONSP(var) && CONSP(CDR(var)))
+				var = CAR(CDR(var)); /* ((:kw var) init [svar]) */
+			if (CONSP(CDR(spec)) &&
+			    !lsp_pure_form(CAR(CDR(spec)), fenv, bound, visited, depth + 1))
+				return 0;
+			if (SYMBOLP(var))
+				bound = cons(var, bound);
+			if (CONSP(CDR(spec)) && CONSP(CDR(CDR(spec))) && SYMBOLP(CAR(CDR(CDR(spec)))))
+				bound = cons(CAR(CDR(CDR(spec))), bound);
+		}
+	}
+	if (SYMBOLP(p) && p != NIL)
+		bound = cons(p, bound);
+	if (bound_out)
+		*bound_out = bound;
+	return 1;
+}
+
 static int lsp_pure_list(L forms, L fenv, L bound, L visited, int depth)
 {
 	for (; CONSP(forms); forms = CDR(forms))
@@ -7871,12 +7902,15 @@ static int lsp_pure_form(L form, L fenv, L bound, L visited, int depth)
 	if (m != form)
 		return lsp_pure_form(m, fenv, bound, visited, depth + 1);
 	if (SYM_FN(op) != ABSENT && KIND(SYM_FN(op)) == K_FN) {
+		L f = SYM_FN(op), pbound = NIL, nvis;
 		if (!lsp_pure_list(a, fenv, bound, visited, depth + 1))
 			return 0;
 		if (vf_memq(op, visited))
 			return 1;
-		return lsp_pure_list(parse_body(FN_BODY(SYM_FN(op)), NULL, NULL), FN_FENV(SYM_FN(op)),
-				     vf_bind_ll(FN_PARAMS(SYM_FN(op)), NIL), cons(op, visited), depth + 1);
+		nvis = cons(op, visited);
+		if (!lsp_params_pure(FN_PARAMS(f), FN_FENV(f), nvis, depth + 1, &pbound))
+			return 0;
+		return lsp_pure_list(parse_body(FN_BODY(f), NULL, NULL), FN_FENV(f), pbound, nvis, depth + 1);
 	}
 	return 0;
 }
@@ -8031,10 +8065,12 @@ static int lsp_pass1_form(lsp_ctx *ctx, L form, L fenv, L bound, int depth)
 	if (m != form)
 		return lsp_pass1_form(ctx, m, fenv, bound, depth + 1);
 	if (SYM_FN(op) != ABSENT && KIND(SYM_FN(op)) == K_FN) {
+		L f = SYM_FN(op), pbound = NIL, vis = list1(op);
 		if (!lsp_pass1_list(ctx, a, fenv, bound, depth + 1))
 			return 0;
-		return lsp_pure_list(parse_body(FN_BODY(SYM_FN(op)), NULL, NULL), FN_FENV(SYM_FN(op)),
-				     vf_bind_ll(FN_PARAMS(SYM_FN(op)), NIL), list1(op), 0);
+		if (!lsp_params_pure(FN_PARAMS(f), FN_FENV(f), vis, 0, &pbound))
+			return 0;
+		return lsp_pure_list(parse_body(FN_BODY(f), NULL, NULL), FN_FENV(f), pbound, vis, 0);
 	}
 	return 0;
 }
@@ -8180,8 +8216,6 @@ static int lsp_canon_idx(lsp_ctx *ctx, L e, L bound, L lalias, L fenv, L *base_o
 	{
 		L op = CAR(e), a = CDR(e);
 		nview nv = SYM_NV(op);
-		if (NV_EQ(nv, NV(THE)) && list_length(a) == 2)
-			return lsp_canon_idx(ctx, CAR(CDR(a)), bound, lalias, fenv, base_out, off_out, depth + 1);
 		if (NV_EQ(nv, NV(1_plus)) && list_length(a) == 1) {
 			L b;
 			int64_t o;
@@ -8248,12 +8282,13 @@ static int lsp_canon_idx(lsp_ctx *ctx, L e, L bound, L lalias, L fenv, L *base_o
 	return 0;
 }
 
-static L lsp_lalias_bind(lsp_ctx *ctx, L x, L vs, L rest_binds, L body, int is_star, L eval_bound, L eval_alias,
-			 L cur_alias, L fenv)
+static L lsp_lalias_bind(lsp_ctx *ctx, L x, L vs, L rest_binds, L body, L decl_ty, int is_star, L eval_bound,
+			 L eval_alias, L cur_alias, L fenv)
 {
 	if (!SYMBOLP(vs))
 		return cur_alias;
-	if (CONSP(x) && !lsp_let_var_assigned(rest_binds, body, vs, is_star, fenv)) {
+	if (CONSP(x) && decl_type_of(decl_ty, vs) == ABSENT &&
+	    !lsp_let_var_assigned(rest_binds, body, vs, is_star, fenv)) {
 		L abase;
 		int64_t aoff;
 		if (lsp_canon_idx(ctx, car(CDR(x)), eval_bound, eval_alias, fenv, &abase, &aoff, 0))
@@ -8311,9 +8346,11 @@ static void lsp_record_access(lsp_ctx *ctx, L arr, L idx, int is_write, int unco
 		ctx->arrs[ai].multi_base = 1;
 	for (si = 0; si < ctx->nslots; si++) {
 		if (ctx->slots[si].arr_i == ai && ctx->slots[si].base == base && ctx->slots[si].off == off) {
-			if (is_write)
+			if (is_write) {
 				ctx->slots[si].writes++;
-			else
+				if (uncond)
+					ctx->slots[si].uncond_write = 1;
+			} else
 				ctx->slots[si].reads++;
 			if (uncond)
 				ctx->slots[si].uncond = 1;
@@ -8332,6 +8369,7 @@ static void lsp_record_access(lsp_ctx *ctx, L arr, L idx, int is_write, int unco
 	ctx->slots[si].reads = is_write ? 0 : 1;
 	ctx->slots[si].writes = is_write ? 1 : 0;
 	ctx->slots[si].uncond = uncond;
+	ctx->slots[si].uncond_write = (is_write && uncond) ? 1 : 0;
 }
 
 static void lsp_mark_arr_bad_if_sym(lsp_ctx *ctx, L sym, L bound)
@@ -8439,14 +8477,15 @@ static void lsp_pass2_form(lsp_ctx *ctx, L form, L fenv, L bound, L lalias, int 
 		return;
 	}
 	if (NV_EQ(nv, NV(LET)) || NV_EQ(nv, NV(LET_star))) {
-		L b, nb = bound, na = lalias, body = parse_body(cdr(a), NULL, NULL);
+		L b, nb = bound, na = lalias, decls = NIL, decl_ty = NIL, body = parse_body(cdr(a), &decls, NULL);
 		int is_star = NV_EQ(nv, NV(LET_star));
+		decl_types(decls, &decl_ty);
 		for (b = car(a); CONSP(b); b = CDR(b)) {
 			L x = CAR(b), vs = CONSP(x) ? CAR(x) : x, init = CONSP(x) ? car(CDR(x)) : NIL;
 			L eb = is_star ? nb : bound, ea = is_star ? na : lalias;
 			if (CONSP(x))
 				lsp_pass2_form(ctx, init, fenv, eb, ea, uncond, may_exit, depth + 1);
-			na = lsp_lalias_bind(ctx, x, vs, CDR(b), body, is_star, eb, ea, na, fenv);
+			na = lsp_lalias_bind(ctx, x, vs, CDR(b), body, decl_ty, is_star, eb, ea, na, fenv);
 			nb = cons(vs, nb);
 		}
 		lsp_pass2_list(ctx, body, fenv, nb, na, uncond, may_exit, depth + 1);
@@ -8634,9 +8673,10 @@ static L lsp_rw_form(lsp_ctx *ctx, L form, L fenv, L bound, L inner_blks, L lali
 		return copy_loc(cons(op, head), form);
 	}
 	if (NV_EQ(nv, NV(LET)) || NV_EQ(nv, NV(LET_star))) {
-		L b, nb = bound, na = lalias, decls = NIL, body = parse_body(cdr(a), &decls, NULL);
+		L b, nb = bound, na = lalias, decls = NIL, decl_ty = NIL, body = parse_body(cdr(a), &decls, NULL);
 		L bhead = NIL, *btail = &bhead;
 		int is_star = NV_EQ(nv, NV(LET_star));
+		decl_types(decls, &decl_ty);
 		for (b = car(a); CONSP(b); b = CDR(b)) {
 			L x = CAR(b), vs = CONSP(x) ? CAR(x) : x, init = CONSP(x) ? car(CDR(x)) : NIL;
 			L eb = is_star ? nb : bound, ea = is_star ? na : lalias;
@@ -8647,7 +8687,7 @@ static L lsp_rw_form(lsp_ctx *ctx, L form, L fenv, L bound, L inner_blks, L lali
 			} else
 				*btail = cons(x, NIL);
 			btail = &CDR(*btail);
-			na = lsp_lalias_bind(ctx, x, vs, CDR(b), body, is_star, eb, ea, na, fenv);
+			na = lsp_lalias_bind(ctx, x, vs, CDR(b), body, decl_ty, is_star, eb, ea, na, fenv);
 			nb = cons(vs, nb);
 		}
 		return copy_loc(cons(op, cons(bhead,
@@ -8734,6 +8774,29 @@ static L lsp_idx_form(L base, int64_t off)
 	return list3(cl_sym("-"), base, mk_int64(-off));
 }
 
+static L lsp_memo_get(fctx *c, L form)
+{
+	int64_t sid = c->sp ? (int64_t)c->sp->id : 0;
+	L al = memo_get(form, MEMO_LSP_RES);
+	if (al == ABSENT)
+		return ABSENT;
+	for (; CONSP(al); al = CDR(al)) {
+		L e = CAR(al);
+		if (CONSP(e) && INTP(CAR(e)) && iv_to_i64(INT_IV(CAR(e))) == sid)
+			return CDR(e);
+	}
+	return ABSENT;
+}
+
+static void lsp_memo_put(fctx *c, L form, L val)
+{
+	int64_t sid = c->sp ? (int64_t)c->sp->id : 0;
+	L al = memo_get(form, MEMO_LSP_RES);
+	if (al == ABSENT)
+		al = NIL;
+	memo_put(form, MEMO_LSP_RES, cons(cons(mk_int64(sid), val), al));
+}
+
 static L loop_scalar_promo_rewrite(fctx *c, L form)
 {
 	L spec, decls = NIL, forms, ivar, n, res = NIL, r;
@@ -8743,7 +8806,7 @@ static L loop_scalar_promo_rewrite(fctx *c, L form)
 	lsp_ctx ctx;
 	if (memo_get(form, 5) != ABSENT || memo_get(form, MEMO_LSP_SKIP) != ABSENT)
 		return ABSENT;
-	if ((r = memo_get(form, MEMO_LSP_RES)) != ABSENT)
+	if ((r = lsp_memo_get(c, form)) != ABSENT)
 		return r == NIL ? ABSENT : r;
 	spec = car(CDR(form));
 	if (!CONSP(spec) || (list_length(spec) != 2 && list_length(spec) != 3) || !SYMBOLP(CAR(spec)))
@@ -8759,14 +8822,14 @@ static L loop_scalar_promo_rewrite(fctx *c, L form)
 		return ABSENT;
 	forms = parse_body(CDR(CDR(form)), &decls, NULL);
 	if (!CONSP(forms) || vf_size(forms) > LSP_MAX_BODY_CONSES || lu_has_tagbody(forms)) {
-		memo_put(form, MEMO_LSP_RES, NIL);
+		lsp_memo_put(c, form, NIL);
 		return ABSENT;
 	}
 	memset(&ctx, 0, sizeof ctx);
 	ctx.c = c;
 	ctx.mut_vars = NIL;
 	if (!lsp_pass1_list(&ctx, forms, c->fenv, list1(ivar), 0)) {
-		memo_put(form, MEMO_LSP_RES, NIL);
+		lsp_memo_put(c, form, NIL);
 		return ABSENT;
 	}
 	{
@@ -8774,7 +8837,7 @@ static L loop_scalar_promo_rewrite(fctx *c, L form)
 		lsp_pass2_list(&ctx, forms, c->fenv, list1(ivar), NIL, &uncond, &may_exit, 0);
 	}
 	if (ctx.arr_overflow) {
-		memo_put(form, MEMO_LSP_RES, NIL);
+		lsp_memo_put(c, form, NIL);
 		return ABSENT;
 	}
 	for (ai = 0; ai < ctx.narrs; ai++) {
@@ -8795,7 +8858,10 @@ static L loop_scalar_promo_rewrite(fctx *c, L form)
 				ctx.slots[si].off < a->len;
 		if (a->bad)
 			continue;
-		if (!ctx.slots[si].uncond && !in_bounds)
+		if (ctx.slots[si].writes > 0) {
+			if (!ctx.slots[si].uncond_write)
+				continue;
+		} else if (!ctx.slots[si].uncond && !in_bounds)
 			continue;
 		ctx.slots[si].promote = 1;
 		ctx.slots[si].ksym = make_symbol("LSP-K");
@@ -8805,7 +8871,7 @@ static L loop_scalar_promo_rewrite(fctx *c, L form)
 			has_written = 1;
 	}
 	if (!n_promote) {
-		memo_put(form, MEMO_LSP_RES, NIL);
+		lsp_memo_put(c, form, NIL);
 		return ABSENT;
 	}
 	{
@@ -8829,7 +8895,7 @@ static L loop_scalar_promo_rewrite(fctx *c, L form)
 		}
 		rbody = lsp_rw_list(&ctx, forms, c->fenv, list1(ivar), NIL, NIL, lsp_blk, has_written, &changed, 0);
 		if (!changed) {
-			memo_put(form, MEMO_LSP_RES, NIL);
+			lsp_memo_put(c, form, NIL);
 			return ABSENT;
 		}
 		if (has_written) {
@@ -8867,7 +8933,7 @@ static L loop_scalar_promo_rewrite(fctx *c, L form)
 						     wrapped)),
 					 zero_branch)),
 			     form);
-		memo_put(form, MEMO_LSP_RES, r);
+		lsp_memo_put(c, form, r);
 		return r;
 	}
 }

@@ -14,3 +14,8 @@ aliasl=50
 shadow=44 s0=11 s10=0
 nsarr=220 s12=4
 mvrf=6,1 s13=31
+nlet=22 n1=22
+nthe=30 s0=30
+optimp=116 side0=44
+condw=7,42 cw0=42
+poly=15,1005,15,25

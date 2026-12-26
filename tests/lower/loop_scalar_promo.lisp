@@ -25,6 +25,10 @@
 (declaim (type (simple-array (signed-byte 32) (16)) *lsp-side*))
 (defvar *lsp-ring* (make-array 64 :element-type '(signed-byte 32) :initial-element 0))
 (declaim (type (simple-array (signed-byte 32) (64)) *lsp-ring*))
+(defvar *lsp-cond-w* (make-array 8 :element-type '(signed-byte 32) :initial-element 0))
+(declaim (type (simple-array (signed-byte 32) (8)) *lsp-cond-w*))
+(defvar *lsp-narrow* (make-array 8 :element-type '(signed-byte 32) :initial-element 0))
+(declaim (type (simple-array (signed-byte 32) (8)) *lsp-narrow*))
 
 (defun lsp-pure-mix (a b)
   (declare (type (signed-byte 32) a b))
@@ -42,7 +46,6 @@
   (declare (type (unsigned-byte 32) base n))
   (macrolet ((step-slot (k delta)
                `(let ((llv ,k))
-                  (declare (type (unsigned-byte 32) llv))
                   (let ((v (aref *lsp-s32* llv)))
                     (declare (type (signed-byte 32) v))
                     (setf (aref *lsp-s32* llv) (lsp-pure-mix v ,delta))))))
@@ -195,6 +198,57 @@
             (values 0 0)))))
   (values (aref *lsp-s32* base) 0))
 
+;;; ---- 7. Soundness regressions: narrowing casts, impure &optional default, cond write ----
+
+(defun lsp-narrow-let-idx (base n)
+  "Narrowing (declare (type (unsigned-byte 8) k)) on index alias must NOT alias k."
+  (declare (type (unsigned-byte 8) base)
+           (type (unsigned-byte 32) n))
+  (dotimes (i n (aref *lsp-narrow* 1))
+    (let ((k (+ base 1)))
+      (declare (type (unsigned-byte 8) k))
+      (setf (aref *lsp-narrow* k) (+ (aref *lsp-narrow* k) 3)))))
+
+(defun lsp-narrow-the-idx (base n)
+  "Narrowing (the (unsigned-byte 8) (+ base 1)) wraps 255+1 -> 0."
+  (declare (type (unsigned-byte 8) base)
+           (type (unsigned-byte 32) n))
+  (dotimes (i n (aref *lsp-s32* 0))
+    (setf (aref *lsp-s32* (the (unsigned-byte 8) (+ base 1)))
+          (+ (aref *lsp-s32* 0) 5))))
+
+(defun lsp-opt-impure (x &optional (y (lsp-impure-bump 0)))
+  (declare (type (signed-byte 32) x y))
+  (+ x y))
+
+(defun lsp-impure-opt-default (n)
+  "Callee with impure &optional default initform must block promotion."
+  (declare (type (unsigned-byte 32) n))
+  (let ((acc 0))
+    (declare (type (signed-byte 32) acc))
+    (dotimes (i n acc)
+      (setf (aref *lsp-side* 0) (+ (aref *lsp-side* 0) 1))
+      (setq acc (+ acc (lsp-opt-impure (the (signed-byte 32) i)))))))
+
+(defun lsp-cond-write-inbounds (n flag)
+  "Conditional write to statically in-bounds slot must NOT be promoted (no speculative writeback)."
+  (declare (type (unsigned-byte 32) n flag))
+  (dotimes (i n (aref *lsp-cond-w* 0))
+    (when (= flag 1)
+      (setf (aref *lsp-cond-w* 0) 42))))
+
+(defun lsp-poly-inc (arr idx n)
+  "Polymorphic function specialised on both u8 and s32 arrays (per-spec MEMO_LSP_RES)."
+  (declare (type (unsigned-byte 32) idx n))
+  (dotimes (i n (aref arr idx))
+    (setf (aref arr idx) (+ (aref arr idx) 1))))
+
+(defun lsp-poly-copy (src dst idx n)
+  "Polymorphic read+write specialised on both u8 and single-float arrays."
+  (declare (type (unsigned-byte 32) idx n))
+  (dotimes (i n (aref dst idx))
+    (setf (aref dst idx) (aref src idx))))
+
 (define-entry main "main" ()
   (let ((ok t))
     ;; 1. Basic promotion + macrolet alias
@@ -259,5 +313,28 @@
     ;; 13. Audit #5: early RETURN-FROM preserving multiple values from FLOOR
     (setf (aref *lsp-s32* 13) 3)
     (multiple-value-bind (q rem) (lsp-mv-return-from 13 10 3)
-      (format t "mvrf=~D,~D s13=~D~%" q rem (aref *lsp-s32* 13))))
+      (format t "mvrf=~D,~D s13=~D~%" q rem (aref *lsp-s32* 13)))
+    ;; 14. Soundness #1: narrowing integer casts on index aliases (let declare & the)
+    (setf (aref *lsp-narrow* 1) 10)
+    (let ((r1 (lsp-narrow-let-idx 0 4)))
+      (format t "nlet=~D n1=~D~%" r1 (aref *lsp-narrow* 1)))
+    (setf (aref *lsp-s32* 0) 10)
+    (let ((r2 (lsp-narrow-the-idx 255 4)))
+      (format t "nthe=~D s0=~D~%" r2 (aref *lsp-s32* 0)))
+    ;; 15. Soundness #2: impure &optional default-value expression blocks promotion
+    (setf (aref *lsp-side* 0) 0)
+    (let ((ro (lsp-impure-opt-default 4)))
+      (format t "optimp=~D side0=~D~%" ro (aref *lsp-side* 0)))
+    ;; 16. Soundness #3: conditional write to in-bounds slot must not promote/speculate
+    (setf (aref *lsp-cond-w* 0) 7)
+    (let ((rc0 (lsp-cond-write-inbounds 5 0))
+          (rc1 (lsp-cond-write-inbounds 5 1)))
+      (format t "condw=~D,~D cw0=~D~%" rc0 rc1 (aref *lsp-cond-w* 0)))
+    ;; 17. Soundness #4: cross-specialisation MEMO_LSP_RES isolation (u8 vs s32 & f32)
+    (setf (aref *lsp-u8* 3) 10 (aref *lsp-s32* 14) 1000 (aref *lsp-f32* 2) 2.5)
+    (let ((pu (lsp-poly-inc *lsp-u8* 3 5))
+          (ps (lsp-poly-inc *lsp-s32* 14 5))
+          (cu (lsp-poly-copy *lsp-u8* *lsp-u8* 3 4))
+          (cf (lsp-poly-copy *lsp-f32* *lsp-f32* 2 4)))
+      (format t "poly=~D,~D,~D,~D~%" pu ps cu (truncate (* cf 10.0)))))
   0)
