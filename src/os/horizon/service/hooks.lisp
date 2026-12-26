@@ -147,6 +147,16 @@
     (ldn-tick changed))
   nil)
 
+(declaim (type u64 *horizon-slice-usec*))
+(defparameter *horizon-slice-usec* 0)
+
+(defun services-slice-begin (slice-usec)
+  "Record the frame count and real-time cap SLICE-USEC at the start of a host-mode slice."
+  (declare (type u64 slice-usec))
+  (setq *vi-slice-start* *vi-shown*
+        *horizon-slice-usec* slice-usec)
+  nil)
+
 (defun services-drain ()
   "Under sched_lock: drain all in-flight unlocked audio DSP, GPU, and VI parcel work and waiters."
   (when (sched-host-mode-p)
@@ -162,6 +172,18 @@
       (sched-wmask-del *nv-gpu-wait-mask* me)
       (sched-wmask-del *ar-dsp-wait-mask* me)))
   nil)
+
+(defun os-slice-stop-p ()
+  "Stop a host-mode slice immediately once a new frame has been shown."
+  (/= *vi-shown* *vi-slice-start*))
+
+(defun os-slice-usec ()
+  "Real-time wall-clock slice cap for Horizon host-mode slices (0 when inactive)."
+  *horizon-slice-usec*)
+
+(defun os-host-tick ()
+  "Max idle poll interval for Horizon's host scheduler loop (4 ms; earlier deadlines wake immediately)."
+  4000)
 
 (defun os-expire (now)
   "periodic service timers due at virtual time NOW fire"

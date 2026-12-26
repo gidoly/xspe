@@ -185,7 +185,7 @@
    instructions; else: the main thread until an exception, where the run ends"
   (declare (type u64 until) (ignorable until))
   (build-case
-    (:services (let ((r (horizon-run until 1000000)))
+    (:services (let ((r (horizon-run until (if (= *opt-insns* 0) 0 1000000))))
                  (setq *ounce-insns* (+ *ounce-insns* *horizon-ran*))
                  (case r (0 +run-go+) (1 +run-exit+) (t +run-fault+))))
     (t (machine-run-interp))))

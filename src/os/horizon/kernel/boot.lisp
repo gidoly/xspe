@@ -239,13 +239,18 @@
   (setq *sched-until* until)
   ;; the services' timed work changes the kernel's and the services' state (the GPU's queue and the presenter,
   ;; the threads an event wakes): on host threads it takes the machine lock, as a call does (src/core/sched/host.lisp)
-  (if (sched-host-mode-p)
-      (progn
-        (sched-lock-enter +sched-lc-tick+)
-        (os.horizon.ipc:services-tick (clock-now))
-        (sched-lock-leave))
-      (os.horizon.ipc:services-tick (clock-now)))
-  (setq *horizon-ran* (kernel-run max))
+  (let ((budget (if (= max 0) (if (sched-host-mode-p) 32000000 1000000) max)))
+    (declare (type (unsigned-byte 64) budget))
+    (if (sched-host-mode-p)
+        (progn
+          (sched-lock-enter +sched-lc-tick+)
+          (os.horizon.ipc:services-slice-begin (if (> budget 1000000) 16000 0))
+          (os.horizon.ipc:services-tick (clock-now))
+          (sched-lock-leave))
+        (progn
+          (os.horizon.ipc:services-slice-begin (if (> budget 1000000) 16000 0))
+          (os.horizon.ipc:services-tick (clock-now))))
+    (setq *horizon-ran* (kernel-run budget)))
   (when (sched-host-mode-p)
     (sched-lock-enter +sched-lc-tick+)
     (os.horizon.ipc:services-drain)

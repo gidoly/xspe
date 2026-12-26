@@ -81,7 +81,7 @@
 (in-package :sched)
 
 (declaim (notinline os-setup os-call-p os-call os-call-weak os-weak-allow-p os-step os-fault-p os-set-result os-timeout os-pick os-tick
-                    os-expire os-next-deadline os-slice-begin os-slice-done os-exit-p os-busy-p os-idle-run
+                    os-expire os-next-deadline os-slice-begin os-slice-done os-slice-stop-p os-slice-usec os-host-tick os-exit-p os-busy-p os-idle-run
                     os-units-dispatch os-unit-ready-p os-unit-recheck os-unit-begin os-unit-run os-unit-end os-unit-role
                     os-stall-dump os-host-core-limit os-host-quantum os-host-post-turn sched-units-say-plan))
 
@@ -107,6 +107,9 @@
 (defun os-slice-done (slot n mark)
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) n mark) (ignorable slot n mark))
   nil)
+(defun os-slice-stop-p () nil)
+(defun os-slice-usec () 0)
+(defun os-host-tick () 1000)
 (defun os-exit-p () nil)
 (defun os-busy-p () nil)
 (defun os-idle-run () 0)

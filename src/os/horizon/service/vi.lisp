@@ -170,6 +170,8 @@
 (defparameter *vi-next-stray* 0)
 (defparameter *vi-frees* 0)
 (defparameter *vi-shown* 0)                        ; the frames of the shown layer: the machine's frames
+(declaim (type (unsigned-byte 64) *vi-slice-start*))
+(defparameter *vi-slice-start* 0)                  ; *VI-SHOWN* at the start of the current host slice
 (defparameter *vi-dropped* 0)                      ; frames of a layer that closed before their fences
 (defparameter *vi-last-vsync* 0)
 (defparameter *vi-parks* 0)                        ; DEQUEUEs parked for a buffer
@@ -383,6 +385,8 @@
 (defun vi-count-shown ()
   "a frame of the shown layer counted as shown"
   (setq *vi-shown* (+ *vi-shown* 1))
+  (when (sched-host-mode-p)
+    (sched-lock-signal thread-max))
   (nvn-lookups-say)                                     ; the NVN lookups' counts at --log 4, one time
   nil)
 
@@ -1287,7 +1291,7 @@
   (dotimes (i +vi-events+) (event-clear (+ +ev-vi+ i)))
   (setq *vi-appletdraw-ev* event-max
         *vi-parcel-busy* 0 *vi-parcel-waiters* 0
-        *vi-next-stray* 0 *vi-frees* 0 *vi-shown* 0 *vi-dropped* 0 *vi-last-vsync* 0 *vi-parks* 0 *vi-out-n* 0
+        *vi-next-stray* 0 *vi-frees* 0 *vi-shown* 0 *vi-slice-start* 0 *vi-dropped* 0 *vi-last-vsync* 0 *vi-parks* 0 *vi-out-n* 0
         *vi-display-enabled* 1 *vi-tv-mode* (logand *am-docked* 1) *vi-layer-scaling* 0 *vi-layer-visible* 1 *vi-layer-z* 0
         *vi-underscan* 0 *vi-content-type* 0 *vi-rgb-range* 0 *vi-cmu-mode* 0
         *vi-contrast* #x3F800000 *vi-gamma* #x3F800000 *vi-cmu-luma* #x3F800000 *vi-indirect-layer* 0)

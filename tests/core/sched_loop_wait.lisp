@@ -78,6 +78,39 @@
           ;; 4. Far deadline -> capped at sched-host-tick (1000 us).
           (slw-case #(100 101 101 5000) 5000 sched-host-tick "4-far-deadline-capped")
 
+          ;; 5. Direct sched-loop-host early exit on os-slice-stop-p and os-slice-usec (silent on pass).
+          (let ((orig-stop (fdefinition 'os-slice-stop-p))
+                (orig-susec (fdefinition 'os-slice-usec)))
+            (unwind-protect
+                (progn
+                  ;; 5a. os-slice-stop-p -> immediate sched-stop-max-steps with 0 host-sched-wait calls.
+                  (sched-threads-reset)
+                  (sched-reset)
+                  (setq *sched-host* 1 *sched-conc-calibrated* 1 *sched-lock-prof* 0
+                        *clock-host0* 0 *sched-until* #xFFFFFFFFFFFFFFFF
+                        *slw-times* #(100 100) *slw-tidx* 0 *slw-wait-calls* 0)
+                  (sched-block 0 1 1 0)
+                  (setf (aref *thr-deadline* 0) 5000)
+                  (setf (fdefinition 'os-slice-stop-p) (lambda () t))
+                  (sched-loop-host 32000000)
+                  (slw-check (and (= *sched-stop* sched-stop-max-steps) (= *slw-wait-calls* 0))
+                             "5a-slice-stop-early-exit")
+                  ;; 5b. os-slice-usec elapsed -> immediate sched-stop-max-steps with 0 host-sched-wait calls.
+                  (setf (fdefinition 'os-slice-stop-p) (lambda () nil)
+                        (fdefinition 'os-slice-usec) (lambda () 16000))
+                  (sched-threads-reset)
+                  (sched-reset)
+                  (setq *sched-host* 1 *sched-conc-calibrated* 1 *sched-lock-prof* 0
+                        *clock-host0* 0 *sched-until* #xFFFFFFFFFFFFFFFF)
+                  (sched-block 0 1 1 0)
+                  (setf (aref *thr-deadline* 0) 50000)
+                  (setq *slw-times* #(100 20000) *slw-tidx* 0 *slw-wait-calls* 0)
+                  (sched-loop-host 32000000)
+                  (slw-check (and (= *sched-stop* sched-stop-max-steps) (= *slw-wait-calls* 0))
+                             "5b-slice-usec-early-exit"))
+              (setf (fdefinition 'os-slice-stop-p) orig-stop
+                    (fdefinition 'os-slice-usec) orig-susec)))
+
           (princ "ALL PASS") (terpri))
       (setf (fdefinition 'host-sched-usec) orig-usec
             (fdefinition 'host-sched-wait) orig-wait))))

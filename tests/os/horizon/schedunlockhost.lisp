@@ -140,6 +140,15 @@
     (sched-wmask-clear tm)
     (dotimes (i 6)
       (unless (= (aref tm i) 0) (setq wmask-ok nil)))
+    ;; Verify frame-bounded slice stopping: services-slice-begin clears os-slice-stop-p;
+    ;; vi-count-shown advances *vi-shown*, triggers os-slice-stop-p, and signals thread-max.
+    (services-slice-begin 16000)
+    (when (or (os-slice-stop-p) (/= (os-slice-usec) 16000) (/= (os-host-tick) 4000))
+      (setq wmask-ok nil))
+    (vi-count-shown)
+    (unless (os-slice-stop-p) (setq wmask-ok nil))
+    (services-slice-begin 0)
+    (when (or (os-slice-stop-p) (/= (os-slice-usec) 0)) (setq wmask-ok nil))
     (sched-lock-leave)
     (su-say "host mode active" (sched-host-mode-p))
     (su-say "unlocked nv-gpu-run-unlocked turns" (= *su-gpu-runs* +su-iters+))

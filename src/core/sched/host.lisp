@@ -897,14 +897,21 @@
   (setq *sched-stop* sched-stop-running *sched-stop-slot* 0 *sched-ran* 0 *sched-idle* 0
         *sched-spawn-pending* 1 *thr-ready-dirty* 1)
   (sched-lock-broadcast)                  ; the threads a previous stop put to sleep go on
-  (loop
-    (when (os-exit-p)
-      (sched-kill-all)
-      (setq *sched-stop* sched-stop-exit))
-    (when (/= *sched-stop* sched-stop-running) (return))
-    (when (>= *sched-ran* max)
-      (setq *sched-stop* sched-stop-max-steps)
-      (return))
+  (let* ((tick (os-host-tick))
+         (slice-usec (os-slice-usec))
+         (real-start (if (> slice-usec 0) (host-sched-usec) 0)))
+    (declare (type (unsigned-byte 64) tick slice-usec real-start))
+    (loop
+      (when (os-exit-p)
+        (sched-kill-all)
+        (setq *sched-stop* sched-stop-exit))
+      (when (/= *sched-stop* sched-stop-running) (return))
+      (when (or (>= *sched-ran* max)
+                (os-slice-stop-p)
+                (and (> slice-usec 0)
+                     (>= (wrap 64 (- (host-sched-usec) real-start)) slice-usec)))
+        (setq *sched-stop* sched-stop-max-steps)
+        (return))
     (when (>= (clock-now) *sched-until*)
       ;; the run's time is over, but a wait that expired at the same instant still has to be handled, and a
       ;; machine with no unit ready has to be waited on: a run that neither runs an instruction nor waits
@@ -913,11 +920,11 @@
       (os-tick)
       (sched-expire (clock-now))
       (sched-host-spawn-unlocked +sched-lc-loop+)
-      (unless (or (sched-ready-p) (os-busy-p))
+      (unless (or (os-slice-stop-p) (sched-ready-p) (os-busy-p))
         (let ((now (clock-now)) (next (sched-next-deadline)))
           (declare (type (unsigned-byte 64) now next))
           (cond ((/= next no-deadline)
-                 (sched-lock-wait thread-max (if (> next now) (min sched-host-tick (- next now)) 1) +sched-lc-loop+))
+                 (sched-lock-wait thread-max (if (> next now) (min tick (- next now)) 1) +sched-lc-loop+))
                 ((sched-waiting-p) (setq *sched-stop* sched-stop-deadlock))
                 (t (setq *sched-stop* sched-stop-exit)))))
       (setq *sched-stop* (if (= *sched-stop* sched-stop-running) sched-stop-max-steps *sched-stop*))
@@ -925,6 +932,10 @@
     (os-tick)
     (sched-expire (clock-now))
     (sched-host-spawn-unlocked +sched-lc-loop+)
+    (when (/= *sched-stop* sched-stop-running) (return))
+    (when (os-slice-stop-p)
+      (setq *sched-stop* sched-stop-max-steps)
+      (return))
     ;; asked for between runs, the dump waits for a turn that follows a wait: by then the units the run's start
     ;; woke run again
     (when (= *sched-dump* 2)
@@ -935,9 +946,9 @@
       (declare (type (unsigned-byte 64) now next))
       (cond
         ((or (sched-ready-p) (os-busy-p))
-         (sched-lock-wait thread-max (if (> next now) (min sched-host-tick (- next now)) 1) +sched-lc-loop+))
+         (sched-lock-wait thread-max (if (> next now) (min tick (- next now)) 1) +sched-lc-loop+))
         ((/= next no-deadline)
-         (sched-lock-wait thread-max (if (> next now) (min sched-host-tick (- next now)) 1) +sched-lc-loop+))
+         (sched-lock-wait thread-max (if (> next now) (min tick (- next now)) 1) +sched-lc-loop+))
         ((sched-waiting-p) (setq *sched-stop* sched-stop-deadlock))
         (t (setq *sched-stop* sched-stop-exit)))))
   ;; every unit's thread waits for the next run before this one returns:
@@ -948,5 +959,5 @@
     (unless (dotimes (u unit-max nil)
               (when (and (= (aref *unit-host* u) 1) (= (aref *unit-parked* u) 0)) (return t)))
       (return))
-    (sched-lock-wait thread-max sched-host-tick +sched-lc-loop+))
+    (sched-lock-wait thread-max tick +sched-lc-loop+)))
   (sched-lock-leave))
