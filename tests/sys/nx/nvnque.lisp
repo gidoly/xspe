@@ -2,11 +2,18 @@
 ;; verifies the exact Maxwell methods written through the puller.
 (in-package :sys.nx.nvn)
 
-;; intercept engine calls after Maxwell's dispatch so we can inspect exact (sub class method value)
+;; intercept engine calls after Maxwell's dispatch so we can inspect exact (sub class method value);
+;; disable bulk burst shortcuts so multi-word 3D/Compute bursts route through maxwell-method too.
 (defun dev.gpu.nvgpu::maxwell-method (ch sub class method value last)
   (declare (ignore ch last))
   (setq *t-calls* (append *t-calls* (list (list sub class method value))))
   nil)
+(defun dev.gpu.nvgpu::mx-burst-pool (ch cls m mode pool-idx n ends-header)
+  (declare (ignore ch cls m mode pool-idx n ends-header))
+  0)
+(defun dev.gpu.nvgpu::mx-burst-pa (ch cls m mode src-pa n ends-header)
+  (declare (ignore ch cls m mode src-pa n ends-header))
+  0)
 
 (t-reset)
 
