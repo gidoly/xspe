@@ -275,7 +275,8 @@
   (declare (type present p) (type gfx gfx) (type u64 gva size layer-stride look-gen)
            (type u32 code w h d layers levels key pitch host-dxf) (type u8 layout))
   (setq *texcache-rt-ov-attached* 0)
-  (when (and (= d 1) (> w 0) (> h 0) (> layers 1) (<= layers 8) (> levels 0) (<= levels 15) (> layer-stride 0)
+  (when (and (= d 1) (> w 0) (> h 0) (> layers 0) (<= layers 8) (> levels 0) (<= levels 15)
+             (or (> layers 1) (> levels 1)) (> layer-stride 0)
              (/= (rtcache-occupied-p) 0))
     (let ((iv (texcache-probe gva code w h d levels layout key pitch size)))
       (declare (type u32 iv))
@@ -624,7 +625,8 @@
          (present:present-dx12-image-free present:*texcache-evicted*))
        (present:texcache-recheck-hash ,iv ,sz ,sg ,hash-form (* 4 1024 1024)
          (when (and (= (present:texcache-nonrt-hash ,iv) 0)
-                    (= ,d 1) (> ,layers 1) (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
+                    (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,levels 1))
+                    (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
            (present:texcache-seed-nonrt-hash ,iv ,gva ,host-dxf ,w ,h ,layers ,levels ,ls ,sz
                                              present:*gfx-rt-mip-offs* (present:gfx-rt-mip-offs-count))))
        (when (and (= present:*texcache-fresh* 1)
@@ -635,7 +637,8 @@
                  (progn
                    (present:texcache-uploaded ,iv)
                    (present:texcache-note-clean ,iv ,sg)
-                   (when (and (= ,d 1) (> ,layers 1) (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
+                   (when (and (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,levels 1))
+                              (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
                      (present:texcache-seed-nonrt-hash ,iv ,gva ,host-dxf ,w ,h ,layers ,levels ,ls ,sz
                                                        present:*gfx-rt-mip-offs* (present:gfx-rt-mip-offs-count)))
                    (setq present:*texcache-fresh* 0))
@@ -661,7 +664,8 @@
                    (progn (present:texcache-clear-dirty ,iv)
                           (present:texcache-reset-clean ,iv ,sg)
                           (present:texcache-set-hash ,iv (if (<= ,sz (* 4 1024 1024)) ,hash-form 0))
-                          (when (and ,full (= ,d 1) (> ,layers 1) (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
+                          (when (and ,full (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,levels 1))
+                                     (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
                             (present:texcache-seed-nonrt-hash ,iv ,gva ,host-dxf ,w ,h ,layers ,levels ,ls ,sz
                                                               present:*gfx-rt-mip-offs* (present:gfx-rt-mip-offs-count)))
                           (values (present:texcache-image ,iv) 1)))))

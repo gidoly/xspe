@@ -475,7 +475,8 @@
   (declare (type present p) (type gfx gfx) (type u64 taddr total-bytes layer-stride look-gen)
            (type u32 code w h d layers levels tile-key pitch host-vkf) (type u8 layout))
   (setq *texcache-rt-ov-attached* 0)
-  (when (and (= d 1) (> w 0) (> h 0) (> layers 1) (<= layers 8) (> levels 0) (<= levels 15) (> layer-stride 0)
+  (when (and (= d 1) (> w 0) (> h 0) (> layers 0) (<= layers 8) (> levels 0) (<= levels 15)
+             (or (> layers 1) (> levels 1)) (> layer-stride 0)
              (/= (rtcache-occupied-p) 0))
     (let ((iv (texcache-probe taddr code w h layers levels layout tile-key pitch total-bytes)))
       (declare (type u32 iv))
@@ -694,7 +695,8 @@
              (progn
                (texcache-note-clean i ,gen)
                (when (and (= (texcache-nonrt-hash i) 0)
-                          (= ,d 1) (> ,layers 1) (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
+                          (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,eff-levels 1))
+                          (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
                  (texcache-seed-nonrt-hash i ,gva ,host-vkf ,w ,h ,layers ,eff-levels ,layer-stride ,total-bytes
                                            *gfx-rt-mip-offs* (gfx-rt-mip-offs-count))))))
        ;; Large pitch-linear textures (> 4 MiB): revalidate band-by-band so only modified bands upload
@@ -771,7 +773,8 @@
                (progn
                  (texcache-uploaded i)
                  (texcache-note-clean i ,gen)
-                 (when (and check-hash-p (= ,d 1) (> ,layers 1) (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
+                 (when (and check-hash-p (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,eff-levels 1))
+                            (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
                    (texcache-seed-nonrt-hash i ,gva ,host-vkf ,w ,h ,layers ,eff-levels ,layer-stride ,total-bytes
                                              *gfx-rt-mip-offs* (gfx-rt-mip-offs-count))))
                (progn
@@ -938,7 +941,8 @@
                              (setq level-off (+ level-off lsize)))))))
                    (present-vk-tex-finish i image tex-hash ,gen)
                    (when (and (or (not partial-p) (and (= dlo 0) (= dhi #xFFFFFFFFFFFFFFFF)))
-                              (= ,d 1) (> ,layers 1) (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
+                              (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,eff-levels 1))
+                              (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
                      (texcache-seed-nonrt-hash i ,gva ,host-vkf ,w ,h ,layers ,eff-levels ,layer-stride ,total-bytes
                                                *gfx-rt-mip-offs* (gfx-rt-mip-offs-count)))
                    ,on-made)))))

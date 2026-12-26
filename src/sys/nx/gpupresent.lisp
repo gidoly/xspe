@@ -1104,7 +1104,7 @@
               (present:present-pass-targets-invalidate)
               (setq dev.gpu.nvgpu::*mx-tex-apart* 0)
               (return-from mx-dx12-texture-at rt)))
-          (when (and (not d3) (not is-cube) (= d 1) (> layers 1) (= dec-kind 0) (= xfm 0) (= has-st 0))
+          (when (and (not d3) (= d 1) (or (> layers 1) (> levels 1)) (= dec-kind 0) (= xfm 0) (= has-st 0))
             (dev.gpu.nvgpu::mx-i2m-flush-all)
             (when (= (present:gfx-win-wb-overlaps-p gva size) 0)
               (let* ((ov-gen (present:texcache-look-gen (wrap 32 (present:pr-frames p)) dev.gpu.nvgpu:*mx-jobs*))
