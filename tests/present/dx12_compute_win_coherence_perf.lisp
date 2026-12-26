@@ -503,6 +503,53 @@
           (error "dx12_compute_win: partial multi-window CB merge failed (va=~X copies=~S up=~D cbva=~D w=~D)"
                  va copies (trace-count "copy-up-to-cb")
                  (trace-count "cb-gpu-va") (trace-count "wait"))))
+      ;; 13. Tail u1 word reclaim on partial extract, ordering-safe dedup, and upload-ring-full return code 2
+      (gfx-win-wb-reset)
+      (gfx-win-wb-record #xA00000 4096 (* 448 4))
+      (gfx-win-wb-record #xB00000 4096 (* 16384 4))
+      (gfx-win-wb-set-next-word 17408)
+      (gfx-win-wb-mark-clear)
+      (gfx-win-wb-mark-set 1)
+      (let ((cnt (gfx-win-wb-extract-marked)))
+        (unless (and (= cnt 1)
+                     (= (gfx-win-wb-count) 1)
+                     (= (gfx-win-wb-next-word) 1472))
+          (error "dx12_compute_win: tail-word reclaim failed (cnt=~D rem=~D next=~D want 1472)"
+                 cnt (gfx-win-wb-count) (gfx-win-wb-next-word))))
+      ;; Duplicate (addr, size, off) with no newer overlapping entry reuses in-place
+      (unless (= (gfx-win-wb-exact-latest-p #xA00000 4096 (* 448 4)) 1)
+        (error "dx12_compute_win: exact-latest-p should be 1"))
+      (gfx-win-wb-record #xA00000 4096 (* 448 4))
+      (unless (= (gfx-win-wb-count) 1)
+        (error "dx12_compute_win: dedup did not reuse entry in-place (cnt=~D)" (gfx-win-wb-count)))
+      ;; Newer overlapping entry blocks in-place reuse to preserve chronological writeback order
+      (gfx-win-wb-record #xA00400 256 (* 1472 4))
+      (unless (= (gfx-win-wb-exact-latest-p #xA00000 4096 (* 448 4)) 0)
+        (error "dx12_compute_win: newer overlapping entry must block exact-latest-p"))
+      (gfx-win-wb-record #xA00000 4096 (* 448 4))
+      (unless (and (= (gfx-win-wb-count) 3)
+                   (= (gfx-win-wb-addr 2) #xA00000))
+        (error "dx12_compute_win: ordering-safe dedup failed (cnt=~D)" (gfx-win-wb-count)))
+      ;; Upload-ring full returns 2 (not 0) while u1 and gfx-win-wb still have room, leaving gfx-win-wb intact
+      (present-frame p)
+      (gfx-win-wb-reset)
+      (gfx-win-wb-record #xA00000 4096 (* 448 4))
+      (gfx-win-wb-set-next-word 1472)
+      (gfx-win-reset)
+      (gfx-win-add #xA10000 4096)
+      (let* ((slice (present-upload-slice))
+             (slot-end (* (+ (pr-slot p) 1) slice)))
+        (setf (pr-upload p) (- slot-end 64))
+        (let ((st (present-dx12-stage-ssbos p #x100000000 1)))
+          (unless (and (= st 2) (= (gfx-win-wb-count) 1))
+            (error "dx12_compute_win: upload-ring full should return 2 and keep wb (st=~D cnt=~D)"
+                   st (gfx-win-wb-count))))
+        (setf (pr-upload p) (- slot-end 64))
+        (setf (aref cb-addrs 0) #x100000 (aref cb-sizes 0) 256)
+        (let ((dc (present-compute-dispatch p cs-h 1 1 1 1 cb-addrs cb-sizes #x100000000 1 0 1)))
+          (unless (and (= dc 2) (= (gfx-win-wb-count) 1))
+            (error "dx12_compute_win: compute-dispatch upload-ring full should return 2 (dc=~D cnt=~D)"
+                   dc (gfx-win-wb-count)))))
       (gfx-win-wb-reset))))
 
 (dx12-compute-win-coherence-perf-main)

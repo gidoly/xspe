@@ -1632,23 +1632,57 @@
 (defun gfx-win-wb-next-word () *gfx-win-wb-next-word*)
 (defun gfx-win-wb-set-next-word (w) (declare (type u32 w)) (setq *gfx-win-wb-next-word* w))
 
+(defun gfx-win-wb-exact-latest-p (addr size buf-off)
+  "1 when [ADDR, ADDR + SIZE) at BUF-OFF is already recorded in *GFX-WIN-WB* with no newer overlapping entry after it."
+  (declare (type u64 addr) (type u32 size buf-off))
+  (let ((n *gfx-win-wb-count*))
+    (declare (type u32 n))
+    (when (or (= n 0) (= addr 0) (= size 0))
+      (return-from gfx-win-wb-exact-latest-p 0))
+    (let ((end (if (> (the u64 size) (- #xFFFFFFFFFFFFFFFF addr))
+                   #xFFFFFFFFFFFFFFFF
+                   (+ addr (the u64 size)))))
+      (declare (type u64 end))
+      (dotimes (step n 0)
+        (let* ((i (- (- n 1) step))
+               (wa (aref *gfx-win-wb-addr* i))
+               (ws32 (aref *gfx-win-wb-size* i))
+               (ws (the u64 ws32))
+               (we (if (> ws (- #xFFFFFFFFFFFFFFFF wa)) #xFFFFFFFFFFFFFFFF (+ wa ws))))
+          (declare (type u32 i ws32) (type u64 wa ws we))
+          (when (and (= wa addr) (= (aref *gfx-win-wb-off* i) buf-off) (<= size ws32))
+            (return-from gfx-win-wb-exact-latest-p 1))
+          (when (and (< addr we) (< wa end))
+            (return-from gfx-win-wb-exact-latest-p 0)))))))
+
 (defun gfx-win-wb-record (addr size buf-off)
-  "Record staged storage window [ADDR, ADDR + SIZE) located at byte offset BUF-OFF in the backend buffer (deduplicated)."
+  "Record staged storage window [ADDR, ADDR + SIZE) located at byte offset BUF-OFF in the backend buffer.
+   Reuses an existing (ADDR, BUF-OFF) entry in-place only when no newer overlapping entry follows it."
   (declare (type u64 addr) (type u32 size buf-off))
   (when (and (/= addr 0) (> size 0))
-    (dotimes (i *gfx-win-wb-count*)
-      (when (and (= (aref *gfx-win-wb-addr* i) addr)
-                 (= (aref *gfx-win-wb-off* i) buf-off))
-        (when (> size (aref *gfx-win-wb-size* i))
-          (setf (aref *gfx-win-wb-size* i) size))
-        (return-from gfx-win-wb-record nil)))
-    (when (< *gfx-win-wb-count* (+gfx-win-wb-cap+))
-      (let ((k *gfx-win-wb-count*))
-        (declare (type u32 k))
-        (setf (aref *gfx-win-wb-addr* k) addr
-              (aref *gfx-win-wb-size* k) size
-              (aref *gfx-win-wb-off* k) buf-off
-              *gfx-win-wb-count* (+ k 1)))))
+    (let ((n *gfx-win-wb-count*)
+          (end (if (> (the u64 size) (- #xFFFFFFFFFFFFFFFF addr))
+                   #xFFFFFFFFFFFFFFFF
+                   (+ addr (the u64 size)))))
+      (declare (type u32 n) (type u64 end))
+      (dotimes (step n)
+        (let* ((i (- (- n 1) step))
+               (wa (aref *gfx-win-wb-addr* i))
+               (ws32 (aref *gfx-win-wb-size* i))
+               (ws (the u64 ws32))
+               (we (if (> ws (- #xFFFFFFFFFFFFFFFF wa)) #xFFFFFFFFFFFFFFFF (+ wa ws))))
+          (declare (type u32 i ws32) (type u64 wa ws we))
+          (when (and (= wa addr) (= (aref *gfx-win-wb-off* i) buf-off))
+            (when (> size ws32)
+              (setf (aref *gfx-win-wb-size* i) size))
+            (return-from gfx-win-wb-record nil))
+          (when (and (< addr we) (< wa end))
+            (return))))
+      (when (< n (+gfx-win-wb-cap+))
+        (setf (aref *gfx-win-wb-addr* n) addr
+              (aref *gfx-win-wb-size* n) size
+              (aref *gfx-win-wb-off* n) buf-off
+              *gfx-win-wb-count* (+ n 1)))))
   nil)
 
 (defun gfx-win-wb-count () *gfx-win-wb-count*)
@@ -1744,12 +1778,13 @@
         (values lo hi hits))))
 
 (defun gfx-win-wb-extract-marked ()
-  "Extract all windows marked in *GFX-WIN-SEL-MARK* into *GFX-WIN-SEL-* in chronological index order and
-   compact remaining GPU-resident windows in-place (rewinding *GFX-WIN-WB-NEXT-WORD* when 0 remain) -> extracted count."
+  "Extract all windows marked in *GFX-WIN-SEL-MARK* into *GFX-WIN-SEL-* in chronological index order,
+   compact remaining GPU-resident windows in-place, and reclaim *GFX-WIN-WB-NEXT-WORD* tail space -> extracted count."
   (let ((n *gfx-win-wb-count*)
         (keep 0)
-        (sel 0))
-    (declare (type u32 n keep sel))
+        (sel 0)
+        (hi-word 448))
+    (declare (type u32 n keep sel hi-word))
     (dotimes (i n)
       (let ((wa (aref *gfx-win-wb-addr* i))
             (ws32 (aref *gfx-win-wb-size* i))
@@ -1766,9 +1801,15 @@
                 (setf (aref *gfx-win-wb-addr* keep) wa
                       (aref *gfx-win-wb-size* keep) ws32
                       (aref *gfx-win-wb-off* keep) wo))
+              (let* ((end-bytes (+ (the u64 wo) (the u64 ws32)))
+                     (end-words (wrap 32 (min #xFFFFFFFF (ash (+ end-bytes 3) -2))))
+                     (aligned (logand (+ end-words 63) (lognot 63))))
+                (declare (type u64 end-bytes) (type u32 end-words aligned))
+                (when (> aligned hi-word)
+                  (setq hi-word aligned)))
               (setq keep (+ keep 1))))))
-    (setq *gfx-win-wb-count* keep)
-    (when (= keep 0) (setq *gfx-win-wb-next-word* 448))
+    (setq *gfx-win-wb-count* keep
+          *gfx-win-wb-next-word* hi-word)
     sel))
 
 (defun gfx-win-wb-mark-range (addr bytes)

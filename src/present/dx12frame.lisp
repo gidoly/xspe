@@ -2486,7 +2486,8 @@
 (defvar *present-ssbo-rec-off*  (make-array +gfx-win-cap+ :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun present-dx12-stage-ssbos (p va-limit win-written)
-  "Stage shared GFX-WIN storage windows into DX12 UAV u1 buffer (reusing GPU-resident pending windows) -> 1/0.
+  "Stage shared GFX-WIN storage windows into DX12 UAV u1 buffer (reusing GPU-resident pending windows) -> 1/0/2.
+   Returns 1 on success, 2 when only the upload-ring slice is full (u1 and wb-cap still fit), 0 otherwise.
    Pre-checks u1 word capacity, GFX-WIN-WB entry capacity, and upload ring space atomically before mutating state."
   (declare (type present p) (type u64 va-limit) (type u32 win-written))
   (let* ((wcount (gfx-win-count))
@@ -2511,9 +2512,28 @@
           (declare (type u32 sz existing))
           (when (> sz 0)
             (when (/= win-written 0)
-              (setq new-wb (+ new-wb 1))
-              (when (> (+ (gfx-win-wb-count) new-wb) (+gfx-win-wb-cap+))
-                (return-from present-dx12-stage-ssbos 0)))
+              (let ((dedup 0))
+                (declare (type u32 dedup))
+                (when (and (/= existing #xFFFFFFFF)
+                           (= (logand existing 3) 0)
+                           (= (gfx-win-wb-exact-latest-p addr sz existing) 1))
+                  (setq dedup 1)
+                  ;; Reverse-order recording writes windows j > k before k, so a later overlapping window
+                  ;; in this same dispatch will precede k's record and block in-place reuse.
+                  (let ((a-end (+ addr sz)))
+                    (declare (type u64 a-end))
+                    (do ((j (+ k 1) (+ j 1)))
+                        ((>= j wcount))
+                      (let* ((ja (gfx-win-addr j))
+                             (jsz (gfx-clamp-va-span ja (gfx-win-size j) va-limit)))
+                        (declare (type u64 ja jsz))
+                        (when (and (> jsz 0) (< addr (+ ja jsz)) (< ja a-end))
+                          (setq dedup 0)
+                          (return))))))
+                (when (= dedup 0)
+                  (setq new-wb (+ new-wb 1))
+                  (when (> (+ (gfx-win-wb-count) new-wb) (+gfx-win-wb-cap+))
+                    (return-from present-dx12-stage-ssbos 0)))))
             (when (or (= existing #xFFFFFFFF) (/= (logand existing 3) 0))
               (let* ((words (ash (+ sz 3) -2))
                      (stride-words (logand (+ words 63) (lognot 63)))
@@ -2538,11 +2558,11 @@
                     (< off slot-base)
                     (> off slot-end)
                     (> need-upload (- slot-end off)))
-            (return-from present-dx12-stage-ssbos 0)))))
+            (return-from present-dx12-stage-ssbos (if (> need-upload slice) 0 2))))))
     (let ((hdr-at (present-reserve-upload p hdr-bytes 16 0))
           (rec-n 0))
       (declare (type u32 hdr-at rec-n))
-      (when (= hdr-at #xFFFFFFFF) (return-from present-dx12-stage-ssbos 0))
+      (when (= hdr-at #xFFFFFFFF) (return-from present-dx12-stage-ssbos 2))
       (present-zero (+ hdr-at (* 4 310)) (* 4 130))
       (dotimes (k wcount)
         (let* ((addr (gfx-win-addr k))
@@ -2750,7 +2770,8 @@
 
 (defun present-compute-dispatch (p cs-handle gx gy gz cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex
                                  &optional (win-written 0))
-  "Dispatch cached DXIL compute shader CS-HANDLE over (GX, GY, GZ) workgroups with CBs b0..b7, u1 SSBOs, and sampled textures -> 1/0.
+  "Dispatch cached DXIL compute shader CS-HANDLE over (GX, GY, GZ) workgroups with CBs b0..b7, u1 SSBOs, and sampled textures -> 1/0/2.
+   Returns 1 on success, 2 when only the upload-ring slice is full (u1 and wb-cap still fit), 0 otherwise.
    Written u1 windows stay GPU-resident across dispatches (ordered by UAV barrier) and are flushed lazily via PRESENT-DX12-FLUSH-WIN-WB."
   (declare (type present p) (type u64 cs-handle va-limit) (type u32 gx gy gz cb-mask has-ssbo has-tex win-written)
            (type (simple-array (unsigned-byte 64) (8)) cb-addrs)
@@ -2796,7 +2817,7 @@
                                 (present-frame p)
                                 (setq restart 1)
                                 (return))
-                              (return-from present-compute-dispatch 0)))
+                              (return-from present-compute-dispatch 2)))
                         (when (< sz pad) (present-zero (+ at sz) (- pad sz)))
                         (when (> sz 0) (present-guest-put at addr sz))
                         (when (or (= (pr-cmd p) 0) (/= (pr-slot p) start-slot) (/= (pr-cmd p) start-cmd))
@@ -2811,8 +2832,10 @@
       (when (= cb-ok 0)
         (return-from present-compute-dispatch 0)))
     (when (/= has-ssbo 0)
-      (when (= (present-dx12-stage-ssbos p va-limit win-written) 0)
-        (return-from present-compute-dispatch 0)))
+      (let ((sr (present-dx12-stage-ssbos p va-limit win-written)))
+        (declare (type u32 sr))
+        (when (/= sr 1)
+          (return-from present-compute-dispatch sr))))
     (let ((cmd (if (/= (pr-cmd p) 0) (pr-cmd p) (present-frame p))))
       (declare (type u64 cmd))
       (when (= cmd 0) (return-from present-compute-dispatch 0))
