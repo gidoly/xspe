@@ -1533,7 +1533,8 @@
 
 (defun present-compute-dispatch (p cs-handle gx gy gz cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex
                                  &optional (win-written 0) (sto-mask 0) (sto-written 0))
-  "Dispatch cached SPIR-V compute module CS-HANDLE over (GX, GY, GZ) workgroups with CBs c[0..7], SSBOs, and storage images -> 1/0.
+  "Dispatch cached SPIR-V compute module CS-HANDLE over (GX, GY, GZ) workgroups with CBs c[0..17], SSBOs, and storage images -> 1/0.
+   QMD hardware supplies c[0..7] via CB-ADDRS/CB-SIZES; banks c[8..17] referenced in CB-MASK are bound zeroed.
    Written SSBO windows stay GPU-resident in the upload ring across dispatches and 3D draws, flushed lazily
    via PRESENT-VK-FLUSH-WIN-WB on CPU read/write or before slot switch."
   (declare (type present p) (type u64 cs-handle va-limit) (type u32 gx gy gz cb-mask has-ssbo has-tex win-written sto-mask sto-written)
@@ -1549,12 +1550,12 @@
          (g *present-vk-cs-gfx*))
     (declare (type pair-cache pc) (type u64 pipe) (type gfx g))
     (when (= pipe 0) (return-from present-compute-dispatch 0))
-    (dotimes (b 8)
-      (setf (gfx-ref g constant-buffer b address) (if (logbitp b cb-mask) (aref cb-addrs b) 0)
-            (gfx-ref g constant-buffer b size) (if (logbitp b cb-mask) (aref cb-sizes b) 0)))
+    (dotimes (b 18)
+      (setf (gfx-ref g constant-buffer b address) (if (and (< b 8) (logbitp b cb-mask)) (aref cb-addrs b) 0)
+            (gfx-ref g constant-buffer b size) (if (and (< b 8) (logbitp b cb-mask)) (aref cb-sizes b) 0)))
     (setq *present-stage-record-wb* (if (and (/= has-ssbo 0) (/= win-written 0)) 1 0))
     (multiple-value-bind (ok data-at)
-        (present-stage-cbufs p g va-limit #x10000 (logand cb-mask #xFF) 0 0 0 has-ssbo)
+        (present-stage-cbufs p g va-limit #x10000 (logand cb-mask #x3FFFF) 0 0 0 has-ssbo)
       (declare (type u8 ok) (type u32 data-at))
       (setq *present-stage-record-wb* 0)
       (when (= ok 0) (return-from present-compute-dispatch 0))

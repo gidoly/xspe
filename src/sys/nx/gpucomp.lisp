@@ -204,9 +204,11 @@
   "Collect compute storage buffer descriptors from c[0] (#x44/#xC4) and 64-bit mapped GPU VA pointers from c[0..7]."
   `(let ((cs-stage (gfx-code shade-stage compute)))
      (declare (type (unsigned-byte 8) cs-stage))
-     ;; Explicit NVN compute SSBO tables in c[0] at word #x44 (0x110) and #xC4 (0x310)
-     (mx-collect-stage-ssbos cs-stage #x44 #x1000000 ,win-add-fn)
-     (mx-collect-stage-ssbos cs-stage #xC4 #x1000000 ,win-add-fn)
+     ;; Explicit NVN compute SSBO tables in c[0] at word #x44 (0x110) and #xC4 (0x310);
+     ;; pass max-sz = 0 so large SSBOs are never silently dropped here (each backend stager
+     ;; enforces its real buffer/writeback capacity and refuses cleanly on overflow).
+     (mx-collect-stage-ssbos cs-stage #x44 0 ,win-add-fn)
+     (mx-collect-stage-ssbos cs-stage #xC4 0 ,win-add-fn)
      ;; Also scan bound CBs c[1..7] for aligned 40-bit mapped GPU VA pointers (e.g. pointer tables)
      (dotimes (b 7)
        (let ((bank (+ b 1)))

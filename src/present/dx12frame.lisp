@@ -2514,7 +2514,7 @@
              (raw-sz (gfx-win-size k))
              (clamped (gfx-clamp-va-span addr raw-sz va-limit)))
         (declare (type u64 addr raw-sz clamped))
-        (when (> clamped (* 16 1024 1024))
+        (when (> clamped (if (/= win-written 0) (* 16 1024 1024) (* 4 max-words)))
           (return-from present-dx12-stage-ssbos 0))
         (let* ((sz (wrap 32 clamped))
                (existing (if (> sz 0) (gfx-win-wb-locate addr sz) #xFFFFFFFF)))

@@ -603,6 +603,13 @@
           (check "cs b8 boundary binds root param 11 stage 2 count 10" bind2 '("bind-cbv-table" 11 2 10))
           (check "cs second b8..b17 dispatch uses 0 extra upload bytes" (- (pr-upload p) up-before) 0)
           (check "cs second b8..b17 dispatch reuses zero cbv offset" (= (aref *present-cs-cbv-offs* 0) zoff1) t)))
-      (gfx-win-wb-reset))))
+      (gfx-win-wb-reset)
+      ;; 15. Read-only >16 MiB SSBO allowed up to u1/upload-ring capacity; writable >16 MiB refused cleanly
+      (present-frame p)
+      (gfx-win-reset)
+      (gfx-win-add #x200000 (* 20 1024 1024))
+      (unless (= (present-dx12-stage-ssbos p #x8000000000 1) 0)
+        (error "dx12_compute_win: writable 20 MiB SSBO should be refused (exceeds 16 MiB WRITEBACK_SIZE)"))
+      (gfx-win-reset))))
 
 (dx12-compute-win-coherence-perf-main)
