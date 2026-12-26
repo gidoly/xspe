@@ -1218,7 +1218,11 @@
     (bi (position Position) (point-size PointSize) (frag-coord FragCoord)
         (front-facing FrontFacing) (vertex-id VertexIndex) (instance-id InstanceIndex)
         (point-coord PointCoord) (sample-id SampleId Flat) (depth FragDepth) (primitive-id PrimitiveId)
-        (layer Layer) (viewport-index ViewportIndex) (invocation-id InvocationId)))
+        (layer Layer) (viewport-index ViewportIndex) (invocation-id InvocationId)
+        (tess-coord TessCoord) (tess-level-outer TessLevelOuter Patch)
+        (tess-level-inner TessLevelInner Patch) (patch-vertices-in PatchVertices)))
+  (when (= kind (gfx-code shade-slot patch-varying))
+    (spv-op m OpDecorate var 'Patch))
   nil)
 
 (defun spv-stage-exec-model (stage harness)
@@ -1229,6 +1233,8 @@
         ((= stage (gfx-code shade-stage geometry)) (spv-enum ExecutionModel Geometry))
         ((= stage (gfx-code shade-stage task)) (spv-enum ExecutionModel TaskEXT))
         ((= stage (gfx-code shade-stage mesh)) (spv-enum ExecutionModel MeshEXT))
+        ((= stage (gfx-code shade-stage tess-control)) (spv-enum ExecutionModel TessellationControl))
+        ((= stage (gfx-code shade-stage tess-eval)) (spv-enum ExecutionModel TessellationEvaluation))
         (t (spv-enum ExecutionModel Vertex))))
 
 (defun spv-gs-in-prim-verts (in-prim)
@@ -1375,9 +1381,33 @@
       (spv-op m OpEndStreamPrimitive stream-id))
   nil)
 
+(defun spv-emit-tess-modes (m main f stage)
+  "Emit OpCapability Tessellation and TCS/TES OpExecutionMode declarations from shade-iface F."
+  (declare (type spv-module m) (type u32 main stage) (type shade-iface f))
+  (spv-op m OpCapability 'Tessellation)
+  (if (= stage (gfx-code shade-stage tess-control))
+      (let ((nv (sif-tess-patch-verts f)))
+        (declare (type u32 nv))
+        (spv-op m OpExecutionMode main 'OutputVertices (if (> nv 0) nv 1)))
+      (let ((dom (sif-tess-domain f)) (sp (sif-tess-spacing f)) (wd (sif-tess-winding f)))
+        (declare (type u32 dom sp wd))
+        (cond ((= dom (gfx-code tess-domain quad)) (spv-op m OpExecutionMode main 'Quads))
+              ((= dom (gfx-code tess-domain isoline)) (spv-op m OpExecutionMode main 'Isolines))
+              (t (spv-op m OpExecutionMode main 'Triangles)))
+        (cond ((= sp (gfx-code tess-spacing frac-even)) (spv-op m OpExecutionMode main 'SpacingFractionalEven))
+              ((= sp (gfx-code tess-spacing frac-odd)) (spv-op m OpExecutionMode main 'SpacingFractionalOdd))
+              (t (spv-op m OpExecutionMode main 'SpacingEqual)))
+        (when (/= dom (gfx-code tess-domain isoline))
+          (if (= wd (gfx-code tess-winding cw))
+              (spv-op m OpExecutionMode main 'VertexOrderCw)
+              (spv-op m OpExecutionMode main 'VertexOrderCcw)))
+        (when (= (sif-tess-point-mode f) 1)
+          (spv-op m OpExecutionMode main 'PointMode))))
+  nil)
+
 (defun spv-emit-stage-modes (m main stage harness f spec-wg spec-wg-id spec-wg-default
                              local-x local-y local-z group-log2 depth-out t-u32 c-one v3u32)
-  "Emit stage-specific OpExecutionMode (and extension/capability for GS/Task/Mesh) declarations."
+  "Emit stage-specific OpExecutionMode (and extension/capability for GS/Tess/Task/Mesh) declarations."
   (declare (type spv-module m)
            (type u32 main stage harness spec-wg spec-wg-id spec-wg-default
                  local-x local-y local-z group-log2 depth-out t-u32 c-one v3u32)
@@ -1385,6 +1415,9 @@
   (let ((is-compute (or (= stage (gfx-code shade-stage compute)) (= harness 1)))
         (is-frag (and (= stage (gfx-code shade-stage fragment)) (= harness 0)))
         (is-geom (and (= stage (gfx-code shade-stage geometry)) (= harness 0)))
+        (is-tess (and (= harness 0)
+                      (or (= stage (gfx-code shade-stage tess-control))
+                          (= stage (gfx-code shade-stage tess-eval)))))
         (is-task (and (= stage (gfx-code shade-stage task)) (= harness 0)))
         (is-mesh (and (= stage (gfx-code shade-stage mesh)) (= harness 0))))
     (cond ((= harness 1)
@@ -1404,6 +1437,7 @@
            (spv-op m OpExecutionMode main 'OriginUpperLeft)
            (when (= depth-out 1) (spv-op m OpExecutionMode main 'DepthReplacing)))
           (is-geom (spv-emit-gs-modes m main f))
+          (is-tess (spv-emit-tess-modes m main f stage))
           ((or is-task is-mesh)
            (let ((lx (max 1 (if (> (sif-mesh-local-size-x f) 0) (sif-mesh-local-size-x f) local-x)))
                  (ly (max 1 (if (> (sif-mesh-local-size-y f) 0) (sif-mesh-local-size-y f) local-y)))
@@ -1624,6 +1658,50 @@
           (t (spv-op m OpAtomicOr t-u32 :new var c2 sem-rel pbit)))
     (spv-op m OpControlBarrier c2 c2 sem-wg)
     (spv-op m OpLoad t-u32 :new var)))
+
+(defun spv-emit-tess-barrier (m c-exec c-mem c-sem)
+  "Emit TCS control-point barrier (OpControlBarrier Workgroup Invocation None)."
+  (declare (type spv-module m) (type u32 c-exec c-mem c-sem))
+  (spv-op m OpControlBarrier c-exec c-mem c-sem)
+  nil)
+
+(defun spv-tess-var (m sc elem-ty arr-len)
+  "Declare an Input (SC=0) or Output (SC=1) OpVariable of ELEM-TY (or ELEM-TY[ARR-LEN] if ARR-LEN /= 0)."
+  (declare (type spv-module m) (type u32 sc elem-ty arr-len))
+  (let ((ty (if (= arr-len 0) elem-ty (spv-op m OpTypeArray :new elem-ty arr-len))))
+    (declare (type u32 ty))
+    (if (= sc 0)
+        (spv-op-in m :types OpVariable (spv-op m OpTypePointer :new 'Input ty) :new 'Input)
+        (spv-op-in m :types OpVariable (spv-op m OpTypePointer :new 'Output ty) :new 'Output))))
+
+(defun spv-tess-load-f32 (m t-u32 t-f32 p-f32 var idx1 idx2)
+  "Load f32 from VAR via 1-index (IDX2=0) or 2-index OpAccessChain and bitcast to u32."
+  (declare (type spv-module m) (type u32 t-u32 t-f32 p-f32 var idx1 idx2))
+  (let* ((ptr (if (= idx2 0)
+                  (spv-op m OpAccessChain p-f32 :new var idx1)
+                  (spv-op m OpAccessChain p-f32 :new var idx1 idx2)))
+         (fv (spv-op m OpLoad t-f32 :new ptr)))
+    (declare (type u32 ptr fv))
+    (spv-op m OpBitcast t-u32 :new fv)))
+
+(defun spv-tess-store-f32 (m t-f32 p-f32 var val idx1 idx2)
+  "Bitcast u32 VAL to f32 and store into VAR via 1-index (IDX2=0) or 2-index OpAccessChain."
+  (declare (type spv-module m) (type u32 t-f32 p-f32 var val idx1 idx2))
+  (let* ((fv (spv-op m OpBitcast t-f32 :new val))
+         (ptr (if (= idx2 0)
+                  (spv-op m OpAccessChain p-f32 :new var idx1)
+                  (spv-op m OpAccessChain p-f32 :new var idx1 idx2))))
+    (declare (type u32 fv ptr))
+    (spv-op m OpStore ptr fv))
+  nil)
+
+(defun spv-tcs-inv-var (m p-in-u32)
+  "Declare an Input u32 OpVariable decorated with BuiltIn InvocationId."
+  (declare (type spv-module m) (type u32 p-in-u32))
+  (let ((v (spv-op-in m :types OpVariable p-in-u32 :new 'Input)))
+    (declare (type u32 v))
+    (spv-op-in m :annot OpDecorate v 'BuiltIn 'InvocationId)
+    v))
 
 (defun spv-emit-shfl (m t-u32 sg-lid val src c-mask c-31 c-3)
   "Emit 32-lane warp shuffle via OpGroupNonUniformShuffle."

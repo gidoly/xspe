@@ -302,6 +302,13 @@ xspe_validation_test(NAME isel_grvspv_gs TOOLS VAL
         -DVAL=${XSPE_SPIRV_VAL} "-DINPUT=${grvspv_gs_in}"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvspv_gs
         -P ${CMAKE_CURRENT_LIST_DIR}/grvspvgs.cmake)
+set(grvspv_tess_in ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${grvspv_grv_exact}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${grvspv_plans_exact} ${CMAKE_CURRENT_LIST_DIR}/grvspv_tess.lisp)
+add_test(NAME isel_grvspv_tess
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvspv_gfx.rsp
+        -DVAL=${XSPE_SPIRV_VAL} "-DINPUT=${grvspv_tess_in}"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvspv_tess
+        -P ${CMAKE_CURRENT_LIST_DIR}/grvspvtess.cmake)
 # Compressed texture decoders (src/present/texdecg.lisp) through core:grv -> grvspv.lisp:
 # all 24 cases validated by spirv-val, and run on lavapipe + hardware Vulkan with exact-diff/max_abs/PSNR/SSIM/dE metrics
 set(grvspv_td_in ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${grvspv_grv_exact}
@@ -423,6 +430,14 @@ xspe_validation_test(NAME isel_grvdxil_gs TOOLS DXC DXILVAL DXIL_DLL
         -DDXC=${XSPE_DXC_GRV} -DDXILVAL=${grvdxil_dxilval_target} -DDXIL_DLL=${grvdxil_dxil_dll}
         "-DINPUT=${grvdxil_gs_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvdxil_gs
         -P ${CMAKE_CURRENT_LIST_DIR}/grvdxilgs.cmake)
+set(grvdxil_tess_in ${XSPE_CORE} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${grvspv_grv_exact}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${grvdxil_plans_exact}
+    ${CMAKE_CURRENT_LIST_DIR}/grvdxil_tess.lisp)
+add_test(NAME isel_grvdxil_tess
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvdxil_gfx.rsp
+        -DDXC=${XSPE_DXC_GRV} -DDXILVAL=${grvdxil_dxilval_target} -DDXIL_DLL=${grvdxil_dxil_dll}
+        "-DINPUT=${grvdxil_tess_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvdxil_tess
+        -P ${CMAKE_CURRENT_LIST_DIR}/grvdxiltess.cmake)
 set(grvdxil64_in ${XSPE_CORE} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${grvspv_grv_exact}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${grvdxil_plans_exact}
     ${CMAKE_CURRENT_LIST_DIR}/grvdxil.lisp ${CMAKE_CURRENT_LIST_DIR}/grvspvk.lisp ${CMAKE_CURRENT_LIST_DIR}/grvdxil64.lisp)
