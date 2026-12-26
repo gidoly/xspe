@@ -862,6 +862,226 @@ Returns the number of targets synchronized."
                            (setq ,pos (+ ,pos ,packed)))))))))
          ,nsync))))
 
+(declaim (type (simple-array (unsigned-byte 32) (16))
+               *mx-coal-slot* *mx-coal-off* *mx-coal-bpp* *mx-coal-hbpp* *mx-coal-xfm*)
+         (type (simple-array (unsigned-byte 64) (32)) *mx-coal-skip-a* *mx-coal-skip-e*))
+(defvar *mx-coal-slot*   (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *mx-coal-off*    (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *mx-coal-bpp*    (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *mx-coal-hbpp*   (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *mx-coal-xfm*    (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *mx-coal-skip-a* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+(defvar *mx-coal-skip-e* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+
+(defmacro mx-flush-comp-wb-and-rts-body (p &key enqueue-win-wb fallback-comp-wb flush-wait
+                                                flushing-var comp-wb-to-wmem
+                                                bpp-form hbpp-form xfm-form
+                                                get-fn pixel-unpack-form after-rt-form
+                                                (fmt-sym (gensym "FMT")) (slot-sym (gensym "SLOT"))
+                                                (bpp-sym (gensym "BPP")) (hbpp-sym (gensym "HBPP"))
+                                                (xfm-sym (gensym "XFM")) (gva-sym (gensym "GVA"))
+                                                (span-sym (gensym "SPAN")) (dst-sym (gensym "DST"))
+                                                (src-sym (gensym "SRC"))
+                                                (track-stage nil))
+  "Shared coalesced compute-wb + disjoint dirty non-resident color RT flush/wait/unpack body
+   (used by both Vulkan gpudraw.lisp and DX12 gpupresent.lisp).
+   Caller-visible bindings (FMT-SYM, SLOT-SYM, BPP-SYM, HBPP-SYM, XFM-SYM, GVA-SYM, SPAN-SYM,
+   DST-SYM, SRC-SYM) are parameterized so callers in other packages (e.g. :mxdx12) never capture
+   unexported :dev.gpu.nvgpu symbols.
+   Enforces all guardrails: active gpuown owners/trapping abort RT coalescing, compute-wb overlap
+   aborts RT coalescing, split overlap between coalesced and uncoalesced dirty RTs aborts RT
+   coalescing, and RTs are enqueued via PRESENT-READ-RECT-ENQUEUE-ACTIVE (never PRESENT-FRAME)."
+  (let ((blk (gensym "COAL")) (n (gensym "N")) (marked (gensym "MARKED"))
+        (lo (gensym "LO")) (wb-tail (gensym "TAIL"))
+        (rc (gensym "RC")) (can-coal (gensym "CAN"))
+        (coal-n (gensym "CN")) (skip-n (gensym "SN")) (enq-n (gensym "EN"))
+        (cur (gensym "CUR")) (stage-cur (gensym "SCUR")))
+    `(block ,blk
+       (let ((,n (present:gfx-win-wb-count)))
+         (declare (type (unsigned-byte 32) ,n))
+         (when (or (= (present:pr-open ,p) 0) (= ,n 0))
+           (return-from ,blk nil))
+         (present:gfx-win-wb-mark-clear)
+         (let ((,marked 0))
+           (declare (type (unsigned-byte 32) ,marked))
+           (dotimes (i ,n)
+             (let ((wa (present:gfx-win-wb-addr i))
+                   (ws (the (unsigned-byte 64) (present:gfx-win-wb-size i))))
+               (declare (type (unsigned-byte 64) wa ws))
+               (when (= (dev.gpu.nvgpu:mx-gpu-resident-span-p wa ws) 0)
+                 (present:gfx-win-wb-mark-set i)
+                 (setq ,marked (+ ,marked 1)))))
+           (when (= ,marked 0)
+             (return-from ,blk nil))
+           (multiple-value-bind (,lo ,wb-tail) (,enqueue-win-wb ,p)
+             (declare (type (unsigned-byte 32) ,lo ,wb-tail))
+             (when (= ,lo #xFFFFFFFF)
+               ,fallback-comp-wb
+               (return-from ,blk nil))
+             ;; Guardrails #1/#2/#3: skip RT coalescing when gpuown owners or trapping are active,
+             ;; when any dirty non-resident RT overlaps a marked compute-wb window, or when any
+             ;; coalesced RT overlaps an uncoalesced dirty non-resident RT (preserving order).
+             (let ((,rc present:*rtcache*)
+                   (,can-coal (if (and (/= (present:rtcache-dirty-p) 0)
+                                       (= (core:go-owners-active core:*gpuown*) 0)
+                                       (= dev.gpu.nvgpu::*mx-gpuown-trap-enabled* 0))
+                                  1 0))
+                   (,coal-n 0)
+                   (,skip-n 0)
+                   (,enq-n 0)
+                   (,cur ,wb-tail)
+                   (,stage-cur ,wb-tail))
+               (declare (type (unsigned-byte 8) ,can-coal)
+                        (type (unsigned-byte 32) ,coal-n ,skip-n ,enq-n ,cur ,stage-cur)
+                        (ignorable ,stage-cur))
+               (when (= ,can-coal 1)
+                 (present:do-rtcache-overlapping (,slot-sym 0 0 :dirty-only t)
+                   (let ((ra (aref (present:rtc-address ,rc) ,slot-sym))
+                         (rs (aref (present:rtc-span-bytes ,rc) ,slot-sym)))
+                     (declare (type (unsigned-byte 64) ra rs))
+                     (when (= (dev.gpu.nvgpu:mx-gpu-resident-p ra) 0)
+                       (cond
+                         ((/= (present:gfx-win-wb-marked-overlaps-p ra rs) 0)
+                          (setq ,can-coal 0)
+                          (return))
+                         (t
+                          (let ((picked 0))
+                            (declare (type (unsigned-byte 8) picked))
+                            (when (and (< ,coal-n 15)
+                                       (= (aref (present:rtc-depth-p ,rc) ,slot-sym) 0)
+                                       (= (dev.gpu.nvgpu::mx-gpuown-owned-p ,slot-sym ra) 0))
+                              (let* ((,fmt-sym (aref (present:rtc-guest-fmt ,rc) ,slot-sym))
+                                     (,bpp-sym ,bpp-form)
+                                     (,hbpp-sym ,hbpp-form)
+                                     (,xfm-sym ,xfm-form)
+                                     (rbytes (dev.gpu.nvgpu::mx-wb-color-batch-bytes ,rc ,slot-sym ,bpp-sym ,hbpp-sym ,xfm-sym))
+                                     (w (aref (present:rtc-width ,rc) ,slot-sym))
+                                     (h (aref (present:rtc-height ,rc) ,slot-sym)))
+                                (declare (type (unsigned-byte 32) ,fmt-sym ,bpp-sym ,hbpp-sym ,xfm-sym rbytes w h)
+                                         (ignorable ,fmt-sym))
+                                (when (and (> rbytes 0) (> w 0) (> h 0))
+                                  (let ((roff (logand (+ ,cur 255) (lognot 255))))
+                                    (declare (type (unsigned-byte 32) roff))
+                                    (when (and (>= roff ,cur)
+                                               (<= (+ (the (unsigned-byte 64) roff) (the (unsigned-byte 64) rbytes))
+                                                   (* 16 1024 1024))
+                                               ,@(when track-stage
+                                                   `((let* ((soff (logand (+ ,stage-cur 511) (lognot 511)))
+                                                            (rb (* w ,bpp-sym))
+                                                            (rp (logand (+ rb 255) (lognot 255)))
+                                                            (sb (if (> h 1) (+ (* (the (unsigned-byte 64) (- h 1)) rp) rb) rb)))
+                                                       (declare (type (unsigned-byte 32) soff rb rp)
+                                                                (type (unsigned-byte 64) sb))
+                                                       (and (>= soff ,stage-cur)
+                                                            (<= (+ (the (unsigned-byte 64) soff) sb)
+                                                                (* 16 1024 1024))
+                                                            (progn (setq ,stage-cur (wrap 32 (+ soff sb))) t))))))
+                                      (setf (aref dev.gpu.nvgpu::*mx-coal-slot* ,coal-n) ,slot-sym
+                                            (aref dev.gpu.nvgpu::*mx-coal-off* ,coal-n) roff
+                                            (aref dev.gpu.nvgpu::*mx-coal-bpp* ,coal-n) ,bpp-sym
+                                            (aref dev.gpu.nvgpu::*mx-coal-hbpp* ,coal-n) ,hbpp-sym
+                                            (aref dev.gpu.nvgpu::*mx-coal-xfm* ,coal-n) ,xfm-sym
+                                            ,coal-n (+ ,coal-n 1)
+                                            ,cur (+ roff rbytes)
+                                            picked 1))))))
+                            (when (= picked 0)
+                              (if (< ,skip-n 32)
+                                  (progn
+                                    (setf (aref dev.gpu.nvgpu::*mx-coal-skip-a* ,skip-n) ra
+                                          (aref dev.gpu.nvgpu::*mx-coal-skip-e* ,skip-n) rs
+                                          ,skip-n (+ ,skip-n 1)))
+                                  (progn
+                                    (setq ,can-coal 0)
+                                    (return)))))))))))
+               ;; Guardrail #4: abort RT coalescing if any coalesced RT overlaps any uncoalesced dirty RT
+               ;; (overflow-safe unsigned interval comparison).
+               (when (and (= ,can-coal 1) (> ,coal-n 0) (> ,skip-n 0))
+                 (dotimes (k ,coal-n)
+                   (let* ((s (aref dev.gpu.nvgpu::*mx-coal-slot* k))
+                          (ca (aref (present:rtc-address ,rc) s))
+                          (cs (aref (present:rtc-span-bytes ,rc) s)))
+                     (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) ca cs))
+                     (dotimes (j ,skip-n)
+                       (let ((sa (aref dev.gpu.nvgpu::*mx-coal-skip-a* j))
+                             (ss (aref dev.gpu.nvgpu::*mx-coal-skip-e* j)))
+                         (declare (type (unsigned-byte 64) sa ss))
+                         (when (and (> cs 0) (> ss 0)
+                                    (if (>= ca sa) (< (- ca sa) ss) (< (- sa ca) cs)))
+                           (setq ,can-coal 0)
+                           (return)))))
+                   (when (= ,can-coal 0) (return))))
+               ;; Enqueue coalesced color RTs on the already-active CB/CL (never calls present-frame).
+               (when (and (= ,can-coal 1) (> ,coal-n 0))
+                 (dotimes (k ,coal-n)
+                   (let* ((s (aref dev.gpu.nvgpu::*mx-coal-slot* k))
+                          (roff (aref dev.gpu.nvgpu::*mx-coal-off* k))
+                          (hbpp (aref dev.gpu.nvgpu::*mx-coal-hbpp* k))
+                          (rc-enq (present:present-read-rect-enqueue-active
+                                   ,p (aref (present:rtc-image ,rc) s) 0 0
+                                   (aref (present:rtc-width ,rc) s) (aref (present:rtc-height ,rc) s)
+                                   roff hbpp 0)))
+                     (declare (type (unsigned-byte 32) s roff hbpp) (type (signed-byte 32) rc-enq))
+                     (if (= rc-enq 0)
+                         (setq ,enq-n (+ ,enq-n 1))
+                         (return)))))
+               ;; Single batched flush + wait for both compute-wb and coalesced RTs.
+               ,flush-wait
+               ;; Unpack compute writebacks first.
+               (let ((cnt (present:gfx-win-wb-extract-marked)))
+                 (declare (type (unsigned-byte 32) cnt))
+                 (setq ,flushing-var 1)
+                 (dotimes (i cnt)
+                   (let ((gva (present:gfx-win-sel-addr i))
+                         (sz (present:gfx-win-sel-size i))
+                         (rel (present:gfx-win-wb-pack-off i)))
+                     (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
+                     (present:gfx-paged-wb-wmem gva rel sz dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
+                                                ,comp-wb-to-wmem)))
+                 (dotimes (i cnt)
+                   (let ((gva (present:gfx-win-sel-addr i))
+                         (sz (present:gfx-win-sel-size i)))
+                     (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz))
+                     (present:present-stage-invalidate-range gva sz)
+                     (present:present-cbuf-invalidate-range gva sz)
+                     (dev.gpu.nvgpu::mx-wrote gva sz)))
+                 (setq ,flushing-var 0))
+               ;; Unpack coalesced color RTs.
+               (dotimes (k ,enq-n)
+                 (let* ((,slot-sym (aref dev.gpu.nvgpu::*mx-coal-slot* k))
+                        (roff (aref dev.gpu.nvgpu::*mx-coal-off* k))
+                        (,bpp-sym (aref dev.gpu.nvgpu::*mx-coal-bpp* k))
+                        (,hbpp-sym (aref dev.gpu.nvgpu::*mx-coal-hbpp* k))
+                        (,xfm-sym (aref dev.gpu.nvgpu::*mx-coal-xfm* k)))
+                   (declare (type (unsigned-byte 32) ,slot-sym roff ,bpp-sym ,hbpp-sym ,xfm-sym))
+                   (present:with-rtcache-slot (,rc ,slot-sym img ,gva-sym w h ,fmt-sym hfmt layout pitch tile bh bd linear-p)
+                     (let ((wb (isel:mxgfx-surface-row-bytes w pitch linear-p ,bpp-sym))
+                           (,span-sym (aref (present:rtc-span-bytes ,rc) ,slot-sym)))
+                       (declare (type (unsigned-byte 32) wb) (type (unsigned-byte 64) ,span-sym)
+                                (ignorable ,fmt-sym ,span-sym))
+                       (cond
+                         ((and (= ,bpp-sym 4) (= ,hbpp-sym 4) (= ,xfm-sym 0))
+                          (dev.gpu.nvgpu::mx-do-copy-u32-tile (0 0 w h h ,gva-sym wb bh bd linear-p roff)
+                                                              ,get-fn present:present-wb-to-wmem))
+                         ((and (= ,bpp-sym 2) (= ,hbpp-sym 2) (= ,xfm-sym 0))
+                          (dev.gpu.nvgpu::mx-do-copy-u16-tile (0 0 w h h ,gva-sym wb bh bd linear-p roff)
+                                                              ,get-fn present:present-wb-to-wmem))
+                         (t
+                          (dotimes (y h)
+                            (let ((row-off (if (= linear-p 1)
+                                               (wrap 64 (* (the (unsigned-byte 64) y) wb))
+                                               (dev.gpu.nvgpu::mx-bl-yz y 0 wb h bh bd)))
+                                  (src-row (wrap 32 (+ roff (* y w ,hbpp-sym)))))
+                              (declare (type (unsigned-byte 64) row-off) (type (unsigned-byte 32) src-row))
+                              (dotimes (x w)
+                                (let ((,dst-sym (if (= linear-p 1)
+                                                    (wrap 64 (+ ,gva-sym row-off (* (the (unsigned-byte 64) x) ,bpp-sym)))
+                                                    (wrap 64 (+ ,gva-sym row-off (dev.gpu.nvgpu::mx-bl-x (* x ,bpp-sym) bh bd)))))
+                                      (,src-sym (wrap 32 (+ src-row (* x ,hbpp-sym)))))
+                                  (declare (type (unsigned-byte 64) ,dst-sym) (type (unsigned-byte 32) ,src-sym))
+                                  ,pixel-unpack-form))))))
+                       ,after-rt-form))))))))
+       nil)))
+
 ;;; ---- the staged copies of buffers and the processor ------------------------------------------------------------------
 
 (declaim (type (unsigned-byte 32) *mx-stage-epoch*))

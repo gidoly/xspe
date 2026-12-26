@@ -644,16 +644,43 @@
     (mx-dx12-flush-comp-wb-range present:*present* gva bytes 11))
   (mx-dx12-sync-rt-before-read gva bytes)
   nil)
+(defun mx-dx12-flush-comp-wb-and-rts (p &optional (caller 10))
+  "Coalesce non-resident DX12 compute writebacks and disjoint eligible dirty non-resident color RTs into ONE
+   present-flush + wait when both are pending, preserving chronological order on overlap and wb_size bounds."
+  (declare (type present:present p) (type (unsigned-byte 32) caller))
+  (dev.gpu.nvgpu::mx-flush-comp-wb-and-rts-body p
+    :enqueue-win-wb present:present-dx12-enqueue-win-wb-marked
+    :fallback-comp-wb (mx-dx12-flush-comp-wb p caller)
+    :flush-wait (progn (present:present-flush p)
+                       (present:present-wait caller))
+    :flushing-var *mx-dx12-flushing-comp-wb*
+    :comp-wb-to-wmem present:host-dx12p-wb-to-wmem
+    :fmt-sym fmt :slot-sym s :bpp-sym bpp :hbpp-sym hbpp :xfm-sym xfm
+    :gva-sym gva-s :span-sym span :dst-sym dst :src-sym src
+    :bpp-form (present:present-dx12gfx-color-bytes fmt)
+    :hbpp-form (present:present-dx12gfx-color-bytes fmt)
+    :xfm-form (present:present-dx12gfx-color-xfm fmt)
+    :get-fn present:present-dx12gfx-wb-get
+    :pixel-unpack-form (mxgfx-wb-color-texel bpp xfm present:present-dx12gfx-wb-get dst src)
+    :after-rt-form (progn
+                     (present:present-stage-invalidate-range gva-s span)
+                     (present:present-cbuf-invalidate-range gva-s span)
+                     (present:rtcache-finish-writeback s gva-s))
+    :track-stage t))
+
 (defun mx-dx12-flush-targets (p &optional (include-resident 0))
   (declare (type present:present p) (type (unsigned-byte 8) include-resident))
   (when (> (present:gfx-win-wb-count) 0)
     (if (/= include-resident 0)
         (mx-dx12-flush-comp-wb p 10)
-        (mx-dx12-flush-comp-wb-non-resident p 10)))
+        (if (/= (present:rtcache-dirty-p) 0)
+            (mx-dx12-flush-comp-wb-and-rts p 10)
+            (mx-dx12-flush-comp-wb-non-resident p 10))))
   (when (and (/= (present:pr-open p) 0) (/= (present:rtcache-dirty-p) 0))
     (let ((n (mx-dx12-sync-targets p 0 0 include-resident)))
       (declare (type (unsigned-byte 32) n))
-      (when (> n 0) (present:present-flush p))))
+      (when (and (> n 0) (/= (present:pr-cmd p) 0))
+        (present:present-flush p))))
   nil)
 (defun mx-dx12-wrote (gva bytes)
   (declare (type (unsigned-byte 64) gva bytes))

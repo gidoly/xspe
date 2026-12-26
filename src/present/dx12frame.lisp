@@ -670,6 +670,19 @@
     (present-cmd-unlock)
     rc))
 
+(defun present-read-rect-enqueue-active (p img x y w h offset texel-bytes aspect)
+  "record a copy of rectangle (X, Y, W, H) of IMG into the writeback buffer at OFFSET on the ALREADY-ACTIVE
+   command list without calling PRESENT-FRAME (so low upload-ring headroom cannot flush mid-batch) -> 0 or -1"
+  (declare (type present p) (type u32 img x y w h offset texel-bytes aspect))
+  (present-cmd-lock)
+  (present-pass-targets-invalidate)
+  (let ((rc (if (= (pr-cmd p) 0)
+                -1
+                (host-dx12p-read-image-rect img x y w h offset texel-bytes aspect))))
+    (declare (type s32 rc))
+    (present-cmd-unlock)
+    rc))
+
 (defun present-read-flush-wait (p)
   "flush queued writeback copies and wait for completion"
   (declare (type present p))
@@ -2675,23 +2688,24 @@
                   (progn (present-flush p) (present-wait caller) 0)
                   #xFFFFFFFF)))))))
 
-(defun present-dx12-flush-win-wb-marked (p &optional (caller 1))
-  "Selectively read back the windows currently marked in *GFX-WIN-SEL-MARK* (plus their downward-in-age
-   transitive overlap closure) into P.wb_ptr -> base offset (0 or lo) or #xFFFFFFFF."
-  (declare (type present p) (type u32 caller))
+(defun present-dx12-enqueue-win-wb-marked (p)
+  "Enqueue GPU-to-writeback copy commands for windows marked in *GFX-WIN-SEL-MARK* (plus downward-in-age
+   transitive overlap closure) into P.wb_staging without flushing or waiting -> (values base wb-tail) or (values #xFFFFFFFF 0)."
+  (declare (type present p))
   (let ((n (gfx-win-wb-count)))
     (declare (type u32 n))
     (when (= n 0)
-      (return-from present-dx12-flush-win-wb-marked #xFFFFFFFF))
+      (return-from present-dx12-enqueue-win-wb-marked (values #xFFFFFFFF 0)))
     (multiple-value-bind (lo hi cnt) (gfx-win-wb-close-marks)
       (declare (type u32 lo hi cnt))
       (when (or (= cnt 0) (<= hi lo))
-        (return-from present-dx12-flush-win-wb-marked #xFFFFFFFF))
+        (return-from present-dx12-enqueue-win-wb-marked (values #xFFFFFFFF 0)))
       (let ((span (- hi lo))
             (live (gfx-win-wb-live-bytes-range)))
         (declare (type u32 span live))
         (when (= (present-dx12-wb-windows-fit-p live 1) 0)
-          (return-from present-dx12-flush-win-wb-marked #xFFFFFFFF))
+          (return-from present-dx12-enqueue-win-wb-marked (values #xFFFFFFFF 0)))
+        (present-frame p)
         (if (or (<= span live) (<= (- span live) 4096))
             (if (= (host-dx12p-read-ssbo lo span) 0)
                 (let ((sel 0))
@@ -2700,10 +2714,8 @@
                     (when (/= (gfx-win-wb-mark-p i) 0)
                       (gfx-win-wb-set-pack-off sel (- (gfx-win-wb-off i) lo))
                       (setq sel (+ sel 1))))
-                  (present-flush p)
-                  (present-wait caller)
-                  lo)
-                #xFFFFFFFF)
+                  (values lo span))
+                (values #xFFFFFFFF 0))
             (let ((dst 0) (sel 0) (ok 1))
               (declare (type u32 dst sel) (type u8 ok))
               (dotimes (i n)
@@ -2718,8 +2730,19 @@
                                 sel (+ sel 1)))
                         (setq ok 0)))))
               (if (= ok 1)
-                  (progn (present-flush p) (present-wait caller) 0)
-                  #xFFFFFFFF)))))))
+                  (values 0 dst)
+                  (values #xFFFFFFFF 0))))))))
+
+(defun present-dx12-flush-win-wb-marked (p &optional (caller 1))
+  "Selectively read back the windows currently marked in *GFX-WIN-SEL-MARK* (plus their downward-in-age
+   transitive overlap closure) into P.wb_ptr -> base offset (0 or lo) or #xFFFFFFFF."
+  (declare (type present p) (type u32 caller))
+  (multiple-value-bind (ret tail) (present-dx12-enqueue-win-wb-marked p)
+    (declare (type u32 ret tail) (ignore tail))
+    (unless (= ret #xFFFFFFFF)
+      (present-flush p)
+      (present-wait caller))
+    ret))
 
 (defun present-dx12-flush-win-wb-range (p addr bytes &optional (caller 1))
   "Selectively read back only pending GPU-resident compute storage windows overlapping [ADDR, ADDR + BYTES)

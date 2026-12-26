@@ -381,15 +381,41 @@
   (mx-vk-sync-rt-before-read gva bytes)
   nil)
 
+(defun mx-vk-flush-comp-wb-and-rts (p)
+  "Coalesce non-resident compute writebacks and disjoint eligible dirty non-resident color RTs into ONE
+   present-flush + wait when both are pending, preserving chronological order on overlap and wb_size bounds."
+  (declare (type present:present p))
+  (mx-flush-comp-wb-and-rts-body p
+    :enqueue-win-wb present:present-vk-enqueue-win-wb-marked
+    :fallback-comp-wb (mx-vk-flush-comp-wb p)
+    :flush-wait (progn (present:present-read-flush-wait p)
+                       (setq present::*present-vk-flushing-wb* 0))
+    :flushing-var *mx-vk-flushing-comp-wb*
+    :comp-wb-to-wmem present:host-vkp-wb-to-wmem
+    :fmt-sym fmt :slot-sym s :bpp-sym bpp :hbpp-sym hbpp :xfm-sym xfm
+    :gva-sym gva-s :span-sym span :dst-sym dst :src-sym src
+    :bpp-form (isel:mxgfx-texfmt-bytes fmt)
+    :hbpp-form (present:present-tex-host-bytes fmt)
+    :xfm-form (present:present-tex-host-transform fmt)
+    :get-fn present:present-readback-get
+    :pixel-unpack-form (mx-vk-writeback-pixel fmt src dst bpp hbpp xfm)
+    :after-rt-form (progn
+                     (present:texcache-mark-dirty-range gva-s span gmmu-translate)
+                     (present:present-stage-invalidate-range gva-s span)
+                     (present:present-cbuf-invalidate-range gva-s span)
+                     (present:rtcache-finish-writeback s gva-s nil))))
+
 (defun mx-flush-targets ()
   "flush pending upload invalidation, non-GPU-resident compute writebacks, and any dirty non-GPU-resident render target back to guest memory: before a signal"
   (mx-i2m-flush-all)
-  (when present:*present*
-    (mx-vk-flush-comp-wb-non-resident present:*present*))
-  (present:texcache-signal)
-  (present:present-rt-tmemo-invalidate)
   (let ((p present:*present*))
-    (when (and (= (present:pr-open p) 1) (/= (present:rtcache-dirty-p) 0))
+    (when (and p (/= (present:pr-open p) 0))
+      (if (and (> (present:gfx-win-wb-count) 0) (/= (present:rtcache-dirty-p) 0))
+          (mx-vk-flush-comp-wb-and-rts p)
+          (mx-vk-flush-comp-wb-non-resident p)))
+    (present:texcache-signal)
+    (present:present-rt-tmemo-invalidate)
+    (when (and p (= (present:pr-open p) 1) (/= (present:rtcache-dirty-p) 0))
       (mx-vk-sync-targets p 0 0 0)))
   nil)
 

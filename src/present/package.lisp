@@ -13,7 +13,7 @@
     #:present-sampler-key #:present-surface-vk-format
     #:present-image-attach #:present-max-images #:present-gpu-open #:present-gpu-close #:present-pair-reset #:present-target-forget
     #:present-retire-shader #:present-texture-fs #:present-read-tile-w #:present-read-tile-h
-    #:present-read-rect #:present-read-rect-enqueue #:present-read-flush-wait
+    #:present-read-rect #:present-read-rect-enqueue #:present-read-rect-enqueue-active #:present-read-flush-wait
     #:present-read-depth-stencil-rect #:present-read-image-wait
     #:present-writeback-sync-p #:present-writeback-slot #:present-writeback-display #:present-read-target-at
     #:present-clear-pass-rect #:present-reset-vertex-input #:present-reset-blend-default
@@ -23,11 +23,11 @@
     #:gfx-win-wb-record #:gfx-win-wb-prune-covered #:gfx-win-wb-count #:gfx-win-wb-addr #:gfx-win-wb-size #:gfx-win-wb-off
     #:gfx-win-wb-span #:gfx-win-wb-span-range #:gfx-win-wb-extract-range
     #:gfx-win-wb-mark-clear #:gfx-win-wb-mark-set #:gfx-win-wb-close-marks #:gfx-win-wb-extract-marked
-    #:gfx-win-wb-pack-off #:gfx-win-wb-set-pack-off #:gfx-win-wb-mark-p
+    #:gfx-win-wb-pack-off #:gfx-win-wb-set-pack-off #:gfx-win-wb-mark-p #:gfx-win-wb-marked-overlaps-p
     #:gfx-win-wb-live-bytes #:gfx-win-wb-live-bytes-range
     #:gfx-win-sel-addr #:gfx-win-sel-size #:gfx-win-sel-off
     #:gfx-win-wb-overlaps-p #:gfx-win-wb-stats-reset #:gfx-win-wb-note-dispatch #:gfx-win-wb-stats
-    #:present-vk-flush-win-wb #:present-vk-flush-win-wb-range #:present-vk-flush-win-wb-marked #:present-before-flush #:*present-ssbo-staging*
+    #:present-vk-flush-win-wb #:present-vk-flush-win-wb-range #:present-vk-flush-win-wb-marked #:present-vk-enqueue-win-wb-marked #:present-before-flush #:*present-ssbo-staging*
     #:gfx-win-wb-note-direct-bind #:gfx-win-wb-direct-stats #:gfx-paged-wb-wmem
     #:*gfx-rt-mip-offs* #:gfx-rt-mip-offs-reset #:gfx-rt-mip-offs-set #:gfx-rt-mip-offs-get #:gfx-rt-mip-offs-count
     #:define-present-skip #:present-valid-viewport-p #:present-set-sampler

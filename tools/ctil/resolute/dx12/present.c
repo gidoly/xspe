@@ -5158,6 +5158,12 @@ int32_t CTIL_N(host_dx12p_read_image_rect)(uint32_t image, uint32_t x, uint32_t 
 		if (P.wb_fence_val > 0)
 			wait_fence_value(P.wb_fence_val);
 		finish_pending_wb();
+		if (P.wb_direct_ssbo && P.wb_mapped && P.wb_ptr &&
+		    P.wb_entries[0].off + P.wb_entries[0].total_bytes <= P.wb_ptr_cap) {
+			memcpy(P.wb_ptr + P.wb_entries[0].off, P.wb_mapped,
+			       (size_t)P.wb_entries[0].total_bytes);
+			P.wb_direct_ssbo = 0;
+		}
 		stage_off = 0;
 	}
 	if (stage_off == 0) {

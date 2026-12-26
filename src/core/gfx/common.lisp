@@ -1659,6 +1659,24 @@
 (defun gfx-win-wb-set-pack-off (i off) (declare (type u32 i off)) (setf (aref *gfx-win-wb-pack* i) off) nil)
 (defun gfx-win-wb-mark-p (i) (declare (type u32 i)) (aref *gfx-win-sel-mark* i))
 
+(defun gfx-win-wb-marked-overlaps-p (addr bytes)
+  "Return 1 if any window currently marked in *GFX-WIN-SEL-MARK* overlaps [ADDR, ADDR + BYTES), else 0."
+  (declare (type u64 addr bytes))
+  (let ((n *gfx-win-wb-count*))
+    (declare (type u32 n))
+    (when (or (= n 0) (= bytes 0))
+      (return-from gfx-win-wb-marked-overlaps-p 0))
+    (dotimes (i n 0)
+      (when (/= (aref *gfx-win-sel-mark* i) 0)
+        (let ((wa (aref *gfx-win-wb-addr* i))
+              (ws (the u64 (aref *gfx-win-wb-size* i))))
+          (declare (type u64 wa ws))
+          (when (and (> ws 0)
+                     (if (>= addr wa)
+                         (< (- addr wa) ws)
+                         (< (- wa addr) bytes)))
+            (return 1)))))))
+
 (defun gfx-win-wb-live-bytes ()
   "Return total live bytes across all recorded writeback windows (saturating at #xFFFFFFFF)."
   (let ((n *gfx-win-wb-count*) (tot 0))

@@ -1062,6 +1062,64 @@
                 (present-target-forget p #x920000)
                 (present-target-forget p #x930000)))
           (setf (symbol-function 'present-surface-vk-format) orig-sf)))
+      ;; Batched compute-wb + RT-wb enqueue/overlap checks (silent on pass)
+      (present-frame p)
+      (setf (pr-in-flight p) 2 (pr-slot p) 0)
+      (gfx-win-wb-reset)
+      (gfx-win-wb-record #xA00000 4096 #x1000)
+      (gfx-win-wb-record #xB00000 2048 #x4000)
+      (gfx-win-wb-mark-clear)
+      (gfx-win-wb-mark-set 1)
+      ;; Overlap guard: #xB00400 overlaps marked window #xB00000..#xB00800; boundary/zero/high-addr/unmarked are disjoint
+      (unless (and (= (gfx-win-wb-marked-overlaps-p #xB00400 256) 1)
+                   (= (gfx-win-wb-marked-overlaps-p #xB00800 256) 0)
+                   (= (gfx-win-wb-marked-overlaps-p #xAFFF00 256) 0)
+                   (= (gfx-win-wb-marked-overlaps-p #xB00000 0) 0)
+                   (= (gfx-win-wb-marked-overlaps-p #xFFFFFFFFFFFFF000 #x2000) 0)
+                   (= (gfx-win-wb-marked-overlaps-p #xA00000 4096) 0)
+                   (= (gfx-win-wb-marked-overlaps-p #xC00000 4096) 0))
+        (error "present_pdraw: gfx-win-wb-marked-overlaps-p check failed"))
+      ;; Enqueue compute-wb without flushing/waiting, then enqueue RT via present-read-rect-enqueue-active
+      ;; under low upload-ring headroom (must NOT call present-frame or flush mid-batch), then 1 flush+wait
+      (let ((orig-flush (symbol-function 'host-vkp-flush))
+            (orig-wait (symbol-function 'host-vkp-wait-last))
+            (flush-n 0) (wait-n 0))
+        (unwind-protect
+            (progn
+              (setf (symbol-function 'host-vkp-flush)
+                    (lambda () (setq flush-n (+ flush-n 1)) (funcall orig-flush))
+                    (symbol-function 'host-vkp-wait-last)
+                    (lambda () (setq wait-n (+ wait-n 1)) (funcall orig-wait)))
+              (multiple-value-bind (lo tail) (present-vk-enqueue-win-wb-marked p)
+                (unless (and (/= lo #xFFFFFFFF) (= tail 2048)
+                             (/= (pr-cb p) 0) (= *present-vk-flushing-wb* 1)
+                             (= flush-n 0) (= wait-n 0))
+                  (error "present_pdraw: vk enqueue-win-wb-marked bad state (lo=~X tail=~D cb=~D fwb=~D f=~D w=~D)"
+                         lo tail (pr-cb p) *present-vk-flushing-wb* flush-n wait-n))
+                ;; Simulate low upload-ring headroom: present-read-rect-enqueue-active must NOT auto-flush
+                (let ((saved-off (pr-upload p))
+                      (rt-off (logand (+ tail 255) (lognot 255))))
+                  (unless (= rt-off 2048)
+                    (error "present_pdraw: aligned rt-off got ~D want 2048" rt-off))
+                  (setf (pr-upload p) (- (pr-upload-limit p) 64))
+                  (unless (and (= (present-read-rect-enqueue-active p 1 0 0 16 16 rt-off 4 0) 0)
+                               (= flush-n 0) (= wait-n 0) (/= (pr-cb p) 0) (= *present-vk-flushing-wb* 1))
+                    (error "present_pdraw: present-read-rect-enqueue-active flushed under low headroom (f=~D w=~D)"
+                           flush-n wait-n))
+                  (setf (pr-upload p) saved-off)
+                  (present-read-flush-wait p)
+                  (setq *present-vk-flushing-wb* 0)
+                  (unless (and (= flush-n 1) (= wait-n 1) (= (pr-cb p) 0))
+                    (error "present_pdraw: coalesced flush+wait expected 1/1 (got f=~D w=~D cb=~D)"
+                           flush-n wait-n (pr-cb p)))
+                  ;; Inactive CB guard: present-read-rect-enqueue-active returns -1 without flushing
+                  (unless (and (= (present-read-rect-enqueue-active p 1 0 0 16 16 rt-off 4 0) -1)
+                               (= flush-n 1) (= wait-n 1))
+                    (error "present_pdraw: present-read-rect-enqueue-active should return -1 when CB inactive")))))
+          (setf (symbol-function 'host-vkp-flush) orig-flush
+                (symbol-function 'host-vkp-wait-last) orig-wait
+                *present-vk-flushing-wb* 0)))
+      (gfx-win-wb-reset)
       (present-win-reset)
       ;; Hoisted vk-repack-span checks (count=0 no-op, stride=0 broadcast, strided 3-component)
       ;; and >256-entry present-vrepack cache hit + range invalidation

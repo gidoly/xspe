@@ -503,6 +503,42 @@
           (error "dx12_compute_win: partial multi-window CB merge failed (va=~X copies=~S up=~D cbva=~D w=~D)"
                  va copies (trace-count "copy-up-to-cb")
                  (trace-count "cb-gpu-va") (trace-count "wait"))))
+      ;; 13. Batched compute-wb + RT-wb enqueue (1 flush + 1 wait), overlap guard, and staging-overflow guard (silent on pass)
+      (present-frame p)
+      (gfx-win-wb-reset)
+      (gfx-win-wb-record #xA00000 4096 #x1000)
+      (gfx-win-wb-record #xB00000 2048 #x4000)
+      (gfx-win-wb-mark-clear)
+      (gfx-win-wb-mark-set 1)
+      (unless (and (= (gfx-win-wb-marked-overlaps-p #xB00400 256) 1)
+                   (= (gfx-win-wb-marked-overlaps-p #xB00800 256) 0)
+                   (= (gfx-win-wb-marked-overlaps-p #xAFFF00 256) 0)
+                   (= (gfx-win-wb-marked-overlaps-p #xB00000 0) 0)
+                   (= (gfx-win-wb-marked-overlaps-p #xFFFFFFFFFFFFF000 #x2000) 0)
+                   (= (gfx-win-wb-marked-overlaps-p #xA00000 4096) 0)
+                   (= (gfx-win-wb-marked-overlaps-p #xC00000 4096) 0))
+        (error "dx12_compute_win: gfx-win-wb-marked-overlaps-p failed"))
+      (present-dx12-trace-reset t)
+      (multiple-value-bind (lo tail) (present-dx12-enqueue-win-wb-marked p)
+        (unless (and (/= lo #xFFFFFFFF) (= tail 2048) (/= (pr-cmd p) 0)
+                     (= (trace-count "flush") 0) (= (trace-count "wait") 0))
+          (error "dx12_compute_win: dx12 enqueue-win-wb-marked flushed/waited early or bad tail (lo=~X tail=~D cmd=~D f=~D w=~D)"
+                 lo tail (pr-cmd p) (trace-count "flush") (trace-count "wait")))
+        ;; Enqueue an RT readback at disjoint offset align256(tail) on the active CL, then 1 flush + 1 wait
+        (let ((roff (logand (+ tail 255) (lognot 255))))
+          (unless (and (= (present-read-rect-enqueue-active p 1 0 0 16 16 roff 4 0) 0)
+                       (= (trace-count "flush") 0) (= (trace-count "wait") 0) (/= (pr-cmd p) 0))
+            (error "dx12_compute_win: present-read-rect-enqueue-active flushed early (f=~D w=~D)"
+                   (trace-count "flush") (trace-count "wait")))
+          (present-flush p)
+          (present-wait 10)
+          (unless (and (= (trace-count "flush") 1) (= (trace-count "wait") 1) (= (pr-cmd p) 0))
+            (error "dx12_compute_win: combined compute-wb + RT-wb should issue 1 flush + 1 wait (got f=~D w=~D)"
+                   (trace-count "flush") (trace-count "wait")))
+          ;; Inactive CL guard: present-read-rect-enqueue-active returns -1 without opening a frame or flushing
+          (unless (and (= (present-read-rect-enqueue-active p 1 0 0 16 16 roff 4 0) -1)
+                       (= (trace-count "flush") 1) (= (trace-count "wait") 1))
+            (error "dx12_compute_win: present-read-rect-enqueue-active should return -1 when CL inactive"))))
       (gfx-win-wb-reset))))
 
 (dx12-compute-win-coherence-perf-main)

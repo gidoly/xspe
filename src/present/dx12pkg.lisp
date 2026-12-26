@@ -63,7 +63,7 @@
     #:present-dx12gfx-d24s8-p #:present-dx12gfx-d32s8-p #:present-dx12gfx-depth-wb-float-p
     #:present-dx12gfx-tex-dxf #:present-dx12gfx-tex-format-info #:present-dx12gfx-swizzle-mapping
     #:present-dx12gfx-bind-sampled-unit #:present-dx12gfx-wb-read #:present-dx12gfx-wb-get
-    #:present-read-rect-enqueue #:present-read-flush-wait
+    #:present-read-rect-enqueue #:present-read-rect-enqueue-active #:present-read-flush-wait
     #:present-dx12gfx-show #:present-dx12gfx-repack-texel #:present-dx12gfx-rt-snapshot
     #:present-dx12gfx-snap-invalidate-rt
     #:present-dx12gfx-rt-lookup #:present-dx12gfx-fmt-alias-p #:present-dx12gfx-tex-cache-upload
@@ -131,11 +131,11 @@
     #:gfx-win-wb-record #:gfx-win-wb-count #:gfx-win-wb-addr #:gfx-win-wb-size #:gfx-win-wb-off
     #:gfx-win-wb-span #:gfx-win-wb-span-range #:gfx-win-wb-extract-range
     #:gfx-win-wb-mark-clear #:gfx-win-wb-mark-set #:gfx-win-wb-close-marks #:gfx-win-wb-extract-marked
-    #:gfx-win-wb-pack-off #:gfx-win-wb-set-pack-off #:gfx-win-wb-mark-p
+    #:gfx-win-wb-pack-off #:gfx-win-wb-set-pack-off #:gfx-win-wb-mark-p #:gfx-win-wb-marked-overlaps-p
     #:gfx-win-wb-live-bytes #:gfx-win-wb-live-bytes-range
     #:gfx-win-sel-addr #:gfx-win-sel-size #:gfx-win-sel-off
     #:gfx-win-wb-overlaps-p #:gfx-win-wb-prune-covered #:gfx-win-wb-stats-reset #:gfx-win-wb-note-dispatch #:gfx-win-wb-stats
-    #:present-dx12-flush-win-wb-range #:present-dx12-flush-win-wb-marked
+    #:present-dx12-flush-win-wb-range #:present-dx12-flush-win-wb-marked #:present-dx12-enqueue-win-wb-marked
     #:gfx-win-wb-note-direct-bind #:gfx-win-wb-direct-stats #:gfx-paged-wb-wmem
     #:*gfx-rt-mip-offs* #:gfx-rt-mip-offs-reset #:gfx-rt-mip-offs-set #:gfx-rt-mip-offs-get #:gfx-rt-mip-offs-count
     #:present-align #:present-skip #:present-mix #:present-copy-gfx #:present-register-shader #:present-retire-shader

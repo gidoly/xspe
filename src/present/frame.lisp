@@ -1863,6 +1863,16 @@
   (present-end-pass p)
   (host-vkp-read-image-rect img x y w h offset texel-bytes aspect))
 
+(defun present-read-rect-enqueue-active (p img x y w h offset texel-bytes aspect)
+  "record a copy of rectangle (X, Y, W, H) of IMG into the writeback buffer at OFFSET on the ALREADY-ACTIVE
+   command buffer without calling PRESENT-FRAME (so low upload-ring headroom cannot flush mid-batch) -> 0 or -1"
+  (declare (type present p) (type u32 img x y w h offset texel-bytes aspect))
+  (if (= (pr-cb p) 0)
+      -1
+      (progn
+        (present-end-pass p)
+        (host-vkp-read-image-rect img x y w h offset texel-bytes aspect))))
+
 (defun present-read-flush-wait (p)
   "flush queued writeback copies and wait for completion of the active frame slot"
   (declare (type present p))

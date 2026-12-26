@@ -52,4 +52,109 @@
       (assert (= (wmem-read 32 (+ base 32)) #xA5FFFFFF))))
   (format t "PASS: present_dx12_d24_wb_lisp~%"))
 
+;;; ---- Real mx-flush-comp-wb-and-rts-body guardrail tests (expanded in :mxdx12, non-:dev.gpu.nvgpu) ----
+(in-package :mxdx12)
+
+(defparameter *coal-test-tail* 2048)
+(defparameter *coal-test-flushes* 0)
+(defparameter *coal-test-rts* 0)
+(defparameter *coal-test-flushing* 0)
+
+(defun coal-test-enq-win (p)
+  (setf (present:pr-cmd p) 1)
+  (values 0 *coal-test-tail*))
+
+(defun coal-test-run (p)
+  (dev.gpu.nvgpu::mx-flush-comp-wb-and-rts-body p
+    :enqueue-win-wb coal-test-enq-win
+    :fallback-comp-wb nil
+    :flush-wait (progn (setq *coal-test-flushes* (+ *coal-test-flushes* 1))
+                       (setf (present:pr-cmd p) 0))
+    :flushing-var *coal-test-flushing*
+    :comp-wb-to-wmem present:host-dx12p-wb-to-wmem
+    :fmt-sym fmt :slot-sym s :bpp-sym bpp :hbpp-sym hbpp :xfm-sym xfm
+    :gva-sym gva-s :span-sym span :dst-sym dst :src-sym src
+    :bpp-form (present:present-dx12gfx-color-bytes fmt)
+    :hbpp-form (present:present-dx12gfx-color-bytes fmt)
+    :xfm-form (present:present-dx12gfx-color-xfm fmt)
+    :get-fn present:present-dx12gfx-wb-get
+    :pixel-unpack-form (when (and (= fmt 0) (= src 0) (= dst 0) (= bpp 0) (= hbpp 0) (= xfm 0)) nil)
+    :after-rt-form (progn (when (= span 0) nil)
+                          (setq *coal-test-rts* (+ *coal-test-rts* 1))
+                          (present:rtcache-finish-writeback s gva-s))
+    :track-stage t))
+
+(defun run-coal-guardrail-tests ()
+  (let ((p present:*present*))
+    (setf (present:pr-open p) 1)
+    (dev.gpu.nvgpu::gmmu-map #x10000000 #x2000200000 #x10000 0)
+    (dev.gpu.nvgpu::gmmu-map #x20000000 #x2000210000 #x10000 0)
+    (dev.gpu.nvgpu:mx-gpu-resident-reset)
+    (setf (core:go-owners-active core:*gpuown*) 0)
+    (setq dev.gpu.nvgpu::*mx-gpuown-trap-enabled* 0)
+    (flet ((setup-wb (wa ws)
+             (present:gfx-win-wb-reset)
+             (present:gfx-win-wb-record wa ws 0)
+             (setq *coal-test-flushes* 0 *coal-test-rts* 0)))
+      ;; 0. Happy path: disjoint dirty color RT coalesces into the single compute-wb flush
+      (core:rtcache-reset)
+      (core:rtcache-record 0 1 1 #x20000000 16 16 #xD5 1 0 64 0 1024 0)
+      (core:rtcache-mark-dirty 1)
+      (setq *coal-test-tail* 2048)
+      (setup-wb #x10000000 4096)
+      (coal-test-run p)
+      (assert (= *coal-test-flushes* 1))
+      (assert (= *coal-test-rts* 1))
+      ;; 1a. Guardrail #1: *mx-gpuown-trap-enabled* = 1 aborts RT coalescing
+      (core:rtcache-reset)
+      (core:rtcache-record 0 1 1 #x20000000 16 16 #xD5 1 0 64 0 1024 0)
+      (core:rtcache-mark-dirty 1)
+      (setq dev.gpu.nvgpu::*mx-gpuown-trap-enabled* 1)
+      (setup-wb #x10000000 4096)
+      (coal-test-run p)
+      (assert (= *coal-test-flushes* 1))
+      (assert (= *coal-test-rts* 0))
+      (setq dev.gpu.nvgpu::*mx-gpuown-trap-enabled* 0)
+      ;; 1b. Guardrail #1: active gpuown owner aborts RT coalescing
+      (setf (core:go-owners-active core:*gpuown*) 1)
+      (setup-wb #x10000000 4096)
+      (coal-test-run p)
+      (assert (= *coal-test-flushes* 1))
+      (assert (= *coal-test-rts* 0))
+      (setf (core:go-owners-active core:*gpuown*) 0)
+      ;; 2. Guardrail #2: compute-wb overlap aborts RT coalescing
+      (core:rtcache-reset)
+      (core:rtcache-record 0 1 1 #x10000800 16 16 #xD5 1 0 64 0 1024 0)
+      (core:rtcache-mark-dirty 1)
+      (setup-wb #x10000000 4096)
+      (coal-test-run p)
+      (assert (= *coal-test-flushes* 1))
+      (assert (= *coal-test-rts* 0))
+      ;; 3. Guardrail #3/#4: subset-split overlap (depth RT skipped, overlaps color RT) aborts RT coalescing
+      (core:rtcache-reset)
+      (core:rtcache-record 0 1 1 #x20000000 16 16 #xD5 1 0 64 0 4096 0)
+      (core:rtcache-mark-dirty 1)
+      (core:rtcache-record 1 2 1 #x20000400 16 16 #xD5 1 0 64 0 4096 1)
+      (core:rtcache-mark-dirty 2)
+      (setup-wb #x10000000 4096)
+      (coal-test-run p)
+      (assert (= *coal-test-flushes* 1))
+      (assert (= *coal-test-rts* 0))
+      ;; 4. DX12 16 MiB staging cap overflow (16x16 RGBA8 -> 256B RowPitch = 3904B > 1024B left) rejects RT
+      (core:rtcache-reset)
+      (core:rtcache-record 0 1 1 #x20000000 16 16 #xD5 1 0 64 0 1024 0)
+      (core:rtcache-mark-dirty 1)
+      (setq *coal-test-tail* (- (* 16 1024 1024) 1024))
+      (setup-wb #x10000000 4096)
+      (coal-test-run p)
+      (assert (= *coal-test-flushes* 1))
+      (assert (= *coal-test-rts* 0))
+      (setq *coal-test-tail* 2048))
+    (present:gfx-win-wb-reset)
+    (core:rtcache-reset)
+    (setf (present:pr-open p) 0)
+    t))
+
+(in-package :dev.gpu.nvgpu)
+(mxdx12::run-coal-guardrail-tests)
 (run-dx12-d24-wb-test)
