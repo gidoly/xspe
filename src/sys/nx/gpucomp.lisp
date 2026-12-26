@@ -70,13 +70,56 @@
         (aref in-map #x25) 5 (aref in-map #x26) 6 (aref in-map #x27) 7)
   1)
 
-(defun mx-comp-key (tx ty tz lds-dwords)
-  "Pack compute workgroup dimensions (TX, TY, TZ) and LDS dword count into a 64-bit program cache key."
-  (declare (type (unsigned-byte 32) tx ty tz lds-dwords))
-  (logior (logand tx #x7FF)
-          (ash (logand ty #x7FF) 11)
-          (ash (logand tz #x7FF) 22)
-          (ash (the (unsigned-byte 64) (logand lds-dwords #xFFFF)) 33)))
+(defun mx-comp-key (tx ty tz lds-dwords &optional (surf-formats 0))
+  "Pack compute workgroup dimensions (TX, TY, TZ), LDS dword count, and optional SURF-FORMATS into a 64-bit cache key."
+  (declare (type (unsigned-byte 32) tx ty tz lds-dwords surf-formats))
+  (let ((base (logior (logand tx #x7FF)
+                      (ash (logand ty #x7FF) 11)
+                      (ash (logand tz #x7FF) 22)
+                      (ash (the (unsigned-byte 64) (logand lds-dwords #xFFFF)) 33))))
+    (declare (type (unsigned-byte 64) base))
+    (if (= surf-formats 0)
+        base
+        (logxor base (wrap 64 (* (logior #x100000000 (the (unsigned-byte 64) surf-formats)) #x9E3779B97F4A7C15))))))
+
+(defun mx-comp-tic-surf-fmt (ch handle)
+  "Map TIC header at HANDLE's low 20-bit index to storage-image format id (1..5), or 0 if unsupported."
+  (declare (type (unsigned-byte 32) ch handle))
+  (let* ((idx (logand handle #xFFFFF))
+         (pool (if (/= *mx-launch-tex-pool* 0) *mx-launch-tex-pool*
+                   (mx-addr (reg-3d ch set-tex-header-pool-a) (reg-3d ch set-tex-header-pool-b))))
+         (tmax (if (/= *mx-launch-tex-pool* 0) *mx-launch-tex-max*
+                   (mxf :3d set-tex-header-pool-c maximum-index (reg-3d ch set-tex-header-pool-c)))))
+    (declare (type (unsigned-byte 32) idx tmax) (type (unsigned-byte 64) pool))
+    (if (or (= pool 0) (> idx tmax))
+        0
+        (let* ((w0 (mx-gpu-read32 (+ pool (ash (the (unsigned-byte 64) idx) 5))))
+               (comps (logand w0 #x7F))
+               (tr (ldb (byte 3 7) w0)) (tg (ldb (byte 3 10) w0))
+               (tb (ldb (byte 3 13) w0)) (ta (ldb (byte 3 16) w0)))
+          (declare (type (unsigned-byte 32) w0 comps tr tg tb ta))
+          (cond ((and (= comps 1) (= tr 5) (= tg 5) (= tb 5) (= ta 5)) 1)   ; R32G32B32A32_FLOAT -> Rgba32f
+                ((and (= comps 3) (= tr 5) (= tg 5) (= tb 5) (= ta 5)) 2)   ; R16G16B16A16_FLOAT -> Rgba16f
+                ((and (= comps #xF) (= tr 5)) 3)                            ; R32_FLOAT -> R32f
+                ((and (= comps 8) (= tr 2) (= tg 2) (= tb 2) (= ta 2)) 4)   ; R8G8B8A8_UNORM / SRGB -> Rgba8
+                ((and (= comps 8) (= tr 1) (= tg 1) (= tb 1) (= ta 1)) 5)   ; R8G8B8A8_SNORM -> Rgba8Snorm
+                (t 0))))))
+
+(defun mx-comp-resolve-surf-formats (gfx ch idx surf-used)
+  "Resolve 4-bit storage-image format nibbles for each slot in SURF-USED (bits 0..7) from cached program IDX -> packed u32, or 0."
+  (declare (type gfx gfx) (type (unsigned-byte 32) ch idx surf-used))
+  (let ((sf 0) (stage (gfx-code shade-stage compute)))
+    (declare (type (unsigned-byte 32) sf) (type (unsigned-byte 8) stage))
+    (dotimes (s 8 sf)
+      (when (logbitp s surf-used)
+        (let ((w (present::progs-unit idx s)))
+          (declare (type (unsigned-byte 32) w))
+          (when (= w #xFFFFFFFF) (return-from mx-comp-resolve-surf-formats 0))
+          (let* ((h (isel:mxgfx-unit-handle gfx ch stage (present::progs-unit-bindless idx s) w))
+                 (f (mx-comp-tic-surf-fmt ch h)))
+            (declare (type (unsigned-byte 32) h f))
+            (when (= f 0) (return-from mx-comp-resolve-surf-formats 0))
+            (setq sf (logior sf (ash f (* 4 s))))))))))
 
 (defun mx-comp-load-code64 (gva code max-words)
   "Load up to MAX-WORDS 64-bit SM53 compute instructions starting at GPU address GVA (no SPH header) -> count loaded."

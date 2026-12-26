@@ -454,9 +454,9 @@
 ;; in the frame, outside a rendering: PIPELINE over GX x GY x GZ workgroups, set 0 written by the N
 ;; VkWriteDescriptorSet at WRITES (their set left to fill), the data at OFFSET of the upload buffer
 ;; (set 1 binding 2); a barrier after: what it wrote is seen by what follows
-(defhost host-vkp-compute-dispatch ((pipeline u64) (offset u32) (n u32) (writes u64) (gx u32) (gy u32) (gz u32)) nil
+(defhost host-vkp-compute-dispatch ((pipeline u64) (offset u32) (n u32) (writes u64) (gx u32) (gy u32) (gz u32)) s32
   (present-ref-trace "compute-dispatch" offset n gx gy gz)
-  nil)
+  1)
 
 ;; BYTES of the upload buffer at OFFSET into guest memory at EA (after host-vkp-wait: what a
 ;; compute program stored there)

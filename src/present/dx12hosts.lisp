@@ -476,6 +476,14 @@
   (dx12p-trace "cs-bind-textures" mask)
   nil)
 
+(defhost host-dx12p-cs-bind-uavs ((mask u32)
+                                  (img-ids (simple-array (unsigned-byte 32) (8)))
+                                  (dims (simple-array (unsigned-byte 32) (8))))
+    s32
+  (declare (ignore img-ids dims))
+  (dx12p-trace "cs-bind-uavs" mask)
+  1)
+
 (defhost host-dx12p-bind-uav-u1 ((dst-off u32) (upload-off u32) (bytes u32)) nil
   (dx12p-trace "bind-uav-u1" dst-off upload-off bytes)
   nil)

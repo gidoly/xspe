@@ -264,21 +264,21 @@
   (cond ((= vk (vk-value VK_FORMAT_R32G32B32A32_SFLOAT)) 1)
         ((= vk (vk-value VK_FORMAT_R16G16B16A16_SFLOAT)) 2)
         ((= vk (vk-value VK_FORMAT_R32_SFLOAT)) 3)
-        ((= vk (vk-value VK_FORMAT_R8G8B8A8_UNORM)) 4)
+        ((or (= vk (vk-value VK_FORMAT_R8G8B8A8_UNORM)) (= vk (vk-value VK_FORMAT_R8G8B8A8_SRGB))) 4)
         ((= vk (vk-value VK_FORMAT_R8G8B8A8_SNORM)) 5)
         (t 0)))
 
-(defun present-vk-compute-writes (mask nunits samplers views layouts nsto sto-views)
-  "set 0 descriptor writes for a compute dispatch: sampled units of MASK (0..NUNITS-1), then NSTO storage
-   images at bindings 20..20+NSTO-1 -> VkWriteDescriptorSet array in *PRESENT-ARENA*, 0 when none or full"
-  (declare (type u32 mask nunits nsto)
+(defun present-vk-compute-writes (mask nunits samplers views layouts nsto sto-views &optional (sto-mask 0))
+  "set 0 descriptor writes for a compute dispatch: sampled units of MASK (0..NUNITS-1), then storage images
+   (0..NSTO-1 when STO-MASK=0, else bits 0..7 of STO-MASK) at bindings 20+slot -> VkWriteDescriptorSet array"
+  (declare (type u32 mask nunits nsto sto-mask)
            (type (simple-array u64 (20)) samplers views)
            (type (simple-array u32 (20)) layouts)
-           (type (simple-array u64 (4)) sto-views))
-  (let* ((a *present-arena*) (n (+ (logcount mask) nsto))
+           (type (simple-array u64 (8)) sto-views))
+  (let* ((a *present-arena*) (ns (if (/= sto-mask 0) (logcount (logand sto-mask #xFF)) nsto)) (n (+ (logcount mask) ns))
          (writes (vk-alloc a VkWriteDescriptorSet (max n 1))) (infos (vk-alloc a VkDescriptorImageInfo (max n 1)))
          (k 0))
-    (declare (type u32 n k))
+    (declare (type u32 ns n k))
     (when (or (= n 0) (= (vka-overflow a) 1)) (return-from present-vk-compute-writes 0))
     (dotimes (b nunits)
       (when (logbitp b mask)
@@ -289,14 +289,15 @@
                   :dst-binding b :descriptor-count 1
                   :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) :p-image-info info)
           (setq k (+ k 1)))))
-    (dotimes (s nsto)
-      (let ((info (vk-elt VkDescriptorImageInfo infos k)))
-        (vk-set a VkDescriptorImageInfo info :sampler 0 :image-view (aref sto-views s)
-                :image-layout (vk-value VK_IMAGE_LAYOUT_GENERAL))
-        (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
-                :dst-binding (+ 20 s) :descriptor-count 1
-                :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) :p-image-info info)
-        (setq k (+ k 1))))
+    (dotimes (s (if (/= sto-mask 0) 8 nsto))
+      (when (or (= sto-mask 0) (logbitp s sto-mask))
+        (let ((info (vk-elt VkDescriptorImageInfo infos k)))
+          (vk-set a VkDescriptorImageInfo info :sampler 0 :image-view (aref sto-views s)
+                  :image-layout (vk-value VK_IMAGE_LAYOUT_GENERAL))
+          (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
+                  :dst-binding (+ 20 s) :descriptor-count 1
+                  :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) :p-image-info info)
+          (setq k (+ k 1)))))
     writes))
 
 (defun present-tex-swizzle (code g u rtt)

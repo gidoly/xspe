@@ -464,6 +464,7 @@ static struct {
 	   comp_pool[slot] per dispatch (frame_begin empties it); set 1 = prog_layout */
 	VkDescriptorSetLayout comp_set_layout;
 	VkPipelineLayout comp_layout;
+	uint32_t comp_sto_bindings;
 	VkDescriptorPool comp_pool[FRAMES_IN_FLIGHT];
 	uint32_t comp_sets[FRAMES_IN_FLIGHT];
 	/* occlusion queries (ZPASS_PIXEL_CNT / SAMPLES_PASSED) */
@@ -1145,7 +1146,10 @@ static int make_layered_image(struct target *t, uint32_t width, uint32_t height,
 	memset(t, 0, sizeof *t);
 	memset(&ii, 0, sizeof ii);
 	ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-	ii.flags = is_depth(format) ? 0 : VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+	ii.flags = (is_depth(format) ? 0 : VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) |
+		   (((usage & VK_IMAGE_USAGE_STORAGE_BIT) && format == VK_FORMAT_R8G8B8A8_SRGB)
+			    ? VK_IMAGE_CREATE_EXTENDED_USAGE_BIT
+			    : 0);
 	ii.imageType = VK_IMAGE_TYPE_2D;
 	ii.format = (VkFormat)format;
 	ii.extent.width = width;
@@ -1187,13 +1191,22 @@ static int make_layered_image(struct target *t, uint32_t width, uint32_t height,
 		return 0;       /* a transfer image: no view */
 	memset(&vi, 0, sizeof vi);
 	vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-	vi.image = t->image;
-	vi.viewType = layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
-	vi.format = (VkFormat)format;
-	vi.subresourceRange.aspectMask = aspects(format);
-	vi.subresourceRange.levelCount = 1;
-	vi.subresourceRange.layerCount = layers;
-	r = vkCreateImageView(P.dev, &vi, NULL, &t->view);
+	{
+		VkImageViewUsageCreateInfo vu;
+		if (format == VK_FORMAT_R8G8B8A8_SRGB && (usage & VK_IMAGE_USAGE_STORAGE_BIT)) {
+			memset(&vu, 0, sizeof vu);
+			vu.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO;
+			vu.usage = usage & ~VK_IMAGE_USAGE_STORAGE_BIT;
+			vi.pNext = &vu;
+		}
+		vi.image = t->image;
+		vi.viewType = layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
+		vi.format = (VkFormat)format;
+		vi.subresourceRange.aspectMask = aspects(format);
+		vi.subresourceRange.levelCount = 1;
+		vi.subresourceRange.layerCount = layers;
+		r = vkCreateImageView(P.dev, &vi, NULL, &t->view);
+	}
 	if (r != VK_SUCCESS) {
 		fail("vkCreateImageView", r);
 		return -1;
@@ -1518,6 +1531,11 @@ static VkImageLayout attachment_layout(uint32_t format)
 }
 
 /* the device can make storage images of FORMAT (optimal tiling) */
+static uint32_t storage_linear_format(uint32_t format)
+{
+	return format == VK_FORMAT_R8G8B8A8_SRGB ? (uint32_t)VK_FORMAT_R8G8B8A8_UNORM : format;
+}
+
 static int storage_ok(uint32_t format)
 {
 	VkFormatProperties fp;
@@ -3590,7 +3608,7 @@ uint32_t CTIL_N(host_vkp_image_layers)(uint32_t width, uint32_t height, uint32_t
 	usage |= is_depth(format) ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 	if (P.local_read && !is_depth(format))
 		usage |= VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;   /* read in place (set 0 binding 20) */
-	if (storage_ok(format))
+	if (storage_ok(storage_linear_format(format)))
 		usage |= VK_IMAGE_USAGE_STORAGE_BIT;     /* a compute program may store to it */
 	t = &P.img[slot];
 	cb = (VkCommandBuffer)(uintptr_t)CTIL_N(host_vkp_frame_begin)();
@@ -3682,14 +3700,24 @@ uint64_t CTIL_N(host_vkp_image_layer_view)(uint32_t image, uint32_t layer)
 		return (uint64_t)(uintptr_t)t->layer_views[layer];
 	memset(&vi, 0, sizeof vi);
 	vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-	vi.image = t->image;
-	vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
-	vi.format = (VkFormat)t->format;
-	vi.subresourceRange.aspectMask = aspects(t->format);
-	vi.subresourceRange.levelCount = 1;
-	vi.subresourceRange.baseArrayLayer = layer;
-	vi.subresourceRange.layerCount = 1;
-	r = vkCreateImageView(P.dev, &vi, NULL, &t->layer_views[layer]);
+	{
+		VkImageViewUsageCreateInfo vu;
+		if (t->format == VK_FORMAT_R8G8B8A8_SRGB) {
+			memset(&vu, 0, sizeof vu);
+			vu.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO;
+			vu.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+				   VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+			vi.pNext = &vu;
+		}
+		vi.image = t->image;
+		vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+		vi.format = (VkFormat)t->format;
+		vi.subresourceRange.aspectMask = aspects(t->format);
+		vi.subresourceRange.levelCount = 1;
+		vi.subresourceRange.baseArrayLayer = layer;
+		vi.subresourceRange.layerCount = 1;
+		r = vkCreateImageView(P.dev, &vi, NULL, &t->layer_views[layer]);
+	}
 	if (r != VK_SUCCESS) {
 		fail("vkCreateImageView(layer)", r);
 		return 0;
@@ -5693,10 +5721,12 @@ uint32_t CTIL_N(host_vkp_texture)(uint32_t width, uint32_t height, uint32_t dept
 	ii.samples = VK_SAMPLE_COUNT_1_BIT;
 	ii.tiling = VK_IMAGE_TILING_OPTIMAL;
 	ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-	/* a compute program may store to a 2D texture (not one whose views change format: an sRGB view
-	   cannot be a storage image) */
-	if (!(flags & 7) && storage_ok(format))
+	/* a compute program may store to a non-cube texture (sRGB / mutable aliases via EXTENDED_USAGE) */
+	if (!(flags & 1) && storage_ok(storage_linear_format(format))) {
 		ii.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+		if (format == VK_FORMAT_R8G8B8A8_SRGB || (flags & 4))
+			ii.flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT | VK_IMAGE_CREATE_EXTENDED_USAGE_BIT;
+	}
 #if defined(VK_EXT_host_image_copy)
 	if (P.host_image_copy && !is_depth(format) && !(flags & 3u)) {
 		VkFormatProperties3 fp3;
@@ -7247,7 +7277,7 @@ uint32_t CTIL_N(host_vkp_raster_output)(uint32_t w, uint32_t h)
    dispatch's data (its tables and the buffers it reads and stores to, host_vkp_upload_to_guest
    copying those back). */
 
-#define STORAGE_BINDINGS 4      /* maxPerStageDescriptorStorageImages is 4 at least */
+#define STORAGE_BINDINGS 8      /* bindings 20..27; clamped to maxPerStageDescriptorStorageImages */
 #define COMPUTE_SETS 4096
 
 static int make_compute_layout(void)
@@ -7258,9 +7288,17 @@ static int make_compute_layout(void)
 	VkPipelineLayoutCreateInfo li;
 	VkDescriptorPoolSize ps[2];
 	VkDescriptorPoolCreateInfo pi;
-	uint32_t i;
+	VkPhysicalDeviceProperties dp;
+	uint32_t i, sto_n;
+	vkGetPhysicalDeviceProperties(P.pd, &dp);
+	sto_n = dp.limits.maxPerStageDescriptorStorageImages;
+	if (sto_n > STORAGE_BINDINGS)
+		sto_n = STORAGE_BINDINGS;
+	if (sto_n < 4u)
+		sto_n = 4u;
+	P.comp_sto_bindings = sto_n;
 	memset(b, 0, sizeof b);
-	for (i = 0; i < TEXTURE_BINDINGS + STORAGE_BINDINGS; i++) {
+	for (i = 0; i < TEXTURE_BINDINGS + sto_n; i++) {
 		b[i].binding = i;
 		b[i].descriptorType = i < TEXTURE_BINDINGS ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
 							   : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
@@ -7269,7 +7307,7 @@ static int make_compute_layout(void)
 	}
 	memset(&dl, 0, sizeof dl);
 	dl.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-	dl.bindingCount = TEXTURE_BINDINGS + STORAGE_BINDINGS;
+	dl.bindingCount = TEXTURE_BINDINGS + sto_n;
 	dl.pBindings = b;
 	if (vkCreateDescriptorSetLayout(P.dev, &dl, NULL, &P.comp_set_layout) != VK_SUCCESS)
 		return -1;
@@ -7286,7 +7324,7 @@ static int make_compute_layout(void)
 	ps[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 	ps[0].descriptorCount = COMPUTE_SETS * TEXTURE_BINDINGS;
 	ps[1].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-	ps[1].descriptorCount = COMPUTE_SETS * STORAGE_BINDINGS;
+	ps[1].descriptorCount = COMPUTE_SETS * sto_n;
 	memset(&pi, 0, sizeof pi);
 	pi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
 	pi.maxSets = COMPUTE_SETS;
@@ -7334,7 +7372,7 @@ uint64_t CTIL_N(host_vkp_compute_pipeline)(uint64_t module)
 /* in the frame, outside a rendering: PIPELINE over GX x GY x GZ workgroups; set 0 written by the N
    writes at WRITES (VkWriteDescriptorSet, their set filled in here), the data at OFFSET (set 1,
    binding 2). A barrier after: what it stored is seen by the commands that follow */
-void CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, uint32_t n, uint64_t writes,
+int32_t CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, uint32_t n, uint64_t writes,
 	uint32_t gx, uint32_t gy, uint32_t gz)
 {
 	VkWriteDescriptorSet *w = (VkWriteDescriptorSet *)(uintptr_t)writes;
@@ -7343,14 +7381,23 @@ void CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, uint3
 	VkMemoryBarrier mb;
 	uint32_t offsets[3], end, i;
 	if (!P.open || !P.comp_layout || !pipeline || gx == 0 || gy == 0 || gz == 0 ||
-	    (n > 0 && !w) || n > TEXTURE_BINDINGS + STORAGE_BINDINGS ||
+	    (n > 0 && !w) || n > TEXTURE_BINDINGS + P.comp_sto_bindings ||
 	    P.up_chunk == 0 || (offset / P.up_chunk) >= P.up_n)
-		return;
+		return 0;
+	for (i = 0; i < n; i++) {
+		if (w[i].dstBinding >= TEXTURE_BINDINGS + P.comp_sto_bindings) {
+			static int warned_binding;
+			if (!warned_binding++)
+				fprintf(stderr, "present: compute write dstBinding %u exceeds limit %u\n",
+					(unsigned)w[i].dstBinding, (unsigned)(TEXTURE_BINDINGS + P.comp_sto_bindings));
+			return 0;
+		}
+	}
 	CTIL_N(host_vkp_frame_begin)();
 	if (P.comp_sets[P.slot] >= COMPUTE_SETS) {
 		fprintf(stderr, "present: compute set %u of this frame not allocated: the pool holds %u\n",
 			(unsigned)P.comp_sets[P.slot] + 1, (unsigned)COMPUTE_SETS);
-		return;
+		return 0;
 	}
 	memset(&ai, 0, sizeof ai);
 	ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -7358,7 +7405,7 @@ void CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, uint3
 	ai.descriptorSetCount = 1;
 	ai.pSetLayouts = &P.comp_set_layout;
 	if (vkAllocateDescriptorSets(P.dev, &ai, &set) != VK_SUCCESS)
-		return;
+		return 0;
 	P.comp_sets[P.slot]++;
 	for (i = 0; i < n; i++)
 		w[i].dstSet = set;
@@ -7393,6 +7440,7 @@ void CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, uint3
 		| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
 		| VK_PIPELINE_STAGE_HOST_BIT,
 		0, 1, &mb, 0, NULL, 0, NULL);
+	return 1;
 }
 
 /* BYTES of the upload buffer at OFFSET into guest memory at EA (after host_vkp_wait); nothing when it is device memory
