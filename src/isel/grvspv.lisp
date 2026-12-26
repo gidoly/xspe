@@ -316,7 +316,7 @@
          (type (simple-array u32 (65536)) *gs-id*)
          (type (simple-array u32 (16)) *gs-sb* *gs-sb-len*)
          (type (simple-array u32 (2)) *gs-sb-ptr*)
-         (type (simple-array u32 (32)) *gs-in-var* *gs-out-var* *gs-smp-var* *gs-smp-type* *gs-smp-img*
+         (type (simple-array u32 (32)) *gs-in-var* *gs-out-var* *gs-prim-var* *gs-smp-var* *gs-smp-type* *gs-smp-img*
                *gs-dim-img* *gs-dim-si* *gs-dim-ptr* *gs-smp-pre-dim* *gs-smp-pre-flags*)
          (type (simple-array (unsigned-byte 8) (32)) *gs-out-dirty* *gs-smp-pre-seen*)
          (type (simple-array u32 (20)) *gs-cbank* *gs-cbank-used* *gs-cbank-size*)
@@ -340,7 +340,8 @@
                *gs-pool-var* *gs-priv-var* *gs-p-priv-u32* *gs-raster-mem-bits* *gs-rmem-img* *gs-rmem-var*
                *gs-rout-img* *gs-rout-var* *gs-color-in-var* *gs-color-in-img*
                *gs-img-set* *gs-img-base* *gs-lds-dwords* *gs-lds-var* *gs-p-wg-u32*
-               *gs-local-x* *gs-local-y* *gs-local-z* *gs-words-n* *gs-origin-bottom*))
+               *gs-local-x* *gs-local-y* *gs-local-z* *gs-words-n* *gs-origin-bottom*
+               *gs-mesh-idx-var* *gs-mesh-p-idx* *gs-task-pay-var* *gs-terminated*))
 (defmacro define-gs-arrays (&rest specs)
   `(progn ,@(loop for (ty len . names) in specs
                   append (loop for n in names collect `(defvar ,n (make-array ,len :element-type ',ty :initial-element 0))))))
@@ -349,7 +350,7 @@
   (u32 65536 *gs-id*)
   (u32 16 *gs-sb* *gs-sb-len*)
   (u32 2 *gs-sb-ptr*)
-  (u32 32 *gs-in-var* *gs-out-var* *gs-smp-var* *gs-smp-type* *gs-smp-img* *gs-dim-img* *gs-dim-si* *gs-dim-ptr*
+  (u32 32 *gs-in-var* *gs-out-var* *gs-prim-var* *gs-smp-var* *gs-smp-type* *gs-smp-img* *gs-dim-img* *gs-dim-si* *gs-dim-ptr*
           *gs-smp-pre-dim* *gs-smp-pre-flags*)
   (u32 20 *gs-cbank* *gs-cbank-used* *gs-cbank-size*)
   (u32 8 *gs-sto-var* *gs-sto-img* *gs-sto-meta*)
@@ -375,7 +376,7 @@
   *gs-sb-readonly* *gs-sb-flat* *gs-const-pool-words* *gs-priv-words* *gs-pool-var* *gs-priv-var* *gs-p-priv-u32*
   *gs-raster-mem-bits* *gs-rmem-img* *gs-rmem-var* *gs-rout-img* *gs-rout-var*
   *gs-color-in-var* *gs-color-in-img* *gs-img-set* *gs-lds-dwords* *gs-lds-var* *gs-p-wg-u32*
-  *gs-local-x* *gs-local-y* *gs-local-z* *gs-origin-bottom*)
+  *gs-local-x* *gs-local-y* *gs-local-z* *gs-origin-bottom* *gs-mesh-idx-var* *gs-mesh-p-idx* *gs-task-pay-var* *gs-terminated*)
 (defparameter *gs-allow-shfl* 1 "1 when subgroup shuffle (OpGroupNonUniformShuffle) is supported on the target")
 (defparameter *gs-allow-ballot* 1 "1 when subgroup ballot (OpGroupNonUniformBallot, VK_SUBGROUP_FEATURE_BALLOT_BIT #x08 + subgroupSize >= 32) is supported on the target")
 (defparameter *gs-stage* (gfx-code shade-stage compute) "current stage (shade-stage code)")
@@ -1378,7 +1379,8 @@
   (when (or (= kind (grv-kind "local-load")) (= kind (grv-kind "local-store")))
     (setq *gs-priv-words* 4096)
     (return-from gs-lds-ptr (gs-word-ptr 3 a 0)))
-  (when (/= *gs-stage* (gfx-code shade-stage compute)) (gs-refuse 2 kind) (return-from gs-lds-ptr 0))
+  (when (and (/= *gs-stage* (gfx-code shade-stage compute)) (/= *gs-stage* (gfx-code shade-stage task)) (/= *gs-stage* (gfx-code shade-stage mesh)))
+    (gs-refuse 2 kind) (return-from gs-lds-ptr 0))
   (when (= *gs-lds-dwords* 0) (gs-refuse 3 0) (return-from gs-lds-ptr 0))
   (let ((m *gs-m*))
     (when (= *gs-lds-var* 0)
@@ -1673,6 +1675,49 @@
           ((= k (grv-kind "end-primitive"))
            (if (or (/= *gs-stage* (gfx-code shade-stage geometry)) (= *gs-harness* 1) (/= (grv-imm-of x) 0))
                (gs-refuse 2 k) (isa.spirv:spv-gs-end-primitive m 0 0)))
+          ((= k (grv-kind "mesh-set-counts"))
+           (if (or (/= *gs-stage* (gfx-code shade-stage mesh)) (= *gs-harness* 1))
+               (gs-refuse 2 k) (isa.spirv:spv-mesh-emit-set-counts m (gs-val (grv-arg-of x 1)) (gs-val (grv-arg-of x 2)))))
+          ((or (= k (grv-kind "mesh-out-store")) (= k (grv-kind "mesh-prim-store")))
+           (let* ((pp (if (= k (grv-kind "mesh-prim-store")) 1 0)) (imm (grv-imm-of x)) (slot (ash imm -2)) (comp (logand imm 3)) (f *gs-iface*))
+             (declare (type u32 pp imm slot comp))
+             (cond ((or (/= *gs-stage* (gfx-code shade-stage mesh)) (= *gs-harness* 1)) (gs-refuse 2 k))
+                   ((>= slot 32) (gs-refuse 3 slot))
+                   (t (let* ((kind (aref (sif-out-kind f) slot)) (arr (if (= pp 1) *gs-prim-var* *gs-out-var*))
+                             (v (aref arr slot)))
+                        (declare (type u32 kind v))
+                        (when (= v 0)
+                          (setq v (isa.spirv:spv-mesh-out-var m pp kind (aref (sif-out-index f) slot)
+                                                              (gs-u32 (if (= pp 1) (sif-mesh-max-prims f) (sif-mesh-max-verts f)))
+                                                              (gs-v4f32) *gs-t-bool*))
+                          (setf (aref arr slot) v))
+                        (setf (sif-out-used f) (logior (sif-out-used f) (ash 1 slot)))
+                        (isa.spirv:spv-mesh-emit-store m v pp kind (gs-val (grv-arg-of x 1)) (gs-u32 0) (gs-u32 comp)
+                                                       (if (and (= pp 1) (= kind (gfx-code shade-slot mesh-cull-prim)))
+                                                           (gs-val (grv-arg-of x 2)) (gs-bitcast *gs-t-f32* (gs-val (grv-arg-of x 2))))
+                                                       (gs-p-out-f32) *gs-t-bool* (gs-u32 0)))))))
+          ((= k (grv-kind "mesh-emit-prim"))
+           (let ((topo (sif-mesh-out-topo *gs-iface*)) (na (aref *grv-nargs* x)))
+             (declare (type u32 topo na))
+             (cond ((or (/= *gs-stage* (gfx-code shade-stage mesh)) (= *gs-harness* 1) (= topo 0)
+                        (and (= topo (gfx-code mesh-topo lines)) (< na 4))
+                        (and (= topo (gfx-code mesh-topo triangles)) (< na 5)))
+                    (gs-refuse 2 k))
+                   (t (when (= *gs-mesh-idx-var* 0)
+                        (multiple-value-bind (v ep) (isa.spirv:spv-mesh-indices-var m topo (gs-u32 (sif-mesh-max-prims *gs-iface*)) *gs-t-u32* (gs-v2u32) (gs-v3u32))
+                          (setq *gs-mesh-idx-var* v *gs-mesh-p-idx* ep)))
+                      (isa.spirv:spv-mesh-emit-prim m *gs-mesh-idx-var* *gs-mesh-p-idx* topo (gs-val (grv-arg-of x 1))
+                                                    (gs-val (grv-arg-of x 2)) (if (> na 3) (gs-val (grv-arg-of x 3)) 0)
+                                                    (if (> na 4) (gs-val (grv-arg-of x 4)) 0) (gs-v2u32) (gs-v3u32))))))
+          ((= k (grv-kind "task-emit-mesh"))
+           (if (or (/= *gs-stage* (gfx-code shade-stage task)) (= *gs-harness* 1))
+               (gs-refuse 2 k)
+               (let ((pb (max (grv-imm-of x) (sif-task-payload-bytes *gs-iface*))))
+                 (declare (type u32 pb))
+                 (when (and (> pb 0) (= *gs-task-pay-var* 0))
+                   (setq *gs-task-pay-var* (isa.spirv:spv-task-payload-var m (gs-u32 (max 1 (ash (+ pb 3) -2))) *gs-t-u32*)))
+                 (isa.spirv:spv-task-emit-mesh m (gs-val (grv-arg-of x 1)) (gs-val (grv-arg-of x 2)) (gs-val (grv-arg-of x 3)) *gs-task-pay-var*)
+                 (setq *gs-terminated* 1))))
           ((= k (grv-kind "cbank")) (gs-cbank x))
           ((= k (grv-kind "kill")) (gs-kill x))
           ((= k (grv-kind "sample")) (gs-sample x))
@@ -1783,7 +1828,7 @@
     (dotimes (i +gs-bindings+) (setf (aref *gs-sb* i) 0 (aref *gs-sb-len* i) 0))
     (setf (aref *gs-sb-ptr* 0) 0 (aref *gs-sb-ptr* 1) 0)
     (dotimes (i 32)
-      (setf (aref *gs-in-var* i) 0 (aref *gs-out-var* i) 0
+      (setf (aref *gs-in-var* i) 0 (aref *gs-out-var* i) 0 (aref *gs-prim-var* i) 0
             (aref *gs-smp-var* i) 0 (aref *gs-smp-type* i) 0 (aref *gs-smp-img* i) 0
             (aref *gs-dim-img* i) 0 (aref *gs-dim-si* i) 0 (aref *gs-dim-ptr* i) 0
             (aref *gs-out-dirty* i) 0 (aref *gs-smp-pre-seen* i) 0
@@ -1799,7 +1844,8 @@
           *gs-p-in-arr-v4f32* 0 *gs-p-in-arr-f32* 0 *gs-p-out-v4f32* 0 *gs-p-out-f32* 0 *gs-p-out-u32* 0 *gs-p-img-u32* 0 *gs-p-img-i32* 0 *gs-params* 0 *gs-wgid* 0 *gs-lid* 0 *gs-gid* 0 *gs-sg-lid* 0 *gs-cap-shfl* 0 *gs-cap-ballot* 0 *gs-harness-sb* 0 *gs-p-harness-u32* 0 *gs-clip-var* 0
           *gs-depth-out* 0 *gs-clip-cap* 0 *gs-demote* 0 *gs-cap-1d* 0 *gs-cap-img1d* 0 *gs-cap-cube-arr* 0 *gs-cap-query* 0 *gs-cap-ext-img* 0
           *gs-cap-fma* 0 *gs-cap-subgroup* 0 *gs-cap-quad* 0 *gs-cap-mv* 0 *gs-cap-streams* 0 *gs-cap-geom-psize* 0 *gs-last-deriv* 0 *gs-color-in-var* 0 *gs-color-in-img* 0 *gs-lds-var* 0 *gs-p-wg-u32* 0
-          *gs-pool-var* 0 *gs-priv-var* 0 *gs-p-priv-u32* 0 *gs-rmem-img* 0 *gs-rmem-var* 0 *gs-rout-img* 0 *gs-rout-var* 0)
+          *gs-pool-var* 0 *gs-priv-var* 0 *gs-p-priv-u32* 0 *gs-rmem-img* 0 *gs-rmem-var* 0 *gs-rout-img* 0 *gs-rout-var* 0
+          *gs-mesh-idx-var* 0 *gs-mesh-p-idx* 0 *gs-task-pay-var* 0 *gs-terminated* 0)
     (if (= *gs-use-iface* 0)
         (let ((f *gs-iface*))
           (shade-iface-reset f stage)
@@ -1818,9 +1864,19 @@
                    (shade-iface-input f s (if (= s 0) (gfx-code shade-slot frag-coord) (gfx-code shade-slot varying)) s 0))
                  (dotimes (s 8) (shade-iface-output f s (gfx-code shade-slot color) s))
                  (shade-iface-output f 8 (gfx-code shade-slot depth) 0)
-                 (shade-iface-output f 16 (gfx-code shade-slot depth) 0))))
-        (setf (sif-in-used *gs-iface*) 0 (sif-out-used *gs-iface*) 0 (sif-sampler-used *gs-iface*) 0
-              (sif-kills *gs-iface*) 0 (sif-derivatives *gs-iface*) 0))
+                 (shade-iface-output f 16 (gfx-code shade-slot depth) 0))
+                ((= stage (gfx-code shade-stage mesh))
+                 (setf (sif-mesh-out-topo f) (gfx-code mesh-topo triangles) (sif-mesh-max-verts f) 3 (sif-mesh-max-prims f) 1
+                       (sif-mesh-local-size-x f) 1 (sif-mesh-local-size-y f) 1 (sif-mesh-local-size-z f) 1)
+                 (dotimes (s 32)
+                   (shade-iface-output f s (if (= s 0) (gfx-code shade-slot position) (gfx-code shade-slot varying)) s)))))
+        (progn
+          (setf (sif-in-used *gs-iface*) 0 (sif-out-used *gs-iface*) 0 (sif-sampler-used *gs-iface*) 0
+                (sif-kills *gs-iface*) 0 (sif-derivatives *gs-iface*) 0)
+          (when (and (= stage (gfx-code shade-stage mesh)) (= *gs-harness* 0)
+                     (or (= (sif-mesh-out-topo *gs-iface*) 0) (> (sif-mesh-out-topo *gs-iface*) 3)
+                         (= (sif-mesh-max-verts *gs-iface*) 0) (= (sif-mesh-max-prims *gs-iface*) 0)))
+            (gs-refuse 2 0))))
     ;; pre-scan live cbank usage/sizes, clamped read-only storage loads, and last derivative/implicit-sample node
     (let ((need-ro-len 0))
       (declare (type u32 need-ro-len))
@@ -1888,43 +1944,35 @@
    module in *GS-WORDS* -> its words, 0 when a section was full"
   (declare (type u32 spec-wg spec-wg-id spec-wg-default))
   (let ((m *gs-m*)
-        (is-compute (or (= *gs-stage* (gfx-code shade-stage compute)) (= *gs-harness* 1)))
-        (is-frag (and (= *gs-stage* (gfx-code shade-stage fragment)) (= *gs-harness* 0)))
-        (is-geom (and (= *gs-stage* (gfx-code shade-stage geometry)) (= *gs-harness* 0))))
+        (is-mesh-stage (and (= *gs-harness* 0)
+                            (or (= *gs-stage* (gfx-code shade-stage task)) (= *gs-stage* (gfx-code shade-stage mesh))))))
     (gs-flush-outputs)
-    (isa.spirv:spv-op m isa.spirv::OpReturn)
+    (when (= *gs-terminated* 0) (isa.spirv:spv-op m isa.spirv::OpReturn))
     (isa.spirv:spv-op m isa.spirv::OpFunctionEnd)
-    (isa.spirv:spv-emit-entry-point m (isa.spirv:spv-stage-exec-model *gs-stage* *gs-harness*)
-                                    *gs-main* *gs-wgid* *gs-lid* *gs-gid* *gs-sg-lid*
-                                    *gs-in-var* *gs-out-var* *gs-clip-var*)
-    (cond ((= *gs-harness* 1)
-           (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::LocalSize 64 1 1))
-          (is-compute
-           (if (/= spec-wg 0)
-               (let* ((wg-def (if (= spec-wg-default 0) 1 spec-wg-default))
-                      (wg-x (isa.spirv:spv-op m isa.spirv::OpSpecConstant *gs-t-u32* :new wg-def))
-                      (one (gs-u32 1))
-                      (wg-v (isa.spirv:spv-op m isa.spirv::OpSpecConstantComposite (gs-v3u32) :new wg-x one one)))
-                 (declare (type u32 wg-def wg-x one wg-v))
-                 (isa.spirv:spv-op m isa.spirv::OpDecorate wg-x 'isa.spirv::SpecId spec-wg-id)
-                 (isa.spirv:spv-op m isa.spirv::OpDecorate wg-v 'isa.spirv::BuiltIn 'isa.spirv::WorkgroupSize))
-               (if (> *gs-local-x* 0)
-                   (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::LocalSize
-                                     *gs-local-x* (max 1 *gs-local-y*) (max 1 *gs-local-z*))
-                   (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::LocalSize
-                                     (ash 1 *grv-group-log2*) 1 1))))
-          (is-frag
-           (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::OriginUpperLeft)
-           (when (= *gs-depth-out* 1) (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::DepthReplacing)))
-          (is-geom (isa.spirv:spv-emit-gs-modes m *gs-main* *gs-iface*)))
+    (if is-mesh-stage
+        (isa.spirv:spv-emit-entry-point-14 m (isa.spirv:spv-stage-exec-model *gs-stage* *gs-harness*)
+                                           *gs-main* *gs-wgid* *gs-lid* *gs-gid* *gs-sg-lid*
+                                           *gs-in-var* *gs-out-var* *gs-clip-var*
+                                           *gs-lds-var* *gs-mesh-idx-var* *gs-task-pay-var* *gs-prim-var*
+                                           *gs-sb* *gs-cbank* *gs-smp-var* *gs-sto-var*)
+        (isa.spirv:spv-emit-entry-point m (isa.spirv:spv-stage-exec-model *gs-stage* *gs-harness*)
+                                        *gs-main* *gs-wgid* *gs-lid* *gs-gid* *gs-sg-lid*
+                                        *gs-in-var* *gs-out-var* *gs-clip-var*))
+    (isa.spirv:spv-emit-stage-modes m *gs-main* *gs-stage* *gs-harness* *gs-iface*
+                                    spec-wg spec-wg-id spec-wg-default *gs-local-x* *gs-local-y* *gs-local-z*
+                                    *grv-group-log2* *gs-depth-out* *gs-t-u32*
+                                    (if (/= spec-wg 0) (gs-u32 1) 0) (if (/= spec-wg 0) (gs-v3u32) 0))
     (isa.spirv:spv-emit-stage-caps m *gs-main* *gs-int64* *gs-float64* *gs-cap-ext-img* *gs-clip-cap*
                                    *gs-cap-1d* *gs-cap-cube-arr* *gs-cap-query* *gs-cap-subgroup* *gs-cap-quad*
                                    *gs-cap-shfl* *gs-cap-ballot* *gs-demote* *gs-cap-fma* *gs-reconverge* *gs-cap-mv* *gs-cap-streams* *gs-cap-geom-psize*)
     (isa.spirv:spv-emit-float-controls m *gs-main* *gs-spvxl* *gs-float* *gs-float64*
                                        *gs-nan-preserve* *gs-denorm* *gs-denorm-preserve*)
     (isa.spirv:spv-finish m *gs-words*
-                          (if (and (= *gs-spvxl* 1) (= *gs-cap-subgroup* 0) (= *gs-cap-quad* 0) (= *gs-cap-shfl* 0) (= *gs-cap-ballot* 0))
-                              #x00010000 #x00010300))))
+                          (cond (is-mesh-stage #x00010400)
+                                ((and (= *gs-spvxl* 1) (= *gs-cap-subgroup* 0) (= *gs-cap-quad* 0)
+                                      (= *gs-cap-shfl* 0) (= *gs-cap-ballot* 0))
+                                 #x00010000)
+                                (t #x00010300)))))
 
 (defun grvspv-compile-stage-raw (stage spec-wg spec-wg-id spec-wg-default)
   "lower the active grv graph for STAGE (shade-stage code) -> words in *GS-WORDS*, or 0 (*GRVSPV-WHY*)"

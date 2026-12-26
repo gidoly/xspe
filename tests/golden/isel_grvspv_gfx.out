@@ -52,3 +52,11 @@ fs_vote_ballot: 282 words, hash 25AB551F
 fs_sust_1d: 130 words, hash 61D5E5BE
 fs_sust_2d: 137 words, hash E16691FB
 fs_sust_3d: 138 words, hash EA00FA8B
+ts_payload: 117 words, hash A6D3C566
+ts_nopay: 69 words, hash 598C818C
+ms_tri_cull: 281 words, hash F8A0FC89
+ms_lines: 180 words, hash 603331A0
+ms_points: 171 words, hash 4BC67E79
+refuse_task_op_in_ms: refused why 2 (ok)
+refuse_mesh_op_in_ts: refused why 2 (ok)
+refuse_mesh_bad_header: refused why 2 (ok)

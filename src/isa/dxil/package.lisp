@@ -12,19 +12,21 @@
     #:dxil-op-class #:dxil-op-cost #:dxil-op-cost-units
     #:dxil-module #:make-dxil-module #:dxil-finish #:dxil-bytes
     #:dxm-out #:dxm-out-len #:dxm-stage #:dxm-overflow #:dxm-viewid-vals #:dxm-term-n
-    #:+dxil-stage-cs+ #:+dxil-stage-vs+ #:+dxil-stage-ps+ #:+dxil-stage-gs+
+    #:+dxil-stage-cs+ #:+dxil-stage-vs+ #:+dxil-stage-ps+ #:+dxil-stage-gs+ #:+dxil-stage-as+ #:+dxil-stage-ms+
     #:+dxil-sem-texcoord+ #:+dxil-sem-sv-position+ #:+dxil-sem-color+ #:+dxil-sem-sv-target+
     #:+dxil-sem-sv-depth+ #:+dxil-sem-sv-isfrontface+ #:+dxil-sem-sv-clipdistance+
     #:+dxil-sem-psize+ #:+dxil-sem-sv-vertexid+ #:+dxil-sem-sv-instanceid+
-    #:+dxil-sem-sv-rtarrayindex+ #:+dxil-sem-sv-viewportindex+ #:+dxil-sem-sv-primitiveid+
+    #:+dxil-sem-sv-rtarrayindex+ #:+dxil-sem-sv-viewportindex+ #:+dxil-sem-sv-primitiveid+ #:+dxil-sem-sv-cullprimitive+
     #:+dxil-res-srv+ #:+dxil-res-uav+ #:+dxil-res-cbv+ #:+dxil-res-smp+
     #:+dxil-shape-tex1d+ #:+dxil-shape-tex2d+ #:+dxil-shape-tex3d+ #:+dxil-shape-texcube+
     #:+dxil-shape-tex2darray+ #:+dxil-shape-texcubearray+
     #:+ty-i1+ #:+ty-i8+ #:+ty-i32+ #:+ty-i64+ #:+ty-f32+ #:+ty-f32-ptr+ #:+ty-i32-ptr+
     #:+dxil-cty-default+ #:+dxil-cty-f32+ #:+dxil-cty-u32+ #:+dxil-cty-i32+
     #:+dxil-elem-f32+ #:+dxil-elem-i32+ #:+dxil-elem-u32+
-    #:dxil-init-stage #:dxil-set-gs-props #:dxil-add-sig-in #:dxil-add-sig-out #:dxil-set-uses-i64 #:dxil-set-uses-tex-uav-load
-    #:dxil-set-sig-in-cty #:dxil-set-sig-out-cty #:dxil-set-viewid #:dxil-set-viewid-arr #:dxil-setup-viewid-full
+    #:dxil-init-stage #:dxil-set-gs-props #:dxil-set-mesh-props #:dxil-add-sig-in #:dxil-add-sig-out #:dxil-add-sig-prim
+    #:dxil-set-uses-i64 #:dxil-set-uses-tex-uav-load
+    #:dxil-set-sig-in-cty #:dxil-set-sig-out-cty #:dxil-set-viewid #:dxil-set-viewid-arr #:dxil-setup-viewid-full #:dxil-setup-viewid-mesh
+    #:dxil-setup-gfx-sigs-iface #:dxil-setup-gfx-sigs #:dxil-setup-mesh-sigs
     #:dxil-tex-cty #:dxil-sig-interp #:dxil-sample-shape
     #:dxil-add-res #:dxil-emit-create-handle #:dxil-emit-cbuf-load
     #:dxil-emit-sample #:dxil-emit-sample-bias #:dxil-emit-sample-level
@@ -37,6 +39,8 @@
     #:dxil-emit-store-output #:dxil-emit-store-output-i32
     #:dxil-emit-emit-stream #:dxil-emit-cut-stream #:dxil-emit-emit-then-cut-stream
     #:dxil-emit-gs-instance-id #:dxil-emit-primitive-id
+    #:dxil-emit-set-mesh-counts #:dxil-emit-mesh-indices #:dxil-emit-store-vert-out
+    #:dxil-emit-store-prim-out #:dxil-emit-store-prim-out-i32 #:dxil-emit-dispatch-mesh
     #:dxil-emit-alloca #:dxil-emit-alloca-local #:dxil-emit-gep-local #:dxil-emit-gep-lds #:dxil-emit-load #:dxil-emit-store
     #:dxil-emit-wave-readlane #:dxil-emit-wave-active-ballot #:dxil-emit-wave-ballot-word
     #:dxil-emit-br #:dxil-emit-br-cond #:dxil-emit-ret-void #:dxil-begin-block
