@@ -1062,6 +1062,64 @@
                 (present-target-forget p #x920000)
                 (present-target-forget p #x930000)))
           (setf (symbol-function 'present-surface-vk-format) orig-sf)))
+      ;; Shared dynamic-state dirty hint (present-dyn-hint-set/reset) parity checks (silent on pass)
+      (let ((a *present-arena*)
+            (cb (pr-cb p)))
+        (present-cb-invalidate p)
+        (present-dyn-hint-set 0)
+        ;; When pr-dyn-valid == 0 (new CB / after present-cb-invalidate), hint 0 MUST be ignored and all 6 groups emitted
+        (let ((d0 (present-emit-dynamic-state
+                   p a cb 0.0 0.0 128.0 128.0 0.0 1.0 0 0 128 128 1 1 2 0 0 7 7 1 0.1 0.2 0.3 0.4)))
+          (unless (and (= d0 +present-dyn-all+) (= (present-dyn-hint-get) +present-dyn-all+))
+            (error "present_pdraw: dyn-hint=0 with pr-dyn-valid=0 must emit all 6 groups (got ~X hint=~X)"
+                   d0 (present-dyn-hint-get))))
+        ;; When pr-dyn-valid == 1 and hint == 0, skip all 6 groups EVEN when a non-hinted group (vp) changes
+        (let ((sk0 (pr-dyn-skipped p)))
+          (present-dyn-hint-set 0)
+          (let ((d1 (present-emit-dynamic-state
+                     p a cb 0.0 0.0 64.0 64.0 0.0 1.0 0 0 128 128 1 1 2 0 0 7 7 1 0.1 0.2 0.3 0.4)))
+            (unless (and (= d1 0) (= (- (pr-dyn-skipped p) sk0) 6) (= (present-dyn-hint-get) +present-dyn-all+))
+              (error "present_pdraw: dyn-hint=0 fast skip failed (d1=~X dskip=~D)" d1 (- (pr-dyn-skipped p) sk0)))))
+        ;; Next unhinted draw must re-emit the mutated viewport (auto-reset to +present-dyn-all+)
+        (let ((d1b (present-emit-dynamic-state
+                    p a cb 0.0 0.0 64.0 64.0 0.0 1.0 0 0 128 128 1 1 2 0 0 7 7 1 0.1 0.2 0.3 0.4)))
+          (unless (= d1b +present-dyn-vp+)
+            (error "present_pdraw: unhinted draw after hint=0 did not emit mutated vp (got ~X)" d1b)))
+        ;; When only +present-dyn-sc+ is hinted and both scissor & blend change, only scissor is emitted
+        (present-dyn-hint-set +present-dyn-sc+)
+        (let ((d2 (present-emit-dynamic-state
+                   p a cb 0.0 0.0 64.0 64.0 0.0 1.0 4 4 64 64 1 1 2 0 0 7 7 1 0.9 0.2 0.3 0.4)))
+          (unless (= d2 +present-dyn-sc+)
+            (error "present_pdraw: dyn-hint scissor-only emit failed (got ~X)" d2)))
+        ;; Next unhinted draw emits the mutated blend group
+        (let ((d2b (present-emit-dynamic-state
+                    p a cb 0.0 0.0 64.0 64.0 0.0 1.0 4 4 64 64 1 1 2 0 0 7 7 1 0.9 0.2 0.3 0.4)))
+          (unless (= d2b +present-dyn-blend+)
+            (error "present_pdraw: unhinted draw after sc-hint did not emit mutated blend (got ~X)" d2b)))
+        ;; Opening a new render pass MUST invalidate pr-dyn-valid so hint=0 re-emits all 6 groups
+        (present-end-pass p)
+        (setf (pr-pass-cached p) 0)
+        (let ((gp (make-gfx)))
+          (setf (gfx-ref gp color-target count) 1
+                (gfx-ref gp color-target 0 format) #x1F200
+                (gfx-ref gp pass width) 64
+                (gfx-ref gp pass height) 64
+                (gfx-ref gp attachment 0 address) #x500000)
+          (unless (= (present-pass p gp) 1)
+            (error "present_pdraw: new present-pass failed to open"))
+          (unless (= (pr-dyn-valid p) 0)
+            (error "present_pdraw: new present-pass did not clear pr-dyn-valid"))
+          (present-dyn-hint-set 0)
+          (let ((d3 (present-emit-dynamic-state
+                     p a cb 0.0 0.0 64.0 64.0 0.0 1.0 4 4 64 64 1 1 2 0 0 7 7 1 0.9 0.2 0.3 0.4)))
+            (unless (= d3 +present-dyn-all+)
+              (error "present_pdraw: hint=0 after new present-pass must emit all 6 groups (got ~X)" d3)))
+          ;; present-clear-draw must leave pr-dyn-valid == 0 so subsequent hint=0 draw re-emits all 6 groups
+          (present-clear-draw p gp 0 #xF 0 0 (pr-vs p) (pr-fs p) 0 0 0 64 64)
+          (unless (= (pr-dyn-valid p) 0)
+            (error "present_pdraw: present-clear-draw did not clear pr-dyn-valid"))
+          (present-target-forget p #x500000))
+        (vka-reset a))
       (present-win-reset)
       ;; Hoisted vk-repack-span checks (count=0 no-op, stride=0 broadcast, strided 3-component)
       ;; and >256-entry present-vrepack cache hit + range invalidation

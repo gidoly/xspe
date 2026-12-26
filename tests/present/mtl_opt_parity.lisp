@@ -67,7 +67,74 @@
              +present-dyn-stencil+)
       (check "mtl dyn-draws = 4" (pr-dyn-draws p) 4)
       (check "mtl dyn-emitted = 7" (pr-dyn-emitted p) 7)
-      (check "mtl dyn-skipped = 17" (pr-dyn-skipped p) 17))
+      (check "mtl dyn-skipped = 17" (pr-dyn-skipped p) 17)
+      ;; Shared dynamic-state dirty hint (present-dyn-hint-set/reset) parity checks (silent on pass)
+      (setf (pr-viewport-set p) 0 (pr-scissor-set p) 0 (pr-raster-set p) 0
+            (pr-fill-set p) 0 (pr-stencil-ref-set p) 0 (pr-blend-const-set p) 0 (pr-bias-set p) 0)
+      (present-dyn-hint-set 0)
+      (let ((h0 (present-emit-dynamic-state p a enc g)))
+        (unless (and (/= (logand h0 +present-dyn-vp+) 0)
+                     (/= (logand h0 +present-dyn-sc+) 0)
+                     (= (present-dyn-hint-get) +present-dyn-all+))
+          (error "mtl_opt_parity: dyn-hint=0 on fresh pass must emit vp+sc (got ~X)" h0)))
+      ;; Mutate non-hinted viewport with hint=0 -> skipped; next unhinted draw emits vp
+      (setf (gfx-ref g viewport 0 width) 48.0)
+      (present-dyn-hint-set 0)
+      (let ((h1 (present-emit-dynamic-state p a enc g)))
+        (unless (and (= h1 0) (= (present-dyn-hint-get) +present-dyn-all+))
+          (error "mtl_opt_parity: dyn-hint=0 fast skip failed (got ~X)" h1)))
+      (let ((h1b (present-emit-dynamic-state p a enc g)))
+        (unless (= h1b +present-dyn-vp+)
+          (error "mtl_opt_parity: unhinted draw after hint=0 did not emit vp (got ~X)" h1b)))
+      ;; Mutate scissor + blend with hint=+present-dyn-sc+ -> only scissor emitted; next unhinted emits blend
+      (setf (gfx-ref g scissor 0 x) 4 (gfx-ref g scissor 0 width) 32
+            (gfx-ref g blend-constant r) 0.5)
+      (present-dyn-hint-set +present-dyn-sc+)
+      (let ((h2 (present-emit-dynamic-state p a enc g)))
+        (unless (= h2 +present-dyn-sc+)
+          (error "mtl_opt_parity: dyn-hint sc-only emit failed (got ~X)" h2)))
+      (let ((h2b (present-emit-dynamic-state p a enc g)))
+        (unless (= h2b +present-dyn-blend+)
+          (error "mtl_opt_parity: unhinted draw after sc-hint did not emit blend (got ~X)" h2b)))
+      ;; MED 6 + HIGH 3: with bias disabled and hint=0, depth-clip/bias block is skipped;
+      ;; hinting +present-dyn-raster+ emits mutated depth-clip/depth-bias.
+      (setf (gfx-ref g depth-bias enable) 0
+            (gfx-ref g raster depth-clip) 0)
+      (present-dyn-hint-set 0)
+      (let ((h3 (present-emit-dynamic-state p a enc g)))
+        (unless (= h3 0)
+          (error "mtl_opt_parity: hint=0 with bias disabled should skip depth-clip block (got ~X)" h3)))
+      (present-dyn-hint-set +present-dyn-raster+)
+      (let ((h3b (present-emit-dynamic-state p a enc g)))
+        (unless (/= (logand h3b +present-dyn-depth+) 0)
+          (error "mtl_opt_parity: raster hint did not emit mutated depth-clip (got ~X)" h3b)))
+      (setf (gfx-ref g depth-bias enable) 1 (gfx-ref g depth-bias constant) 2.0)
+      (present-dyn-hint-set +present-dyn-raster+)
+      (let ((h3c (present-emit-dynamic-state p a enc g)))
+        (unless (/= (logand h3c +present-dyn-depth+) 0)
+          (error "mtl_opt_parity: raster hint did not emit mutated depth-bias (got ~X)" h3c)))
+      ;; HIGH 4: present-clear-draw must reset all 7 pr-*-set flags & dyn hint so next draw re-emits
+      (let ((orig-pl (symbol-function 'present-pipeline))
+            (orig-ds (symbol-function 'present-depth-stencil))
+            (orig-usz (pr-upload-size p))
+            (orig-up (pr-upload p)))
+        (unwind-protect
+            (progn
+              (setf (symbol-function 'present-pipeline) (lambda (p0 g0) (declare (ignore p0 g0)) 1)
+                    (symbol-function 'present-depth-stencil) (lambda (p0 g0) (declare (ignore p0 g0)) 1)
+                    (pr-pass-width p) 64 (pr-pass-height p) 64 (pr-enc p) enc
+                    (pr-upload-size p) 4096 (pr-upload p) 0)
+              (present-dyn-hint-set 0)
+              (present-clear-draw p g 0 #xF 0 0 1 0 0 64 64)
+              (unless (and (= (pr-viewport-set p) 0) (= (pr-scissor-set p) 0)
+                           (= (pr-raster-set p) 0) (= (pr-fill-set p) 0)
+                           (= (pr-stencil-ref-set p) 0) (= (pr-blend-const-set p) 0)
+                           (= (pr-bias-set p) 0) (= (present-dyn-hint-get) +present-dyn-all+))
+                (error "mtl_opt_parity: present-clear-draw did not reset dynamic-state cache flags")))
+          (setf (symbol-function 'present-pipeline) orig-pl
+                (symbol-function 'present-depth-stencil) orig-ds
+                (pr-upload-size p) orig-usz
+                (pr-upload p) orig-up))))
 
     ;; 3. Partial dirty-band texture upload on Metal via shared texcache-dirty-row-band
     (texcache-reset)

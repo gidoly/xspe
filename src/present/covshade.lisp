@@ -470,5 +470,6 @@
             (present-emit-vertex-buffer
              p a cb 0 (present-upload-buffer-of p at) (present-upload-local p at))
             (vk-emit-draw a cb 6 1 0 0)
+            (setf (pr-dyn-valid p) 0)
             (vka-reset a))))
       1)))

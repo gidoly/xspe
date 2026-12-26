@@ -1455,9 +1455,11 @@
               (unless (= why 0) (return-from mx-vk-draw (mx-vk-unshaded p why)))))
           (present:progs-prune-attrs *mx-gfx* (present:progs-in-mask ev))
           (if (mx-ms-special-p ch *mx-gfx*)
-              (when (= (mx-vk-cov-draw p ch vs fs) 1)
-                (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))
-                (mx-vk-note-target-writes p 0))
+              (progn
+                (setq *mx-3d-dyn-dirty* 63)
+                (when (= (mx-vk-cov-draw p ch vs fs) 1)
+                  (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))
+                  (mx-vk-note-target-writes p 0)))
               (progn
                 (let ((so-on (mx-vk-so-prepare p ch *mx-gfx*)))
                   (declare (type (unsigned-byte 32) so-on))
@@ -1465,11 +1467,14 @@
                       (mx-vk-unshaded p 5)
                       (progn
                         (setf (present:pr-zpass-count p) (if (= zpass 1) 1 0))
+                        (present:present-dyn-hint-set *mx-3d-dyn-dirty*)
                         (let ((ok (present::present-draw p *mx-gfx* vs fs)))
                           (declare (type (unsigned-byte 8) ok))
+                          (present:present-dyn-hint-reset)
                           (setf (present:pr-zpass-count p) 0
                                 present:*present-so-active* 0)
                           (when (= ok 1)
+                            (setq *mx-3d-dyn-dirty* 0)
                             (when (= so-on 1) (mx-vk-so-finish *mx-gfx*))
                             (when (= zpass 2) (setq *mx-zpass-missed* (+ *mx-zpass-missed* 1)))
                             (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))

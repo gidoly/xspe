@@ -165,6 +165,7 @@
   (dotimes (i 8) (setf (aref (pr-pass-color p) i) 0))
   (dotimes (i (present-max-images)) (setf (aref (pr-sampled p) i) 0))
   (present-tmemo-invalidate)
+  (present-dyn-hint-reset)
   (gfx-win-reset)
   (gfx-win-wb-reset)
   (gfx-so-reset)
@@ -756,6 +757,22 @@
 (defconstant +present-dyn-stencil+ 16)
 (defconstant +present-dyn-blend+ 32)
 (defconstant +present-dyn-all+ 63)
+
+(declaim (type u32 *present-dyn-hint*))
+(defparameter *present-dyn-hint* +present-dyn-all+)
+
+(defun present-dyn-hint-set (mask)
+  "Hint which dynamic-state groups (+PRESENT-DYN-*) changed since the last draw on the active command buffer."
+  (declare (type u32 mask))
+  (setq *present-dyn-hint* (logand mask +present-dyn-all+))
+  nil)
+
+(defun present-dyn-hint-reset ()
+  "Reset dynamic-state dirty hint to all groups (+PRESENT-DYN-ALL+)."
+  (setq *present-dyn-hint* +present-dyn-all+)
+  nil)
+
+(defun present-dyn-hint-get () *present-dyn-hint*)
 
 (defmacro +present-bufcache-cap+ () 1024)
 (defmacro +present-bufcache-mask+ () 1023)
