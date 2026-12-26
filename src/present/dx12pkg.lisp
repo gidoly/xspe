@@ -120,7 +120,7 @@
     #:present-clear #:present-clear-images #:present-clear-masked #:present-pass #:present-pass-targets #:present-pass-views #:present-pipeline #:present-draw #:present-draw-call #:present-stage-inputs #:present-bind-constants
     #:present-units-reset #:present-srvs-drop #:present-srv #:present-sampler #:present-stencil-srv-format
     #:present-unit-bind #:present-units-unbind #:*present-units* #:pu-unit-mask
-    #:present-texture-upload #:present-reserve-tex-upload #:present-tex-slice-fits-p
+    #:present-texture-upload #:present-reserve-tex-upload #:present-tex-slice-fits-p #:present-texture-band-align
     #:present-invalidate-targets #:present-dx12-tex-swizzle
     #:present-dx12-build-gfx-root-sig #:present-dx12-gpu-teardown #:present-dx12-dispatch-uav
     #:present-compute-dispatch #:present-dx12-stage-ssbos #:present-dx12-flush-win-wb #:present-ssbo-staging-p

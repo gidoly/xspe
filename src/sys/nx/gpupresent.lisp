@@ -753,8 +753,7 @@
   (lbh 0 :type (unsigned-byte 32)) (lbd 0 :type (unsigned-byte 32)) (lpitch 0 :type (unsigned-byte 32))
   (bl 0 :type (unsigned-byte 8)) (ds-repack 0 :type (unsigned-byte 8)) (st-off 0 :type (signed-byte 32))
   (dec-kind 0 :type (unsigned-byte 32)) (dec-bw 1 :type (unsigned-byte 32)) (dec-bh 1 :type (unsigned-byte 32))
-  (dec-bbytes 0 :type (unsigned-byte 32)) (dec-srgb 0 :type (unsigned-byte 8))
-  (band-row0 0 :type (unsigned-byte 32)) (band-row1 0 :type (unsigned-byte 32)))
+  (dec-bbytes 0 :type (unsigned-byte 32)) (dec-srgb 0 :type (unsigned-byte 8)))
 (declaim (type mx-dx12-tex *mx-dx12-tex*))
 (defparameter *mx-dx12-tex* (make-mx-dx12-tex))
 
@@ -878,7 +877,6 @@
         (present:texcache-dirty-row-band dlo dhi (mxt-level-gva x) level-bytes lrows
                                          (mxt-bl x) (mxt-lwb x) (mxt-lbh x) (mxt-lpitch x))
       (declare (type (unsigned-byte 32) row0 row1))
-      (setf (mxt-band-row0 x) row0 (mxt-band-row1 x) row1)
       (if (>= row0 row1)
           (values 0 0 0)
           (let* ((dec (/= (mxt-dec-kind x) 0))
@@ -969,10 +967,19 @@
   (let ((x *mx-dx12-tex*))
     (mx-dx12-put-tex-rows at z count 0 (mxt-lrows x) 0 (mxt-lh x))))
 
+(defun present::present-texture-band-align ()
+  "Texel-row alignment (block height) for Y-band splits of the active MX DX12 texture."
+  (let ((x *mx-dx12-tex*))
+    (if (/= (mxt-dec-kind x) 0) (max 1 (mxt-dec-bh x)) (max 1 (mx-tex-bh (mxt-comps x))))))
+
 (defun present::present-texture-put-band (at layer level z count y0 band-h)
   (declare (type (unsigned-byte 32) at layer level z count y0 band-h) (ignore layer level))
-  (let ((x *mx-dx12-tex*))
-    (mx-dx12-put-tex-rows at z count (mxt-band-row0 x) (mxt-band-row1 x) y0 band-h)))
+  (let* ((x *mx-dx12-tex*)
+         (bh (present::present-texture-band-align))
+         (row0 (floor y0 bh))
+         (row1 (min (mxt-lrows x) (floor (+ y0 band-h (- bh 1)) bh))))
+    (declare (type (unsigned-byte 32) bh row0 row1))
+    (mx-dx12-put-tex-rows at z count row0 row1 y0 band-h)))
 
 (defun present::present-texture-stencil-put (at layer level z count)
   (declare (type (unsigned-byte 32) at layer level z count) (ignore layer level))
@@ -1025,7 +1032,9 @@
                  (present:present-dx12gfx-texture-no-format present:*dx12gfx* code 0))
                (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 0)))
               ((and is-cube (or (/= w h) (= raw-d 0) (/= (rem raw-d 6) 0))) (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 1)))
-              ((not (present:present-tex-slice-fits-p host-wb host-rows w h has-st))
+              ((not (present:present-tex-slice-fits-p host-wb host-rows w h has-st d
+                                                      (if (/= dec-kind 0) dec-bh (max 1 (mx-tex-bh comps)))
+                                                      (if (/= dec-kind 0) 1 0)))
                (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 2))))
         (let ((eff-levels (if (<= (gs sampler u max-lod) 0.0) 1 levels)))
           (declare (type (unsigned-byte 32) eff-levels))

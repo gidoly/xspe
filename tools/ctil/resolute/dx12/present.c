@@ -110,6 +110,7 @@ _Static_assert(DX12P_IN_FLIGHT == 2u, "src/hostisa/gpu/dx12body.lisp has another
 #define DX12P_UPLOAD_DEFAULT (256u * 1024u * 1024u)
 #define DX12P_UPLOAD_MIN (1u * 1024u * 1024u)
 #define DX12P_TEX_STAGE_SIZE (64u * 1024u * 1024u)
+#define DX12P_TEX_STAGE_SLOT_SIZE (DX12P_TEX_STAGE_SIZE / DX12P_IN_FLIGHT)
 #define DX12P_WRITEBACK_SIZE (16u * 1024u * 1024u)
 #define DX12P_SSBO_SIZE      (64u * 1024u * 1024u)
 #define DX12P_RES_POOL_CAP       256u
@@ -3109,6 +3110,7 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 		src.pResource = P.upload_buf;
 		src.PlacedFootprint.Offset = offset;
 	} else {
+		uint32_t slot_base = P.slot * DX12P_TEX_STAGE_SLOT_SIZE;
 		if (!P.tex_stage_ptr) {
 			if (from_cpu)
 				P.tex_cpu_len = 0;
@@ -3116,7 +3118,7 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 			return;
 		}
 		staged_off = (P.tex_stage_used + 511u) & ~511u;
-		if (staged_off + total_bytes > DX12P_TEX_STAGE_SIZE) {
+		if (staged_off + total_bytes > DX12P_TEX_STAGE_SLOT_SIZE) {
 			fprintf(stderr, CTIL_NAME ": dx12p texture staging buffer exhausted\n");
 			if (from_cpu)
 				P.tex_cpu_len = 0;
@@ -3128,14 +3130,14 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 			for (yi = 0; yi < row_count; yi++) {
 				const uint8_t *srow = src_base + ((size_t)zi * row_count + yi) * src_row_bytes;
 				uint8_t *drow =
-					P.tex_stage_ptr + staged_off + ((size_t)zi * row_count + yi) * dst_row_pitch;
+					P.tex_stage_ptr + slot_base + staged_off + ((size_t)zi * row_count + yi) * dst_row_pitch;
 				memcpy(drow, srow, src_row_bytes);
 			}
 		}
 		P.tex_stage_used = staged_off + total_bytes;
 		DX12P_STATE_SYNC();
 		src.pResource = P.tex_stage_buf;
-		src.PlacedFootprint.Offset = staged_off;
+		src.PlacedFootprint.Offset = (uint64_t)slot_base + staged_off;
 	}
 	if (from_cpu)
 		P.tex_cpu_len = 0;

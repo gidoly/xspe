@@ -167,5 +167,25 @@ ok dx12 cbuf upload-full rebound pipeline on fresh cmd
 ok dx12 cbuf upload-full restaged inputs with restored size
 ok dx12 cbuf upload-full restored quad-list topology state
 ok dx12 cbuf upload-full retried draw-bind once
+ok dx12 slice-fits accepts >ring 2D non-stencil
+ok dx12 slice-fits rejects >ring 3D slice
+ok dx12 slice-fits rejects >ring stencil slice
+ok dx12 slice-fits decoded=1 band-align=4 rejects when 4*wb > ring
+ok dx12 slice-fits native BC band-align=4 accepts when 1*wb <= ring < 4*wb
+ok dx12 banded 2x-ring upload ok
+ok dx12 banded 2x-ring put bands
+ok dx12 banded 2x-ring copy boxes
+ok dx12 banded 2x-ring flushed between bands
+ok dx12 banded align-6 tail upload ok
+ok dx12 banded align-6 tail boxes
+ok dx12 banded partial-dirty upload ok
+ok dx12 banded partial-dirty boxes
+ok dx12 banded partial-dirty BC clamp+align ok
+ok dx12 banded partial-dirty BC clamp+align boxes
+ok dx12 banded native BCn upload ok
+ok dx12 banded native BCn boxes
+ok dx12 banded 2-layer array upload ok
+ok dx12 banded 2-layer array boxes
+ok dx12 banded zero-step guard refuses with why=3
 PASS: dx12_opt_parity
 [exit 0]
