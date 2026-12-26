@@ -42,13 +42,13 @@
              gprs +loaded-reg+))
     `(progn
        (defconstant +rec-gpr-capacity+ ,gprs "the most GPRs a guest of the build has (the tables below)")
-       (declaim (type (simple-array u8 (,gprs)) *rec-alias* *rec-uses*)
+       (declaim (type (simple-array u8 (,gprs)) *rec-alias* *rec-uses* *rec-gpr-first*)
                 (type (simple-array u8 (,aliases)) *rec-alias-regs*)
                 (type u16 *rec-gprs* *rec-gpr-count*)
                 (type u16 *rec-gprs-held*)
                 (type u8 *rec-vgprs* *rec-gpr-bytes* *rec-gpr-stride* *rec-pc-bytes* *rec-nalias*)
                 (type u32 *rec-gpr-base* *rec-fpr-base* *rec-pc-at* *rec-npc-at* *rec-spill-base*))
-       (define-tls *rec-alias* *rec-uses* *rec-alias-regs*
+       (define-tls *rec-alias* *rec-uses* *rec-gpr-first* *rec-alias-regs*
                    *rec-nalias* *rec-gprs* *rec-gpr-count* *rec-gprs-held*
                    *rec-vgprs* *rec-gpr-bytes* *rec-gpr-stride*
                    *rec-gpr-base* *rec-fpr-base* *rec-spill-base*
@@ -57,6 +57,8 @@
          "guest GPR -> its host alias in this block, or 255")
        (defparameter *rec-uses* (make-array ,gprs :element-type '(unsigned-byte 8) :initial-element 0)
          "guest GPR -> uses by the block's native instructions (to choose the hot ones)")
+       (defparameter *rec-gpr-first* (make-array ,gprs :element-type '(unsigned-byte 8) :initial-element 0)
+         "guest GPR -> first touch in this block: 0 untouched, 1 read/partial/cond, 2 unconditional full write")
        (defparameter *rec-alias-regs*
          (make-array ,aliases :element-type '(unsigned-byte 8)
                      :initial-contents ',(append first (make-list (- aliases (length first)) :initial-element 255)))
@@ -789,12 +791,43 @@
   "0 while a glue asks an emitter only whether an instruction is native and what it notes (a32x86.lisp's
    liveness), counting none of its registers")
 
-(defun rec-count (g)
-  "count a use of guest GPR G (the translator's first pass; none for one no
-   host register may hold, a loaded value's among them)"
+(declaim (type u8 *rec-pred-uncond*))
+(define-tls *rec-pred-uncond*)
+(defparameter *rec-pred-uncond* 1
+  "1 when the predicated instruction being counted executes unconditionally, 0 when conditional")
+
+(declaim (notinline rec-gpr-write-sure-p))
+(defun rec-gpr-write-sure-p ()
+  "true when the instruction being counted executes its GPR writes unconditionally"
+  (= *rec-pred-uncond* 1))
+
+(defun rec-gpr-count (g)
+  "count a use of guest GPR G (the translator's first pass) without updating first-touch state"
   (declare (type u16 g))
   (when (and (= *rec-counting* 1) (< g *rec-gprs-held*) (< (aref *rec-uses* g) 255))
     (setf (aref *rec-uses* g) (+ (aref *rec-uses* g) 1)))
+  nil)
+
+(defun rec-gpr-read (g)
+  "note a read or conservative touch of guest GPR G in the first pass"
+  (declare (type u16 g))
+  (when (and (= *rec-counting* 1) (< g *rec-gprs-held*) (= (aref *rec-gpr-first* g) 0))
+    (setf (aref *rec-gpr-first* g) 1))
+  nil)
+
+(defun rec-gpr-write (g)
+  "note an unconditional full-width write of guest GPR G in the first pass"
+  (declare (type u16 g))
+  (when (and (= *rec-counting* 1) (< g *rec-gprs-held*) (= (aref *rec-gpr-first* g) 0))
+    (setf (aref *rec-gpr-first* g) (if (rec-gpr-write-sure-p) 2 1)))
+  nil)
+
+(defun rec-count (g)
+  "count a use of guest GPR G (the translator's first pass; none for one no
+   host register may hold, a loaded value's among them); conservatively marks read-first"
+  (declare (type u16 g))
+  (rec-gpr-count g)
+  (rec-gpr-read g)
   nil)
 
 (defun rec-need-temps (n)
@@ -933,8 +966,10 @@
   nil)
 
 (defun rec-load-hot-entry ()
+  "load active GPR and vector aliases at block entry, skipping JIT GPRs unconditionally written before any read"
   (dotimes (g *rec-gprs-held*)
-    (when (/= (aref *rec-alias* g) +no-reg+)
+    (when (and (/= (aref *rec-alias* g) +no-reg+)
+               (or (= *rec-aot* 1) (/= (aref *rec-gpr-first* g) 2)))
       (rec-load-gpr (aref *rec-alias* g) g)))
   (when (= *rec-aot-frame* 1) (rec-aot-fp-load-frame))
   (rec-vload-entry)
@@ -1895,7 +1930,9 @@
     (defparameter *rec-vtemps-max* 0 "peak vector scratch count for the current block (none)")
     (defparameter *rec-valias-slots* 0 "vector scratch slots held as aliases (none)")
 
-    (defun rec-vbegin-block () nil)
+    (defun rec-vbegin-block ()
+      (dotimes (g *rec-gprs-held*) (setf (aref *rec-gpr-first* g) 0))
+      nil)
     (defun rec-need-vtemps (n) (declare (type u8 n) (ignore n)) nil)
     (defun rec-vcount (g) (declare (type u16 g) (ignore g)) nil)
     (defun rec-vread (g) (declare (type u16 g) (ignore g)) nil)

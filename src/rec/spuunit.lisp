@@ -296,7 +296,7 @@
 (defun spu-unit-start ()
   (setq *rec-counting* 1 *rec-temps-max* 0 *rec-reserved* 0 *rec-gpr-base* (spu-unit-gpr-base) *rec-gpr-bytes* (spu-unit-gpr-bytes) *rec-gpr-stride* (spu-unit-gpr-stride) *rec-spill-base* +spu-unit-spill+ *rec-pc-at* #xFF0 *rec-npc-at* #xFF4
         *rec-spu-at* +spu-program+)
-  (dotimes (g *rec-gprs-held*) (setf (aref *rec-uses* g) 0))
+  (dotimes (g *rec-gprs-held*) (setf (aref *rec-uses* g) 0 (aref *rec-gpr-first* g) 0))
   (rec-vbegin-block)
   nil)
 

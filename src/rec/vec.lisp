@@ -158,7 +158,8 @@
 (defparameter *rec-insn-index* 0 "index of the instruction being translated in its block")
 
 (defun rec-vbegin-block ()
-  "reset per-block 128-bit register, state-slot, and constant use counts and vector scratch peak"
+  "reset per-block GPR first-touch, 128-bit register, state-slot, and constant use counts and vector scratch peak"
+  (dotimes (g *rec-gprs-held*) (setf (aref *rec-gpr-first* g) 0))
   (setq *rec-vtemps-max* 0 *rec-wide* 0 *rec-vcalls* 0 *rec-vloop-scale* 1 *rec-vrp-n* 0
         *rec-vslot-n* 0 *rec-vban-n* 0 *rec-vconst-n* 0)
   (when (= *rec-gpr-bytes* 16)

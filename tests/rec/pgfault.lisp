@@ -73,6 +73,7 @@
       chain-warm
       (mflr 31)
       (li 20 3)
+      (li 26 #x2626)
       chain-loop
       (addi 20 20 -1) (cmpwi 20 0) (bne chain-loop)
       (b chain-store)
@@ -84,6 +85,8 @@
       (li 25 #x5555)
       fault-store
       (stw 21 0 3)
+      ;; write-first hot post-fault GPR r26: aliased without entry load; fault-store must preserve #x2626
+      (li 26 #x0010) (addi 26 26 #x0020) (addi 26 26 #x0030)
       (addi 25 21 #x20)
       (add 22 22 21)
       (add 3 25 22)

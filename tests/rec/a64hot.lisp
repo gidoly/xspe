@@ -272,8 +272,82 @@
         (host-write-string (if (and (= na nb) mem-ok (hot-same-p *ha* *hb*)) " same" " DIFFER"))
         (host-newline)))))
 
+(defmacro define-wf-words ()
+  (flet ((w (name &rest fields) (apply #'isa-encode 'isa.a64::a64 name fields)))
+    `(progn
+       ;; Write-first hot X8 + read-first hot X9 (both aliased; 2x ADD-imm + 1x ADD-reg + BRK):
+       ;; X8 is written before read so its entry load is elided (1 entry load vs 2 in *rf-words*).
+       (declaim (type (simple-array u32 (4)) *wf-words* *rf-words* *rmw-words*))
+       (defparameter *wf-words*
+         (make-array 4 :element-type '(unsigned-byte 32)
+                       :initial-contents (list ,(w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 9 :imm12 1 :sh 0)
+                                               ,(w 'isa.a64::add-addsub-shift-64 :rd 9 :rn 8 :rm 9 :shift 0 :imm6 0)
+                                               ,(w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 2 :sh 0)
+                                               ,(w 'isa.a64::brk :imm16 0))))
+       ;; Read-first hot X8 + read-first hot X9 (identical opcodes and dirty set):
+       ;; both X8 and X9 are read before written so both entry loads are emitted.
+       (defparameter *rf-words*
+         (make-array 4 :element-type '(unsigned-byte 32)
+                       :initial-contents (list ,(w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 1 :sh 0)
+                                               ,(w 'isa.a64::add-addsub-shift-64 :rd 9 :rn 8 :rm 9 :shift 0 :imm6 0)
+                                               ,(w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 2 :sh 0)
+                                               ,(w 'isa.a64::brk :imm16 0))))
+       ;; Partial/RMW hot X8 (MOVK preserves other 48 bits): must classify as read-first (1)
+       (defparameter *rmw-words*
+         (make-array 4 :element-type '(unsigned-byte 32)
+                       :initial-contents (list ,(w 'isa.a64::movk-64 :rd 8 :imm16 #x1234 :hw 1)
+                                               ,(w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 1 :sh 0)
+                                               ,(w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 2 :sh 0)
+                                               ,(w 'isa.a64::brk :imm16 0)))))))
+
+(define-wf-words)
+
+(defun check-wf-case (words expect-first)
+  "translate and run WORDS against a64-run, checking *rec-gpr-first*[8] == EXPECT-FIRST and parity -> block bytes"
+  (declare (type (simple-array u32 (4)) words) (type u8 expect-first))
+  (rec-reset)
+  (dotimes (i 4) (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref words i)))
+  (hot-zero-cpu *ha* +hot-org+)
+  (setf (aref (isa.a64::a64-x *ha*) 8) #x1122334455667788
+        (aref (isa.a64::a64-x *ha*) 9) #x0000000000000064)
+  (let ((na (a64-run *ha* +hot-none+ 100)))
+    (declare (type u32 na))
+    (hot-zero-cpu *hb* +hot-org+)
+    (setf (aref (isa.a64::a64-x *hb*) 8) #x1122334455667788
+          (aref (isa.a64::a64-x *hb*) 9) #x0000000000000064)
+    (let* ((nb (rec-run *hb* +hot-none+ 100))
+           (first8 (aref *rec-gpr-first* 8))
+           (alias8 (aref *rec-alias* 8))
+           (bytes *rec-pos*))
+      (declare (type u32 nb bytes) (type u8 first8 alias8))
+      (when (or (/= na nb) (not (hot-same-p *ha* *hb*))
+                (= alias8 +no-reg+) (/= first8 expect-first))
+        (host-write-string "FAIL gpr-write-first: first=") (host-write-udec first8)
+        (host-write-string " expect=") (host-write-udec expect-first)
+        (host-write-string " alias=") (host-write-udec alias8)
+        (host-write-string " same=") (host-write-udec (if (hot-same-p *ha* *hb*) 1 0))
+        (host-newline)
+        (return-from check-wf-case 0))
+      bytes)))
+
+(defun run-gpr-write-first ()
+  "verify GPR write-first entry-load elision (code size shrink + RMW/read-first soundness) -> T on pass"
+  (let ((bwf (check-wf-case *wf-words* 2))
+        (brf (check-wf-case *rf-words* 1))
+        (brmw (check-wf-case *rmw-words* 1)))
+    (declare (type u32 bwf brf brmw))
+    (when (or (= bwf 0) (= brf 0) (= brmw 0) (>= bwf brf))
+      (host-write-string "FAIL gpr-write-first bytes: wf=") (host-write-udec bwf)
+      (host-write-string " rf=") (host-write-udec brf)
+      (host-write-string " rmw=") (host-write-udec brmw)
+      (host-newline)
+      (return-from run-gpr-write-first nil))
+    t))
+
 (define-entry main "main" ()
   (host-wmem-reserve 39)
+  ;; 0. GPR write-first entry-load elision (size reduction + RMW/read-first parity)
+  (unless (run-gpr-write-first) (return-from main 1))
   ;; 1. Polymorphic BLR/RET/BR indirect branch loop (cold, warm, budgeted)
   (rec-reset)
   (poly-load (aref *poly-words* 22))

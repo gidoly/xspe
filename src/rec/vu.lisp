@@ -683,7 +683,7 @@
   "the first pass over the block's N pairs: the registers their plans use, the temporaries they take, the VF the
    frame copies kept in the state; then the hot registers chosen (REC-CHOOSE-HOT)"
   (declare (type u32 n))
-  (dotimes (g *rec-gprs-held*) (setf (aref *rec-uses* g) 0))
+  (dotimes (g *rec-gprs-held*) (setf (aref *rec-uses* g) 0 (aref *rec-gpr-first* g) 0))
   (dotimes (g 16) (setf (aref *vu-rec-gsegs* g) 0 (aref *vu-rec-glast* g) 0))
   (dotimes (k +rec-vslot-max+) (setf (aref *vu-rec-vsegs* k) 0 (aref *vu-rec-vlast* k) 0))
   (setq *rec-temps-max* 0 *rec-counting* 1 *vu-rec-gseg* 1 *vu-rec-vseg* 1)

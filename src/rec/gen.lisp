@@ -2384,7 +2384,7 @@
             (setq root (funcall post-root root kind want #'new-var #'emit)))
           (values (nreverse forms) root (nreverse vars))))))
 
-  (defun gen-variant (writes &optional cold-exact-p)
+  (defun gen-variant (writes &optional cold-exact-p conservative-p)
     "-> the forms that emit the variant's WRITES ((target . plan) ...), the
      forms that count its registers, and its variables, its operands in
      WRITES-ORDER's order. A (:gpr-then n) write (a VR4300's high half from
@@ -2392,9 +2392,9 @@
      after the others' commits"
     (multiple-value-bind (order ordered fits plan) (writes-order writes)
       (declare (ignore fits))
-      (with-operand-order (order) (gen-variant-1 ordered plan cold-exact-p))))
+      (with-operand-order (order) (gen-variant-1 ordered plan cold-exact-p conservative-p))))
 
-  (defun gen-variant-1 (writes &optional (plan :compute) cold-exact-p)
+  (defun gen-variant-1 (writes &optional (plan :compute) cold-exact-p conservative-p)
     "GEN-VARIANT in the operand order bound"
     (let* ((writes (writes-pool-operands writes))
            (calls (remove-if-not (lambda (w) (eq (caar w) :call)) writes))
@@ -2579,12 +2579,23 @@
               (push `(setq ,slow ,(if (eq trap-kind :v128) `(rec-vtrap-check ,trap-root) `(rec-trap-check ,trap-root))) emit)
               (push (if (eq trap-kind :v128) `(rec-vtemp-free ,trap-root 255) `(rec-temp-free ,trap-root 255)) emit)
               (setq trap-tested t)))))
-      (let* ((gprs (remove-duplicates
-                    (append (loop for w in writes
-                                  when (and (member (caar w) '(:gpr :gpr-then :gpr-seq)) (eq (plan-kind (car w) (cdr w)) :i64))
-                                    collect (second (car w))
-                                  when (and (eq (caar w) :rf) (gen-join (second (car w)))) collect (third (car w)))
-                            (mapcan (lambda (w) (plan-gprs (cdr w) (plan-kind (car w) (cdr w)) :i64)) writes))))
+      (let* ((gpr-reads (remove-duplicates
+                         (append (loop for w in writes
+                                       when (and (member (caar w) '(:gpr-then :gpr-seq)) (eq (plan-kind (car w) (cdr w)) :i64))
+                                         collect (second (car w))
+                                       when (and (eq (caar w) :gpr) (eq (plan-kind (car w) (cdr w)) :i64)
+                                                 (plan-same (cdr w) (car w)))
+                                         collect (second (car w))
+                                       when (and (eq (caar w) :rf) (gen-join (second (car w)))) collect (third (car w)))
+                                 (mapcan (lambda (w) (plan-gprs (cdr w) (plan-kind (car w) (cdr w)) :i64)) writes))
+                         :test #'equal))
+             (gpr-writes (remove-duplicates
+                          (loop for w in writes
+                                when (and (eq (caar w) :gpr) (eq (plan-kind (car w) (cdr w)) :i64)
+                                          (not (plan-same (cdr w) (car w))))
+                                  collect (second (car w)))
+                          :test #'equal))
+             (gprs (remove-duplicates (append gpr-writes gpr-reads) :test #'equal))
              (vreads (remove-duplicates
                       (mapcan (lambda (w) (plan-gprs (cdr w) (plan-kind (car w) (cdr w)) :v128)) writes)))
              (vwrites (remove-duplicates
@@ -2722,9 +2733,14 @@
                                       (if (find :field writes :key #'caar) 1 0)
                                       staged))
                   (rec-need-vtemps ,(if share (getf (cdr share) :vtemps) (writes-temps writes :v128)))
-                  ,@(mapcar (lambda (g) `(rec-count ,g)) gprs)
+                  ,@(mapcar (lambda (g) `(rec-gpr-count ,g)) gprs)
+                  ,@(if (or trap calls conservative-p)
+                        (mapcar (lambda (g) `(rec-gpr-read ,g)) gprs)
+                        (append (mapcar (lambda (g) `(rec-gpr-read ,g)) gpr-reads)
+                                (mapcar (lambda (g) `(rec-gpr-write ,g))
+                                        (set-difference gpr-writes gpr-reads :test #'equal))))
                   ,@(mapcar (lambda (g) `(rec-vcount ,g)) vgprs)
-                  ,@(if (or trap calls)
+                  ,@(if (or trap calls conservative-p)
                         (mapcar (lambda (g) `(rec-vread ,g)) vgprs)
                         (append (mapcar (lambda (g) `(rec-vread ,g)) vreads)
                                 (mapcar (lambda (g) `(rec-vwrite ,g)) vwrites)))
@@ -3218,7 +3234,7 @@
                                      (contract (some #'isel::contract-guard-p (second v)))
                                      (mode-pre (gen-variant-mode-prefix v))
                                      (fb-count (when fallback
-                                                 (multiple-value-bind (fe fc fv) (gen-variant (third fallback))
+                                                 (multiple-value-bind (fe fc fv) (gen-variant (third fallback) nil t)
                                                    (declare (ignore fe fv))
                                                    fc))))
                                  `((and ,@(variant-cond-guards v))
