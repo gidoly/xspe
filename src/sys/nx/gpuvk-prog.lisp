@@ -51,18 +51,28 @@
           ((= stage (gfx-code shade-stage fragment)) (if (/= (logand stages #x10) 0) 1 0))
           (t 0))))
 
-(defun mx-vk-shfl-ok-p (stage)
-  "1 when the device supports subgroup shuffle in STAGE with subgroupSize >= 32 (VkPhysicalDeviceVulkan11Properties)"
-  (declare (type (unsigned-byte 8) stage))
+(defun mx-vk-subgroup-op-ok-p (stage feat-bit)
+  "1 when the device supports subgroup FEAT-BIT in STAGE with subgroupSize >= 32 (VkPhysicalDeviceVulkan11Properties)"
+  (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 32) feat-bit))
   (let ((ops (isa.vk:vk-limit-rt isa.vk::subgroup-supported-operations))
         (stages (isa.vk:vk-limit-rt isa.vk::subgroup-supported-stages))
         (sg-sz (isa.vk:vk-limit-rt isa.vk::subgroup-size)))
     (declare (type (unsigned-byte 64) ops stages sg-sz))
-    (cond ((or (= (logand ops #x10) 0) (< sg-sz 32)) 0)                      ; VK_SUBGROUP_FEATURE_SHUFFLE_BIT
+    (cond ((or (= (logand ops feat-bit) 0) (< sg-sz 32)) 0)
           ((= stage (gfx-code shade-stage vertex))   (if (/= (logand stages #x01) 0) 1 0)) ; VK_SHADER_STAGE_VERTEX_BIT
           ((= stage (gfx-code shade-stage fragment)) (if (/= (logand stages #x10) 0) 1 0)) ; VK_SHADER_STAGE_FRAGMENT_BIT
           ((= stage (gfx-code shade-stage compute))  (if (/= (logand stages #x20) 0) 1 0)) ; VK_SHADER_STAGE_COMPUTE_BIT
           (t 0))))
+
+(defun mx-vk-shfl-ok-p (stage)
+  "1 when the device supports VK_SUBGROUP_FEATURE_SHUFFLE_BIT (#x10) in STAGE with subgroupSize >= 32"
+  (declare (type (unsigned-byte 8) stage))
+  (mx-vk-subgroup-op-ok-p stage #x10))
+
+(defun mx-vk-ballot-ok-p (stage)
+  "1 when the device supports VK_SUBGROUP_FEATURE_BALLOT_BIT (#x08) in STAGE with subgroupSize >= 32"
+  (declare (type (unsigned-byte 8) stage))
+  (mx-vk-subgroup-op-ok-p stage #x08))
 
 (defun mx-vk-stage-unit-range (stage)
   "the texture units (values base count) of Maxwell shader STAGE on the Vulkan presenter. A fragment program has all 20
@@ -127,15 +137,18 @@
                                (mx-load-shader-parts a b half (,(slot "CODE") x)
                                                      (,(slot "PART-ENTRY") x) (,(slot "PART-END") x)))))
                  (let ((prev-shfl isel:*gs-allow-shfl*)
+                       (prev-ballot isel:*gs-allow-ballot*)
                        (so-armed (if (and (= stage (gfx-code shade-stage vertex))
                                           (/= (gfx-ref *mx-gfx* stream-out enable) 0))
                                      (grv-so-load-from-gfx *mx-gfx* (,(slot "IFACE") x))
                                      0))
                        (n 0))
-                   (declare (type (unsigned-byte 32) prev-shfl so-armed n) (ignorable so-armed))
+                   (declare (type (unsigned-byte 32) prev-shfl prev-ballot so-armed n) (ignorable so-armed))
                    (setq isel:*gs-allow-shfl* (mx-vk-shfl-ok-p stage)
+                         isel:*gs-allow-ballot* (mx-vk-ballot-ok-p stage)
                          n (,(slot "TRANSLATE-PARTS") x 0)
-                         isel:*gs-allow-shfl* prev-shfl)
+                         isel:*gs-allow-shfl* prev-shfl
+                         isel:*gs-allow-ballot* prev-ballot)
                    (grv-so-clear)
                    ;; Content-hash reuse: if a pre-translated or cross-VA entry matches (hash, stage, key),
                    ;; adopt it directly and skip SPIR-V interface adaptation + vkCreateShaderModule.
@@ -280,11 +293,15 @@
                    (setf (,(slot "PARTS") x) 1
                          (aref (,(slot "PART-ENTRY") x) 0) 0
                          (aref (,(slot "PART-END") x) 0) loaded)
-                   (let ((prev-shfl isel:*gs-allow-shfl*) (n 0))
-                     (declare (type (unsigned-byte 32) prev-shfl n))
+                   (let ((prev-shfl isel:*gs-allow-shfl*)
+                         (prev-ballot isel:*gs-allow-ballot*)
+                         (n 0))
+                     (declare (type (unsigned-byte 32) prev-shfl prev-ballot n))
                      (setq isel:*gs-allow-shfl* (mx-vk-shfl-ok-p stage)
+                           isel:*gs-allow-ballot* (mx-vk-ballot-ok-p stage)
                            n (,(slot "TRANSLATE-PARTS") x 0)
-                           isel:*gs-allow-shfl* prev-shfl)
+                           isel:*gs-allow-shfl* prev-shfl
+                           isel:*gs-allow-ballot* prev-ballot)
                      (when (/= n 0)
                        (setq n (present:present-spv-rebind-table (,(slot "SH") x) (,(slot "WORDS") x) n)))
                      (unless (= n 0)

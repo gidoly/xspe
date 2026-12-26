@@ -24,3 +24,6 @@ cs_sust_two_slots_same_type: 223 words, hash 356CD7F3
 refuse_sust_int_fmt: refused why 3 (ok)
 refuse_sust_bad_dim: refused why 3 (ok)
 refuse_sust_dim_mismatch: refused why 3 (ok)
+cs_vote_ballot: 324 words, hash EE017AE3
+refuse_vote_ballot_disallowed: refused why 2 (ok)
+fs_vote_ballot: 282 words, hash 25AB551F

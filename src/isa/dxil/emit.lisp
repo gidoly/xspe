@@ -174,7 +174,9 @@
 (defconstant +ty-rwtex2darray-ptr+        103)
 (defconstant +ty-rwtex3d-struct+          104) ; %class.RWTexture3D<vector<float, 4> >
 (defconstant +ty-rwtex3d-ptr+             105)
-(defconstant +ty-gfx-ext-count+           106)
+(defconstant +ty-fouri32+                 106) ; dx.types.fouri32 = { i32, i32, i32, i32 }
+(defconstant +ty-fn-ballot+               107) ; waveActiveBallot : fouri32 (i32, i1)
+(defconstant +ty-gfx-ext-count+           108)
 (defconstant +ty-fn-stream+               +ty-gfx-ext-count+) ; emitStream / cutStream : void (i32, i8) (GS only)
 (defconstant +ty-gfx-gs-count+            (+ +ty-gfx-ext-count+ 1))
 (defconstant +ty-lds-arr+               +ty-gfx-ext-count+)       ; [lds-dwords x i32] (when lds-dwords > 0)
@@ -232,7 +234,8 @@
 (defconstant +dfn-primitive-id+         45)
 (defconstant +dfn-sample-index+         46)
 (defconstant +dfn-texturestore+         47)
-(defconstant +dfn-count+                48)
+(defconstant +dfn-wave-ballot+          48)
+(defconstant +dfn-count+                49)
 
 ;; SM 6.0 GS & wave/quad/sample/surface dx.op.* opcodes (kept here because src/isa/dxil/gen/ops.lisp is gated by Rule 4)
 (defconstant +dxop-texturestore+         67)
@@ -243,6 +246,7 @@
 (defconstant +dxop-gs-instance-id+       100)
 (defconstant +dxop-primitive-id+         108)
 (defconstant +dxop-wave-get-lane-index+  111)
+(defconstant +dxop-wave-active-ballot+   116)
 (defconstant +dxop-wave-readlane+        117)
 (defconstant +dxop-quad-read-lane-at+    122)
 (defconstant +dxop-quad-op+              123)
@@ -1425,6 +1429,28 @@
   (setf (dxm-has-ext m) 1 (dxm-uses-wave m) 1)
   (dxil-emit-dxop2 m +dfn-wave-readlane+ +ty-fn-b2i+ +dxop-wave-readlane+ val lane))
 
+(defun dxil-emit-wave-active-ballot (m cond)
+  "Emit SM 6.0 dx.op.waveActiveBallot (opcode 116) returning %dx.types.fouri32."
+  (declare (type dxil-module m) (type (unsigned-byte 32) cond))
+  (setf (dxm-has-ext m) 1 (dxm-uses-wave m) 1)
+  (dxil-emit-dxop1 m +dfn-wave-ballot+ +ty-fn-ballot+ +dxop-wave-active-ballot+ cond))
+
+(defun dxil-emit-wave-ballot-word (m val)
+  "Emit Wave64/Wave128-safe 32-lane sub-warp ballot of (VAL /= 0) via dx.op.waveActiveBallot."
+  (declare (type dxil-module m) (type (unsigned-byte 32) val))
+  (let* ((cond (dxil-emit-cmp2 m +icmp-ne+ +ty-i1+ val (dxil-const-i32 m 0)))
+         (mask (dxil-emit-wave-active-ballot m cond))
+         (lane (dxil-emit-wave-get-lane-index m))
+         (word (dxil-emit-binop m +binop-lshr+ +ty-i32+ lane (dxil-const-i32 m 5)))
+         (r0 (dxil-emit-extractval m +ty-i32+ mask 0))
+         (r1 (dxil-emit-select m +ty-i32+ (dxil-emit-cmp2 m +icmp-eq+ +ty-i1+ word (dxil-const-i32 m 1))
+                               (dxil-emit-extractval m +ty-i32+ mask 1) r0))
+         (r2 (dxil-emit-select m +ty-i32+ (dxil-emit-cmp2 m +icmp-eq+ +ty-i1+ word (dxil-const-i32 m 2))
+                               (dxil-emit-extractval m +ty-i32+ mask 2) r1)))
+    (declare (type (unsigned-byte 32) cond mask lane word r0 r1 r2))
+    (dxil-emit-select m +ty-i32+ (dxil-emit-cmp2 m +icmp-eq+ +ty-i1+ word (dxil-const-i32 m 3))
+                      (dxil-emit-extractval m +ty-i32+ mask 3) r2)))
+
 (defun dxil-emit-emit-stream (m stream)
   "Emit SM 6.0 dx.op.emitStream (opcode 97) for GS output STREAM."
   (declare (type dxil-module m) (type (unsigned-byte 8) stream))
@@ -1729,6 +1755,10 @@
       (dxil-rec-str m +type-struct-name+ "class.RWTexture3D<vector<float, 4> >")
       (dxil-rec2 m +type-struct-named+ 0 +ty-v4f32+)
       (dxil-rec2 m +type-pointer+ +ty-rwtex3d-struct+ 0)
+      ;; 106: dx.types.fouri32 = { i32, i32, i32, i32 }; 107: waveActiveBallot : fouri32 (i32, i1)
+      (dxil-rec-str m +type-struct-name+ "dx.types.fouri32")
+      (dxil-rec5 m +type-struct-named+ 0 +ty-i32+ +ty-i32+ +ty-i32+ +ty-i32+)
+      (dxil-rec4 m +type-function+ 0 +ty-fouri32+ +ty-i32+ +ty-i1+)
       (when gs-p
         ;; +ty-fn-stream+: emitStream / cutStream : void (i32, i8)
         (dxil-rec4 m +type-function+ 0 +ty-void+ +ty-i32+ +ty-i8+))
@@ -1783,6 +1813,7 @@
     (45 +ty-fn-u0i+)
     (46 +ty-fn-u0i+)
     (47 +ty-fn-texstore+)
+    (48 +ty-fn-ballot+)
     (t +ty-fn-u1i+)))
 
 (defun dxil-fn-attr-of (slot)
@@ -1801,7 +1832,8 @@
          (= slot +dfn-storeoutput+) (= slot +dfn-storeoutput-i32+)
          (= slot +dfn-discard+)
          (= slot +dfn-emit-stream+) (= slot +dfn-cut-stream+) (= slot +dfn-emit-then-cut-stream+)
-         (= slot +dfn-quad-read-lane+) (= slot +dfn-quad-op+) (= slot +dfn-wave-readlane+)) 3)
+         (= slot +dfn-quad-read-lane+) (= slot +dfn-quad-op+) (= slot +dfn-wave-readlane+)
+         (= slot +dfn-wave-ballot+)) 3)
     (t 1)))
 
 (defun dxil-emit-fn-name (m slot vid)
@@ -1854,7 +1886,8 @@
     (44 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.gsInstanceID.i32"))
     (45 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.primitiveID.i32"))
     (46 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.sampleIndex.i32"))
-    (47 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.textureStore.f32")))
+    (47 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.textureStore.f32"))
+    (48 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.waveActiveBallot")))
   0)
 
 (defun dxil-resolve-vref (m vref cst-base)

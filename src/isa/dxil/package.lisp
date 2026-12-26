@@ -38,7 +38,7 @@
     #:dxil-emit-emit-stream #:dxil-emit-cut-stream #:dxil-emit-emit-then-cut-stream
     #:dxil-emit-gs-instance-id #:dxil-emit-primitive-id
     #:dxil-emit-alloca #:dxil-emit-alloca-local #:dxil-emit-gep-local #:dxil-emit-gep-lds #:dxil-emit-load #:dxil-emit-store
-    #:dxil-emit-wave-readlane
+    #:dxil-emit-wave-readlane #:dxil-emit-wave-active-ballot #:dxil-emit-wave-ballot-word
     #:dxil-emit-br #:dxil-emit-br-cond #:dxil-emit-ret-void #:dxil-begin-block
     #:dxil-patch-arg
     #:dxil-emit-extractval #:dxil-emit-dxop1

@@ -19,5 +19,9 @@ warp shfl ops: ok
 warp shfl deriv flag: ok
 warp shfl limit refused: ok
 pred shfl refused: ok
+warp vote ok: ok
+warp vote no deriv: ok
+warp vote ballot limit refused: ok
+pred vote refused: ok
 sm53quad: ok
 [exit 0]

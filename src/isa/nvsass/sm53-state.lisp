@@ -22,8 +22,9 @@
 ;;;; own lane only (REG, PRED, CC's fields, LOCAL-WORD) and the shared state,
 ;;;; so it is one lane's semantics, which isel reads as it is. SHFL reads
 ;;;; another lane: the warp step keeps each running lane's Ra from before the
-;;;; instruction (*SM53-SHFL-RA*, *SM53-SHFL-LANES*). VOTE and BAR are one
-;;;; lane's.
+;;;; instruction (*SM53-SHFL-RA*, *SM53-SHFL-LANES*). VOTE also aggregates
+;;;; across active warp lanes (*SHADE-WARP-LANES*, *SHADE-WARP-VALS*); BAR is
+;;;; one lane's.
 ;;;;
 ;;;; Control flow (flow.lisp): each lane has its own pc and its own copy
 ;;;; of the reconvergence stack (CRS: SSY, PBK, PCNT, PEXIT, CAL and PRET

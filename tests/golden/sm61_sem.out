@@ -100,18 +100,26 @@ ald.128 a[0x80]: R23             40800000
 ald a[R19 + 4]                   40000000
 ast.64 a[0x70]: a[0x74]          40000000
 ald.o a[0x70]                    3F800000
-ald of a vertex: refused         00000003
+ald of a vertex: ok              00000000
+ald rd==rc vtx 1 word 0          00010020
+ald rd==rc vtx 1 word 1          00010021
+ald.o of a vertex: refused       00000003
 ald past 0x3fc: refused          00000003
 ipa.constant a[0x88]             40400000
 ipa.multiply 4 x 2               41000000
 ipa.sat 2                        3F800000
 ipa.idx a[R19 + 8]               40400000
+ipa.offset a[0x88]               40400000
+ipa.sample3: refused             00000003
 ipa.sc: refused                  00000003
-out.emit: refused                00000003
+out.emit: ok                     00000000
+out.emit: rd=0                   00000000
 s2r laneid                       00000005
 s2r ltmask                       0000001F
 s2r gtmask                       FFFFFFC0
 s2r tid.x                        00000007
+s2r wscalefactor.xy              3F800000
+s2r wscalefactor.z               3F800000
 pixld.covmask                    0000000F
 pixld.my_index                   00000002
 pixld 6: illegal                 00000001
@@ -263,6 +271,19 @@ vote.any !P0 mask                00000000
 vote.any !P0 P2                  00000000
 vote.eq !P0 P3                   00000001
 vote mode 3: refused             00000003
+warp vote.all mixed mask         00000009
+warp vote.all mixed P1           00000000
+warp vote.any mixed P2           00000001
+warp vote.eq mixed P3            00000000
+warp vote.all uniform mask       0000000B
+warp vote.all uniform P1         00000001
+warp vote.eq uniform P3          00000001
+warp vote.any !P0 mask           00000002
+warp vote.any !P0 P1             00000001
+warp vote.all Pd==Pa mask        00000009
+warp vote.all Pd==Pa P0          00000000
+warp @P4 vote.all active mask    00000009
+warp @P4 vote.all skipped lane   00000000
 shfl.idx imm: rd                 CAFE0001
 shfl.idx imm: P0                 00000001
 shfl.up reg oob: P1              00000000
@@ -315,6 +336,10 @@ bfi.cc 32 bits zero clears C/O   00000001
 i2i.cc clears C/O                00000000
 pset.cc clears C/O               00000002
 cset.cc clears C/O               00000002
+hadd2.merge_h0 keeps H1          56784000
+hadd2.merge_h1 keeps H0          45001234
+hadd2.neg_b opposite sign        4500C000
+tld4s.aoffi.dc c0                01215B66
 257 encodings, 257 with semantics
 PASS
 [exit 0]

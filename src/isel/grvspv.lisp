@@ -299,7 +299,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(grvspv-compile grvspv-compile-stage grvspv-compile-iface grvspv-compile-spvxl grvspv-compile-vs grvspv-compile-gs grvspv-compile-fs
-            *gs-iface* *gs-use-iface* *gs-harness* *gs-nan-preserve* *gs-denorm-preserve* *gs-allow-fpow* *gs-allow-shfl*
+            *gs-iface* *gs-use-iface* *gs-harness* *gs-nan-preserve* *gs-denorm-preserve* *gs-allow-fpow* *gs-allow-shfl* *gs-allow-ballot*
             *gs-sb-set* *gs-sb-base* *gs-sb-readonly* *gs-sb-flat* *gs-const-pool-data* *gs-const-pool-words*
             *gs-priv-words* *gs-raster-mem-bits* *gs-int64* *gs-float64* *gs-cap-cube-arr* *gs-img-set* *gs-img-base*
             *gs-lds-dwords* *gs-local-x* *gs-local-y* *gs-local-z* *gs-approx*
@@ -332,10 +332,10 @@
                *gs-glsl* *gs-t-void* *gs-t-fn* *gs-t-u32* *gs-t-i32* *gs-t-u64* *gs-t-bool* *gs-t-f32* *gs-t-f64* *gs-t-v2f32*
                *gs-t-v3f32* *gs-t-v4f32* *gs-t-v2u32* *gs-t-v3u32* *gs-t-v4u32* *gs-t-v4i32* *gs-t-pair* *gs-p-sb-u32* *gs-p-uni-u32*
                *gs-p-uni-v4f32* *gs-p-uni-f32* *gs-p-in-v3u32* *gs-p-in-v4f32* *gs-p-in-v2f32* *gs-p-in-f32* *gs-p-in-bool*
-               *gs-p-in-u32* *gs-p-in-arr-v4f32* *gs-p-in-arr-f32* *gs-p-out-v4f32* *gs-p-out-f32* *gs-p-out-u32* *gs-p-img-u32* *gs-params* *gs-wgid* *gs-lid* *gs-gid* *gs-sg-lid* *gs-cap-shfl* *gs-harness-sb* *gs-p-harness-u32*
+               *gs-p-in-u32* *gs-p-in-arr-v4f32* *gs-p-in-arr-f32* *gs-p-out-v4f32* *gs-p-out-f32* *gs-p-out-u32* *gs-p-img-u32* *gs-params* *gs-wgid* *gs-lid* *gs-gid* *gs-sg-lid* *gs-cap-shfl* *gs-cap-ballot* *gs-harness-sb* *gs-p-harness-u32*
                *gs-clip-var* *gs-stage* *gs-use-iface* *gs-harness* *gs-nan-preserve* *gs-denorm-preserve* *gs-denorm*
                *gs-spvxl* *gs-fma* *gs-cap-fma* *gs-cap-subgroup* *gs-cap-quad* *gs-cap-mv* *gs-cap-streams* *gs-cap-geom-psize* *gs-relaxed* *gs-reconverge* *gs-sb-clamp* *gs-cbank-set* *gs-cbank-range*
-               *gs-allow-fpow* *gs-allow-shfl* *gs-depth-out* *gs-clip-cap* *gs-demote* *gs-cap-1d* *gs-cap-img1d* *gs-cap-cube-arr*
+               *gs-allow-fpow* *gs-allow-shfl* *gs-allow-ballot* *gs-depth-out* *gs-clip-cap* *gs-demote* *gs-cap-1d* *gs-cap-img1d* *gs-cap-cube-arr*
                *gs-cap-query* *gs-cap-ext-img* *gs-last-deriv* *gs-sb-readonly* *gs-sb-flat* *gs-const-pool-words* *gs-priv-words*
                *gs-pool-var* *gs-priv-var* *gs-p-priv-u32* *gs-raster-mem-bits* *gs-rmem-img* *gs-rmem-var*
                *gs-rout-img* *gs-rout-var* *gs-color-in-var* *gs-color-in-img*
@@ -369,7 +369,7 @@
   *gs-p-sb-u32* *gs-p-uni-u32* *gs-p-uni-v4f32* *gs-p-uni-f32*
   *gs-p-in-v3u32* *gs-p-in-v4f32* *gs-p-in-v2f32* *gs-p-in-f32* *gs-p-in-bool* *gs-p-in-u32*
   *gs-p-in-arr-v4f32* *gs-p-in-arr-f32* *gs-p-out-v4f32* *gs-p-out-f32* *gs-p-out-u32* *gs-p-img-u32*
-  *gs-params* *gs-wgid* *gs-lid* *gs-gid* *gs-sg-lid* *gs-cap-shfl* *gs-harness-sb* *gs-p-harness-u32* *gs-clip-var* *gs-use-iface* *gs-harness* *gs-allow-fpow*
+  *gs-params* *gs-wgid* *gs-lid* *gs-gid* *gs-sg-lid* *gs-cap-shfl* *gs-cap-ballot* *gs-harness-sb* *gs-p-harness-u32* *gs-clip-var* *gs-use-iface* *gs-harness* *gs-allow-fpow*
   *gs-denorm* *gs-spvxl* *gs-fma* *gs-cap-fma* *gs-cap-subgroup* *gs-cap-quad* *gs-cap-mv* *gs-cap-streams* *gs-cap-geom-psize* *gs-relaxed* *gs-reconverge* *gs-sb-clamp* *gs-cbank-range*
   *gs-depth-out* *gs-clip-cap* *gs-demote* *gs-cap-1d* *gs-cap-img1d* *gs-cap-cube-arr* *gs-cap-query* *gs-cap-ext-img* *gs-last-deriv*
   *gs-sb-readonly* *gs-sb-flat* *gs-const-pool-words* *gs-priv-words* *gs-pool-var* *gs-priv-var* *gs-p-priv-u32*
@@ -377,6 +377,7 @@
   *gs-color-in-var* *gs-color-in-img* *gs-img-set* *gs-lds-dwords* *gs-lds-var* *gs-p-wg-u32*
   *gs-local-x* *gs-local-y* *gs-local-z* *gs-origin-bottom*)
 (defparameter *gs-allow-shfl* 1 "1 when subgroup shuffle (OpGroupNonUniformShuffle) is supported on the target")
+(defparameter *gs-allow-ballot* 1 "1 when subgroup ballot (OpGroupNonUniformBallot, VK_SUBGROUP_FEATURE_BALLOT_BIT #x08 + subgroupSize >= 32) is supported on the target")
 (defparameter *gs-stage* (gfx-code shade-stage compute) "current stage (shade-stage code)")
 (defparameter *gs-nan-preserve* 1 "1: emit SignedZeroInfNanPreserve for f32 when *GS-FLOAT* is 1")
 (defparameter *gs-denorm-preserve* 1 "1: emit DenormPreserve for f32 when *GS-FLOAT* is 1")
@@ -1570,30 +1571,25 @@
           ((= k (grv-kind "lane-id"))
            (setf (aref *gs-id* x)
                  (isa.spirv:spv-op m isa.spirv::OpBitwiseAnd *gs-t-u32* :new (gs-sg-lane-id) (gs-u32 31))))
+          ((= k (grv-kind "ballot"))
+           (if (= *gs-allow-ballot* 0) (gs-refuse 2 k)
+               (progn (setq *gs-cap-ballot* 1)
+                      (setf (aref *gs-id* x) (isa.spirv:spv-emit-ballot-word m *gs-t-u32* (gs-v4u32) *gs-t-bool* (gs-val (grv-arg-of x 0)) (gs-sg-lane-id) (gs-u32 0) (gs-u32 1) (gs-u32 2) (gs-u32 3) (gs-u32 5))))))
           ((= k (grv-kind "shfl"))
-           (if (= *gs-allow-shfl* 0)
-               (gs-refuse 2 k)
-               (progn
-                 (setq *gs-cap-shfl* 1)
+           (if (= *gs-allow-shfl* 0) (gs-refuse 2 k)
+               (let* ((base (isa.spirv:spv-op m isa.spirv::OpBitwiseAnd *gs-t-u32* :new (gs-sg-lane-id) (gs-u32 #xFFFFFFE0)))
+                      (off (isa.spirv:spv-op m isa.spirv::OpBitwiseAnd *gs-t-u32* :new (gs-val (grv-arg-of x 1)) (gs-u32 31)))
+                      (idx (isa.spirv:spv-op m isa.spirv::OpBitwiseOr *gs-t-u32* :new base off)))
+                 (declare (type u32 base off idx)) (setq *gs-cap-shfl* 1)
                  (when (= *gs-stage* (gfx-code shade-stage fragment)) (setf (sif-derivatives *gs-iface*) 1))
-                 (let* ((base (isa.spirv:spv-op m isa.spirv::OpBitwiseAnd *gs-t-u32* :new
-                                                (gs-sg-lane-id) (gs-u32 #xFFFFFFE0)))
-                        (off (isa.spirv:spv-op m isa.spirv::OpBitwiseAnd *gs-t-u32* :new
-                                               (gs-val (grv-arg-of x 1)) (gs-u32 31)))
-                        (idx (isa.spirv:spv-op m isa.spirv::OpBitwiseOr *gs-t-u32* :new base off)))
-                   (declare (type u32 base off idx))
-                   (setf (aref *gs-id* x)
-                         (isa.spirv:spv-op m isa.spirv::OpGroupNonUniformShuffle *gs-t-u32* :new
-                                           (gs-u32 3) (gs-val (grv-arg-of x 0)) idx))))))
+                 (setf (aref *gs-id* x) (isa.spirv:spv-op m isa.spirv::OpGroupNonUniformShuffle *gs-t-u32* :new (gs-u32 3) (gs-val (grv-arg-of x 0)) idx)))))
           ((or (= k (grv-kind "quad-swap")) (= k (grv-kind "quad-bcast")))
            (setq *gs-cap-quad* 1)
            (when (= *gs-stage* (gfx-code shade-stage fragment)) (setf (sif-derivatives *gs-iface*) 1))
            (setf (aref *gs-id* x)
                  (if (= k (grv-kind "quad-swap"))
-                     (isa.spirv:spv-op m isa.spirv::OpGroupNonUniformQuadSwap *gs-t-u32* :new
-                                       (gs-u32 3) (gs-val (grv-arg-of x 0)) (gs-u32 (grv-imm-of x)))
-                     (isa.spirv:spv-op m isa.spirv::OpGroupNonUniformQuadBroadcast *gs-t-u32* :new
-                                       (gs-u32 3) (gs-val (grv-arg-of x 0)) (gs-u32 (grv-imm-of x))))))
+                     (isa.spirv:spv-op m isa.spirv::OpGroupNonUniformQuadSwap *gs-t-u32* :new (gs-u32 3) (gs-val (grv-arg-of x 0)) (gs-u32 (grv-imm-of x)))
+                     (isa.spirv:spv-op m isa.spirv::OpGroupNonUniformQuadBroadcast *gs-t-u32* :new (gs-u32 3) (gs-val (grv-arg-of x 0)) (gs-u32 (grv-imm-of x))))))
           ((= k (grv-kind "load"))
            (let ((b (grv-imm-of x)) (addr (grv-arg-of x 1)))
              (declare (type u32 b addr))
@@ -1791,7 +1787,7 @@
           *gs-t-i32* 0 *gs-t-v2f32* 0 *gs-t-v3f32* 0 *gs-t-v4f32* 0 *gs-t-v2u32* 0 *gs-t-v3u32* 0 *gs-t-v4u32* 0 *gs-t-v4i32* 0
           *gs-t-pair* 0 *gs-t-u64* 0 *gs-t-f64* 0 *gs-p-sb-u32* 0 *gs-p-uni-u32* 0 *gs-p-uni-v4f32* 0 *gs-p-uni-f32* 0
           *gs-p-in-v3u32* 0 *gs-p-in-v4f32* 0 *gs-p-in-v2f32* 0 *gs-p-in-f32* 0 *gs-p-in-bool* 0 *gs-p-in-u32* 0
-          *gs-p-in-arr-v4f32* 0 *gs-p-in-arr-f32* 0 *gs-p-out-v4f32* 0 *gs-p-out-f32* 0 *gs-p-out-u32* 0 *gs-p-img-u32* 0 *gs-params* 0 *gs-wgid* 0 *gs-lid* 0 *gs-gid* 0 *gs-sg-lid* 0 *gs-cap-shfl* 0 *gs-harness-sb* 0 *gs-p-harness-u32* 0 *gs-clip-var* 0
+          *gs-p-in-arr-v4f32* 0 *gs-p-in-arr-f32* 0 *gs-p-out-v4f32* 0 *gs-p-out-f32* 0 *gs-p-out-u32* 0 *gs-p-img-u32* 0 *gs-params* 0 *gs-wgid* 0 *gs-lid* 0 *gs-gid* 0 *gs-sg-lid* 0 *gs-cap-shfl* 0 *gs-cap-ballot* 0 *gs-harness-sb* 0 *gs-p-harness-u32* 0 *gs-clip-var* 0
           *gs-depth-out* 0 *gs-clip-cap* 0 *gs-demote* 0 *gs-cap-1d* 0 *gs-cap-img1d* 0 *gs-cap-cube-arr* 0 *gs-cap-query* 0 *gs-cap-ext-img* 0
           *gs-cap-fma* 0 *gs-cap-subgroup* 0 *gs-cap-quad* 0 *gs-cap-mv* 0 *gs-cap-streams* 0 *gs-cap-geom-psize* 0 *gs-last-deriv* 0 *gs-color-in-var* 0 *gs-color-in-img* 0 *gs-lds-var* 0 *gs-p-wg-u32* 0
           *gs-pool-var* 0 *gs-priv-var* 0 *gs-p-priv-u32* 0 *gs-rmem-img* 0 *gs-rmem-var* 0 *gs-rout-img* 0 *gs-rout-var* 0)
@@ -1914,11 +1910,11 @@
           (is-geom (isa.spirv:spv-emit-gs-modes m *gs-main* *gs-iface*)))
     (isa.spirv:spv-emit-stage-caps m *gs-main* *gs-int64* *gs-float64* *gs-cap-ext-img* *gs-clip-cap*
                                    *gs-cap-1d* *gs-cap-cube-arr* *gs-cap-query* *gs-cap-subgroup* *gs-cap-quad*
-                                   *gs-cap-shfl* *gs-demote* *gs-cap-fma* *gs-reconverge* *gs-cap-mv* *gs-cap-streams* *gs-cap-geom-psize*)
+                                   *gs-cap-shfl* *gs-cap-ballot* *gs-demote* *gs-cap-fma* *gs-reconverge* *gs-cap-mv* *gs-cap-streams* *gs-cap-geom-psize*)
     (isa.spirv:spv-emit-float-controls m *gs-main* *gs-spvxl* *gs-float* *gs-float64*
                                        *gs-nan-preserve* *gs-denorm* *gs-denorm-preserve*)
     (isa.spirv:spv-finish m *gs-words*
-                          (if (and (= *gs-spvxl* 1) (= *gs-cap-subgroup* 0) (= *gs-cap-quad* 0) (= *gs-cap-shfl* 0))
+                          (if (and (= *gs-spvxl* 1) (= *gs-cap-subgroup* 0) (= *gs-cap-quad* 0) (= *gs-cap-shfl* 0) (= *gs-cap-ballot* 0))
                               #x00010000 #x00010300))))
 
 (defun grvspv-compile-stage-raw (stage spec-wg spec-wg-id spec-wg-default)

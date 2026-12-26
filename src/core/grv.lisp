@@ -354,6 +354,7 @@
 (defgrv-kind "mesh-out-store" (s vidx val) :state :effect t :fold nil :cse nil :okinds (:state :u32 :u32) 0)    ; store VAL to component IMM & 3 of per-vertex output slot IMM >> 2 at vertex VIDX
 (defgrv-kind "mesh-prim-store" (s pidx val) :state :effect t :fold nil :cse nil :okinds (:state :u32 :u32) 0)   ; store VAL to component IMM & 3 of per-primitive output slot IMM >> 2 at primitive PIDX
 (defgrv-kind "task-emit-mesh" () :state :effect t :fold nil :cse nil 0)                                         ; operands s gx gy gz; dispatch (gx, gy, gz) mesh workgroups with task payload; IMM = payload bytes
+(defgrv-kind "ballot" (p) :u32 :uniform :never :fold nil :cse nil 0)                                            ; 32-lane sub-warp ballot of P /= 0
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun grv-kind-prop (name key) (getf (rest (gethash name *grv-kinds-by-name*)) key))

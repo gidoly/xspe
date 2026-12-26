@@ -742,7 +742,7 @@
 (defvar *shade-warp-vals* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
   "per-lane 32-bit operand values for the current warp exchange")
 
-(declaim (notinline shade-quad-swap shade-quad-bcast shade-warp-shfl shade-input-v))
+(declaim (notinline shade-quad-swap shade-quad-bcast shade-warp-shfl shade-input-v shade-warp-ballot shade-warp-active))
 
 (defun shade-quad-swap (x dir)
   "32-bit value X exchanged with the 2x2 quad neighbour in direction DIR (0 horiz ^1, 1 vert ^2, 2 diag ^3)"
@@ -769,6 +769,22 @@
   "32-bit input attribute WORD (0..255) at input VERTEX index (geometry stage; 0 in single-lane interpreter)"
   (declare (type u32 word vertex) (ignore word vertex))
   0)
+
+(defun shade-warp-ballot (pred)
+  "32-bit mask of active lanes in the 32-lane warp where PRED is non-zero"
+  (declare (type u32 pred))
+  (if (= *shade-warp-lanes* 0)
+      (if (/= pred 0) (ash 1 *shade-lane*) 0)
+      (let ((m 0))
+        (declare (type u32 m))
+        (dotimes (i 32)
+          (when (and (= (bit-at *shade-warp-lanes* i) 1) (/= (aref *shade-warp-vals* i) 0))
+            (setq m (logior m (ash 1 i)))))
+        m)))
+
+(defun shade-warp-active ()
+  "32-bit mask of active lanes in the 32-lane warp"
+  (if (= *shade-warp-lanes* 0) (ash 1 *shade-lane*) *shade-warp-lanes*))
 
 ;; the accessors of the two structs are vocabulary too
 (eval-when (:compile-toplevel :load-toplevel :execute)
