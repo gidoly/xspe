@@ -38,9 +38,6 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
-  (defparameter *fflag-bits* '((:invalid . 0) (:divzero . 1) (:overflow . 2) (:underflow . 3) (:inexact . 4))
-    "each IEEE flag's bit in core's flags word (src/core/float.lisp, +FFLAG-INVALID+ ...)")
-
   (defvar *prove-fflags* nil
     "((key operands . bits) ...): the flags words the prover read in this question (BLAST-FFLAGS), KEY
      (OP FMT RM) or (fcvt TO FROM RM) with the tininess for the underflow bit's own application")
@@ -58,47 +55,6 @@
      exact spelling (prove.lisp's BLAST-BOOL: FEXACT-FLAG-TEST, FEXACT-INEXACT-TEST), FLAG the literal, BIT
      its place in BLAST-FFLAGS' four-bit application; not yet tied to the applications of KEY that a flags
      word read (FFLAGS-RESIDUAL-FACTS)")
-
-  (defun fflags-parts (x)
-    "X, (fflags OP . ARGS) with a keyword rounding mode, OP fadd fsub fmul fdiv fsqrt ffma (ARGS FMT RM
-     . operands), fcvt (ARGS TO FROM RM operand), fcvt-to-int (FMT RM A LO HI) or int-to-f (FMT RM I), :f32
-     or :f64 -> (OP KEY OPERANDS W TINY): KEY (OP FMT RM), (fcvt TO FROM RM), (fcvt-to-int FMT RM LO HI) or
-     (int-to-f FMT RM), W the operands' width, TINY :before or :after (none: :after, FFLAGS's); nil for
-     another form"
-    (when (and (consp x) (eq (car x) 'fflags) (consp (cdr x)) (symbolp (second x)))
-      (let* ((op (second x))
-             (rest (cddr x))
-             (tail (member :tiny rest))
-             (tiny (if tail (second tail) :after))
-             (args (subseq rest 0 (- (length rest) (length tail)))))
-        (cond ((not (member tiny '(:before :after))) nil)
-              ((eq op 'fcvt)
-               (and (= (length args) 4) (float-width (first args)) (float-width (second args)) (keywordp (third args))
-                    (list op (list 'fcvt (first args) (second args) (third args)) (list (fourth args))
-                          (float-width (second args)) tiny)))
-              ;; a conversion to an integer, KEY (fcvt-to-int FMT RM LO HI), or from one, KEY (int-to-f FMT RM):
-              ;; the prover blasts their flags exactly (prove.lisp's BLAST-CONVERSION-FLAGS), the cover takes
-              ;; them from a host's flag tile of the same KEY (FP-FLAG-WORD-ALTERNATIVES)
-              ((eq op 'fcvt-to-int)
-               (and (= (length args) 5) (member (first args) '(:f32 :f64)) (keywordp (second args))
-                    (integerp (fourth args)) (integerp (fifth args))
-                    (list op (list op (first args) (second args) (fourth args) (fifth args)) (list (third args))
-                          (float-width (first args)) tiny)))
-              ((eq op 'int-to-f)
-               (and (= (length args) 3) (member (first args) '(:f32 :f64)) (keywordp (second args))
-                    (list op (list op (first args) (second args)) (list (third args)) 64 tiny)))
-              ((member op '(fadd fsub fmul fdiv fsqrt ffma))
-               (and (>= (length args) 3) (float-width (first args)) (keywordp (second args))
-                    (= (length (cddr args)) (case op (fsqrt 1) (ffma 3) (t 2)))
-                    (list op (list op (first args) (second args)) (cddr args) (float-width (first args)) tiny)))
-              (t nil)))))
-
-  (defun fflags-swapped (key operands)
-    "OPERANDS with the first two swapped where KEY's operation commutes in them (a sum, a product, a fused
-     multiply-add's factors: IEEE 754-2019 computes the exact result and rounds it once, so its flags are
-     the same), else nil; as prove.lisp's FLOAT-ACKERMANN reads the results"
-    (and (member (car key) '(fadd fmul ffma)) (cdr operands)
-         (list* (second operands) (first operands) (cddr operands))))
 
   (defun fflags-application (key operands width)
     "the WIDTH bits of the flags application KEY of OPERANDS (vectors): the one this question has for
@@ -357,21 +313,6 @@
         (setq *host-flag-tiles-cache* (cons tiles (remove-if-not (lambda (tl) (getf tl :flags-of)) tiles))))
       (cdr *host-flag-tiles-cache*)))
 
-  (defun fflags-moved (word layout bits &key up)
-    "core's flags BITS (a list of *FFLAG-BITS*' bits, or all of LAYOUT when nil) moved between core's places
-     and the host status word's (LAYOUT: ((core-bit . host-bit) ...)): for each distance, WORD shifted down
-     to core's places, or up to the host's when UP is true"
-    (let ((groups nil))
-      (dolist (b (or bits (mapcar #'car layout)))
-        (let* ((at (cdr (assoc b layout))) (d (- at b)) (g (assoc d groups)))
-          (if g (setf (cdr g) (logior (cdr g) (ash 1 b))) (push (cons d (ash 1 b)) groups))))
-      (let ((parts (mapcar (lambda (g)
-                             (cond ((= (car g) 0) `(logand ,word ,(cdr g)))
-                                   (up `(ash (logand ,word ,(cdr g)) ,(car g)))
-                                   (t `(logand (ash ,word ,(- (car g))) ,(cdr g)))))
-                           (sort groups #'< :key #'car))))
-        (if (cdr parts) (cons 'logior parts) (car parts)))))
-
   (defun flag-arg-bind (p a)
     "the binding (param . value) that makes the flag tile's operand P, a param, its (wrap k param) or its
      (sext k param), the guest's operand A; nil where none does. A (sext k param) takes A's own (sext k X)
@@ -395,10 +336,43 @@
                           when (and (consp p) (eq (car p) 'sext)) collect b)))
           (sublis late (simp (sublis (set-difference binds late) (getf tl :body))))))))
 
+  (defun fp-vec-flag-word-alternatives (expr)
+    "replace full-width 128-bit lane (fflags ...) terms inside (logior ...) with one packed :v128 flag tile"
+    (when (and (consp expr) (eq (car expr) 'logior))
+      (let ((terms nil))
+        (labels ((flat (x)
+                   (cond ((and (consp x) (eq (car x) 'logior)) (mapc #'flat (cdr x)))
+                         ((and (consp x) (eq (car x) 'wrap) (eql (second x) 32)
+                               (consp (third x)) (eq (car (third x)) 'logior)
+                               (let ((u (uwidth (third x)))) (and u (<= u 32))))
+                          (flat (third x)))
+                         ((and (consp x) (eq (car x) 'if))
+                          (let ((un (first (fp-flag-nan-arm-alternatives x)))) (if un (flat un) (push x terms))))
+                         (t (push x terms)))))
+          (flat expr))
+        (multiple-value-bind (key nlanes tiny bases same)
+            (vec-fflags-lanes (remove-if-not #'fflags-parts terms) #'fflags-parts)
+          (when key
+            (let ((tl (find-if (lambda (tl)
+                                 (and (equal (getf tl :flags-of) (list :vec nlanes key))
+                                      (= (length (getf tl :flag-args)) (length bases))))
+                               (host-flag-tiles))))
+              (when tl
+                (let* ((h (host-flag-word tl bases))
+                       (same-tiny (eq tiny (getf tl :tininess)))
+                       (bits (loop for (name . b) in *fflag-bits*
+                                   unless (and (eq name :underflow) (not same-tiny)) collect b))
+                       (moved (and h (fflags-moved h (getf tl :flag-layout) bits)))
+                       (uf-terms (unless same-tiny (mapcar (lambda (x) `(if (/= (logand ,x 8) 0) 8 0)) same)))
+                       (rest (remove-if (lambda (x) (member x same :test #'equal)) (nreverse terms)))
+                       (all (append rest (when moved (list moved)) uf-terms)))
+                  (when moved (list (reduce (lambda (a b) `(logior ,a ,b)) all)))))))))))
+
   (defun fp-flag-word-alternatives (expr)
-    "a guest's flags word EXPR, (fflags OP FMT :RM . ARGS) (FFLAGS-PARTS), as the host's flag tile of OP in
-     that mode on ARGS (the header): its five flags moved to core's places, or four of them and the
-     guest's own underflow test where the host detects tininess otherwise; nil without such a tile"
+    "a guest's flags word EXPR, (fflags OP FMT :RM . ARGS) (FFLAGS-PARTS), or a full-width packed
+     128-bit (logior ...) of lane flags, as the host's flag tile"
+    (let ((vec (fp-vec-flag-word-alternatives expr)))
+      (when vec (return-from fp-flag-word-alternatives vec)))
     (let ((parts (fflags-parts expr)))
       (when parts
         (destructuring-bind (op key args w tiny) parts
@@ -490,12 +464,7 @@
               (unless rtz64 alts)))))))
 
   (defun fp-int-cvt-flag-alternatives (expr)
-    "EXPR, the flags of an integer I converted to binary32 or binary64 in a mode RM, (fflags int-to-f FMT RM
-     I) (core's IEEE-FROM-INT: inexact alone, where I has more bits than the format's precision below its
-     leading one; the same in every mode): as those of the conversion to nearest (a host's flag tile in
-     MXCSR's reset mode); and of an unsigned 64-bit I (no sign extension of it) as those of I where its top
-     bit is clear, read as signed, else of I halved with its last bit or-ed back in (the bits below the
-     precision then hold a 1 exactly where I's do, its leading one one place lower)"
+    "rewrite (fflags int-to-f FMT RM I) to :rne and handle unsigned 64-bit I via signed conversion"
     (when (and (consp expr) (eq (car expr) 'fflags) (eq (second expr) 'int-to-f))
       (let ((parts (fflags-parts expr)))
         (when parts
@@ -515,11 +484,7 @@
   ;; ---- the cover: a directed result from a host's round-to-nearest tiles ------------------------------
 
   (defun host-directed-inst (form)
-    "FORM, (fadd|fsub|fmul|fdiv|fsqrt FMT RM . ARGS) with RM :rtz, :rup or :rdn, from the host's tiles of
-     round-to-nearest (fexact.lisp's FEXACT-DIRECTED-FROM-NEAREST): its exact tile to nearest, two
-     residuals from the binary64 fused multiply-add to nearest (a sum's from its difference tile), the
-     conversion tile widening a single. Nil without them. fexact.lisp's HOST-EXACT-FP-INST and fnan.lisp's
-     HOST-EXACT-FMT-INST give it where the host has no tile in RM"
+    "cover directed-rounding FORM (:rtz/:rup/:rdn) from host :rne tiles via FEXACT-DIRECTED-FROM-NEAREST"
     (when (fexact-directed-op-p form)
       (let ((fmt (second form)))
         (fexact-directed-from-nearest

@@ -1,33 +1,35 @@
-;;;; x86flags.lisp - x86-64's float flag tiles: MXCSR's sticky flags after a scalar float form, read from its description.
+;;;; x86flags.lisp - x86-64's float flag tiles (scalar :xmm and packed :v128): MXCSR's sticky flags after a float form, read from its description.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; A scalar float form (ADDSD, VSQRTSS, VFMADD213SD) writes its IEEE flags into MXCSR (src/isa/x86/fp.lisp:
-;;;; its body's FPX, or-ed into MXCSR's flags by X86-FP-END). The kit's code runs under MXCSR's reset value
-;;;; (fpmode.lisp: round to nearest even, no DAZ or FTZ, every exception masked), so a form run with the
-;;;; flags cleared leaves in MXCSR the reset value and exactly its own flags. A flag tile is that word: its
-;;;; operation (:fpflags FORM), its body MXCSR after the form, a function of the form's float operands, its
-;;;; operands those of the form's scalar tile on general registers (x86vec.lisp's X86-SCALAR-GPR-TILES: a
-;;;; single's operand its register's low 32 bits). The emitter clears the flags (MXCSR loaded with its reset
-;;;; value), runs the form and stores MXCSR into the state's scratch word, then loads that word into the
-;;;; tile's register (src/rec/genx86.lisp; the loads and stores of MXCSR are glue goals, glue.lisp).
+;;;; A scalar or packed 128-bit float form (ADDSD, VSQRTSS, VFMADD213SD, VADDPS, VFMADD213PS) writes its
+;;;; IEEE flags into MXCSR (src/isa/x86/fp.lisp: its body's FPX, or-ed into MXCSR's flags by X86-FP-END).
+;;;; The kit's code runs under MXCSR's reset value (fpmode.lisp: round to nearest even, no DAZ or FTZ,
+;;;; every exception masked), so a form run with the flags cleared leaves in MXCSR the reset value and
+;;;; exactly its own flags. A flag tile is that word: its operation (:fpflags FORM), its body MXCSR after
+;;;; the form, a function of the form's float operands, its operands either those of the form's scalar tile
+;;;; on general registers (x86vec.lisp's X86-SCALAR-GPR-TILES: a single's operand its register's low 32
+;;;; bits) or those of its full-width 128-bit packed :v128 tile (4x f32 / 2x f64). The emitter clears the
+;;;; flags (direct RIP-relative LDMXCSR from the block's constant pool), runs the form and stores MXCSR
+;;;; into the state's scratch word, then loads that word into the tile's register (src/rec/genx86.lisp;
+;;;; the loads and stores of MXCSR are glue goals, glue.lisp).
 ;;;;
-;;;; The body is the description's: each of the form's float forms (X86-FP, X86-FP-FMA) and their helpers
-;;;; expanded, MXCSR bound to its reset value and FPX to 0, then X86-FP-END, whose #XM it checks cannot be
-;;;; taken under the reset value (every value of the flags tried) and leaves out. X86-MXCSR-FLAGS, the one
-;;;; function in it, is written as the places x86's float mode declares for the flags (fpmode.lisp's
-;;;; :exceptions :sticky), checked equal to it on each flag.
+;;;; The body is the description's: each of the form's float forms (X86-FP, X86-FP-FMA, VMAP) and their
+;;;; helpers expanded, MXCSR bound to its reset value and FPX to 0, then X86-FP-END, whose #XM it checks
+;;;; cannot be taken under the reset value (every value of the flags tried) and leaves out.
+;;;; X86-MXCSR-FLAGS, the one function in it, is written as the places x86's float mode declares for the
+;;;; flags (fpmode.lisp's :exceptions :sticky), checked equal to it on each flag.
 ;;;;
-;;;; Beside the body, the tile says what fpflags.lisp's cover needs: :flags-of the operation (OP FMT RM),
-;;;; :flag-args its operands as the body names them, :flag-layout where each of core's flags is in the
-;;;; word ((core-bit . mxcsr-bit) ...), :tininess when the form detects it (x86: after rounding); and for the
-;;;; emitter :status-reset, the value it loads MXCSR with. A form with embedded rounding (an EVEX {er})
-;;;; records no flag: it has no flag tile.
+;;;; Beside the body, the tile says what fpflags.lisp's cover needs: :flags-of the operation (OP FMT RM)
+;;;; or (:vec NLANES (OP FMT RM)), :flag-args its operands as the body names them, :flag-layout where each
+;;;; of core's flags is in the word ((core-bit . mxcsr-bit) ...), :tininess when the form detects it (x86:
+;;;; after rounding); and for the emitter :status-reset, the value it loads MXCSR with. A form with
+;;;; embedded rounding (an EVEX {er}) records no flag: it has no flag tile.
 ;;;;
 ;;;; The glue's status goals (glue.lisp: MXCSR loaded from a state word, stored into one) take their forms
 ;;;; from X86-64-STATUS-FORMS: each form whose body reads or writes MXCSR and nothing else, over one 32-bit
 ;;;; memory operand (LDMXCSR, STMXCSR, their VEX twins), its effects read by symexec. A flag tile's price
-;;;; (X86-FP-FLAGS-COST) is its form's, each float operand's move into an XMM register, the reset value put in
-;;;; the scratch word (a constant, a store), MXCSR loaded, stored and the word loaded back.
+;;;; (X86-FP-FLAGS-COST) is its form's, each float operand's move into an XMM register (or :rw :v128 copy),
+;;;; MXCSR loaded from the pool, stored to scratch, and the word loaded back.
 
 (in-package :isel)
 
@@ -53,7 +55,9 @@
           ((eq (car x) 'quote) x)
           ((eq (car x) 'isa.x86::x86-mxcsr-flags)
            (fflags-moved (x86-flag-expand (second x) layout) layout nil :up t))
-          ((and (symbolp (car x)) (eq (symbol-package (car x)) (find-package :isa.x86)) (macro-function (car x)))
+          ((and (symbolp (car x))
+                (or (eq (car x) 'vmap) (eq (symbol-package (car x)) (find-package :isa.x86)))
+                (macro-function (car x)))
            (x86-flag-expand (macroexpand-1 x) layout))
           ((symbolp (car x)) (cons (car x) (mapcar (lambda (y) (x86-flag-expand y layout)) (cdr x))))
           (t (mapcar (lambda (y) (x86-flag-expand y layout)) x))))
@@ -89,10 +93,7 @@
             (and v (simp v)))))))
 
   (defun x86-flag-tile (tl layout)
-    "the flag tile (the header) of TL, a scalar float tile on general registers (:xmm FORM) whose body is
-     x86's exact value of a sum, difference, product, quotient, root or fused multiply-add, or a conversion
-     to an integer or from one (CVTTSD2SI, CVTSI2SD: its flags whatever its value is, an integer operand
-     read from its general register); nil for another"
+    "scalar flag tile (:fpflags FORM) of GPR-hosted float tile TL, or nil"
     (let* ((op (getf tl :op))
            (params (getf tl :params))
            (widths (getf tl :widths))
@@ -136,14 +137,46 @@
                       :tininess (getf (x86-flag-mode) :tininess) :status-reset isa.x86::+mxcsr-reset+))))))))
 
   (defvar *x86-flag-tiles* nil "(scalar gpr tiles . flag tiles): X86-FLAG-TILES' answer")
+  (defvar *x86-vec-flag-tiles* nil "(float v128 tiles . vec flag tiles): X86-VEC-FLAG-TILES' answer")
 
   (defun x86-flag-tiles ()
-    "the flag tiles (the header) of the scalar float forms on general registers the build CPU runs"
+    "the flag tiles of the scalar float forms on general registers the build CPU runs"
     (let ((gpr (x86-scalar-gpr-tiles)))
       (unless (eq (car *x86-flag-tiles*) gpr)
         (let ((layout (x86-flag-layout)))
           (setq *x86-flag-tiles* (cons gpr (remove nil (mapcar (lambda (tl) (x86-flag-tile tl layout)) gpr))))))
       (cdr *x86-flag-tiles*)))
+
+  (defun x86-vec-flag-tile (tl layout)
+    "packed 128-bit flag tile (:fpflags FORM) for a full-width :v128 float tile TL (4x f32 or 2x f64)"
+    (let* ((op (getf tl :op)) (params (getf tl :params)) (okinds (getf tl :okinds)))
+      (when (and (symbolp op) (eq (getf tl :rkind) :v128) params
+                 (every (lambda (k) (eq k :v128)) okinds))
+        (let* ((f (isa.x86:find-x86-form op)) (h (and f (x86-flag-word f layout))) (found nil))
+          (when (and h (mentions-p h '(fflags)))
+            (labels ((walk (x) (when (consp x) (if (eq (car x) 'fflags) (pushnew x found :test #'equal) (mapc #'walk (cdr x)))))
+                     (ok (x)
+                       (cond ((and (symbolp x) x (not (keywordp x)) (not (eq x t)))
+                              (or (member x params)
+                                  (member x '(fadd fsub fmul fdiv fsqrt ffma fcvt fcvt-to-int int-to-f))))
+                             ((and (consp x) (not (eq (car x) 'quote))) (every #'ok (cdr x)))
+                             (t t))))
+              (walk h)
+              (multiple-value-bind (key nlanes tiny arg-params) (vec-fflags-lanes found #'fflags-parts params)
+                (when (and key (eq tiny :after) (= (length found) nlanes)
+                           (= (length arg-params) (length params)) (ok h))
+                  (list :op (list :fpflags op) :rkind :i64 :params params :okinds okinds
+                        :widths (mapcar (lambda (p) (declare (ignore p)) nil) params) :rwidth 32 :body h :exact t
+                        :flags-of (list :vec nlanes key) :flag-args arg-params :flag-layout layout
+                        :tininess (getf (x86-flag-mode) :tininess) :status-reset isa.x86::+mxcsr-reset+)))))))))
+
+  (defun x86-vec-flag-tiles ()
+    "the packed 128-bit flag tiles of the :v128 float forms the build CPU runs"
+    (let ((flt (x86-float-tiles)))
+      (unless (eq (car *x86-vec-flag-tiles*) flt)
+        (let ((layout (x86-flag-layout)))
+          (setq *x86-vec-flag-tiles* (cons flt (remove nil (mapcar (lambda (tl) (x86-vec-flag-tile tl layout)) flt))))))
+      (cdr *x86-vec-flag-tiles*)))
 
   ;; ---- the status forms, a flag tile's price and schedule ------------------------------------------------
 
@@ -179,31 +212,31 @@
 
   (defun x86-fp-flags-parts (op)
     "the forms a flag tile OP, (:fpflags FORM), runs besides FORM: (moves status-load status-store), MOVES
-     each float operand's into an XMM register (nil for an integer operand)"
+     each float operand's into an XMM register (or :rw :v128 copy; nil for an integer or non-rw :v128 operand)"
     (let* ((tile (x86-tile-of-op op))
-           (host (isel-host :x86)))
-      ;; an integer operand (a conversion from one, :widths nil) is read from its general register: no move
-      (list (loop for w in (getf tile :widths)
-                  collect (case w (64 'isa.x86::vmovq.xmm.r64/m64) (32 'isa.x86::vmovd.xmm.r32/m32) (t nil)))
+           (host (isel-host :x86))
+           (v128-rw (and (eq (first (getf tile :okinds)) :v128) (x86-vec-rw-p (second op)))))
+      ;; an integer operand (a conversion from one, :widths nil) is read from its general register: no move;
+      ;; a destructive :v128 form (:rw operand index V128-RW) copies that operand via rec-vmov before running
+      (list (loop for w in (getf tile :widths) for i from 0
+                  collect (cond ((eql w 64) 'isa.x86::vmovq.xmm.r64/m64)
+                                ((eql w 32) 'isa.x86::vmovd.xmm.r32/m32)
+                                ((eql i v128-rw) 'isa.x86::movdqa.xmm.xmm/m128)
+                                (t nil)))
             (glue-status-form :status-load host 64)
             (glue-status-form :status-store host 64))))
 
   (defun x86-fp-flags-cost (op)
-    "a flag tile's price (the header)"
+    "a flag tile's price (the header): form + operand moves/copies + direct pool LDMXCSR + STMXCSR + load"
     (destructuring-bind (moves load store) (x86-fp-flags-parts op)
       (+ (x86-cost (second op) nil)
          (loop for m in moves when m sum (x86-cost m nil))
-         (x86-cost 'isa.x86::mov.r32.imm32 nil) (x86-cost 'isa.x86::mov.r/m32.r32 nil)
          (x86-cost load nil) (x86-cost store nil) (x86-cost 'isa.x86::mov.r32.r/m32 nil))))
 
   (defun x86-fp-flags-schedule (op deps emit-form)
-    "a flag tile's forms for the schedule's model (x86.lisp's MCA), EMIT-FORM of (form deps) giving each
-     one's index: the reset value into the scratch word, MXCSR loaded, the operands' moves, the form, MXCSR
-     stored and loaded back"
+    "flag tile OP's forms for MCA scheduling via EMIT-FORM"
     (destructuring-bind (moves load store) (x86-fp-flags-parts op)
-      (let* ((c (funcall emit-form 'isa.x86::mov.r32.imm32 nil))
-             (s (funcall emit-form 'isa.x86::mov.r/m32.r32 (list c)))
-             (l (funcall emit-form load (list s)))
+      (let* ((l (funcall emit-form load nil))
              (q (funcall emit-form (second op) (cons l (loop for m in moves for d in deps
                                                               collect (if m (funcall emit-form m (list d)) d))))))
         (funcall emit-form 'isa.x86::mov.r32.r/m32 (list (funcall emit-form store (list q))))))))

@@ -344,6 +344,8 @@
     #:fadd #:fsub #:fmul #:fdiv #:fsqrt #:ffma #:ffma-scale #:frem #:fround-int #:fmin #:fmax #:fminnum #:fmaxnum
     #:fcvt #:fcvt-to-int #:fcvt-x32-form #:int-to-f #:feq #:flt #:fle #:funord #:fcmp-signals #:fneg #:fabs #:fcopysign
     #:fnan-p #:fsnan-p #:finf-p #:fzero-p #:fsubnormal-p #:fsign #:fquiet #:fdefault-nan #:fflags
+    #:*fflag-bits* #:fflags-parts #:fflags-swapped #:fflags-moved
+    #:vec-lane-extract #:vec-fflags-lanes
     #:fdaz #:fftz #:+fflag-invalid+ #:+fflag-divzero+ #:+fflag-overflow+ #:+fflag-underflow+
     #:+fflag-inexact+ #:*float-formats* #:*rounding-modes* #:float-format
     #:float-sign-bit #:float-desc #:fround-parts #:fsig #:funit-exp #:fcanon #:finfinity

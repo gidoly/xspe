@@ -197,3 +197,27 @@
     (format t "its code: ~D values stored, ~D loaded back; the block is one with wide values: ~A~%"
             (count-forms 'rec-wide-spill-out emit) (count-forms 'rec-wide-spill-in emit)
             (if (member '(setq *rec-wide* 1) count :test #'equal) "yes" "NO"))))
+
+;; Spilled variant with >= 2 :fpflags nodes above +rec-pool-insn-loads+: :fpflags-reset must not enter
+;; :consts (no invalid (wrap 128 (:fpflags-reset ...)) emitted) and every :fpflags pool load is counted.
+(let* ((isel::*prove-isa* 'isa.spu::spu)
+       (fop (or (let ((tl (isel::x86-tile-of-op '(:fpflags isa.x86::addsd.xmm.xmm/m64)))) (and tl (getf tl :op)))
+                (getf (first (isel::x86-flag-tiles)) :op)))
+       (mk-fp (lambda (a b) (list :op fop :i64 '(:i64 :i64) a b)))
+       (chain (let ((cur '(:leaf (:reg isa.spu::ra))))
+                (dotimes (i (+ +rec-pool-insn-loads+ 2) cur)
+                  (setq cur (op-node 'isa.x86::pxor.xmm.xmm/m128 cur (list :leaf (+ #x40000 (mod i 10))))))))
+       (f1 (funcall mk-fp '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb))))
+       (f2 (funcall mk-fp '(:leaf (:reg isa.spu::rb)) '(:leaf (:reg isa.spu::ra))))
+       (ws (list (cons '(:gpr isa.spu::rt) chain)
+                 (cons '(:gpr isa.spu::rc) (list :op 'isa.x86::or.r/m64.r64 :i64 '(:i64 :i64) f1 f2))))
+       (*rec-gen-spill-slots* 64))
+  (multiple-value-bind (w k u r reads consts loads) (variant-spill-prep ws)
+    (declare (ignore w k u r reads))
+    (when (some (lambda (x) (and (consp x) (eq (car x) :fpflags-reset))) consts)
+      (error ":fpflags-reset leaked into variant-spill-prep consts: ~S" consts))
+    (when (< loads 3) (error "expected >= 3 pool loads (1 const + 2 :fpflags), got ~D" loads))
+    (multiple-value-bind (emit) (gen-variant ws)
+      (labels ((has-reset (x) (and (consp x) (or (eq (car x) :fpflags-reset) (some #'has-reset x)))))
+        (when (has-reset emit) (error ":fpflags-reset leaked into gen-variant emit"))))
+    (format t "spilled :fpflags pool accounting: ok (loads=~D, consts=~D)~%" loads (length consts))))

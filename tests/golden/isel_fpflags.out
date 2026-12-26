@@ -46,4 +46,15 @@ fsub f32 from the tiles to nearest: rtz proved rup proved rdn proved
 fmul f32 from the tiles to nearest: rtz proved rup proved rdn proved
 fdiv f32 from the tiles to nearest: rtz proved rup proved rdn proved
 fsqrt f32 from the tiles to nearest: rtz proved rup proved rdn proved
+vec 4x f32 fadd: proved
+vec 2x f64 fmul: proved
+vec 4x f32 ffma: proved
+vec 4x f32 fadd :tiny :before: unknown, uf-terms t
+vec 4x f32 ffma a64 nan-arm: proved
+vec wrap-32 (uwidth<=32): proved
+vec wrap-32 (uwidth>32) refused: t
+vec 2x f32 (64-bit) refused: t
+vec 1x f64 refused: t
+vec :f16 refused: t
+ext80 fcvt refused: t
 [exit 0]

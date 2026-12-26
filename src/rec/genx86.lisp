@@ -605,8 +605,12 @@
                 (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops))
                 (xs (loop for w in widths collect (and w (funcall new-var 'u8))))
                 (di (position (first dest) params))
-                (d (if (and di (nth di xs)) (nth di xs) (funcall new-var 'u8)))
                 (flags (eq x :fpflags))
+                (v128-in (and flags (some (lambda (k) (eq k :v128)) okinds)))
+                (bounce (and v128-in (> +rec-nvalias-extra+ 0)
+                             (= (isa.x86::x86e isa.x86::evex (isa.x86::x86f-enc form)) 0)))
+                (call-args (gen-vlow-bounce bounce args okinds new-var emit))
+                (d (if (and di (nth di xs)) (nth di xs) (funcall new-var 'u8)))
                 (to-gpr (and (not flags) (not (eq (third dest) 'isa.x86::vec))))
                 (r (funcall new-var 'u8)))
            (loop for a in args for w in widths for x in xs
@@ -615,7 +619,9 @@
                       (funcall emit (gen-x86-gpr-xmm-move t w x a))
                       (funcall emit `(rec-temp-free ,a 255)))
            (unless (member d xs)
-             (funcall emit `(setq ,d ,(or (find-if #'identity xs) '(rec-vtemp)))))
+             (funcall emit `(setq ,d ,(or (find-if #'identity xs) '(rec-vtemp))))
+             (when (and v128-in di (eq (fifth dest) :rw))
+               (funcall emit `(rec-vmov ,d ,(nth di call-args)))))
            (when (or to-gpr flags)
              (funcall emit `(setq ,r (rec-dest ,want 255 255 255))))
            (when flags
@@ -625,7 +631,7 @@
                           (mapcar (lambda (o)
                                     (let ((i (position (first o) params)))
                                       (cond ((eq o dest) (if (or to-gpr (and flags (not (eq (third dest) 'isa.x86::vec)))) r d))
-                                            (i (or (nth i xs) (nth i args)))
+                                            (i (or (nth i xs) (nth i call-args)))
                                             ((eq (third o) 'isa.x86::vec) d)
                                             (t 0))))
                                   ops)))
@@ -634,8 +640,9 @@
            (unless (or to-gpr flags)
              (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
              (funcall emit (gen-x86-gpr-xmm-move nil (if (eql (getf tile :rwidth) 32) 32 64) r d)))
-           (loop for a in args for w in widths for k in okinds
-                 unless (or w (and (consp k) (eq (car k) :imm))) do (funcall emit `(rec-temp-free ,a ,r)))
+           (loop for a in args for ca in call-args for w in widths for k in okinds
+                 unless (or w (and (consp k) (eq (car k) :imm)))
+                   do (funcall emit (if (eq k :v128) `(rec-vtemp-free ,ca 255) `(rec-temp-free ,a ,r))))
            (dolist (x (remove-duplicates (cons d (remove nil xs))))
              (funcall emit `(rec-vtemp-free ,x 255)))
            r)))
@@ -662,13 +669,10 @@
                 (vec (eq (kind-class rkind) :v128))
                 (wide (eq rkind :v256))
                 (kreg (eq rkind :k64))
-                (evex (and (> +rec-nvalias-extra+ 0)
-                           (= (isa.x86::x86e isa.x86::evex (isa.x86::x86f-enc form)) 1)))
-                (bounce (and (> +rec-nvalias-extra+ 0) (not evex) (or (eq rkind :v128) (member :v128 okinds))))
-                (call-args (if bounce
-                               (loop for a in args for k in okinds
-                                     collect (if (and a (eq k :v128)) (funcall new-var 'u8) a))
-                               args))
+                (bounce (and (> +rec-nvalias-extra+ 0)
+                             (= (isa.x86::x86e isa.x86::evex (isa.x86::x86f-enc form)) 0)
+                             (or (eq rkind :v128) (member :v128 okinds))))
+                (call-args (gen-vlow-bounce bounce args okinds new-var emit))
                 (regargs (loop for a in call-args for k in okinds for pn in params
                                when (and a (eq k rkind) (not (eq pn (first dest))))
                                  collect a))
@@ -684,10 +688,6 @@
                 (c (and pool (not spilled-pool) (funcall new-var '(unsigned-byte 128)))))
            (when (> (length regargs) 2)
              (error "~S: more than two register inputs" op))
-           (when bounce
-             (loop for a in args for ca in call-args for k in okinds
-                   when (and a (eq k :v128))
-                     do (funcall emit `(setq ,ca (rec-vlow ,a)))))
            (when c
              (let ((x (second (second pool)))) (funcall emit `(setq ,c (wrap 128 ,(or (wide-constant x) x))))))
            (when comm
@@ -772,7 +772,7 @@
       (if (and (eq (car plan) :op)
                (> +rec-nvalias-extra+ 0)
                (not (eq op :when))
-               (not (and (consp op) (member (car op) '(:cc :cf :cfout :ofout :out :div :cfout1 :ofout1 :xmm :fpflags)))))
+               (not (and (consp op) (member (car op) '(:cc :cf :cfout :ofout :out :div :cfout1 :ofout1 :xmm)))))
           (let* ((name (if (consp op) (second op) op))
                  (form (rec-find-form name)))
             (if (= (isa.x86::x86e isa.x86::evex (isa.x86::x86f-enc form)) 0)

@@ -298,12 +298,9 @@
 
 (defun rec-fp-status-clear (r off reset)
   "the float status word (MXCSR) with its flags cleared, before a flag tile's form (genx86.lisp's XMM-NODE):
-   RESET, the status word's value with no flag (the tile's :status-reset), put through register R into the
-   state's scratch word at OFF, and loaded from there (the glue's :status-load)"
+   loads RESET directly from the literal pool (LDMXCSR [rip+disp32]) to avoid a scratch store-to-load stall"
   (declare (type u8 r) (type u32 off) (type u64 reset) (ignorable r off reset))
-  (rec-host-case :x86-64 ((rec-mov-imm r reset)
-                          (rec-x86-ctx (rec-glue :store 32) r off)
-                          (rec-x86-ctx (rec-glue :status-load) 0 off)
+  (rec-host-case :x86-64 ((rec-fp-mode-load (wrap 32 reset))
                           (rec-fp-note-loaded (wrap 32 reset)))
                  :i386 (nil))
   nil)

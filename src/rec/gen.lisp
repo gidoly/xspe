@@ -525,7 +525,8 @@
      per float operand of a scalar float form on general registers, one when it has none; else the copies its
      operands need"
     (if (float-form-p plan)
-        (max 1 (count-if #'identity (getf (tile-of (second plan)) :widths)))
+        (+ (max 1 (count-if #'identity (getf (tile-of (second plan)) :widths)))
+           (non-evex-vec-bounce-count plan))
         (non-evex-vec-bounce-count plan)))
 
   (defun plan-temps-1 (plan kind class memo)
@@ -557,7 +558,7 @@
                              ;; result in one of those, or beside an operand that is no float
                              (if (float-form-p plan)
                                  (if (eq class :v128)
-                                     (values (max need (form-vec-temps plan)) 0)
+                                     (values (max need (+ held (form-vec-temps plan))) 0)
                                      (values (max need held
                                                   (+ 1 (loop for (n h) in needs
                                                              for w in (getf (tile-of (second plan)) :widths)
@@ -1138,6 +1139,11 @@
                                           (when (pool-leaf-p p kind)
                                             (incf loads)
                                             (pushnew (pool-leaf-value p) values :test #'equal))
+                                          (when (and (eq (car p) :op) (consp (second p)) (eq (car (second p)) :fpflags))
+                                            (let ((tl (tile-of (second p))))
+                                              (when (and tl (getf tl :status-reset))
+                                                (incf loads)
+                                                (pushnew (list :fpflags-reset (getf tl :status-reset)) values :test #'equal))))
                                           nil))
                      (list pwrites kinds uses (length values) loads)))))
         (when *variant-share-base-memo*
@@ -1301,6 +1307,9 @@
          (declare (ignore first args))
          (let ((v (cond ((mem-leaf-p p) (second (second p)))
                         ((and (eq (car p) :leaf) (pool-leaf-p p kind)) (pool-leaf-value p))
+                        ((and (eq (car p) :op) (consp (second p)) (eq (car (second p)) :fpflags))
+                         (let ((tl (tile-of (second p))))
+                           (if (and tl (getf tl :status-reset)) (list :fpflags-reset (getf tl :status-reset)) '%none)))
                         (t '%none))))
            (unless (eq v '%none)
              (let ((e (assoc v out :test #'equal)))
@@ -1979,7 +1988,10 @@
            ;; overflow an instruction's pool-fixup share; otherwise read [rip+pool] directly and
            ;; save the runtime copy prologue (rec-spill-const) and spill slots.
            (consts (when (> total-reads +rec-pool-insn-loads+)
-                     (loop for (v . n) in reads when (and (> n 1) (not (wide-constant v))) collect v)))
+                     (loop for (v . n) in reads
+                           when (and (> n 1) (not (wide-constant v))
+                                     (not (and (consp v) (eq (car v) :fpflags-reset))))
+                             collect v)))
            (loads (loop for (v . n) in reads sum (if (member v consts :test #'equal) 1 n)))
            (shared (loop for e in uses when (and (> (cdr e) 1) (spill-key-p (car e) roots)) sum (kind-slots (caar e))))
            (opbase (+ (length consts) shared))
@@ -2121,6 +2133,23 @@
                                       *operand-orders*))
                  #'needs-before)))
 
+  (defun plan-pool-read-p (p kind)
+    "does plan node P of KIND emit a literal-pool load (pool leaf or :fpflags :status-reset)?"
+    (or (pool-leaf-p p kind)
+        (and (eq (car p) :op) (consp (second p)) (eq (car (second p)) :fpflags)
+             (let ((tl (tile-of (second p)))) (and tl (getf tl :status-reset) t)))))
+
+  (defun gen-vlow-bounce (bounce args okinds new-var emit)
+    "when BOUNCE is true, emit (setq ca (rec-vlow a)) for each :v128 arg and return the bounced arg list"
+    (if bounce
+        (loop for a in args for k in okinds
+              collect (if (and a (eq k :v128))
+                          (let ((ca (funcall new-var 'u8)))
+                            (funcall emit `(setq ,ca (rec-vlow ,a)))
+                            ca)
+                          a))
+        args))
+
   (defun variant-needs-1 (variant)
     "VARIANT-NEEDS in the operand order bound: of the shared plans', the
      spill's (VARIANT-SPILL-NEED) and the trees', the nearest to fitting
@@ -2128,7 +2157,7 @@
      read guest memory twice and another is there. As WRITES-FIT-P takes
      them, the trees' every read of the pool may be a value of its own"
     (let* ((writes (writes-pool-operands (third variant)))
-           (reads (loop for w in writes sum (plan-count (cdr w) #'pool-leaf-p)))
+           (reads (loop for w in writes sum (plan-count (cdr w) #'plan-pool-read-p)))
            (tree (list (writes-temps writes) (writes-temps writes :v128) reads reads 0))
            (share (variant-share-need (third variant)))
            (shared (and share (list (getf (cdr share) :temps) (getf (cdr share) :vtemps)
@@ -3198,7 +3227,7 @@
            (<= (writes-temps writes :v128) +rec-nvscratch+)
            (<= (writes-temps writes :k64) 7)
            ;; as trees every read may be of a value of its own
-           (<= (loop for w in writes sum (plan-count (cdr w) #'pool-leaf-p)) +rec-pool-insn+)
+           (<= (loop for w in writes sum (plan-count (cdr w) #'plan-pool-read-p)) +rec-pool-insn+)
            (not (trees-reread-p writes)))))
 
   (defun writes-plan (writes)

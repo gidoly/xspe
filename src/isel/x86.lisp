@@ -192,8 +192,8 @@
                                                               :what "the x86-64 vector forms' tiles"
                                                               :name #'isa.x86:x86f-name)
                                         append ts)
-                                  ;; the float forms under MXCSR's reset value (x86vec.lisp)
-                                  (x86-float-tiles)))))
+                                  ;; the float forms and packed 128-bit MXCSR flag tiles (x86vec.lisp, x86flags.lisp)
+                                  (x86-float-tiles) (x86-vec-flag-tiles)))))
 
   (defun dump-x86-tiles ()
     "print the tiles as a file that sets *x86-tiles* (every symbol with its package)"
@@ -915,7 +915,7 @@
         (if found
             hit
             (setf (gethash op (cdr memo))
-                  (let* ((mem (and (consp op) (member (car op) '(:mem :smem))))
+                  (let* ((mem (and (consp op) (member (car op) '(:mem :smem :fpflags))))
                          (name (if mem (second op) (and (symbolp op) (not (keywordp op)) op)))
                          (f (and name (isa.x86:find-x86-form name))))
                     (if (and f (x86-vector-form-p f) (/= (isa.x86:x86f-vlen f) 256))

@@ -12,4 +12,5 @@ the SPU's spill slots: 127, its scratch word: (+ (slot-offset isa.spu:spu isa.sp
 wide values, a spill area of 64 slots: fits
 the spill holds 16 vector registers, reads 10 pool entries 20 times, keeps 7 values in 14 slots
 its code: 7 values stored, 15 loaded back; the block is one with wide values: yes
+spilled :fpflags pool accounting: ok (loads=12, consts=10)
 [exit 0]

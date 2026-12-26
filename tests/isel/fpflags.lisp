@@ -131,3 +131,72 @@
                   (cond ((null evex) "no EVEX tile") ((null derived) "none")
                         (t (first (prove-same evex derived)))))))
       (terpri))))
+
+;; Packed 128-bit vector flag tiles (4x f32, 2x f64, fused 4x f32 ffma, :tiny :before, A64 FMLA
+;; NaN-arm, wrap-32 width guard): proved equal at :reg-width 128 so all 128 bits are symbolic, while
+;; partial 64-bit 2x f32 (2S), 1x f64, and :f16 are refused so upper garbage lanes never poison MXCSR.
+(let ((*tile-source* #'x86-vec-flag-tiles)
+      (*print-pretty* nil))
+  (dolist (item
+           (list (list "vec 4x f32 fadd"
+                       '(logior (fflags fadd :f32 :rne (wrap 32 (:reg a)) (wrap 32 (:reg b)))
+                                (fflags fadd :f32 :rne (wrap 32 (ash (:reg a) -32)) (wrap 32 (ash (:reg b) -32)))
+                                (fflags fadd :f32 :rne (wrap 32 (ash (:reg a) -64)) (wrap 32 (ash (:reg b) -64)))
+                                (fflags fadd :f32 :rne (ash (:reg a) -96) (ash (:reg b) -96))))
+                 (list "vec 2x f64 fmul"
+                       '(logior (fflags fmul :f64 :rne (wrap 64 (:reg a)) (wrap 64 (:reg b)))
+                                (fflags fmul :f64 :rne (ash (:reg a) -64) (ash (:reg b) -64))))
+                 (list "vec 4x f32 ffma"
+                       '(logior (fflags ffma :f32 :rne (wrap 32 (:reg a)) (wrap 32 (:reg b)) (wrap 32 (:reg c)))
+                                (fflags ffma :f32 :rne (wrap 32 (ash (:reg a) -32)) (wrap 32 (ash (:reg b) -32)) (wrap 32 (ash (:reg c) -32)))
+                                (fflags ffma :f32 :rne (wrap 32 (ash (:reg a) -64)) (wrap 32 (ash (:reg b) -64)) (wrap 32 (ash (:reg c) -64)))
+                                (fflags ffma :f32 :rne (ash (:reg a) -96) (ash (:reg b) -96) (ash (:reg c) -96))))
+                 (list "vec 4x f32 fadd :tiny :before"
+                       '(logior (fflags fadd :f32 :rne (wrap 32 (:reg a)) (wrap 32 (:reg b)) :tiny :before)
+                                (fflags fadd :f32 :rne (wrap 32 (ash (:reg a) -32)) (wrap 32 (ash (:reg b) -32)) :tiny :before)
+                                (fflags fadd :f32 :rne (wrap 32 (ash (:reg a) -64)) (wrap 32 (ash (:reg b) -64)) :tiny :before)
+                                (fflags fadd :f32 :rne (ash (:reg a) -96) (ash (:reg b) -96) :tiny :before))
+                       :before)
+                 (list "vec 4x f32 ffma a64 nan-arm"
+                       '(logior (if (or (fnan-p :f32 (wrap 32 (:reg a))) (fnan-p :f32 (wrap 32 (:reg b))) (fnan-p :f32 (wrap 32 (:reg c))))
+                                    (if (and (fnan-p :f32 (wrap 32 (:reg c))) (not (fsnan-p :f32 (wrap 32 (:reg c))))
+                                             (or (and (finf-p :f32 (wrap 32 (:reg a))) (fzero-p :f32 (wrap 32 (:reg b))))
+                                                 (and (fzero-p :f32 (wrap 32 (:reg a))) (finf-p :f32 (wrap 32 (:reg b))))))
+                                        1
+                                        (if (fsnan-p :f32 (if (fsnan-p :f32 (wrap 32 (:reg c))) (wrap 32 (:reg c))
+                                                              (if (fsnan-p :f32 (wrap 32 (:reg a))) (wrap 32 (:reg a)) (wrap 32 (:reg b)))))
+                                            1 0))
+                                    (fflags ffma :f32 :rne (wrap 32 (:reg a)) (wrap 32 (:reg b)) (wrap 32 (:reg c))))
+                                (fflags ffma :f32 :rne (wrap 32 (ash (:reg a) -32)) (wrap 32 (ash (:reg b) -32)) (wrap 32 (ash (:reg c) -32)))
+                                (fflags ffma :f32 :rne (wrap 32 (ash (:reg a) -64)) (wrap 32 (ash (:reg b) -64)) (wrap 32 (ash (:reg c) -64)))
+                                (fflags ffma :f32 :rne (ash (:reg a) -96) (ash (:reg b) -96) (ash (:reg c) -96))))))
+    (let* ((g (second item))
+           (alt (first (fp-flag-word-alternatives g))))
+      (format t "~A: ~:[no tile~;~A~]~%" (first item) alt
+              (and alt (if (eq (third item) :before)
+                           (format nil "~A, uf-terms ~(~A~)"
+                                   (string-downcase (symbol-name (first (prove-same g alt :reg-width 128))))
+                                   (let ((z (car (last alt)))) (and (consp z) (eq (car z) 'if))))
+                           (string-downcase (symbol-name (first (prove-same g alt :reg-width 128)))))))))
+  (let* ((w32-ok '(logior (wrap 32 (logior (fflags fadd :f32 :rne (wrap 32 (:reg a)) (wrap 32 (:reg b)))
+                                           (fflags fadd :f32 :rne (wrap 32 (ash (:reg a) -32)) (wrap 32 (ash (:reg b) -32)))))
+                          (fflags fadd :f32 :rne (wrap 32 (ash (:reg a) -64)) (wrap 32 (ash (:reg b) -64)))
+                          (fflags fadd :f32 :rne (ash (:reg a) -96) (ash (:reg b) -96))))
+         (w32-wide '(logior (wrap 32 (logior (:reg d)
+                                             (fflags fadd :f32 :rne (wrap 32 (:reg a)) (wrap 32 (:reg b)))
+                                             (fflags fadd :f32 :rne (wrap 32 (ash (:reg a) -32)) (wrap 32 (ash (:reg b) -32)))))
+                            (fflags fadd :f32 :rne (wrap 32 (ash (:reg a) -64)) (wrap 32 (ash (:reg b) -64)))
+                            (fflags fadd :f32 :rne (ash (:reg a) -96) (ash (:reg b) -96))))
+         (half '(logior (fflags fadd :f32 :rne (wrap 32 (:reg a)) (wrap 32 (:reg b)))
+                        (fflags fadd :f32 :rne (wrap 32 (ash (:reg a) -32)) (wrap 32 (ash (:reg b) -32)))))
+         (one-f64 '(logior 0 (fflags fmul :f64 :rne (wrap 64 (:reg a)) (wrap 64 (:reg b)))))
+         (half-f16 '(logior (fflags fadd :f16 :rne (wrap 16 (:reg a)) (wrap 16 (:reg b)))
+                            (fflags fadd :f16 :rne (wrap 16 (ash (:reg a) -16)) (wrap 16 (ash (:reg b) -16))))))
+    (format t "vec wrap-32 (uwidth<=32): ~A~%"
+            (let ((alt (first (fp-vec-flag-word-alternatives w32-ok))))
+              (if alt (string-downcase (symbol-name (first (prove-same w32-ok alt :reg-width 128)))) "no tile")))
+    (format t "vec wrap-32 (uwidth>32) refused: ~(~A~)~%" (null (fp-vec-flag-word-alternatives w32-wide)))
+    (format t "vec 2x f32 (64-bit) refused: ~(~A~)~%" (null (fp-vec-flag-word-alternatives half)))
+    (format t "vec 1x f64 refused: ~(~A~)~%" (null (fp-vec-flag-word-alternatives one-f64)))
+    (format t "vec :f16 refused: ~(~A~)~%" (null (fp-vec-flag-word-alternatives half-f16)))
+    (format t "ext80 fcvt refused: ~(~A~)~%" (null (fflags-parts '(fflags fcvt :f64 :ext80 :rne (:reg a)))))))
