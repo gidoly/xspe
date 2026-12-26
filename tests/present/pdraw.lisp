@@ -851,7 +851,7 @@
                        nil))
                (present-cbuf-invalidate)
                (present-win-reset)
-               (present-win-add #x720020 128)
+               (present-win-add #x1800000 128)
                (setq *present-stage-record-wb* 1)
                (multiple-value-bind (sok sat)
                    (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1)
@@ -990,7 +990,33 @@
                                  (error "present_pdraw: use-tcb/cont cache intercepted partial wb overlap (ok=~D bf=~D->~D pcb=~D->~D tcb=~D->~D calls=~S)"
                                         tok bf-before bf-calls pcb-hits-before (pcb-hits *present-cbufcache*)
                                         tcb-hits-before (pcb-tcb-hits *present-cbufcache*) calls)))))))
-                   (setf (symbol-function 'host-vkp-copy-ssbo) orig-cs))))
+                   (setf (symbol-function 'host-vkp-copy-ssbo) orig-cs)))
+               ;; (h) Already-resident compute windows do not double-count against 16 MiB WRITEBACK_SIZE,
+               ;;     while a genuinely new or partially-outside window still triggers pre-flush.
+               (present-cbuf-invalidate)
+               (gfx-win-wb-reset)
+               (gfx-win-wb-record #x900000 #xF00000 #x10000) ; 15 MiB resident
+               (present-win-reset)
+               (present-win-add #x900000 #x200000) ; 2 MiB sub-range inside resident window (15+2 > 16 MiB if double-counted)
+               (setq bf-calls 0 *present-stage-record-wb* 1)
+               (multiple-value-bind (rok rat)
+                   (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1)
+                 (declare (ignore rat))
+                 (setq *present-stage-record-wb* 0)
+                 (unless (and (= rok 1) (= bf-calls 0))
+                   (error "present_pdraw: resident 2MiB sub-range triggered spurious pre-flush (ok=~D bf=~D)"
+                          rok bf-calls)))
+               (present-cbuf-invalidate)
+               (present-win-reset)
+               (present-win-add #x17FF000 #x200000) ; partially-outside 2 MiB window must pre-flush
+               (setq bf-calls 0 *present-stage-record-wb* 1)
+               (multiple-value-bind (lok lat)
+                   (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 1)
+                 (declare (ignore lat))
+                 (setq *present-stage-record-wb* 0)
+                 (unless (and (= lok 1) (= bf-calls 1))
+                   (error "present_pdraw: partially-outside 2MiB SSBO did not pre-flush (ok=~D bf=~D)"
+                          lok bf-calls))))
           (setq *present-stage-record-wb* 0)
           (gfx-win-wb-reset)
           (setf (symbol-function 'present-before-flush) orig-bf)))
