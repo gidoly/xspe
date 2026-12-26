@@ -13,5 +13,10 @@ case2 hook-install leaves _Znwm unhooked: ok
 case2 unhooked _Znwm runs own code: ok
 case3 alloc-kept detects object call: ok
 case3 hook-install disables alloc hooks: ok
+case4 alloc-kept detects free object call (kind 5): ok
+case4 hook-install disables alloc hooks: ok
+case5 alloc-kept returns 0 for direct-call free: ok
+hooks: 2 functions take their hook, 0 declared run their own code, 0 of no version that holds, 0 aliases
+case5 hook-install keeps alloc hooks: ok
 nnalloc_check_fails=0
 [exit 0]

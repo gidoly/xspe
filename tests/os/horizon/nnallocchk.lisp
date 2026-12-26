@@ -174,4 +174,30 @@
 (check-eq "case3 alloc-kept detects object call" (/= (alloc-kept) 0) t)
 (check-eq "case3 hook-install disables alloc hooks" (list (hook-install) *hook-undescribed*) '(0 2))
 
+;; Case 4: alloc-kept disables family ALLOC when free (kind 5) dispatches through an allocator object
+;; even if malloc itself only branches through a global function pointer.
+(setup-synth-module
+  (list (list "malloc" #x1500 12
+              (list (enc-adrp 8 (+ +mod-base+ #x1500) (+ +mod-base+ #x6000))
+                    (enc-ldr-uoff 2 8 16)
+                    #xD61F0040)) ; br x2
+        (list "free" #x1520 16
+              (list (enc-ldr-uoff 8 0 0)
+                    (enc-ldr-uoff 2 8 #x48)
+                    #xD61F0040   ; br x2
+                    (enc-ret)))))
+
+(alloc-reset)
+(check-eq "case4 alloc-kept detects free object call (kind 5)" (alloc-kept) 5)
+(check-eq "case4 hook-install disables alloc hooks" (list (hook-install) *hook-undescribed*) '(0 2))
+
+;; Case 5: direct-call / leaf free leaves alloc-kept at 0 and keeps alloc hooks active.
+(setup-synth-module
+  (list (list "malloc" #x1600 8 (list (enc-movz 0 0) (enc-ret)))
+        (list "free" #x1620 8 (list (enc-b t (- #x1600 #x1620)) (enc-ret)))))
+
+(alloc-reset)
+(check-eq "case5 alloc-kept returns 0 for direct-call free" (alloc-kept) 0)
+(check-eq "case5 hook-install keeps alloc hooks" (list (hook-install) *hook-undescribed*) '(2 0))
+
 (format t "nnalloc_check_fails=~D~%" *fails*)

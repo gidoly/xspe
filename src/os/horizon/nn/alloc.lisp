@@ -1072,7 +1072,7 @@
         (and (= count 0) (not by-heap))))))
 
 (defun alloc-kept ()
-  "non-zero (*ALLOC-KEPT-SYM* = 1..4) when the game's malloc/calloc/realloc/aligned_alloc runs through its
+  "non-zero (*ALLOC-KEPT-SYM* = 1..5) when the game's malloc/calloc/realloc/aligned_alloc/free runs through its
    own allocator object (alloc_kept), 0 otherwise"
   (when (/= *alloc-kept-done* 0) (return-from alloc-kept *alloc-kept-sym*))
   (setq *alloc-kept-done* 1)
@@ -1089,7 +1089,7 @@
                      (/= val 0) (/= nidx 0) (< nidx strsz))
             (let ((a (+ base val)) (kind (alloc-sym-kind (+ base (aref *mod-strtab* m) nidx))))
               (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) kind))
-              (when (and (>= kind 1) (<= kind 4) (>= a base) (< (- a base) msize)
+              (when (and (>= kind 1) (<= kind 5) (>= a base) (< (- a base) msize)
                          (alloc-object-call a ssz))
                 (setq *alloc-kept-sym* kind *alloc-kept-mod* m *alloc-kept-off* (- a base))
                 (return-from alloc-kept kind)))))))))
