@@ -8,3 +8,14 @@ full resets on range-gone: 0
 ldp/stp/q cold: 21 run same
 ldp/stp/q warm: 21 run same
 ldp/stp/q budget 3: 21 run same
+selfloop alu cold: 1201 run, sl 1 same
+selfloop alu budget 6: 1201 run, sl 0 same
+selfloop alu budget 11: 1201 run, sl 0 same
+selfloop alu budget 12: 1201 run, sl 0 same
+selfloop alu budget 17: 1201 run, sl 0 same
+selfloop alu 1-iter: 7 run, sl 0 same
+selfloop uncond cold: 20 run, sl 1 same
+selfloop vec cold: 257 run, sl 1 same
+selfloop fp rz: 65 run, sl 0 same
+selfloop mem cold: 257 run, sl 1 same
+selfloop mem budget 9: 257 run, sl 0 same

@@ -313,6 +313,7 @@
    pending space and trap cold stubs, and the pool, 16-aligned, with the
    values and reads the next instruction may add"
   (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 15 (+ *rec-nalias* 32 (* 2 *rec-probe-room*)))
+              (+ 80 (* 8 *rec-nalias*))
               (* 96 (+ *rec-scold-n* 1))
               (* 512 (+ *rec-tcold-n* 1))
               15 (* 16 (+ *rec-npool* (rec-pool-insn-room)))
@@ -804,7 +805,8 @@
                                          `(if ,call-hook-if (entry-address ,call-hook) 0)
                                          `(entry-address ,call-hook))
                                      0)
-                *rec-blk-devirt* 0 *rec-blk-idiom* 0 *rec-blk-need-cell* 0 *rec-blk-key-hi* 0)
+                *rec-blk-devirt* 0 *rec-blk-idiom* 0 *rec-blk-need-cell* 0 *rec-blk-key-hi* 0
+                *rec-blk-self-loop* 0 *rec-blk-inline-flush* 0)
           ,@(when p-cwidth
               `((setq ,p-now (ldb (byte ,p-cwidth ,p-abits) pc)
                       ,p-slot ,p-now)))
@@ -861,6 +863,7 @@
             (when (= *rec-aot* 1)
               (setq *rec-aot-block-n* n *rec-aot-fused* 0)
               (rec-aot-fp-reset-local))
+            (setq *rec-blk-start-pc* ,(if local 'pc base-pc) *rec-loop-body* 0)
             (let ((entry (rec-emit-prologue)) (mask 0) (i 0) (bnat 0) (bfall 0))
               (declare (type u64 mask) (type u32 i bnat bfall))
               ,@(when id-emit `((when (,id-emit pc n) (setq *rec-blk-idiom* 1))))
@@ -912,7 +915,10 @@
                                          0))
                               (npool *rec-npool*))
                           (declare (type u32 cell npool))
-                          (setq *rec-cell-now* cell *rec-native-before* (logcount mask))
+                          (setq *rec-cell-now* cell *rec-native-before* (logcount mask)
+                                *rec-blk-hook* ,(if (and local no-probe-in)
+                                                    `(if (and (> n 0) (,no-probe-in *rec-insn-word*)) 1 0)
+                                                    'first-hook))
                           (rec-emit-end-exit ,(funcall at 'n) n nil)
                           (,flush-tcold)
                           (rec-emit-end-tail)
@@ -924,6 +930,9 @@
                                               0)))
                           (declare (type u8 need-cell))
                           (setq *rec-blk-need-cell* need-cell
+                                *rec-blk-hook* ,(if (and local no-probe-in)
+                                                    `(if (and (> n 0) (,no-probe-in *rec-insn-word*)) 1 0)
+                                                    'first-hook)
                                 *rec-cell-now* ,(if chain '(if (= need-cell 1) 0 +code-full+) 0)
                                 *rec-native-before* (logcount mask))
                           ;; the guarded call: the block whole, its last instruction the branch the fold decided,
@@ -937,9 +946,6 @@
                           (,flush-tcold)
                           (rec-emit-end-tail)
                           (setq *rec-blk-n* n *rec-blk-entry* entry *rec-blk-mask* mask
-                                *rec-blk-hook* ,(if (and local no-probe-in)
-                                                    `(if (and (> n 0) (,no-probe-in *rec-insn-word*)) 1 0)
-                                                    'first-hook)
                                 *rec-comp-native* bnat *rec-comp-fallback* bfall)
                           nil)))))))
         ,@(unless explore
@@ -992,6 +998,8 @@
                     ,@(when id-emit
                         '((when (and (/= slot +rec-no-room+) (= *rec-blk-idiom* 1))
                             (setq *rec-idiom-blocks* (+ *rec-idiom-blocks* 1)))))
+                    (when (and (/= slot +rec-no-room+) (= *rec-blk-self-loop* 1))
+                      (setq *rec-self-loops* (+ *rec-self-loops* 1)))
                     slot)))
               (defun ,translate ,args
                 "translate the block at PC -> its slot"
@@ -2372,6 +2380,7 @@
                    (defun rec-link-ways () (if (= *rec-aot* 1) 1 ,(if (rec-i386-p) 1 2)))
                    (defun rec-link-pc-only-p () nil)
                    (defun rec-link-guard-regs () (rec-guard-scratch-mask))
+                   (defun rec-self-loop-guest-ok-p () nil)
                    (defun rec-emit-link-guard ()
                      ;; inline guard: live mode must match this block's mode and carried state must be 0
                      (rec-guard-begin-slot32-xor-mask
@@ -3149,6 +3158,8 @@
              (declare (type u64 pc) (type u32 n))
              (rec-worst pc (+ n 1)))
 
+           (defun rec-self-loop-guest-ok-p () nil)
+
            (defun rec-run-block (cpu)
              "the block at the pc and those it links to, when its worst cost ends before the next event, else one step:
               their instructions charged and counted, an exception they left taken"
@@ -3426,6 +3437,7 @@
           "the host registers the link guard below writes besides its accumulator: callee-saved ones are saved at the
            entry of a block that links (rec-choose-saved)"
           (rec-guard-scratch-mask))
+        (defun rec-self-loop-guest-ok-p () nil)
         (defun rec-emit-link-guard ()
           (let ((need-ld (rec-load-may-be-inflight-p))
                 (need-sp ,(if stack '(rec-stack-if (and (= *rec-sp-direct* 1) (= *rec-sp-known* 0)) nil) nil)))

@@ -650,6 +650,7 @@
   (rec-host-case
     :i386 (nil)
     :x86-64 (
+      (setq *rec-blk-inline-flush* 1)
       (let* ((dirty0 *rec-dirty*)
              (ea (rec-temp)) (t1 (rec-temp)) (t2 (rec-temp)) (t3 (rec-temp)) (pa (rec-temp))
              (o-dr 0) (o-cross 0) (o-tlb 0) (o-lim 0) (o-code 0))
@@ -1709,6 +1710,17 @@
 
 (define-rec-block-exit 0 x86-skip x86-ret-u32)
 
+(rec-host-case :x86-64
+  ((define-rec-self-loop-backedge
+     :cmp-npc-ne (progn (if (= *rec-pc-bytes* 8)
+                            (progn (rec-x86 (rec-form mov.r64.imm64) 0 s0 0 *rec-blk-start-pc*) (rec-x86-ctx (rec-form cmp.r64.r/m64) s0 (rec-npc-off)))
+                            (progn (rec-x86 (rec-form mov.r32.imm32) 0 s0 0 (wrap 32 *rec-blk-start-pc*)) (rec-x86-ctx (rec-form cmp.r32.r/m32) s0 (rec-npc-off))))
+                        (rec-x86 (rec-form jne.rel32) 0 0 0 0) *rec-pos*)
+     :load-chain (rec-x86-at (rec-glue :load 64) s1 +x86-sp+ (rec-chain-arg) 0)
+     :cmp-left-lt (progn (rec-x86-at (rec-form cmp.r/m32.imm32) 0 s1 4 (* 2 cost)) (rec-x86 (rec-form jb.rel32) 0 0 0 0) *rec-pos*)
+     :credit (progn (rec-x86-at (rec-form add.r/m32.imm32) 0 s1 0 n) (rec-x86-at (rec-form sub.r/m32.imm32) 0 s1 4 cost) (rec-x86-at (rec-form add.r/m32.imm32) 0 s1 16 n))))
+  :i386 ())
+
 ;; A seeded variant (isel's front.lisp: a field of a slot the pair leaves out taken at a value the machine
 ;; declares, FPSCR[RN] = 0) is the instruction's native code only where the field has that value: the field is
 ;; tested first, the native code runs, and where it differs the interpreter runs the instruction instead
@@ -1718,6 +1730,7 @@
 (defun rec-seed-check (off mask expect)
   "the test of a seed: ((dword [context + OFF]) & MASK) == EXPECT, else jump to interpreter -> rel32 end"
   (declare (type u32 off mask expect))
+  (setq *rec-blk-inline-flush* 1)
   (rec-flush-dirty)
   (rec-fp-restore-chain)
   (cond ((= expect 0)
@@ -1735,20 +1748,6 @@
            (rec-temp-free r 255)
            (rec-x86 (rec-form jne.rel32) 0 0 0 0))))
   *rec-pos*)
-
-(defmacro rec-x86-extra-arg-case (k)
-  "dispatch on K (0..4) to the (K+1)-th integer argument register of DEFABI (after arg0 = cpu)"
-  (let ((rest (cdr (abi-arg-numbers (host-abi)))))
-    (if (null rest)
-        0
-        `(case ,k
-           ,@(loop for r in (butlast rest) for idx from 0 collect `(,idx ,r))
-           (t ,(car (last rest)))))))
-
-(defun rec-sysv-arg-reg (k)
-  "the host ABI integer register number for call argument K after cpu in arg0 (DEFABI :args)"
-  (declare (type u8 k) (ignorable k))
-  (rec-x86-extra-arg-case k))
 
 (defun rec-emit-entry-call (addr kind)
   "call the runtime entry at ADDR: mov rax, imm64 and call rax, or in an ahead-of-time block a call rel32

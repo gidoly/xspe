@@ -115,6 +115,69 @@
 
 (define-mem-words)
 
+;;; ---- Program 3: Self-loop fast back-edge (ALU, budget truncation, memory) ----
+
+(defmacro define-selfloop-words ()
+  (flet ((w (name &rest fields) (apply #'isa-encode 'isa.a64::a64 name fields))
+         (rel (from to bits) (ldb (byte bits 0) (- to from))))
+    (let ((alu
+            (list
+              (w 'isa.a64::add-addsub-imm-64 :rd 3 :rn 1 :imm12 7 :sh 0)           ; 0  loop: x3 = x1 + 7
+              (w 'isa.a64::eor-log-shift-64 :rd 4 :rn 3 :rm 2 :shift 0 :imm6 1)    ; 1  x4 = x3 ^ (x2 << 1)
+              (w 'isa.a64::add-addsub-shift-64 :rd 1 :rn 1 :rm 4 :shift 0 :imm6 0) ; 2  x1 += x4
+              (w 'isa.a64::add-addsub-imm-64 :rd 2 :rn 2 :imm12 3 :sh 0)           ; 3  x2 += 3
+              (w 'isa.a64::sub-addsub-imm-64 :rd 0 :rn 0 :imm12 1 :sh 0)           ; 4  x0 -= 1
+              (w 'isa.a64::cbnz-64 :rt 0 :imm19 (rel 5 0 19))                      ; 5  cbnz x0, loop
+              (w 'isa.a64::brk :imm16 0)))                                         ; 6  end
+          (mem
+            (list
+              (w 'isa.a64::ldr-64-post :rt 3 :rn 1 :imm9 8)                        ; 0  loop: ldr x3, [x1], #8
+              (w 'isa.a64::add-addsub-shift-64 :rd 2 :rn 2 :rm 3 :shift 0 :imm6 0) ; 1  x2 += x3
+              (w 'isa.a64::sub-addsub-imm-64 :rd 0 :rn 0 :imm12 1 :sh 0)           ; 2  x0 -= 1
+              (w 'isa.a64::cbnz-64 :rt 0 :imm19 (rel 3 0 19))                      ; 3  cbnz x0, loop
+              (w 'isa.a64::brk :imm16 0)))                                         ; 4  end
+          (uncond
+            (list
+              (w 'isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 3 :sh 0)           ; 0  loop: x1 += 3
+              (w 'isa.a64::b-uncond :imm26 (rel 1 0 26))))                         ; 1  b loop (ntargets=1)
+          (vec
+            (list
+              (w 'isa.a64::add-advsimd-single-simd :q 1 :size 2 :rm 1 :rn 0 :rd 0) ; 0  loop: add v0.4s, v0.4s, v1.4s
+              (w 'isa.a64::eor-advsimd :q 1 :rm 0 :rn 2 :rd 2)                     ; 1  eor v2.16b, v2.16b, v0.16b
+              (w 'isa.a64::sub-addsub-imm-64 :rd 0 :rn 0 :imm12 1 :sh 0)           ; 2  x0 -= 1
+              (w 'isa.a64::cbnz-64 :rt 0 :imm19 (rel 3 0 19))                      ; 3  cbnz x0, loop
+              (w 'isa.a64::brk :imm16 0)))                                         ; 4  end
+          (fp
+            (list
+              (w 'isa.a64::fadd-float :ftype 1 :rm 1 :rn 0 :rd 0)                  ; 0  loop: fadd d0, d0, d1 (seeded FP)
+              (w 'isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0)           ; 1  x1 += 1
+              (w 'isa.a64::sub-addsub-imm-64 :rd 0 :rn 0 :imm12 1 :sh 0)           ; 2  x0 -= 1
+              (w 'isa.a64::cbnz-64 :rt 0 :imm19 (rel 3 0 19))                      ; 3  cbnz x0, loop
+              (w 'isa.a64::brk :imm16 0))))                                        ; 4  end
+      `(progn
+         (defconstant +sl-alu-nwords+ ,(length alu))
+         (declaim (type (simple-array u32 (,(length alu))) *sl-alu-words*))
+         (defparameter *sl-alu-words*
+           (make-array ,(length alu) :element-type '(unsigned-byte 32) :initial-contents ',alu))
+         (defconstant +sl-mem-nwords+ ,(length mem))
+         (declaim (type (simple-array u32 (,(length mem))) *sl-mem-words*))
+         (defparameter *sl-mem-words*
+           (make-array ,(length mem) :element-type '(unsigned-byte 32) :initial-contents ',mem))
+         (defconstant +sl-uncond-nwords+ ,(length uncond))
+         (declaim (type (simple-array u32 (,(length uncond))) *sl-uncond-words*))
+         (defparameter *sl-uncond-words*
+           (make-array ,(length uncond) :element-type '(unsigned-byte 32) :initial-contents ',uncond))
+         (defconstant +sl-vec-nwords+ ,(length vec))
+         (declaim (type (simple-array u32 (,(length vec))) *sl-vec-words*))
+         (defparameter *sl-vec-words*
+           (make-array ,(length vec) :element-type '(unsigned-byte 32) :initial-contents ',vec))
+         (defconstant +sl-fp-nwords+ ,(length fp))
+         (declaim (type (simple-array u32 (,(length fp))) *sl-fp-words*))
+         (defparameter *sl-fp-words*
+           (make-array ,(length fp) :element-type '(unsigned-byte 32) :initial-contents ',fp))))))
+
+(define-selfloop-words)
+
 ;;; ---- Helpers -----------------------------------------------------------------------------
 
 (declaim (type isa.a64::a64 *ha* *hb*))
@@ -676,6 +739,131 @@
       (return-from run-blk-feat-and-idiom nil)))
   t)
 
+(defun run-selfloop-alu (label budget &optional (iters 200))
+  (declare (type u32 budget iters))
+  (let ((na 0) (nb 0) (sl0 *rec-self-loops*))
+    (declare (type u32 na nb) (type u64 sl0))
+    (dotimes (i +sl-alu-nwords+)
+      (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *sl-alu-words* i)))
+    (hot-zero-cpu *ha* +hot-org+)
+    (setf (aref (isa.a64::a64-x *ha*) 0) iters
+          (aref (isa.a64::a64-x *ha*) 1) #x12345
+          (aref (isa.a64::a64-x *ha*) 2) 17)
+    (setq na (a64-run *ha* +hot-none+ 10000))
+    (hot-zero-cpu *hb* +hot-org+)
+    (setf (aref (isa.a64::a64-x *hb*) 0) iters
+          (aref (isa.a64::a64-x *hb*) 1) #x12345
+          (aref (isa.a64::a64-x *hb*) 2) 17)
+    (loop
+      (when (or (/= (isa.a64::a64-exc *hb*) 0) (>= nb 10000)) (return))
+      (setq nb (+ nb (rec-run *hb* +hot-none+ budget))))
+    (host-write-string label)
+    (host-write-string ": ") (host-write-dec na) (host-write-string " run, sl ")
+    (host-write-udec (if (> (- *rec-self-loops* sl0) 0) 1 0))
+    (host-write-string (if (and (= na nb) (hot-same-p *ha* *hb*)) " same" " DIFFER"))
+    (host-newline)))
+
+(defun run-selfloop-mem (label budget)
+  (declare (type u32 budget))
+  (let ((na 0) (nb 0) (sl0 *rec-self-loops*))
+    (declare (type u32 na nb) (type u64 sl0))
+    (dotimes (i +sl-mem-nwords+)
+      (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *sl-mem-words* i)))
+    (dotimes (i 64)
+      (host-wmem-write64 (+ +hot-data+ (* 8 i)) (wrap 64 (+ #x1000 (* i #x101)))))
+    (hot-zero-cpu *ha* +hot-org+)
+    (setf (aref (isa.a64::a64-x *ha*) 0) 64
+          (aref (isa.a64::a64-x *ha*) 1) +hot-data+
+          (aref (isa.a64::a64-x *ha*) 2) 0)
+    (setq na (a64-run *ha* +hot-none+ 10000))
+    (hot-zero-cpu *hb* +hot-org+)
+    (setf (aref (isa.a64::a64-x *hb*) 0) 64
+          (aref (isa.a64::a64-x *hb*) 1) +hot-data+
+          (aref (isa.a64::a64-x *hb*) 2) 0)
+    (loop
+      (when (or (/= (isa.a64::a64-exc *hb*) 0) (>= nb 10000)) (return))
+      (setq nb (+ nb (rec-run *hb* +hot-none+ budget))))
+    (host-write-string label)
+    (host-write-string ": ") (host-write-dec na) (host-write-string " run, sl ")
+    (host-write-udec (if (> (- *rec-self-loops* sl0) 0) 1 0))
+    (host-write-string (if (and (= na nb) (hot-same-p *ha* *hb*)) " same" " DIFFER"))
+    (host-newline)))
+
+(defun run-selfloop-uncond (label budget)
+  (declare (type u32 budget))
+  (let ((na 0) (nb 0) (sl0 *rec-self-loops*))
+    (declare (type u32 na nb) (type u64 sl0))
+    (dotimes (i +sl-uncond-nwords+)
+      (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *sl-uncond-words* i)))
+    (hot-zero-cpu *ha* +hot-org+)
+    (setf (aref (isa.a64::a64-x *ha*) 1) 100)
+    (setq na (a64-run *ha* +hot-none+ budget))
+    (hot-zero-cpu *hb* +hot-org+)
+    (setf (aref (isa.a64::a64-x *hb*) 1) 100)
+    (setq nb (rec-run *hb* +hot-none+ budget))
+    (host-write-string label)
+    (host-write-string ": ") (host-write-dec na) (host-write-string " run, sl ")
+    (host-write-udec (if (> (- *rec-self-loops* sl0) 0) 1 0))
+    (host-write-string (if (and (= na nb) (hot-same-p *ha* *hb*)) " same" " DIFFER"))
+    (host-newline)))
+
+(defun run-selfloop-vec (label budget)
+  (declare (type u32 budget))
+  (let ((na 0) (nb 0) (sl0 *rec-self-loops*)
+        (v0 #x00000001000000020000000300000004)
+        (v1 #x0000000500000007000000090000000B)
+        (v2 #x112233445566778899AABBCCDDEEFF00))
+    (declare (type u32 na nb) (type u64 sl0))
+    (dotimes (i +sl-vec-nwords+)
+      (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *sl-vec-words* i)))
+    (hot-zero-cpu *ha* +hot-org+)
+    (setf (aref (isa.a64::a64-x *ha*) 0) 64
+          (aref (isa.a64::a64-v *ha*) 0) v0
+          (aref (isa.a64::a64-v *ha*) 1) v1
+          (aref (isa.a64::a64-v *ha*) 2) v2)
+    (setq na (a64-run *ha* +hot-none+ 10000))
+    (hot-zero-cpu *hb* +hot-org+)
+    (setf (aref (isa.a64::a64-x *hb*) 0) 64
+          (aref (isa.a64::a64-v *hb*) 0) v0
+          (aref (isa.a64::a64-v *hb*) 1) v1
+          (aref (isa.a64::a64-v *hb*) 2) v2)
+    (loop
+      (when (or (/= (isa.a64::a64-exc *hb*) 0) (>= nb 10000)) (return))
+      (setq nb (+ nb (rec-run *hb* +hot-none+ budget))))
+    (host-write-string label)
+    (host-write-string ": ") (host-write-dec na) (host-write-string " run, sl ")
+    (host-write-udec (if (> (- *rec-self-loops* sl0) 0) 1 0))
+    (host-write-string (if (and (= na nb) (hot-same-p *ha* *hb*)) " same" " DIFFER"))
+    (host-newline)))
+
+(defun run-selfloop-fp (label fpcr)
+  (declare (type u32 fpcr))
+  (let ((na 0) (nb 0) (sl0 *rec-self-loops*))
+    (declare (type u32 na nb) (type u64 sl0))
+    (dotimes (i +sl-fp-nwords+)
+      (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *sl-fp-words* i)))
+    (hot-zero-cpu *ha* +hot-org+)
+    (setf (isa.a64::a64-fpcr *ha*) fpcr
+          (aref (isa.a64::a64-x *ha*) 0) 16
+          (aref (isa.a64::a64-x *ha*) 1) 7
+          (aref (isa.a64::a64-v *ha*) 0) #x3FF0000000000000
+          (aref (isa.a64::a64-v *ha*) 1) #x3FD5555555555555)
+    (setq na (a64-run *ha* +hot-none+ 10000))
+    (hot-zero-cpu *hb* +hot-org+)
+    (setf (isa.a64::a64-fpcr *hb*) fpcr
+          (aref (isa.a64::a64-x *hb*) 0) 16
+          (aref (isa.a64::a64-x *hb*) 1) 7
+          (aref (isa.a64::a64-v *hb*) 0) #x3FF0000000000000
+          (aref (isa.a64::a64-v *hb*) 1) #x3FD5555555555555)
+    (loop
+      (when (or (/= (isa.a64::a64-exc *hb*) 0) (>= nb 10000)) (return))
+      (setq nb (+ nb (rec-run *hb* +hot-none+ 10000))))
+    (host-write-string label)
+    (host-write-string ": ") (host-write-dec na) (host-write-string " run, sl ")
+    (host-write-udec (if (> (- *rec-self-loops* sl0) 0) 1 0))
+    (host-write-string (if (and (= na nb) (hot-same-p *ha* *hb*)) " same" " DIFFER"))
+    (host-newline)))
+
 (define-entry main "main" ()
   (host-wmem-reserve 39)
   ;; 0a. GPR write-first entry-load elision (size reduction + RMW/read-first parity)
@@ -710,6 +898,24 @@
   (run-mem "ldp/stp/q budget 3" 3)
   ;; 4. Declarative discovery + pre-translation (0 runtime compiles + parity + budget cap)
   (run-pretrans)
+  ;; 5. Intra-block self-loop fast back-edge (ALU, boundary budgets, 1-iter exit,
+  ;;    ntargets=1 uncond, hot vector aliases, seeded-FP slow path, memory)
+  (rec-reset)
+  (run-selfloop-alu "selfloop alu cold" 10000)
+  (run-selfloop-alu "selfloop alu budget 6" 6)
+  (run-selfloop-alu "selfloop alu budget 11" 11)
+  (run-selfloop-alu "selfloop alu budget 12" 12)
+  (run-selfloop-alu "selfloop alu budget 17" 17)
+  (run-selfloop-alu "selfloop alu 1-iter" 10000 1)
+  (rec-reset)
+  (run-selfloop-uncond "selfloop uncond cold" 20)
+  (rec-reset)
+  (run-selfloop-vec "selfloop vec cold" 10000)
+  (rec-reset)
+  (run-selfloop-fp "selfloop fp rz" (ash 3 22))
+  (rec-reset)
+  (run-selfloop-mem "selfloop mem cold" 10000)
+  (run-selfloop-mem "selfloop mem budget 9" 9)
   0)
 
 #-ctil (main)

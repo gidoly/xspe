@@ -797,7 +797,16 @@ At commit time under `rec-lock`, guests whose table entries are unconditionally
 chainable (`:probe t` or `rec-link-probe-p`) pre-link any static exit target(s)
 already published in the block table (including self-loops, `rec-prelink-static`),
 recording reverse-link edges (`rec-link-fill`) for hook guests so `rec-unlink-dropped`
-clears them cleanly on `rec-drop`. On RV64 (`emitrv64.lisp`), `rec-emit-link`,
+clears them cleanly on `rec-drop`. For tight single-block self-loops (`*rec-blk-start-pc*`
+matching a static exit target on a PC-only chained block with no fallbacks, no
+deferred cold stubs, no inline flush/reload slow paths (`*rec-blk-inline-flush*` = 0),
+no per-exit link guard or `:costs` accounting (`rec-self-loop-guest-ok-p`), and
+unchanged FP mode), `rec-emit-self-loop-backedge` emits an intra-block fast back-edge
+before `rec-flush-dirty` that checks `chain->left >= 2*cost`, credits the iteration,
+flushes any dirty write-first hot GPRs (preserving iter-2+ page-fault recovery), and
+jumps straight to `*rec-loop-body*` with all hot GPR and vector aliases live in host
+registers (counting committed blocks in `*rec-self-loops*` under `rec-lock` via TLS
+`*rec-blk-self-loop*`). On RV64 (`emitrv64.lisp`), `rec-emit-link`,
 fixed 8-word cell address repatching (`rec-cell-repatch-at`), and the RVWMO
 acquire-fenced table probe stub implement the same 2-way chaining protocol.
 The PS1 (`ps1.lisp`) keeps one way: it charges a run's time after the run, block

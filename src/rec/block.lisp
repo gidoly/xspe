@@ -1025,8 +1025,8 @@
    it goes in; with 0 -> +rec-no-room+, for the caller to drop them under no
    lock (rec-room: another thread may run blocks) and translate again"
   (declare (type u64 pc key) (type u8 drop))
-  (let ((n 0) (end nil) (at pc))
-    (declare (type u32 n) (type u64 at))
+  (let ((n 0) (first-hook 0) (end nil) (at pc))
+    (declare (type u32 n) (type u8 first-hook) (type u64 at))
     ;; pass 1: the block's extent and its register uses (set the guest context before clearing *rec-uses*)
     (rec-block-begin key)
     (dotimes (g *rec-gprs-held*) (setf (aref *rec-uses* g) 0 (aref *rec-gpr-first* g) 0))
@@ -1050,6 +1050,7 @@
           ((or (and (> n 0) (rec-hook-p insn)) (rec-outside-p insn))
            (setq end t))                ; a hook starts its own block; no block holds an outside one
           (t
+           (when (and (= n 0) (rec-hook-p insn)) (setq first-hook 1))
            (setq *rec-insn-pc* at)
            (rec-count-one insn)
            (setq end (rec-ends-block-p insn))
@@ -1061,8 +1062,9 @@
     ;; prefix exits tests before each instruction past the first whether the block may run it
     (rec-block-begin key)
     (setq *rec-chain* (if (rec-links-p) 1 0) *rec-step-pos* (if (rec-step-pos-p) 1 0)
-          *rec-chain-guard* -1 *rec-cell-per-inst* 0
+          *rec-chain-guard* -1 *rec-cell-per-inst* 0 *rec-blk-hook* 0
           *rec-blk-key-hi* (if (= key pc) 0 (logand key #xFFFFFFFF00000000))
+          *rec-blk-start-pc* pc *rec-loop-body* 0
           *rec-link-probe* (if (and (= *rec-chain* 1) (rec-link-probe-p)) 1 0)
           *rec-probe-room* (if (and (= *rec-link-probe* 1) end) 1 0)
           *rec-link-ways* (if (= *rec-chain* 1) (rec-link-ways-host) 1)
@@ -1097,7 +1099,7 @@
                                 (= *rec-exit-ntargets* 1)))))
             (setq cell (if (or known (/= *rec-link-ways* 2)) (rec-new-cell) (rec-new-cell-pair)))
             (when known (setq *rec-cells-once* 1))))
-        (setq *rec-cell-now* cell *rec-native-before* (logcount mask))
+        (setq *rec-cell-now* cell *rec-native-before* (logcount mask) *rec-blk-hook* first-hook)
         (rec-emit-end at n end-pc (rec-chain-cost pc n)))
       (when (= *rec-chain* 1)
         (host-code-link-probe-set cell *rec-exit-probes*))
@@ -1116,6 +1118,8 @@
         (when (and (/= slot +rec-no-room+) (= *rec-chain* 1) (rec-link-probe-p) (> *rec-blk-exit-n* 0))
           (rec-prelink-static cell *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*
                               (if (= *rec-blk-known* 1) 1 *rec-link-ways*) 1 *rec-blk-key-hi*))
+        (when (and (/= slot +rec-no-room+) (= *rec-blk-self-loop* 1))
+          (setq *rec-self-loops* (+ *rec-self-loops* 1)))
         slot))))
 
 (defun rec-count-run (slot n)

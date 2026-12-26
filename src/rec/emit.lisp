@@ -119,7 +119,8 @@
             *rec-two-ways*
             *rec-blk-n* *rec-blk-entry* *rec-blk-mask* *rec-blk-hook*
             *rec-comp-native* *rec-comp-fallback* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*
-            *rec-blk-known* *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi*)
+            *rec-blk-known* *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi*
+            *rec-loop-body* *rec-blk-self-loop* *rec-blk-inline-flush*)
 
 (defparameter *rec-code* (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)
   "the block being written (+CODE-BLOCK-MAX+ bytes)")
@@ -341,9 +342,14 @@
 
 ;; Thread-local outputs of lock-free block compilation, consumed by commit under rec-lock
 (declaim (type u32 *rec-blk-n* *rec-blk-entry* *rec-comp-native* *rec-comp-fallback*)
-         (type u64 *rec-blk-mask* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi*)
+         (type u64 *rec-blk-mask* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi* *rec-self-loops*)
+         (type u32 *rec-loop-body*)
          (type u8 *rec-blk-hook* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*
-                  *rec-blk-known* *rec-blk-exit-n*))
+                  *rec-blk-known* *rec-blk-exit-n* *rec-blk-self-loop* *rec-blk-inline-flush*))
+(defparameter *rec-loop-body* 0 "post-prologue offset in *rec-code* for intra-block self-loop back-edge")
+(defparameter *rec-blk-self-loop* 0 "1 when the compiled block emitted an intra-block self-loop fast back-edge")
+(defparameter *rec-blk-inline-flush* 0 "1 when the compiled block emitted any inline flush/reload slow path")
+(defparameter *rec-self-loops* 0 "blocks emitted with an intra-block self-loop fast back-edge")
 (defparameter *rec-blk-n* 0 "guest instructions in the block compiled into *rec-code*")
 (defparameter *rec-blk-entry* 0 "entry offset in *rec-code* of the compiled block")
 (defparameter *rec-blk-mask* 0 "native instruction bitmask of the compiled block")
@@ -465,7 +471,7 @@
                    msr-off tlb-ea-off tlb-pa-off ram-lim lines-addr))
   nil)
 
-(declaim (notinline rec-link-guard-regs rec-emit-link-guard rec-load-may-be-inflight-p rec-emit-end-pc-keep rec-emit-br-keep))
+(declaim (notinline rec-link-guard-regs rec-emit-link-guard rec-load-may-be-inflight-p rec-self-loop-guest-ok-p rec-emit-end-pc-keep rec-emit-br-keep))
 (defun rec-link-guard-regs ()
   "the host registers (a bit each) the guest's own test before a linked block's exit writes (rec-emit-link-guard;
    its machine's glue redefines both): a callee-saved one among them is saved at the entry of a block that links,
@@ -480,6 +486,12 @@
 
 (defun rec-load-may-be-inflight-p ()
   "whether a delayed load may still be in flight at a normal block exit (mips.lisp narrows this from *rec-ld*)"
+  t)
+
+(defun rec-self-loop-guest-ok-p ()
+  "true when the guest's chain exit has no per-exit link guard or custom :costs accounting that an
+   intra-block self-loop back-edge would bypass (redefined to nil by rec-link-guard-forms,
+   define-rec-costed-step, define-rec-sets-guest, and board link-guard guests)"
   t)
 
 (defun rec-emit-end-pc-keep (r)
@@ -1225,6 +1237,7 @@
 (defun rec-trap-begin ()
   "before a variant with trap conditions: every alias stored, as the
    interpreter's way needs the state"
+  (setq *rec-blk-inline-flush* 1)
   (rec-flush-dirty)
   nil)
 
@@ -1378,6 +1391,56 @@
       (declare (type u8 r) (type u32 off))
       (,access 8 1 r off))))
 
+(defmacro rec-abi-extra-arg-case (k)
+  "dispatch on K (0..4) to the (K+1)-th integer argument register of DEFABI (after arg0 = cpu)"
+  (let ((rest (cdr (abi-arg-numbers (host-abi)))))
+    (if (null rest)
+        0
+        `(case ,k
+           ,@(loop for r in (butlast rest) for idx from 0 collect `(,idx ,r))
+           (t ,(car (last rest)))))))
+
+(defun rec-sysv-arg-reg (k)
+  "the host ABI integer register number for call argument K after cpu in arg0 (DEFABI :args)"
+  (declare (type u8 k) (ignorable k))
+  (rec-abi-extra-arg-case k))
+
+(defmacro define-rec-self-loop-backedge (&key cmp-npc-ne load-chain cmp-left-lt credit)
+  "Host-neutral intra-block self-loop fast back-edge (emitted before rec-flush-dirty):
+   picks two free non-alias scratch registers s0/s1, checks NPC == *REC-BLK-START-PC*
+   (when 2-way) and chain->left >= 2*cost, credits (total += n, left -= cost, native += n),
+   flushes dirty write-first hot GPRs (preserving iter-2+ fault-map recovery), and jumps
+   straight to *REC-LOOP-BODY* with all hot GPR and vector aliases live in host registers."
+  `(defun rec-emit-self-loop-backedge (n cost)
+     (declare (type u32 n cost))
+     (let ((s0 +no-reg+) (s1 +no-reg+)
+           (blocked (logior *rec-reserved* *rec-alias-scratch*))
+           (not-self 0) (short 0))
+       (declare (type u8 s0 s1) (type u32 blocked not-self short))
+       (dotimes (k +rec-nscratch+)
+         (unless (logbitp k blocked)
+           (let ((r (aref *rec-scratch* k)))
+             (declare (type u8 r))
+             (cond ((= s0 +no-reg+) (setq s0 r))
+                   ((= s1 +no-reg+) (setq s1 r))))))
+       (when (and (/= s0 +no-reg+) (/= s1 +no-reg+))
+         (when (and (= *rec-npc-set* 1) (= *rec-exit-ntargets* 2))
+           (setq not-self ,cmp-npc-ne))
+         ,load-chain
+         (setq short ,cmp-left-lt)
+         ,credit
+         (dotimes (g *rec-gprs-held*)
+           (let ((r (aref *rec-alias* g)))
+             (declare (type u8 r))
+             (when (and (/= r +no-reg+) (= (aref *rec-gpr-first* g) 2)
+                        (logbitp (rec-alias-slot r) *rec-dirty*))
+               (rec-store-gpr g r))))
+         (rec-emit-jmp *rec-loop-body*)
+         (unless (= not-self 0) (rec-patch-rel32 not-self))
+         (rec-patch-rel32 short)
+         (setq *rec-blk-self-loop* 1)))
+     nil))
+
 (defun rec-prologue-begin ()
   "reset block emission state, choose callee-saved registers, emit the early-exit epilogue at offset 0 -> entry offset.
    Ahead of time (*rec-aot* = 1) blocks share one cold epilogue at the end of .text instead of repeating it at 0."
@@ -1385,7 +1448,8 @@
         *rec-scold-n* 0 *rec-tcold-n* 0 *rec-fp-cur-word* *rec-fp-chain-word* *rec-pc-preloaded* 0
         *rec-br-capture* #xFFFFFFFF *rec-br-kept* 0
         *rec-exit-probes* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
-        *rec-blk-known* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0)
+        *rec-blk-known* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0
+        *rec-blk-hook* 0 *rec-loop-body* 0 *rec-blk-self-loop* 0 *rec-blk-inline-flush* 0)
   (rec-choose-saved)
   (when (= *rec-aot* 0)
     (rec-emit-epilogue))
@@ -1396,6 +1460,7 @@
   (declare (type u32 entry))
   (if (= *rec-aot-frame* 1) (rec-aot-load-hot-entry) (rec-load-hot-entry))
   (rec-emit-entry-facts)
+  (setq *rec-loop-body* *rec-pos*)
   ;; a block of an ahead-of-time function's frame is entered here from the function's other blocks, which
   ;; may have written any alias: each is stored at an exit (aot.lisp)
   (when (= *rec-aot-frame* 1)
@@ -1528,11 +1593,57 @@
                   *rec-insn-word* saved-word *rec-native-before* saved-nb)))
         nil)
 
+      ;; optional host hook for intra-block self-loop fast back-edge (emit.lisp):
+      ;; default no-op on hosts that have not invoked DEFINE-REC-SELF-LOOP-BACKEDGE yet.
+      (declaim (notinline rec-emit-self-loop-backedge))
+      (defun rec-emit-self-loop-backedge (n cost)
+        (declare (type u32 n cost) (ignore n cost))
+        nil)
+
+      (defun rec-self-loop-eligible-p (pc n done cost)
+        "true when the current block is a clean chained self-loop whose back-edge can jump
+         directly to *REC-LOOP-BODY* with hot GPR/vector aliases live in host registers"
+        (declare (type u64 pc) (type u32 n cost))
+        (and (= *rec-chain* 1)
+             (= *rec-aot* 0)
+             (= *rec-aot-frame* 0)
+             (= *rec-prefix-exit* 0)
+             (= *rec-cell-per-inst* 0)
+             (= *rec-chain-guard* -1)
+             (= *rec-link-ctx-off* -1)
+             (= *rec-held-host* 0)
+             (= *rec-blk-idiom* 0)
+             (= *rec-blk-devirt* 0)
+             (= *rec-blk-hook* 0)
+             (= *rec-blk-inline-flush* 0)
+             (= *rec-tcold-n* 0)
+             (= *rec-scold-n* 0)
+             (/= *rec-cell-now* +code-full+)
+             (or (= *rec-pc-bytes* 4) (= *rec-pc-bytes* 8))
+             (rec-link-pc-only-p)
+             (= (rec-link-guard-regs) 0)
+             (rec-self-loop-guest-ok-p)
+             (not done)
+             (> *rec-loop-body* 0)
+             (> n 0)
+             (> cost 0)
+             (< cost #x40000000)
+             (= *rec-native-before* n)
+             (= *rec-fp-cur-word* *rec-fp-chain-word*)
+             (or (and (= *rec-npc-set* 1)
+                      (or (and (= *rec-exit-ntargets* 1) (= *rec-exit-target0* *rec-blk-start-pc*))
+                          (and (= *rec-exit-ntargets* 2)
+                               (or (= *rec-exit-target0* *rec-blk-start-pc*)
+                                   (= *rec-exit-target1* *rec-blk-start-pc*)))))
+                 (and (= *rec-npc-set* 0) (= pc *rec-blk-start-pc*)))))
+
       (defun rec-emit-end-exit (pc n done &optional (cost n))
         "the block's normal exit (without cold stubs or pool flush): store what was written, pc = npc = PC, N run"
         (declare (type u64 pc) (type u32 n cost))
         (when (= *rec-aot-ended* 1)
           (return-from rec-emit-end-exit nil))
+        (when (rec-self-loop-eligible-p pc n done cost)
+          (rec-emit-self-loop-backedge n cost))
         (unless (= *rec-aot-frame* 1)
           (rec-flush-dirty))
         (when (and (not done) (= *rec-npc-set* 0))
@@ -1590,7 +1701,7 @@
         (declare (type u32 slow) (type u64 insn))
         ;; the aliases the code wrote. A float home (tools/cbcaot/fpreg.lisp) was stored before the branch to SLOW, and
         ;; the slot of the one the instruction writes has its result by now: rec-aot-post-insn loads it from there
-        (setq *rec-aot-in-frame-store* 1)
+        (setq *rec-blk-inline-flush* 1 *rec-aot-in-frame-store* 1)
         (rec-flush-dirty)
         (setq *rec-aot-in-frame-store* 0)
         (rec-fp-restore-chain)
@@ -1641,7 +1752,7 @@
         ;; an instruction an ahead-of-time object writes itself (aot.lisp): its own code instead
         (when (and (= *rec-aot* 1) (rec-aot-own-p insn))
           (return-from rec-emit-fallback (rec-aot-own pc i insn)))
-        (setq *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
+        (setq *rec-blk-inline-flush* 1 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
         (rec-flush-dirty)
         (let ((saved-fp *rec-fp-cur-word*))
           (declare (type u32 saved-fp))
@@ -1676,6 +1787,7 @@
         (declare (type u8 addr-reg dst-reg pos-reg) (type u64 entry) (type u32 i))
         (let ((saved-fp *rec-fp-cur-word*) (saved-dirty *rec-dirty*))
           (declare (type u32 saved-fp) (type u64 saved-dirty))
+          (setq *rec-blk-inline-flush* 1)
           (rec-flush-dirty)
           (rec-fp-for-c)
           ,(if chain-pos
@@ -1699,6 +1811,7 @@
         (declare (type u8 addr-reg val-reg pos-reg) (type u64 entry pc) (type u32 i))
         (let ((saved-fp *rec-fp-cur-word*) (saved-dirty *rec-dirty*))
           (declare (type u32 saved-fp) (type u64 saved-dirty))
+          (setq *rec-blk-inline-flush* 1)
           (rec-flush-dirty)
           (rec-fp-for-c)
           ,(if chain-pos
@@ -1731,6 +1844,7 @@
       (defun rec-emit-call (addr has-ret exit-off exit-mask nargs a0 a1 a2 a3 a4)
         "save arguments across the hook, call the entry and reload the aliases"
         (declare (type u64 addr) (type u32 exit-off exit-mask) (type u8 has-ret nargs a0 a1 a2 a3 a4))
+        (setq *rec-blk-inline-flush* 1)
         (rec-flush-dirty)
         (let ((saved-fp *rec-fp-cur-word*))
           (declare (type u32 saved-fp))
