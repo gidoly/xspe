@@ -812,7 +812,7 @@
             (declare (type u32 n) (type u8 first-hook) ,@(when dv-exit '((type u8 dvk dvw) (type u64 dvt))))
             ;; pass 1: the block's extent and its register uses
             (dotimes (g *rec-gprs-held*) (setf (aref *rec-uses* g) 0 (aref *rec-gpr-first* g) 0))
-            (setq *rec-temps-max* 0)
+            (setq *rec-temps-max* 0 *rec-blk-feats* 0 *rec-blk-start-pc* ,(if local 'pc base-pc))
             (rec-vbegin-block)
             ;; the devirtualisation fold over the same instructions: the decision at the last one, its target
             ,@(when dv-exit `((,(first dv))))
@@ -828,14 +828,16 @@
                       ,@(when id-emit '((when (< n 8) (setf (aref *rjid-words* n) insn))))
                       ,(if p-guarded
                            `(progn
-                              (,p-guarded *rec-insn-pc* insn nil)
+                              (unless (,p-guarded *rec-insn-pc* insn nil)
+                                (rec-note-feat +rec-feat-fallback+))
                               ,@(when dv-exit
                                   `((setq dvk (,(second dv) insn *rec-insn-pc*) dvt (if (= dvk 0) 0 ,(third dv)))))
                               (setq end (,ends insn)))
                            `(progn
-                              ,(if emit-mem
-                                   `(or (,native insn nil) (,emit-mem *rec-insn-pc* n insn 0 nil))
-                                   `(,native insn nil))
+                              (unless ,(if emit-mem
+                                           `(or (,native insn nil) (,emit-mem *rec-insn-pc* n insn 0 nil))
+                                           `(,native insn nil))
+                                (rec-note-feat +rec-feat-fallback+))
                               ,@(when dv-exit
                                   `((setq dvk (,(second dv) insn *rec-insn-pc*) dvt (if (= dvk 0) 0 ,(third dv)))))
                               (setq end (,ends insn))))
@@ -1389,6 +1391,7 @@
                (t (unless (and (= base-zero 1) (= base 0)) (rec-count base))
                   (when (= indexed 1) (rec-count index))
                   (rec-count value)
+                  (rec-note-feat (if (= store 1) +rec-feat-store+ +rec-feat-load+))
                   (rec-need-temps ,temps)
                   t))))))
 
@@ -1988,9 +1991,10 @@
            nil)
          (defun rec-count-one (insn)
            (declare (type ,wt insn))
-           ,(if guarded-native
-                `(,guarded-native *rec-insn-pc* insn nil)
-                `(,native-fn insn nil))
+           (unless ,(if guarded-native
+                        `(,guarded-native *rec-insn-pc* insn nil)
+                        `(,native-fn insn nil))
+             (rec-note-feat +rec-feat-fallback+))
            nil)
          (defun rec-emit-one (at i insn)
            (declare (type u64 at) (type u32 i) (type ,wt insn))
@@ -2320,7 +2324,8 @@
                (let* ((carried ,now) (end (rec-fields-backward n)))
                  (declare (type u32 carried end))
                  (dotimes (k end)
-                   (rec-field-probe k (aref *rec-dead-fields-at* k)))
+                   (unless (rec-field-probe k (aref *rec-dead-fields-at* k))
+                     (rec-note-feat +rec-feat-fallback+)))
                  (setq *rec-dead-fields* 0 ,now carried ,block-n end)
                  end))
              (defun ,(n "BLOCK-GOES-ON") (at i)

@@ -708,7 +708,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
         list(APPEND rec_a64_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_a64_x86_lisp "${rec_auto_gen}" a64 x86)
-    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block lcode guest place discover a64)
+    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block lcode guest idiom emitidiom place discover a64)
         list(APPEND rec_a64_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_a64_x86

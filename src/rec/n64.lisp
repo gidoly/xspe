@@ -522,7 +522,7 @@
            (declare (type u32 n at))
            (rsp-rec-block-begin 0)
            (dotimes (g *rec-gprs-held*) (setf (aref *rec-uses* g) 0 (aref *rec-gpr-first* g) 0))
-           (setq *rec-temps-max* 0 *rec-chain* 0 *rec-step-pos* 0)
+           (setq *rec-temps-max* 0 *rec-blk-feats* 0 *rec-blk-start-pc* pc *rec-chain* 0 *rec-step-pos* 0)
            (rec-vbegin-block)
            (loop
              (when (or end (>= n +rec-max-insns+)) (return))

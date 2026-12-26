@@ -115,6 +115,14 @@
 ;; decodes: one step at (a64-pc cpu), which raises :illegal; true when the block must be left
 (define-rec-step-entry a64 a64-step)
 
+;; Wire build-time DEFINSN self-loop idiom matcher (gated in O(1) by Pass-1 *rec-blk-feats*) when idiom.lisp is loaded
+(defmacro define-a64-rec-idiom ()
+  (when (and (macro-function 'define-rec-idiom) (macro-function 'define-rec-guest-idiom))
+    '(progn
+       (define-rec-idiom a64id :isa isa.a64::a64 :decode isa.a64::a64-decode)
+       (define-rec-guest-idiom :a64 a64id))))
+(define-a64-rec-idiom)
+
 ;; A64 as a guest of the recompiler (guest.lisp): its emitters from (rec-host-tilings 'a64 'a64), its block
 ;; ends, an interpreter entry per instruction (rec_step_<index>: a direct call the host predicts),
 ;; its translator and lookup, its blocks linked, and an exit after RET, BR or BLR whose cells name other blocks

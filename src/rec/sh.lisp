@@ -248,7 +248,8 @@
   (declare (type u32 insn))
   (when (> (rec-sh-br-kind insn) 0)
     (rec-need-temps 1))
-  (rec-native insn nil)
+  (unless (rec-native insn nil)
+    (rec-note-feat +rec-feat-fallback+))
   nil)
 
 (defun rec-sh-emit-slot-state ()

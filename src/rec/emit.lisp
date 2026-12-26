@@ -801,6 +801,29 @@
   "true when the instruction being counted executes its GPR writes unconditionally"
   (= *rec-pred-uncond* 1))
 
+(defconstant +rec-feat-load+       1 "block contains a guest memory read")
+(defconstant +rec-feat-store+      2 "block contains a guest memory write")
+(defconstant +rec-feat-flag-write+ 4 "block writes a flag slot or field")
+(defconstant +rec-feat-cond-br+    8 "block contains a conditional branch")
+(defconstant +rec-feat-pc-const+  16 "block computes a PC-derived constant into a GPR")
+(defconstant +rec-feat-self-loop+ 32 "block contains a static branch targeting its own start PC")
+(defconstant +rec-feat-fallback+  64 "block contains an interpreted fallback instruction")
+(defconstant +rec-idiom-req-feats+
+  (logior +rec-feat-store+ +rec-feat-cond-br+ +rec-feat-self-loop+)
+  "minimum Pass-1 block features required for a native self-loop copy/fill idiom")
+
+(declaim (type u32 *rec-blk-feats*) (type u64 *rec-blk-start-pc*))
+(define-tls *rec-blk-feats* *rec-blk-start-pc*)
+(defparameter *rec-blk-feats* 0 "Pass-1 OR of build-time DEFINSN block-feature bits")
+(defparameter *rec-blk-start-pc* 0 "guest PC at the start of the block being translated")
+
+(defun rec-note-feat (bits)
+  "OR build-time semantic feature mask BITS into *REC-BLK-FEATS* during Pass 1"
+  (declare (type u32 bits))
+  (when (= *rec-counting* 1)
+    (setq *rec-blk-feats* (logior *rec-blk-feats* bits)))
+  nil)
+
 (defun rec-gpr-count (g)
   "count a use of guest GPR G (the translator's first pass) without updating first-touch state"
   (declare (type u16 g))

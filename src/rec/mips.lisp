@@ -1300,6 +1300,7 @@
                                  ((,access-p insn) (,count-access insn) t)
                                  (t (,native insn nil)))))
                ,@(when cpu '((rec-stack-after insn native nil)))
+               (unless native (rec-note-feat +rec-feat-fallback+))
                native))
 
            (defun ,next (r)

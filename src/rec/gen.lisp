@@ -727,6 +727,176 @@
                      (when (<= (length both) 2) both)))))))
           (t nil)))
 
+  (defun plan-static-targets (p)
+    "collect any statically known target expression(s) from an NPC write plan P (including
+     single-static-arm :cc/:fcc selects and :i32/:i64 arms)"
+    (cond ((static-leaf-expr-p p) (list (second p)))
+          ((and (consp p) (eq (car p) :op) (consp (second p)) (member (car (second p)) '(:cc :fcc))
+                (>= (length (cddddr p)) 3))
+           (let* ((okinds (fourth p)) (ops (cddddr p)) (n (length ops)))
+             (when (and (= n (length okinds))
+                        (member (nth (- n 2) okinds) '(:i32 :i64))
+                        (member (nth (- n 1) okinds) '(:i32 :i64)))
+               (remove-duplicates
+                (append (plan-static-targets (nth (- n 2) ops))
+                        (plan-static-targets (nth (- n 1) ops)))
+                :test #'equal))))
+          (t nil)))
+
+  (defun plan-self-loop-form (p)
+    "count-pass form setting +REC-FEAT-SELF-LOOP+ when an NPC write plan P has a statically known
+     target equal to *REC-BLK-START-PC*, or nil when P's target is dynamic"
+    (cond ((null p) nil)
+          ((eq (car p) :static)
+           (let ((a (plan-self-loop-form (third p))) (b (plan-self-loop-form (fourth p))))
+             (when (or a b) `(if ,(second p) ,a ,b))))
+          (t (let ((ts (plan-static-targets p)))
+               (when ts
+                 `(when (or ,@(mapcar (lambda (x) `(= (wrap 64 ,x) *rec-blk-start-pc*)) ts))
+                    (rec-note-feat +rec-feat-self-loop+)))))))
+
+  (defun plan-has-load-p (plan)
+    "does PLAN contain a guest memory load (:mem or :smem non-:effect op)?"
+    (let ((seen (make-hash-table :test 'eq)))
+      (labels ((walk (p)
+                 (cond ((or (null p) (not (consp p)) (gethash p seen)) nil)
+                       (t (setf (gethash p seen) t)
+                          (cond ((eq (car p) :leaf) nil)
+                                ((eq (car p) :call) nil)
+                                ((eq (car p) :static) (or (walk (third p)) (walk (fourth p))))
+                                ((and (eq (car p) :op) (consp (second p))
+                                      (member (car (second p)) '(:mem :smem))
+                                      (not (eq (third p) :effect)))
+                                 t)
+                                (t (some #'walk (cddddr p))))))))
+        (walk plan))))
+
+  (defun plan-has-cond-p (plan)
+    "does PLAN compute a conditional choice (:cc, :fcc, or :static)?"
+    (let ((seen (make-hash-table :test 'eq)))
+      (labels ((walk (p)
+                 (cond ((or (null p) (not (consp p)) (gethash p seen)) nil)
+                       (t (setf (gethash p seen) t)
+                          (cond ((eq (car p) :leaf) nil)
+                                ((eq (car p) :call) nil)
+                                ((eq (car p) :static) t)
+                                ((and (eq (car p) :op) (consp (second p))
+                                      (member (car (second p)) '(:cc :fcc)))
+                                 t)
+                                (t (some #'walk (cddddr p))))))))
+        (walk plan))))
+
+  (defun expr-uses-pc-p (x)
+    "does build-time leaf expression X reference isel::pc or *REC-INSN-PC*?"
+    (cond ((or (eq x 'isel::pc) (eq x '*rec-insn-pc*)) t)
+          ((consp x) (or (expr-uses-pc-p (car x)) (expr-uses-pc-p (cdr x))))
+          (t nil)))
+
+  (defun plan-uses-pc-p (plan)
+    "does PLAN contain a static leaf referencing isel::pc or *REC-INSN-PC*?"
+    (let ((seen (make-hash-table :test 'eq)))
+      (labels ((walk (p)
+                 (cond ((or (null p) (not (consp p)) (gethash p seen)) nil)
+                       (t (setf (gethash p seen) t)
+                          (cond ((eq (car p) :leaf) (expr-uses-pc-p (second p)))
+                                ((eq (car p) :call) nil)
+                                ((eq (car p) :static) (or (walk (third p)) (walk (fourth p))))
+                                (t (some #'walk (cddddr p))))))))
+        (walk plan))))
+
+  (defun flag-slot-p (slot)
+    "is SLOT declared as a :flags register file on *PROVE-ISA*?"
+    (when (and isel::*prove-isa* (symbolp slot))
+      (let* ((st (core:isa-state (core:find-isa isel::*prove-isa*)))
+             (rfs (and st (core:find-regs st nil)))
+             (sn (symbol-name slot)))
+        (some (lambda (rf)
+                (and (eq (core::rf-role rf) :flags)
+                     (or (and (core::rf-name rf) (string= (symbol-name (core::rf-name rf)) sn))
+                         (and (core::rf-slot rf) (string= (symbol-name (core::rf-slot rf)) sn)))))
+              rfs))))
+
+  (defun pc-slot-name-p (sym)
+    (and (symbolp sym) (member (symbol-name sym) '("NPC" "NNPC" "PC") :test #'string=)))
+
+  (defvar *rec-gen-cur-insn* nil
+    "current DEFINSN being lowered by GEN-EMITTER, for host-independent raw NPC write inspection")
+
+  (defun raw-static-expr-p (expr fnames pc-form)
+    "T when EXPR depends only on integer literals, FNAMES, PC-FORM, and pure arithmetic."
+    (cond
+      ((integerp expr) t)
+      ((equal expr pc-form) t)
+      ((symbolp expr) (and (member expr fnames :test #'eq) t))
+      ((consp expr)
+       (and (symbolp (car expr))
+            (member (symbol-name (car expr))
+                    '("+" "-" "*" "ASH" "LOGAND" "LOGIOR" "LOGXOR" "LOGNOT"
+                      "SEXT" "ZEXT" "WRAP" "LDB" "BYTE" "BIT-FIELD" "BIT-AT")
+                    :test #'string=)
+            (every (lambda (a) (raw-static-expr-p a fnames pc-form)) (cdr expr))))
+      (t nil)))
+
+  (defun raw-subst-pc (expr pc-form)
+    (cond ((equal expr pc-form) 'isel::pc)
+          ((consp expr) (cons (raw-subst-pc (car expr) pc-form) (raw-subst-pc (cdr expr) pc-form)))
+          (t expr)))
+
+  (defun raw-npc-info (insn)
+    "Inspect pre-lowered DEFINSN writes for NPC/NNPC (recursing into nested IFs) -> (values cond-p static-targets).
+     Host-independent fallback for hosts without 3+-operand :cc select tiles."
+    (when (and insn isel::*prove-isa*)
+      (let* ((ctrl (core:find-control isel::*prove-isa* nil))
+             (pc-form (getf ctrl :pc))
+             (npc-form (getf ctrl :npc))
+             (nnpc-form (getf ctrl :nnpc))
+             (fnames (mapcar #'first (insn-fields insn)))
+             (isel::*pure-fns* (isel::guest-readers isel::*prove-isa*))
+             (isel::*field-widths* (isel::guest-field-widths isel::*prove-isa* insn))
+             (isel::*static-split-depth* 16)
+             (raw (ignore-errors (isel::guest-writes insn nil)))
+             (npc (or (and npc-form (find (list :place npc-form) raw :key #'car :test #'equal))
+                      (and nnpc-form (find (list :place nnpc-form) raw :key #'car :test #'equal)))))
+        (when npc
+          (let ((cond-p nil) (ts nil))
+            (labels ((walk (e)
+                       (cond
+                         ((and (consp e) (eq (car e) 'if) (= (length e) 4))
+                          (setq cond-p t)
+                          (walk (third e))
+                          (walk (fourth e)))
+                         ((raw-static-expr-p e fnames pc-form)
+                          (pushnew (raw-subst-pc e pc-form) ts :test #'equal)))))
+              (walk (cdr npc)))
+            (values cond-p (nreverse ts)))))))
+
+  (defun writes-block-feats (writes)
+    "build-time semantic feature bitmask derived from normalized DEFINSN WRITES (zero guest ISA names)"
+    (let ((bits 0))
+      (dolist (w writes bits)
+        (let ((target (car w)) (plan (cdr w)))
+          (when (plan-has-load-p plan)
+            (setq bits (logior bits +rec-feat-load+)))
+          (case (car target)
+            ((:store :sstore) (setq bits (logior bits +rec-feat-store+)))
+            (:field (setq bits (logior bits +rec-feat-flag-write+)))
+            (:goal  (when (pc-slot-name-p (second target))
+                      (setq bits (logior bits +rec-feat-cond-br+))))
+            (:slot
+             (cond ((pc-slot-name-p (second target))
+                    (when (or (plan-has-cond-p plan)
+                              (= (length (plan-select-targets plan)) 2)
+                              (nth-value 0 (raw-npc-info *rec-gen-cur-insn*)))
+                      (setq bits (logior bits +rec-feat-cond-br+))))
+                   ((flag-slot-p (second target))
+                    (setq bits (logior bits +rec-feat-flag-write+)))))
+            (:gpr
+             (when (and (eq (plan-kind target plan) :i64)
+                        (null (plan-gprs plan :i64 :i64))
+                        (not (plan-has-load-p plan))
+                        (plan-uses-pc-p plan))
+               (setq bits (logior bits +rec-feat-pc-const+)))))))))
+
   (defun plan-npc-note-form (p)
     "emit-time form recording statically known exit target(s) for an NPC write plan P (splitting :static
      choices), or nil when P's target is dynamic"
@@ -2709,6 +2879,20 @@
                 `(,@(and trap '((setq *rec-two-ways* 1)))
                   ,@(and (some (lambda (w) (> (plan-count (cdr w) (lambda (p kind) (declare (ignore p)) (eq kind :v256))) 0)) writes)
                          '((setq *rec-wide* 1)))
+                  ,@(let ((bf (writes-block-feats writes)))
+                      (when (/= bf 0) `((rec-note-feat ,bf))))
+                  ,@(loop for w in writes
+                          for tgt = (car w)
+                          for form = (cond ((and (eq (car tgt) :slot) (pc-slot-name-p (second tgt)))
+                                            (or (plan-self-loop-form (cdr w))
+                                                (let ((rts (nth-value 1 (raw-npc-info *rec-gen-cur-insn*))))
+                                                  (when rts
+                                                    `(when (or ,@(mapcar (lambda (x) `(= (wrap 64 ,x) *rec-blk-start-pc*)) rts))
+                                                       (rec-note-feat +rec-feat-self-loop+))))))
+                                           ((and (eq (car tgt) :goal) (pc-slot-name-p (second tgt)))
+                                            `(when (= (wrap 64 ,(fourth tgt)) *rec-blk-start-pc*)
+                                               (rec-note-feat +rec-feat-self-loop+))))
+                          when form collect form)
                   ,@(loop for w in writes
                           when (and (eq (caar w) :slot) (string= (symbol-name (second (car w))) "NPC"))
                             collect (let ((same (plan-same (cdr w) (car w))))
@@ -3215,6 +3399,7 @@
      none -> nil. A variant under a contract counts itself when it emits
      (*REC-CONTRACT-NATIVES*)"
     (let* ((fields (insn-fields insn)) (isel::*prove-isa* (insn-isa insn))
+           (*rec-gen-cur-insn* insn)
            ;; the barriers an access with an order of its own asks for (core's order.lisp)
            (ordered (mapcar (lambda (m) (and (/= m 0) `((rec-emit-order ,m)))) (multiple-value-list (insn-ordering insn))))
            (fit (remove-if-not #'variant-fits-p variants)))
@@ -3256,6 +3441,7 @@
   (defun gen-cold-emitter (fn insn variants)
     "(FN insn) for INSN's unconditional fallback variants emitted in the block's cold end -> t, or nil"
     (let* ((fields (insn-fields insn)) (isel::*prove-isa* (insn-isa insn))
+           (*rec-gen-cur-insn* insn)
            (ordered (mapcar (lambda (m) (and (/= m 0) `((rec-emit-order ,m)))) (multiple-value-list (insn-ordering insn))))
            (uncond (remove-if #'variant-traps-p (remove-if-not #'variant-fits-p variants))))
       `(defun ,fn (insn)

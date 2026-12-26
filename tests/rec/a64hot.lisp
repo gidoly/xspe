@@ -422,10 +422,266 @@
       (host-write-string "pretrans budget=1 got ") (host-write-udec nb) (host-newline)))
   nil)
 
+(defmacro define-feat-idiom-words ()
+  (flet ((w (name &rest fields) (apply #'isa-encode 'isa.a64::a64 name fields)))
+    `(progn
+       ;; Pure-ALU self-loop (4 insns, no store): Pass-1 *rec-blk-feats* must gate out idiom matching (0 probes)
+       (declaim (type (simple-array u32 (5)) *alu-loop-words* *id-copy-words* *id-st-before-ld-words* *id-preinc-fill-words*)
+                (type (simple-array u32 (4)) *id-fill-words* *id-w32-fill-words*))
+       (defparameter *alu-loop-words*
+         (make-array 5 :element-type '(unsigned-byte 32)
+                       :initial-contents (list ,(w 'isa.a64::add-addsub-shift-64 :rd 0 :rn 0 :rm 1 :shift 0 :imm6 0)
+                                               ,(w 'isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 7 :sh 0)
+                                               ,(w 'isa.a64::sub-addsub-imm-64 :rd 2 :rn 2 :imm12 1 :sh 0)
+                                               ,(w 'isa.a64::cbnz-64 :rt 2 :imm19 (ldb (byte 19 2) -12))
+                                               ,(w 'isa.a64::brk :imm16 0))))
+       ;; A64 self-loop memcpy (4 insns + brk): must pass *rec-blk-feats* gate and emit vector idiom fast-path
+       (defparameter *id-copy-words*
+         (make-array 5 :element-type '(unsigned-byte 32)
+                       :initial-contents (list ,(w 'isa.a64::ldrb-post :rt 3 :rn 1 :imm9 1)
+                                               ,(w 'isa.a64::strb-post :rt 3 :rn 0 :imm9 1)
+                                               ,(w 'isa.a64::sub-addsub-imm-64 :rd 2 :rn 2 :imm12 1 :sh 0)
+                                               ,(w 'isa.a64::cbnz-64 :rt 2 :imm19 (ldb (byte 19 2) -12))
+                                               ,(w 'isa.a64::brk :imm16 0))))
+       ;; A64 self-loop memset (3 insns + brk): must pass *rec-blk-feats* gate and emit vector idiom fast-path
+       (defparameter *id-fill-words*
+         (make-array 4 :element-type '(unsigned-byte 32)
+                       :initial-contents (list ,(w 'isa.a64::strb-post :rt 1 :rn 0 :imm9 1)
+                                               ,(w 'isa.a64::sub-addsub-imm-64 :rd 2 :rn 2 :imm12 1 :sh 0)
+                                               ,(w 'isa.a64::cbnz-64 :rt 2 :imm19 (ldb (byte 19 2) -8))
+                                               ,(w 'isa.a64::brk :imm16 0))))
+       ;; Regression 1: 32-bit W2 counter loop with non-zero upper 32 bits in X2 -> must NOT match as 64-bit idiom
+       (defparameter *id-w32-fill-words*
+         (make-array 4 :element-type '(unsigned-byte 32)
+                       :initial-contents (list ,(w 'isa.a64::strb-post :rt 1 :rn 0 :imm9 1)
+                                               ,(w 'isa.a64::sub-addsub-imm-32 :rd 2 :rn 2 :imm12 1 :sh 0)
+                                               ,(w 'isa.a64::cbnz-32 :rt 2 :imm19 (ldb (byte 19 2) -8))
+                                               ,(w 'isa.a64::brk :imm16 0))))
+       ;; Regression 2: store-before-load (NOT memcpy) -> must NOT match as copy idiom
+       (defparameter *id-st-before-ld-words*
+         (make-array 5 :element-type '(unsigned-byte 32)
+                       :initial-contents (list ,(w 'isa.a64::strb-post :rt 3 :rn 0 :imm9 1)
+                                               ,(w 'isa.a64::ldrb-post :rt 3 :rn 1 :imm9 1)
+                                               ,(w 'isa.a64::sub-addsub-imm-64 :rd 2 :rn 2 :imm12 1 :sh 0)
+                                               ,(w 'isa.a64::cbnz-64 :rt 2 :imm19 (ldb (byte 19 2) -12))
+                                               ,(w 'isa.a64::brk :imm16 0))))
+       ;; Regression 3: separate pre-inc (ADD X0, X0, #1 BEFORE STRB W1, [X0]) -> must write [dst+1..dst+cnt]
+       (defparameter *id-preinc-fill-words*
+         (make-array 5 :element-type '(unsigned-byte 32)
+                       :initial-contents (list ,(w 'isa.a64::add-addsub-imm-64 :rd 0 :rn 0 :imm12 1 :sh 0)
+                                               ,(w 'isa.a64::strb-uimm :rt 1 :rn 0 :imm12 0)
+                                               ,(w 'isa.a64::sub-addsub-imm-64 :rd 2 :rn 2 :imm12 1 :sh 0)
+                                               ,(w 'isa.a64::cbnz-64 :rt 2 :imm19 (ldb (byte 19 2) -12))
+                                               ,(w 'isa.a64::brk :imm16 0))))
+       ;; Feature-bit probe: ADRP (+rec-feat-pc-const+) + LDR (+rec-feat-load+) + ADDS (+rec-feat-flag-write+) + BRK
+       (declaim (type (simple-array u32 (4)) *feat-probe-words*))
+       (defparameter *feat-probe-words*
+         (make-array 4 :element-type '(unsigned-byte 32)
+                       :initial-contents (list ,(w 'isa.a64::adrp :rd 8 :immlo 0 :immhi 0)
+                                               ,(w 'isa.a64::ldr-64-uimm :rt 9 :rn 8 :imm12 0)
+                                               ,(w 'isa.a64::adds-addsub-imm-64 :rd 10 :rn 9 :imm12 1 :sh 0)
+                                               ,(w 'isa.a64::brk :imm16 0)))))))
+
+(define-feat-idiom-words)
+
+(defun run-blk-feat-and-idiom ()
+  "verify O(1) Pass-1 *rec-blk-feats* idiom gating on pure-ALU self-loop and guarded A64 copy/fill fast-path"
+  ;; 1. Pure-ALU self-loop: 0 idiom probes, bit-exact parity
+  (rec-reset)
+  (dotimes (i 5) (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *alu-loop-words* i)))
+  (let ((p0 *rec-idiom-probes*) (ib0 *rec-idiom-blocks*) (na 0) (nb 0))
+    (declare (type u64 p0 ib0) (type u32 na nb))
+    (hot-zero-cpu *ha* +hot-org+)
+    (setf (aref (isa.a64::a64-x *ha*) 0) 13
+          (aref (isa.a64::a64-x *ha*) 1) 29
+          (aref (isa.a64::a64-x *ha*) 2) 40)
+    (setq na (a64-run *ha* +hot-none+ 1000))
+    (hot-zero-cpu *hb* +hot-org+)
+    (setf (aref (isa.a64::a64-x *hb*) 0) 13
+          (aref (isa.a64::a64-x *hb*) 1) 29
+          (aref (isa.a64::a64-x *hb*) 2) 40)
+    (setq nb (rec-run *hb* +hot-none+ 1000))
+    (when (or (/= na nb) (not (hot-same-p *ha* *hb*))
+              (/= (- *rec-idiom-probes* p0) 0)
+              (/= (- *rec-idiom-blocks* ib0) 0))
+      (host-write-string "FAIL alu-loop gating: probes=") (host-write-udec (- *rec-idiom-probes* p0))
+      (host-write-string " blocks=") (host-write-udec (- *rec-idiom-blocks* ib0))
+      (host-newline)
+      (return-from run-blk-feat-and-idiom nil)))
+  ;; 2. A64 self-loop memcpy (cnt=97, full + small budget): triggers idiom fast-path & bit-exact parity
+  (let ((src (+ +hot-data+ #x400)) (dst (+ +hot-data+ #x600)) (cnt 97))
+    (declare (type u64 src dst) (type u32 cnt))
+    (rec-reset)
+    (dotimes (i 5) (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *id-copy-words* i)))
+    (dotimes (j 128)
+      (host-wmem-write8 (+ src j) (logand (+ (* j 17) 5) #xFF))
+      (host-wmem-write8 (+ dst j) #xAA))
+    (hot-zero-cpu *ha* +hot-org+)
+    (setf (aref (isa.a64::a64-x *ha*) 0) dst
+          (aref (isa.a64::a64-x *ha*) 1) src
+          (aref (isa.a64::a64-x *ha*) 2) cnt)
+    (let ((na (a64-run *ha* +hot-none+ 10000))
+          (ref-ok t)
+          (ib0 *rec-idiom-blocks*))
+      (declare (type u32 na) (type u64 ib0))
+      (dotimes (j 128)
+        (host-wmem-write8 (+ dst j) #xAA))
+      (hot-zero-cpu *hb* +hot-org+)
+      (setf (aref (isa.a64::a64-x *hb*) 0) dst
+            (aref (isa.a64::a64-x *hb*) 1) src
+            (aref (isa.a64::a64-x *hb*) 2) cnt)
+      (let ((nb (rec-run *hb* +hot-none+ 10000)))
+        (declare (type u32 nb))
+        (dotimes (j 128)
+          (let ((want (if (< j cnt) (logand (+ (* j 17) 5) #xFF) #xAA)))
+            (unless (= (host-wmem-read8 (+ dst j)) want) (setq ref-ok nil))))
+        (when (or (/= na nb) (not ref-ok) (not (hot-same-p *ha* *hb*))
+                  (= (- *rec-idiom-blocks* ib0) 0))
+          (host-write-string "FAIL a64 copy idiom: blocks=") (host-write-udec (- *rec-idiom-blocks* ib0))
+          (host-write-string " same=") (host-write-udec (if (and ref-ok (hot-same-p *ha* *hb*)) 1 0))
+          (host-newline)
+          (return-from run-blk-feat-and-idiom nil)))))
+  ;; 3. A64 self-loop memset (cnt=83): triggers idiom fast-path & bit-exact parity
+  (let ((dst (+ +hot-data+ #x800)) (cnt 83))
+    (declare (type u64 dst) (type u32 cnt))
+    (rec-reset)
+    (dotimes (i 4) (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *id-fill-words* i)))
+    (dotimes (j 128) (host-wmem-write8 (+ dst j) #x55))
+    (hot-zero-cpu *ha* +hot-org+)
+    (setf (aref (isa.a64::a64-x *ha*) 0) dst
+          (aref (isa.a64::a64-x *ha*) 1) #x3C
+          (aref (isa.a64::a64-x *ha*) 2) cnt)
+    (let ((na (a64-run *ha* +hot-none+ 10000))
+          (ref-ok t)
+          (ib0 *rec-idiom-blocks*))
+      (declare (type u32 na) (type u64 ib0))
+      (dotimes (j 128) (host-wmem-write8 (+ dst j) #x55))
+      (hot-zero-cpu *hb* +hot-org+)
+      (setf (aref (isa.a64::a64-x *hb*) 0) dst
+            (aref (isa.a64::a64-x *hb*) 1) #x3C
+            (aref (isa.a64::a64-x *hb*) 2) cnt)
+      (let ((nb (rec-run *hb* +hot-none+ 10000)))
+        (declare (type u32 nb))
+        (dotimes (j 128)
+          (let ((want (if (< j cnt) #x3C #x55)))
+            (unless (= (host-wmem-read8 (+ dst j)) want) (setq ref-ok nil))))
+        (when (or (/= na nb) (not ref-ok) (not (hot-same-p *ha* *hb*))
+                  (= (- *rec-idiom-blocks* ib0) 0))
+          (host-write-string "FAIL a64 fill idiom: blocks=") (host-write-udec (- *rec-idiom-blocks* ib0))
+          (host-write-string " same=") (host-write-udec (if (and ref-ok (hot-same-p *ha* *hb*)) 1 0))
+          (host-newline)
+          (return-from run-blk-feat-and-idiom nil)))))
+  ;; 4. Regression 1: 32-bit W2 loop with X2 = #x100000020 (W2 = 32) must NOT emit 64-bit idiom or corrupt past 32B
+  (let ((dst (+ +hot-data+ #xA00)))
+    (declare (type u64 dst))
+    (rec-reset)
+    (dotimes (i 4) (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *id-w32-fill-words* i)))
+    (dotimes (j 128) (host-wmem-write8 (+ dst j) #x77))
+    (hot-zero-cpu *ha* +hot-org+)
+    (setf (aref (isa.a64::a64-x *ha*) 0) dst
+          (aref (isa.a64::a64-x *ha*) 1) #x42
+          (aref (isa.a64::a64-x *ha*) 2) #x100000020)
+    (let ((na (a64-run *ha* +hot-none+ 10000))
+          (ref-ok t)
+          (ib0 *rec-idiom-blocks*))
+      (declare (type u32 na) (type u64 ib0))
+      (dotimes (j 128) (host-wmem-write8 (+ dst j) #x77))
+      (hot-zero-cpu *hb* +hot-org+)
+      (setf (aref (isa.a64::a64-x *hb*) 0) dst
+            (aref (isa.a64::a64-x *hb*) 1) #x42
+            (aref (isa.a64::a64-x *hb*) 2) #x100000020)
+      (let ((nb (rec-run *hb* +hot-none+ 10000)))
+        (declare (type u32 nb))
+        (dotimes (j 128)
+          (let ((want (if (< j 32) #x42 #x77)))
+            (unless (= (host-wmem-read8 (+ dst j)) want) (setq ref-ok nil))))
+        (when (or (/= na nb) (not ref-ok) (not (hot-same-p *ha* *hb*))
+                  (/= (- *rec-idiom-blocks* ib0) 0))
+          (host-write-string "FAIL a64 w32 fill regression: blocks=") (host-write-udec (- *rec-idiom-blocks* ib0))
+          (host-write-string " same=") (host-write-udec (if (and ref-ok (hot-same-p *ha* *hb*)) 1 0))
+          (host-newline)
+          (return-from run-blk-feat-and-idiom nil)))))
+  ;; 5. Regression 2: store-before-load must NOT match as memcpy
+  (let ((src (+ +hot-data+ #xC00)) (dst (+ +hot-data+ #xE00)) (cnt 40))
+    (declare (type u64 src dst) (type u32 cnt))
+    (rec-reset)
+    (dotimes (i 5) (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *id-st-before-ld-words* i)))
+    (dotimes (j 64)
+      (host-wmem-write8 (+ src j) (logand (+ (* j 3) 1) #xFF))
+      (host-wmem-write8 (+ dst j) #x99))
+    (hot-zero-cpu *ha* +hot-org+)
+    (setf (aref (isa.a64::a64-x *ha*) 0) dst
+          (aref (isa.a64::a64-x *ha*) 1) src
+          (aref (isa.a64::a64-x *ha*) 2) cnt
+          (aref (isa.a64::a64-x *ha*) 3) #xEE)
+    (let ((na (a64-run *ha* +hot-none+ 10000))
+          (ib0 *rec-idiom-blocks*)
+          (b0 (host-wmem-read8 dst))
+          (b1 (host-wmem-read8 (+ dst 1))))
+      (declare (type u32 na) (type u64 ib0) (type u8 b0 b1))
+      (dotimes (j 64) (host-wmem-write8 (+ dst j) #x99))
+      (hot-zero-cpu *hb* +hot-org+)
+      (setf (aref (isa.a64::a64-x *hb*) 0) dst
+            (aref (isa.a64::a64-x *hb*) 1) src
+            (aref (isa.a64::a64-x *hb*) 2) cnt
+            (aref (isa.a64::a64-x *hb*) 3) #xEE)
+      (let ((nb (rec-run *hb* +hot-none+ 10000)))
+        (declare (type u32 nb))
+        (when (or (/= na nb) (not (hot-same-p *ha* *hb*))
+                  (/= (host-wmem-read8 dst) b0) (/= (host-wmem-read8 (+ dst 1)) b1)
+                  (/= (- *rec-idiom-blocks* ib0) 0))
+          (host-write-string "FAIL a64 st-before-ld regression: blocks=") (host-write-udec (- *rec-idiom-blocks* ib0))
+          (host-newline)
+          (return-from run-blk-feat-and-idiom nil)))))
+  ;; 6. Regression 3: separate pre-inc fill (ADD X0, X0, #1 before STRB W1, [X0]) -> [dst] untouched, [dst+1..dst+cnt] filled
+  (let ((dst (+ +hot-data+ #x1000)) (cnt 48))
+    (declare (type u64 dst) (type u32 cnt))
+    (rec-reset)
+    (dotimes (i 5) (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *id-preinc-fill-words* i)))
+    (dotimes (j 64) (host-wmem-write8 (+ dst j) #x66))
+    (hot-zero-cpu *ha* +hot-org+)
+    (setf (aref (isa.a64::a64-x *ha*) 0) dst
+          (aref (isa.a64::a64-x *ha*) 1) #x5A
+          (aref (isa.a64::a64-x *ha*) 2) cnt)
+    (let ((na (a64-run *ha* +hot-none+ 10000))
+          (ref-ok t)
+          (ib0 *rec-idiom-blocks*))
+      (declare (type u32 na) (type u64 ib0))
+      (dotimes (j 64) (host-wmem-write8 (+ dst j) #x66))
+      (hot-zero-cpu *hb* +hot-org+)
+      (setf (aref (isa.a64::a64-x *hb*) 0) dst
+            (aref (isa.a64::a64-x *hb*) 1) #x5A
+            (aref (isa.a64::a64-x *hb*) 2) cnt)
+      (let ((nb (rec-run *hb* +hot-none+ 10000)))
+        (declare (type u32 nb))
+        (dotimes (j 64)
+          (let ((want (if (and (>= j 1) (<= j cnt)) #x5A #x66)))
+            (unless (= (host-wmem-read8 (+ dst j)) want) (setq ref-ok nil))))
+        (when (or (/= na nb) (not ref-ok) (not (hot-same-p *ha* *hb*))
+                  (= (- *rec-idiom-blocks* ib0) 0))
+          (host-write-string "FAIL a64 preinc fill regression: blocks=") (host-write-udec (- *rec-idiom-blocks* ib0))
+          (host-newline)
+          (return-from run-blk-feat-and-idiom nil)))))
+  ;; 7. Verify +rec-feat-load+, +rec-feat-flag-write+, and +rec-feat-pc-const+ are actually set in Pass 1
+  (rec-reset)
+  (dotimes (i 4) (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *feat-probe-words* i)))
+  (hot-zero-cpu *hb* +hot-org+)
+  (rec-run *hb* +hot-none+ 100)
+  (let ((want (logior +rec-feat-load+ +rec-feat-flag-write+ +rec-feat-pc-const+)))
+    (declare (type u32 want))
+    (unless (= (logand *rec-blk-feats* want) want)
+      (host-write-string "FAIL blk-feats live bits: got=") (host-write-udec *rec-blk-feats*)
+      (host-write-string " want-mask=") (host-write-udec want)
+      (host-newline)
+      (return-from run-blk-feat-and-idiom nil)))
+  t)
+
 (define-entry main "main" ()
   (host-wmem-reserve 39)
-  ;; 0. GPR write-first entry-load elision (size reduction + RMW/read-first parity)
+  ;; 0a. GPR write-first entry-load elision (size reduction + RMW/read-first parity)
   (unless (run-gpr-write-first) (return-from main 1))
+  ;; 0b. Pass-1 block-feature gating (ALU self-loop = 0 probes) + A64 copy/fill idiom fast-path
+  (unless (run-blk-feat-and-idiom) (return-from main 1))
   ;; 1. Polymorphic BLR/RET/BR indirect branch loop (cold, warm, budgeted)
   (rec-reset)
   (poly-load (aref *poly-words* 22))

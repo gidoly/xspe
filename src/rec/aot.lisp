@@ -962,11 +962,11 @@
 
 (defmacro aot-call-native-count (insn)
   (if (fboundp 'rec-native)
-      `(let ((saved-max *rec-temps-max*) (saved-cnt *rec-counting*) (need 0))
-         (declare (type u8 saved-max saved-cnt need))
+      `(let ((saved-max *rec-temps-max*) (saved-cnt *rec-counting*) (saved-feats *rec-blk-feats*) (need 0))
+         (declare (type u8 saved-max saved-cnt need) (type u32 saved-feats))
          (setq *rec-temps-max* 0 *rec-counting* 1)
          (rec-native ,insn nil)
-         (setq need *rec-temps-max* *rec-temps-max* saved-max *rec-counting* saved-cnt)
+         (setq need *rec-temps-max* *rec-temps-max* saved-max *rec-counting* saved-cnt *rec-blk-feats* saved-feats)
          need)
       `0))
 
