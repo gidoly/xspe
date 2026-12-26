@@ -58,6 +58,8 @@
   (nstruct) (stsym +lw-structs+)
   ;; reachable DEFHOST extern table
   (nhost) (hsym +lw-hosts+) (hentry +lw-hosts+)
+  ;; engine entry table (for lw-lower-engine)
+  (neng) (efn +lw-fns+) (ecname +lw-fns+)
   ;; lexical BLOCK stack
   (nblk) (bname +lw-blks+) (blbl +lw-blks+) (bres +lw-blks+) (bwant +lw-blks+) (bused +lw-blks+)
   ;; lexical TAGBODY tag stack
@@ -247,12 +249,25 @@
     0))
 
 (defun eb-glob (sym tid)
-  "make an expression referencing C global g_<cname>"
+  "make an expression referencing C global g_<cname> (or (&g_<cname>) for inline struct globals)"
   (declare (type u32 sym tid))
   (let ((st (lws enext)))
     (declare (type u32 st))
-    (eb-lit "g_") (eb-cname sym)
+    (cond
+      ((= (lts kind tid) +lt-struct+)
+       (eb-lit "(&g_") (eb-cname sym) (eb-lit ")"))
+      (t
+       (eb-lit "g_") (eb-cname sym)))
     (eb-finish st tid)))
+
+(defun lw-emit-str (h)
+  "emit bytes of heap string H into C99 output"
+  (declare (type u32 h))
+  (when (and (not (h-imm-p h)) (= (h-kind h) +k-str+))
+    (let ((pos (hps spos (h-index h))) (len (hps slen (h-index h))))
+      (declare (type u32 pos len))
+      (dotimes (i len) (lw-byte (hps chars (+ pos i))))))
+  0)
 
 (defun lw-new-tmp ()
   (let ((id (+ (lws ntmp) 1)))
@@ -703,6 +718,9 @@
                       (if (and (/= dt +lt-id-none+) (= (lts kind dt) +lt-array+))
                           dt
                           (lt-array (lt-int 1 64) (hps vlen (h-index val)))))
+                     ((and (/= dt +lt-id-none+) (= (lts kind dt) +lt-struct+))
+                      (lw-add-struct (lts sname dt))
+                      dt)
                      ((/= dt +lt-id-none+) (lt-clamp dt))
                      (t (lt-int 1 64))))
               (n (lws nglob)))
@@ -741,9 +759,71 @@
                         n)))
              +lw-fns+))))))
 
-(defun lw-scan-form (form)
-  "discover user DEFUN calls and special globals inside FORM"
+;;; ---- macro expansion during lowering ------------------------------------------------------------
+
+(defun lw-handled-head-p (sym)
+  "1 when SYM is a special form or macro lowered directly by lower.lisp (do not expand)"
+  (declare (type u32 sym))
+  (let ((nm (sym-name sym)))
+    (declare (type u32 nm))
+    (if (or (= nm (nm-literal "PROGN")) (= nm (nm-literal "LET")) (= nm (nm-literal "LET*"))
+            (= nm (nm-literal "MULTIPLE-VALUE-BIND")) (= nm (nm-literal "VALUES"))
+            (= nm (nm-literal "SETQ")) (= nm (nm-literal "SETF"))
+            (= nm (nm-literal "DOTIMES")) (= nm (nm-literal "IF"))
+            (= nm (nm-literal "WHEN")) (= nm (nm-literal "UNLESS"))
+            (= nm (nm-literal "COND")) (= nm (nm-literal "AND")) (= nm (nm-literal "OR"))
+            (= nm (nm-literal "THE")) (= nm (nm-literal "BLOCK"))
+            (= nm (nm-literal "RETURN-FROM")) (= nm (nm-literal "RETURN"))
+            (= nm (nm-literal "LOOP")) (= nm (nm-literal "TAGBODY"))
+            (= nm (nm-literal "GO")) (= nm (nm-literal "CASE")) (= nm (nm-literal "ECASE"))
+            (= nm (nm-literal "QUOTE")) (= nm (nm-literal "DECLARE")))
+        1 0)))
+
+(defun lw-mexpand-1 (form)
+  "synchronously macroexpand FORM one step via ev-macroexpand-1 if head is a non-handled DEFMACRO"
   (declare (type u32 form))
+  (cond
+    ((not (h-consp form)) form)
+    ((not (h-symbolp (hp-car form))) form)
+    ((= (lw-handled-head-p (hp-car form)) 1) form)
+    (t
+     (let ((m (ev-macro-of (hp-car form) +nil+)))
+       (declare (type u32 m))
+       (cond
+         ((= m +absent+) form)
+         (t
+          (setf (evs err) 0 (evs csp) 0 (evs bsp) 0 (evs cur) form (evs env) +nil+ (evs fenv) +nil+)
+          (ev-push +f-top+ 0)
+          (ev-macroexpand-1 form +nil+)
+          (loop while (and (< (evs mode) +m-done+) (= (evs err) 0))
+                do (let ((md (evs mode)))
+                     (declare (type u32 md))
+                     (cond ((/= (hps full) 0) (ev-fail +absent+ "ctil in Lisp: the heap is full"))
+                           ((= md +m-eval+) (ev-eval-step))
+                           ((= md +m-ret+) (ev-ret-step))
+                           ((= md +m-apply+) (ev-apply-step))
+                           (t (ev-unwind-step)))))
+          (cond ((/= (evs err) 0) (lw-fail form) form)
+                (t (evs acc)))))))))
+
+(defun lw-mexpand (form)
+  "repeatedly macroexpand FORM up to 64 steps"
+  (declare (type u32 form))
+  (let ((cur form) (step 0) (more 1))
+    (declare (type u32 cur step more))
+    (loop while (and (= more 1) (< step 64) (= (lws failed) 0))
+          do (let ((nxt (lw-mexpand-1 cur)))
+               (declare (type u32 nxt))
+               (if (= nxt cur)
+                   (setq more 0)
+                   (setq cur nxt step (+ step 1)))))
+    (when (and (= more 1) (>= step 64)) (lw-fail form))
+    cur))
+
+(defun lw-scan-form (form)
+  "discover user DEFUN calls, structs, hosts, and special globals inside FORM"
+  (declare (type u32 form))
+  (setq form (lw-mexpand form))
   (cond
     ((h-symbolp form)
      (when (and (/= (logand (sym-flags form) +sf-special+) 0)
@@ -890,10 +970,8 @@
        0))
     (t 0)))
 
-(defun lw-discover (entry)
-  "find all functions reachable from ENTRY"
-  (declare (type u32 entry))
-  (lw-add-fn entry)
+(defun lw-discover-all ()
+  "BFS discovery over all functions currently seeded in *LWS*"
   (let ((i 0))
     (declare (type u32 i))
     (loop while (< i (lws nfn))
@@ -904,6 +982,12 @@
                         (setq body (hp-cdr body))))
              (setq i (+ i 1))))
   0)
+
+(defun lw-discover (entry)
+  "find all functions reachable from ENTRY"
+  (declare (type u32 entry))
+  (lw-add-fn entry)
+  (lw-discover-all))
 
 ;;; ---- expression lowering ------------------------------------------------------------------------
 
@@ -1755,17 +1839,15 @@
        ;; Emit stack struct and pointer temp
        (let ((stmp (lw-new-tmp)) (ptmp (lw-new-tmp)) (stid (lt-struct ssym)))
          (declare (type u32 stmp ptmp stid))
-         (lw-indent) (lw-lit "struct s_") (lw-cname ssym) (lw-lit " vs_") (lw-u64 stmp) (lw-lit ";") (lw-nl)
-         (cond
-           ((= ns 0)
-            (lw-indent) (lw-lit "vs_") (lw-u64 stmp) (lw-lit "._pad = 0;") (lw-nl))
-           (t
-            (dotimes (i ns)
-              (let ((ft (lw-struct-slot-type ssym i))
-                    (ve (lws pvals (+ pbase i))))
-                (declare (type u32 ft ve))
-                (lw-indent) (lw-lit "vs_") (lw-u64 stmp) (lw-lit ".f_") (lw-u64 i) (lw-lit " = ")
-                (lw-emit-expr (lw-conv-expr ve ft)) (lw-lit ";") (lw-nl)))))
+         (lw-indent) (lw-lit "struct s_") (lw-cname ssym) (lw-lit " vs_") (lw-u64 stmp) (lw-lit " = {0};") (lw-nl)
+         (when (> ns 0)
+           (dotimes (i ns)
+             (let ((ft (lw-struct-slot-type ssym i))
+                   (ve (lws pvals (+ pbase i))))
+               (declare (type u32 ft ve))
+               (when (/= (lts kind ft) +lt-array+)
+                 (lw-indent) (lw-lit "vs_") (lw-u64 stmp) (lw-lit ".f_") (lw-u64 i) (lw-lit " = ")
+                 (lw-emit-expr (lw-conv-expr ve ft)) (lw-lit ";") (lw-nl)))))
          (lw-indent) (lw-lit "struct s_") (lw-cname ssym) (lw-lit " * t_") (lw-u64 ptmp)
          (lw-lit " = &vs_") (lw-u64 stmp) (lw-lit ";") (lw-nl)
          (setf (lws psp) pbase)
@@ -1815,15 +1897,19 @@
       ((or (/= (lts kind ot) +lt-struct+) (/= (lts sname ot) ssym))
        (lw-fail form) 0)
       (t
-       (let* ((ft (lw-struct-slot-type ssym idx))
-              (ve (lw-expr valf 1))
-              (vtmp (lw-new-tmp)))
-         (declare (type u32 ft ve vtmp))
-         (lw-indent) (lw-ctype ft) (lw-lit " t_") (lw-u64 vtmp) (lw-lit " = ")
-         (lw-emit-expr (lw-conv-expr ve ft)) (lw-lit ";") (lw-nl)
-         (lw-indent) (lw-lit "(") (lw-emit-expr oe) (lw-lit ")->f_") (lw-u64 idx)
-         (lw-lit " = t_") (lw-u64 vtmp) (lw-lit ";") (lw-nl)
-         (eb-tmp vtmp ft))))))
+       (let ((ft (lw-struct-slot-type ssym idx)))
+         (declare (type u32 ft))
+         (cond
+           ((= (lts kind ft) +lt-array+) (lw-fail form) 0)
+           (t
+            (let* ((ve (lw-expr valf 1))
+                   (vtmp (lw-new-tmp)))
+              (declare (type u32 ve vtmp))
+              (lw-indent) (lw-ctype ft) (lw-lit " t_") (lw-u64 vtmp) (lw-lit " = ")
+              (lw-emit-expr (lw-conv-expr ve ft)) (lw-lit ";") (lw-nl)
+              (lw-indent) (lw-lit "(") (lw-emit-expr oe) (lw-lit ")->f_") (lw-u64 idx)
+              (lw-lit " = t_") (lw-u64 vtmp) (lw-lit ";") (lw-nl)
+              (eb-tmp vtmp ft)))))))))
 
 (defun lw-if (testf thenf elsef want)
   "lower (IF testf thenf elsef)"
@@ -1997,7 +2083,7 @@
        (let ((p args) (last-e 0))
          (declare (type u32 p last-e))
          (loop while (and (h-consp p) (h-consp (hp-cdr p)))
-               do (let ((place (hp-car p)) (valf (hp-car (hp-cdr p))))
+               do (let ((place (lw-mexpand (hp-car p))) (valf (hp-car (hp-cdr p))))
                     (declare (type u32 place valf))
                     (cond
                       ((h-symbolp place)
@@ -2016,7 +2102,10 @@
                             (let ((gi (lw-find-glob place)))
                               (declare (type u32 gi))
                               (cond
-                                ((or (>= gi +lw-globs+) (= (lts kind (lws gtid gi)) +lt-array+)) (lw-fail form))
+                                ((or (>= gi +lw-globs+)
+                                     (= (lts kind (lws gtid gi)) +lt-array+)
+                                     (= (lts kind (lws gtid gi)) +lt-struct+))
+                                 (lw-fail form))
                                 (t (let ((gt (lws gtid gi)))
                                      (declare (type u32 gt))
                                      (lw-indent) (lw-lit "g_") (lw-cname place) (lw-lit " = ")
@@ -2134,7 +2223,9 @@
                           (t
                            (let ((gi (lw-find-glob sym)))
                              (declare (type u32 gi))
-                             (cond ((or (>= gi +lw-globs+) (= (lts kind (lws gtid gi)) +lt-array+))
+                             (cond ((or (>= gi +lw-globs+)
+                                        (= (lts kind (lws gtid gi)) +lt-array+)
+                                        (= (lts kind (lws gtid gi)) +lt-struct+))
                                     (lw-fail form))
                                    (t (let ((gt (lws gtid gi)))
                                         (declare (type u32 gt))
@@ -2427,6 +2518,8 @@
   "lower Lisp FORM, returning expression ID (or 0 when WANT=0 and no value)"
   (declare (type u32 form want))
   (setf (lws mv-ok) 0)
+  (when (and (= (lws failed) 0) (= (lws full) 0) (h-consp form))
+    (setq form (lw-mexpand form)))
   (cond
     ((or (/= (lws failed) 0) (/= (lws full) 0)) 0)
     ((or (h-imm-p form) (= (h-kind form) +k-int+))
@@ -2498,6 +2591,9 @@
                      (lw-emit-const-val (hps elems (+ vpos j)) et))))))
            (t (lw-lit "0")))
          (lw-lit "};") (lw-nl)))
+      ((= (lts kind tid) +lt-struct+)
+       (lw-lit "static struct s_") (lw-cname (lts sname tid))
+       (lw-lit " g_") (lw-cname sym) (lw-lit " = {0};") (lw-nl))
       (t
        (lw-lit "static ") (lw-ctype tid) (lw-lit " g_") (lw-cname sym) (lw-lit " = ")
        (lw-emit-const-val val tid) (lw-lit ";") (lw-nl))))
@@ -2515,8 +2611,16 @@
        (lw-byte 9) (lw-lit "int _pad;") (lw-nl))
       (t
        (dotimes (i ns)
-         (lw-byte 9) (lw-ctype (lw-struct-slot-type ssym i))
-         (lw-lit " f_") (lw-u64 i) (lw-lit ";") (lw-nl))))
+         (let ((ft (lw-struct-slot-type ssym i)))
+           (declare (type u32 ft))
+           (cond
+             ((= (lts kind ft) +lt-array+)
+              (let ((et (lts elem ft)) (alen (lts alen ft)))
+                (declare (type u32 et alen))
+                (lw-byte 9) (lw-ctype et) (lw-lit " f_") (lw-u64 i)
+                (lw-lit "[") (lw-u64 (if (= alen 0) 1 alen)) (lw-lit "];") (lw-nl)))
+             (t
+              (lw-byte 9) (lw-ctype ft) (lw-lit " f_") (lw-u64 i) (lw-lit ";") (lw-nl)))))))
     (lw-lit "};") (lw-nl) (lw-nl)
     0))
 
@@ -2618,7 +2722,96 @@
     (lw-lit "}") (lw-nl) (lw-nl)
     0))
 
-;;; ---- entries ------------------------------------------------------------------------------------
+;;; ---- engine emission & entries ------------------------------------------------------------------
+
+(defun lw-emit-unit ()
+  "emit C99 preamble, structs, host protos, globals, and all discovered static functions"
+  (lw-lit "/* emitted by ctil in Lisp (tools/ctil/src/lower.lisp) */") (lw-nl)
+  (lw-lit "#include <stdint.h>") (lw-nl)
+  (lw-lit "#include <stdio.h>") (lw-nl)
+  (lw-lit "#include <stdlib.h>") (lw-nl) (lw-nl)
+  (lw-lit "static inline uint64_t lw_index(int64_t i, uint64_t n)") (lw-nl)
+  (lw-lit "{") (lw-nl)
+  (lw-byte 9) (lw-lit "if (i < 0 || (uint64_t)i >= n) {") (lw-nl)
+  (lw-byte 9) (lw-byte 9) (lw-lit "fprintf(stderr, \"ctil: index out of bounds\\n\");") (lw-nl)
+  (lw-byte 9) (lw-byte 9) (lw-lit "exit(1);") (lw-nl)
+  (lw-byte 9) (lw-lit "}") (lw-nl)
+  (lw-byte 9) (lw-lit "return (uint64_t)i;") (lw-nl)
+  (lw-lit "}") (lw-nl) (lw-nl)
+  (lw-lit "static int64_t lw_mv[16];") (lw-nl)
+  (lw-lit "static uint32_t lw_mv_n = 1u;") (lw-nl) (lw-nl)
+  (dotimes (i (lws nstruct))
+    (lw-lit "struct s_") (lw-cname (lws stsym i)) (lw-lit ";") (lw-nl))
+  (when (> (lws nstruct) 0) (lw-nl))
+  (dotimes (i (lws nstruct)) (lw-emit-struct i))
+  (dotimes (i (lws nhost)) (lw-emit-host-proto i))
+  (when (> (lws nhost) 0) (lw-nl))
+  (dotimes (i (lws nglob)) (lw-emit-glob i))
+  (when (> (lws nglob) 0) (lw-nl))
+  (dotimes (i (lws nfn)) (lw-emit-proto i))
+  (lw-nl)
+  (dotimes (i (lws nfn)) (lw-emit-fn i))
+  0)
+
+(defun lw-engines-tab ()
+  "return value of CORE::*CTIL-ENGINES* (or current package), or +NIL+"
+  (let ((cp (pkg-find (nm-literal "CORE"))) (es +absent+))
+    (declare (type u32 cp es))
+    (when (/= cp +nil+) (setq es (pkg-find-symbol cp (nm-literal "*CTIL-ENGINES*"))))
+    (when (= es +absent+)
+      (setq es (pkg-find-symbol (cur-pkg) (nm-literal "*CTIL-ENGINES*"))))
+    (if (and (/= es +absent+) (/= (logand (sym-flags es) +sf-bound+) 0))
+        (sym-value es)
+        +nil+)))
+
+(defun lw-emit-engine-entry (ei)
+  "emit non-static C99 engine wrapper for engine entry index EI"
+  (declare (type u32 ei))
+  (let* ((fi (lws efn ei))
+         (cn (lws ecname ei))
+         (sym (lws fsym fi))
+         (fn (lws ffn fi))
+         (params (hps c-params (h-index fn)))
+         (dbase (lws ndecl))
+         (np 0))
+    (declare (type u32 fi cn sym fn params dbase np))
+    (lw-parse-decls (hps c-body (h-index fn)))
+    (lw-lit "int64_t ") (lw-emit-str cn) (lw-lit "(")
+    (cond
+      ((not (h-consp params)) (lw-lit "void"))
+      (t (let ((p params))
+           (declare (type u32 p))
+           (loop while (h-consp p)
+                 do (let* ((dt (lw-decl-type (hp-car p) dbase))
+                           (pt (if (= (lts kind dt) +lt-struct+) dt (lt-int 1 64))))
+                      (declare (type u32 dt pt))
+                      (when (> np 0) (lw-lit ", "))
+                      (lw-ctype pt) (lw-lit " p_") (lw-u64 np))
+                    (setq np (+ np 1) p (hp-cdr p))))))
+    (lw-lit ");") (lw-nl)
+    (lw-lit "int64_t ") (lw-emit-str cn) (lw-lit "(")
+    (cond
+      ((not (h-consp params)) (lw-lit "void"))
+      (t (let ((p params) (k 0))
+           (declare (type u32 p k))
+           (loop while (h-consp p)
+                 do (let* ((dt (lw-decl-type (hp-car p) dbase))
+                           (pt (if (= (lts kind dt) +lt-struct+) dt (lt-int 1 64))))
+                      (declare (type u32 dt pt))
+                      (when (> k 0) (lw-lit ", "))
+                      (lw-ctype pt) (lw-lit " p_") (lw-u64 k))
+                    (setq k (+ k 1) p (hp-cdr p))))))
+    (lw-lit ")") (lw-nl)
+    (lw-lit "{") (lw-nl)
+    (lw-byte 9) (lw-lit "(void)lw_index; (void)lw_mv; (void)lw_mv_n;") (lw-nl)
+    (lw-byte 9) (lw-lit "return f_") (lw-cname sym) (lw-lit "(")
+    (dotimes (k np)
+      (when (> k 0) (lw-lit ", "))
+      (lw-lit "p_") (lw-u64 k))
+    (lw-lit ");") (lw-nl)
+    (lw-lit "}") (lw-nl) (lw-nl)
+    (setf (lws ndecl) dbase)
+    0))
 
 (ctil-entry lw-reset "lw_reset" ()
   "reset the Lisp lowerer's type store and output buffers (eid 0 reserved as sentinel)"
@@ -2627,7 +2820,7 @@
         (lws nout) 0 (lws ind) 0 (lws enext) 0 (lws nexpr) 1
         (lws epos 0) 0 (lws elen 0) 0 (lws etid 0) +lt-id-none+
         (lws ntmp) 0 (lws nlbl) 0 (lws nvar) 0 (lws ndecl) 0
-        (lws nfn) 0 (lws nglob) 0 (lws nstruct) 0 (lws nhost) 0
+        (lws nfn) 0 (lws nglob) 0 (lws nstruct) 0 (lws nhost) 0 (lws neng) 0
         (lws nblk) 0 (lws ntag) 0 (lws psp) 0)
   0)
 
@@ -2646,31 +2839,7 @@
       ((= entry +absent+) (setf (lws failed) 1) 1)
       (t
        (lw-discover entry)
-       (lw-lit "/* emitted by ctil in Lisp (tools/ctil/src/lower.lisp) */") (lw-nl)
-       (lw-lit "#include <stdint.h>") (lw-nl)
-       (lw-lit "#include <stdio.h>") (lw-nl)
-       (lw-lit "#include <stdlib.h>") (lw-nl) (lw-nl)
-       (lw-lit "static inline uint64_t lw_index(int64_t i, uint64_t n)") (lw-nl)
-       (lw-lit "{") (lw-nl)
-       (lw-byte 9) (lw-lit "if (i < 0 || (uint64_t)i >= n) {") (lw-nl)
-       (lw-byte 9) (lw-byte 9) (lw-lit "fprintf(stderr, \"ctil: index out of bounds\\n\");") (lw-nl)
-       (lw-byte 9) (lw-byte 9) (lw-lit "exit(1);") (lw-nl)
-       (lw-byte 9) (lw-lit "}") (lw-nl)
-       (lw-byte 9) (lw-lit "return (uint64_t)i;") (lw-nl)
-       (lw-lit "}") (lw-nl) (lw-nl)
-       (lw-lit "static int64_t lw_mv[16];") (lw-nl)
-       (lw-lit "static uint32_t lw_mv_n = 1u;") (lw-nl) (lw-nl)
-       (dotimes (i (lws nstruct))
-         (lw-lit "struct s_") (lw-cname (lws stsym i)) (lw-lit ";") (lw-nl))
-       (when (> (lws nstruct) 0) (lw-nl))
-       (dotimes (i (lws nstruct)) (lw-emit-struct i))
-       (dotimes (i (lws nhost)) (lw-emit-host-proto i))
-       (when (> (lws nhost) 0) (lw-nl))
-       (dotimes (i (lws nglob)) (lw-emit-glob i))
-       (when (> (lws nglob) 0) (lw-nl))
-       (dotimes (i (lws nfn)) (lw-emit-proto i))
-       (lw-nl)
-       (dotimes (i (lws nfn)) (lw-emit-fn i))
+       (lw-emit-unit)
        (lw-lit "int main(void)") (lw-nl)
        (lw-lit "{") (lw-nl)
        (lw-byte 9) (lw-lit "(void)lw_index; (void)lw_mv; (void)lw_mv_n;") (lw-nl)
@@ -2680,6 +2849,38 @@
        (lw-byte 9) (lw-lit "return 0;") (lw-nl)
        (lw-lit "}") (lw-nl)
        (if (or (/= (lws failed) 0) (/= (lws full) 0) (/= (lts full) 0)) 1 0)))))
+
+(ctil-entry lw-lower-engine "lw_lower_engine" ()
+  "lower all entries registered in CORE::*CTIL-ENGINES* to non-static C99 entrypoints (no main); 0 on success"
+  (lw-reset)
+  (let ((tab (lw-engines-tab)))
+    (declare (type u32 tab))
+    (cond
+      ((not (h-consp tab)) (setf (lws failed) 1) 1)
+      (t
+       (let ((eng (hp-car tab)))
+         (declare (type u32 eng))
+         (let ((es (if (h-consp eng) (hp-cdr eng) +nil+)))
+           (declare (type u32 es))
+           (loop while (h-consp es)
+                 do (let* ((pair (hp-car es))
+                           (lsym (hp-car pair))
+                           (cstr (hp-cdr pair))
+                           (fi (lw-add-fn lsym))
+                           (n (lws neng)))
+                      (declare (type u32 pair lsym cstr fi n))
+                      (cond
+                        ((>= fi +lw-fns+) (setf (lws failed) 1))
+                        ((>= n +lw-fns+) (setf (lws full) 1))
+                        (t (setf (lws efn n) fi (lws ecname n) cstr (lws neng) (+ n 1)))))
+                    (setq es (hp-cdr es)))))
+       (if (= (lws neng) 0)
+           (progn (setf (lws failed) 1) 1)
+           (progn
+             (lw-discover-all)
+             (lw-emit-unit)
+             (dotimes (i (lws neng)) (lw-emit-engine-entry i))
+             (if (or (/= (lws failed) 0) (/= (lws full) 0) (/= (lts full) 0)) 1 0)))))))
 
 (ctil-entry lw-length "lw_length" ()
   "bytes of emitted C99"

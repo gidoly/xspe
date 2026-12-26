@@ -44,8 +44,12 @@ foreach(f ${FILES})
     set(btil_exe "${OUT}/${stem}.btil${host_exe}")
 
     # Compile Lisp-lowered C99 strictly with -std=c99 -Wall -Wextra -Werror
-    execute_process(COMMAND ${CC} -std=c99 -Wall -Wextra -Werror -O2 -o "${lisp_exe}" "${lisp_c}"
-            "${CMAKE_CURRENT_LIST_DIR}/lw/lw_host_stub.c"
+    get_filename_component(fdir "${f}" DIRECTORY)
+    set(extra_c "${CMAKE_CURRENT_LIST_DIR}/lw/lw_host_stub.c")
+    if(EXISTS "${fdir}/${stem}.harness.c")
+        list(APPEND extra_c "${fdir}/${stem}.harness.c")
+    endif()
+    execute_process(COMMAND ${CC} -std=c99 -Wall -Wextra -Werror -O2 -o "${lisp_exe}" "${lisp_c}" ${extra_c}
         OUTPUT_VARIABLE co ERROR_VARIABLE ce RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "ctil_lower: strict C99 compile failed for ${lisp_c}:\n${co}\n${ce}")

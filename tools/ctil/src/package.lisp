@@ -15,4 +15,4 @@
    ;; the printer (print.lisp)
    #:pr-reset #:pr-print #:pr-out-byte
    ;; the lowerer (ltype.lisp, lower.lisp)
-   #:lw-reset #:lw-lower #:lw-length #:lw-out-byte #:lw-failed #:lw-fail-line))
+   #:lw-reset #:lw-lower #:lw-lower-engine #:lw-length #:lw-out-byte #:lw-failed #:lw-fail-line))
