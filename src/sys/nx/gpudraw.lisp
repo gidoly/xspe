@@ -873,7 +873,7 @@
   nil)
 
 (defun mx-vk-sync-targets (p gva bytes &optional (force 1))
-  "write back dirty render targets overlapping [GVA, GVA + BYTES) (all if BYTES = 0); batches fitting color targets into one fence wait"
+  "write back dirty render targets overlapping [GVA, GVA + BYTES) (all if BYTES = 0); batches fitting color, depth, and depth-stencil targets into one fence wait"
   (declare (type present:present p) (type (unsigned-byte 64) gva bytes) (type (unsigned-byte 8) force))
   (mx-sync-targets-batched p gva bytes force rc slot gva-s span
     (let* ((fmt (aref (present:rtc-guest-fmt rc) slot))
@@ -890,7 +890,8 @@
       (present:rtcache-finish-writeback slot gva-s nil))
     fmt bpp hbpp xfm dst src
     (mx-vk-writeback-pixel fmt src dst bpp hbpp xfm)
-    present:present-wb-to-wmem)
+    present:present-wb-to-wmem
+    present:present-format-d32fs8-p)
   nil)
 
 (defun mx-vk-note-target-writes (p clear)

@@ -1850,11 +1850,14 @@
   (gfx-readback-tile-h w h px-bytes))
 
 (defun present-read-rect-enqueue (p img x y w h offset texel-bytes aspect)
-  "record a copy of rectangle (X, Y, W, H) of IMG into the writeback buffer at OFFSET without flushing -> 0 or -1"
+  "record a copy of rectangle (X, Y, W, H) of IMG into the writeback buffer at OFFSET without flushing -> 0 or -1.
+   ASPECT 0 selects the primary plane (color or depth); ASPECT 1 selects the stencil plane."
   (declare (type present p) (type u32 img x y w h offset texel-bytes aspect))
   (present-frame p)
   (present-end-pass p)
-  (host-vkp-read-image-rect img x y w h offset texel-bytes aspect))
+  (let ((vk-asp (if (= aspect 1) (vk-value VK_IMAGE_ASPECT_STENCIL_BIT) aspect)))
+    (declare (type u32 vk-asp))
+    (host-vkp-read-image-rect img x y w h offset texel-bytes vk-asp)))
 
 (defun present-read-flush-wait (p)
   "flush queued writeback copies and wait for completion of the active frame slot"

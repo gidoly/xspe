@@ -621,7 +621,7 @@
                       (present:rtcache-finish-writeback slot gva)))))))))) nil)
 
 (defun mx-dx12-sync-targets (p gva bytes &optional (force 1))
-  "write back dirty render targets overlapping [GVA, GVA + BYTES) (all if BYTES = 0); batches fitting color targets via dev.gpu.nvgpu::mx-sync-targets-batched"
+  "write back dirty render targets overlapping [GVA, GVA + BYTES) (all if BYTES = 0); batches fitting color, depth, and depth-stencil targets via dev.gpu.nvgpu::mx-sync-targets-batched"
   (declare (type present:present p) (type (unsigned-byte 64) gva bytes) (type (unsigned-byte 8) force))
   (dev.gpu.nvgpu::mx-sync-targets-batched p gva bytes force rc slot gva-s span
     (let* ((fmt (aref (present:rtc-guest-fmt rc) slot))
@@ -636,7 +636,8 @@
       (present:rtcache-finish-writeback slot gva-s))
     fmt bpp hbpp xfm dst src
     (mxgfx-wb-color-texel bpp xfm present:present-dx12gfx-wb-get dst src)
-    present:present-wb-to-wmem))
+    present:present-wb-to-wmem
+    present:present-dx12gfx-depth-wb-float-p))
 
 (defun mx-dx12-non-resident-p (addr)
   (declare (type (unsigned-byte 64) addr))

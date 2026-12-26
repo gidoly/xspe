@@ -1,0 +1,5 @@
+multi-ds ok nsync=4 waits=1 enq=6
+single-d24s8 ok waits=1 enq=2
+cap-split ok nsync=17 waits=2 enq=34
+oversize-fallback ok single=1 waits=0
+[exit 0]
