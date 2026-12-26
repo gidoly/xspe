@@ -40,6 +40,14 @@
       (setq r (lwt-str-load
                "(defpackage :core (:use :cl))
                 (in-package :core)
+                (defvar *ctil-hosts* nil)
+                (defmacro defhost (name params result &body reference)
+                  `(progn
+                     (setq *ctil-hosts* (cons (list ',name ',params ',result)
+                                              (remove ',name *ctil-hosts* :key #'car)))
+                     (defun ,name ,(mapcar #'car params)
+                       (declare (ignorable ,@(mapcar #'car params)))
+                       ,@(or reference '(nil)))))
                 (defmacro define-entry (name cname params &body body)
                   (declare (ignore cname))
                   `(defun ,name ,params ,@body))"

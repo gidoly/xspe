@@ -45,6 +45,7 @@ foreach(f ${FILES})
 
     # Compile Lisp-lowered C99 strictly with -std=c99 -Wall -Wextra -Werror
     execute_process(COMMAND ${CC} -std=c99 -Wall -Wextra -Werror -O2 -o "${lisp_exe}" "${lisp_c}"
+            "${CMAKE_CURRENT_LIST_DIR}/lw/lw_host_stub.c"
         OUTPUT_VARIABLE co ERROR_VARIABLE ce RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "ctil_lower: strict C99 compile failed for ${lisp_c}:\n${co}\n${ce}")
@@ -54,21 +55,30 @@ foreach(f ${FILES})
         message(FATAL_ERROR "ctil_lower: ${lisp_exe} exited ${rc}:\n${le}")
     endif()
 
-    # Reference: ctil --emit
-    execute_process(COMMAND ${CTIL} ${opts} --emit "${btil_c}" ${ctil_prefix} -R ${host_res} ${CORE} "${f}"
-        OUTPUT_VARIABLE bo ERROR_VARIABLE be RESULT_VARIABLE rc)
-    if(NOT rc EQUAL 0)
-        message(FATAL_ERROR "ctil_lower: reference ctil --emit failed for ${f}:\n${bo}\n${be}")
-    endif()
-    execute_process(COMMAND ${CC} -std=c99 -O2 ${cc_prefix} ${host_inc}
-            -o "${btil_exe}" "${btil_c}" ${host_src} ${host_libs}
-        OUTPUT_VARIABLE bco ERROR_VARIABLE bce RESULT_VARIABLE rc)
-    if(NOT rc EQUAL 0)
-        message(FATAL_ERROR "ctil_lower: reference compile failed for ${btil_c}:\n${bco}\n${bce}")
-    endif()
-    execute_process(COMMAND "${btil_exe}" OUTPUT_VARIABLE btil_out ERROR_VARIABLE bre RESULT_VARIABLE rc)
-    if(NOT rc EQUAL 0)
-        message(FATAL_ERROR "ctil_lower: reference ${btil_exe} exited ${rc}:\n${bre}")
+    # Reference: optional golden .expected (for features beyond btil, e.g. runtime stack structs) or ctil --emit
+    get_filename_component(fdir "${f}" DIRECTORY)
+    set(exp_file "${fdir}/${stem}.expected")
+    if(EXISTS "${exp_file}")
+        file(READ "${exp_file}" btil_out)
+        string(REPLACE "\r\n" "\n" btil_out "${btil_out}")
+        string(REPLACE "\r\n" "\n" lisp_out "${lisp_out}")
+    else()
+        execute_process(COMMAND ${CTIL} ${opts} --emit "${btil_c}" ${ctil_prefix} -R ${host_res} ${CORE} "${f}"
+            OUTPUT_VARIABLE bo ERROR_VARIABLE be RESULT_VARIABLE rc)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "ctil_lower: reference ctil --emit failed for ${f}:\n${bo}\n${be}")
+        endif()
+        execute_process(COMMAND ${CC} -std=c99 -O2 ${cc_prefix} ${host_inc}
+                -include "${CMAKE_CURRENT_LIST_DIR}/lw/lw_host_stub.h"
+                -o "${btil_exe}" "${btil_c}" "${CMAKE_CURRENT_LIST_DIR}/lw/lw_host_stub.c" ${host_src} ${host_libs}
+            OUTPUT_VARIABLE bco ERROR_VARIABLE bce RESULT_VARIABLE rc)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "ctil_lower: reference compile failed for ${btil_c}:\n${bco}\n${bce}")
+        endif()
+        execute_process(COMMAND "${btil_exe}" OUTPUT_VARIABLE btil_out ERROR_VARIABLE bre RESULT_VARIABLE rc)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "ctil_lower: reference ${btil_exe} exited ${rc}:\n${bre}")
+        endif()
     endif()
 
     if(NOT lisp_out STREQUAL btil_out)

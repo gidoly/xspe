@@ -91,6 +91,26 @@
                (setq r n))))
     r))
 
+(defun lt-struct (sname)
+  "interned struct pointer type for struct symbol SNAME"
+  (declare (type u32 sname))
+  (let ((n (lts nt)) (found 0) (r +lt-id-none+))
+    (declare (type u32 n found r))
+    (let ((i +lt-id-first+))
+      (declare (type u32 i))
+      (loop while (and (< i n) (= found 0))
+            do (when (and (= (lts kind i) +lt-struct+)
+                          (= (lts sname i) sname))
+                 (setq r i found 1))
+               (setq i (+ i 1))))
+    (when (= found 0)
+      (cond ((>= n +lt-cap+) (setf (lts full) 1) (setq r +lt-id-none+))
+            (t (setf (lts kind n) +lt-struct+ (lts sgn n) 0 (lts bits n) 0
+                     (lts sname n) sname (lts elem n) 0 (lts alen n) 0
+                     (lts nt) (+ n 1))
+               (setq r n))))
+    r))
+
 (defun lt-array (elem alen)
   "interned static array type ELEM[ALEN]"
   (declare (type u32 elem alen))
@@ -194,8 +214,12 @@
              ((= nm (nm-literal "BIT")) (lt-int 0 1))
              ((= nm (nm-literal "FIXNUM")) (lt-int 1 64))
              ((= nm (nm-literal "BOOLEAN")) +lt-id-bool+)
+             ((= nm (nm-literal "UWORD")) (lt-int 0 64))
+             ((= nm (nm-literal "SWORD")) (lt-int 1 64))
              ((= nm (nm-literal "SINGLE-FLOAT")) +lt-id-f32+)
              ((= nm (nm-literal "DOUBLE-FLOAT")) +lt-id-f64+)
+             ((/= (ev-plist-get spec (hp-cl-symbol "%STRUCT-CONC")) +nil+)
+              (lt-struct spec))
              (t +lt-id-none+))))
     ((h-consp spec)
      (let ((hd (hp-car spec)) (a1 (hp-car (hp-cdr spec))))
