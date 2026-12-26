@@ -173,7 +173,11 @@
     (hi a-signed b-signed) (e size) (e size rd) (imm-sign b50) (imm-sign f51w3 b50 f28w3)
     (neg-a neg-c) (neg-a neg-b neg-c)
     (b28 b29) (b28 f30w2) (b29 f30w2) (b28 b29 f30w2)
-    (b28 b29 f34w13) (b28 b29 f34w13 f30w2) (dim bound raw)))
+    (b28 b29 f34w13) (b28 b29 f34w13 f30w2) (dim bound raw)
+    (dim op) (dim dtype) (dim op dtype) (dim bound op) (dim bound dtype) (dim bound op dtype)
+    (dim bindless) (dim bindless op) (dim bindless dtype) (dim bindless op dtype)
+    (dim rd) (dim op rd) (dim dtype rd) (dim op dtype rd)
+    (dim bindless rd) (dim bindless op rd) (dim bindless dtype rd) (dim bindless op dtype rd)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *sm53-xl-names*
@@ -199,5 +203,5 @@
       hset2-r hset2-c hset2-i hsetp2-r hsetp2-c hsetp2-i
       vadd vmnmx vabsdiff vmad vset vsetp vshl vshr
       ldc ldg stg ldl stl lds sts al2p ald ast ipa isberd pixld
-      texs tlds tld4s tex tld tld4 txq txd tmml tex-b tld-b tld4-b txq-b txd-b tmml-b suld sust)
+      texs tlds tld4s tex tld tld4 txq txd tmml tex-b tld-b tld4-b txq-b txd-b tmml-b suld sust suatom sured)
     "Host-neutral SM53 instruction list lowered by runtime shader translators (shared by SPIR-V and DXIL)."))

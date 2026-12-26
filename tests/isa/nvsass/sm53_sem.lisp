@@ -61,7 +61,7 @@
         (setf (aref *test-surf* (surf-slot handle dim x y z k)) (aref vals k)))))
   nil)
 
-(defun sm53-surf-atom (handle dim op dtype x y z val)
+(defun core:shade-surf-atom (handle dim op dtype x y z val)
   (declare (type (unsigned-byte 8) dim op dtype) (type (unsigned-byte 32) handle x y z val) (ignore dtype))
   (let* ((idx (surf-slot handle dim x y z 0))
          (old (aref *test-surf* idx)))
