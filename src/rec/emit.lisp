@@ -119,7 +119,11 @@
             *rec-two-ways*
             *rec-blk-n* *rec-blk-entry* *rec-blk-mask* *rec-blk-hook*
             *rec-comp-native* *rec-comp-fallback* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*
-            *rec-blk-known* *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*)
+            *rec-blk-known* *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*
+            *rec-blk-traced* *rec-blk-span-lo* *rec-blk-span-hi*
+            *rec-tr-tgt* *rec-tr-reg* *rec-trace-inlines*
+            *rec-trace-pc* *rec-trace-word* *rec-trace-kind* *rec-trace-link* *rec-trace-retpc*
+            *rec-tr-scan-pc* *rec-tr-scan-word*)
 
 (defparameter *rec-code* (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)
   "the block being written (+CODE-BLOCK-MAX+ bytes)")
@@ -355,6 +359,26 @@
 (defparameter *rec-blk-exit-n* 0 "static exit target count of the compiled block (0 dynamic, 1 direct, 2 conditional)")
 (defparameter *rec-blk-exit-t0* 0 "first statically known exit target PC of the compiled block")
 (defparameter *rec-blk-exit-t1* 0 "second statically known exit target PC of the compiled block")
+(declaim (type u8 *rec-blk-traced*)
+         (type u16 *rec-tr-reg*)
+         (type u64 *rec-blk-span-lo* *rec-blk-span-hi* *rec-tr-tgt* *rec-trace-inlines*)
+         (type (simple-array u64 (64)) *rec-trace-pc* *rec-trace-word* *rec-trace-retpc*)
+         (type (simple-array u8 (64)) *rec-trace-kind*)
+         (type (simple-array u16 (64)) *rec-trace-link*)
+         (type (simple-array u64 (16)) *rec-tr-scan-pc* *rec-tr-scan-word*))
+(defparameter *rec-blk-traced* 0 "1 when the compiled block inlined a same-page branch or leaf call")
+(defparameter *rec-blk-span-lo* 0 "lowest guest PC covered by the compiled block")
+(defparameter *rec-blk-span-hi* 0 "exclusive upper guest PC covered by the compiled block")
+(defparameter *rec-tr-tgt* 0 "static target PC returned by the declarative trace classifier")
+(defparameter *rec-tr-reg* #xFFFF "link/return GPR index returned by the declarative trace classifier")
+(defparameter *rec-trace-inlines* 0 "count of blocks compiled with inlined same-page branches/leaf calls")
+(defparameter *rec-trace-pc* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rec-trace-word* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rec-trace-retpc* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rec-trace-kind* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *rec-trace-link* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *rec-tr-scan-pc* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rec-tr-scan-word* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 
 (declaim (notinline rec-probe-stub-ensure rec-probe-stub-ensure-locked rec-lcode-probe-stub-ensure))
 (defun rec-probe-stub-ensure-locked ()
@@ -1359,7 +1383,8 @@
         *rec-scold-n* 0 *rec-tcold-n* 0 *rec-fp-cur-word* *rec-fp-chain-word* *rec-pc-preloaded* 0
         *rec-br-capture* #xFFFFFFFF *rec-br-kept* 0
         *rec-exit-probes* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
-        *rec-blk-known* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0)
+        *rec-blk-known* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0
+        *rec-blk-traced* 0 *rec-blk-span-lo* 0 *rec-blk-span-hi* 0)
   (rec-choose-saved)
   (when (= *rec-aot* 0)
     (rec-emit-epilogue))

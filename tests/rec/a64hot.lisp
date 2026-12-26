@@ -344,6 +344,74 @@
       (return-from run-gpr-write-first nil))
     t))
 
+;;; ---- Program 4: Same-page B/BL leaf-call trace inlining + callee-only SMC + stop-at-callee + ADR ----
+
+(defmacro define-tr-words ()
+  (flet ((w (name &rest fields) (apply #'isa-encode 'isa.a64::a64 name fields))
+         (rel (from to bits) (ldb (byte bits 0) (- to from))))
+    ;; Layout (word indices from +hot-org+):
+    ;;  0..1:   x19 = 60, x10 = 0
+    ;;  2:      loop: bl callee (at word 12, +48 bytes)
+    ;;  3:      b tramp (at word 8, +32 bytes)
+    ;;  4:      back: sub x19, x19, #1
+    ;;  5:      cbnz x19, loop
+    ;;  6:      brk #0
+    ;;  7:      nop (padding)
+    ;;  8..9:   tramp: add x10, x10, #1; b back (word 4)
+    ;;  10..11: nop padding
+    ;;  12..15: callee: add x10, x10, #5; adr x11, .+16 (uses callee PC!); ret
+    (let ((words
+            (list (w 'isa.a64::movz-64 :rd 19 :imm16 60 :hw 0)               ; 0
+                  (w 'isa.a64::movz-64 :rd 10 :imm16 0 :hw 0)                ; 1
+                  (w 'isa.a64::bl :imm26 (rel 2 12 26))                      ; 2: loop: bl callee
+                  (w 'isa.a64::b-uncond :imm26 (rel 3 8 26))                 ; 3: b tramp
+                  (w 'isa.a64::sub-addsub-imm-64 :rd 19 :rn 19 :imm12 1 :sh 0) ; 4: back
+                  (w 'isa.a64::cbnz-64 :rt 19 :imm19 (rel 5 2 19))           ; 5: cbnz x19, loop
+                  (w 'isa.a64::brk :imm16 0)                                 ; 6: brk #0
+                  (w 'isa.a64::add-addsub-imm-64 :rd 0 :rn 0 :imm12 0 :sh 0) ; 7: nop
+                  (w 'isa.a64::add-addsub-imm-64 :rd 10 :rn 10 :imm12 1 :sh 0) ; 8: tramp
+                  (w 'isa.a64::b-uncond :imm26 (rel 9 4 26))                 ; 9: b back
+                  (w 'isa.a64::add-addsub-imm-64 :rd 0 :rn 0 :imm12 0 :sh 0) ; 10: nop
+                  (w 'isa.a64::add-addsub-imm-64 :rd 0 :rn 0 :imm12 0 :sh 0) ; 11: nop
+                  (w 'isa.a64::add-addsub-imm-64 :rd 10 :rn 10 :imm12 5 :sh 0) ; 12: callee
+                  (w 'isa.a64::adr :rd 11 :immlo 0 :immhi 4)                 ; 13: adr x11, .+16
+                  (w 'isa.a64::ret :rn 30)))                                 ; 14: ret
+          (alt (w 'isa.a64::add-addsub-imm-64 :rd 10 :rn 10 :imm12 9 :sh 0)))
+      `(progn
+         (defconstant +tr-nwords+ ,(length words))
+         (defconstant +tr-callee-off+ 48)
+         (defconstant +tr-callee-alt+ ,alt)
+         (declaim (type (simple-array u32 (,(length words))) *tr-words*))
+         (defparameter *tr-words*
+           (make-array ,(length words) :element-type '(unsigned-byte 32)
+                       :initial-contents ',words))))))
+
+(define-tr-words)
+
+(defun tr-load (callee-word)
+  (declare (type u32 callee-word))
+  (dotimes (i +tr-nwords+)
+    (host-wmem-write32 (+ +hot-org+ (* 4 i)) (if (= i 12) callee-word (aref *tr-words* i))))
+  nil)
+
+(defun run-tr (label stop budget)
+  (declare (type u64 stop) (type u32 budget))
+  (let ((na 0) (nb 0))
+    (declare (type u32 na nb))
+    (hot-zero-cpu *ha* +hot-org+)
+    (setq na (a64-run *ha* stop 10000))
+    (hot-zero-cpu *hb* +hot-org+)
+    (loop
+      (when (or (= (isa.a64::a64-pc *hb*) stop) (/= (isa.a64::a64-exc *hb*) 0) (>= nb 10000)) (return))
+      (setq nb (+ nb (rec-run *hb* stop budget))))
+    (host-write-string label)
+    (host-write-string ": ") (host-write-dec na)
+    (host-write-string " run, x10 ") (host-write-udec (aref (isa.a64::a64-x *hb*) 10))
+    (host-write-string ", x11-off ")
+    (host-write-udec (if (= (aref (isa.a64::a64-x *hb*) 11) 0) 0 (- (aref (isa.a64::a64-x *hb*) 11) +hot-org+)))
+    (host-write-string (if (and (= na nb) (hot-same-p *ha* *hb*)) " same" " DIFFER"))
+    (host-newline)))
+
 (define-entry main "main" ()
   (host-wmem-reserve 39)
   ;; 0. GPR write-first entry-load elision (size reduction + RMW/read-first parity)
@@ -374,6 +442,28 @@
   (run-mem "ldp/stp/q cold" 1000)
   (run-mem "ldp/stp/q warm" 1000)
   (run-mem "ldp/stp/q budget 3" 3)
+  ;; 4. Same-page B/BL trace inlining + callee-only range SMC + stop-at-callee + ADR PC fidelity
+  (rec-reset)
+  (let ((ti0 *rec-trace-inlines*))
+    (declare (type u64 ti0))
+    (tr-load (aref *tr-words* 12))
+    (run-tr "trace cold" +hot-none+ 10000)
+    (run-tr "trace warm" +hot-none+ 10000)
+    (run-tr "trace budget 3" +hot-none+ 3)
+    (run-tr "trace stop callee" (+ +hot-org+ +tr-callee-off+) 10000)
+    (host-write-string "trace inlined: ")
+    (host-write-string (if (> *rec-trace-inlines* ti0) "yes" "no"))
+    (host-newline)
+    ;; Guardrail #1: os-code-gone on ONLY the callee's 16-byte range (caller at +0 untouched!)
+    (let ((g0 *rec-gen*))
+      (declare (type u32 g0))
+      (tr-load +tr-callee-alt+)
+      (os.horizon.kernel::os-code-gone (+ +hot-org+ +tr-callee-off+) 16)
+      (when (/= *rec-stale* 0) (rec-drop-stale))
+      (run-tr "trace after callee-gone" +hot-none+ 10000)
+      (host-write-string "trace full resets: ")
+      (host-write-udec (- *rec-gen* g0))
+      (host-newline)))
   0)
 
 #-ctil (main)

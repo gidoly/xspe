@@ -1,5 +1,5 @@
 a word written in a line of its own: sum 6530, lines dropped 4, whole drops 0 same
 a word written in the line of its writer: sum 6545, lines dropped 5, whole drops 0 same
-range os-code-gone: empty-stale 0, org-kept 1, slot-gone 1, whole drops 0, x0 41 then 15
+range os-code-gone: empty-stale 0, org-kept 0, slot-gone 1, whole drops 0, x0 41 then 15
 full os-code-gone 0 0: org-kept 0, whole drops 1
 making vs line: own 1, far 0; vs range: hit 1, miss 0

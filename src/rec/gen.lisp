@@ -3362,3 +3362,194 @@
               ,say
               (setq *rec-overrun* 0)
               nil))))
+
+;;; ---- declarative same-page branch & leaf-call trace classification (DEFINSN + DEFCONTROL) ----
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun tr-strip-wrap (expr min-w)
+    (if (and (consp expr) (symbolp (car expr))
+             (string= (symbol-name (car expr)) "WRAP")
+             (= (length expr) 3)
+             (integerp (second expr)) (>= (second expr) min-w))
+        (tr-strip-wrap (third expr) min-w)
+        expr))
+
+  (defun tr-pure-expr-p (expr field-names pc-form)
+    (cond
+      ((integerp expr) t)
+      ((and pc-form (equal expr pc-form)) t)
+      ((symbolp expr) (and (member expr field-names :test #'eq) t))
+      ((consp expr)
+       (and (symbolp (car expr))
+            (member (symbol-name (car expr))
+                    '("+" "-" "*" "ASH" "LOGAND" "LOGANDC2" "LOGIOR" "LOGXOR" "LOGNOT"
+                      "SEXT" "ZEXT" "WRAP" "LDB" "BYTE" "BIT-FIELD" "BIT-AT")
+                    :test #'string=)
+            (every (lambda (a) (tr-pure-expr-p a field-names pc-form)) (cdr expr))))
+      (t nil)))
+
+  (defun tr-subst-pc (expr pc-form)
+    (cond
+      ((equal expr pc-form) 'ipc)
+      ((consp expr) (cons (tr-subst-pc (car expr) pc-form) (tr-subst-pc (cdr expr) pc-form)))
+      (t expr)))
+
+  (defun tr-ret-addr-p (expr pc-form npc-form ib aw)
+    (let ((e (tr-strip-wrap expr aw)))
+      (or (and npc-form (equal e npc-form))
+          (and (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "+")
+               (= (length e) 3)
+               (or (and (equal (second e) pc-form) (eql (third e) ib))
+                   (and (equal (third e) pc-form) (eql (second e) ib)))))))
+
+  (defun tr-unwrap-ret-reg (expr aw)
+    "If EXPR (stripped of >= AW WRAP and alignment LOGAND) is (:REG r) or guarded zero-reg read, return r."
+    (let ((e (tr-strip-wrap expr aw)))
+      (when (and (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "LOGAND") (= (length e) 3))
+        (cond ((integerp (second e)) (setq e (tr-strip-wrap (third e) aw)))
+              ((integerp (third e)) (setq e (tr-strip-wrap (second e) aw)))))
+      (cond
+        ((and (consp e) (eq (car e) :reg)) (second e))
+        ((and (consp e) (eq (car e) 'if) (= (length e) 4) (eql (third e) 0))
+         (let ((rhs (tr-strip-wrap (fourth e) aw)))
+           (when (and (consp rhs) (eq (car rhs) :reg))
+             (second rhs))))
+        (t nil))))
+
+  (defun rec-isa-trace-ok-p (isa)
+    "true when ISA is fixed-width with zero branch delay slots and no load-delay slot"
+    (let ((ctrl (core:find-control isa nil)))
+      (and ctrl
+           (integerp (getf ctrl :insn-bytes)) (> (getf ctrl :insn-bytes) 0)
+           (or (null (getf ctrl :delay)) (eql (getf ctrl :delay) 0))
+           (null (getf ctrl :load-delay))
+           (getf ctrl :pc) (getf ctrl :npc)
+           (let* ((st (core:isa-state (core:find-isa isa)))
+                  (gpr (find :gpr (core:find-regs st nil) :key #'core::rf-role))
+                  (w (and gpr (or (and (fboundp 'core::rf-static-bits) (core::rf-static-bits isa gpr))
+                                  (core::rf-width gpr))))
+                  (hbits (host-layer (rec-host-key) :word-bits)))
+             (and (integerp w) (integerp hbits) (<= w hbits))))))
+
+  (defun tr-compile-cases (isa &optional plans)
+    "Build compile-time CASE clauses for declarative trace classification and GPR-write checking."
+    (let* ((ctrl (core:find-control isa nil))
+           (pc-form (getf ctrl :pc))
+           (npc-form (getf ctrl :npc))
+           (ib (getf ctrl :insn-bytes))
+           (st (core:isa-state (core:find-isa isa)))
+           (gpr (find :gpr (core:find-regs st nil) :key #'core::rf-role))
+           (gw (or (and gpr (fboundp 'core::rf-static-bits) (core::rf-static-bits isa gpr))
+                   (and gpr (integerp (core::rf-width gpr)) (core::rf-width gpr)) 64))
+           (aw (or (and (integerp (getf ctrl :addr-width)) (getf ctrl :addr-width)) gw))
+           (zero-g (and gpr (or (core::rf-zero gpr) (core::rf-zero-reads gpr))))
+           (isel::*pure-fns* (isel::guest-readers isa))
+           (isel::*static-split-depth* 16)
+           (plan-ht (make-hash-table :test #'eq))
+           (cls-cases nil)
+           (wgpr-cases nil))
+      (dolist (p plans)
+        (setf (gethash (car p) plan-ht) (cdr p)))
+      (dolist (insn (isa-insn-list isa))
+        (let* ((ix (insn-index insn))
+               (fields (insn-fields insn))
+               (fnames (mapcar #'first fields))
+               (fbinds (mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn))) fields))
+               (isel::*field-widths* (isel::guest-field-widths isa insn))
+               (variants (gethash (insn-name insn) plan-ht))
+               (raw (ignore-errors (isel::guest-writes insn nil))))
+          ;; 1. GPR-write check: use solved tiling variants when available (exact for every native insn),
+          ;;    else fall back to raw DEFINSN writes (conservative T on unknown/effects).
+          (cond
+            (variants
+             (let ((regs (remove-duplicates
+                          (loop for v in variants
+                                append (loop for w in (third v)
+                                             when (and (consp (car w)) (eq (caar w) :gpr))
+                                               collect (second (car w))))
+                          :test #'equal)))
+               (when regs
+                 (let ((tests (mapcar (lambda (r) `(= ,r g)) regs)))
+                   (push `(,ix (let ,fbinds
+                                 (declare (type u64 ,@fnames) (ignorable ,@fnames))
+                                 ,(if (= (length tests) 1) (first tests) `(or ,@tests))))
+                         wgpr-cases)))))
+            ((or (null raw)
+                 (some (lambda (w)
+                         (or (eq (cdr w) :unknown)
+                             (and (consp (car w)) (eq (caar w) :effect)
+                                  (symbolp (second (car w)))
+                                  (not (member (symbol-name (second (car w)))
+                                               '("MEM-WRITE" "MEM-WRITE-BE" "MEM-WRITE-LE" "WMEM-WRITE" "SMEM-WRITE" "TRAP-COND" "RAISE")
+                                               :test #'string=)))))
+                       raw))
+             (push `(,ix t) wgpr-cases))
+            (t
+             (let ((regs (loop for w in raw
+                               when (and (consp (car w)) (eq (caar w) :reg))
+                                 collect (second (car w)))))
+               (when regs
+                 (let ((tests (mapcar (lambda (r) `(= ,r g)) (remove-duplicates regs :test #'equal))))
+                   (push `(,ix (let ,fbinds
+                                 (declare (type u64 ,@fnames) (ignorable ,@fnames))
+                                 ,(if (= (length tests) 1) (first tests) `(or ,@tests))))
+                         wgpr-cases))))))
+          ;; 2. Trace branch / call / return classification (pure writes only, no traps/flags/mem).
+          (when raw
+            (let* ((npc-w (find (list :place npc-form) raw :key #'car :test #'equal))
+                   (other-w (remove npc-w raw :test #'eq)))
+              (when (and npc-w (not (eq (cdr npc-w) :unknown)))
+                (let ((ne (cdr npc-w)))
+                  (cond
+                    ;; Pure unconditional direct branch: only NPC written with pure static target
+                    ((and (null other-w) (tr-pure-expr-p ne fnames pc-form) (not (equal ne npc-form)))
+                     (let ((te (tr-subst-pc (tr-strip-wrap ne aw) pc-form)))
+                       (push `(,ix (let ,fbinds
+                                     (declare (type u64 ,@fnames) (ignorable ,@fnames))
+                                     (setq *rec-tr-tgt* (wrap ,aw ,te) *rec-tr-reg* #xFFFF)
+                                     1))
+                             cls-cases)))
+                    ;; Pure unconditional direct call: NPC = static target AND (:reg link) = (+ pc ib)
+                    ((and (= (length other-w) 1)
+                          (tr-pure-expr-p ne fnames pc-form) (not (equal ne npc-form))
+                          (consp (caar other-w)) (eq (caaar other-w) :reg)
+                          (tr-ret-addr-p (cdr (first other-w)) pc-form npc-form ib aw))
+                     (let ((te (tr-subst-pc (tr-strip-wrap ne aw) pc-form))
+                           (lr (second (caar other-w))))
+                       (when (or (and (integerp lr) (not (eql lr zero-g)))
+                                 (and (symbolp lr) (member lr fnames :test #'eq)))
+                         (push `(,ix (let ,fbinds
+                                       (declare (type u64 ,@fnames) (ignorable ,@fnames))
+                                       ,(if (and (symbolp lr) (integerp zero-g))
+                                            `(if (= ,lr ,zero-g)
+                                                 (progn (setq *rec-tr-tgt* (wrap ,aw ,te) *rec-tr-reg* #xFFFF) 1)
+                                                 (progn (setq *rec-tr-tgt* (wrap ,aw ,te) *rec-tr-reg* (the u16 ,lr)) 2))
+                                            `(progn (setq *rec-tr-tgt* (wrap ,aw ,te) *rec-tr-reg* (the u16 ,lr)) 2))))
+                               cls-cases))))
+                    ;; Pure unconditional return: only NPC written with (:reg rn)
+                    ((null other-w)
+                     (let ((rn (tr-unwrap-ret-reg ne aw)))
+                       (when (and rn (or (integerp rn) (member rn fnames :test #'eq)))
+                         (push `(,ix (let ,fbinds
+                                       (declare (type u64 ,@fnames) (ignorable ,@fnames))
+                                       (setq *rec-tr-tgt* 0 *rec-tr-reg* (the u16 ,rn))
+                                       3))
+                               cls-cases)))))))))))
+      (values (nreverse cls-cases) (nreverse wgpr-cases)))))
+
+(defmacro define-rec-trace-info (prefix isa decode wt &optional plans)
+  "Emit declarative build-time trace classifier and GPR-write predicate for ISA."
+  (multiple-value-bind (cls-cases wgpr-cases) (tr-compile-cases isa (and plans (eval plans)))
+    (let ((cls-fn (intern (format nil "~A-TRACE-CLASSIFY" (symbol-name prefix)) :rec))
+          (wgpr-fn (intern (format nil "~A-TRACE-WRITES-GPR-P" (symbol-name prefix)) :rec)))
+      `(progn
+         (defun ,cls-fn (insn ipc)
+           (declare (type ,wt insn) (type u64 ipc) (ignorable insn ipc))
+           (case (,decode insn)
+             ,@cls-cases
+             (t 0)))
+         (defun ,wgpr-fn (insn g)
+           (declare (type ,wt insn) (type u16 g) (ignorable insn g))
+           (case (,decode insn)
+             ,@wgpr-cases
+             (t nil)))))))
