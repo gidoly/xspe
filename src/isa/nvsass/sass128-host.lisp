@@ -20,7 +20,7 @@
     (b-neg b80 b90) (a-neg b-neg b80) (a-neg b-neg b90)
     (a-abs b80 pred-s-not) (b-neg b80 pred-s-not)
     (b-abs b60 b73) (b-neg b60 b73) (b60 b72)
-    (pred-s-not signed) (hi w) (dc scr) (e ue)
+    (pred-s-not signed) (hi w) (dc scr) (e ue) (e kind)
     (a-abs b-neg ftz) (a-abs a-neg ftz) (a-neg b-abs ftz) (a-abs ftz sat) (a-neg ftz sat)
     (b-neg ftz sat) (b-abs ftz sat) (a-abs b-abs b80) (a-abs b80 b90) (b-abs b80 b90))
   "Field modifier pairs planned together by GUEST-FRONT (:combine).")

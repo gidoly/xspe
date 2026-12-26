@@ -167,6 +167,10 @@ ldg.u16 hi                           00005566
 ldg.s16 hi                           00005566
 stg.nou neg offset                   99AABBCC
 ldg.nou.s16 sign-ext                 FFFF99AA
+stg.nou.u16 odd addr aligns down     1122BEEF
+stg.nou.s16 odd addr aligns down     CAFEBEEF
+ldg.nou.e1 ra=254 hi=RZ              CAFEBEEF
+ldg.nou.e1 ra=255                    DEADBEEF
 ldg.128 clamp R254                   99AABBCC
 ldg.128 RZ keeps R0                  CAFEBABE
 ldg kind 7: refused                  00000002

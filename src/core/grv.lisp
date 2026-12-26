@@ -1478,20 +1478,22 @@
           (unless (equal new expr) new)))))
 
   (defun grvxl-byte-addr64 (addr)
-    "Normalize an unaligned 64-bit byte address ADDR to split (lo hi off32) form, or NIL."
+    "Normalize a 64-bit byte or halfword-aligned address ADDR to split (lo hi off32) form, or NIL."
     (when (and (consp addr) (eq (car addr) 'wrap) (= (length addr) 3) (eql (second addr) 64))
-      (let ((cur (third addr)))
-        (loop while (and (consp cur) (eq (car cur) 'wrap) (= (length cur) 3) (eql (second cur) 64))
-              do (setq cur (third cur)))
-        (unless (and (consp cur) (eq (car cur) '+) (= (length cur) 3)
-                     (consp (third cur)) (eq (car (third cur)) 'sext) (eql (second (third cur)) 32))
-          (multiple-value-bind (lo hi off) (grvxl-split-ptr64 cur)
-            (when lo
+      (let* ((cur (third addr))
+             (align2 (and (consp cur) (eq (car cur) 'logand) (= (length cur) 3)
+                          (member (third cur) '(#xFFFFFFFFFFFFFFFE -2) :test #'eql)))
+             (inner (if align2 (second cur) cur)))
+        (unless (and (not align2) (consp inner) (eq (car inner) '+) (= (length inner) 3)
+                     (consp (third inner)) (eq (car (third inner)) 'sext) (eql (second (third inner)) 32))
+          (multiple-value-bind (lo hi off) (grvxl-split-ptr64 inner)
+            (when (and lo (not (eql hi 0)))
               (let ((off32 (cond ((and (integerp off) (<= (- (ash 1 30)) off (1- (ash 1 30)))) (ldb (byte 32 0) off))
                                  ((and (consp off) (eq (car off) 'sext) (integerp (second off)) (<= (second off) 30)) `(wrap 32 ,off))
                                  (t nil))))
                 (when off32
-                  `(wrap 64 (+ (logior (wrap 32 ,lo) (ash (wrap 32 ,hi) 32)) (sext 32 ,off32))))))))))))
+                  (let ((base `(wrap 64 (+ (logior (wrap 32 ,lo) (ash (wrap 32 ,hi) 32)) (sext 32 ,off32)))))
+                    (if align2 `(logand ,base #xFFFFFFFFFFFFFFFE) base)))))))))))
 
 (defun grvxl-ubfe32 (a o w)
   "Emit UB-free 32-bit unsigned bitfield extract (allowing w=0 and w=32) in core:grv -> raw grv node."
@@ -1702,12 +1704,13 @@
       (grv-out (grv-gamma has-any rt re) 0 +grv-u32+))))
 
 (defun grv-has-store-p (binding)
-  "1 when any live store node in the active grv graph targets storage BINDING, else 0."
+  "1 when any live store or global atomic node in the active grv graph targets storage BINDING, else 0."
   (declare (type u32 binding))
-  (let ((sk (grv-kind "store")) (found 0))
-    (declare (type u32 sk found))
+  (let ((sk (grv-kind "store")) (aa (grv-kind "atomic-add")) (an (grv-kind "atomic-and")) (ao (grv-kind "atomic-or")) (found 0))
+    (declare (type u32 sk aa an ao found))
     (dotimes (x *grv-n*)
-      (when (and (grv-live-p x) (= (aref *grv-kind* x) sk) (= (aref *grv-imm* x) binding))
+      (when (and (grv-live-p x) (= (aref *grv-imm* x) binding)
+                 (let ((k (aref *grv-kind* x))) (or (= k sk) (= k aa) (= k an) (= k ao))))
         (setq found 1)))
     found))
 

@@ -1,6 +1,7 @@
-int and float, combined modifiers: 4004 bytes, 5 parts
-wide and high imad, flo, sgxt, prmt: 4616 bytes, 5 parts
+int and float, combined modifiers: 4220 bytes, 5 parts
+wide and high imad, flo, sgxt, prmt: 4832 bytes, 5 parts
 an unlisted instruction: refused, why 18 at pc 0
+compute ssbo ldg-nou+stg-nou: 13736 bytes, 5 parts
 vertex sph4 setup: 1
 pixel sph4 setup: 1
 dual vertex sph4 setup: 1, parts 2
