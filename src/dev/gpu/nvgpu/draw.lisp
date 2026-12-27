@@ -211,10 +211,11 @@
   nil)
 
 (declaim (notinline mx-show))
-(defun mx-show (gva width height)
+(defun mx-show (gva width height &optional (flip-v 0))
   "the display shows the colour target the GPU drew at GVA, WIDTH x HEIGHT (GVA 0: black) -> 1 when it was shown,
    0 when black: a consumer defines this again (src/sys/nx/gpudraw.lisp); with none, nothing is shown"
-  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height) (ignorable gva width height))
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height flip-v)
+           (ignorable gva width height flip-v))
   0)
 
 (declaim (notinline mx-show-buffer))
