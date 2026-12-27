@@ -1021,7 +1021,7 @@
     (isa.dxil:dxil-init-stage m stage)
     (when (= stage isa.dxil:+dxil-stage-cs+)
       (when (> *gd-lds-dwords* 8192)
-        (let ((st-dw (core:grv-lds-static-dwords)))
+        (let ((st-dw (grv-lds-static-dwords)))
           (declare (type u32 st-dw))
           (if (<= st-dw 8192) (setq *gd-lds-dwords* st-dw) (gd-refuse 2 (grv-kind "lds-load")))))
       (setf (isa.dxil::dxm-num-threads-x m) (if (> *gd-local-x* 0) *gd-local-x* (ash 1 *grv-group-log2*))
