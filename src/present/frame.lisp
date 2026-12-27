@@ -232,30 +232,33 @@
 (defun present-cb-table-bytes (raw-sz raw-ch)
   "Bytes reserved at the end of the Vulkan upload space for the fixed-offset frame-persistent
    constant-buffer table (binding 3): on a single-chunk buffer, 64 MiB on >=128 MiB or 16 MiB on >=32 MiB;
-   on a multi-chunk buffer (up_n >= 2) with chunks >= 32 MiB, the final chunk (raw-ch); else 0."
+   on a multi-chunk buffer (up_n >= 3) with chunks >= 32 MiB, the final chunk (raw-ch); else 0."
   (declare (type u32 raw-sz raw-ch))
   (cond ((= raw-ch raw-sz)
          (cond ((>= raw-sz (* 128 1024 1024)) (* 64 1024 1024))
                ((>= raw-sz (* 32 1024 1024)) (* 16 1024 1024))
                (t 0)))
-        ((and (>= raw-ch (* 32 1024 1024)) (>= raw-sz (* 2 raw-ch)))
+        ((and (>= raw-ch (* 32 1024 1024)) (>= raw-sz (* 3 raw-ch)))
          raw-ch)
         (t 0)))
 
-(defun present-gcn-data-bytes-for (raw-sz raw-ch)
-  "Binding-2 GCN/uniform data window bytes matching Vulkan present.c's gcn_data_bytes():
-   4 MiB when multi-chunk TCB is active (raw-sz > raw-ch and present-cb-table-bytes > 0),
-   else 16 MiB, clamped to raw-ch when non-zero."
-  (declare (type u32 raw-sz raw-ch))
-  (let ((want (if (and (> raw-sz raw-ch) (> (present-cb-table-bytes raw-sz raw-ch) 0))
-                  (* 4 1024 1024)
-                  (* 16 1024 1024))))
-    (declare (type u32 want))
-    (if (and (> raw-ch 0) (< raw-ch want)) raw-ch want)))
+(defun present-gcn-data-bytes-for (raw-sz raw-ch &optional (max-ssbo (* 16 1024 1024)))
+  "Binding-2 storage-buffer window bytes derived from upload geometry (RAW-SZ, RAW-CH) and
+   GPU MAX-SSBO (VkPhysicalDeviceLimits::maxStorageBufferRange), matching Vulkan gcn_data_bytes():
+   half a chunk on multi-chunk upload spaces, whole chunk on single-chunk spaces, clamped to
+   min(16 MiB, MAX-SSBO)."
+  (declare (type u32 raw-sz raw-ch max-ssbo))
+  (let* ((lim (if (and (> max-ssbo 0) (< max-ssbo (* 16 1024 1024))) max-ssbo (* 16 1024 1024)))
+         (win (if (and (> raw-sz raw-ch) (>= raw-ch (* 2 1024 1024))) (ash raw-ch -1) raw-ch)))
+    (declare (type u32 lim win))
+    (if (and (> win 0) (< win lim)) win lim)))
 
 (defun present-gcn-data-bytes ()
-  "Binding-2 GCN/uniform data window bytes for the active Vulkan upload configuration."
-  (present-gcn-data-bytes-for (host-vkp-upload-size) (host-vkp-upload-chunk)))
+  "Binding-2 storage-buffer window bytes for the active Vulkan GPU and upload configuration."
+  (let ((lim (the u64 (isa.vk:vk-limit-rt isa.vk::max-storage-buffer-range))))
+    (declare (type u64 lim))
+    (present-gcn-data-bytes-for (host-vkp-upload-size) (host-vkp-upload-chunk)
+                                (if (> lim #xFFFFFFFF) #xFFFFFFFF (wrap 32 lim)))))
 
 (declaim (notinline present-pair-reset))
 (defun present-open (width height mode)
@@ -280,15 +283,22 @@
     (let* ((raw-sz (host-vkp-upload-size))
            (raw-ch (host-vkp-upload-chunk))
            (tcb-tail (present-cb-table-bytes raw-sz raw-ch))
-           (up-total (- raw-sz tcb-tail)))
-      (declare (type u32 raw-sz raw-ch tcb-tail up-total))
+           (avail (- raw-sz tcb-tail))
+           (multi-p (and (> raw-ch 0) (> raw-sz raw-ch)))
+           (in-fl (if (and (>= (host-vkp-in-flight) 2) (>= avail (* 2 1024 1024))) 2 1))
+           ;; Keep an even number of whole chunks when double-buffering multi-chunk upload spaces
+           ;; so pr-slot 0 and pr-slot 1 never split a chunk mid-buffer.
+           (up-total (if (and multi-p (= in-fl 2))
+                         (* (logand (floor avail raw-ch) (lognot 1)) raw-ch)
+                         avail)))
+      (declare (type u32 raw-sz raw-ch tcb-tail avail in-fl up-total))
       (setf (pr-device p) (host-vkp-device)
             (pr-layout p) (host-vkp-pipeline-layout)
             (pr-upload-total p) up-total
             (pr-upload-chunk p) (max 1 (min raw-ch up-total))
-            (pr-in-flight p) (if (and (>= (host-vkp-in-flight) 2) (>= up-total (* 2 1024 1024))) 2 1)
+            (pr-in-flight p) in-fl
             (pr-slot p) 0
-            (pr-upload-limit p) (if (= (pr-in-flight p) 2) (ash up-total -1) up-total)))
+            (pr-upload-limit p) (if (= in-fl 2) (ash up-total -1) up-total)))
     (dotimes (k 8)
       (setf (aref (pr-upload-buffers p) k)
             (if (< k (floor (pr-upload-total p) (pr-upload-chunk p))) (host-vkp-upload-buffer k) 0)))

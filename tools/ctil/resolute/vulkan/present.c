@@ -429,6 +429,7 @@ static struct {
 	VkDeviceMemory up_mem[UPLOAD_CHUNKS];
 	uint8_t *up_ptr[UPLOAD_CHUNKS];
 	uint32_t up_chunk, up_n;          /* the chunk's bytes (a power of two), the allocations */
+	uint32_t up_max_ssbo;             /* device's limits.maxStorageBufferRange */
 	uint32_t up_want_local;           /* host_vkp_open's mode 16: the description never reads it back */
 	uint32_t up_local;                /* 1: it is DEVICE_LOCAL memory the host writes (never reads) */
 	uint32_t up_cached;               /* 1: the upload memory type has VK_MEMORY_PROPERTY_HOST_CACHED_BIT */
@@ -639,6 +640,7 @@ static int make_upload(void)
 	pp.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
 	pp.pNext = &m3;
 	vkGetPhysicalDeviceProperties2(P.pd, &pp);
+	P.up_max_ssbo = pp.properties.limits.maxStorageBufferRange;
 	if (m3.maxMemoryAllocationSize < chunk) {
 		while (chunk > m3.maxMemoryAllocationSize && chunk > UPLOAD_SIZE / UPLOAD_CHUNKS)
 			chunk >>= 1;
@@ -1765,6 +1767,7 @@ static void vk_bans_apply(void)
 	pp.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
 	pp.pNext = &dp;
 	vkGetPhysicalDeviceProperties2(P.pd, &pp);
+	P.up_max_ssbo = pp.properties.limits.maxStorageBufferRange;
 	d.driver_id = (uint32_t)dp.driverID;
 	d.driver_version = pp.properties.driverVersion;
 	d.system = ban_system();
@@ -2966,15 +2969,17 @@ static uint32_t cb_table_bytes(void)
 			return 16u << 20;
 		return 0;
 	}
-	if (P.up_n >= 2 && P.up_chunk >= (32u << 20))
+	if (P.up_n >= 3 && P.up_chunk >= (32u << 20))
 		return P.up_chunk;
 	return 0;
 }
 
 static uint32_t gcn_data_bytes(void)
 {
-	uint32_t want = (P.up_n > 1 && cb_table_bytes()) ? (4u << 20) : GCN_DATA_BYTES;
-	return want < P.up_chunk ? want : P.up_chunk;
+	uint32_t max_ssbo = P.up_max_ssbo ? P.up_max_ssbo : GCN_DATA_BYTES;
+	uint32_t lim = max_ssbo < GCN_DATA_BYTES ? max_ssbo : GCN_DATA_BYTES;
+	uint32_t win = (P.up_n > 1 && P.up_chunk >= (2u << 20)) ? (P.up_chunk >> 1) : P.up_chunk;
+	return win < lim ? win : lim;
 }
 
 /* set 1 at OFFSETS (offsets of the upload space), in CHUNK's set: a machine uses bindings 0
