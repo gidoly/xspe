@@ -1140,11 +1140,11 @@
           (flet ((no-unmap (va) (declare (type (unsigned-byte 64) va) (ignore va)) nil))
             (if (or bl (= lpitch lwb))
                 (present:present-paged-put-wmem (wrap 32 (+ at 64)) (mxt-level-gva x) src-bytes
-                                                dev.gpu.nvgpu:gmmu-translate #'no-unmap 39)
+                                                dev.gpu.nvgpu:gmmu-translate no-unmap 39)
                 (dotimes (y lrows)
                   (present:present-paged-put-wmem (wrap 32 (+ at 64 (* y lwb)))
                                                   (wrap 64 (+ (mxt-level-gva x) (* (the (unsigned-byte 64) y) lpitch)))
-                                                  lwb dev.gpu.nvgpu:gmmu-translate #'no-unmap 39))))
+                                                  lwb dev.gpu.nvgpu:gmmu-translate no-unmap 39))))
           (return-from present::present-texture-gpu-detile
             (present:dx12-texdec-dispatch p det-pso kind at src-bytes lwb lrows lbh lbd
                                           lw lh bw bh out-bpp flags image level layer 0)))))
@@ -1170,7 +1170,7 @@
           (return-from present::present-texture-gpu-detile 0))
         (flet ((no-unmap (va) (declare (type (unsigned-byte 64) va) (ignore va)) nil))
           (present:present-paged-put-wmem (wrap 32 (+ at 64)) (mxt-level-gva x) src-bytes
-                                          dev.gpu.nvgpu:gmmu-translate #'no-unmap 39))
+                                          dev.gpu.nvgpu:gmmu-translate no-unmap 39))
         (mx-dx12-bl-detile p at src-bytes lwb lrows ld image level layer 0 0 0 lw lh ld
                            (if (= (logand lwb 3) 0) 1 0) lwb lrows lbh lbd)))))
 
