@@ -1015,6 +1015,14 @@
   (declare (type u32 f))
   (vk-srgb-format-p f))
 
+(defun present-blit-needs-srgb-preserve-p (src-fmt dst-fmt)
+  "true when presenting an _SRGB source SRC-FMT into a _UNORM destination DST-FMT that has an _SRGB
+   sibling, where a raw vkCmdBlitImage would implicitly decode sRGB->linear and darken/oversaturate"
+  (declare (type u32 src-fmt dst-fmt))
+  (and (vk-srgb-format-p src-fmt)
+       (not (vk-srgb-format-p dst-fmt))
+       (/= (vk-srgb-format dst-fmt) 0)))
+
 (defun present-format-compare-p (f)
   "true when the presenter's format F supports depth-comparison sampling (:compare)"
   (declare (type u32 f))

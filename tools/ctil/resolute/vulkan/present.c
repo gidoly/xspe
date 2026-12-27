@@ -377,6 +377,7 @@ static struct {
 	uint32_t nstamps;
 	/* headless: the shown image and its read-back copy */
 	struct target out;
+	struct target srgb_stage[FRAMES_IN_FLIGHT];
 	VkBuffer read_buf;
 	VkDeviceMemory read_mem;
 	uint8_t *read_ptr;
@@ -3572,6 +3573,11 @@ open_fail_2:
 open_fail_1:
 	if (P.dev != VK_NULL_HANDLE) {
 		destroy_image(&P.out);
+	{
+		uint32_t si;
+		for (si = 0; si < FRAMES_IN_FLIGHT; si++)
+			destroy_image(&P.srgb_stage[si]);
+	}
 		gpu_slab_pool_destroy(&P.img_slabs, vk_slab_free_cb, NULL);
 	}
 #ifdef PRESENT_WINDOW
@@ -3640,6 +3646,11 @@ void CTIL_N(host_vkp_close)(void)
 	for (i = 0; i < P.nimg; i++)
 		destroy_image(&P.img[i]);
 	destroy_image(&P.out);
+	{
+		uint32_t si;
+		for (si = 0; si < FRAMES_IN_FLIGHT; si++)
+			destroy_image(&P.srgb_stage[si]);
+	}
 	if (P.read_buf) {
 		vkDestroyBuffer(P.dev, P.read_buf, NULL);
 		vkFreeMemory(P.dev, P.read_mem, NULL);
@@ -4620,12 +4631,127 @@ static void transfer_barrier(VkCommandBuffer cb)
 			     NULL);
 }
 
+static int is_srgb_color_format(uint32_t format)
+{
+	return format == (uint32_t)VK_FORMAT_R8G8B8A8_SRGB || format == (uint32_t)VK_FORMAT_B8G8R8A8_SRGB;
+}
+
+static VkFormat srgb_sibling_format(VkFormat format)
+{
+	if (format == VK_FORMAT_R8G8B8A8_UNORM)
+		return VK_FORMAT_R8G8B8A8_SRGB;
+	if (format == VK_FORMAT_B8G8R8A8_UNORM)
+		return VK_FORMAT_B8G8R8A8_SRGB;
+	return VK_FORMAT_UNDEFINED;
+}
+
+static void retire_or_destroy_target(struct target *t)
+{
+	uint32_t s = P.slot;
+	if (!t->image)
+		return;
+	if (P.recording || P.submitted[0] || P.submitted[1]) {
+		if (P.nretire[s] >= P.capretire[s]) {
+			uint32_t ncap = P.capretire[s] ? P.capretire[s] * 2u : 256u;
+			struct target *nr = (struct target *)realloc(P.retire[s], (size_t)ncap * sizeof *nr);
+			if (nr) {
+				P.retire[s] = nr;
+				P.capretire[s] = ncap;
+			}
+		}
+		if (P.nretire[s] < P.capretire[s]) {
+			P.retire[s][P.nretire[s]++] = *t;
+			memset(t, 0, sizeof *t);
+			return;
+		}
+	}
+	destroy_image(t);
+}
+
 /* SRC's rectangle (SX, SY) SW x SH into DST's (DX, DY) DW x DH; SRC in TRANSFER_SRC_OPTIMAL, DST in
-   TRANSFER_DST_OPTIMAL */
-static void blit_rect(VkCommandBuffer cb, struct target *src, VkImage dst, int32_t sx, int32_t sy, int32_t sw,
-		      int32_t sh, int32_t dx, int32_t dy, int32_t dw, int32_t dh, VkFilter filter)
+   TRANSFER_DST_OPTIMAL. When SRC is _SRGB and DST is _UNORM, avoid vkCmdBlitImage's implicit
+   sRGB->linear decode (which darkens and oversaturates sRGB swapchain targets) by copying raw bytes
+   when 1:1 unflipped same-channel-order, or blitting into a matching _SRGB stage image and raw-copying
+   into DST. */
+static void blit_rect(VkCommandBuffer cb, struct target *src, VkImage dst, VkFormat dst_fmt, int32_t sx, int32_t sy,
+		      int32_t sw, int32_t sh, int32_t dx, int32_t dy, int32_t dw, int32_t dh, VkFilter filter)
 {
 	VkImageBlit b;
+	if (dw <= 0 || dh <= 0)
+		return;
+	if (is_srgb_color_format(src->format)) {
+		VkFormat stage_fmt = srgb_sibling_format(dst_fmt);
+		if (stage_fmt != VK_FORMAT_UNDEFINED) {
+			if (src->format == (uint32_t)stage_fmt && sw == dw && sh == dh && sw > 0 && sh > 0) {
+				VkImageCopy cp;
+				memset(&cp, 0, sizeof cp);
+				cp.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+				cp.srcSubresource.layerCount = 1;
+				cp.srcOffset.x = sx;
+				cp.srcOffset.y = sy;
+				cp.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+				cp.dstSubresource.layerCount = 1;
+				cp.dstOffset.x = dx;
+				cp.dstOffset.y = dy;
+				cp.extent.width = (uint32_t)dw;
+				cp.extent.height = (uint32_t)dh;
+				cp.extent.depth = 1;
+				flush_img_barriers(cb);
+				vkCmdCopyImage(cb, src->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst,
+					       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &cp);
+				return;
+			}
+			{
+				struct target *st = &P.srgb_stage[P.slot];
+				if (!st->image || st->width < (uint32_t)dw || st->height < (uint32_t)dh ||
+				    st->format != (uint32_t)stage_fmt) {
+					retire_or_destroy_target(st);
+					if (make_image(st, (uint32_t)dw, (uint32_t)dh, (uint32_t)stage_fmt,
+						       VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+							       VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0)
+						goto direct_blit;
+				}
+				barrier(cb, st->image, st->format, st->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+				memset(&b, 0, sizeof b);
+				b.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+				b.srcSubresource.layerCount = 1;
+				b.srcOffsets[0].x = sx;
+				b.srcOffsets[0].y = sy;
+				b.srcOffsets[1].x = sx + sw;
+				b.srcOffsets[1].y = sy + sh;
+				b.srcOffsets[1].z = 1;
+				b.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+				b.dstSubresource.layerCount = 1;
+				b.dstOffsets[1].x = dw;
+				b.dstOffsets[1].y = dh;
+				b.dstOffsets[1].z = 1;
+				flush_img_barriers(cb);
+				vkCmdBlitImage(cb, src->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, st->image,
+					       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, filter);
+				barrier(cb, st->image, st->format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+					VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+				st->layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+				{
+					VkImageCopy cp;
+					memset(&cp, 0, sizeof cp);
+					cp.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+					cp.srcSubresource.layerCount = 1;
+					cp.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+					cp.dstSubresource.layerCount = 1;
+					cp.dstOffset.x = dx;
+					cp.dstOffset.y = dy;
+					cp.extent.width = (uint32_t)dw;
+					cp.extent.height = (uint32_t)dh;
+					cp.extent.depth = 1;
+					flush_img_barriers(cb);
+					vkCmdCopyImage(cb, st->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst,
+						       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &cp);
+				}
+				return;
+			}
+		}
+	}
+direct_blit:
 	memset(&b, 0, sizeof b);
 	b.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 	b.srcSubresource.layerCount = 1;
@@ -4647,7 +4773,7 @@ static void blit_rect(VkCommandBuffer cb, struct target *src, VkImage dst, int32
 }
 
 /* SRC scaled into the picture's place (host_vkp_show_rect) of DST, DW x DH: the rest black */
-static void blit(VkCommandBuffer cb, struct target *src, VkImage dst, uint32_t dw, uint32_t dh)
+static void blit(VkCommandBuffer cb, struct target *src, VkImage dst, VkFormat dst_fmt, uint32_t dw, uint32_t dh)
 {
 	uint32_t x = 0, y = 0, w = dw, h = dh;
 	if (P.show_w != 0 && P.show_x + P.show_w <= dw && P.show_y + P.show_h <= dh) {
@@ -4662,7 +4788,7 @@ static void blit(VkCommandBuffer cb, struct target *src, VkImage dst, uint32_t d
 	{
 		int32_t sy = P.last_shown_flip_v ? (int32_t)src->height : 0;
 		int32_t sh = P.last_shown_flip_v ? -(int32_t)src->height : (int32_t)src->height;
-		blit_rect(cb, src, dst, 0, sy, (int32_t)src->width, sh, (int32_t)x, (int32_t)y, (int32_t)w,
+		blit_rect(cb, src, dst, dst_fmt, 0, sy, (int32_t)src->width, sh, (int32_t)x, (int32_t)y, (int32_t)w,
 			  (int32_t)h, VK_FILTER_LINEAR);
 	}
 	if (src->layout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
@@ -4677,7 +4803,8 @@ static void blit(VkCommandBuffer cb, struct target *src, VkImage dst, uint32_t d
    every screen in the layout's place. The arrangement takes the largest whole scale of DW x DH (nearest: each
    pixel a square of pixels), or the largest fraction when it is larger than DST (linear); centred, the rest black.
    Each screen is one blit: no copy beside it. */
-static void show_screens(VkCommandBuffer cb, struct target *src, uint32_t w, VkImage dst, uint32_t dw, uint32_t dh)
+static void show_screens(VkCommandBuffer cb, struct target *src, uint32_t w, VkImage dst, VkFormat dst_fmt,
+			 uint32_t dw, uint32_t dh)
 {
 	const struct ctil_win_layout *l = CTIL_N(win_layout_now)();
 	struct ctil_win_rect at[CTIL_SCREENS];
@@ -4718,7 +4845,7 @@ static void show_screens(VkCommandBuffer cb, struct target *src, uint32_t w, VkI
 	for (k = k0; k < k1; k++) {
 		const struct ctil_win_rect *r = &CTIL_N(win_screens)[k];
 		uint32_t ox = (dw - tw) / 2, oy = (dh - th) / 2;
-		blit_rect(cb, src, dst, (int32_t)((uint64_t)r->x * src->width / nw), (int32_t)((uint64_t)r->y * src->height / nh),
+		blit_rect(cb, src, dst, dst_fmt, (int32_t)((uint64_t)r->x * src->width / nw), (int32_t)((uint64_t)r->y * src->height / nh),
 			  (int32_t)((uint64_t)r->w * src->width / nw), (int32_t)((uint64_t)r->h * src->height / nh),
 			  (int32_t)(ox + (uint64_t)at[k].x * tw / lw), (int32_t)(oy + (uint64_t)at[k].y * th / lh),
 			  (int32_t)((uint64_t)at[k].w * tw / lw), (int32_t)((uint64_t)at[k].h * th / lh), filter);
@@ -4729,17 +4856,18 @@ static void show_screens(VkCommandBuffer cb, struct target *src, uint32_t w, VkI
 #endif
 
 /* SRC as window W shows it into DST, DW x DH in TRANSFER_DST_OPTIMAL (black for no SRC) */
-static void show_into(VkCommandBuffer cb, struct target *src, uint32_t w, VkImage dst, uint32_t dw, uint32_t dh)
+static void show_into(VkCommandBuffer cb, struct target *src, uint32_t w, VkImage dst, VkFormat dst_fmt, uint32_t dw,
+		      uint32_t dh)
 {
 	if (!src) {
 		clear_black(cb, dst);
 		return;
 	}
 #if CTIL_SCREENS > 1
-	show_screens(cb, src, w, dst, dw, dh);
+	show_screens(cb, src, w, dst, dst_fmt, dw, dh);
 #else
 	(void)w;
-	blit(cb, src, dst, dw, dh);
+	blit(cb, src, dst, dst_fmt, dw, dh);
 #endif
 }
 #endif
@@ -5353,7 +5481,7 @@ static VkResult frame_present_direct(VkCommandBuffer cb, struct target *src, uin
 			continue;
 		}
 		barrier_swapchain_acquire(cb, sw->images[i], sw->format);
-		show_into(cb, src, w, sw->images[i], sw->extent.width, sw->extent.height);
+		show_into(cb, src, w, sw->images[i], sw->format, sw->extent.width, sw->extent.height);
 		barrier(cb, sw->images[i], sw->format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
 		waits[n] = sw->acquired_sem[s];
 		stages[n] = VK_PIPELINE_STAGE_TRANSFER_BIT;
@@ -5678,7 +5806,7 @@ static VkResult frame_present_dmabuf(VkCommandBuffer cb, struct target *src, uin
 			}
 			barrier(cb, sw->db[k].image, VK_FORMAT_B8G8R8A8_UNORM, VK_IMAGE_LAYOUT_UNDEFINED,
 				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-			show_into(cb, src, w, sw->db[k].image, sw->width, sw->height);
+			show_into(cb, src, w, sw->db[k].image, VK_FORMAT_B8G8R8A8_UNORM, sw->width, sw->height);
 			/* release ownership to foreign queue (compositor / X server / KMS display) [VK-DMABUF] */
 			{
 				VkImageMemoryBarrier ib;
@@ -5711,7 +5839,7 @@ static VkResult frame_present_dmabuf(VkCommandBuffer cb, struct target *src, uin
 			VkBufferImageCopy c;
 			barrier(cb, sw->pic_img.image, sw->pic_img.format, sw->pic_img.layout,
 				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-			show_into(cb, src, w, sw->pic_img.image, sw->pic_w, sw->pic_h);
+			show_into(cb, src, w, sw->pic_img.image, (VkFormat)sw->pic_img.format, sw->pic_w, sw->pic_h);
 			barrier(cb, sw->pic_img.image, sw->pic_img.format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 				VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 			memset(&c, 0, sizeof c);
@@ -5814,7 +5942,7 @@ static void materialize_headless_readback(void)
 		P.out.layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 	}
 	if (src)
-		blit(cb, src, P.out.image, P.width, P.height);
+		blit(cb, src, P.out.image, (VkFormat)P.out.format, P.width, P.height);
 	else
 		clear_black(cb, P.out.image);
 	barrier(cb, P.out.image, P.out.format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -5888,7 +6016,7 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 						continue;
 					barrier(cb, sw->show.image, sw->show.format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 						VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-					show_into(cb, src, w, sw->show.image, sw->show.width, sw->show.height);
+					show_into(cb, src, w, sw->show.image, (VkFormat)sw->show.format, sw->show.width, sw->show.height);
 					barrier(cb, sw->show.image, sw->show.format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 						VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 				}
@@ -5930,7 +6058,7 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 					P.out.layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 				}
 				if (src)
-					blit(cb, src, P.out.image, P.width, P.height);
+					blit(cb, src, P.out.image, (VkFormat)P.out.format, P.width, P.height);
 				else
 					clear_black(cb, P.out.image);
 				barrier(cb, P.out.image, P.out.format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
