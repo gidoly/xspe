@@ -2092,18 +2092,15 @@ static void dx12_pso_key_from_desc(const D3D12_GRAPHICS_PIPELINE_STATE_DESC *d, 
 	h = dx12_fnv1a(h, &d->PS.BytecodeLength, sizeof d->PS.BytecodeLength);
 	if (d->PS.pShaderBytecode && d->PS.BytecodeLength > 0)
 		h = dx12_fnv1a(h, d->PS.pShaderBytecode, (size_t)d->PS.BytecodeLength);
-	if (d->HS.pShaderBytecode && d->HS.BytecodeLength > 0) {
-		h = dx12_fnv1a(h, &d->HS.BytecodeLength, sizeof d->HS.BytecodeLength);
+	h = dx12_fnv1a(h, &d->HS.BytecodeLength, sizeof d->HS.BytecodeLength);
+	if (d->HS.pShaderBytecode && d->HS.BytecodeLength > 0)
 		h = dx12_fnv1a(h, d->HS.pShaderBytecode, (size_t)d->HS.BytecodeLength);
-	}
-	if (d->DS.pShaderBytecode && d->DS.BytecodeLength > 0) {
-		h = dx12_fnv1a(h, &d->DS.BytecodeLength, sizeof d->DS.BytecodeLength);
+	h = dx12_fnv1a(h, &d->DS.BytecodeLength, sizeof d->DS.BytecodeLength);
+	if (d->DS.pShaderBytecode && d->DS.BytecodeLength > 0)
 		h = dx12_fnv1a(h, d->DS.pShaderBytecode, (size_t)d->DS.BytecodeLength);
-	}
-	if (d->GS.pShaderBytecode && d->GS.BytecodeLength > 0) {
-		h = dx12_fnv1a(h, &d->GS.BytecodeLength, sizeof d->GS.BytecodeLength);
+	h = dx12_fnv1a(h, &d->GS.BytecodeLength, sizeof d->GS.BytecodeLength);
+	if (d->GS.pShaderBytecode && d->GS.BytecodeLength > 0)
 		h = dx12_fnv1a(h, d->GS.pShaderBytecode, (size_t)d->GS.BytecodeLength);
-	}
 	len = snprintf(buf, sizeof buf, "g%016llx", (unsigned long long)h);
 	if (len < 0)
 		len = 0;

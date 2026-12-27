@@ -511,7 +511,8 @@
     (setf (pr-kept-valid p) 0 (pr-kept-pipeline p) 0))
   (dotimes (i (pr-pipe-count p))
     (when (and (/= (aref (pr-pipe-handle p) i) 0)
-               (or (= (aref (pr-pipe-vs p) i) mod) (= (aref (pr-pipe-fs p) i) mod)))
+               (or (= (aref (pr-pipe-vs p) i) mod) (= (aref (pr-pipe-fs p) i) mod)
+                   (= (aref (pr-pipe-tcs p) i) mod) (= (aref (pr-pipe-tes p) i) mod)))
       (when (>= (pr-pipe-retired-count p) (present-pipelines))
         (present-flush p)
         (maybe-prof-wait 0 (host-vkp-wait))
@@ -522,7 +523,8 @@
       (setf (aref (pr-pipe-retired p) (pr-pipe-retired-count p)) (aref (pr-pipe-handle p) i)
             (pr-pipe-retired-count p) (+ (pr-pipe-retired-count p) 1)
             (aref (pr-pipe-key p) i) 0 (aref (pr-pipe-handle p) i) 0
-            (aref (pr-pipe-vs p) i) 0 (aref (pr-pipe-fs p) i) 0)))
+            (aref (pr-pipe-vs p) i) 0 (aref (pr-pipe-fs p) i) 0
+            (aref (pr-pipe-tcs p) i) 0 (aref (pr-pipe-tes p) i) 0)))
   (when (>= (pr-mod-retired-count p) 512)
     (present-flush p)
     (maybe-prof-wait 0 (host-vkp-wait))
@@ -1740,7 +1742,9 @@
       (unless (= handle 0)
         (present-pipeline-store p key handle
                                 (gfx-ref gfx program (gfx-code shade-stage vertex) identity)
-                                (gfx-ref gfx program (gfx-code shade-stage fragment) identity)))
+                                (gfx-ref gfx program (gfx-code shade-stage fragment) identity)
+                                (gfx-ref gfx program (gfx-code shade-stage tess-control) identity)
+                                (gfx-ref gfx program (gfx-code shade-stage tess-eval) identity)))
       handle)))
 
 (defun present-use-pipeline (p a cb pg)

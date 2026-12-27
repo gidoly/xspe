@@ -636,17 +636,18 @@
   (declare (type present p))
   (or (< (pr-pipe-count p) (present-pipelines)) (< (pr-pipe-retired-count p) (present-pipelines))))
 
-(defun present-pipeline-store (p key handle &optional (vs 0) (fs 0))
+(defun present-pipeline-store (p key handle &optional (vs 0) (fs 0) (tcs 0) (tes 0))
   "keep HANDLE under KEY: in a free slot, else in the next by round robin, whose pipeline is retired (destroyed when
    the next frame begins, the GPU done with this one)"
-  (declare (type present p) (type u64 key handle vs fs))
+  (declare (type present p) (type u64 key handle vs fs tcs tes))
   (gfx-ring-alloc-slot slot (pr-pipe-count p) (pr-pipe-next p) (present-pipelines)
       (unless (= (aref (pr-pipe-handle p) slot) 0)
         (present-pipe-ht-remove p slot (aref (pr-pipe-key p) slot))
         (setf (aref (pr-pipe-retired p) (pr-pipe-retired-count p)) (aref (pr-pipe-handle p) slot)
               (pr-pipe-retired-count p) (+ (pr-pipe-retired-count p) 1)))
     (setf (aref (pr-pipe-key p) slot) key (aref (pr-pipe-handle p) slot) handle
-          (aref (pr-pipe-vs p) slot) vs (aref (pr-pipe-fs p) slot) fs)
+          (aref (pr-pipe-vs p) slot) vs (aref (pr-pipe-fs p) slot) fs
+          (aref (pr-pipe-tcs p) slot) tcs (aref (pr-pipe-tes p) slot) tes)
     (unless (= handle 0)
       (present-pipe-ht-insert p slot key)
       (setf (pr-pipe-last p) slot)))
@@ -686,7 +687,9 @@
              (declare (type u64 ,h))
              (when (and (/= ,h 0)
                         (or (= (aref (pr-pipe-vs ,pv) ,s) ,mv)
-                            (= (aref (pr-pipe-fs ,pv) ,s) ,mv)))
+                            (= (aref (pr-pipe-fs ,pv) ,s) ,mv)
+                            (= (aref (pr-pipe-tcs ,pv) ,s) ,mv)
+                            (= (aref (pr-pipe-tes ,pv) ,s) ,mv)))
                (when (>= (pr-pipe-retired-count ,pv) (present-pipelines))
                  (,drain-fn ,pv))
                (let ((,rc (pr-pipe-retired-count ,pv)))
@@ -699,7 +702,9 @@
                (setf (aref (pr-pipe-key ,pv) ,s) 0
                      (aref (pr-pipe-handle ,pv) ,s) 0
                      (aref (pr-pipe-vs ,pv) ,s) 0
-                     (aref (pr-pipe-fs ,pv) ,s) 0))))
+                     (aref (pr-pipe-fs ,pv) ,s) 0
+                     (aref (pr-pipe-tcs ,pv) ,s) 0
+                     (aref (pr-pipe-tes ,pv) ,s) 0))))
          (when (>= (pr-mod-retired-count ,pv) 512)
            (,drain-fn ,pv))
          (let ((,mc (pr-mod-retired-count ,pv)))

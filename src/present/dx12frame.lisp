@@ -56,11 +56,14 @@
                               present-destroy-retired (>= (max 1 (host-dx12p-in-flight)) 2)))
 
 (defconstant +present-failed-pso-cap+ 64)
-(declaim (type (simple-array u64 (64)) *present-failed-pso-key* *present-failed-pso-vs* *present-failed-pso-ps*)
+(declaim (type (simple-array u64 (64)) *present-failed-pso-key* *present-failed-pso-vs* *present-failed-pso-ps*
+               *present-failed-pso-hs* *present-failed-pso-ds*)
          (type u32 *present-failed-pso-next*))
 (defparameter *present-failed-pso-key* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
 (defparameter *present-failed-pso-vs* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
 (defparameter *present-failed-pso-ps* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
+(defparameter *present-failed-pso-hs* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
+(defparameter *present-failed-pso-ds* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
 (defparameter *present-failed-pso-next* 0)
 (defparameter *present-so-active* 0)
 (defparameter *present-so-param-off* 0)
@@ -77,21 +80,25 @@
     (when (= (aref *present-failed-pso-key* i) key)
       (return t))))
 
-(defun present-failed-pso-add (key vs ps)
-  "Record a failed PSO creation KEY referencing shaders VS and PS."
-  (declare (type u64 key vs ps))
+(defun present-failed-pso-add (key vs ps &optional (hs 0) (ds 0))
+  "Record a failed PSO creation KEY referencing shaders VS, PS, HS, and DS."
+  (declare (type u64 key vs ps hs ds))
   (when (= key 0)
     (return-from present-failed-pso-add nil))
   (dotimes (i +present-failed-pso-cap+)
     (when (= (aref *present-failed-pso-key* i) key)
       (setf (aref *present-failed-pso-vs* i) vs
-            (aref *present-failed-pso-ps* i) ps)
+            (aref *present-failed-pso-ps* i) ps
+            (aref *present-failed-pso-hs* i) hs
+            (aref *present-failed-pso-ds* i) ds)
       (return-from present-failed-pso-add nil)))
   (let ((slot *present-failed-pso-next*))
     (declare (type u32 slot))
     (setf (aref *present-failed-pso-key* slot) key
           (aref *present-failed-pso-vs* slot) vs
           (aref *present-failed-pso-ps* slot) ps
+          (aref *present-failed-pso-hs* slot) hs
+          (aref *present-failed-pso-ds* slot) ds
           *present-failed-pso-next* (logand (+ slot 1) (1- +present-failed-pso-cap+))))
   nil)
 
@@ -100,7 +107,9 @@
   (dotimes (i +present-failed-pso-cap+)
     (setf (aref *present-failed-pso-key* i) 0
           (aref *present-failed-pso-vs* i) 0
-          (aref *present-failed-pso-ps* i) 0))
+          (aref *present-failed-pso-ps* i) 0
+          (aref *present-failed-pso-hs* i) 0
+          (aref *present-failed-pso-ds* i) 0))
   (setq *present-failed-pso-next* 0)
   nil)
 
@@ -111,10 +120,14 @@
     (return-from present-failed-pso-drop-shader nil))
   (dotimes (i +present-failed-pso-cap+)
     (when (or (= (aref *present-failed-pso-vs* i) sh)
-              (= (aref *present-failed-pso-ps* i) sh))
+              (= (aref *present-failed-pso-ps* i) sh)
+              (= (aref *present-failed-pso-hs* i) sh)
+              (= (aref *present-failed-pso-ds* i) sh))
       (setf (aref *present-failed-pso-key* i) 0
             (aref *present-failed-pso-vs* i) 0
-            (aref *present-failed-pso-ps* i) 0)))
+            (aref *present-failed-pso-ps* i) 0
+            (aref *present-failed-pso-hs* i) 0
+            (aref *present-failed-pso-ds* i) 0)))
   nil)
 
 (defun present-retire-shader (p mod)
@@ -3847,12 +3860,16 @@
         (when (= pso 0)
           (present-failed-pso-add key
                                   (gfx-ref g program 0 identity)
-                                  (gfx-ref g program 1 identity))
+                                  (gfx-ref g program 1 identity)
+                                  (gfx-ref g program (gfx-code shade-stage tess-control) identity)
+                                  (gfx-ref g program (gfx-code shade-stage tess-eval) identity))
           (present-skip p 4)
           (return-from present-pipeline 0))
         (present-pipeline-store p key pso
                                 (gfx-ref g program 0 identity)
-                                (gfx-ref g program 1 identity)))
+                                (gfx-ref g program 1 identity)
+                                (gfx-ref g program (gfx-code shade-stage tess-control) identity)
+                                (gfx-ref g program (gfx-code shade-stage tess-eval) identity)))
       (unless (= pso (pr-pipeline p))
         (setf (pr-pipeline p) pso
               (pr-dyn-dbias-valid p) 0

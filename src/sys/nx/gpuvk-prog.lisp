@@ -74,17 +74,6 @@
   (declare (type (unsigned-byte 8) stage))
   (mx-vk-subgroup-op-ok-p stage #x08))
 
-(defun mx-vk-stage-unit-range (stage)
-  "the texture units (values base count) of Maxwell shader STAGE on the Vulkan presenter. A fragment program has all 20
-   bindings of set 0. Units 16..19 are shared by non-fragment graphics stages (vertex, tess-control, tess-eval),
-   so a draw that needs one of them twice is refused (gpudraw.lisp)"
-  (declare (type (unsigned-byte 8) stage))
-  (if (or (= stage (gfx-code shade-stage vertex))
-          (= stage (gfx-code shade-stage tess-control))
-          (= stage (gfx-code shade-stage tess-eval)))
-      (values 16 4)
-      (values 0 20)))
-
 (defmacro mx-define-vk-translate ()
   "Define MX-VK-TRANSLATE parameterized over the active SPVXL translator (SM86VK when loaded, else SM53 MXSPV)."
   (let* ((pkg (find-package :sm86vk))

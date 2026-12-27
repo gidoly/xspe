@@ -114,7 +114,7 @@
 (defvar *mx-sph* (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-vk-mask* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)) ; this draw's banks
 (declaim (type (simple-array (unsigned-byte 32) (4)) *mx-vk-entry*))
-(defparameter *mx-vk-entry* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)) ; their cache entries
+(defparameter *mx-vk-entry* (make-array 4 :element-type '(unsigned-byte 32) :initial-element (present::+progs-entries+))) ; their cache entries
 
 (defun mx-vk-vs-base-key (ch)
   "bitmask of enabled vertex attribute numeric kinds (bits 0..31), fixed point-size mode (bits 40..41),
@@ -1197,7 +1197,7 @@
 (defun mx-vk-stage-tex-key (p ch stage entry)
   "bitmask of texture numeric kinds for STAGE's active units in ENTRY (2 bits each at bits 32..63)"
   (declare (type present:present p) (type (unsigned-byte 32) ch entry) (type (unsigned-byte 8) stage))
-  (mx-pack-stage-tex-key (stage u word (present::progs-unit entry u) 32)
+  (mx-pack-stage-tex-key (stage u word (present::progs-unit entry u) 32 mx-vk-stage-unit-range)
     (mx-vk-unit-numeric-kind p ch stage entry u word)))
 
 (defun mx-vk-unit (p ch stage entry u word)
@@ -1377,15 +1377,17 @@
           (declare (type (unsigned-byte 32) why))
           (when (/= why 0) (return-from mx-vk-units why))
           ;; Stage any TCS/TES texture units (units 16..19); refuse on binding collision with VS/FS/other tess stage.
-          (let ((e2 (aref *mx-vk-entry* 2)) (e3 (aref *mx-vk-entry* 3)))
-            (declare (type (unsigned-byte 32) e2 e3))
-            (when (or (/= e2 0) (/= e3 0))
+          (let ((e2 (aref *mx-vk-entry* 2)) (e3 (aref *mx-vk-entry* 3)) (none (present::+progs-entries+))
+                (has-fs (and (< e1 (present::+progs-entries+))
+                             (/= (gfx-ref *mx-gfx* program (gfx-code shade-stage fragment) identity) 0))))
+            (declare (type (unsigned-byte 32) e2 e3 none))
+            (when (or (< e2 none) (< e3 none))
               (dotimes (u 4)
                 (let* ((slot (+ 16 u))
                        (w0 (present::progs-unit e0 slot))
-                       (w1 (present::progs-unit e1 slot))
-                       (w2 (if (/= e2 0) (present::progs-unit e2 slot) #xFFFFFFFF))
-                       (w3 (if (/= e3 0) (present::progs-unit e3 slot) #xFFFFFFFF))
+                       (w1 (if has-fs (present::progs-unit e1 slot) #xFFFFFFFF))
+                       (w2 (if (< e2 none) (present::progs-unit e2 slot) #xFFFFFFFF))
+                       (w3 (if (< e3 none) (present::progs-unit e3 slot) #xFFFFFFFF))
                        (nused (+ (if (/= w0 #xFFFFFFFF) 1 0) (if (/= w1 #xFFFFFFFF) 1 0)
                                  (if (/= w2 #xFFFFFFFF) 1 0) (if (/= w3 #xFFFFFFFF) 1 0))))
                   (declare (type (unsigned-byte 32) slot w0 w1 w2 w3 nused))
@@ -1625,7 +1627,8 @@
         (present:present-frame p))
       (setf (aref *mx-vk-mask* 0) 0 (aref *mx-vk-mask* 1) 0
             (aref *mx-vk-mask* 2) 0 (aref *mx-vk-mask* 3) 0
-            (aref *mx-vk-entry* 2) 0 (aref *mx-vk-entry* 3) 0)
+            (aref *mx-vk-entry* 2) (present::+progs-entries+)
+            (aref *mx-vk-entry* 3) (present::+progs-entries+))
       (let* ((so-hash (gfx-so-layout-hash *mx-gfx*))
              (vs-base (logior (mx-vk-vs-base-key ch)
                               (if (= so-hash 0) 0 (ash (the (unsigned-byte 64) (+ 1 (mod so-hash 7))) 61))))
@@ -1678,6 +1681,19 @@
             (setq fs (mx-vk-program p ch (gfx-code shade-stage fragment)
                                     (logior fs-base (logand corner #xFFFF) fs-tex) fs-sf))
             (when (= fs 0) (return-from mx-vk-draw nil)))
+          (when tess-on
+            (let* ((etcs (aref *mx-vk-entry* 2))
+                   (etes (aref *mx-vk-entry* 3))
+                   (tcs-tex (mx-vk-stage-tex-key p ch (gfx-code shade-stage tess-control) etcs))
+                   (tes-tex (mx-vk-stage-tex-key p ch (gfx-code shade-stage tess-eval) etes)))
+              (declare (type (unsigned-byte 32) etcs etes) (type (unsigned-byte 64) tcs-tex tes-tex))
+              (unless (= tcs-tex 0)
+                (setq tcs (mx-vk-program p ch (gfx-code shade-stage tess-control) tcs-tex 0))
+                (when (= tcs 0) (return-from mx-vk-draw nil)))
+              (unless (= tes-tex 0)
+                (setq tes (mx-vk-program p ch (gfx-code shade-stage tess-eval)
+                                         (logior (the (unsigned-byte 64) (reg-3d ch set-tessellation-parameters)) tes-tex) 0))
+                (when (= tes 0) (return-from mx-vk-draw nil)))))
           (setq *mx-vk-fs-corner* corner
                 *mx-vk-fixed-data* (if (or (/= (ldb (byte 2 40) vs-base) 0)
                                            (/= (ldb (byte 3 24) fs-base) 0))

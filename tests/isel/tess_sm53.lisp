@@ -12,7 +12,7 @@
   :combine isa.nvsass::*sm53-modifier-sets*
   :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
-  :names (isa.nvsass::exit isa.nvsass::s2r isa.nvsass::ald isa.nvsass::ast isa.nvsass::mov32i isa.nvsass::mov-c isa.nvsass::bar))
+  :names (isa.nvsass::exit isa.nvsass::s2r isa.nvsass::ald isa.nvsass::ast isa.nvsass::mov32i isa.nvsass::mov-c isa.nvsass::bar isa.nvsass::isetp-i))
 
 (define-dxil-translator sm53tdxil :isa isa.nvsass::sm53
   :hosts (:dxil-float-flush :dxil-float)
@@ -20,7 +20,7 @@
   :combine isa.nvsass::*sm53-modifier-sets*
   :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
-  :names (isa.nvsass::exit isa.nvsass::s2r isa.nvsass::ald isa.nvsass::ast isa.nvsass::mov32i isa.nvsass::mov-c isa.nvsass::bar))
+  :names (isa.nvsass::exit isa.nvsass::s2r isa.nvsass::ald isa.nvsass::ast isa.nvsass::mov32i isa.nvsass::mov-c isa.nvsass::bar isa.nvsass::isetp-i))
 
 (defun tess-write-spv (path words n)
   (with-open-file (s path :direction :output :if-exists :supersede :element-type '(unsigned-byte 8))
@@ -190,6 +190,33 @@
       (setf (sm53tdxil-stage x) (gfx-code shade-stage tess-eval))
       (dotimes (i (length cb-tes)) (setf (aref (sm53tdxil-code x) i) (aref cb-tes i)))
       (let ((n (sm53tdxil-translate x (length cb-tes) 0 0)))
-        (check "sm53-tes-cb-bank-mask" (and (> n 0) (/= (logand (sm53tdxil-bank-mask x) 2) 0))))))
+        (check "sm53-tes-cb-bank-mask" (and (> n 0) (/= (logand (sm53tdxil-bank-mask x) 2) 0)))))
+    ;; Predicated TCS AST with indexed vertex (MESH-OP) + subsequent ALD.O must translate cleanly to SPIR-V.
+    (let ((x (make-sm53tspv-xl))
+          (pred-tcs (isa.nvsass::sm53-program
+                     '((isa.nvsass::s2r :rd 0 :sr #x11)
+                       (isa.nvsass::isetp-i :pred-d 0 :pred-dn 7 :pred-s 7 :pred-s-not 0 :ra 0 :imm 0 :imm-sign 0 :cmp 2 :signed 0 :bop 0 :x 0)
+                       (isa.nvsass::mov32i :rd 4 :imm #x3F800000)
+                       (isa.nvsass::mov32i :rd 5 :imm #x40000000)
+                       (isa.nvsass::mov32i :rd 6 :imm 0)
+                       (isa.nvsass::mov32i :rd 7 :imm #x3F800000)
+                       (isa.nvsass::ast :pred 0 :rd 4 :ra 255 :rc 0 :offset #x70 :size 3 :patch 0)
+                       (isa.nvsass::ald :rd 8 :ra 255 :rc 255 :offset #x70 :size 0 :patch 0 :output 1)
+                       (isa.nvsass::ast :rd 8 :ra 255 :rc 255 :offset #x10 :size 0 :patch 1)
+                       (isa.nvsass::ast :rd 8 :ra 255 :rc 255 :offset #x14 :size 0 :patch 1)
+                       (isa.nvsass::ast :rd 8 :ra 255 :rc 255 :offset #x18 :size 0 :patch 1)
+                       (isa.nvsass::ast :rd 8 :ra 255 :rc 255 :offset #x20 :size 0 :patch 1)
+                       (isa.nvsass::exit)))))
+      (tess-setup-tcs-iface (sm53tspv-iface x) (sm53tspv-in-map x) (sm53tspv-out-word x))
+      (setf (sm53tspv-stage x) (gfx-code shade-stage tess-control))
+      (dotimes (i (length pred-tcs)) (setf (aref (sm53tspv-code x) i) (aref pred-tcs i)))
+      (let ((n (sm53tspv-translate x (length pred-tcs) 0 0))
+            (clobber 0))
+        (dotimes (i core:*grv-n*)
+          (when (and (core:grv-live-p i)
+                     (= (aref core:*grv-kind* i) (core:grv-kind "output"))
+                     (< (core:grv-imm-of i) 4))
+            (setq clobber 1)))
+        (check "sm53-tcs-pred-ast-spv" (and (> n 0) (= (sm53tspv-why x) 0) (= clobber 0))))))
   (when (> fails 0)
     (error "tess_sm53: ~D check(s) failed" fails)))

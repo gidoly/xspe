@@ -58,6 +58,7 @@
     #:dxil-emit-uav-load #:dxil-emit-uav-load-vref #:dxil-emit-uav-load-handle
     #:dxil-emit-uav-store #:dxil-emit-uav-store-vref #:dxil-emit-uav-store-handle
     #:dxil-emit-barrier #:dxil-emit-atomicrmw #:dxil-emit-bar-red
+    #:dxil-reemit-pcf-allocas #:dxil-tess-pc-row-ok-p #:dxil-emit-tess-op #:dxil-emit-input-op
     #:dxil-emit-atomic-binop #:dxil-emit-tex-atomic-binop #:dxil-emit-atomic-cas #:dxil-emit-lds-atomic-binop #:dxil-emit-lds-atomic-cas
     #:dxil-emit-thread-id #:dxil-emit-group-id #:dxil-emit-thread-id-in-group
     #:dxil-emit-inst

@@ -503,14 +503,24 @@
   (declare (type (unsigned-byte 8) stage))
   (if (= stage (gfx-code shade-stage vertex)) (values 16 4) (values 0 16)))
 
-(defmacro mx-pack-stage-tex-key ((stage u-var word-var unit-word-form bit-base) &body nk-body)
+(defun mx-vk-stage-unit-range (stage)
+  "Texture unit window (values base count) for Maxwell shader STAGE on the Vulkan presenter.
+   Units 16..19 are shared by non-fragment graphics stages (vertex, tess-control, tess-eval)."
+  (declare (type (unsigned-byte 8) stage))
+  (if (or (= stage (gfx-code shade-stage vertex))
+          (= stage (gfx-code shade-stage tess-control))
+          (= stage (gfx-code shade-stage tess-eval)))
+      (values 16 4)
+      (values 0 20)))
+
+(defmacro mx-pack-stage-tex-key ((stage u-var word-var unit-word-form bit-base &optional (range-fn 'mx-stage-unit-range)) &body nk-body)
   "Accumulate 2-bit per-unit texture numeric kinds for STAGE starting at BIT-BASE."
   (let ((ubase (gensym "UBASE")) (ucount (gensym "UCOUNT")) (key (gensym "KEY"))
         (k (gensym "K")) (nk (gensym "NK")))
-    `(multiple-value-bind (,ubase ,ucount) (mx-stage-unit-range ,stage)
+    `(multiple-value-bind (,ubase ,ucount) (,range-fn ,stage)
        (let ((,key 0))
          (declare (type (unsigned-byte 32) ,ubase ,ucount) (type (unsigned-byte 64) ,key))
-         (dotimes (,k ,ucount ,key)
+         (dotimes (,k (min ,ucount (ash (- 64 ,bit-base) -1)) ,key)
            (let* ((,u-var (+ ,ubase ,k))
                   (,word-var ,unit-word-form))
              (declare (type (unsigned-byte 32) ,u-var ,word-var))

@@ -1003,7 +1003,7 @@
                           ;; Draw 3: mutate bank 0 guest content (wpg untracked) -> must allocate fresh TCB offset, not overwrite b0-at1
                           (setq mc-b0-hash #x3333)
                           (multiple-value-bind (ok3 at3)
-                              (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0)
+                              (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0 0 0)
                             (declare (ignore at3))
                             (unless (and (= ok3 1)
                                          (= mc-gp-calls 3)
@@ -1544,7 +1544,7 @@
             (error "present_pdraw: compute b9 not zeroed"))
           (present-cbuf-invalidate)
           (present-win-reset)
-          (multiple-value-bind (ok at) (present-stage-cbufs p g #x8000000000 #x10000 #x3FFFF 0 0 0 0)
+          (multiple-value-bind (ok at) (present-stage-cbufs p g #x8000000000 #x10000 #x3FFFF 0 0 0 0 0 0)
             (declare (ignore at))
             (unless (= ok 1)
               (error "present_pdraw: present-stage-cbufs 18-bank mask #x3FFFF failed")))
@@ -1553,7 +1553,7 @@
           (present-win-reset)
           (present-win-add #x100000 (* 40 1024 1024))
           (setq *present-stage-record-wb* 0)
-          (multiple-value-bind (ok at) (present-stage-cbufs p g #x8000000000 #x10000 1 0 0 0 1)
+          (multiple-value-bind (ok at) (present-stage-cbufs p g #x8000000000 #x10000 1 0 0 0 1 0 0)
             (declare (ignore at))
             (unless (= ok 0)
               (error "present_pdraw: oversized 40 MiB read-only SSBO should refuse (got ok=~D)" ok)))
@@ -1562,12 +1562,38 @@
           (present-win-reset)
           (present-win-add #x100000 (* 20 1024 1024))
           (setq *present-stage-record-wb* 1)
-          (multiple-value-bind (ok at) (present-stage-cbufs p g #x8000000000 #x10000 1 0 0 0 1)
+          (multiple-value-bind (ok at) (present-stage-cbufs p g #x8000000000 #x10000 1 0 0 0 1 0 0)
             (declare (ignore at))
             (setq *present-stage-record-wb* 0)
             (unless (= ok 0)
               (error "present_pdraw: oversized 20 MiB writable SSBO should refuse (got ok=~D)" ok)))
-          (present-win-reset))
+          (present-win-reset)
+          ;; Tessellation draw-key must exactly match present-pipeline-key on the normalized pass gfx.
+          (let ((pg (make-gfx)))
+            (setf (gfx-ref g primitive topology) (gfx-code topology patch-list)
+                  (gfx-ref g primitive patch-points) 3)
+            (gfx-copy-draw-state pg g)
+            (setf (gfx-ref pg program (gfx-code shade-stage vertex) identity) #x111
+                  (gfx-ref pg program (gfx-code shade-stage fragment) identity) #x222
+                  (gfx-ref pg program (gfx-code shade-stage tess-control) identity) #x333
+                  (gfx-ref pg program (gfx-code shade-stage tess-eval) identity) #x444
+                  (gfx-ref pg program (gfx-code shade-stage vertex) prefix) 0
+                  (gfx-ref pg program (gfx-code shade-stage fragment) prefix) 0
+                  (gfx-ref pg program (gfx-code shade-stage tess-control) prefix) 0
+                  (gfx-ref pg program (gfx-code shade-stage tess-eval) prefix) 0
+                  (gfx-ref pg color-target count) (present::pr-pass-count p)
+                  (gfx-ref pg blend count) (present::pr-pass-count p)
+                  (gfx-ref pg viewport count) 1
+                  (gfx-ref pg scissor count) 1
+                  (gfx-ref pg multisample samples) 1)
+            (dotimes (ci 4)
+              (setf (gfx-ref pg color-target ci format)
+                    (if (= (aref (present::pr-pass-color p) ci) 0) 0
+                        (present::present-surface-vk-format (gfx-ref g color-target ci format)))))
+            (when (= (present::pr-pass-depth p) 0)
+              (setf (gfx-ref pg depth-target format) 0 (gfx-ref pg depth-target stencil-format) 0 (gfx-ref pg stencil test) 0))
+            (unless (= (present-draw-key p g #x111 #x222 #x333 #x444) (present-pipeline-key pg))
+              (error "present_pdraw: present-draw-key mismatch with present-pipeline-key for tessellation"))))
       (present-frame-end p 0)
       (present-close)
       (setq isa.vk:*vk-reference-model* nil)))

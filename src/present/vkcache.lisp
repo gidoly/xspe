@@ -561,25 +561,25 @@
   (bank-pbm-all 0 :type (unsigned-byte 8))
   (bank-pbm (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (64)))
-  (bank-e (make-array 36 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (36)))
-  (bank-addr (make-array 36 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (36)))
-  (bank-size (make-array 36 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (36)))
+  (bank-e (make-array 72 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (72)))
+  (bank-addr (make-array 72 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (72)))
+  (bank-size (make-array 72 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (72)))
   (win-used 0 :type (unsigned-byte 32))
   (win-count 0 :type (unsigned-byte 32))
   (win-addr (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (32)))
   (win-size (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (32)))
-  ;; intra-draw deduplication scratch (at most 36 active banks across groups 0 and 4)
-  (seen-addr (make-array 36 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (36)))
-  (seen-size (make-array 36 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (36)))
-  (seen-word (make-array 36 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (36)))
+  ;; intra-draw deduplication scratch (at most 72 active banks across 4 stages x 18 banks)
+  (seen-addr (make-array 72 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (72)))
+  (seen-size (make-array 72 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (72)))
+  (seen-word (make-array 72 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (72)))
   (hits 0 :type (unsigned-byte 64))
   (misses 0 :type (unsigned-byte 64))
   (dedups 0 :type (unsigned-byte 64))
@@ -976,18 +976,20 @@
                                           (setf (pcb-tcb-pbm-all cc) 1))))))))
                             (when (/= toff #xFFFFFFFF)
                               (setq found-word (logior #x80000000 (ash toff -2)))
-                              (setf (aref (pcb-seen-addr cc) seen-n) address
-                                    (aref (pcb-seen-size cc) seen-n) sz32
-                                    (aref (pcb-seen-word cc) seen-n) found-word
-                                    seen-n (+ seen-n 1))))))
+                              (when (< seen-n 72)
+                                (setf (aref (pcb-seen-addr cc) seen-n) address
+                                      (aref (pcb-seen-size cc) seen-n) sz32
+                                      (aref (pcb-seen-word cc) seen-n) found-word
+                                      seen-n (+ seen-n 1)))))))
                       (cond
                         ((/= found-word #xFFFFFFFF)
                          (host-vkp-put32 (+ at (* 8 e)) found-word)
                          (host-vkp-put32 (+ at (* 8 e) 4) (ash sz32 -2))
-                         (setf (aref (pcb-bank-e cc) bank-n) e
-                               (aref (pcb-bank-addr cc) bank-n) address
-                               (aref (pcb-bank-size cc) bank-n) sz32
-                               bank-n (+ bank-n 1)))
+                         (when (< bank-n 72)
+                           (setf (aref (pcb-bank-e cc) bank-n) e
+                                 (aref (pcb-bank-addr cc) bank-n) address
+                                 (aref (pcb-bank-size cc) bank-n) sz32
+                                 bank-n (+ bank-n 1))))
                         ((<= (* 4 (+ next (ash sz32 -2))) bytes)
                          (let ((dst-off (+ at (* 4 next)))
                                (goff (gfx-win-wb-locate address sz32)))
@@ -1019,15 +1021,17 @@
                               (present-guest-put dst-off address sz32))))
                          (host-vkp-put32 (+ at (* 8 e)) next)
                          (host-vkp-put32 (+ at (* 8 e) 4) (ash sz32 -2))
-                         (setf (aref (pcb-seen-addr cc) seen-n) address
-                               (aref (pcb-seen-size cc) seen-n) sz32
-                               (aref (pcb-seen-word cc) seen-n) next
-                               seen-n (+ seen-n 1)
-                               (aref (pcb-bank-e cc) bank-n) e
-                               (aref (pcb-bank-addr cc) bank-n) address
-                               (aref (pcb-bank-size cc) bank-n) sz32
-                               bank-n (+ bank-n 1)
-                               next (+ next (ash (+ sz32 3) -2))))))))))))
+                         (when (< seen-n 72)
+                           (setf (aref (pcb-seen-addr cc) seen-n) address
+                                 (aref (pcb-seen-size cc) seen-n) sz32
+                                 (aref (pcb-seen-word cc) seen-n) next
+                                 seen-n (+ seen-n 1)))
+                         (when (< bank-n 72)
+                           (setf (aref (pcb-bank-e cc) bank-n) e
+                                 (aref (pcb-bank-addr cc) bank-n) address
+                                 (aref (pcb-bank-size cc) bank-n) sz32
+                                 bank-n (+ bank-n 1)))
+                         (setq next (+ next (ash (+ sz32 3) -2))))))))))))
         (when (/= win-used 0)
           (let ((written 0)
                 (rec-n 0))
@@ -1102,7 +1106,7 @@
             (host-vkp-put32 (+ at (* 4 310)) written)
             (host-vkp-put32 (+ at (* 4 311)) 0)))
         (setf (pr-upload p) (+ at (* 4 next)))
-        (if (and (= *present-stage-record-wb* 0) (/= (pr-cb p) 0))
+        (if (and (= *present-stage-record-wb* 0) (= mask2 0) (= mask3 0) (/= (pr-cb p) 0))
             (progn
               (setf (pcb-valid cc) 1
                     (pcb-cb cc) (pr-cb p)
