@@ -196,6 +196,32 @@
       (t-check "block-linear bh-mismatch refused" *mx-blits-gpu* 3)
       (t-check "block-linear bh-mismatch fell back" (> *t-before-reads* 0) t))
 
+    ;; 8. Guardrail: scaled blit (du/dv != 1.0) MUST fall back to CPU (gated on 1:1 equivalent-format copies).
+    (present:rtcache-mark-dirty 10)
+    (present:rtcache-mark-dirty 11)
+    (setq *t-before-reads* 0)
+    (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                     0 0 16 8 0 0 #x200000000 #x200000000 1 1)
+    (t-check "scaled blit refused gpu" *mx-blits-gpu* 3)
+    (t-check "scaled blit fell back to cpu" (> *t-before-reads* 0) t)
+
+    ;; 9. Guardrail: non-contiguous multi-page physical mapping MUST fall back to CPU.
+    (let* ((va-nc #x10100000)
+           (pa-nc0 #x101000000)
+           (pa-nc1 #x101020000) ; non-contiguous 2nd 4 KiB page
+           (nc-w 64) (nc-h 32) (nc-pitch (* nc-w 4)) (nc-span (* nc-pitch nc-h)))
+      (gmmu-map va-nc pa-nc0 #x1000 0)
+      (gmmu-map (+ va-nc #x1000) pa-nc1 #x1000 0)
+      (core:rtcache-record 5 15 1 va-nc nc-w nc-h 1 code-rgba8 (gfx-code texture-layout linear) nc-pitch 0 nc-span 0)
+      (present:rtcache-mark-dirty 15)
+      (present:rtcache-mark-dirty 11)
+      (setq *t-before-reads* 0)
+      (t-setup-2d-blit ch va-nc va-b fmt-rgba8 fmt-rgba8 1 1 0 0 nc-pitch pitch nc-w nc-h w h
+                       0 0 8 8 0 0 #x100000000 #x100000000 0 1)
+      (t-check "non-contiguous PA span refused gpu" *mx-blits-gpu* 3)
+      (t-check "non-contiguous PA span fell back" (> *t-before-reads* 0) t)
+      (core::rtcache-clear-slot rc 5))
+
     (present:present-close)
     (if (= *t-fail* 0)
         (format t "PASS: gpu_blit_offload (~D GPU blits, 0 failures)~%" *mx-blits-gpu*)

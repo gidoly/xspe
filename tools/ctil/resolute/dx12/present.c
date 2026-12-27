@@ -4010,11 +4010,11 @@ uint32_t CTIL_N(host_dx12p_blit_image_rect)(uint32_t dst_image, uint32_t src_ima
 	memset(&dloc, 0, sizeof dloc);
 	dloc.pResource = dst->res;
 	dloc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-	dloc.SubresourceIndex = dst_layer;
+	dloc.SubresourceIndex = dst_layer * (dst->levels ? dst->levels : 1u);
 	memset(&sloc, 0, sizeof sloc);
 	sloc.pResource = src->res;
 	sloc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-	sloc.SubresourceIndex = src_layer;
+	sloc.SubresourceIndex = src_layer * (src->levels ? src->levels : 1u);
 	box.left = sx;
 	box.top = sy;
 	box.front = 0;

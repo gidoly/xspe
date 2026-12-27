@@ -1293,6 +1293,25 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
 
 ;;; ---- GPU-to-GPU 2D engine blit fast path (shared by VK, DX12, Metal; nx SM53 & ounce SM86) --------
 
+(defun mx-blit-pa-span-contiguous (base span)
+  "Verify every 4 KiB page across [BASE, BASE+SPAN) is mapped and physically contiguous -> base PA, or 0."
+  (declare (type (unsigned-byte 64) base span))
+  (when (or (= base 0) (= span 0))
+    (return-from mx-blit-pa-span-contiguous 0))
+  (let ((pa0 (gmmu-translate base)))
+    (declare (type (unsigned-byte 64) pa0))
+    (when (= pa0 0)
+      (return-from mx-blit-pa-span-contiguous 0))
+    (let ((off (- 4096 (logand base 4095))))
+      (declare (type (unsigned-byte 64) off))
+      (loop while (< off span) do
+        (let ((pa (gmmu-translate (wrap 64 (+ base off)))))
+          (declare (type (unsigned-byte 64) pa))
+          (when (or (= pa 0) (/= pa (wrap 64 (+ pa0 off))))
+            (return-from mx-blit-pa-span-contiguous 0)))
+        (setq off (+ off 4096))))
+    pa0))
+
 (defmacro define-mx-try-gpu-blit ()
   "Define MX-TRY-GPU-BLIT for GPU presenters (VK, DX12, Metal) using core:gfx COPY-IMAGE + present-copy-image-rect."
   `(defun mx-try-gpu-blit (sbase dbase sspan dspan sfmt dfmt sp dp sbh dbh spitch dpitch sw sh dsw dsh
@@ -1310,12 +1329,12 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
        (when (or (/= (present:gfx-win-wb-overlaps-p sbase sspan) 0)
                  (/= (present:gfx-win-wb-overlaps-p dbase dspan) 0))
          (return-from mx-try-gpu-blit 0))
-       ;; Refuse physical-address aliasing overlap (two GVAs mapping to overlapping guest RAM).
-       (let ((spa (gmmu-translate sbase))
-             (dpa (gmmu-translate dbase)))
+       ;; Verify every 4 KiB page in both spans is mapped & physically contiguous, and refuse any PA overlap.
+       (let ((spa (mx-blit-pa-span-contiguous sbase sspan))
+             (dpa (mx-blit-pa-span-contiguous dbase dspan)))
          (declare (type (unsigned-byte 64) spa dpa))
-         (when (and (/= spa 0) (/= dpa 0)
-                    (< spa (wrap 64 (+ dpa dspan))) (< dpa (wrap 64 (+ spa sspan))))
+         (when (or (= spa 0) (= dpa 0)
+                   (and (< spa (wrap 64 (+ dpa dspan))) (< dpa (wrap 64 (+ spa sspan)))))
            (return-from mx-try-gpu-blit 0)))
        (let* ((scode (mx-color-texfmt sfmt))
               (dcode (mx-color-texfmt dfmt))

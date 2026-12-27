@@ -81,8 +81,10 @@
           (det-pso (test-td-bl-detile-pso)))
       ;; Pitch-linear 256x256 ASTC 4x4 (64x64 blocks = 65536 bytes)
       (let ((at1 (present-reserve-upload p (+ 64 65536) 256 1)))
+        (setf (pr-pipeline p) 123)
         (tx-check "pitch ASTC 4x4 dispatch=1"
-                  (dx12-texdec-dispatch p 0 +texdec-astc+ at1 65536 1024 64 0 0 256 256 4 4 4 0 img-a 0 0 0) 1))
+                  (dx12-texdec-dispatch p 0 +texdec-astc+ at1 65536 1024 64 0 0 256 256 4 4 4 0 img-a 0 0 0) 1)
+        (tx-check "texdec invalidates pr-pipeline" (pr-pipeline p) 0))
       ;; Fused block-linear 256x256 ASTC 8x8 (32x32 blocks, wb=512, rows=32, bh=2)
       (let* ((sb2 (dev.gpu.nvgpu:mx-bl-size 512 32 1 2 0))
              (at2 (present-reserve-upload p (+ 64 sb2) 256 1)))

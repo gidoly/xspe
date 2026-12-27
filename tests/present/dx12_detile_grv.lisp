@@ -40,8 +40,10 @@
       ;; 1024x1024 RGBA8: wb=4096, rows=1024, bh=4, bd=0
       (let* ((sb1 (dev.gpu.nvgpu:mx-bl-size 4096 1024 1 4 0))
              (at1 (present-reserve-upload p (+ 64 sb1) 256 1)))
+        (setf (pr-pipeline p) 123)
         (td-check "1024x1024 dispatch=1"
-                  (test-mx-bl-detile p at1 sb1 4096 1024 1 img1 0 0 0 0 0 1024 1024 1 1 4096 1024 4 0) 1))
+                  (test-mx-bl-detile p at1 sb1 4096 1024 1 img1 0 0 0 0 0 1024 1024 1 1 4096 1024 4 0) 1)
+        (td-check "detile invalidates pr-pipeline" (pr-pipeline p) 0))
       ;; 100x64 RGBA8 (wb=400, non-256B-aligned -> out-pitch=512): bh=2, bd=0
       (let* ((sb2 (dev.gpu.nvgpu:mx-bl-size 400 64 1 2 0))
              (at2 (present-reserve-upload p (+ 64 sb2) 256 1)))
