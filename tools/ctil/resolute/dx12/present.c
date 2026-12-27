@@ -16,6 +16,7 @@
 #include "../common/async_submit.h"
 #include "../common/gpu_slab.h"
 #include "../common/pso_save.h"
+#include "../common/present_row.h"
 #include "../common/setting.h" /* --dump-frames, --shade-debug: the platform's store */
 #if defined(__has_include) && __has_include("unix.h")
 #include "unix.h"
@@ -3120,7 +3121,7 @@ static void copy_read_buf_to_host(const struct dx12p_target *src, const D3D12_PL
 		uint32_t copy_row = src->w * 4u;
 		const uint8_t *m = (const uint8_t *)mapped + fp->Offset;
 		for (y = 0; y < src->h; y++) {
-			uint32_t sy = P.last_shown_flip_v ? (src->h - 1u - y) : y;
+			uint32_t sy = P.last_shown_flip_v ? present_flipped_row(src->h, y) : y;
 			memcpy(P.read_host + (size_t)y * copy_row, m + (size_t)sy * fp->Footprint.RowPitch, copy_row);
 		}
 		ID3D12Resource_Unmap(P.read_buf, 0, &empty_wr);
@@ -5099,8 +5100,8 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 					if (flip_v) {
 						uint32_t y;
 						for (y = 0; y < ch; y++) {
-							box.top = ch - 1u - y;
-							box.bottom = ch - y;
+							box.top = present_flipped_row(src->h, y);
+							box.bottom = box.top + 1u;
 							ID3D12GraphicsCommandList_CopyTextureRegion(
 								P.cl, &dst_loc, dx, dy + y, 0, &src_loc, &box);
 						}

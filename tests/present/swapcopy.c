@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "swapcopy.h"
+#include "../common/present_row.h"
 
 enum { BIG = 4099, CANVAS = BIG + 16 };
 
@@ -28,6 +29,11 @@ int main(void)
 {
 	static uint8_t src[CANVAS + 4], want[CANVAS], got[CANVAS];
 	uint32_t i, swap, off, n;
+	/* A three-row window crops the flipped five-row image to rows 4, 3, 2. */
+	static const uint8_t rows[] = { 11, 22, 33, 44, 55 }, cropped[] = { 55, 44, 33 };
+	for (i = 0; i < sizeof cropped; i++)
+		if (rows[present_flipped_row(sizeof rows, i)] != cropped[i])
+			return 1;
 	for (i = 0; i < sizeof src; i++)
 		src[i] = (uint8_t)(i * 131u + 7u);
 	for (swap = 0; swap < 10; swap++)

@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #import "metal_priv.h"
+#include "../common/present_row.h"
 #include "../common/setting.h" /* --mtl-capture: the platform's store */
 
 /* The selected window host owns the CAMetalLayer. */
@@ -884,7 +885,7 @@ int32_t CTIL_N(host_mtlp_frame_end)(uint32_t image)
 						[comp copyFromTexture:src->tex
 							  sourceSlice:0
 							  sourceLevel:0
-							 sourceOrigin:MTLOriginMake(0, ch - 1u - y, 0)
+							 sourceOrigin:MTLOriginMake(0, present_flipped_row(src->h, (uint32_t)y), 0)
 							   sourceSize:MTLSizeMake(cw, 1, 1)
 							    toTexture:dst
 						     destinationSlice:0
@@ -918,7 +919,7 @@ int32_t CTIL_N(host_mtlp_frame_end)(uint32_t image)
 					[comp copyFromTexture:src->tex
 						  sourceSlice:0
 						  sourceLevel:0
-						 sourceOrigin:MTLOriginMake(0, (NSUInteger)src->h - 1u - y, 0)
+						 sourceOrigin:MTLOriginMake(0, present_flipped_row(src->h, (uint32_t)y), 0)
 						   sourceSize:MTLSizeMake(src->w, 1, 1)
 						     toBuffer:P.read_buf
 					    destinationOffset:y * (NSUInteger)src->w * 4u
