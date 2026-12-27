@@ -713,6 +713,16 @@
   (declare (type u32 gx gy gz payload-bytes) (ignorable gx gy gz payload-bytes))
   nil)
 
+(defun shade-mesh-header-ok-p (f allow-points)
+  "1 when mesh SHADE-IFACE F has valid output topology and explicit 1..256 vertex/primitive bounds, else 0."
+  (declare (type shade-iface f) (type u32 allow-points))
+  (let ((topo (sif-mesh-out-topo f)) (mv (sif-mesh-max-verts f)) (mp (sif-mesh-max-prims f)))
+    (declare (type u32 topo mv mp))
+    (if (and (or (= topo (gfx-code mesh-topo lines)) (= topo (gfx-code mesh-topo triangles))
+                 (and (= allow-points 1) (= topo (gfx-code mesh-topo points))))
+             (> mv 0) (<= mv 256) (> mp 0) (<= mp 256))
+        1 0)))
+
 (defun shade-tex-sample (k handle dim lod-kind flags x y z ref lod)
   "component K of texture HANDLE sampled at X Y Z (REF, LOD: above) -> its bits. Here 0"
   (declare (type u8 k dim lod-kind flags) (type u32 handle x y z ref lod)

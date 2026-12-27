@@ -1450,9 +1450,7 @@
             (let ((k (aref (sif-out-kind f) s)) (idx (aref (sif-out-index f) s)) (mk (aref prim-mask s)))
               (declare (type u8 k idx mk))
               (when (and (/= k (gfx-code shade-slot none)) (/= mk 0))
-                (cond ((= k (gfx-code shade-slot mesh-cull-prim))
-                       (setf (aref sig-prim-i32 s) 1
-                             (aref sig-prim s) (dxil-add-sig-prim m +dxil-sem-sv-cullprimitive+ 0 25 1 #xFFFFFFFF #x01 1)))
+                (cond ((or (= k (gfx-code shade-slot mesh-cull-prim)) (= k (gfx-code shade-slot primitive-id))) nil)
                       ((= k (gfx-code shade-slot layer))
                        (setf (aref sig-prim-i32 s) 1
                              (aref sig-prim s) (dxil-add-sig-prim m +dxil-sem-sv-rtarrayindex+ 0 4 1 prim-reg #x01 1))
@@ -1461,13 +1459,13 @@
                        (setf (aref sig-prim-i32 s) 1
                              (aref sig-prim s) (dxil-add-sig-prim m +dxil-sem-sv-viewportindex+ 0 5 1 prim-reg #x01 1))
                        (setq prim-reg (+ prim-reg 1)))
-                      ((= k (gfx-code shade-slot primitive-id))
-                       (setf (aref sig-prim-i32 s) 1
-                             (aref sig-prim s) (dxil-add-sig-prim m +dxil-sem-sv-primitiveid+ 0 7 1 prim-reg #x01 1))
-                       (setq prim-reg (+ prim-reg 1)))
                       (t
                        (setf (aref sig-prim s) (dxil-add-sig-prim m +dxil-sem-texcoord+ idx 0 1 prim-reg #x0F #x0F))
-                       (setq prim-reg (+ prim-reg 1))))))))
+                       (setq prim-reg (+ prim-reg 1)))))))
+          (dotimes (s 32)
+            (when (and (= (aref (sif-out-kind f) s) (gfx-code shade-slot mesh-cull-prim)) (/= (aref prim-mask s) 0))
+              (setf (aref sig-prim-i32 s) 1
+                    (aref sig-prim s) (dxil-add-sig-prim m +dxil-sem-sv-cullprimitive+ 0 25 1 #xFFFFFFFF #x01 1)))))
         (progn
           (dotimes (s 32)
             (let ((mask (aref out-mask s)))

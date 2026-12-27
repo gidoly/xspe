@@ -54,9 +54,13 @@ fs_sust_2d: 137 words, hash E16691FB
 fs_sust_3d: 138 words, hash EA00FA8B
 ts_payload: 117 words, hash A6D3C566
 ts_nopay: 69 words, hash 598C818C
-ms_tri_cull: 281 words, hash F8A0FC89
-ms_lines: 180 words, hash 603331A0
-ms_points: 171 words, hash 4BC67E79
+ts_guarded: 100 words, hash 8B59378F
+ms_tri_cull: 359 words, hash EE13BD59
+refuse_mesh_prim_id: refused why 2 (ok)
+ms_lines: 184 words, hash BB9CB987
+ms_points: 175 words, hash A8A6E4BA
 refuse_task_op_in_ms: refused why 2 (ok)
 refuse_mesh_op_in_ts: refused why 2 (ok)
 refuse_mesh_bad_header: refused why 2 (ok)
+refuse_mesh_over_bounds: refused why 2 (ok)
+refuse_mesh_no_iface: refused why 2 (ok)
