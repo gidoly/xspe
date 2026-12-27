@@ -67,7 +67,7 @@
    #:+sph4-words+ #:+sph-type-vtg+ #:+sph-type-ps+
    #:+sph4-refused-output+ #:+sph4-refused-input+ #:+sph4-refused-interp+
    #:+sph4-refused-type+ #:+sph4-refused-room+ #:*sm86-sph4-refused*
-   #:sm86-sph4-input #:sm86-sph4-output #:sm86-sph4-dual #:sm86-sph4-iface
+   #:sm86-sph4-input #:sm86-sph4-output #:sm86-sph4-dual #:sm86-sph4-iface #:sm86-sph4-mesh-iface
    ;; SM89 state (sm89-state.lisp)
    #:sm89 #:make-sm89 #:sm89-p #:copy-sm89 #:sm89-r #:sm89-pr #:sm89-local #:sm89-lane #:+warp+
    #:sm89-warp #:make-sm89-warp #:sm89-warp-lanes #:sm89-warp-mask #:sm89-warp-pc #:sm89-warp-exc
@@ -106,7 +106,7 @@
    #:*sass128-modifier-sets* #:*sass128-sph4-refused*
    #:sass128-btag-make #:sass128-btag-mode #:sass128-btag-op #:sass128-btag-bank1 #:sass128-btag-off1
    #:sass128-btag-bank2 #:sass128-btag-off2 #:sass128-btag-imm #:sass128-combine-tags
-   #:sass128-sph4-input #:sass128-sph4-output #:sass128-sph4-dual #:sass128-sph4-iface
+   #:sass128-sph4-input #:sass128-sph4-output #:sass128-sph4-dual #:sass128-sph4-iface #:sass128-sph4-mesh-iface
    ;; Unified 64/128-bit SIDL definsn, control-word, encode & disasm bridge (sidl-isa.lisp)
    #:+nvsass-ctrl-mask+ #:+nvsass-ctrl-clear-mask+
    #:nvsass-ctrl21-pack #:nvsass-ctrl21-unpack #:nvsass-ctrl64-pack #:nvsass-ctrl64-slot #:nvsass-insn-bits

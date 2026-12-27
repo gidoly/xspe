@@ -1013,6 +1013,20 @@
     (grv-root (grv-task-emit-mesh s c1 c1 c1 0)))
   (let ((nb (grvdxil-compile-iface isa.dxil:+dxil-stage-as+ f 0 0 0 1 65536)))
     (dxr-check "dxil-as-nopay" (and (> nb 0) (= *grvdxil-why* 0) (dxr-dxbc-p (isa.dxil:dxm-out *gd-m*) nb))))
+  ;; Guarded task emit: 0-group dispatch on else arm so every path dispatches once
+  (grv-reset)
+  (let* ((s (grv "state0" :imm 0)) (gx (grv "group-id" :imm 0)) (c0 (grv "const" :imm 0)) (c1 (grv "const" :imm 1))
+         (p (grv "eq" gx c0)))
+    (grv-root (grvxl-guarded-task-emit s (+ p 1) c1 c1 c1 0)))
+  (let ((nb (grvdxil-compile-iface isa.dxil:+dxil-stage-as+ f 0 0 0 1 65536)))
+    (dxr-check "dxil-as-guarded" (and (> nb 0) (= *grvdxil-why* 0) (dxr-dxbc-p (isa.dxil:dxm-out *gd-m*) nb))))
+  ;; Task workgroup (>128) and payload (>16384) limits refused cleanly
+  (setf (sif-mesh-local-size-x f) 129 (sif-task-payload-bytes f) 0)
+  (dxr-check "dxil-as-wg-limit-refused"
+             (and (= (grvdxil-compile-iface isa.dxil:+dxil-stage-as+ f 0 0 0 1 65536) 0) (= *grvdxil-why* 2)))
+  (setf (sif-mesh-local-size-x f) 1 (sif-task-payload-bytes f) 16388)
+  (dxr-check "dxil-as-pay-limit-refused"
+             (and (= (grvdxil-compile-iface isa.dxil:+dxil-stage-as+ f 0 0 0 1 65536) 0) (= *grvdxil-why* 2)))
   (shade-iface-reset f (gfx-code shade-stage mesh))
   (setf (sif-mesh-out-topo f) (gfx-code mesh-topo triangles)
         (sif-mesh-max-verts f) 3 (sif-mesh-max-prims f) 1
@@ -1072,6 +1086,12 @@
              (and (= (grvdxil-compile-iface isa.dxil:+dxil-stage-ms+ f 0 0 0 1 65536) 0) (= *grvdxil-why* 2)))
   (dxr-check "dxil-ms-no-iface-refused"
              (and (= (grvdxil-compile-stage isa.dxil:+dxil-stage-ms+) 0) (= *grvdxil-why* 2)))
+  ;; DXIL mesh with depth-neg-one=1 must refuse cleanly (matching geometry stage)
+  (setf (sif-mesh-out-topo f) (gfx-code mesh-topo triangles) (sif-mesh-max-verts f) 3 (sif-mesh-max-prims f) 1
+        (sif-mesh-local-size-x f) 1 (sif-mesh-local-size-y f) 1 (sif-mesh-local-size-z f) 1 (sif-task-payload-bytes f) 0)
+  (grv-reset) (grv-root (grv "state0" :imm 0))
+  (dxr-check "dxil-ms-depth-neg-one-refused"
+             (and (= (grvdxil-compile-iface isa.dxil:+dxil-stage-ms+ f 0 0 0 1 65536 0 0 1) 0) (= *grvdxil-why* 2)))
   (setf (sif-mesh-max-verts f) 3)
   (grv-reset)
   (let ((s (grv "state0" :imm 0)) (c1 (grv "const" :imm 1)))

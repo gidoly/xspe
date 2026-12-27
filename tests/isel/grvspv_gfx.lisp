@@ -524,11 +524,11 @@
   (let* ((s (gsg "state0" :imm 0)) (c2 (gsk 2)) (c1 (gsk 1)))
     (grv-root (grv-task-emit-mesh s c2 c1 c1 0)))
   (gsg-emit "ts_nopay" (gfx-code shade-stage task))
-  ;; Guarded task-emit-mesh inside a gamma arm (untaken arm falls through to OpReturn; no OpBranch after OpEmitMeshTasksEXT)
+  ;; Guarded task-emit-mesh via branchless select(..., 0) so every path executes one OpEmitMeshTasksEXT
   (grv-reset)
   (let* ((s (gsg "state0" :imm 0)) (gx (gsg "group-id" :imm 0)) (c0 (gsk 0)) (c1 (gsk 1))
          (p (gsg "eq" gx c0)))
-    (grv-root (grvxl-guarded-task-emit p s c1 c1 c1 0)))
+    (grv-root (grvxl-guarded-task-emit s (+ p 1) c1 c1 c1 0)))
   (gsg-emit "ts_guarded" (gfx-code shade-stage task))
   ;; Mesh triangles with Position + vertex varying + per-prim varying + CullPrimitiveEXT + Layer/ViewportIndex/PrimitiveId
   (shade-iface-reset f (gfx-code shade-stage mesh))
@@ -620,6 +620,14 @@
   (setf (sif-mesh-max-verts f) 257 (sif-mesh-max-prims f) 1)
   (grv-reset) (grv-root (gsg "state0" :imm 0))
   (gsg-expect-refuse "refuse_mesh_over_bounds" (gfx-code shade-stage mesh) 2)
+  ;; Task workgroup (>128) and payload (>16384) limits refused cleanly
+  (shade-iface-reset f (gfx-code shade-stage task))
+  (setf (sif-mesh-local-size-x f) 129 (sif-mesh-local-size-y f) 1 (sif-mesh-local-size-z f) 1 (sif-task-payload-bytes f) 0)
+  (grv-reset) (let ((s (gsg "state0" :imm 0)) (c1 (gsk 1))) (grv-root (grv-task-emit-mesh s c1 c1 c1 0)))
+  (gsg-expect-refuse "refuse_task_wg_limit" (gfx-code shade-stage task) 2)
+  (setf (sif-mesh-local-size-x f) 1 (sif-task-payload-bytes f) 16388)
+  (grv-reset) (let ((s (gsg "state0" :imm 0)) (c1 (gsk 1))) (grv-root (grv-task-emit-mesh s c1 c1 c1 16388)))
+  (gsg-expect-refuse "refuse_task_pay_limit" (gfx-code shade-stage task) 2)
   (setq *gs-use-iface* 0)
   (grv-reset) (grv-root (gsg "state0" :imm 0))
   (gsg-expect-refuse "refuse_mesh_no_iface" (gfx-code shade-stage mesh) 2))

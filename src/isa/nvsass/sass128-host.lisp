@@ -566,8 +566,6 @@
 (defconstant +sph4-words+ 32)
 (defconstant +sph-type-vtg+ 1)
 (defconstant +sph-type-ps+ 2)
-(defconstant +sph4-stype-task+ 7)       ; UNVERIFIED: provisional placeholder (not in clc797sph.h; Switch 2 hw unverified)
-(defconstant +sph4-stype-mesh+ 8)       ; UNVERIFIED: provisional placeholder (not in clc797sph.h; Switch 2 hw unverified)
 (defconstant +sph4-imap-bit+ (- 192 (/ #x80 4)))
 (defconstant +sph4-omap-bit+ (- 432 (/ #x80 4)))
 (defconstant +sph4-refused-output+ 1)
@@ -810,38 +808,50 @@
            (shade-iface-output f outs (gfx-code shade-slot depth) 0)
            (setf (aref out-reg (* 4 outs)) (+ 1 reg 1))))
        1)
-      ((= stage (gfx-code shade-stage task))
-       ;; UNVERIFIED: SM86 SPH v4 Task header decode (shader-type=7, CTA dims/payload); Switch 2 hardware unverified.
-       (let ((stype (logand (ash (aref words 0) -10) #xF)))
-         (declare (type (unsigned-byte 32) stype))
-         (when (or ps (/= stype +sph4-stype-task+)) (sass128-sph4-refuse +sph4-refused-type+ 0))
-         (let ((lx (max 1 (logand (aref words 4) #xFFFF)))
-               (ly (max 1 (logand (ash (aref words 4) -16) #xFFFF)))
-               (lz (max 1 (logand (aref words 5) #xFFFF)))
-               (pb (logand (ash (aref words 5) -16) #xFFFF)))
-           (declare (type (unsigned-byte 32) lx ly lz pb))
-           (setf (sif-mesh-local-size-x f) lx (sif-mesh-local-size-y f) ly (sif-mesh-local-size-z f) lz
-                 (sif-task-payload-bytes f) pb)))
-       1)
-      ((= stage (gfx-code shade-stage mesh))
-       ;; UNVERIFIED: SM86 SPH v4 Mesh header decode (shader-type=8, topo/max-verts/max-prims/OMAP); Switch 2 hw unverified.
-       (let ((stype (logand (ash (aref words 0) -10) #xF))
-             (otopo (logand (ash (aref words 3) -24) #xF))
-             (mv (logand (aref words 4) #xFFF))
-             (mp (logand (ash (aref words 4) -12) #xFFF))
-             (lx (max 1 (logand (aref words 5) #x3FF)))
-             (ly (max 1 (logand (ash (aref words 5) -10) #x3FF)))
-             (lz (max 1 (logand (ash (aref words 5) -20) #x3F)))
-             (pb (logand (aref words 6) #xFFFF)))
-         (declare (type (unsigned-byte 32) stype otopo mv mp lx ly lz pb))
-         ;; UNVERIFIED: provisional placeholder output-topology codes 1/3/5 (not from clc797sph.h; Switch 2 hw unverified)
-         (when (or ps (/= stype +sph4-stype-mesh+) (= mv 0) (= mp 0)
-                   (and (/= otopo 1) (/= otopo 3) (/= otopo 5)))
-           (sass128-sph4-refuse +sph4-refused-type+ 0))
-         (setf (sif-mesh-out-topo f) (case otopo (1 (gfx-code mesh-topo points)) (3 (gfx-code mesh-topo lines)) (t (gfx-code mesh-topo triangles)))
-               (sif-mesh-max-verts f) mv (sif-mesh-max-prims f) mp
-               (sif-mesh-local-size-x f) lx (sif-mesh-local-size-y f) ly (sif-mesh-local-size-z f) lz
-               (sif-task-payload-bytes f) pb)
+      ;; SPH v4 (src/dev/gpu/nvgpu/gen/sph.lisp) only defines shader types 1..5 (no task/mesh type 7/8);
+      ;; task & standalone mesh as shader-type=1 and mesh-after-task as shader-type=3 are UNVERIFIED on
+      ;; hardware, and workgroup/payload/topology/counts come from the control section.
+      ;; Refuse task/mesh here rather than guessing unverified SPH fields; callers with explicit
+      ;; control-section metadata use SASS128-SPH4-MESH-IFACE.
+      (t (sass128-sph4-refuse +sph4-refused-type+ 0)))))
+
+(defun sass128-sph4-mesh-iface (words stage f in-map in-scale out-word out-reg
+                                otopo max-verts max-prims lx ly lz payload-bytes has-task)
+  "Map 32-word SPH v4 WORDS + explicit control-section metadata into SHADE-IFACE F for task/mesh -> 1 or 0.
+   Accepts SPH v4 shader-type 1 (task or standalone mesh) or 3 (mesh after task) (UNVERIFIED; sph.lisp only
+   enumerates types 1..5, and Switch 2 hardware is unverified)."
+  (declare (type (simple-array (unsigned-byte 32) (32)) words)
+           (type (unsigned-byte 8) stage) (type shade-iface f)
+           (type (simple-array (unsigned-byte 16) (256)) in-map in-scale)
+           (type (simple-array (unsigned-byte 16) (128)) out-word out-reg)
+           (type (unsigned-byte 32) otopo max-verts max-prims lx ly lz payload-bytes has-task))
+  (setq *sass128-sph4-refused* 0 *sm86-sph4-refused* 0)
+  (shade-iface-reset f stage)
+  (dotimes (i 256) (setf (aref in-map i) 0 (aref in-scale i) 0))
+  (dotimes (i 128) (setf (aref out-word i) 0 (aref out-reg i) 0))
+  (let* ((htype (sass128-sph4-bits words 0 5))
+         (stype (logand (ash (aref words 0) -10) #xF))
+         (outs 0) (used-var 0))
+    (declare (type (unsigned-byte 32) htype stype outs used-var))
+    (macrolet ((refuse (kind a)
+                 `(progn (setq *sass128-sph4-refused* (+ (ash ,kind 12) ,a)
+                               *sm86-sph4-refused* *sass128-sph4-refused*)
+                         (return-from sass128-sph4-mesh-iface 0))))
+      (when (/= htype +sph-type-vtg+) (refuse +sph4-refused-type+ 0))
+      (setf (sif-mesh-local-size-x f) lx (sif-mesh-local-size-y f) ly (sif-mesh-local-size-z f) lz
+            (sif-task-payload-bytes f) payload-bytes)
+      (cond
+        ((= stage (gfx-code shade-stage task))
+         (when (or (/= stype 1) (= (shade-task-header-ok-p f) 0)) (refuse +sph4-refused-type+ 0))
+         1)
+        ((= stage (gfx-code shade-stage mesh))
+         (setf (sif-mesh-out-topo f) otopo (sif-mesh-max-verts f) max-verts (sif-mesh-max-prims f) max-prims)
+         (when (or (/= stype (if (= has-task 1) 3 1)) (= (shade-mesh-header-ok-p f 1) 0))
+           (refuse +sph4-refused-type+ 0))
+         (let ((gap (min (sass128-sph4-omap-gap words 0 #x6C)
+                         (sass128-sph4-omap-gap words #x280 #x400))))
+           (declare (type (unsigned-byte 32) gap))
+           (when (< gap #x400) (refuse +sph4-refused-output+ gap)))
          (when (= (sass128-sph4-output words #x6C) 1)
            (shade-iface-output f outs (gfx-code shade-slot point-size) 0)
            (setf (aref out-word (* 4 outs)) (+ 1 (ash #x6C -2)))
@@ -855,19 +865,10 @@
          (dotimes (v 32)
            (let ((next (sass128-sph4-vs-varying words f out-word outs used-var (+ #x80 (* 16 v)) 4 v)))
              (declare (type (unsigned-byte 32) next))
-             (when (= next #xFFFFFFFF) (sass128-sph4-refuse +sph4-refused-room+ 0))
-             (when (/= next outs)
-               (setq outs next used-var (logior used-var (ash 1 v))))))
-         (dotimes (c 8)
-           (let ((a (+ #x2C0 (* 4 c))))
-             (declare (type (unsigned-byte 32) a))
-             (unless (= (sass128-sph4-output words a) 0)
-               (when (>= outs 32) (sass128-sph4-refuse +sph4-refused-room+ 0))
-               (shade-iface-output f outs (gfx-code shade-slot clip-distance) c)
-               (setf (aref out-word (* 4 outs)) (+ 1 (ash a -2)))
-               (setq outs (+ outs 1))))))
-       1)
-      (t (sass128-sph4-refuse +sph4-refused-type+ 0)))))
+             (when (= next #xFFFFFFFF) (refuse +sph4-refused-room+ 0))
+             (when (/= next outs) (setq outs next used-var (logior used-var (ash 1 v))))))
+         1)
+        (t (refuse +sph4-refused-type+ 0))))))
 
 (defun sm86-sph4-input (words a)
   (declare (type (simple-array (unsigned-byte 32) (32)) words) (type (unsigned-byte 32) a))
@@ -887,6 +888,16 @@
            (type (simple-array (unsigned-byte 16) (256)) in-map in-scale)
            (type (simple-array (unsigned-byte 16) (128)) out-word out-reg))
   (sass128-sph4-iface words stage f in-map in-scale out-word out-reg))
+
+(defun sm86-sph4-mesh-iface (words stage f in-map in-scale out-word out-reg
+                             otopo max-verts max-prims lx ly lz payload-bytes has-task)
+  (declare (type (simple-array (unsigned-byte 32) (32)) words)
+           (type (unsigned-byte 8) stage) (type shade-iface f)
+           (type (simple-array (unsigned-byte 16) (256)) in-map in-scale)
+           (type (simple-array (unsigned-byte 16) (128)) out-word out-reg)
+           (type (unsigned-byte 32) otopo max-verts max-prims lx ly lz payload-bytes has-task))
+  (sass128-sph4-mesh-iface words stage f in-map in-scale out-word out-reg
+                           otopo max-verts max-prims lx ly lz payload-bytes has-task))
 
 ;;; ---- host-neutral SM86 shader instruction list for runtime translators ----
 

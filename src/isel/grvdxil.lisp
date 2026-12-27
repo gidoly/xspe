@@ -908,7 +908,7 @@
                    (t (isa.dxil:dxil-emit-store-prim-out m (aref *gd-prim-sig* slot) comp (gd-bitcast isa.dxil:+ty-f32+ (gd-val (grv-arg-of x 2)))
                                                          (gd-val (grv-arg-of x 1)))))))
           ((= k (grv-kind "task-emit-mesh"))
-           (if (or (/= *gd-stage* isa.dxil:+dxil-stage-as+) (< (aref *grv-nargs* x) 4))
+           (if (or (/= *gd-stage* isa.dxil:+dxil-stage-as+) (< (aref *grv-nargs* x) 4) (> (grv-imm-of x) 16384))
                (gd-refuse 2 k)
                (isa.dxil:dxil-emit-dispatch-mesh m (gd-val (grv-arg-of x 1)) (gd-val (grv-arg-of x 2)) (gd-val (grv-arg-of x 3)))))
           ((or (= k (grv-kind "image-load")) (= k (grv-kind "image-store")))
@@ -946,7 +946,8 @@
       (setf (isa.dxil::dxm-lds-dwords m) *gd-lds-dwords*)
       (if (= *gd-use-iface* 1)
           (progn
-            (when (and (= stage isa.dxil:+dxil-stage-ms+) (= (shade-mesh-header-ok-p *gd-iface* 0) 0))
+            (when (or (and (= stage isa.dxil:+dxil-stage-ms+) (= (shade-mesh-header-ok-p *gd-iface* 0) 0))
+                      (and (= stage isa.dxil:+dxil-stage-as+) (= (shade-task-header-ok-p *gd-iface*) 0)))
               (gd-refuse 2 0))
             (isa.dxil:dxil-set-mesh-props m *gd-iface*))
           (if (= stage isa.dxil:+dxil-stage-ms+)
@@ -1079,7 +1080,7 @@
                  (let* ((r (wrap 32 (aref *grv-imm* x))) (n (aref *grv-nargs* x)) (args (aref *grv-rg-args* r))) (declare (type u32 r n args))
                    (setf (aref *gd-slot-base* x) *gd-slot-n*)
                    (dotimes (i n) (let ((ty (gd-theta-slot-ty x args i))) (declare (type u32 ty)) (when (/= ty 0) (gd-alloc-slots-for ty))))))))))
-    (when (and (= *grvdxil-why* 0) (= stage isa.dxil:+dxil-stage-gs+) (= *gd-depth-neg-one* 1)) (gd-refuse 2 (grv-kind "output")))
+    (when (and (= *grvdxil-why* 0) (or (= stage isa.dxil:+dxil-stage-gs+) (= stage isa.dxil:+dxil-stage-ms+)) (= *gd-depth-neg-one* 1)) (gd-refuse 2 (grv-kind "output")))
     (when (= *grvdxil-why* 0)
       (cond ((= stage isa.dxil:+dxil-stage-ms+)
              (setq *gd-pos-slot*

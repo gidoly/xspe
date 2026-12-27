@@ -2003,19 +2003,13 @@
           (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+)))))
 
 (defun grvxl-guarded-task-emit (mem guard gx gy gz pay-bytes)
-  "Emit task-emit-mesh predicated by 1-based GUARD -> state node."
+  "Emit task-emit-mesh predicated by 1-based GUARD via select(..., 0) so every path executes a single dominating emit -> state node."
   (declare (type u32 mem guard gx gy gz pay-bytes))
   (if (= guard 0)
       (grv-task-emit-mesh mem gx gy gz pay-bytes)
-      (let ((rt (grv-region-open)))
-        (declare (type u32 rt))
-        (grv-stage 0 (grv-task-emit-mesh mem gx gy gz pay-bytes))
-        (grv-region-close rt 1)
-        (let ((re (grv-region-open)))
-          (declare (type u32 re))
-          (grv-stage 0 mem)
-          (grv-region-close re 1)
-          (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+)))))
+      (let ((p (- guard 1)) (z (grv "const" :imm 0)))
+        (declare (type u32 p z))
+        (grv-task-emit-mesh mem (grv "select" p gx z) (grv "select" p gy z) (grv "select" p gz z) pay-bytes))))
 
 (defun grvxl-harness-copy (hb m0)
   "Emit 1-VGPR theta loop copying all 128 harness words in[0..127] -> out[128..255] -> new state node."

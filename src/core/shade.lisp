@@ -846,15 +846,39 @@
   (declare (type u32 gx gy gz payload-bytes) (ignorable gx gy gz payload-bytes))
   nil)
 
+(defun shade-task-header-ok-p (f)
+  "1 when task/mesh SHADE-IFACE F has valid workgroup size (1..128 invocations, z<=64) and payload (<=16384 bytes), else 0."
+  (declare (type shade-iface f))
+  (let ((lx (sif-mesh-local-size-x f)) (ly (sif-mesh-local-size-y f)) (lz (sif-mesh-local-size-z f))
+        (pb (sif-task-payload-bytes f)))
+    (declare (type u32 lx ly lz pb))
+    (if (and (> lx 0) (<= lx 128) (> ly 0) (<= ly 128) (> lz 0) (<= lz 64)
+             (<= (* (* lx ly) lz) 128) (<= pb 16384))
+        1 0)))
+
 (defun shade-mesh-header-ok-p (f allow-points)
-  "1 when mesh SHADE-IFACE F has valid output topology and explicit 1..256 vertex/primitive bounds, else 0."
+  "1 when mesh SHADE-IFACE F has valid output topology, 1..256 vertex/primitive bounds, and host-safe workgroup/payload, else 0."
   (declare (type shade-iface f) (type u32 allow-points))
   (let ((topo (sif-mesh-out-topo f)) (mv (sif-mesh-max-verts f)) (mp (sif-mesh-max-prims f)))
     (declare (type u32 topo mv mp))
-    (if (and (or (= topo (gfx-code mesh-topo lines)) (= topo (gfx-code mesh-topo triangles))
+    (if (and (= (shade-task-header-ok-p f) 1)
+             (or (= topo (gfx-code mesh-topo lines)) (= topo (gfx-code mesh-topo triangles))
                  (and (= allow-points 1) (= topo (gfx-code mesh-topo points))))
              (> mv 0) (<= mv 256) (> mp 0) (<= mp 256))
         1 0)))
+
+(defun shade-mesh-slot-ok-p (prim-p kind)
+  "1 when SHADE-SLOT KIND is a supported mesh per-vertex (PRIM-P=0) or per-primitive (PRIM-P=1) output, else 0."
+  (declare (type u32 prim-p kind))
+  (if (if (= prim-p 0)
+          (or (= kind (gfx-code shade-slot position)) (= kind (gfx-code shade-slot point-size))
+              (= kind (gfx-code shade-slot varying)))
+          (or (= kind (gfx-code shade-slot mesh-cull-prim)) (= kind (gfx-code shade-slot layer))
+              (= kind (gfx-code shade-slot viewport-index)) (= kind (gfx-code shade-slot varying))))
+      1 0))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(shade-task-header-ok-p shade-mesh-slot-ok-p) :core))
 
 (defun shade-tex-sample (k handle dim lod-kind flags x y z ref lod)
   "component K of texture HANDLE sampled at X Y Z (REF, LOD: above) -> its bits. Here 0"
