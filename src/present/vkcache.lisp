@@ -779,7 +779,7 @@
   (present-vk-merge-wb-overlaps p dst-off address bytes))
 
 (defun present-stage-cbufs (p gfx va-limit max-cbuf-bytes mask0 mask1 fixed-data corner-mask win-used
-                            &optional (mask2 0) (mask3 0))
+                            mask2 mask3)
   "stage active constant banks of GFX (90 entries across 5 groups of 18: VS=0, TCS=1, TES=2, FS=4 masked by
    MASK0/MASK2/MASK3/MASK1) and optional global-memory windows (*PRESENT-WIN-ADDR*/*PRESENT-WIN-SIZE* when WIN-USED /= 0)
    into a 16 MiB storage-buffer-aligned upload window, optionally writing fixed point-size/alpha-ref words (308..309) and
@@ -1000,7 +1000,7 @@
                                 (when (= (gfx-win-wb-count) 0)
                                   (return-from present-stage-cbufs
                                     (present-stage-cbufs p gfx va-limit max-cbuf-bytes mask0 mask1
-                                                         fixed-data corner-mask win-used)))
+                                                         fixed-data corner-mask win-used mask2 mask3)))
                                 (return-from present-stage-cbufs (values 0 0)))
                               (gfx-win-wb-note-direct-bind sz32))
                              ((= (gfx-win-wb-overlaps-p address sz32) 1)
@@ -1012,7 +1012,7 @@
                                 (when (= (gfx-win-wb-count) 0)
                                   (return-from present-stage-cbufs
                                     (present-stage-cbufs p gfx va-limit max-cbuf-bytes mask0 mask1
-                                                         fixed-data corner-mask win-used)))
+                                                         fixed-data corner-mask win-used mask2 mask3)))
                                 (return-from present-stage-cbufs (values 0 0)))
                               (gfx-win-wb-note-direct-bind sz32))
                              (t
@@ -1058,7 +1058,7 @@
                             (when (= (gfx-win-wb-count) 0)
                               (return-from present-stage-cbufs
                                 (present-stage-cbufs p gfx va-limit max-cbuf-bytes mask0 mask1
-                                                     fixed-data corner-mask win-used)))
+                                                     fixed-data corner-mask win-used mask2 mask3)))
                             (return-from present-stage-cbufs (values 0 0)))
                           (gfx-win-wb-note-direct-bind sz32))
                         (progn
@@ -1070,7 +1070,7 @@
                               (when (= (gfx-win-wb-count) 0)
                                 (return-from present-stage-cbufs
                                   (present-stage-cbufs p gfx va-limit max-cbuf-bytes mask0 mask1
-                                                       fixed-data corner-mask win-used)))
+                                                       fixed-data corner-mask win-used mask2 mask3)))
                               (return-from present-stage-cbufs (values 0 0)))
                             (gfx-win-wb-note-direct-bind sz32))))
                     (when (and (/= *present-stage-record-wb* 0) (< rec-n 32))
