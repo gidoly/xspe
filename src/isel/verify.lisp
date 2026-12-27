@@ -759,7 +759,7 @@
                                                      :call))
                                                   ((eq (caar w) :call-arg)
                                                    (ldb (byte (fourth (car w)) 0) (apply fn host-view vals)))
-                                                  (t (apply fn host-view vals)))))
+                                                  (t (let ((core:*shade-atomic-readonly* t)) (apply fn host-view vals))))))
                      (trapped *host-trapped*))
                 (when (and (not (member :none results)) (apply guard-fn host-view vals))
                   (incf applied)

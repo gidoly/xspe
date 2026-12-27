@@ -323,6 +323,10 @@
 (defconstant +ins-br+          11)
 (defconstant +ins-br-cond+     12)
 (defconstant +ins-gep+         13)
+(defconstant +ins-atomicrmw+   14)
+(defconstant +ins-cmpxchg+     15)
+(defconstant +func-inst-cmpxchg-old+ 37) ; LLVM 3.7 LLVMBitCodes.h FUNC_CODE_INST_CMPXCHG_OLD (returns i32)
+(defconstant +func-inst-atomicrmw+   38) ; LLVM 3.7 LLVMBitCodes.h FUNC_CODE_INST_ATOMICRMW
 (defconstant +func-inst-gep+   43) ; LLVM 3.7 LLVMBitCodes.h FUNC_CODE_INST_GEP
 
 ;; Value reference encoding in buffered ops:
@@ -993,6 +997,20 @@
   (declare (type dxil-module m) (type (unsigned-byte 32) ptr-vref val-vref))
   (setf (dxm-has-ext m) 1)
   (dxil-push-ins m +ins-store+ 0 +ty-void+ 0 2 ptr-vref val-vref 0 0 0 0 0 0 0))
+
+(defun dxil-emit-lds-atomic-binop (m ptr-vref op val-vref)
+  "Emit LLVM 3.7 atomicrmw (OP 0..8 matching DXIL atomicBinOp) on groupshared i32 addrspace(3)* PTR-VREF -> old i32."
+  (declare (type dxil-module m) (type (unsigned-byte 32) ptr-vref op val-vref))
+  (setf (dxm-has-ext m) 1)
+  (let ((rmw (case op (0 1) (1 3) (2 5) (3 6) (4 8) (5 7) (6 10) (7 9) (t 0))))
+    (declare (type (unsigned-byte 32) rmw))
+    (dxil-push-ins m +ins-atomicrmw+ rmw +ty-i32+ 1 2 ptr-vref val-vref 0 0 0 0 0 0 0)))
+
+(defun dxil-emit-lds-atomic-cas (m ptr-vref cmp-vref val-vref)
+  "Emit LLVM 3.7 cmpxchg (old i32 form) on groupshared i32 addrspace(3)* PTR-VREF -> old i32."
+  (declare (type dxil-module m) (type (unsigned-byte 32) ptr-vref cmp-vref val-vref))
+  (setf (dxm-has-ext m) 1)
+  (dxil-push-ins m +ins-cmpxchg+ 0 +ty-i32+ 1 3 ptr-vref cmp-vref val-vref 0 0 0 0 0 0))
 
 (defun dxil-emit-br (m bb-idx)
   (declare (type dxil-module m) (type (unsigned-byte 32) bb-idx))
@@ -3518,6 +3536,19 @@
              (let ((p (dxil-resolve-vref m (aref (dxm-ins-args m) base) cst-base))
                    (v (dxil-resolve-vref m (aref (dxm-ins-args m) (+ base 1)) cst-base)))
                (dxil-rec4 m +func-inst-store+ (- cur p) (- cur v) 3 0)))
+            ((= kind +ins-atomicrmw+)
+             (let ((p (dxil-resolve-vref m (aref (dxm-ins-args m) base) cst-base))
+                   (v (dxil-resolve-vref m (aref (dxm-ins-args m) (+ base 1)) cst-base)))
+               (dxil-rec-hdr m +func-inst-atomicrmw+ 6)
+               (dxil-rec-op m (- cur p)) (dxil-rec-op m (- cur v)) (dxil-rec-op m op)
+               (dxil-rec-op m 0) (dxil-rec-op m 2) (dxil-rec-op m 1)))
+            ((= kind +ins-cmpxchg+)
+             (let ((p (dxil-resolve-vref m (aref (dxm-ins-args m) base) cst-base))
+                   (c (dxil-resolve-vref m (aref (dxm-ins-args m) (+ base 1)) cst-base))
+                   (v (dxil-resolve-vref m (aref (dxm-ins-args m) (+ base 2)) cst-base)))
+               (dxil-rec-hdr m +func-inst-cmpxchg-old+ 6)
+               (dxil-rec-op m (- cur p)) (dxil-rec-op m (- cur c)) (dxil-rec-op m (- cur v))
+               (dxil-rec-op m 0) (dxil-rec-op m 2) (dxil-rec-op m 1)))
             ((= kind +ins-br+)
              (dxil-rec1 m +func-inst-br+ (aref (dxm-ins-args m) base)))
             ((= kind +ins-br-cond+)

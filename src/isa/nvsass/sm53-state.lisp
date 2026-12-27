@@ -102,10 +102,10 @@
   (exc 0 :type (unsigned-byte 8)))       ; a lane's exception, left for the run loop
 
 ;;; what the lanes share: the constant buffers and the block's shared memory
-(declaim (type (simple-array (unsigned-byte 32) (524288)) *sm53-cb*)
-         (type (simple-array (unsigned-byte 32) (12288)) *sm53-shared*))
+(declaim (type (simple-array (unsigned-byte 32) (524288)) *sm53-cb*))
 (defvar *sm53-cb* (make-array (* 32 16384) :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *sm53-shared* (make-array 12288 :element-type '(unsigned-byte 32) :initial-element 0))
+(setq core:*shade-shared-words* +shared-words+)
+(core:define-shade-global-ea)
 
 ;;; the bound texture handles (tex.lisp): word i is c[tex-bank][4 i], the handle of a texture instruction's OFFSET i,
 ;;; tex-bank the constant buffer that the draw or the launch names for them (SET_BINDLESS_TEXTURE). The draw
@@ -194,7 +194,7 @@
   `(aref *sm53-cb* (+ (* ,bank +cb-words+) (wrap 14 (ash ,offset -2)))))
 
 ;;; shared memory (a word index, wrapped to the array) and the lane's local memory
-(defmacro shared-word (i) `(aref *sm53-shared* (mod ,i +shared-words+)))
+(defmacro shared-word (i) `(aref core:*shade-shared* (mod ,i core:*shade-shared-words*)))
 (defmacro local-word (i) `(smem-read sm53-local 14 32 (ash (logand ,i #xFFF) 2) :le))
 
 ;;; the second operand of the _R, _C and _I forms (emit_int.c shader_integer_right):

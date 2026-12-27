@@ -328,7 +328,7 @@
 (defmacro smem-read (slot bits n ea &optional (order :le) &environment env)
   (when (eq order :word)
     (return-from smem-read
-      `(aref ,slot (mod (ash (wrap 32 ,ea) -2) (length ,slot)))))
+      `(aref ,slot (mod (ash (wrap 32 ,ea) -2) ,(if (eq slot 'core:*shade-shared*) 'core:*shade-shared-words* `(length ,slot))))))
   (let ((mask (1- (ash 1 bits)))
         (k (floor n 8))
         (be (eq (mem-order-key order env) :be))
@@ -348,7 +348,7 @@
     (return-from smem-write (if hook `(,hook cpu ,ea ,value) nil)))
   (when (eq order :word)
     (return-from smem-write
-      `(progn (setf (aref ,slot (mod (ash (wrap 32 ,ea) -2) (length ,slot))) (wrap 32 ,value)) nil)))
+      `(progn (setf (aref ,slot (mod (ash (wrap 32 ,ea) -2) ,(if (eq slot 'core:*shade-shared*) 'core:*shade-shared-words* `(length ,slot)))) (wrap 32 ,value)) nil)))
   (let ((mask (1- (ash 1 bits)))
         (k (floor n 8))
         (be (eq (mem-order-key order env) :be))

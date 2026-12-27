@@ -90,15 +90,23 @@
           ,@(when write-old-p `((set-reg gpr rd old)))))
        (t (raise :not-described)))))
 
-(defmacro sass128-shared-atomic (a-form)
+;; UNVERIFIED: SM86 global/shared integer atomics lowered via core:shade-atomic-global/shared; untested on retail Switch 2 hardware.
+(defmacro sm86-atomic-op ()
+  `(case how (0 0) (1 (if (= kind 1) 4 6)) (2 (if (= kind 1) 5 7)) (5 1) (6 2) (7 3) (t 8)))
+
+(defmacro sass128-shared-atomic (a-form &optional is-sm89)
   `(if (not (sass128-atomic-int-ok-p kind how))
        (raise :not-described)
-       (let* ((idx (ash ,a-form -2))
-              (v (reg gpr data))
-              (old (shared-word idx))
-              (new (sass128-atomic-int-step how kind old v)))
-         (setf (shared-word idx) new)
-         (set-reg gpr rd old))))
+       ,(if is-sm89
+            `(let* ((idx (ash ,a-form -2))
+                    (v (reg gpr data))
+                    (old (shared-word idx))
+                    (new (sass128-atomic-int-step how kind old v)))
+               (setf (shared-word idx) new)
+               (set-reg gpr rd old))
+            `(if (= rd 255)
+                 (shade-atomic-shared-void (sm86-atomic-op) ,a-form (reg gpr data))
+                 (set-reg gpr rd (shade-atomic-shared (sm86-atomic-op) ,a-form (reg gpr data)))))))
 
 ;;; ---- SM86 load/store helpers ------------------------------------------------
 
@@ -360,7 +368,7 @@
   "Define global, shared, local memory, and atomic semantics for 128-bit NVSASS model ISA."
   (let* ((isa-sym (%sass128-sym isa))
          (is-sm89 (eq isa-sym 'sm89))
-         (shared (%sass128-gvar isa-sym "-SHARED"))
+         (shared (if (eq isa-sym 'sm89) (%sass128-gvar isa-sym "-SHARED") 'core:*shade-shared*))
          (local-slot (%sass128-sym isa-sym "-LOCAL"))
          (def-mac (%sass128-sym "DEF" isa-sym)))
     `(progn
@@ -459,13 +467,27 @@
        (,def-mac atomg (:doc "ATOMG: global memory atomic")
          (sass128-global-atomic (sass128-atom-global-addr e ur e) t ,is-sm89))
        (,def-mac atomg-nou (:doc "ATOMG.NOU: global memory atomic without uniform register")
-         (sass128-global-atomic (sass128-atom-global-addr e nil 0) t ,is-sm89))
+         ,(if is-sm89
+              `(sass128-global-atomic (sass128-atom-global-addr e nil 0) t t)
+              `(if (and (= e 1) (or (= kind 0) (= kind 1)))
+                   (if (not (sass128-atomic-int-ok-p kind how))
+                       (raise :not-described)
+                       (if (= rd 255)
+                           (shade-atomic-global-void (sm86-atomic-op) (reg gpr ra) (reg gpr (min 255 (+ ra 1))) (wrap 32 (sext 24 offset)) (reg gpr data))
+                           (set-reg gpr rd (shade-atomic-global (sm86-atomic-op) (reg gpr ra) (reg gpr (min 255 (+ ra 1))) (wrap 32 (sext 24 offset)) (reg gpr data)))))
+                   (sass128-global-atomic (sass128-atom-global-addr e nil 0) t nil))))
        (,def-mac red (:doc "RED: global memory atomic reduction")
-         (sass128-global-atomic (sass128-atom-global-addr e (if (= b91 1) ur 63) e) nil ,is-sm89))
+         ,(if is-sm89
+              `(sass128-global-atomic (sass128-atom-global-addr e (if (= b91 1) ur 63) e) nil t)
+              `(if (and (= e 1) (= b91 0) (or (= kind 0) (= kind 1)))
+                   (if (not (sass128-atomic-int-ok-p kind how))
+                       (raise :not-described)
+                       (shade-atomic-global-void (sm86-atomic-op) (reg gpr ra) (reg gpr (min 255 (+ ra 1))) (wrap 32 (sext 24 offset)) (reg gpr data)))
+                   (sass128-global-atomic (sass128-atom-global-addr e (if (= b91 1) ur 63) e) nil nil))))
        (,def-mac atoms (:doc "ATOMS: shared memory atomic")
-         (sass128-shared-atomic (sass128-atom-stack-addr b91 ur)))
+         (sass128-shared-atomic (sass128-atom-stack-addr b91 ur) ,is-sm89))
        (,def-mac atoms-nou (:doc "ATOMS.NOU: shared memory atomic without uniform form")
-         (sass128-shared-atomic (sass128-atom-stack-addr b91 ur)))
+         (sass128-shared-atomic (sass128-atom-stack-addr b91 ur) ,is-sm89))
        (,def-mac atoms-popc-inc (:doc "ATOMS.POPC.INC: shared memory warp population count increment")
          (let* ((idx (ash (sass128-atom-stack-addr nil 63) -2))
                 (old (shared-word idx)))

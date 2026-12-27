@@ -356,6 +356,11 @@
 (defgrv-kind "task-emit-mesh" () :state :effect t :fold nil :cse nil 0)                                         ; operands s gx gy gz; dispatch (gx, gy, gz) mesh workgroups with task payload; IMM = payload bytes
 (defgrv-kind "image-atomic" () :tuple :uniform :never :effect t :fold nil :cse nil 0)                           ; operands s u v w val; IMM = slot | fmt<<8 | dim<<16 | aop<<20; out 0 = old u32, out 1 = state
 (defgrv-kind "ballot" (p) :u32 :uniform :never :fold nil :cse nil 0)                                            ; 32-lane sub-warp ballot of P /= 0
+;; generalized 32-bit global and workgroup-shared integer atomics (declared last: earlier kind numbers stay fixed)
+(defgrv-kind "atomic-binop" () :tuple :uniform :never :effect t :fold nil :cse nil 0)                           ; IMM = binding | (op << 8) (op 0..8: add/and/or/xor/smin/smax/umin/umax/exch)
+(defgrv-kind "atomic-cas" () :tuple :uniform :never :effect t :fold nil :cse nil 0)                             ; IMM = binding; operands s.. a cmp val; out 0 = old u32, out k+1 = state k
+(defgrv-kind "lds-atomic-binop" () :tuple :uniform :never :effect t :fold nil :cse nil 0)                       ; IMM = op (0..8); operands s a v; out 0 = old u32, out 1 = state
+(defgrv-kind "lds-atomic-cas" () :tuple :uniform :never :effect t :fold nil :cse nil 0)                         ; IMM = 0; operands s a cmp v; out 0 = old u32, out 1 = state
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun grv-kind-prop (name key) (getf (rest (gethash name *grv-kinds-by-name*)) key))
@@ -1223,6 +1228,38 @@
   (grv-stage (+ n 1) v)
   (grv-make-n (grv-kind "atomic-or") +grv-tuple+ binding (+ n 2)))
 
+(defun grv-atomic-binop (binding op n a v)
+  "32-bit global atomic binop OP (0..8) of V at byte address A of BINDING on N staged states -> tuple node."
+  (declare (type u32 binding op n a v))
+  (grv-stage n a)
+  (grv-stage (+ n 1) v)
+  (grv-make-n (grv-kind "atomic-binop") +grv-tuple+ (logior (logand binding #xFF) (ash (logand op 15) 8)) (+ n 2)))
+
+(defun grv-atomic-cas (binding n a cmp v)
+  "32-bit global atomic CAS of CMP->V at byte address A of BINDING on N staged states -> tuple node."
+  (declare (type u32 binding n a cmp v))
+  (grv-stage n a)
+  (grv-stage (+ n 1) cmp)
+  (grv-stage (+ n 2) v)
+  (grv-make-n (grv-kind "atomic-cas") +grv-tuple+ (logand binding #xFF) (+ n 3)))
+
+(defun grv-lds-atomic-binop (s op a v)
+  "32-bit workgroup-shared atomic binop OP (0..8) of V at byte address A -> tuple node (out 0 old, out 1 state)."
+  (declare (type u32 s op a v))
+  (grv-stage 0 s)
+  (grv-stage 1 a)
+  (grv-stage 2 v)
+  (grv-make-n (grv-kind "lds-atomic-binop") +grv-tuple+ (logand op 15) 3))
+
+(defun grv-lds-atomic-cas (s a cmp v)
+  "32-bit workgroup-shared atomic CAS of CMP->V at byte address A -> tuple node (out 0 old, out 1 state)."
+  (declare (type u32 s a cmp v))
+  (grv-stage 0 s)
+  (grv-stage 1 a)
+  (grv-stage 2 cmp)
+  (grv-stage 3 v)
+  (grv-make-n (grv-kind "lds-atomic-cas") +grv-tuple+ 0 4))
+
 ;;; ---- passes
 
 (defun grv-live-mark (x)
@@ -1708,12 +1745,22 @@
 (defun grv-has-store-p (binding)
   "1 when any live store or global atomic node in the active grv graph targets storage BINDING, else 0."
   (declare (type u32 binding))
-  (let ((sk (grv-kind "store")) (aa (grv-kind "atomic-add")) (an (grv-kind "atomic-and")) (ao (grv-kind "atomic-or")) (found 0))
-    (declare (type u32 sk aa an ao found))
+  (let ((sk (grv-kind "store"))
+        (aa (grv-kind "atomic-add"))
+        (ao (grv-kind "atomic-or"))
+        (an (grv-kind "atomic-and"))
+        (ab (grv-kind "atomic-binop"))
+        (ac (grv-kind "atomic-cas"))
+        (found 0))
+    (declare (type u32 sk aa ao an ab ac found))
     (dotimes (x *grv-n*)
-      (when (and (grv-live-p x) (= (aref *grv-imm* x) binding)
-                 (let ((k (aref *grv-kind* x))) (or (= k sk) (= k aa) (= k an) (= k ao))))
-        (setq found 1)))
+      (when (grv-live-p x)
+        (let ((k (aref *grv-kind* x)))
+          (declare (type u32 k))
+          (when (or (and (= k sk) (= (aref *grv-imm* x) binding))
+                    (and (or (= k aa) (= k ao) (= k an) (= k ab) (= k ac))
+                         (= (logand (aref *grv-imm* x) #xFF) binding)))
+            (setq found 1)))))
     found))
 
 (defun grvxl-subword-store (wb cur byte-off lane-addr val bits)
@@ -2054,6 +2101,125 @@
       (grv-region-close re 1)
       (grv-out (grv-gamma active rt re) 0 +grv-state+))))
 
+(declaim (type u32 *grvxl-atomic-mem*))
+(defparameter *grvxl-atomic-mem* 0 "updated state node from the latest GRVXL-WINDOW-ATOMIC64 or GRVXL-LDS-ATOMIC call")
+
+(defun grvxl-window-atomic64 (mem guard op lo hi off val &optional (cmp 0) (cas-p 0))
+  "Emit 32-bit global atomic (binop OP 0..8 or CAS when CAS-P=1) to 64-bit byte address (LO+(HI<<32)+sext32(OFF))
+   against descriptor table at words 310.. in binding 1. Sets *GRVXL-ATOMIC-MEM* -> old u32 node."
+  (declare (type u32 mem guard op lo hi off val cmp cas-p))
+  (let* ((c0 (grv "const" :imm 0))
+         (c1 (grv "const" :imm 1))
+         (c2 (grv "const" :imm 2))
+         (c3 (grv "const" :imm 3))
+         (c31 (grv "const" :imm 31))
+         (c32 (grv "const" :imm 32))
+         (sum-lo (grv "add" lo off))
+         (carry (grv "select" (grv "ult" sum-lo lo) c1 c0))
+         (off-hi (grv "asr" off c31))
+         (alo (grv "and" sum-lo (grv "const" :imm #xFFFFFFFC)))
+         (ahi (grv "add" (grv "add" hi off-hi) carry))
+         (raw-n (grvxl-storage-at (grv "const" :imm 310)))
+         (cnt (grv "select" (grv "ult" raw-n c32) raw-n c32))
+         (has-any (grv "ne" cnt c0))
+         (active (if (= guard 0) has-any (grv "band" (- guard 1) has-any)))
+         (rt (grv-region-open)))
+    (declare (type u32 c0 c1 c2 c3 c31 c32 sum-lo carry off-hi alo ahi raw-n cnt has-any active rt))
+    (let* ((r (grv-theta-open 4))
+           (k (grv-arg r 0 +grv-u32+))
+           (cur (grv-arg r 1 +grv-state+))
+           (done (grv-arg r 2 +grv-u32+))
+           (old (grv-arg r 3 +grv-u32+))
+           (base (grv "add" (grv "const" :imm 312) (grv "shl" k c2)))
+           (blo (grvxl-storage-at base))
+           (bhi (grvxl-storage-at (grv "add" base c1)))
+           (bsz (grvxl-storage-at (grv "add" base c2)))
+           (bfirst (grvxl-storage-at (grv "add" base c3)))
+           (dlo (grv "sub" alo blo))
+           (brw (grv "select" (grv "ult" alo blo) c1 c0))
+           (dhi (grv "sub" (grv "sub" ahi bhi) brw))
+           (hit (grv "band" (grv "eq" dhi c0) (grv "ult" dlo bsz)))
+           (take (grv "band" (grv "eq" done c0) hit))
+           (widx (grv "add" bfirst (grv "shr" dlo c2)))
+           (byte-off (grv "shl" widx c2))
+           (rht (grv-region-open))
+           (an (progn (grv-stage 0 cur)
+                      (if (= cas-p 1)
+                          (grv-atomic-cas 1 1 byte-off cmp val)
+                          (grv-atomic-binop 1 op 1 byte-off val))))
+           (st1 (grv-out an 1 +grv-state+))
+           (ov1 (grv-out an 0 +grv-u32+)))
+      (declare (type u32 r k cur done old base blo bhi bsz bfirst dlo brw dhi hit take widx byte-off rht an st1 ov1))
+      (grv-stage 0 st1) (grv-stage 1 ov1)
+      (grv-region-close rht 2)
+      (let ((rhe (grv-region-open)))
+        (declare (type u32 rhe))
+        (grv-stage 0 cur) (grv-stage 1 old)
+        (grv-region-close rhe 2)
+        (let* ((gh (grv-gamma take rht rhe))
+               (ncur (grv-out gh 0 +grv-state+))
+               (nold (grv-out gh 1 +grv-u32+))
+               (ndone (grv "select" take c1 done))
+               (nk (grv "add" k c1))
+               (rep (grv "band" (grv "eq" ndone c0) (grv "ult" nk cnt))))
+          (declare (type u32 gh ncur nold ndone nk rep))
+          (grv-stage 0 nk) (grv-stage 1 ncur) (grv-stage 2 ndone) (grv-stage 3 nold) (grv-stage 4 rep)
+          (grv-region-close r 5)
+          (grv-stage 0 c0) (grv-stage 1 mem) (grv-stage 2 c0) (grv-stage 3 c0)
+          (let* ((th (grv-theta r 4))
+                 (rmem (grv-out th 1 +grv-state+))
+                 (rold (grv-out th 3 +grv-u32+)))
+            (declare (type u32 th rmem rold))
+            (grv-stage 0 rmem) (grv-stage 1 rold)
+            (grv-region-close rt 2)))))
+    (let ((re (grv-region-open)))
+      (declare (type u32 re))
+      (grv-stage 0 mem) (grv-stage 1 c0)
+      (grv-region-close re 2)
+      (let ((g (grv-gamma active rt re)))
+        (declare (type u32 g))
+        (setq *grvxl-atomic-mem* (grv-out g 0 +grv-state+))
+        (grv-out g 1 +grv-u32+)))))
+
+(defun grvxl-lds-atomic (mem guard op addr val &optional (cmp 0) (cas-p 0))
+  "Emit 32-bit workgroup-shared atomic (binop OP 0..8 or CAS when CAS-P=1) at byte ADDR, predicated by 1-based GUARD.
+   Sets *GRVXL-ATOMIC-MEM* -> old u32 node."
+  (declare (type u32 mem guard op addr val cmp cas-p))
+  (let ((a (grv "and" addr (grv "const" :imm #xFFFFFFFC))))
+    (declare (type u32 a))
+    (if (= guard 0)
+        (let ((an (if (= cas-p 1) (grv-lds-atomic-cas mem a cmp val) (grv-lds-atomic-binop mem op a val))))
+          (declare (type u32 an))
+          (setq *grvxl-atomic-mem* (grv-out an 1 +grv-state+))
+          (grv-out an 0 +grv-u32+))
+        (let* ((c0 (grv "const" :imm 0))
+               (rt (grv-region-open))
+               (an (if (= cas-p 1) (grv-lds-atomic-cas mem a cmp val) (grv-lds-atomic-binop mem op a val))))
+          (declare (type u32 c0 rt an))
+          (grv-stage 0 (grv-out an 1 +grv-state+))
+          (grv-stage 1 (grv-out an 0 +grv-u32+))
+          (grv-region-close rt 2)
+          (let ((re (grv-region-open)))
+            (declare (type u32 re))
+            (grv-stage 0 mem) (grv-stage 1 c0)
+            (grv-region-close re 2)
+            (let ((g (grv-gamma (- guard 1) rt re)))
+              (declare (type u32 g))
+              (setq *grvxl-atomic-mem* (grv-out g 0 +grv-state+))
+              (grv-out g 1 +grv-u32+)))))))
+
+(defun grvxl-atomic (mem guard lds-p op-ref a-ref hi-ref off-ref val-ref cmp-ref cas-p)
+  "Validate 1-based OP-REF (const 0..8 when CAS-P=0) and emit global (LDS-P=0) or shared (LDS-P=1) atomic; returns old u32 node or +GRV-NONE+."
+  (declare (type u32 mem guard lds-p op-ref a-ref hi-ref off-ref val-ref cmp-ref cas-p))
+  (if (and (= cas-p 0) (or (/= (aref *grv-kind* (- op-ref 1)) (grv-kind "const")) (>= (grv-imm-of (- op-ref 1)) 9)))
+      +grv-none+
+      (let ((op (if (= cas-p 1) 0 (grv-imm-of (- op-ref 1))))
+            (c (if (= cas-p 1) (- cmp-ref 1) 0)))
+        (declare (type u32 op c))
+        (if (= lds-p 1)
+            (grvxl-lds-atomic mem guard op (- a-ref 1) (- val-ref 1) c cas-p)
+            (grvxl-window-atomic64 mem guard op (- a-ref 1) (- hi-ref 1) (- off-ref 1) (- val-ref 1) c cas-p)))))
+
 (defun grvxl-corner-coord (slot axis v)
   "Scale normalized f32 coordinate V on AXIS (0 x, 1 y) by corner SLOT's share and clamp to edge."
   (declare (type u32 slot axis v))
@@ -2229,6 +2395,33 @@
   (defvar *grv-gpu-window-tiles* nil)
   (defvar *grv-gpu-window64-tiles* nil)
 
+  (defun grv-gpu-int-extra-tiles ()
+    "Host-neutral bounded bitfield, min/max, mulhi, quad/warp, and vertex-input tiles."
+    (append
+     (list
+      (list :op "ubfe" :rkind :u32 :params '(a o w) :okinds '(:u32 :u32 :u32) :lanes 1
+            :body '(if (or (= w 0) (> o 31) (> w 31) (> (+ o w) 32)) (undefined 32) (bit-field a o w)))
+      (list :op "ibfe" :rkind :u32 :params '(a o w) :okinds '(:u32 :u32 :u32) :lanes 1
+            :body '(if (or (= w 0) (> o 31) (> w 31) (> (+ o w) 32)) (undefined 32) (wrap 32 (sext w (bit-field a o w)))))
+      (list :op :ubfe32 :rkind :u32 :params '(a o w) :okinds '(:u32 :u32 :u32) :lanes 1
+            :body '(if (> (+ o w) 32) (undefined 32) (bit-field a o w)))
+      (list :op :ibfe32 :rkind :u32 :params '(a o w) :okinds '(:u32 :u32 :u32) :lanes 1
+            :body '(if (> (+ o w) 32) (undefined 32) (if (= w 0) 0 (wrap 32 (sext w (bit-field a o w))))))
+      (list :op :umin :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1 :body '(min a b))
+      (list :op :umax :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1 :body '(max a b))
+      (list :op :smin :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1 :body '(wrap 32 (min (sext 32 a) (sext 32 b))))
+      (list :op :smax :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1 :body '(wrap 32 (max (sext 32 a) (sext 32 b))))
+      (list :op :bfi :rkind :u32 :params '(base ins off cnt) :okinds '(:u32 :u32 :u32 :u32) :lanes 1
+            :body '(if (> (+ off cnt) 32) (undefined 32) (dpb ins (byte cnt off) base)))
+      (list :op :umulhi :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1 :body '(bit-field (* a b) 32 32))
+      (list :op :smulhi :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1 :body '(bit-field (* (sext 32 a) (sext 32 b)) 32 32)))
+     (loop for dir below 3 collect (list :op (list :quad :swap dir) :rkind :u32 :params '(x) :okinds '(:u32) :lanes 1 :body `(shade-quad-swap x ,dir)))
+     (loop for idx below 4 collect (list :op (list :quad :bcast idx) :rkind :u32 :params '(x) :okinds '(:u32) :lanes 1 :body `(shade-quad-bcast x ,idx)))
+     (list (list :op :shfl :rkind :u32 :params '(x src) :okinds '(:u32 :u32) :lanes 1 :body '(shade-warp-shfl x src))
+           (list :op :input-v :rkind :u32 :params '(word vert) :okinds '(:u32 :u32) :lanes 1 :body '(shade-input-v word vert))
+           (list :op :ballot :rkind :u32 :params '(p) :okinds '(:u32) :lanes 1 :body '(shade-warp-ballot p))
+           (list :op :warp-active :rkind :u32 :params '() :okinds '() :lanes 1 :body '(shade-warp-active)))))
+
   (defun grv-gpu-window-tiles ()
     "Host-neutral 32-bit word-aligned global and per-invocation local loads/stores, barriers, and GS emit/cut."
     (or *grv-gpu-window-tiles*
@@ -2242,7 +2435,11 @@
                     (list :op '(:window :lds-load) :rkind :u32 :params '(addr) :okinds '(:u32) :lanes 1 :body '(smem-read 32 (logand (wrap 32 addr) #xFFFFFFFC) 16))
                     (list :op '(:window :lds-store) :rkind :effect :params '(addr value) :okinds '(:u32 :u32) :lanes 1 :body '(smem-write 32 (logand (wrap 32 addr) #xFFFFFFFC) (wrap 32 value) 16))
                     (list :op '(:window :barrier) :rkind :effect :params '() :okinds '() :lanes 1 :body '(smem-write 32 0 0 1))
-                    (list :op '(:window :gs-out) :rkind :effect :params '(stream flags) :okinds '(:u32 :u32) :lanes 1 :body '(smem-write 32 stream flags 2))))))
+                    (list :op '(:window :gs-out) :rkind :effect :params '(stream flags) :okinds '(:u32 :u32) :lanes 1 :body '(smem-write 32 stream flags 2))
+                    (list :op '(:window :lds-atomic) :rkind :u32 :params '(op addr val) :okinds '(:u32 :u32 :u32) :lanes 1 :body '(shade-atomic-shared op addr val))
+                    (list :op '(:window :lds-atomic-v) :rkind :effect :params '(op addr val) :okinds '(:u32 :u32 :u32) :lanes 1 :body '(shade-atomic-shared-void op addr val))
+                    (list :op '(:window :lds-atomic-cas) :rkind :u32 :params '(addr cmp val) :okinds '(:u32 :u32 :u32) :lanes 1 :body '(shade-atomic-shared-cas addr cmp val))
+                    (list :op '(:window :lds-atomic-cas-v) :rkind :effect :params '(addr cmp val) :okinds '(:u32 :u32 :u32) :lanes 1 :body '(shade-atomic-shared-cas-void addr cmp val))))))
 
   (defun grv-gpu-window64-tiles ()
     "Host-neutral 64-bit global loads/stores (split 32-bit lo/hi + signed offset; 8/16-bit stores atomic)."
@@ -2252,7 +2449,11 @@
                     (list :op '(:window :store64) :rkind :effect :params '(lo hi off value) :okinds '(:u32 :u32 :u32 :u32) :lanes 1 :body '(le-store 32 (logand (wrap 64 (+ (logior (wrap 32 lo) (ash (wrap 32 hi) 32)) (sext 32 off))) #xFFFFFFFFFFFFFFFC) (wrap 32 value)))
                     (list :op '(:window :store64-8) :rkind :effect :params '(lo hi off value) :okinds '(:u32 :u32 :u32 :u32) :lanes 1 :body '(le-store 8 (wrap 64 (+ (logior (wrap 32 lo) (ash (wrap 32 hi) 32)) (sext 32 off))) (wrap 8 value)))
                     (list :op '(:window :store64-16) :rkind :effect :params '(lo hi off value) :okinds '(:u32 :u32 :u32 :u32) :lanes 1 :body '(le-store 16 (wrap 64 (+ (logior (wrap 32 lo) (ash (wrap 32 hi) 32)) (sext 32 off))) (wrap 16 value)))
-                    (list :op '(:window :store64-16a) :rkind :effect :params '(lo hi off value) :okinds '(:u32 :u32 :u32 :u32) :lanes 1 :body '(le-store 16 (logand (wrap 64 (+ (logior (wrap 32 lo) (ash (wrap 32 hi) 32)) (sext 32 off))) #xFFFFFFFFFFFFFFFE) (wrap 16 value)))))))
+                    (list :op '(:window :store64-16a) :rkind :effect :params '(lo hi off value) :okinds '(:u32 :u32 :u32 :u32) :lanes 1 :body '(le-store 16 (logand (wrap 64 (+ (logior (wrap 32 lo) (ash (wrap 32 hi) 32)) (sext 32 off))) #xFFFFFFFFFFFFFFFE) (wrap 16 value)))
+                    (list :op '(:window :atomic64) :rkind :u32 :params '(op lo hi off val) :okinds '(:u32 :u32 :u32 :u32 :u32) :lanes 1 :body '(shade-atomic-global op lo hi off val))
+                    (list :op '(:window :atomic64-v) :rkind :effect :params '(op lo hi off val) :okinds '(:u32 :u32 :u32 :u32 :u32) :lanes 1 :body '(shade-atomic-global-void op lo hi off val))
+                    (list :op '(:window :atomic64-cas) :rkind :u32 :params '(lo hi off cmp val) :okinds '(:u32 :u32 :u32 :u32 :u32) :lanes 1 :body '(shade-atomic-global-cas lo hi off cmp val))
+                    (list :op '(:window :atomic64-cas-v) :rkind :effect :params '(lo hi off cmp val) :okinds '(:u32 :u32 :u32 :u32 :u32) :lanes 1 :body '(shade-atomic-global-cas-void lo hi off cmp val))))))
 
   (defparameter *grv-gpu-mesh-tiles* nil)
   (defun grv-gpu-mesh-tiles ()
@@ -2284,7 +2485,8 @@
                 grv-arm grv-node grv grv-root grv-stage grv-make-n grv-region-open grv-region-close grv-result
                 +grv-dropped+ grv-region-into grv-gamma grv-theta-open grv-arg grv-theta grv-out grv-image-store
                 grv-mesh-emit-prim grv-task-emit-mesh
-                grv-join grv-sample grv-sample-reads grv-barrier grv-atomic-add grv-atomic-and grv-atomic-or grv-live-mark
+                grv-join grv-sample grv-sample-reads grv-barrier grv-atomic-add grv-atomic-and grv-atomic-or
+                grv-atomic-binop grv-atomic-cas grv-lds-atomic-binop grv-lds-atomic-cas grv-live-mark
                 grv-live-results grv-dropped-p grv-output-drop grv-dead grv-u grv-set-u grv-uniform-range grv-uniform grv-uniform-p
                 grv-live-p grv-has-store-p grv-write-kind grv-write-node
                 grvxl-aligned-word64 grvxl-byte-addr64 grvxl-ubfe32 grvxl-ibfe32 grvxl-bfi grvxl-umulhi grvxl-smulhi grvxl-flush-f32
@@ -2293,13 +2495,13 @@
                 grvxl-out-slot-for-word grvxl-guarded-mesh-store grvxl-guarded-mesh-counts
                 grvxl-guarded-mesh-prim grvxl-guarded-task-emit grvxl-harness-copy
                 grvxl-alpha-test-kill grvxl-emit-mesh-op
-                define-grv-tables grvxl-window-load64 grvxl-window-store64
+                define-grv-tables grvxl-window-load64 grvxl-window-store64 *grvxl-atomic-mem* grvxl-window-atomic64 grvxl-lds-atomic grvxl-atomic
                 grvxl-corner-coord grvxl-in-i32-p grvxl-out-slot-klim
                 grvxl-tex-invalid-p grvxl-array-at-cbank
                 grv-daz-flushed-p grv-gpu-cost grv-gpu-i2f-alternatives grv-gpu-any-nan-rnd-relax
                 grv-gpu-float-kind-sig grvxl-modes grvxl-array-banks grvxl-array-cost
                 grvxl-float-op-p grvxl-f32-exact-op-p grvxl-combine-for
-                grv-gpu-window-tiles grv-gpu-window64-tiles grv-gpu-mesh-tiles)))
+                grv-gpu-int-extra-tiles grv-gpu-window-tiles grv-gpu-window64-tiles grv-gpu-mesh-tiles)))
     (export syms :core)
     (when (find-package :isel)
       (export syms :isel))))

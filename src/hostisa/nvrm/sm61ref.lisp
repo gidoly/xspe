@@ -29,7 +29,7 @@
 
 (defun nvrm-ref-sm61-group (prog-va cx cy cz bx by bz)
   "Run the group CX, CY, CZ of BX * BY * BZ threads."
-  (fill isa.nvsass:*sm53-shared* 0)
+  (fill core:*shade-shared* 0)
   (let* ((threads (* bx by bz))
          (warps (loop for first from 0 below threads by 32
                       collect (let ((w (isa.nvsass:make-sm53-warp)) (n (min 32 (- threads first))))

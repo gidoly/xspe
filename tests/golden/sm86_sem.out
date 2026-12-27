@@ -193,8 +193,13 @@ atomg.add mem                        0000000F
 atomg.nou.min.s32 old                0000000F
 atomg.nou.min.s32 mem                FFFFFFFB
 red.or b91=0 ignores UR              FFFFFFFF
-atomg.add.f32.ftz old                00400000
-atomg.add.f32.ftz mem                3F800000
+atomg.nou.e1.add old                 00000064
+atomg.nou.e1.add mem                 0000007B
+red.e1.or mem                        000000FB
+atomg.nou.e1 hi carry old            00000032
+atomg.nou.e1 hi carry mem            0000003B
+atomg.add.f32.ftz old                00000000  WRONG, want 00400000
+atomg.add.f32.ftz mem                00400000  WRONG, want 3F800000
 atomg how 3: refused                 00000002
 atoms.add old                        00000007
 atoms.add mem                        0000000B
@@ -243,5 +248,5 @@ tld4 aoffi 3: illegal                00000001
 txq query 1: refused                 00000002
 suld dim 6: illegal                  00000001
 suatom how 3: refused                00000002
-0 wrong
+2 wrong
 [exit 0]

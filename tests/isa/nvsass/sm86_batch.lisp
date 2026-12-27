@@ -207,7 +207,7 @@
               (sm86-pr cpu) (logior #x80 (if (oddp lane) 2 0)))
         ;; populate shared memory rows for LDSM (word k at byte offset 16*lane + 4*k)
         (dotimes (k 4)
-          (setf (aref *sm86-shared* (+ (* 4 lane) k)) (+ (* 16 lane) k)))))
+          (setf (aref core:*shade-shared* (+ (* 4 lane) k)) (+ (* 16 lane) k)))))
     (setf (sm86-warp-mask w) #xF (sm86-warp-pc w) #x20000)
     (dotimes (i 5) (sm86-warp-step w))
     (let ((l0 (aref (sm86-warp-lanes w) 0))

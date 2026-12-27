@@ -407,7 +407,7 @@
                (setf (aref *grv-p-map* x) (grv-join cnt))))
             ((or (> (aref *grv-p-s-nargs* x) 3)
                  (= k (grv-kind "image-store")) (= k (grv-kind "sample")) (= k (grv-kind "barrier"))
-                 (= k (grv-kind "atomic-add")) (= k (grv-kind "atomic-and")) (= k (grv-kind "atomic-or")))
+                 (= (grv-p-atomic-kind-p k) 1))
              (let ((na (aref *grv-p-s-nargs* x)))
                (dotimes (j na) (grv-stage j (aref *grv-p-map* (grv-p-s-arg-of x j))))
                (setf (aref *grv-p-map* x) (grv-make-n k (aref *grv-p-s-type* x) (aref *grv-p-s-imm* x) na))))

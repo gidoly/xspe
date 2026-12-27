@@ -591,7 +591,7 @@
       (dolist (p w)
         (let* ((place (car p)) (v (cdr p))
                (store-p (and (consp place) (eq (car place) :effect)
-                             (member (second place) '(mem-write wmem-write smem-write shade-surf-store shade-surf-atom shade-mesh-set-counts shade-mesh-emit-prim shade-mesh-out-store shade-mesh-prim-store shade-task-emit-mesh)))))
+                             (member (second place) '(mem-write wmem-write smem-write shade-surf-store shade-surf-atom shade-mesh-set-counts shade-mesh-emit-prim shade-mesh-out-store shade-mesh-prim-store shade-task-emit-mesh shade-atomic-global-void shade-atomic-global-cas-void shade-atomic-shared-void shade-atomic-shared-cas-void)))))
           (when (and (not (and store-p (eq (second place) 'shade-surf-atom) (some (lambda (q) (and (not (eq q p)) (equal (cdr q) v))) w))) (or store-p (not (member place seen :test #'equal))))
             (unless store-p (push place seen))
             (let ((target

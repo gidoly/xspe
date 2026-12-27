@@ -66,7 +66,43 @@
 (defun grv-p-atomic-kind-p (k)
   "1 when grv kind K is an atomic RMW node (out 0 aliases the node's own result)"
   (declare (type u32 k))
-  (if (or (= k (grv-kind "atomic-add")) (= k (grv-kind "atomic-and")) (= k (grv-kind "atomic-or"))) 1 0))
+  (if (or (= k (grv-kind "atomic-add")) (= k (grv-kind "atomic-and")) (= k (grv-kind "atomic-or"))
+          (= k (grv-kind "atomic-binop")) (= k (grv-kind "atomic-cas"))
+          (= k (grv-kind "lds-atomic-binop")) (= k (grv-kind "lds-atomic-cas")))
+      1 0))
+
+(defun grv-p-atomic-ext-p (k)
+  "1 when grv kind K is one of the 4 extended global/shared atomic kinds (binop/cas)."
+  (declare (type u32 k))
+  (if (or (= k (grv-kind "atomic-binop")) (= k (grv-kind "atomic-cas"))
+          (= k (grv-kind "lds-atomic-binop")) (= k (grv-kind "lds-atomic-cas")))
+      1 0))
+
+(defun grv-p-global-atomic-kind-p (k)
+  "1 when grv kind K is a global storage-buffer atomic RMW/CAS node (not workgroup LDS)."
+  (declare (type u32 k))
+  (if (or (= k (grv-kind "atomic-add")) (= k (grv-kind "atomic-and")) (= k (grv-kind "atomic-or"))
+          (= k (grv-kind "atomic-binop")) (= k (grv-kind "atomic-cas")))
+      1 0))
+
+(defun grv-p-atomic-lds-p (k)
+  "1 when grv kind K is a workgroup-shared (LDS) atomic RMW/CAS node."
+  (declare (type u32 k))
+  (if (or (= k (grv-kind "lds-atomic-binop")) (= k (grv-kind "lds-atomic-cas"))) 1 0))
+
+(defun grv-p-atomic-cas-p (k)
+  "1 when grv kind K is a global or workgroup-shared atomic CAS node."
+  (declare (type u32 k))
+  (if (or (= k (grv-kind "atomic-cas")) (= k (grv-kind "lds-atomic-cas"))) 1 0))
+
+(defun grv-p-atomic-op (k imm)
+  "Decode 0..8 atomic binop code (ADD/AND/OR/XOR/SMIN/SMAX/UMIN/UMAX/EXCH) from kind K and IMM."
+  (declare (type u32 k imm))
+  (cond ((= k (grv-kind "atomic-add")) 0)
+        ((= k (grv-kind "atomic-and")) 1)
+        ((= k (grv-kind "atomic-or")) 2)
+        ((= k (grv-kind "lds-atomic-binop")) (logand imm 15))
+        (t (logand (ash imm -8) 15))))
 
 (defun grv-p-out-type (g k)
   "the type of output K of γ or θ node G"
@@ -4779,7 +4815,7 @@
                (grv-p-set-map x (grv-join cnt) old-r)))
             ((or (> (aref *grv-p-s-nargs* x) 3)
                  (= k (grv-kind "image-store")) (= k (grv-kind "image-store4")) (= k (grv-kind "sample")) (= k (grv-kind "barrier"))
-                 (= k (grv-kind "atomic-add")) (= k (grv-kind "atomic-and")) (= k (grv-kind "atomic-or")))
+                 (= (grv-p-atomic-kind-p k) 1))
              (let ((na (aref *grv-p-s-nargs* x)))
                (declare (type u32 na))
                (dotimes (j na) (grv-stage j (aref *grv-p-map* (grv-p-s-arg-of x j))))
@@ -4909,7 +4945,7 @@
                (setf (aref *grv-p-map* x) (grv-join cnt))))
             ((or (> (aref *grv-p-s-nargs* x) 3)
                  (= k (grv-kind "image-store")) (= k (grv-kind "image-store4")) (= k (grv-kind "sample")) (= k (grv-kind "barrier"))
-                 (= k (grv-kind "atomic-add")) (= k (grv-kind "atomic-and")) (= k (grv-kind "atomic-or")))
+                 (= (grv-p-atomic-kind-p k) 1))
              (let ((na (aref *grv-p-s-nargs* x)))
                (declare (type u32 na))
                (dotimes (j na) (grv-stage j (aref *grv-p-map* (grv-p-s-arg-of x j))))
@@ -5580,7 +5616,7 @@
                (setf (aref *grv-p-map* x) (grv-join cnt))))
             ((or (> (aref *grv-p-s-nargs* x) 3)
                  (= k (grv-kind "image-store")) (= k (grv-kind "image-store4")) (= k (grv-kind "sample")) (= k (grv-kind "barrier"))
-                 (= k (grv-kind "atomic-add")) (= k (grv-kind "atomic-and")) (= k (grv-kind "atomic-or")))
+                 (= (grv-p-atomic-kind-p k) 1))
              (let ((na (aref *grv-p-s-nargs* x)))
                (declare (type u32 na))
                (dotimes (j na) (grv-stage j (aref *grv-p-map* (grv-p-s-arg-of x j))))
@@ -5863,7 +5899,7 @@
          (setf (aref *grv-p-map* x) (grv-join cnt))))
       ((or (= k (grv-kind "image-store")) (= k (grv-kind "image-store4"))
            (= k (grv-kind "sample")) (= k (grv-kind "barrier"))
-           (= k (grv-kind "atomic-add")) (= k (grv-kind "atomic-and")) (= k (grv-kind "atomic-or"))
+           (= (grv-p-atomic-kind-p k) 1)
            (> (aref *grv-p-s-nargs* x) 3))
        (let ((na (aref *grv-p-s-nargs* x)))
          (declare (type u32 na))
@@ -6033,7 +6069,9 @@
   (let ((syms '(*grv-p-absorbed* *grv-p-uses* *grv-p-s-uses* *grv-p-fuse* *grv-p-pos* *grv-p-end* *grv-p-alias*
                 *grv-p-out-at* *grv-p-outs-tab* *grv-p-nouts* *grv-p-umin* *grv-p-umax* *grv-p-k0* *grv-p-k1*
                 *grv-p-umin64* *grv-p-umax64* *grv-p-k0-64* *grv-p-k1-64* *grv-p-smin* *grv-p-smax* grv-p-s32
-                grv-p-smin grv-p-smax grv-p-atomic-kind-p grv-p-out-type grv-p-out grv-p-read-out grv-p-own-out-p grv-p-theta-out
+                grv-p-smin grv-p-smax grv-p-atomic-kind-p grv-p-atomic-ext-p grv-p-global-atomic-kind-p
+                grv-p-atomic-lds-p grv-p-atomic-cas-p grv-p-atomic-op
+                grv-p-out-type grv-p-out grv-p-read-out grv-p-own-out-p grv-p-theta-out
                 grv-p-alias grv-p-compress-aliases grv-p-outs grv-p-count-uses grv-p-fuse-pattern-tests
                 define-grv-fuse-switches define-grv-expand-table define-grv-plans grv-p-fuse grv-p-uses-of grv-p-shl2-base grv-p-absorb-word-addr grv-p-liveness-reset grv-p-def-pos grv-p-use-pos
                 grv-p-theta-extend grv-p-gamma-states-same-p grv-p-gamma-sel-p grv-p-theta-carry-p

@@ -39,36 +39,7 @@
                                (every (lambda (k) (member k '(:u32 :bool))) (getf tl :okinds))
                                (not (member (getf tl :op) '("udiv" "urem" "sdiv" "srem") :test #'string=)))
                        collect (append tl (list :lanes 1)))
-               (list
-                (list :op "ubfe" :rkind :u32 :params '(a o w) :okinds '(:u32 :u32 :u32) :lanes 1
-                      :body '(if (or (= w 0) (> o 31) (> w 31) (> (+ o w) 32)) (undefined 32)
-                                 (bit-field a o w)))
-                (list :op "ibfe" :rkind :u32 :params '(a o w) :okinds '(:u32 :u32 :u32) :lanes 1
-                      :body '(if (or (= w 0) (> o 31) (> w 31) (> (+ o w) 32)) (undefined 32)
-                                 (wrap 32 (sext w (bit-field a o w)))))
-                (list :op :ubfe32 :rkind :u32 :params '(a o w) :okinds '(:u32 :u32 :u32) :lanes 1
-                      :body '(if (> (+ o w) 32) (undefined 32) (bit-field a o w)))
-                (list :op :ibfe32 :rkind :u32 :params '(a o w) :okinds '(:u32 :u32 :u32) :lanes 1
-                      :body '(if (> (+ o w) 32) (undefined 32)
-                                 (if (= w 0) 0 (wrap 32 (sext w (bit-field a o w))))))
-                (list :op :umin :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1 :body '(min a b))
-                (list :op :umax :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1 :body '(max a b))
-                (list :op :smin :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1
-                      :body '(wrap 32 (min (sext 32 a) (sext 32 b))))
-                (list :op :smax :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1
-                      :body '(wrap 32 (max (sext 32 a) (sext 32 b))))
-                (list :op :bfi :rkind :u32 :params '(base ins off cnt) :okinds '(:u32 :u32 :u32 :u32) :lanes 1
-                      :body '(if (> (+ off cnt) 32) (undefined 32) (dpb ins (byte cnt off) base)))
-                (list :op :umulhi :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1
-                      :body '(bit-field (* a b) 32 32))
-                (list :op :smulhi :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1
-                      :body '(bit-field (* (sext 32 a) (sext 32 b)) 32 32)))
-               (loop for dir below 3 collect (list :op (list :quad :swap dir) :rkind :u32 :params '(x) :okinds '(:u32) :lanes 1 :body `(shade-quad-swap x ,dir)))
-               (loop for idx below 4 collect (list :op (list :quad :bcast idx) :rkind :u32 :params '(x) :okinds '(:u32) :lanes 1 :body `(shade-quad-bcast x ,idx)))
-               (list (list :op :shfl :rkind :u32 :params '(x src) :okinds '(:u32 :u32) :lanes 1 :body '(shade-warp-shfl x src))
-                     (list :op :input-v :rkind :u32 :params '(word vert) :okinds '(:u32 :u32) :lanes 1 :body '(shade-input-v word vert))
-                     (list :op :ballot :rkind :u32 :params '(p) :okinds '(:u32) :lanes 1 :body '(shade-warp-ballot p))
-                     (list :op :warp-active :rkind :u32 :params '() :okinds '() :lanes 1 :body '(shade-warp-active)))))))
+               (grv-gpu-int-extra-tiles)))))
 
   (defun grv-gpu-mem-tiles () (or *grv-gpu-mem-tiles* (setq *grv-gpu-mem-tiles* (append (grv-gpu-int-tiles) (grv-gpu-window-tiles)))))
   (defun grv-gpu-mem64-tiles () (or *grv-gpu-mem64-tiles* (setq *grv-gpu-mem64-tiles* (append (grv-gpu-mem-tiles) (grv-gpu-window64-tiles)))))
@@ -421,7 +392,6 @@
                          (unless (eq (fourth spec) :unset) (list :fma (fourth spec)))))
            (h (cons (first spec) (grv-gpu-float-host fenv (third spec)))))
       (setq *isel-hosts* (cons h (remove (car h) *isel-hosts* :key #'car)))))
-
   (defun grvxl-resolve-host (h)
     "Map legacy per-IR GPU host keywords (:dxil-*, :spv-*) to host-neutral :grv-gpu-* hosts."
     (case h
@@ -434,8 +404,7 @@
       (:spv-float-fma64 :grv-gpu-float-fma64) (:spv-float-flush-fma64 :grv-gpu-float-flush-fma64)
       (:spv-float-any-fma64 :grv-gpu-float-any-fma64) (:spv-float-flush-any-fma64 :grv-gpu-float-flush-any-fma64)
       (:spv-float-fma :grv-gpu-float-fma) (:spv-float-flush-fma :grv-gpu-float-flush-fma)
-      (:spv-float-any-fma :grv-gpu-float-any-fma) (:spv-float-flush-any-fma :grv-gpu-float-flush-any-fma)
-      (otherwise h)))
+      (:spv-float-any-fma :grv-gpu-float-any-fma) (:spv-float-flush-any-fma :grv-gpu-float-flush-any-fma) (otherwise h)))
 
   (defun grvxl-entries (hosts &optional device-modes spv-p)
     "Resolve HOSTS into (name table fenv policy missing) tuples, filtering by DEVICE-MODES on :spv."
@@ -533,12 +502,13 @@
                      (:store16 `(,(s "WINDOW-STORE") x a b 16)) (:store64 `(,(s "WINDOW-STORE64") x a b c d 32))
                      (:store64-8 `(,(s "WINDOW-STORE64") x a b c d 8)) ((:store64-16 :store64-16a) `(,(s "WINDOW-STORE64") x a b c d 16))
                      (:local-load `(if (= (,(s "DRY") x) 1) 1 (,(s "NOTE-LOAD") x (grvxl-local-load (,(s "MEM") x) (- a 1)))))
-                     (:local-store `(progn (when (= (,(s "DRY") x) 0)
-                                             (,(s "FLUSH-WIN-LDS") x)
-                                             (setf (,(s "MEM") x) (grvxl-guarded-local-store (,(s "MEM") x) (,(s "GUARD-NODE") x) (- a 1) (- b 1))))
-                                           1))
+                     (:local-store `(progn (when (= (,(s "DRY") x) 0) (,(s "FLUSH-WIN-LDS") x) (setf (,(s "MEM") x) (grvxl-guarded-local-store (,(s "MEM") x) (,(s "GUARD-NODE") x) (- a 1) (- b 1)))) 1))
                      (:lds-load `(if (= (,(s "DRY") x) 1) 1 (,(s "NOTE-LOAD") x (grv "lds-load" (,(s "MEM") x) (- a 1)))))
                      (:lds-store `(if (= (,(s "DRY") x) 1) 1 (progn (,(s "FLUSH-WIN-LDS") x) (setf (,(s "MEM") x) (grvxl-guarded-lds-store (,(s "MEM") x) (,(s "GUARD-NODE") x) (- a 1) (- b 1))) 1)))
+                     ((:atomic64 :atomic64-v) `(,(s "WINDOW-ATOMIC") x 0 a b c d e 0 0))
+                     ((:atomic64-cas :atomic64-cas-v) `(,(s "WINDOW-ATOMIC") x 0 0 a b c e d 1))
+                     ((:lds-atomic :lds-atomic-v) `(,(s "WINDOW-ATOMIC") x 1 a b 0 0 c 0 0))
+                     ((:lds-atomic-cas :lds-atomic-cas-v) `(,(s "WINDOW-ATOMIC") x 1 0 a 0 0 c b 1))
                      (:barrier `(cond ((/= (,(s "GUARD-NODE") x) 0) (,(s "FAIL") x ,+gpuxl-why-guard+))
                                       ((and (= (,(s "HARNESS") x) 0)
                                             (/= (,(s "STAGE") x) (gfx-code shade-stage compute))
@@ -1285,6 +1255,13 @@
                      ,(if (or spv-p (eq backend :dxil))
                           `(if (= (,(s "DRY") x) 1) (progn (setf (,(s "WIN-USED") x) 1 (,(s "WIN-WRITTEN") x) 1) 1)
                                (progn (,(s "FLUSH-WIN-LDS") x) (setf (,(s "MEM") x) (grvxl-window-store64 (,(s "MEM") x) (,(s "GUARD-NODE") x) (- lo-ref 1) (- hi-ref 1) (- off-ref 1) (- val-ref 1) bits)) 1))
+                          `(,(s "FAIL") x ,+gpuxl-why-memory+)))
+                   (defun ,(s "WINDOW-ATOMIC") (x lds-p op-ref a-ref hi-ref off-ref val-ref cmp-ref cas-p)
+                     (declare (type ,(s "XL") x) (type u32 lds-p op-ref a-ref hi-ref off-ref val-ref cmp-ref cas-p) (ignorable lds-p op-ref a-ref hi-ref off-ref val-ref cmp-ref cas-p))
+                     ,(if (or spv-p (eq backend :dxil))
+                          `(if (= (,(s "DRY") x) 1) (progn (when (= lds-p 0) (setf (,(s "WIN-USED") x) 1 (,(s "WIN-WRITTEN") x) 1)) 1)
+                               (let ((r (progn (,(s "FLUSH-WIN-LDS") x) (grvxl-atomic (,(s "MEM") x) (,(s "GUARD-NODE") x) lds-p op-ref a-ref hi-ref off-ref val-ref cmp-ref cas-p))))
+                                 (declare (type u32 r)) (if (= r +grv-none+) (,(s "FAIL") x ,+gpuxl-why-plan+) (progn (setf (,(s "MEM") x) *grvxl-atomic-mem*) (+ 1 r)))))
                           `(,(s "FAIL") x ,+gpuxl-why-memory+)))
 
                    ,@(gpuxl-handle-unit-forms name track-handle :tag-bit 0)

@@ -706,6 +706,36 @@
       (loop for w in words for i from 0 do (setf (aref (sm86spv-code x) i) w))
       (spvc-write-spv "sm86-cs-ssbo-subword" x (sm86spv-translate x (length words) 0 0))
       (spvc-check= "cs ssbo subword win-used" (sm86spv-win-used x) 1)
-      (spvc-check= "cs ssbo subword win-written" (sm86spv-win-written x) 1))))
+      (spvc-check= "cs ssbo subword win-written" (sm86spv-win-written x) 1)))
+  ;; 14. Compute global & shared 32-bit integer atomics (ATOMG.NOU .E=1, RED .E=1, ATOMS, ATOMS.NOU) + E=0 refusal
+  (shade-iface-reset (sm86spv-iface x) (gfx-code shade-stage compute))
+  (setf (sm86spv-stage x) (gfx-code shade-stage compute)
+        (sm86spv-cs-x x) 8 (sm86spv-cs-y x) 1 (sm86spv-cs-z x) 1
+        (sm86spv-cs-lds x) 64
+        (sm86spv-unit-base x) 0 (sm86spv-unit-count x) 16)
+  (let* ((words (spvc-asm
+                 '((atomg-nou :rd 4 :ra 12 :data 1 :offset 0 :e 1 :kind 0 :how 0)    ; U32 ADD
+                   (atomg-nou :rd 5 :ra 12 :data 2 :offset 4 :e 1 :kind 1 :how 1)    ; S32 MIN
+                   (atomg-nou :rd 6 :ra 12 :data 3 :offset 8 :e 1 :kind 0 :how 2)    ; U32 MAX
+                   (atomg-nou :rd 7 :ra 12 :data 4 :offset 12 :e 1 :kind 0 :how 5)   ; U32 AND
+                   (atomg-nou :rd 8 :ra 12 :data 5 :offset 16 :e 1 :kind 0 :how 6)   ; U32 OR
+                   (atomg-nou :rd 9 :ra 12 :data 6 :offset 20 :e 1 :kind 0 :how 7)   ; U32 XOR
+                   (atomg-nou :rd 255 :ra 12 :data 7 :offset 24 :e 1 :kind 0 :how 8) ; U32 EXCH (RZ discard)
+                   (red :rd 255 :ra 12 :data 8 :offset 28 :ur 63 :e 1 :kind 1 :how 2 :b91 0) ; S32 MAX reduction
+                   (atoms :rd 10 :ra 255 :data 9 :offset 0 :ur 63 :kind 0 :stride 0 :how 0 :b91 0) ; LDS U32 ADD
+                   (atoms-nou :rd 255 :ra 255 :data 10 :offset 4 :ur 63 :kind 1 :stride 0 :how 1 :b91 0) ; LDS S32 MIN
+                   (exit))))
+         (m (progn
+              (loop for w in words for i from 0 do (setf (aref (sm86spv-code x) i) w))
+              (sm86spv-translate x (length words) 0 0))))
+    (spvc-write-spv "sm86-cs-atomics" x m)
+    (spvc-check= "cs atomics win-used" (sm86spv-win-used x) 1)
+    (spvc-check= "cs atomics win-written" (sm86spv-win-written x) 1))
+  (let* ((words (spvc-asm '((atomg-nou :rd 4 :ra 12 :data 1 :offset 0 :e 0 :kind 0 :how 0) (exit))))
+         (m (progn
+              (loop for w in words for i from 0 do (setf (aref (sm86spv-code x) i) w))
+              (sm86spv-translate x (length words) 0 0))))
+    (spvc-check= "cs atomg-nou e=0 refused" m 0)
+    (spvc-check= "cs atomg-nou e=0 why" (/= (sm86spv-why x) 0) t)))
 
 (format t "PASS: sm86spvcore~%")

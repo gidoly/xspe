@@ -55,7 +55,7 @@
          (def-mac (%sass128-sym "DEF" isa-sym))
          (r-slot (%sass128-sym isa-sym "-R"))
          (lane-slot (%sass128-sym isa-sym "-LANE"))
-         (shared (%sass128-gvar isa-sym "-SHARED"))
+         (shared (if (eq isa-sym 'sm89) (%sass128-gvar isa-sym "-SHARED") 'core:*shade-shared*))
          (wact (%sass128-gvar isa-sym "-WARP-ACTIVE"))
          (wr0 (%sass128-gvar isa-sym "-WARP-R0"))
          (wr1 (%sass128-gvar isa-sym "-WARP-R1"))

@@ -1483,6 +1483,7 @@
          (when (>= (logand (grv-imm-of x) #xFF) 4) (setq *rd-need-hi-binds* 1)))
        (rd-use (grv-arg-of x 1)) (rd-use (grv-arg-of x 2))
        (when (= *rd-mode* 1) (rd-store x)))
+      ((= (grv-p-atomic-ext-p k) 1) (rd-refuse-kind x 1))
       ((= (grv-p-atomic-kind-p k) 1)
        (setq *rd-p* (+ *rd-p* 1))
        (when (= *rd-mode* 0)

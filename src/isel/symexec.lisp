@@ -1071,7 +1071,7 @@
           (let* ((a (assoc (car p) wa :test #'equal)) (b (assoc (car p) wb :test #'equal))
                  ;; an effect's own occurrences in each branch, the oldest first
                  (store-p (and (consp (car p)) (eq (caar p) :effect)
-                               (member (second (car p)) '(mem-write wmem-write smem-write))))
+                               (member (second (car p)) '(mem-write wmem-write smem-write shade-atomic-global-void shade-atomic-global-cas-void shade-atomic-shared-void shade-atomic-shared-cas-void))))
                  (own-pair (when store-p
                              (flet ((own (w) (reverse (remove-if-not (lambda (q) (equal (car q) (car p)))
                                                                      (sx-writes-after w base)))))

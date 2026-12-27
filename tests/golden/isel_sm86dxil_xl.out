@@ -11,4 +11,6 @@ vertex sph4 setup: 1
 pixel sph4 setup: 1
 dual vertex sph4 setup: 1, parts 2
 bad vertex sph4 setup: 0, why 10
+global+shared atomics: 5 parts, win 1/1
+atomg-nou e=0: refused, why 9 at pc 0
 [exit 0]

@@ -146,7 +146,8 @@
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::mov-c isa.nvsass::isetp-i isa.nvsass::fadd-r isa.nvsass::f2i-r
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::sust isa.nvsass::suatom isa.nvsass::sured isa.nvsass::tex isa.nvsass::tld isa.nvsass::txd isa.nvsass::ast
           isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::iadd3-r isa.nvsass::vmnmx isa.nvsass::tld4 isa.nvsass::tld4s isa.nvsass::hadd2-r
-          isa.nvsass::shfl isa.nvsass::vote isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::texs isa.nvsass::ipa isa.nvsass::f2f-r isa.nvsass::pixld isa.nvsass::ldc))
+          isa.nvsass::shfl isa.nvsass::vote isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::texs isa.nvsass::ipa isa.nvsass::f2f-r isa.nvsass::pixld isa.nvsass::ldc
+          isa.nvsass::atom isa.nvsass::red isa.nvsass::atom-cas isa.nvsass::atoms isa.nvsass::atoms-cas))
 
 (let ((x (make-sm53dxr-xl)))
   (labels ((sm53-load (insns)
@@ -1074,5 +1075,46 @@
     (grv-root (grv "mesh-set-counts" s c1 c1)))
   (dxr-check "dxil-mesh-op-in-as-refused"
              (and (= (grvdxil-compile-iface isa.dxil:+dxil-stage-as+ f 0 0 0 1 65536) 0) (= *grvdxil-why* 2))))
+
+;; SM53 compute global & shared 32-bit integer atomics (ATOM, RED, ATOM.CAS, ATOMS, ATOMS.CAS) + E=0 refusal
+(let ((x (make-sm53dxr-xl)))
+  (let* ((words (isa.nvsass::sm53-program
+                 '((isa.nvsass::atom :rd 4 :ra 12 :rb 1 :e 1 :f49w3 0 :f52w4 0 :offset 0)     ; U32 ADD
+                   (isa.nvsass::atom :rd 5 :ra 12 :rb 2 :e 1 :f49w3 1 :f52w4 1 :offset 4)     ; S32 MIN
+                   (isa.nvsass::atom :rd 6 :ra 12 :rb 3 :e 1 :f49w3 0 :f52w4 8 :offset 8)     ; U32 EXCH
+                   (isa.nvsass::red :rd 4 :ra 12 :e 1 :f20w3 0 :f23w3 6 :offset 12)           ; U32 OR reduction
+                   (isa.nvsass::atom-cas :rd 7 :ra 12 :rb 4 :e 1 :size 0 :layout 0 :offset 16) ; U32 CAS (cmp=r4, val=r5)
+                   (isa.nvsass::atom-cas :rd 255 :ra 12 :rb 4 :e 1 :size 0 :layout 0 :offset 20) ; U32 CAS (RZ discard)
+                   (isa.nvsass::atoms :rd 8 :ra 255 :rb 6 :size 0 :offset 0 :f52w4 0)         ; LDS U32 ADD
+                   (isa.nvsass::atoms :rd 255 :ra 255 :rb 6 :size 1 :offset 2 :f52w4 1)       ; LDS S32 MIN (RZ discard)
+                   (isa.nvsass::atoms-cas :rd 9 :ra 255 :rb 4 :size 0 :offset 1 :op 4)        ; LDS U32 CAS
+                   (isa.nvsass::atoms-cas :rd 255 :ra 255 :rb 4 :size 0 :offset 3 :op 4)      ; LDS U32 CAS (RZ discard)
+                   (isa.nvsass::exit))))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (setf (sm53dxr-stage x) (gfx-code shade-stage compute)
+          (sm53dxr-cs-lds x) 64
+          (sm53dxr-unit-base x) 0 (sm53dxr-unit-count x) 16)
+    (let ((nb (sm53dxr-translate x n 0 0)))
+      (unless (and (> nb 0) (= (sm53dxr-why x) 0)
+                   (= (sm53dxr-win-used x) 1) (= (sm53dxr-win-written x) 1)
+                   (dxr-dxbc-p (sm53dxr-words x) nb))
+        (error "sm53-dxil-cs-atomics: nb=~D why=~D pc=~D gd=~D/~D win=~D/~D"
+               nb (sm53dxr-why x) (sm53dxr-fail-pc x) *grvdxil-why* *grvdxil-why-kind*
+               (sm53dxr-win-used x) (sm53dxr-win-written x)))))
+  (let* ((words (isa.nvsass::sm53-program
+                 '((isa.nvsass::atom :rd 4 :ra 12 :rb 1 :e 0 :f49w3 0 :f52w4 0 :offset 0)
+                   (isa.nvsass::exit))))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (dxr-check "sm53-dxil-cs-atom-e0-refused"
+               (and (= (sm53dxr-translate x n 0 0) 0) (= (sm53dxr-why x) +gpuxl-why-plan+))))
+  (let* ((words (isa.nvsass::sm53-program
+                 '((isa.nvsass::atom :rd 4 :ra 12 :rb 1 :e 1 :f49w3 0 :f52w4 3 :offset 0)
+                   (isa.nvsass::exit))))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (dxr-check "sm53-dxil-cs-atom-inc-refused"
+               (and (= (sm53dxr-translate x n 0 0) 0) (= (sm53dxr-why x) +gpuxl-why-plan+)))))
 
 (format t "isel_dxil_refusals: ok~%")

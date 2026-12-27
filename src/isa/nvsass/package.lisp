@@ -39,7 +39,7 @@
    #:sm53-ain #:sm53-aout #:sm53-sv #:sm53-pix
    #:+crs-depth+ #:+crs-sync+ #:+crs-brk+ #:+crs-cont+ #:+crs-exit+ #:+crs-call+
    #:sm53-warp #:make-sm53-warp #:sm53-warp-lanes #:sm53-warp-mask #:sm53-warp-pc #:sm53-warp-exc
-   #:*sm53-cb* #:*sm53-shared* #:*sm53-shfl-ra* #:*sm53-shfl-lanes*
+   #:*sm53-cb* #:*sm53-shfl-ra* #:*sm53-shfl-lanes*
    ;; SM53 encodings (sm53-defsm.lisp, gen/sm53-enc.lisp)
    #:defsm53enc #:defsm53 #:sm53-encoding #:sm53-encodings
    ;; SM53 guest role (sm53-exec.lisp)
@@ -50,7 +50,7 @@
    ;; SM86 state (sm86-state.lisp)
    #:sm86 #:make-sm86 #:sm86-p #:copy-sm86 #:sm86-r #:sm86-pr #:sm86-local #:sm86-lane
    #:sm86-warp #:make-sm86-warp #:sm86-warp-lanes #:sm86-warp-mask #:sm86-warp-pc #:sm86-warp-exc
-   #:*sm86-ur* #:*sm86-up* #:*sm86-cb* #:*sm86-shared* #:*sm86-isbe*
+   #:*sm86-ur* #:*sm86-up* #:*sm86-cb* #:*sm86-isbe*
    #:sm86-pc #:sm86-npc #:sm86-done #:sm86-killed #:sm86-exc #:sm86-ain #:sm86-aout #:sm86-sv
    #:sm86-gs-emits #:sm86-gs-cuts #:sm86-gs-stream #:sm86-stub-active
    ;; SM86 encodings (sm86-defsm.lisp, gen/sm86-enc.lisp)

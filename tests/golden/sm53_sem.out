@@ -324,6 +324,15 @@ atom.safeadd old                 00000014
 atom.safeadd mem                 00000019
 atom.exch old                    00000019
 atom.exch mem                    00001234
+atom.e.add old                   0000000A
+atom.e.add mem                   00000011
+atom.e.cas ok: old               00000011
+atom.e.cas ok: mem               000055AA
+red.e.or mem                     000055FF
+atom.e.inc wrap old              00000002
+atom.e.inc wrap mem              00000000
+atom.e.add hi carry old          00000028
+atom.e.add hi carry mem          0000002A
 lop.cc preserves C/O             0000000C
 lop.cc.x zf stays 0              0000000C
 lop32i.cc.x preserves C/O/ZF     0000000D

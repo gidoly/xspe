@@ -187,4 +187,33 @@
       (format t "pixel sph4 setup: ~D~%" (sm86dxt-setup-sph4 x fs (gfx-code shade-stage fragment)))
       (format t "dual vertex sph4 setup: ~D, parts ~D~%" (sm86dxt-setup-dual-vs x vs 0 4 vs 4 8) (sm86dxt-parts x))
       (format t "bad vertex sph4 setup: ~D, why ~D~%" (sm86dxt-setup-sph4 x bad (gfx-code shade-stage vertex))
-              (sm86dxt-why x)))))
+              (sm86dxt-why x))))
+  ;; SM86 compute global & shared 32-bit integer atomics (ATOMG.NOU .E=1, RED .E=1, ATOMS, ATOMS.NOU) + E=0 refusal
+  (let ((cx (make-sm86dxt-xl)))
+    (shade-iface-reset (sm86dxt-iface cx) (gfx-code shade-stage compute))
+    (setf (sm86dxt-stage cx) (gfx-code shade-stage compute)
+          (sm86dxt-cs-x cx) 8 (sm86dxt-cs-y cx) 1 (sm86dxt-cs-z cx) 1
+          (sm86dxt-cs-lds cx) 64
+          (sm86dxt-unit-base cx) 0 (sm86dxt-unit-count cx) 16)
+    (let* ((words (s86dx-asm
+                   '((atomg-nou :rd 4 :ra 12 :data 1 :offset 0 :e 1 :kind 0 :how 0)
+                     (atomg-nou :rd 5 :ra 12 :data 2 :offset 4 :e 1 :kind 1 :how 1)
+                     (atomg-nou :rd 6 :ra 12 :data 3 :offset 8 :e 1 :kind 0 :how 2)
+                     (atomg-nou :rd 7 :ra 12 :data 4 :offset 12 :e 1 :kind 0 :how 5)
+                     (atomg-nou :rd 8 :ra 12 :data 5 :offset 16 :e 1 :kind 0 :how 6)
+                     (atomg-nou :rd 9 :ra 12 :data 6 :offset 20 :e 1 :kind 0 :how 7)
+                     (atomg-nou :rd 255 :ra 12 :data 7 :offset 24 :e 1 :kind 0 :how 8)
+                     (red :rd 255 :ra 12 :data 8 :offset 28 :ur 63 :e 1 :kind 1 :how 2 :b91 0)
+                     (atoms :rd 10 :ra 255 :data 9 :offset 0 :ur 63 :kind 0 :stride 0 :how 0 :b91 0)
+                     (atoms-nou :rd 255 :ra 255 :data 10 :offset 4 :ur 63 :kind 1 :stride 0 :how 1 :b91 0)
+                     (exit))))
+           (len (progn
+                  (loop for w in words for i from 0 do (setf (aref (sm86dxt-code cx) i) w))
+                  (sm86dxt-translate cx (length words) 0 0)))
+           (b (sm86dxt-words cx)))
+      (unless (and (>= len 64) (= (s86dx-u32 b 0) isa.dxil::+dxil-dxbc-magic+)
+                   (= (s86dx-u32 b 24) len) (= (s86dx-u32 b 28) 5))
+        (error "sm86 compute atomics: not a DXBC container of 5 parts (~D bytes, why ~D pc ~D gd ~D/~D)"
+               len (sm86dxt-why cx) (sm86dxt-fail-pc cx) *grvdxil-why* *grvdxil-why-kind*))
+      (format t "global+shared atomics: 5 parts, win ~D/~D~%" (sm86dxt-win-used cx) (sm86dxt-win-written cx)))
+    (s86dx-run cx "atomg-nou e=0" '((atomg-nou :rd 4 :ra 12 :data 1 :offset 0 :e 0 :kind 0 :how 0) (exit)))))

@@ -201,7 +201,8 @@
     (dim op) (dim dtype) (dim op dtype) (dim bound op) (dim bound dtype) (dim bound op dtype)
     (dim bindless) (dim bindless op) (dim bindless dtype) (dim bindless op dtype)
     (dim rd) (dim op rd) (dim dtype rd) (dim op dtype rd)
-    (dim bindless rd) (dim bindless op rd) (dim bindless dtype rd) (dim bindless op dtype rd)))
+    (dim bindless rd) (dim bindless op rd) (dim bindless dtype rd) (dim bindless op dtype rd)
+    (e f20w3) (e f49w3) (e f49w3 rd) (e size layout) (e size layout rd) (size rd) (ra size rd) (op size) (op size rd)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *sm53-xl-names*
@@ -227,5 +228,6 @@
       hset2-r hset2-c hset2-i hsetp2-r hsetp2-c hsetp2-i
       vadd vmnmx vabsdiff vmad vset vsetp vshl vshr
       ldc ldg stg ldl stl lds sts al2p ald ast ipa isberd pixld out-r out-c out-i
+      atom red atom-cas atoms atoms-cas
       texs tlds tld4s tex tld tld4 txq txd tmml tex-b tld-b tld4-b txq-b txd-b tmml-b suld sust suatom sured)
     "Host-neutral SM53 instruction list lowered by runtime shader translators (shared by SPIR-V and DXIL)."))

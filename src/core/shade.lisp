@@ -671,7 +671,102 @@
 ;;; are pure: the same arguments give the same bits, so a translator takes
 ;;; the four components of one sample from one host sample. Here each is 0;
 ;;; a harness with textures defines them again.
-(declaim (notinline shade-tex-sample shade-tex-sample4 shade-tex-fetch shade-tex-gather shade-tex-query shade-tex-grad shade-tex-lod shade-surf-load shade-surf-store shade-surf-atom shade-mesh-set-counts shade-mesh-emit-prim shade-mesh-out-store shade-mesh-prim-store shade-task-emit-mesh))
+(declaim (notinline shade-tex-sample shade-tex-sample4 shade-tex-fetch shade-tex-gather shade-tex-query shade-tex-grad shade-tex-lod shade-surf-load shade-surf-store shade-surf-atom
+                    shade-mesh-set-counts shade-mesh-emit-prim shade-mesh-out-store shade-mesh-prim-store shade-task-emit-mesh
+                    shade-atomic-global shade-atomic-global-cas shade-atomic-shared shade-atomic-shared-cas
+                    shade-atomic-global-void shade-atomic-global-cas-void shade-atomic-shared-void shade-atomic-shared-cas-void))
+(defun shade-atomic-global-void (op lo hi off val)
+  "Effect-only 32-bit global integer atomic (RED or RZ-discarded ATOM/ATOMG)."
+  (shade-atomic-global op lo hi off val) nil)
+(defun shade-atomic-global-cas-void (lo hi off cmp val)
+  "Effect-only 32-bit global atomic CAS (RZ-discarded ATOM.CAS)."
+  (shade-atomic-global-cas lo hi off cmp val) nil)
+(defun shade-atomic-shared-void (op addr val)
+  "Effect-only 32-bit shared-memory integer atomic (RZ-discarded ATOMS)."
+  (shade-atomic-shared op addr val) nil)
+(defun shade-atomic-shared-cas-void (addr cmp val)
+  "Effect-only 32-bit shared-memory atomic CAS (RZ-discarded ATOMS.CAS)."
+  (shade-atomic-shared-cas addr cmp val) nil)
+
+(declaim (type (simple-array (unsigned-byte 32) (25600)) *shade-shared*)
+         (type (unsigned-byte 32) *shade-shared-words*))
+(defvar *shade-shared* (make-array 25600 :element-type '(unsigned-byte 32) :initial-element 0)
+  "backing workgroup shared memory for reference atomic interpreters")
+(defvar *shade-shared-words* 25600 "active word count of *SHADE-SHARED*")
+
+(defun shade-atomic-step (op old val)
+  "32-bit integer atomic RMW op (0 ADD, 1 AND, 2 OR, 3 XOR, 4 SMIN, 5 SMAX, 6 UMIN, 7 UMAX, 8 EXCH, 9 INC, 10 DEC) -> new u32."
+  (declare (type (unsigned-byte 8) op) (type (unsigned-byte 32) old val))
+  (case op
+    (0 (rmw-op :add 32 old val))
+    (1 (rmw-op :and 32 old val))
+    (2 (rmw-op :or 32 old val))
+    (3 (rmw-op :xor 32 old val))
+    (4 (rmw-op :smin 32 old val))
+    (5 (rmw-op :smax 32 old val))
+    (6 (rmw-op :umin 32 old val))
+    (7 (rmw-op :umax 32 old val))
+    (8 val)
+    (9 (if (>= old val) 0 (wrap 32 (+ old 1))))
+    (10 (if (or (= old 0) (> old val)) val (wrap 32 (- old 1))))
+    (t val)))
+
+(defvar *shade-atomic-readonly* nil
+  "When non-NIL (during isel verify plan evaluation before guest execution), shade-atomic-* return old without mutating memory.")
+
+(declaim (notinline shade-global-ea))
+(defmacro define-shade-global-ea ()
+  "Define SHADE-GLOBAL-EA for the active build's :host-map (:flat, (:xor k), or :r4o28 + :mem-alias-check)."
+  (let ((map (host-map-kind)))
+    `(defun shade-global-ea (ea)
+       (declare (type (unsigned-byte 64) ea))
+       ,(cond ((eq map :flat) 'ea)
+              ((consp map) `(ldb (byte 32 0) (logxor ea ,(second map))))
+              ((member :mem-alias-check (build-features))
+               `(progn (unless (= (ldb (byte 32 28) ea) 0) (host-mem-alias ea))
+                       (host-ea-r4o28 ea)))
+              (t '(host-ea-r4o28 ea))))))
+(define-shade-global-ea)
+
+(defun shade-atomic-global (op lo hi off val)
+  "32-bit global atomic RMW OP (0..10: ADD/AND/OR/XOR/SMIN/SMAX/UMIN/UMAX/EXCH/INC/DEC) at 64-bit byte address (LO + (HI<<32) + sext32(OFF)) -> old u32."
+  (declare (type (unsigned-byte 8) op) (type (unsigned-byte 32) lo hi off val))
+  (let* ((ea (logand (wrap 64 (+ (logior lo (ash (the (unsigned-byte 64) hi) 32)) (sext 32 off))) #xFFFFFFFFFFFFFFFC))
+         (ha (shade-global-ea ea))
+         (old (mem-read 32 ha :le))
+         (new (shade-atomic-step op old val)))
+    (declare (type (unsigned-byte 64) ea) (type (unsigned-byte 32) old new))
+    (unless *shade-atomic-readonly* (mem-write 32 ha new :le))
+    old))
+
+(defun shade-atomic-global-cas (lo hi off cmp val)
+  "32-bit global atomic CAS at 64-bit byte address (LO + (HI<<32) + sext32(OFF)) -> old u32."
+  (declare (type (unsigned-byte 32) lo hi off cmp val))
+  (let* ((ea (logand (wrap 64 (+ (logior lo (ash (the (unsigned-byte 64) hi) 32)) (sext 32 off))) #xFFFFFFFFFFFFFFFC))
+         (ha (shade-global-ea ea))
+         (old (mem-read 32 ha :le)))
+    (declare (type (unsigned-byte 64) ea) (type (unsigned-byte 32) old))
+    (when (and (not *shade-atomic-readonly*) (= old cmp)) (mem-write 32 ha val :le))
+    old))
+
+(defun shade-atomic-shared (op addr val)
+  "32-bit workgroup shared atomic RMW OP (0..10: ADD/AND/OR/XOR/SMIN/SMAX/UMIN/UMAX/EXCH/INC/DEC) at byte address ADDR -> old u32."
+  (declare (type (unsigned-byte 8) op) (type (unsigned-byte 32) addr val))
+  (let* ((i (mod (ash addr -2) *shade-shared-words*))
+         (old (aref *shade-shared* i))
+         (new (shade-atomic-step op old val)))
+    (declare (type (unsigned-byte 32) i old new))
+    (unless *shade-atomic-readonly* (setf (aref *shade-shared* i) new))
+    old))
+
+(defun shade-atomic-shared-cas (addr cmp val)
+  "32-bit workgroup shared atomic CAS at byte address ADDR -> old u32."
+  (declare (type (unsigned-byte 32) addr cmp val))
+  (let* ((i (mod (ash addr -2) *shade-shared-words*))
+         (old (aref *shade-shared* i)))
+    (declare (type (unsigned-byte 32) i old))
+    (when (and (not *shade-atomic-readonly*) (= old cmp)) (setf (aref *shade-shared* i) val))
+    old))
 
 (defun shade-surf-load (k handle dim raw x y z)
   "component K of surface HANDLE at integer X Y Z (DIM: 1 buffer, 3 2d, 4 2d-array, 5 3d; RAW 1 for unformatted) -> its bits. Here 0"

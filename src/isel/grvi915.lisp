@@ -752,6 +752,7 @@
           ((= k (be-k "gamma")) (be-gamma x))
           ((= k (be-k "theta")) (be-theta x))
           ((= k (be-k "barrier")) (be-barrier))
+          ((= (grv-p-atomic-ext-p k) 1) (when (= *be-why* 0) (setq *grvi915-why-kind* k)) (be-refuse 1))
           ((= (grv-p-atomic-kind-p k) 1)
            (let ((n (- (aref *grv-nargs* x) 2)))
              (declare (type u32 n))
