@@ -758,6 +758,13 @@ xspe_ctil_opts(TESTS present_nx_gpu_blit_vk OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(present_nx_gpu_blit_vk PROPERTIES
     PROCESSORS ${XSPE_CTIL_WORKERS}
     PASS_REGULAR_EXPRESSION "PASS: gpu_blit_offload")
+add_test(NAME present_nx_indirect_vk
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/present_nx_indirect_vk.rsp --eval ${xspe_ctil_cache_args}
+        ${present_mx_lisp} ${present_t}/nx_indirect_vk.lisp)
+xspe_ctil_opts(TESTS present_nx_indirect_vk OPTS --workers ${XSPE_CTIL_WORKERS})
+set_tests_properties(present_nx_indirect_vk PROPERTIES
+    PROCESSORS ${XSPE_CTIL_WORKERS}
+    PASS_REGULAR_EXPRESSION "PASS: nx_indirect_vk")
 set(present_mx_trace_kit_cases present_mxtrace present_mxdrawt present_mxcleart present_mxinput present_mxreadytrace)
 set(present_mx_trace_kit_input
     ${present_mx_lisp}

@@ -445,6 +445,7 @@ static struct {
 	PFN_vkCmdBindVertexBuffers2 cmd_bind_vb2;
 	PFN_vkCmdDrawIndirectCount cmd_draw_indirect_count;
 	PFN_vkCmdDrawIndexedIndirectCount cmd_draw_indexed_indirect_count;
+	uint32_t draw_indirect_first_instance;
 	uint32_t cond_render;
 	uint32_t cond_active;
 #if defined(VK_EXT_conditional_rendering)
@@ -2517,6 +2518,8 @@ static int make_device(void)
 	f12.shaderOutputLayer = has12.shaderOutputLayer;
 	f12.shaderOutputViewportIndex = has12.shaderOutputViewportIndex;
 	f12.drawIndirectCount = has12.drawIndirectCount;
+	f2.features.drawIndirectFirstInstance = has.drawIndirectFirstInstance;
+	P.draw_indirect_first_instance = has.drawIndirectFirstInstance == VK_TRUE;
 	f2.features.multiViewport = has.multiViewport;
 	f2.features.shaderClipDistance = KIT_VK_FEATURE_SHADER_CLIP_DISTANCE && has.shaderClipDistance ? VK_TRUE : VK_FALSE; /* translated vertex programs */
 	/* the GS's rasterizer (raster.lisp's 32-bit memory) needs it; asked of this device, not the build's */
@@ -7803,12 +7806,19 @@ uint32_t CTIL_N(host_vkp_has_draw_indirect_count)(void)
 	return (P.open && P.cmd_draw_indirect_count && P.cmd_draw_indexed_indirect_count) ? 1u : 0u;
 }
 
+uint32_t CTIL_N(host_vkp_has_draw_indirect_first_instance)(void)
+{
+	return (P.open && P.draw_indirect_first_instance) ? 1u : 0u;
+}
+
 void CTIL_N(host_vk_cmd_draw_indirect_count)(uint64_t command_buffer, uint64_t buffer, uint64_t offset,
 	uint64_t count_buffer, uint64_t count_offset, uint32_t max_draw_count, uint32_t stride)
 {
 	if (!command_buffer || !buffer || !count_buffer || max_draw_count == 0 || !P.cmd_draw_indirect_count ||
 	    (offset & 3u) != 0 || (count_offset & 3u) != 0 || stride < 16u || (stride & 3u) != 0)
 		return;
+	if (CTIL_N(vk_flush_barriers_fn))
+		CTIL_N(vk_flush_barriers_fn)((VkCommandBuffer)(uintptr_t)command_buffer);
 	P.cmd_draw_indirect_count((VkCommandBuffer)(uintptr_t)command_buffer, (VkBuffer)(uintptr_t)buffer,
 		(VkDeviceSize)offset, (VkBuffer)(uintptr_t)count_buffer, (VkDeviceSize)count_offset,
 		max_draw_count, stride);
@@ -7820,6 +7830,8 @@ void CTIL_N(host_vk_cmd_draw_indexed_indirect_count)(uint64_t command_buffer, ui
 	if (!command_buffer || !buffer || !count_buffer || max_draw_count == 0 || !P.cmd_draw_indexed_indirect_count ||
 	    (offset & 3u) != 0 || (count_offset & 3u) != 0 || stride < 20u || (stride & 3u) != 0)
 		return;
+	if (CTIL_N(vk_flush_barriers_fn))
+		CTIL_N(vk_flush_barriers_fn)((VkCommandBuffer)(uintptr_t)command_buffer);
 	P.cmd_draw_indexed_indirect_count((VkCommandBuffer)(uintptr_t)command_buffer, (VkBuffer)(uintptr_t)buffer,
 		(VkDeviceSize)offset, (VkBuffer)(uintptr_t)count_buffer, (VkDeviceSize)count_offset,
 		max_draw_count, stride);

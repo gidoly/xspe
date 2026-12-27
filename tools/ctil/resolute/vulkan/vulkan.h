@@ -246,6 +246,7 @@ void CTIL_N(host_vkp_mesh_pipeline_free)(uint64_t pipeline);
 void CTIL_N(host_vkp_cmd_draw_mesh_tasks)(uint64_t cb, uint32_t gx, uint32_t gy, uint32_t gz);
 
 uint32_t CTIL_N(host_vkp_has_draw_indirect_count)(void);
+uint32_t CTIL_N(host_vkp_has_draw_indirect_first_instance)(void);
 void CTIL_N(host_vkp_upload_to_guest)(uint32_t ea, uint32_t offset, uint32_t bytes);
 int32_t CTIL_N(host_vkp_read_upload)(uint32_t offset, uint32_t bytes);
 int32_t CTIL_N(host_vkp_read_upload_at)(uint32_t offset, uint32_t dst_off, uint32_t bytes);

@@ -1741,7 +1741,9 @@
   "Conservative guard: returns T unless the active single-part vertex shader is already cached in *PROGS*
    and proven not to read CB0, VertexId or InstanceId."
   (declare (type (unsigned-byte 32) ch))
-  (let ((va (mx-program-address ch 0))
+  (let ((va (if (= (mxf :3d set-pipeline-shader enable (reg-3d ch set-pipeline-shader 0)) 1)
+                (mx-program-address ch 0)
+                0))
         (vb (mx-program-address ch 1))
         (pg present:*progs*)
         (vstage (gfx-code shade-stage vertex))
@@ -1771,8 +1773,11 @@
   (let ((p present:*present*))
     (when (or (null p) (= (present:pr-open p) 0) (= ind 0) (/= (logand ind 3) 0))
       (return-from mx-try-gpu-indirect nil))
-    ;; kind: 0=arrays, 1=elements, 2=multi-arrays-count, 3=multi-elements-count
-    (when (or (> kind 3) (/= (mxf :3d set-stream-output enable (reg-3d ch set-stream-output)) 0))
+    ;; kind: 0=arrays, 1=elements, 2=multi-arrays-count, 3=multi-elements-count.
+    ;; Refuse indexed indirect draws (kind 1/3): NVN programs index limit/size per direct draw and indirect records
+    ;; never update them, so mx-index-buffer-size would reflect the previous draw's range. CPU path handles them.
+    (when (or (> kind 3) (= kind 1) (= kind 3)
+              (/= (mxf :3d set-stream-output enable (reg-3d ch set-stream-output)) 0))
       (return-from mx-try-gpu-indirect nil))
     ;; Fall back to CPU when base vertex/instance may be read from CB0 or global base regs are non-zero.
     (when (or (/= (reg-3d ch set-global-base-vertex-index) 0)

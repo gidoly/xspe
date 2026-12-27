@@ -238,7 +238,8 @@
     #:host-vkp-raster-barrier #:host-vkp-raster-dispatch #:host-vkp-raster-dispatch-recs #:host-vkp-raster-upload #:host-vkp-raster-read #:host-vkp-raster-read-runs #:host-vkp-raster-output
     #:host-vkp-shader-int64 #:host-vkp-shader-float64 #:host-vkp-image-cube-array #:host-vkp-raster-data-range
     #:host-vkp-compute-pipeline #:host-vkp-compute-dispatch
-    #:host-vkp-has-draw-indirect-count #:host-vk-cmd-draw-indirect #:host-vk-cmd-draw-indexed-indirect
+    #:host-vkp-has-draw-indirect-count #:host-vkp-has-draw-indirect-first-instance
+    #:host-vk-cmd-draw-indirect #:host-vk-cmd-draw-indexed-indirect
     #:host-vk-cmd-draw-indirect-count #:host-vk-cmd-draw-indexed-indirect-count
     #:host-vkp-upload-to-guest
     #:host-vkp-read-upload #:host-vkp-read-upload-at #:host-vkp-copy-ssbo

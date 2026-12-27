@@ -229,3 +229,33 @@
     (t-check "sync wait count tracks arm, +nvn-sync-failed+ disarm, and nvn-reset"
              (list c-armed res-fail c-after-fail *nvn-sync-wait-count* (aref *nvn-sync-wait-armed* slot))
              (list 1 +nvn-sync-failed+ 0 0 0))))
+
+;; 6. Refused indexed indirect draw after a short indexed draw falls through to nvn-exec-indirect
+;;    and programs the full 3000-index range (6000 bytes for u16) instead of keeping the prior 36-index range (72 bytes).
+(t-reset)
+(let* ((objs (t-setup-basic))
+       (mp (second objs))
+       (q (third objs))
+       (cb (fourth objs))
+       (ch (nvn-queue-channel q))
+       (handles (+ +t-obj-base+ #xA00))
+       (ib-gpu (+ (nr64 (+ mp +mp-gpu+)) #x8000))
+       (ind-gpu (+ (nr64 (+ mp +mp-gpu+)) #x7000))
+       (draws-before *mx-draws*))
+  ;; Indirect DrawElements record at ind-gpu: count=3000, instanceCount=1, firstIndex=0, baseVertex=0, baseInstance=0.
+  (mx-write32 (+ ind-gpu 0) 3000)
+  (mx-write32 (+ ind-gpu 4) 1)
+  (mx-write32 (+ ind-gpu 8) 0)
+  (mx-write32 (+ ind-gpu 12) 0)
+  (mx-write32 (+ ind-gpu 16) 0)
+  (nvn-cmd-begin-recording cb)
+  ;; Short direct indexed draw (36 u16 indices = 72 bytes)
+  (nvn-cmd-draw-elements cb 4 1 36 ib-gpu)
+  ;; Longer indirect indexed draw (3000 u16 indices = 6000 bytes)
+  (nvn-ctl-write-ind cb +nvn-ind-elements+ 4 1 ind-gpu ib-gpu 0 1 0)
+  (nw64 handles (nvn-cmd-end-recording cb))
+  (nvn-queue-submit-commands q 1 handles)
+  (nvn-queue-finish q)
+  (t-check "indexed indirect fallback sets full 3000-index range after 36-index draw"
+           (list (- *mx-draws* draws-before) (mx-index-buffer-size ch ib-gpu))
+           (list 2 6000)))
