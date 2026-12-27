@@ -4907,14 +4907,14 @@ uint32_t CTIL_N(host_dx12p_execute_indirect)(uint32_t kind, uint32_t arg_src, ui
 		arg_limit = P.upload_size;
 	} else if (arg_src == 2u) {
 		arg_res = P.ssbo_buf;
-		arg_limit = DX12P_SSBO_SIZE;
+		arg_limit = P.limits.ssbo;
 	}
 	if (count_src == 1u) {
 		cnt_res = P.upload_buf;
 		cnt_limit = P.upload_size;
 	} else if (count_src == 2u) {
 		cnt_res = P.ssbo_buf;
-		cnt_limit = DX12P_SSBO_SIZE;
+		cnt_limit = P.limits.ssbo;
 	}
 	need_bytes = (uint64_t)(max_count - 1u) * (uint64_t)stride + (uint64_t)min_stride;
 	if (!arg_res || arg_off + need_bytes > arg_limit ||
@@ -5002,7 +5002,7 @@ uint32_t CTIL_N(host_dx12p_set_predication)(uint32_t src, uint64_t offset, uint3
 		limit = P.upload_size;
 	} else if (src == 2u) {
 		res = P.ssbo_buf;
-		limit = DX12P_SSBO_SIZE;
+		limit = P.limits.ssbo;
 	}
 	if (!res || offset + 8u > limit) {
 		CTIL_N(dx12_cmd_unlock)();

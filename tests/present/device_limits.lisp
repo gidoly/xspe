@@ -7,6 +7,7 @@
                  (= images (if small 1024 2048)) (= frames 2)
                  (= stage (ash (if small 16 128) 20)) (= (mod stage (* frames 512)) 0)
                  (= wb (ash (if small 16 32) 20)) (= ssbo stage)
+                 (>= ssbo 20) (= (mod ssbo 8) 0)
                  (= cb (ash (if small 512 4096) 10)) (= (mod cb 256) 0)
                  (= pool (ash (if small 128 1024) 20)) (= entries (if small 64 512))
                  (= pso (ash (if small 8 64) 20))
