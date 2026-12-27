@@ -5964,7 +5964,7 @@ void CTIL_N(host_dx12p_dispatch_mesh)(uint64_t pso, uint32_t gx, uint32_t gy, ui
 		CTIL_N(dx12_cmd_unlock)();
 		return;
 	}
-	ID3D12GraphicsCommandList_SetPipelineState(P.cl, (ID3D12PipelineState *)(uintptr_t)pso);
+	CTIL_N(dx12_cmd_set_pso_locked)(P.cl, pso);
 	ID3D12GraphicsCommandList6_DispatchMesh(P.cl6[P.slot], gx, gy, gz);
 	CTIL_N(dx12_cmd_unlock)();
 }

@@ -59,6 +59,8 @@ ms_tri_cull: 359 words, hash EE13BD59
 refuse_mesh_prim_id: refused why 2 (ok)
 ms_lines: 184 words, hash BB9CB987
 ms_points: 175 words, hash A8A6E4BA
+ms_ssbo_priv: 313 words, hash 047D7CDC
+refuse_mesh_clip_dist: refused why 2 (ok)
 refuse_task_op_in_ms: refused why 2 (ok)
 refuse_mesh_op_in_ts: refused why 2 (ok)
 refuse_mesh_bad_header: refused why 2 (ok)

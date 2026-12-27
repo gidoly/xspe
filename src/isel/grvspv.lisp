@@ -548,13 +548,16 @@
     (return-from gs-binding 0))
   (when (= (aref *gs-sb* b) 0)
     (let* ((m *gs-m*)
-           (sc (if (= *gs-spvxl* 1) (isa.spirv::spv-enum StorageClass Uniform) (isa.spirv::spv-enum StorageClass StorageBuffer)))
+           (legacy-sb (and (= *gs-spvxl* 1)
+                           (not (and (= *gs-harness* 0)
+                                     (or (= *gs-stage* (gfx-code shade-stage task)) (= *gs-stage* (gfx-code shade-stage mesh)))))))
+           (sc (if legacy-sb (isa.spirv::spv-enum StorageClass Uniform) (isa.spirv::spv-enum StorageClass StorageBuffer)))
            (so-p (and (= *grv-so-active* 1) (>= b 8) (<= b 12)))
            (dset (if (or so-p (and (= *gs-spvxl* 1) (= b 0))) 2 *gs-sb-set*))
            (dbind (cond ((and (= *gs-spvxl* 1) (= b 0)) 0) (so-p b)
                         ((or (= *gs-sb-flat* 1) (= *gs-spvxl* 1)) *gs-sb-base*) (t (+ *gs-sb-base* b))))
            (ro (if (if so-p (= b 12) (and (= *gs-sb-readonly* 1) (not (and (= *gs-spvxl* 1) (= b 0))))) 1 0))
-           (blk (if (= *gs-spvxl* 1) (isa.spirv::spv-enum Decoration BufferBlock) (isa.spirv::spv-enum Decoration Block)))
+           (blk (if legacy-sb (isa.spirv::spv-enum Decoration BufferBlock) (isa.spirv::spv-enum Decoration Block)))
            (p (let ((cur (aref *gs-sb-ptr* ro)))
                 (declare (type u32 cur))
                 (if (/= cur 0) cur
@@ -1698,14 +1701,21 @@
                    (t (let* ((kind (aref (sif-out-kind f) slot)) (arr (if (= pp 1) *gs-prim-var* *gs-out-var*))
                              (v (aref arr slot)))
                         (declare (type u32 kind v))
-                        (when (and (= pp 1) (= kind (gfx-code shade-slot primitive-id)))
+                        (when (if (= pp 0)
+                                  (and (/= kind (gfx-code shade-slot position))
+                                       (/= kind (gfx-code shade-slot point-size))
+                                       (/= kind (gfx-code shade-slot varying)))
+                                  (and (/= kind (gfx-code shade-slot mesh-cull-prim))
+                                       (/= kind (gfx-code shade-slot layer))
+                                       (/= kind (gfx-code shade-slot viewport-index))
+                                       (/= kind (gfx-code shade-slot varying))))
                           (gs-refuse 2 k) (return-from gs-node nil))
                         (when (= v 0)
                           (when (and (= pp 1) (= kind (gfx-code shade-slot viewport-index)))
                             (setq *gs-cap-mv* (logior *gs-cap-mv* 1)))
                           (setq v (isa.spirv:spv-mesh-out-var m pp kind (aref (sif-out-index f) slot)
                                                               (gs-u32 (if (= pp 1) (sif-mesh-max-prims f) (sif-mesh-max-verts f)))
-                                                              (gs-v4f32) (gs-i32-type) *gs-t-bool*))
+                                                              *gs-t-f32* (gs-v4f32) (gs-i32-type) *gs-t-bool*))
                           (setf (aref arr slot) v))
                         (setf (sif-out-used f) (logior (sif-out-used f) (ash 1 slot)))
                         (let ((raw-int (and (= pp 1)
@@ -1968,7 +1978,8 @@
         (isa.spirv:spv-emit-entry-point-14 m (isa.spirv:spv-stage-exec-model *gs-stage* *gs-harness*)
                                            *gs-main* *gs-wgid* *gs-lid* *gs-gid* *gs-sg-lid*
                                            *gs-in-var* *gs-out-var* *gs-clip-var*
-                                           *gs-lds-var* *gs-mesh-idx-var* *gs-task-pay-var* *gs-prim-var*
+                                           *gs-lds-var* *gs-mesh-idx-var* *gs-task-pay-var*
+                                           *gs-priv-var* *gs-pool-var* *gs-params* *gs-prim-var*
                                            *gs-sb* *gs-cbank* *gs-smp-var* *gs-sto-var*)
         (isa.spirv:spv-emit-entry-point m (isa.spirv:spv-stage-exec-model *gs-stage* *gs-harness*)
                                         *gs-main* *gs-wgid* *gs-lid* *gs-gid* *gs-sg-lid*
