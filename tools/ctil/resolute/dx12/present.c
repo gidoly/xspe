@@ -3730,7 +3730,7 @@ uint32_t CTIL_N(host_dx12p_detile_dispatch_to_tex)(uint64_t pso, uint32_t upload
 	/* Transition scratch COPY_DEST -> UNORDERED_ACCESS, dispatch grvdxil detile CS, then UAV barrier */
 	transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 	ID3D12GraphicsCommandList_SetComputeRootSignature(P.cl, P.detile_rs);
-	ID3D12GraphicsCommandList_SetPipelineState(P.cl, (ID3D12PipelineState *)(uintptr_t)pso);
+	CTIL_N(dx12_cmd_set_pso_locked)(P.cl, pso);
 	ID3D12GraphicsCommandList_SetComputeRootConstantBufferView(P.cl, 0, P.upload_gpu_va + cbv_off);
 	ID3D12GraphicsCommandList_SetComputeRootUnorderedAccessView(P.cl, 1, P.detile_gpu_va);
 	ID3D12GraphicsCommandList_Dispatch(P.cl, gx, gy, 1);
@@ -3887,7 +3887,7 @@ uint32_t CTIL_N(host_dx12p_texdec_dispatch_to_tex)(uint64_t detile_pso, uint64_t
 	ID3D12GraphicsCommandList_SetComputeRootUnorderedAccessView(P.cl, 1, P.detile_gpu_va);
 	ID3D12GraphicsCommandList_SetComputeRootUnorderedAccessView(P.cl, 2, P.texdec_gpu_va);
 	if (detile_pso != 0) {
-		ID3D12GraphicsCommandList_SetPipelineState(P.cl, (ID3D12PipelineState *)(uintptr_t)detile_pso);
+		CTIL_N(dx12_cmd_set_pso_locked)(P.cl, detile_pso);
 		ID3D12GraphicsCommandList_SetComputeRootConstantBufferView(P.cl, 0, P.upload_gpu_va + detile_cbv_off);
 		ID3D12GraphicsCommandList_Dispatch(P.cl, detile_gx, detile_gy, 1);
 		memset(&uav_b[0], 0, sizeof uav_b[0]);
@@ -3895,7 +3895,7 @@ uint32_t CTIL_N(host_dx12p_texdec_dispatch_to_tex)(uint64_t detile_pso, uint64_t
 		uav_b[0].UAV.pResource = P.detile_buf;
 		ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &uav_b[0]);
 	}
-	ID3D12GraphicsCommandList_SetPipelineState(P.cl, (ID3D12PipelineState *)(uintptr_t)dec_pso);
+	CTIL_N(dx12_cmd_set_pso_locked)(P.cl, dec_pso);
 	ID3D12GraphicsCommandList_SetComputeRootConstantBufferView(P.cl, 0, P.upload_gpu_va + dec_cbv_off);
 	ID3D12GraphicsCommandList_Dispatch(P.cl, dec_gx, dec_gy, 1);
 	memset(uav_b, 0, sizeof uav_b);

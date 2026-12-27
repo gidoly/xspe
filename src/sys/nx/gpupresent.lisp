@@ -113,6 +113,7 @@
 
 (defun present::present-gpu-close (p)
   (declare (type present:present p))
+  (present:present-dx12-detile-reset)
   (dev.gpu.nvgpu::mx-gpuown-release-all)
   (dotimes (i +gfx-so-entries+)
     (unless (= (aref *gfx-so-host-buf* i) 0)

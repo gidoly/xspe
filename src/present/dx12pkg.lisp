@@ -228,7 +228,9 @@
     #:host-dx12p-copy-image-slice #:host-dx12p-copy-image-mip #:host-dx12p-tex-stage-used
     #:host-dx12p-tex-cpu-begin #:host-dx12p-tex-cpu-end #:host-dx12p-detile-pso #:host-dx12p-detile-dispatch-to-tex
     #:host-dx12p-texdec-init-pool #:host-dx12p-texdec-dispatch-to-tex
-    #:present-texture-gpu-detile #:present-reserve-upload
+    #:present-texture-gpu-detile #:present-dx12-detile-reset #:present-reserve-upload
+    #:+texdec-astc+ #:+texdec-etc2-rgb+ #:+texdec-etc2-rgba+ #:+texdec-etc2-punch+
+    #:+texdec-eac-unorm+ #:+texdec-eac-snorm+ #:+texdec-eac-rg-unorm+ #:+texdec-eac-rg-snorm+ #:+texdec-e5b9g9r9+
     #:host-dx12p-srv-make #:host-dx12p-srv-free #:host-dx12p-sampler-make #:host-dx12p-sampler-free
     #:host-dx12p-texture-slots #:host-dx12p-bind-cbv-table #:host-dx12p-bind-textures #:host-dx12p-shader-make #:host-dx12p-shader-free
     #:host-dx12p-upload-buffer #:host-dx12p-upload-gpu-va #:host-dx12p-upload-size

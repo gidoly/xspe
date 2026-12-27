@@ -193,6 +193,7 @@ uint32_t CTIL_N(dx12_complete_input_layout)(const void *vs_bc, uint64_t vs_sz,
 void CTIL_N(dx12_cmd_lock)(void);
 void CTIL_N(dx12_cmd_unlock)(void);
 void CTIL_N(dx12_cmd_state_reset)(uint64_t cmd_list);
+void CTIL_N(dx12_cmd_set_pso_locked)(ID3D12GraphicsCommandList *cl, uint64_t pso);
 void CTIL_N(dx12_cmd_end_render_pass_if_active)(ID3D12GraphicsCommandList *cl);
 void CTIL_N(dx12_guard_drops_reset)(void);
 uint32_t CTIL_N(dx12_guard_drops_count)(void);

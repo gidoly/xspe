@@ -10,7 +10,7 @@
             present-dx12-gx-tev-vs present-dx12-gx-tev-ps present-dx12-bind-gx-tev
             present-dx12-grv-why present-dx12-grv-bytes
             +dx12-detile-window+ +dx12-texdec-buf-bytes+ detile-begin detile-compile-dxil
-            dx12-detile-dispatch define-dx12-detile *dx12-detile-dispatches*
+            dx12-detile-dispatch define-dx12-detile *dx12-detile-dispatches* present-dx12-detile-reset
             dx12-texdec-ensure-pool dx12-texdec-pso-of dx12-texdec-dispatch *dx12-texdec-dispatches*)))
 
 (defconstant +dx12-gx-cache+ 64 "cached DXIL pixel shaders for GX TEV configurations")
@@ -436,6 +436,11 @@
             (setq *dx12-texdec-dispatches* (+ *dx12-texdec-dispatches* 1)))
           ok)))))
 
+(defun present-dx12-detile-reset ()
+  "Bump the DX12 detile/texdec pipeline generation on close so released PSOs are never reused."
+  (setq *dx12-detile-gen* (wrap 32 (+ *dx12-detile-gen* 1)))
+  nil)
+
 (defun present-gpu-close (p)
   "Emit constant-bank folding summary and release cached GX TEV shaders and detile state when DX12 GRV presenter closes."
   (declare (type present p))
@@ -447,7 +452,7 @@
       (present-retire-shader p (aref *dx12-gx-ps-ptr* i))
       (setf (aref *dx12-gx-ps-ptr* i) 0 (aref *dx12-gx-ps-key* i) 0)))
   (setq *dx12-gx-ps-count* 0 *dx12-gx-ps-next* 0)
-  (setq *dx12-detile-gen* (wrap 32 (+ *dx12-detile-gen* 1)))
+  (present-dx12-detile-reset)
   (progs-cbfold-summary)
   (progs-cbfold-reset)
   nil)
