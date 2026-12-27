@@ -50,3 +50,21 @@
 (mx-puller-method +ch+ 0 +p-semaphore-d+ +sem-release+ 0)
 (format t "flushes=~D sem3d=~X semp=~X~%"
         *flushes* (mx-read32 #x4000) (mx-read32 #x4010))
+
+;; Neither form of a constant false predicate may enter draw setup.
+(dolist (override (list (mxv :3d set-render-enable-override mode never-render)
+                        (mxv :3d set-render-enable-override mode use-render-enable)))
+  (mx-3d-method +ch+ (mxr :3d set-render-enable-override) override 0)
+  (mx-3d-method +ch+ (mxr :3d set-render-enable-c) (mxv :3d set-render-enable-c mode false) 0)
+  (let ((off *mx-render-off*) (dirty *mx-3d-dyn-dirty*) (events *ev-kinds*))
+    (setf (aref *mx-draw-instances* +ch+) 1)
+    (mx-3d-draw +ch+ 0 0 0 3 0)
+    (unless (and (= *mx-render-off* (+ off 1)) (= dirty *mx-3d-dyn-dirty*) (eq events *ev-kinds*))
+      (error "disabled draw changed state"))))
+
+;; Header word 10 contains the two ID input bits in a Maxwell vertex shader.
+(mx-write32 #x5000 #x20461)
+(dolist (bits '(0 #x40000000 #x80000000))
+  (mx-write32 (+ #x5000 (* 10 4)) bits)
+  (unless (eq (not (mx-vs-reads-ids-p #x5000)) (= bits 0))
+    (error "unexpected indirect ID guard for SPH word 10 = ~X" bits)))

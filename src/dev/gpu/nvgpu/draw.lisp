@@ -724,13 +724,12 @@
                       (not same))))
                (otherwise t))))))
 
-(declaim (type (unsigned-byte 64) *mx-indirect-draws-gpu* *mx-indirect-dispatches-gpu*)
+(declaim (type (unsigned-byte 64) *mx-indirect-draws-gpu*)
          (notinline mx-try-gpu-indirect))
 (defparameter *mx-indirect-draws-gpu* 0)
-(defparameter *mx-indirect-dispatches-gpu* 0)
 
 (defun mx-try-gpu-indirect (ch kind prim idx-type ind ib count-gva max-count stride)
-  "Host-presenter override hook for GPU-native indirect draw/dispatch (returns T when handled without CPU stall)."
+  "Host-presenter override hook for GPU-native indirect draw (returns T when handled without CPU stall)."
   (declare (type (unsigned-byte 32) ch kind prim idx-type max-count stride)
            (type (unsigned-byte 64) ind ib count-gva)
            (ignore ch kind prim idx-type ind ib count-gva max-count stride))
@@ -741,9 +740,8 @@
 (defparameter *mx-cond-draws-gpu* 0)
 
 (defun mx-try-gpu-condition (ch gfx)
-  "Host-presenter override hook: when SET_RENDER_ENABLE_C is conditional and the report at
-   SET_RENDER_ENABLE_A/B is GPU-resident, populate GFX condition state for GPU predication -> T,
-   avoiding CPU mx-read32 stall; returns NIL to fall back to CPU mx-render-on-p."
+  "Leave constant false and never-render to MX-RENDER-ON-P before any draw state changes.
+   Report predicates also need the full Maxwell comparison."
   (declare (type (unsigned-byte 32) ch) (type gfx gfx) (ignore ch gfx))
   nil)
 

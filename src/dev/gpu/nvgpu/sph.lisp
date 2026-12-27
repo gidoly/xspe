@@ -750,6 +750,22 @@
         (declare (type (unsigned-byte 32) w f))
         (setf (aref out i) w faults (+ faults f))))))
 
+(defvar *mx-indirect-sph* (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *mx-indirect-sph4* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun mx-vs-reads-ids-p (vb)
+  "Indirect arguments can shift VertexIndex and InstanceIndex on Vulkan while DXIL IDs stay zero-based."
+  (declare (type (unsigned-byte 64) vb))
+  (mx-model-case
+   (:ga10f
+    (or (/= (mx-sph4-read vb *mx-indirect-sph4*) 0)
+        (/= (mx-sph4-input *mx-indirect-sph4* #x2fc) 0)
+        (/= (mx-sph4-input *mx-indirect-sph4* #x2f8) 0)))
+   (t
+    (mx-sph-read vb *mx-indirect-sph*)
+    (or (/= (mx-sph-input *mx-indirect-sph* #x2fc) 0)
+        (/= (mx-sph-input *mx-indirect-sph* #x2f8) 0)))))
+
 (defun mx-load-code128 (gva code start count)
   "COUNT 128-bit instructions following the 128-byte SPH v4 header at GPU address GVA into CODE from START, an
    unmapped word read as 0 -> the unmapped words"

@@ -1881,7 +1881,7 @@
 
 (defun mx-vs-reads-cb0-p (ch)
   "Conservative guard: returns T unless the active single-part vertex shader is already cached in *PROGS*
-   and proven NOT to read CB0 (which carries NVN +bank-base-vertex+ / +bank-base-instance+)."
+   and proven not to read CB0, VertexId or InstanceId."
   (declare (type (unsigned-byte 32) ch))
   (let ((va (mx-program-address ch 0))
         (vb (mx-program-address ch 1))
@@ -1899,11 +1899,11 @@
       (dotimes (i (present:+progs-entries+))
         (when (and (= (aref addrs i) vb) (= (aref prefs i) 0)
                    (= (logand (aref keys i) #xF) vstage)
-                   (/= (aref handles i) 0))
+                   (/= (aref handles i) 0) (= (present:progs-fast-hit-p i) 1))
           (setq found t)
           (when (/= (logand (aref masks i) 1) 0)
             (return-from mx-vs-reads-cb0-p t)))))
-    (not found)))
+    (or (not found) (mx-vs-reads-ids-p vb))))
 
 (defun mx-try-gpu-indirect (ch kind prim idx-type ind ib count-gva max-count stride)
   "GPU-native indirect draw fast path on Vulkan via core:gfx draw-indirect / draw-indirect-count.
@@ -1913,7 +1913,7 @@
   (let ((p present:*present*))
     (when (or (null p) (= (present:pr-open p) 0) (= ind 0) (/= (logand ind 3) 0))
       (return-from mx-try-gpu-indirect nil))
-    (when (> kind 3)
+    (when (or (> kind 3) (/= (mxf :3d set-stream-output enable (reg-3d ch set-stream-output)) 0))
       (return-from mx-try-gpu-indirect nil))
     ;; Fall back to CPU when base vertex/instance may be read from CB0 or global base regs are non-zero.
     (when (or (/= (reg-3d ch set-global-base-vertex-index) 0)
@@ -1954,11 +1954,12 @@
             (unless gpu-cond
               (gfx-condition *mx-gfx* (gfx-code condition-mode always) 0 0 0 0)))
           (present:present-frame p)
-          (let* ((arg-bytes (wrap 32 arg-bytes64))
+          (let* ((generation (present:pr-uploads p))
+                 (arg-bytes (wrap 32 arg-bytes64))
                  (arg-goff (present:gfx-win-wb-locate ind arg-bytes))
                  (arg-at (if (/= arg-goff #xFFFFFFFF) arg-goff (present::present-stage p ind arg-bytes 4)))
                  (cnt-buf 0) (cnt-off 0))
-            (declare (type (unsigned-byte 32) arg-bytes arg-goff arg-at)
+            (declare (type (unsigned-byte 32) generation arg-bytes arg-goff arg-at)
                      (type (unsigned-byte 64) cnt-buf cnt-off))
             (when (= arg-at #xFFFFFFFF)
               (return-from mx-try-gpu-indirect nil))
@@ -1979,6 +1980,8 @@
               (declare (type (unsigned-byte 64) arg-buf arg-off))
               (when (= arg-buf 0)
                 (return-from mx-try-gpu-indirect nil))
+              (when (/= generation (present:pr-uploads p))
+                (return-from mx-try-gpu-indirect nil))
               (mx-3d-derive-dirty ch topo)
               (setf (gfx-ref *mx-gfx* primitive topology) topo)
               (when (= indexed 1)
@@ -1996,29 +1999,11 @@
                 (if (= multi 1)
                     (gfx-draw-indirect-count *mx-gfx* dkind arg-buf arg-off cnt-buf cnt-off n-draws step)
                     (gfx-draw-indirect *mx-gfx* dkind arg-buf arg-off n-draws step))
+                (setf (gfx-ref *mx-gfx* draw upload-stamp) (+ (the u64 generation) 1))
                 (mx-vk-draw p ch)
                 (when (> *mx-vk-drawn* before-drawn)
                   (setq *mx-indirect-draws-gpu* (+ *mx-indirect-draws-gpu* 1))
                   t)))))))))
-(defun mx-try-gpu-condition (ch gfx)
-  "GPU-native conditional rendering hook on Vulkan.
-   Only offloads modes with exact Maxwell semantics (override never-render / mode false -> condition-mode never);
-   falls back cleanly to CPU mx-render-on-p for Maxwell 2-word AND conditional (word0 != 0 && word1 != 0)
-   and 2-address render-if-equal / render-if-not-equal."
-  (declare (type (unsigned-byte 32) ch) (type gfx gfx))
-  (let ((p present:*present*))
-    (when (or (null p) (= (present:pr-open p) 0))
-      (return-from mx-try-gpu-condition nil))
-    (let ((o (mxf :3d set-render-enable-override mode (reg-3d ch set-render-enable-override)))
-          (mode (mxf :3d set-render-enable-c mode (reg-3d ch set-render-enable-c))))
-      (declare (type (unsigned-byte 32) o mode))
-      (when (or (= o (mxv :3d set-render-enable-override mode never-render))
-                (and (= o (mxv :3d set-render-enable-override mode use-render-enable))
-                     (= mode (mxv :3d set-render-enable-c mode false))))
-        (gfx-condition gfx (gfx-code condition-mode never) 0 0 0 0)
-        (setq *mx-cond-draws-gpu* (+ *mx-cond-draws-gpu* 1))
-        (return-from mx-try-gpu-condition t)))
-    nil))
 (defun mx-try-gpu-dma (ch src dst bytes)
   "GPU-to-GPU linear DMA buffer copy on Vulkan via host-vkp-copy-ssbo (zero CPU stall/readback).
    Refuses on any dirty/occupied RT overlap, partial/non-resident gfx-win-wb window, or same-chunk overlap."

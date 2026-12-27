@@ -47,6 +47,13 @@
     (check "indirect draw-count=0 rc" (present-draw-call g 0 1 0 0 0 0 0 0 1 1) 1)
     (check "indirect draw-count=0 no-op" (find-trace "execute-indirect") nil)
 
+    ;; A flush after staging invalidates even a well-formed indirect draw.
+    (gfx-draw-indirect g (gfx-code draw-kind indirect) 1 256 1 16)
+    (setf (gfx-ref g draw upload-stamp) (+ (pr-uploads p) 2))
+    (unless (and (= (present-draw-call g 0 1 0 0 0 0 0 0 1 1) 0)
+                 (null (find-trace "execute-indirect")))
+      (error "stale upload submitted"))
+
     ;; 3. MultiDrawIndexedIndirectCount with custom ByteStride=32
     (setq *present-dx12-trace* (list :start))
     (gfx-draw-indirect-count g (gfx-code draw-kind indexed-indirect) 2 512 2 64 4 32)

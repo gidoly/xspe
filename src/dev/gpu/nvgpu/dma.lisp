@@ -443,6 +443,9 @@
     (declare (type (unsigned-byte 64) a))
     (when (or (= type (mxv :dma launch-dma semaphore-type release-one-word-semaphore))
               (= type (mxv :dma launch-dma semaphore-type release-four-word-semaphore)))
+      ;; A CPU polling the release can read DRAM without taking a GPU ownership trap.
+      ;; Drain deferred copies before publishing either payload, including release-only packets.
+      (mx-flush-targets)
       (mx-write32 a (reg-dma ch set-semaphore-payload))
       (when (= type (mxv :dma launch-dma semaphore-type release-four-word-semaphore))
         (mx-write32 (+ a 4) 0)

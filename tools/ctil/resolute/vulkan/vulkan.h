@@ -53,7 +53,6 @@ void CTIL_N(host_vk_cmd_draw_indirect_count)(uint64_t command_buffer, uint64_t b
 	uint64_t count_buffer, uint64_t count_offset, uint32_t max_draw_count, uint32_t stride);
 void CTIL_N(host_vk_cmd_draw_indexed_indirect_count)(uint64_t command_buffer, uint64_t buffer, uint64_t offset,
 	uint64_t count_buffer, uint64_t count_offset, uint32_t max_draw_count, uint32_t stride);
-void CTIL_N(host_vk_cmd_dispatch_indirect)(uint64_t command_buffer, uint64_t buffer, uint64_t offset);
 void CTIL_N(host_vk_cmd_clear_attachments)(uint64_t command_buffer, uint32_t attachment_count,
 	uint64_t p_attachments, uint32_t rect_count, uint64_t p_rects);
 int32_t CTIL_N(host_vk_create_shader_module)(uint64_t device, uint64_t p_create_info, uint64_t p_allocator,
@@ -246,8 +245,6 @@ uint64_t CTIL_N(host_vkp_mesh_pipeline)(uint64_t ts_mod, uint64_t ms_mod, uint64
 void CTIL_N(host_vkp_mesh_pipeline_free)(uint64_t pipeline);
 void CTIL_N(host_vkp_cmd_draw_mesh_tasks)(uint64_t cb, uint32_t gx, uint32_t gy, uint32_t gz);
 
-void CTIL_N(host_vkp_compute_dispatch_indirect)(uint64_t pipeline, uint32_t offset, uint32_t n, uint64_t writes,
-	uint64_t ind_buffer, uint64_t ind_offset);
 uint32_t CTIL_N(host_vkp_has_draw_indirect_count)(void);
 void CTIL_N(host_vkp_upload_to_guest)(uint32_t ea, uint32_t offset, uint32_t bytes);
 int32_t CTIL_N(host_vkp_read_upload)(uint32_t offset, uint32_t bytes);

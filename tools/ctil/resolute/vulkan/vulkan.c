@@ -320,14 +320,6 @@ void CTIL_N(host_vk_cmd_draw_indexed_indirect)(uint64_t command_buffer, uint64_t
 		(VkDeviceSize)offset, draw_count, stride);
 }
 
-void CTIL_N(host_vk_cmd_dispatch_indirect)(uint64_t command_buffer, uint64_t buffer, uint64_t offset)
-{
-	if (!command_buffer || !buffer || (offset & 3u) != 0)
-		return;
-	flush_pending_barriers((VkCommandBuffer)(uintptr_t)command_buffer);
-	vkCmdDispatchIndirect((VkCommandBuffer)(uintptr_t)command_buffer, (VkBuffer)(uintptr_t)buffer,
-		(VkDeviceSize)offset);
-}
 
 struct vk_gfx_pso_job {
 	VkDevice dev;

@@ -990,6 +990,10 @@
                           (= dkind (gfx-code draw-kind indexed-indirect))) 1 0))
          (at #xFFFFFFFF))
     (declare (type u8 dkind indirect indexed) (type u32 up-gen at))
+    ;; Argument/count offsets cannot survive a flush, even on a retry in a fresh frame.
+    (when (and (= indirect 1) (/= (gfx-ref gfx draw upload-stamp) 0)
+               (/= (gfx-ref gfx draw upload-stamp) (+ (the u64 up-gen) 1)))
+      (return-from present-draw 0))
     (when (and (= indirect 1) (= (gfx-ref gfx draw draw-count) 0))
       (return-from present-draw 1))
     (let ((vx (gfx-ref gfx viewport 0 x)) (vy (gfx-ref gfx viewport 0 y))

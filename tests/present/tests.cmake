@@ -68,6 +68,14 @@ xspe_eval_test(present_conc_onethread ${XSPE_CORE} ${present_t}/concfacts_lv2.li
 xspe_lower_test(present_conc ${XSPE_CORE} ${present_t}/concfacts.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/conc.lisp
     ${PROJECT_SOURCE_DIR}/tests/lower/present_conc.lisp)
+# core:gfx conditional rendering / predication state op
+xspe_eval_test(present_cond_render_gfx ${XSPE_CORE} ${present_t}/cond_render_gfx.lisp)
+# core:gfx GPU-to-GPU linear buffer copy event op
+xspe_eval_test(present_copy_buffer_gfx ${XSPE_CORE} ${present_t}/copy_buffer_gfx.lisp)
+# defhost trace tests for indirect draw, predication bracketing, topology expansion guard, and copy-ssbo
+xspe_eval_test(present_gpu_cmd_offload_dx12 ${XSPE_CORE} ${present_t}/mtlvfmt.lisp ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/gpu_cmd_offload.lisp)
+# core:gfx indirect draw / indirect count / indirect compute dispatch state ops
+xspe_eval_test(present_indirect_gfx ${XSPE_CORE} ${present_t}/indirect_gfx.lisp)
 # one PRESENT-VIDEO-MODE above the presenters driving the shared window-sizing rule (src/present/winmode.lisp)
 xspe_eval_test(present_winmode ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/winmode.lisp)
 # a shader with 64-bit integers on a device without shaderInt64: refused, counted and said once (vkgfx.lisp)
@@ -1746,11 +1754,3 @@ xspe_eval_test(i9_raster_ring ${XSPE_CORE} ${XSPE_I915_CFL}
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
     ${PROJECT_SOURCE_DIR}/src/present/i9frame.lisp ${PROJECT_SOURCE_DIR}/src/present/i9raster.lisp
     ${present_t}/i9ring.lisp)
-# core:gfx indirect draw / indirect count / indirect compute dispatch state ops
-xspe_eval_test(present_indirect_gfx ${XSPE_CORE} ${present_t}/indirect_gfx.lisp)
-# core:gfx conditional rendering / predication state op
-xspe_eval_test(present_cond_render_gfx ${XSPE_CORE} ${present_t}/cond_render_gfx.lisp)
-# core:gfx GPU-to-GPU linear buffer copy event op
-xspe_eval_test(present_copy_buffer_gfx ${XSPE_CORE} ${present_t}/copy_buffer_gfx.lisp)
-# defhost trace tests for indirect draw, predication bracketing, topology expansion guard, and copy-ssbo
-xspe_eval_test(present_gpu_cmd_offload_dx12 ${XSPE_CORE} ${present_t}/mtlvfmt.lisp ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/gpu_cmd_offload.lisp)

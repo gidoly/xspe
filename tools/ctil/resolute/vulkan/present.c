@@ -7795,6 +7795,7 @@ int32_t CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, ui
 		vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, dst_stage,
 			0, 1, &mb, 0, NULL, 0, NULL);
 	}
+	return 1;
 }
 
 uint32_t CTIL_N(host_vkp_has_draw_indirect_count)(void)
@@ -7824,73 +7825,6 @@ void CTIL_N(host_vk_cmd_draw_indexed_indirect_count)(uint64_t command_buffer, ui
 		max_draw_count, stride);
 }
 
-void CTIL_N(host_vkp_compute_dispatch_indirect)(uint64_t pipeline, uint32_t offset, uint32_t n, uint64_t writes,
-	uint64_t ind_buffer, uint64_t ind_offset)
-{
-	VkWriteDescriptorSet *w = (VkWriteDescriptorSet *)(uintptr_t)writes;
-	VkDescriptorSetAllocateInfo ai;
-	VkDescriptorSet set;
-	VkMemoryBarrier mb;
-	uint32_t offsets[3], end, i;
-	if (!P.open || !P.comp_layout || !pipeline || !ind_buffer || (ind_offset & 3u) != 0 ||
-	    (n > 0 && !w) || n > TEXTURE_BINDINGS + STORAGE_BINDINGS ||
-	    P.up_chunk == 0 || (offset / P.up_chunk) >= P.up_n)
-		return;
-	CTIL_N(host_vkp_frame_begin)();
-	if (P.comp_sets[P.slot] >= COMPUTE_SETS)
-		return;
-	memset(&ai, 0, sizeof ai);
-	ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-	ai.descriptorPool = P.comp_pool[P.slot];
-	ai.descriptorSetCount = 1;
-	ai.pSetLayouts = &P.comp_set_layout;
-	if (vkAllocateDescriptorSets(P.dev, &ai, &set) != VK_SUCCESS)
-		return;
-	P.comp_sets[P.slot]++;
-	for (i = 0; i < n; i++)
-		w[i].dstSet = set;
-	if (n)
-		vkUpdateDescriptorSets(P.dev, n, w, 0, NULL);
-	offsets[0] = prog_offsets[0];
-	offsets[1] = prog_offsets[1];
-	offsets[2] = offset;
-	CTIL_N(host_vk_cmd_bind_pipeline)((uint64_t)(uintptr_t)P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-	vkCmdBindDescriptorSets(P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, P.comp_layout, 0, 1, &set, 0, NULL);
-	bind_program_set(P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, P.comp_layout, offsets, up_index(offset));
-	end = (up_index(offset) + 1u) * P.up_chunk;
-	if (end - offset > GCN_DATA_BYTES)
-		end = offset + GCN_DATA_BYTES;
-	if (end > P.up_gpu_end)
-		P.up_gpu_end = end;
-	flush_img_barriers(P.cb[P.slot]);
-	vkCmdDispatchIndirect(P.cb[P.slot], (VkBuffer)(uintptr_t)ind_buffer, (VkDeviceSize)ind_offset);
-	memset(&mb, 0, sizeof mb);
-	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-	mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-	mb.dstAccessMask = VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT
-		| VK_ACCESS_INDEX_READ_BIT
-		| VK_ACCESS_UNIFORM_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT
-		| VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
-		| VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
-		| VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_READ_BIT;
-	{
-		VkPipelineStageFlags dst_stage = VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT
-			| VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
-			| VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT
-			| VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
-			| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
-			| VK_PIPELINE_STAGE_HOST_BIT;
-#if defined(VK_EXT_conditional_rendering)
-		if (P.cond_render) {
-			mb.dstAccessMask |= VK_ACCESS_CONDITIONAL_RENDERING_READ_BIT_EXT;
-			dst_stage |= VK_PIPELINE_STAGE_CONDITIONAL_RENDERING_BIT_EXT;
-		}
-#endif
-		vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, dst_stage,
-			0, 1, &mb, 0, NULL, 0, NULL);
-	}
-	return 1;
-}
 
 /* BYTES of the upload buffer at OFFSET into guest memory at EA (after host_vkp_wait); nothing when it is device memory
    the host only writes (host_vkp_open's mode 16) */
