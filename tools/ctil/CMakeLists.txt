@@ -767,20 +767,27 @@ add_custom_command(
         -DCTIL=$<TARGET_FILE:ctil>
         "-DENGINE=${ctil_engine_lisp_ctilcore}"
         "-DSTART=${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp|${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp"
+        -DCORE_STUB=${CMAKE_CURRENT_SOURCE_DIR}/src/core_stub.lisp
         "-DSOURCES=${ctil_selfhost_sources_pipe}"
         -DDRIVER=${PROJECT_SOURCE_DIR}/tests/ctil/selfhost.lisp
         -DOUT_C=${ctil_selfhost_stage1_c}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/selfhost_gen.cmake
-    DEPENDS ctil ${ctil_selfhost_sources} ${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp
+    DEPENDS ctil ${ctil_selfhost_sources} ${CMAKE_CURRENT_SOURCE_DIR}/src/core_stub.lisp
+            ${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp
             ${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp ${PROJECT_SOURCE_DIR}/tests/ctil/selfhost.lisp
             ${CMAKE_CURRENT_SOURCE_DIR}/selfhost_gen.cmake
     VERBATIM
     COMMENT "ctil_selfhost: lowering 12 ctilcore Lisp files with lower.lisp (stage 1)")
-add_executable(ctil_selfhost ${ctil_selfhost_stage1_c} ${CMAKE_CURRENT_SOURCE_DIR}/src/selfhost_cli.c)
-target_compile_options(ctil_selfhost PRIVATE -std=c99 -Wall -Wextra -Werror)
+add_executable(ctil_selfhost EXCLUDE_FROM_ALL ${ctil_selfhost_stage1_c} ${CMAKE_CURRENT_SOURCE_DIR}/src/selfhost_cli.c)
+if(MSVC)
+    target_compile_options(ctil_selfhost PRIVATE /W4)
+else()
+    target_compile_options(ctil_selfhost PRIVATE -std=c99 -Wall -Wextra -Werror)
+endif()
 target_compile_definitions(ctil_selfhost PRIVATE
     CTIL_PRELUDE="${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp"
-    CTIL_CLSYMS="${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp")
+    CTIL_CLSYMS="${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp"
+    CTIL_CORE_STUB="${CMAKE_CURRENT_SOURCE_DIR}/src/core_stub.lisp")
 if(WIN32)
     if(MSVC)
         target_link_options(ctil_selfhost PRIVATE /STACK:8388608)

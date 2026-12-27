@@ -20,12 +20,18 @@ if(NOT rc EQUAL 0)
 endif()
 
 set(link_flags)
-if(WIN32 AND NOT MSVC)
-    list(APPEND link_flags -Wl,--stack,8388608)
+if(MSVC)
+    set(cc_flags /W4 /O2 /Fe:${stage2_exe})
+    list(APPEND link_flags /link /STACK:8388608)
+else()
+    set(cc_flags -std=c99 -Wall -Wextra -Werror -O2 -o ${stage2_exe})
+    if(WIN32)
+        list(APPEND link_flags -Wl,--stack,8388608)
+    endif()
 endif()
-execute_process(COMMAND ${CC} -std=c99 -Wall -Wextra -Werror -O2
-        "-DCTIL_PRELUDE=\"${PRELUDE}\"" "-DCTIL_CLSYMS=\"${CLSYMS}\""
-        -o "${stage2_exe}" "${stage2_c}" "${CLI_C}" ${link_flags}
+execute_process(COMMAND ${CC} ${cc_flags}
+        "-DCTIL_PRELUDE=\"${PRELUDE}\"" "-DCTIL_CLSYMS=\"${CLSYMS}\"" "-DCTIL_CORE_STUB=\"${CORE_STUB}\""
+        "${stage2_c}" "${CLI_C}" ${link_flags}
     OUTPUT_VARIABLE co ERROR_VARIABLE ce RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil_selfhost_fixpoint: stage2 compile failed (${rc}):\n${co}\n${ce}")

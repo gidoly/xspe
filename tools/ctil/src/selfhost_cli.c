@@ -23,57 +23,6 @@ extern int64_t lw_length(void);
 extern int64_t lw_out_byte(int64_t i);
 extern int64_t lw_fail_line(void);
 
-static const char *k_core_stub =
-	"(defpackage :core (:use :cl)\n"
-	"  (:export #:u8 #:u16 #:u32 #:u64 #:s8 #:s16 #:s32 #:s64\n"
-	"           #:defstore #:define-engine-entry #:define-entry #:defhost\n"
-	"           #:*ctil-engines* #:*ctil-hosts* #:%engine))\n"
-	"(in-package :core)\n"
-	"(deftype u8 () '(unsigned-byte 8))\n"
-	"(deftype u16 () '(unsigned-byte 16))\n"
-	"(deftype u32 () '(unsigned-byte 32))\n"
-	"(deftype u64 () '(unsigned-byte 64))\n"
-	"(deftype s8 () '(signed-byte 8))\n"
-	"(deftype s16 () '(signed-byte 16))\n"
-	"(deftype s32 () '(signed-byte 32))\n"
-	"(deftype s64 () '(signed-byte 64))\n"
-	"(defun %engine (x) (declare (ignore x)) nil)\n"
-	"(defvar *ctil-hosts* nil)\n"
-	"(defvar *ctil-engines* nil)\n"
-	"(defmacro defhost (name params result &body reference)\n"
-	"  `(progn\n"
-	"     (setq *ctil-hosts* (cons (list ',name ',params ',result)\n"
-	"                              (remove ',name *ctil-hosts* :key #'car)))\n"
-	"     (defun ,name ,(mapcar #'car params)\n"
-	"       (declare (ignorable ,@(mapcar #'car params)))\n"
-	"       ,@(or reference '(nil)))))\n"
-	"(defmacro define-entry (name cname params &body body)\n"
-	"  (declare (ignore cname))\n"
-	"  `(defun ,name ,params ,@body))\n"
-	"(defmacro define-engine-entry (engine name c-name lambda-list &body body)\n"
-	"  `(progn\n"
-	"     (let ((e (assoc ',engine *ctil-engines*)))\n"
-	"       (unless e\n"
-	"         (setq e (list ',engine))\n"
-	"         (setq *ctil-engines* (cons e *ctil-engines*)))\n"
-	"       (rplacd e (cons (cons ',name ,c-name)\n"
-	"                       (remove ',name (cdr e) :key #'car))))\n"
-	"     (defun ,name ,lambda-list ,@body)))\n"
-	"(defmacro defstore (name var &rest slots)\n"
-	"  (let ((sforms\n"
-	"          (mapcar (lambda (s)\n"
-	"                    (let* ((sn (car s)) (sz (cadr s))\n"
-	"                           (ty (or (caddr s) '(unsigned-byte 32))))\n"
-	"                      (if sz\n"
-	"                          (let ((n (symbol-value sz)))\n"
-	"                            `(,sn nil :type (simple-array ,ty (,n))))\n"
-	"                          `(,sn 0 :type ,ty))))\n"
-	"                  slots)))\n"
-	"    `(progn\n"
-	"       (defstruct (,name (:conc-name ,(intern (format nil \"~A-\" name)))) ,@sforms)\n"
-	"       (declaim (type ,name ,var))\n"
-	"       (defvar ,var nil))))\n";
-
 static void print_ev_err(const char *tag, int64_t rc)
 {
 	int64_t n = pr_length();
@@ -108,22 +57,6 @@ static int load_file(const char *path, int64_t id)
 	return 0;
 }
 
-static int load_str(const char *name, const char *text, int64_t id)
-{
-	(void)ev_new_text();
-	for (const char *p = name; *p; p++)
-		(void)ev_file_byte((unsigned char)*p);
-	(void)ev_add_file();
-	for (const char *p = text; *p; p++)
-		(void)rd_text_byte((unsigned char)*p);
-	int64_t rc = ev_load(id);
-	if (rc != 0) {
-		print_ev_err(name, rc);
-		return 1;
-	}
-	return 0;
-}
-
 int main(int argc, char **argv)
 {
 #ifdef CTIL_PRELUDE
@@ -135,6 +68,11 @@ int main(int argc, char **argv)
 	const char *clsyms = CTIL_CLSYMS;
 #else
 	const char *clsyms = NULL;
+#endif
+#ifdef CTIL_CORE_STUB
+	const char *core_stub_path = CTIL_CORE_STUB;
+#else
+	const char *core_stub_path = NULL;
 #endif
 	const char *emit_out = NULL;
 	int emit_engine = 0;
@@ -148,6 +86,9 @@ int main(int argc, char **argv)
 		} else if (strcmp(argv[i], "--clsyms") == 0 && i + 1 < argc) {
 			clsyms = argv[++i];
 		} else if (strcmp(argv[i], "--core-stub") == 0) {
+			core_stub = 1;
+		} else if (strcmp(argv[i], "--core-stub-file") == 0 && i + 1 < argc) {
+			core_stub_path = argv[++i];
 			core_stub = 1;
 		} else if (strcmp(argv[i], "--emit") == 0 && i + 1 < argc) {
 			emit_out = argv[++i];
@@ -176,8 +117,14 @@ int main(int argc, char **argv)
 	if (clsyms && load_file(clsyms, ++fid) != 0)
 		return 1;
 	(void)ev_user_package();
-	if (core_stub && load_str("<core-stub>", k_core_stub, ++fid) != 0)
-		return 1;
+	if (core_stub) {
+		if (!core_stub_path) {
+			fprintf(stderr, "ctil_selfhost: --core-stub requested with no stub path\n");
+			return 2;
+		}
+		if (load_file(core_stub_path, ++fid) != 0)
+			return 1;
+	}
 	for (int i = 0; i < ninputs; i++) {
 		if (load_file(inputs[i], ++fid) != 0)
 			return 1;
