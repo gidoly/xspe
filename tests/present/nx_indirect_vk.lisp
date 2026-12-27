@@ -105,7 +105,57 @@
              (setf (reg-3d ch set-stream-output) 1)
              (t-check "stream-out enabled refused"
                       (mx-try-gpu-indirect ch 0 4 0 va-ind 0 0 1 16) nil)
-             (setf (reg-3d ch set-stream-output) 0))
+             (setf (reg-3d ch set-stream-output) 0)
+             ;; 5. Vulkan present-draw refuses indirect draws after a 36-vertex direct draw when an active
+             ;;    vertex buffer exceeds 1 MiB (not SO-resident) or has an instance divisor /= 1.
+             (let ((g (core:make-gfx))
+                   (vfmt (loop for k below 1024
+                               for c = (mx-vertex-texfmt k)
+                               when (and (/= c 0)
+                                         (/= (present::vk-format-of c :vertex) 0)
+                                         (= (present::vk-format-transform c :vertex) 0))
+                               return c)))
+               (t-check "found native vk vertex format" (not (null vfmt)) t)
+               (setf (gfx-ref g viewport 0 x) 0.0
+                     (gfx-ref g viewport 0 y) 0.0
+                     (gfx-ref g viewport 0 width) 64.0
+                     (gfx-ref g viewport 0 height) 64.0
+                     (gfx-ref g viewport 0 min-depth) 0.0
+                     (gfx-ref g viewport 0 max-depth) 1.0
+                     (gfx-ref g scissor 0 width) 64
+                     (gfx-ref g scissor 0 height) 64
+                     (gfx-ref g primitive topology) (gfx-code topology triangle-list)
+                     (gfx-ref g vertex-binding count) 1
+                     (gfx-ref g vertex-binding 0 stride) 32
+                     (gfx-ref g vertex-binding 0 input-rate) (gfx-code input-rate vertex)
+                     (gfx-ref g vertex-binding 0 divisor) 1
+                     (gfx-ref g vertex-attribute 0 enable) 1
+                     (gfx-ref g vertex-attribute 0 binding) 0
+                     (gfx-ref g vertex-attribute 0 offset) 0
+                     (gfx-ref g vertex-attribute 0 format) vfmt
+                     (gfx-ref g vertex-buffer 0 address) va-ind
+                     (gfx-ref g vertex-buffer 0 size) (* 4 1024 1024))
+               (core:gfx-draw g (gfx-code draw-kind direct) 36 1 0 0 0)
+               (core:gfx-draw-indirect g (gfx-code draw-kind indirect) 1 0 1 16)
+               (t-check "vk indirect vb >1MiB guard"
+                        (present::present-draw-indirect-verts-ok-p g 1) nil)
+               (t-check "vk indirect vb >1MiB refused"
+                        (present::present-draw p g 1 2) 0)
+               (setf (gfx-ref g vertex-binding 0 input-rate) (gfx-code input-rate instance)
+                     (gfx-ref g vertex-binding 0 divisor) 2
+                     (gfx-ref g vertex-buffer 0 size) 256)
+               (t-check "vk indirect divisor=2 guard"
+                        (present::present-draw-indirect-verts-ok-p g 1) nil)
+               (t-check "vk indirect divisor=2 refused"
+                        (present::present-draw p g 1 2) 0)
+               (setf (gfx-ref g vertex-binding 0 divisor) 0)
+               (t-check "vk indirect divisor=0 guard"
+                        (present::present-draw-indirect-verts-ok-p g 1) nil)
+               (t-check "vk indirect divisor=0 refused"
+                        (present::present-draw p g 1 2) 0)
+               (setf (gfx-ref g vertex-binding 0 divisor) 1)
+               (t-check "vk indirect small vb divisor=1 guard ok"
+                        (present::present-draw-indirect-verts-ok-p g 1) t)))
         (setf (symbol-function 'present:progs-fast-hit-p) orig-fast
               (symbol-function 'mx-vk-draw) orig-vk-draw
               (symbol-function 'mx-uma-finish) orig-uma

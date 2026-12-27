@@ -15,5 +15,9 @@ ok condition never skips predication
 ok condition never skips draw
 ok copy-ssbo rc
 ok copy-ssbo trace
+ok indirect vb >1MiB refused
+ok indirect divisor=2 refused
+ok indirect divisor=0 refused
+ok indirect small vb divisor=1 ok
 PASS present_gpu_cmd_offload_dx12
 [exit 0]

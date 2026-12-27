@@ -90,6 +90,34 @@
     (check "copy-ssbo trace" (find-trace "copy-ssbo")
            '(("copy-ssbo" 4096 1024 512)))
 
+    ;; 7. Short direct draw (36 vertices) followed by indirect draw over a >1 MiB vertex buffer
+    ;;    must be refused (return 0) rather than truncating to 36 * stride bytes.
+    (setq *dx12-vpad-mask* 0 *dx12-vrepack-count* 0 *dx12-vrepack-dst-mask* 0)
+    (gfx-draw g (gfx-code draw-kind direct) 36 1 0 0 0)
+    (setf (gfx-ref g vertex-binding count) 1
+          (gfx-ref g vertex-binding 0 stride) 32
+          (gfx-ref g vertex-binding 0 input-rate) (gfx-code input-rate vertex)
+          (gfx-ref g vertex-binding 0 divisor) 1
+          (gfx-ref g vertex-buffer 0 address) #x100000
+          (gfx-ref g vertex-buffer 0 size) (* 4 1024 1024))
+    (gfx-draw-indirect g (gfx-code draw-kind indirect) 2 256 1 16)
+    (check "indirect vb >1MiB refused" (present-stage-input-buffers p g 1) 0)
+
+    ;; 8. Indirect draw with instance divisor /= 1 must be refused even for a small VB (<= 1 MiB).
+    (setf (gfx-ref g vertex-binding 0 input-rate) (gfx-code input-rate instance)
+          (gfx-ref g vertex-binding 0 divisor) 2
+          (gfx-ref g vertex-buffer 0 size) 256)
+    (check "indirect divisor=2 refused" (present-stage-input-buffers p g 1) 0)
+    (setf (gfx-ref g vertex-binding 0 divisor) 0)
+    (check "indirect divisor=0 refused" (present-stage-input-buffers p g 1) 0)
+
+    ;; 9. Small VB (<= 1 MiB) with divisor=1 stays on the indirect fast path when resident.
+    (setf (gfx-ref g vertex-binding 0 divisor) 1
+          (gfx-ref g vertex-buffer 0 address) #x200000
+          (gfx-ref g vertex-buffer 0 size) 256)
+    (gfx-win-wb-record #x200000 256 1024)
+    (check "indirect small vb divisor=1 ok" (present-stage-input-buffers p g 1) 1)
+
     (present-close)
     (format t "PASS present_gpu_cmd_offload_dx12~%")))
 
