@@ -2573,7 +2573,7 @@
           (= stage (gfx-code shade-stage tess-eval)))
       1 0))
 
-(declaim (type (simple-array u8 (*)) *grv-ocp-taint*))
+(declaim (type (simple-array u8 (#.+grv-nodes+)) *grv-ocp-taint*))
 (defvar *grv-ocp-taint* (make-array +grv-nodes+ :element-type 'u8 :initial-element 0))
 
 (defun grv-tcs-main-uses-ocp-p (iface)

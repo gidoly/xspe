@@ -446,7 +446,7 @@ set(tess_sm53_in ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM53} ${XSPE_SPIRV} ${XS
 add_test(NAME isel_tess_sm53
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvdxil_gfx.rsp
         -DVAL=${XSPE_SPIRV_VAL} -DDXC=${XSPE_DXC_GRV} -DDXILVAL=${grvdxil_dxilval_target} -DDXIL_DLL=${grvdxil_dxil_dll}
-        -DN_SPV=2 -DN_DXO=2 "-DINPUT=${tess_sm53_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_tess_sm53
+        -DN_SPV=2 -DN_DXO=4 "-DINPUT=${tess_sm53_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_tess_sm53
         -P ${CMAKE_CURRENT_LIST_DIR}/tess_nvsass.cmake)
 set(tess_sm86_in ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM86} ${XSPE_SPIRV}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${grvspv_grv_exact}

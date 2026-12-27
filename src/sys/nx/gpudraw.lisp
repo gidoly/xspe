@@ -1608,7 +1608,9 @@
                        (>= pp 1) (<= pp 32))))
     (declare (type (unsigned-byte 8) top pp))
     ;; Vulkan forbids PATCH_LIST without tessellation stages and adjacency topologies without a geometry stage
-    (when (and (= (gfx-topology-direct-p top) 0) (not tess-on))
+    (when (or (and (= (gfx-topology-direct-p top) 0) (not tess-on))
+              (and tess-on (or (= (present:host-vkp-tess-ok) 0)
+                               (= (gfx-ref gfx stream-out enable) 1))))
       (return-from mx-vk-draw (mx-vk-unshaded p 2)))
     (gfx-sync-draw-inputs *mx-gfx* +gmmu-va-limit+
                           (/= (present:rtcache-dirty-p) 0)
@@ -1628,9 +1630,13 @@
              (vs-base (logior (mx-vk-vs-base-key ch)
                               (if (= so-hash 0) 0 (ash (the (unsigned-byte 64) (+ 1 (mod so-hash 7))) 61))))
              (fs-base (mx-vk-fs-base-key))
-             (vs (mx-vk-program p ch (gfx-code shade-stage vertex) vs-base 0))
+             (vs 0)
              (tcs 0) (tes 0))
         (declare (type (unsigned-byte 64) so-hash vs-base fs-base vs tcs tes))
+        ;; Refuse tessellated draws when VS-only fixed point-size or viewport-swizzle adaptation is active
+        (when (and tess-on (or (/= (ldb (byte 2 40) vs-base) 0) (/= (ldb (byte 1 60) vs-base) 0)))
+          (return-from mx-vk-draw (mx-vk-unshaded p 2)))
+        (setq vs (mx-vk-program p ch (gfx-code shade-stage vertex) vs-base 0))
         (when (= vs 0) (return-from mx-vk-draw nil))
         (when tess-on
           (setq tcs (mx-vk-program p ch (gfx-code shade-stage tess-control) 0 0))

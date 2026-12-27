@@ -12,7 +12,7 @@
   :combine isa.nvsass::*sm53-modifier-sets*
   :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
-  :names (isa.nvsass::exit isa.nvsass::s2r isa.nvsass::ald isa.nvsass::ast isa.nvsass::mov32i isa.nvsass::bar))
+  :names (isa.nvsass::exit isa.nvsass::s2r isa.nvsass::ald isa.nvsass::ast isa.nvsass::mov32i isa.nvsass::mov-c isa.nvsass::bar))
 
 (define-dxil-translator sm53tdxil :isa isa.nvsass::sm53
   :hosts (:dxil-float-flush :dxil-float)
@@ -20,7 +20,7 @@
   :combine isa.nvsass::*sm53-modifier-sets*
   :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
-  :names (isa.nvsass::exit isa.nvsass::s2r isa.nvsass::ald isa.nvsass::ast isa.nvsass::mov32i isa.nvsass::bar))
+  :names (isa.nvsass::exit isa.nvsass::s2r isa.nvsass::ald isa.nvsass::ast isa.nvsass::mov32i isa.nvsass::mov-c isa.nvsass::bar))
 
 (defun tess-write-spv (path words n)
   (with-open-file (s path :direction :output :if-exists :supersede :element-type '(unsigned-byte 8))
@@ -143,6 +143,53 @@
       (let ((n (sm53tdxil-translate x (length sm53-tes) 0 0)))
         (check "sm53-tes-dxil" (and (> n 0) (= (sm53tdxil-why x) 0)))
         (when (and (> n 0) *tess-nvsass-out-dir*)
-          (tess-write-bytes (format nil "~A/sm53_tes.dxo" *tess-nvsass-out-dir*) (sm53tdxil-words x) n)))))
+          (tess-write-bytes (format nil "~A/sm53_tes.dxo" *tess-nvsass-out-dir*) (sm53tdxil-words x) n))))
+    ;; Quad-domain DXIL HS + DS: both stages receive identical domain/spacing/winding and patch-verts=4.
+    (let ((x (make-sm53tdxil-xl))
+          (q-tcs (isa.nvsass::sm53-program
+                  '((isa.nvsass::s2r :rd 0 :sr #x11)
+                    (isa.nvsass::ald :rd 4 :ra 255 :rc 0 :offset #x70 :size 3 :patch 0 :output 0)
+                    (isa.nvsass::ast :rd 4 :ra 255 :rc 0 :offset #x70 :size 3 :patch 0)
+                    (isa.nvsass::mov32i :rd 8 :imm #x40400000)
+                    (isa.nvsass::ast :rd 8 :ra 255 :rc 255 :offset #x10 :size 0 :patch 1)
+                    (isa.nvsass::ast :rd 8 :ra 255 :rc 255 :offset #x14 :size 0 :patch 1)
+                    (isa.nvsass::ast :rd 8 :ra 255 :rc 255 :offset #x18 :size 0 :patch 1)
+                    (isa.nvsass::ast :rd 8 :ra 255 :rc 255 :offset #x1c :size 0 :patch 1)
+                    (isa.nvsass::ast :rd 8 :ra 255 :rc 255 :offset #x20 :size 0 :patch 1)
+                    (isa.nvsass::ast :rd 8 :ra 255 :rc 255 :offset #x24 :size 0 :patch 1)
+                    (isa.nvsass::exit)))))
+      (tess-setup-tcs-iface (sm53tdxil-iface x) (sm53tdxil-in-map x) (sm53tdxil-out-word x))
+      (setf (sif-tess-domain (sm53tdxil-iface x)) (gfx-code tess-domain quad)
+            (sif-tess-patch-verts (sm53tdxil-iface x)) 4
+            (sm53tdxil-stage x) (gfx-code shade-stage tess-control))
+      (dotimes (i (length q-tcs)) (setf (aref (sm53tdxil-code x) i) (aref q-tcs i)))
+      (let ((n (sm53tdxil-translate x (length q-tcs) 0 0)))
+        (check "sm53-tcs-quad-dxil" (and (> n 0) (= (sm53tdxil-why x) 0)))
+        (when (and (> n 0) *tess-nvsass-out-dir*)
+          (tess-write-bytes (format nil "~A/sm53_tcs_quad.dxo" *tess-nvsass-out-dir*) (sm53tdxil-words x) n))))
+    (let ((x (make-sm53tdxil-xl)))
+      (tess-setup-tes-iface (sm53tdxil-iface x) (sm53tdxil-in-map x) (sm53tdxil-out-word x))
+      (setf (sif-tess-domain (sm53tdxil-iface x)) (gfx-code tess-domain quad)
+            (sif-tess-patch-verts (sm53tdxil-iface x)) 4
+            (sm53tdxil-stage x) (gfx-code shade-stage tess-eval))
+      (dotimes (i (length sm53-tes)) (setf (aref (sm53tdxil-code x) i) (aref sm53-tes i)))
+      (let ((n (sm53tdxil-translate x (length sm53-tes) 0 0)))
+        (check "sm53-tes-quad-dxil" (and (> n 0) (= (sm53tdxil-why x) 0)))
+        (when (and (> n 0) *tess-nvsass-out-dir*)
+          (tess-write-bytes (format nil "~A/sm53_tes_quad.dxo" *tess-nvsass-out-dir*) (sm53tdxil-words x) n))))
+    ;; DS reading a constant buffer must report non-zero bank-mask so DX12 mx-dx12-draw refuses cleanly.
+    (let ((x (make-sm53tdxil-xl))
+          (cb-tes (isa.nvsass::sm53-program
+                   '((isa.nvsass::mov-c :rd 4 :mask 15 :cbuf-bank 1 :cbuf-offset 0)
+                     (isa.nvsass::mov32i :rd 5 :imm #x3F800000)
+                     (isa.nvsass::mov32i :rd 6 :imm 0)
+                     (isa.nvsass::mov32i :rd 7 :imm #x3F800000)
+                     (isa.nvsass::ast :rd 4 :ra 255 :rc 255 :offset #x70 :size 3 :patch 0)
+                     (isa.nvsass::exit)))))
+      (tess-setup-tes-iface (sm53tdxil-iface x) (sm53tdxil-in-map x) (sm53tdxil-out-word x))
+      (setf (sm53tdxil-stage x) (gfx-code shade-stage tess-eval))
+      (dotimes (i (length cb-tes)) (setf (aref (sm53tdxil-code x) i) (aref cb-tes i)))
+      (let ((n (sm53tdxil-translate x (length cb-tes) 0 0)))
+        (check "sm53-tes-cb-bank-mask" (and (> n 0) (/= (logand (sm53tdxil-bank-mask x) 2) 0))))))
   (when (> fails 0)
     (error "tess_sm53: ~D check(s) failed" fails)))

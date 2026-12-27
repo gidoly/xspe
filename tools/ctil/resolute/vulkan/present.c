@@ -415,6 +415,7 @@ static struct {
 	int int64;                        /* shaderInt64 on: 64-bit integers in the rasterizers' shaders */
 	int image_cube_array;             /* imageCubeArray on: SampledCubeArray / VK_IMAGE_VIEW_TYPE_CUBE_ARRAY */
 	int float64;                      /* shaderFloat64 on: 64-bit floats in them (the GS's HLE depth) */
+	int tess_shader;                  /* tessellationShader enabled on P.dev */
 	int mesh_shader;                  /* VK_EXT_mesh_shader (meshShader + taskShader) enabled on P.dev */
 #ifdef VK_EXT_mesh_shader
 	PFN_vkCmdDrawMeshTasksEXT cmd_draw_mesh_tasks;
@@ -2599,6 +2600,7 @@ static int make_device(void)
 	f2.features.shaderFloat64 = has.shaderFloat64;
 	P.float64 = has.shaderFloat64 == VK_TRUE;
 	f2.features.tessellationShader = has.tessellationShader;
+	P.tess_shader = has.tessellationShader == VK_TRUE;
 	f2.features.geometryShader = has.geometryShader;
 	f2.features.fragmentStoresAndAtomics = has.fragmentStoresAndAtomics;
 	P.frag_sto_ok = has.fragmentStoresAndAtomics == VK_TRUE;
@@ -7416,6 +7418,12 @@ uint32_t CTIL_N(host_vkp_shader_int64)(void)
 uint32_t CTIL_N(host_vkp_image_cube_array)(void)
 {
 	return P.open && P.image_cube_array ? 1u : 0u;
+}
+
+/* 1 when the device was made with tessellationShader */
+uint32_t CTIL_N(host_vkp_tess_ok)(void)
+{
+	return P.open && P.tess_shader ? 1u : 0u;
 }
 
 /* a compute pipeline of shader MODULE (entry "main") in the raster layout -> its handle, 0 on failure.
