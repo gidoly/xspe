@@ -52,8 +52,8 @@
     #:*present-ro-ssbo* #:pros-active #:pros-hits #:pros-misses #:pros-invalidated
     #:present-ro-ssbo-reset #:present-ro-ssbo-lookup #:present-ro-ssbo-store
     #:present-stage-invalidate #:present-stage-invalidate-range #:present-stage-signal
-    #:present-wpg-tracked-p #:present-wpg-set-tracked #:present-wpg-reset #:present-wpg-now
-    #:present-wpg-mark-all #:present-wpg-mark-range #:present-wpg-written-since-p
+    #:present-wpg-tracked-p #:present-wpg-set-tracked #:present-wpg-set-hw #:present-wpg-reset #:present-wpg-now
+    #:present-wpg-arm-and-now #:present-wpg-mark-all #:present-wpg-mark-range #:present-wpg-written-since-p
     #:present-bufcache-lookup #:present-bufcache-store
     #:present-vrepack-lookup #:present-vrepack-store
     ;; pictures a machine makes itself (mtlframe.lisp)

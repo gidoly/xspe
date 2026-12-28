@@ -315,6 +315,7 @@
         (host-mtlp-image-free (pr-pic-image p))
         (setf (pr-pic-image p) 0))
       (present-gpu-close p)
+      (present-wpg-set-hw 0)
       (unless (= (pr-vs-fn p) 0) (host-mtlp-release (pr-vs-fn p)))
       (unless (= (pr-fs-fn p) 0) (host-mtlp-release (pr-fs-fn p)))
       (unless (= (pr-vs-lib p) 0) (host-mtlp-release (pr-vs-lib p)))

@@ -396,6 +396,7 @@
       (when (= (pr-in-flight p) 2)
         (present-destroy-retired p))
       (present-gpu-close p)
+      (present-wpg-set-hw 0)
       (present-pair-reset)
       (host-vk-destroy-shader-module (pr-device p) (pr-vs p) 0)
       (host-vk-destroy-shader-module (pr-device p) (pr-fs p) 0)

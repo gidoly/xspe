@@ -1462,6 +1462,102 @@
                   (symbol-function 'present-guest-get) orig-get
                   (symbol-function 'present-reserve-upload) orig-res)))))
 
+    ;; 24. DX12 present-cbuf-signal preserves cached CBs when present-wpg-tracked-p = 1 and invalidates on write (silent on pass)
+    (let ((orig-gp (symbol-function 'present-guest-put))
+          (gp-n 0))
+      (unwind-protect
+          (progn
+            (setf (symbol-function 'present-guest-put)
+                  (lambda (at addr bytes) (declare (ignore at addr bytes)) (incf gp-n) 1))
+            (present-wpg-set-tracked 1)
+            (present-cbuf-invalidate)
+            (present-reset-upload p)
+            (let ((off1 (present-cbuf-stage p #x880000 256)))
+              (unless (and (/= off1 #xFFFFFFFF) (= gp-n 1))
+                (error "dx12_opt_parity: (24) initial CB stage failed (off=~X gp=~D)" off1 gp-n))
+              ;; Signal with wpg tracked=1 must preserve cached CB
+              (present-cbuf-signal)
+              (let ((off2 (present-cbuf-stage p #x880000 256)))
+                (unless (and (= off2 off1) (= gp-n 1))
+                  (error "dx12_opt_parity: (24) signal wiped CB while wpg tracked (off1=~X off2=~X gp=~D)" off1 off2 gp-n)))
+              ;; Marking the CB page written must invalidate it on next lookup
+              (present-wpg-mark-range #x880000 256)
+              (let ((off3 (present-cbuf-stage p #x880000 256)))
+                (unless (and (/= off3 #xFFFFFFFF) (/= off3 off1) (= gp-n 2))
+                  (error "dx12_opt_parity: (24) wpg write did not invalidate CB (off1=~X off3=~X gp=~D)" off1 off3 gp-n)))))
+        (setf (symbol-function 'present-guest-put) orig-gp)
+        (present-wpg-set-tracked 0)
+        (present-cbuf-invalidate)))
+
+    ;; 25. Hardware write-watch semantics: clock-before-arm, arm-failure non-caching, set-hw 0 reset order (silent on pass)
+    (let ((orig-arm (symbol-function 'present-wpg-arm-guest))
+          (orig-clk (symbol-function 'present-wpg-hw-clock))
+          (orig-rst (symbol-function 'present-wpg-hw-reset))
+          (orig-ws  (symbol-function 'present-wpg-guest-written-since-p))
+          (orig-gp  (symbol-function 'present-guest-put))
+          (mock-clk 10)
+          (arm-rc 1)
+          (rst-n 0)
+          (gp-n 0))
+      (unwind-protect
+          (progn
+            (setf (symbol-function 'present-wpg-hw-clock) (lambda () mock-clk)
+                  (symbol-function 'present-wpg-hw-reset) (lambda () (incf rst-n) nil)
+                  (symbol-function 'present-wpg-guest-written-since-p)
+                  (lambda (a b s) (declare (ignore a b)) (if (= s mock-clk) 0 1))
+                  (symbol-function 'present-wpg-arm-guest)
+                  (lambda (a b) (declare (ignore a b)) (incf mock-clk) arm-rc)
+                  (symbol-function 'present-guest-put)
+                  (lambda (at addr bytes) (declare (ignore at addr bytes)) (incf gp-n) 1))
+            (present-wpg-set-hw 1)
+            (unless (= rst-n 1)
+              (error "dx12_opt_parity: (25) set-hw 1 did not reset hw watch (rst=~D)" rst-n))
+            ;; Clock MUST be captured BEFORE present-wpg-arm-guest runs (10, not 11)
+            (setq mock-clk 10 arm-rc 1)
+            (let ((tok (present-wpg-arm-and-now #x890000 256)))
+              (unless (and (= tok 10) (= mock-clk 11))
+                (error "dx12_opt_parity: (25) clock-before-arm failed (tok=~D clk=~D)" tok mock-clk)))
+            ;; Arm failure (0) must return 0 and prevent caching in CB, vrepack, and ibmax
+            (setq arm-rc 0)
+            (unless (= (present-wpg-arm-and-now #x890000 256) 0)
+              (error "dx12_opt_parity: (25) arm failure did not return 0"))
+            (present-reset-upload p)
+            (present-cbuf-invalidate)
+            (let ((o1 (present-cbuf-stage p #x890000 256))
+                  (o2 (present-cbuf-stage p #x890000 256)))
+              (unless (and (/= o1 #xFFFFFFFF) (/= o2 #xFFFFFFFF) (= gp-n 2))
+                (error "dx12_opt_parity: (25) arm failure cached CB (o1=~X o2=~X gp=~D)" o1 o2 gp-n)))
+            (present-ibmax-invalidate)
+            (present-ibmax-store #x891000 16 2 99 0)
+            (unless (= (present-ibmax-lookup p #x891000 16 2) #xFFFFFFFF)
+              (error "dx12_opt_parity: (25) wseen=0 cached ibmax"))
+            (present-vrepack-store p #x892000 64 16 1 4 128 0 0)
+            (multiple-value-bind (vhit vslot) (present-vrepack-lookup p #x892000 16 1 4)
+              (declare (ignore vslot))
+              (unless (= vhit #xFFFFFFFF)
+                (error "dx12_opt_parity: (25) wseen=0 cached vrepack")))
+            ;; Disabling set-hw 0 MUST invoke present-wpg-hw-reset BEFORE clearing pwpg-hw
+            (let ((before rst-n))
+              (present-wpg-set-hw 0)
+              (unless (= rst-n (+ before 1))
+                (error "dx12_opt_parity: (25) set-hw 0 skipped hw-reset (before=~D after=~D)" before rst-n)))
+            ;; Transitioning set-hw 1 -> set-tracked 1 MUST reset hw watch and clear pwpg-hw -> 0
+            (present-wpg-set-hw 1)
+            (let ((before rst-n))
+              (present-wpg-set-tracked 1)
+              (unless (and (= rst-n (+ before 1))
+                           (= (present::pwpg-hw present::*present-wpg*) 0)
+                           (= (present-wpg-tracked-p) 1))
+                (error "dx12_opt_parity: (25) set-hw 1 -> set-tracked 1 transition failed (rst=~D/~D hw=~D trk=~D)"
+                       before rst-n (present::pwpg-hw present::*present-wpg*) (present-wpg-tracked-p)))))
+        (setf (symbol-function 'present-wpg-arm-guest) orig-arm
+              (symbol-function 'present-wpg-hw-clock) orig-clk
+              (symbol-function 'present-wpg-hw-reset) orig-rst
+              (symbol-function 'present-wpg-guest-written-since-p) orig-ws
+              (symbol-function 'present-guest-put) orig-gp)
+        (present-wpg-set-hw 0)
+        (present-cbuf-invalidate)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

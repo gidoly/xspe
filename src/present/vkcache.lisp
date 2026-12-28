@@ -628,6 +628,9 @@
     (present-tcb-reset cc))
   nil)
 
+(defun present-wpg-cbuf-invalidate ()
+  (present-cbuf-invalidate))
+
 (defun present-cbuf-signal ()
   "Signal/job-end invalidation for Vulkan constant buffers: dropped when written-page tracking is inactive."
   (when (= (present-wpg-tracked-p) 0)
@@ -750,7 +753,8 @@
                 (ws (wrap 32 (min (aref *present-win-size* k) #xFFFFFFFF))))
             (declare (type u64 wa) (type u32 ws))
             (when (or (/= wa (aref (pcb-win-addr cc) k))
-                      (/= ws (aref (pcb-win-size cc) k)))
+                      (/= ws (aref (pcb-win-size cc) k))
+                      (and (> ws 0) (/= (gfx-win-wb-overlaps-p wa ws) 0)))
               (return-from present-cbuf-match-p 0))
             (when (and (= check-wpg 1) (> ws 0)
                        (/= (present-wpg-written-since-p wa (the u64 ws) wseen) 0))
@@ -760,7 +764,7 @@
     1))
 
 (declaim (type u8 *present-stage-record-wb*)
-         (type (simple-array u64 (32)) *present-vk-ssbo-rec-addr* *present-vk-ro-rec-addr*)
+         (type (simple-array u64 (32)) *present-vk-ssbo-rec-addr* *present-vk-ro-rec-addr* *present-vk-ro-rec-wseen*)
          (type (simple-array u32 (32)) *present-vk-ssbo-rec-size* *present-vk-ssbo-rec-off*
                *present-vk-ro-rec-size* *present-vk-ro-rec-off*))
 (defparameter *present-stage-record-wb* 0)
@@ -770,6 +774,7 @@
 (defvar *present-vk-ro-rec-addr*   (make-array 32 :element-type 'u64 :initial-element 0))
 (defvar *present-vk-ro-rec-size*   (make-array 32 :element-type 'u32 :initial-element 0))
 (defvar *present-vk-ro-rec-off*    (make-array 32 :element-type 'u32 :initial-element 0))
+(defvar *present-vk-ro-rec-wseen*  (make-array 32 :element-type 'u64 :initial-element 0))
 
 (defun present-vk-merge-wb-overlaps (p dst-off addr sz32)
   "GPU-to-GPU merge all pending GPU-resident compute writeback windows overlapping [ADDR, ADDR + SZ32)
@@ -847,9 +852,11 @@
            (bytes (if (and (= use-tcb 1) (= raw-ch raw-sz))
                       (min (if (/= win-used 0) (* 4 1024 1024) (* 1024 1024)) gcn-bytes)
                       gcn-bytes))
-           (stage-wseen (present-wpg-now)))
+           (stage-wseen (present-wpg-now))
+           (arm-ok 1))
       (declare (type u32 raw-sz raw-ch gcn-bytes tcb-total tcb-cap tcb-tail-start tcb-half-off use-tcb slot-cap bytes)
-               (type u64 stage-wseen))
+               (type u64 stage-wseen)
+               (type u8 arm-ok))
       (when (/= win-used 0)
         (let ((pre-wc (min *present-win-count* +present-win-cap+))
               (win-need 0)
@@ -900,7 +907,8 @@
             (when (and (= use-tcb 1) (/= (pcb-tcb-uploads cc) (pr-uploads p)))
               (setf (pcb-tcb-uploads cc) (pr-uploads p)
                     (pcb-tcb-used cc) 0)
-              (present-tcb-reset cc)))))
+              (present-tcb-reset cc))
+            (setq stage-wseen (present-wpg-now)))))
       ;; Reserve the whole descriptor range even when the staged payload is smaller.
       (let* ((at (present-reserve-gcn-data p))
              (wcount (if (/= win-used 0) (min *present-win-count* +present-win-cap+) 0))
@@ -919,6 +927,7 @@
             (setf (pcb-tcb-uploads cc) (pr-uploads p)
                   (pcb-tcb-used cc) 0)
             (present-tcb-reset cc))
+          (setq stage-wseen (present-wpg-now))
           (setq at (present-reserve-gcn-data p))
           (when (or (= at #xFFFFFFFF) (> (+ at bytes) (pr-upload-size p)))
             (return-from present-stage-cbufs (values 0 0))))
@@ -984,7 +993,7 @@
                               (declare (type u32 need used))
                               (when (<= (+ used need) tcb-cap)
                                 (let ((rel-off (+ tcb-half-off used))
-                                      (wseen-now (present-wpg-now))
+                                      (wseen-now (present-wpg-arm-and-now address (the u64 sz32)))
                                       (tslot (cond ((/= tsame #xFFFFFFFF) tsame)
                                                    ((/= tfree #xFFFFFFFF) tfree)
                                                    (t tbase))))
@@ -992,15 +1001,18 @@
                                   (setq toff rel-off)
                                   (present-guest-put (+ tcb-tail-start rel-off) address sz32)
                                   (setf (pcb-tcb-used cc) (+ used need))
-                                  (when (= (aref (pcb-tcb-valid cc) tslot) 0)
-                                    (setf (pcb-tcb-active cc) (+ (pcb-tcb-active cc) 1)))
-                                  (setf (aref (pcb-tcb-valid cc) tslot) 1
-                                        (aref (pcb-tcb-addr cc) tslot) address
-                                        (aref (pcb-tcb-size cc) tslot) sz32
-                                        (aref (pcb-tcb-off cc) tslot) rel-off
-                                        (aref (pcb-tcb-wseen cc) tslot) wseen-now)
-                                  (when (/= (present-pbm-add (pcb-tcb-pbm cc) address sz32) 0)
-                                    (setf (pcb-tcb-pbm-all cc) 1))))))
+                                  (if (/= wseen-now 0)
+                                      (progn
+                                        (when (= (aref (pcb-tcb-valid cc) tslot) 0)
+                                          (setf (pcb-tcb-active cc) (+ (pcb-tcb-active cc) 1)))
+                                        (setf (aref (pcb-tcb-valid cc) tslot) 1
+                                              (aref (pcb-tcb-addr cc) tslot) address
+                                              (aref (pcb-tcb-size cc) tslot) sz32
+                                              (aref (pcb-tcb-off cc) tslot) rel-off
+                                              (aref (pcb-tcb-wseen cc) tslot) wseen-now)
+                                        (when (/= (present-pbm-add (pcb-tcb-pbm cc) address sz32) 0)
+                                          (setf (pcb-tcb-pbm-all cc) 1)))
+                                      (setq arm-ok 0))))))
                           (when (/= toff #xFFFFFFFF)
                             (setq found-word (logior #x80000000 (ash toff -2)))
                             (when (< seen-n 72)
@@ -1031,7 +1043,8 @@
                                     (present-stage-cbufs p gfx va-limit max-cbuf-bytes mask0 mask1
                                                          fixed-data corner-mask win-used mask2 mask3)))
                                 (return-from present-stage-cbufs (values 0 0)))
-                              (gfx-win-wb-note-direct-bind sz32))
+                              (gfx-win-wb-note-direct-bind sz32)
+                              (setq arm-ok 0))
                              ((= (gfx-win-wb-overlaps-p address sz32) 1)
                               (setq *present-ssbo-staging* 1)
                               (present-guest-put dst-off address sz32)
@@ -1043,8 +1056,12 @@
                                     (present-stage-cbufs p gfx va-limit max-cbuf-bytes mask0 mask1
                                                          fixed-data corner-mask win-used mask2 mask3)))
                                 (return-from present-stage-cbufs (values 0 0)))
-                              (gfx-win-wb-note-direct-bind sz32))
+                              (gfx-win-wb-note-direct-bind sz32)
+                              (setq arm-ok 0))
                              (t
+                              (when (and (/= (present-wpg-tracked-p) 0)
+                                         (= (present-wpg-arm-and-now address (the u64 sz32)) 0))
+                                (setq arm-ok 0))
                               (present-guest-put dst-off address sz32))))
                          (host-vkp-put32 (+ at (* 8 e)) next)
                          (host-vkp-put32 (+ at (* 8 e) 4) (ash sz32 -2))
@@ -1095,6 +1112,7 @@
                                                   fixed-data corner-mask win-used mask2 mask3)))
                          (return-from present-stage-cbufs (values 0 0)))
                        (gfx-win-wb-note-direct-bind sz32)
+                       (setq arm-ok 0)
                        0)
                       ((= (gfx-win-wb-overlaps-p addr sz32) 1)
                        (present-guest-put dst-off addr sz32)
@@ -1107,6 +1125,7 @@
                                                   fixed-data corner-mask win-used mask2 mask3)))
                          (return-from present-stage-cbufs (values 0 0)))
                        (gfx-win-wb-note-direct-bind sz32)
+                       (setq arm-ok 0)
                        0)
                       (t
                        (multiple-value-bind (ro-off ro-slot)
@@ -1120,12 +1139,19 @@
                                (setq copied 1)
                                nil))
                            (when (= copied 0)
-                             (present-guest-put dst-off addr sz32)
-                             (when (and (= *present-stage-record-wb* 0) (< ro-rec-n 32))
-                               (setf (aref *present-vk-ro-rec-addr* ro-rec-n) addr
-                                     (aref *present-vk-ro-rec-size* ro-rec-n) sz32
-                                     (aref *present-vk-ro-rec-off* ro-rec-n) dst-off)
-                               (setq ro-rec-n (+ ro-rec-n 1))))
+                             (let ((ro-wseen (if (/= (present-wpg-tracked-p) 0)
+                                                 (present-wpg-arm-and-now addr (the u64 sz32))
+                                                 (present-wpg-now))))
+                               (declare (type u64 ro-wseen))
+                               (when (= ro-wseen 0)
+                                 (setq arm-ok 0))
+                               (present-guest-put dst-off addr sz32)
+                               (when (and (= *present-stage-record-wb* 0) (/= ro-wseen 0) (< ro-rec-n 32))
+                                 (setf (aref *present-vk-ro-rec-addr* ro-rec-n) addr
+                                       (aref *present-vk-ro-rec-size* ro-rec-n) sz32
+                                       (aref *present-vk-ro-rec-off* ro-rec-n) dst-off
+                                       (aref *present-vk-ro-rec-wseen* ro-rec-n) ro-wseen)
+                                 (setq ro-rec-n (+ ro-rec-n 1)))))
                            0))))
                     (when (/= *present-stage-record-wb* 0)
                       (if (< rec-n 32)
@@ -1154,10 +1180,12 @@
                     (gfx-win-wb-prune-covered ra rs)
                     (gfx-win-wb-record ra rs ro))
                   (present-stage-invalidate-range ra rs)
-                  (present-cbuf-invalidate-range ra rs)))
+                  (present-cbuf-invalidate-range ra rs)
+                  (present-wpg-mark-range ra (the u64 rs))))
               (when (/= rec-overflow 0)
                 (present-stage-invalidate)
-                (present-cbuf-invalidate)))
+                (present-cbuf-invalidate)
+                (present-wpg-mark-all)))
             (setq *present-ssbo-staging* 0)
             (host-vkp-put32 (+ at (* 4 310)) written)
             (host-vkp-put32 (+ at (* 4 311)) 0)))
@@ -1165,12 +1193,13 @@
           (dotimes (ri ro-rec-n)
             (let ((ra (aref *present-vk-ro-rec-addr* ri))
                   (rs (aref *present-vk-ro-rec-size* ri))
-                  (ro (aref *present-vk-ro-rec-off* ri)))
-              (declare (type u64 ra) (type u32 rs ro))
+                  (ro (aref *present-vk-ro-rec-off* ri))
+                  (rw (aref *present-vk-ro-rec-wseen* ri)))
+              (declare (type u64 ra rw) (type u32 rs ro))
               (multiple-value-bind (cur-off free-slot) (present-ro-ssbo-lookup p ra rs 1)
                 (declare (type u32 cur-off free-slot) (ignore cur-off))
-                (present-ro-ssbo-store p ra rs ro free-slot 1)))))
-        (if (and (= *present-stage-record-wb* 0) (= mask2 0) (= mask3 0) (/= (pr-cb p) 0))
+                (present-ro-ssbo-store p ra rs ro free-slot 1 rw)))))
+        (if (and (= arm-ok 1) (/= stage-wseen 0) (= *present-stage-record-wb* 0) (= mask2 0) (= mask3 0) (/= (pr-cb p) 0))
             (progn
               (setf (pcb-valid cc) 1
                     (pcb-cb cc) (pr-cb p)

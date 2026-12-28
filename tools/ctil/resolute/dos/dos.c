@@ -2517,6 +2517,17 @@ int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on)
 	return -1;
 }
 
+uint32_t CTIL_N(host_wmem_watch_supported)(void) { return 0u; }
+int32_t CTIL_N(host_wmem_watch_arm)(uint64_t pa, uint64_t bytes) { (void)pa, (void)bytes; return -1; }
+uint64_t CTIL_N(host_wmem_watch_clock)(void) { return 1u; }
+uint32_t CTIL_N(host_wmem_watch_written_since_p)(uint64_t pa, uint64_t bytes, uint64_t since)
+{
+	(void)pa, (void)bytes, (void)since;
+	return 1u;
+}
+void CTIL_N(host_wmem_watch_note_write)(uint64_t pa, uint64_t bytes) { (void)pa, (void)bytes; }
+void CTIL_N(host_wmem_watch_reset)(void) {}
+
 #define CTIL_ONE_THREAD 1
 #include "../common/gpuown_mbox.h"
 #undef CTIL_ONE_THREAD

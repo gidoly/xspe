@@ -190,6 +190,20 @@
                      (rtcache-full-depth-clear-p g 2 0 0 0 128 128 rw rh))
                '(0 0))))
 
+    ;; 5. Metal present-wpg tracking & close cleanup parity (silent on pass)
+    (present-wpg-set-tracked 1)
+    (let ((tok (present-wpg-arm-and-now #x500000 256)))
+      (unless (and (/= tok 0) (= (present-wpg-written-since-p #x500000 256 tok) 0))
+        (error "mtl_opt_parity: (5) initial present-wpg state unexpected (tok=~D)" tok))
+      (present-wpg-mark-range #x500000 256)
+      (unless (= (present-wpg-written-since-p #x500000 256 tok) 1)
+        (error "mtl_opt_parity: (5) present-wpg-mark-range did not invalidate"))
+      (unless (= (present-wpg-written-since-p #x502000 256 tok) 0)
+        (error "mtl_opt_parity: (5) unrelated page falsely marked written")))
+    (present-wpg-set-hw 0)
+    (unless (= (present-wpg-tracked-p) 0)
+      (error "mtl_opt_parity: (5) present-wpg-set-hw 0 did not clear tracked"))
+
     (present-close)
 
     ;; Metal AIR [[early_fragment_tests]] (UNVERIFIED on Apple Silicon HW): emitted iff early-z=1 and no kill/depth

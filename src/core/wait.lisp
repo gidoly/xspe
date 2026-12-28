@@ -230,3 +230,28 @@
 (lock-free-hosts host-gpuown-mbox-arm host-gpuown-mbox-enter-gpu host-gpuown-mbox-leave-gpu
                  host-gpuown-mbox-pending-p host-gpuown-mbox-submit host-gpuown-mbox-take
                  host-gpuown-mbox-pa host-gpuown-mbox-write host-gpuown-mbox-reply)
+
+;;; Lightweight lock-free 4 KiB physical wide-memory write-watch (PAGE_READONLY / PROT_READ).
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(host-wmem-watch-supported
+            host-wmem-watch-arm
+            host-wmem-watch-clock
+            host-wmem-watch-written-since-p
+            host-wmem-watch-note-write
+            host-wmem-watch-reset)))
+
+(defhost host-wmem-watch-supported () (unsigned-byte 32)
+  0)
+(defhost host-wmem-watch-arm ((pa (unsigned-byte 64)) (bytes (unsigned-byte 64))) (signed-byte 32)
+  -1)
+(defhost host-wmem-watch-clock () (unsigned-byte 64)
+  1)
+(defhost host-wmem-watch-written-since-p ((pa (unsigned-byte 64)) (bytes (unsigned-byte 64)) (since (unsigned-byte 64)))
+  (unsigned-byte 32)
+  1)
+(defhost host-wmem-watch-note-write ((pa (unsigned-byte 64)) (bytes (unsigned-byte 64))) nil
+  nil)
+(defhost host-wmem-watch-reset () nil
+  nil)
+(lock-free-hosts host-wmem-watch-supported host-wmem-watch-arm host-wmem-watch-clock
+                 host-wmem-watch-written-since-p host-wmem-watch-note-write host-wmem-watch-reset)
