@@ -20,7 +20,7 @@ refused, reason 8: 0
 presenter's last skip 0
 skipped 2
 present: programs 7 of 512, made 5, failed 2, hits 5, written over 0, taken over 0
-corner (1,1), draw 3 80000000
+corner (1,1), draw 3 800000FF
 middle (32,16), draw 1 FF8040FF
 far corner (62,30), draw 5 C08040FF
 near corner (62,1), draw 6 00000000

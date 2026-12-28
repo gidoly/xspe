@@ -8,8 +8,9 @@
 ;;           the pixel program (#x300400) passes varying 0 (flat) to colour target 0 from R0-R3. One triangle over
 ;;           the target: every pixel the bank's colour (1.0 0.5 0.25 1.0)
 ;;   draw 2  the same draw again: the program cache's hit, no new module
-;;   draw 3  a dual vertex program: VertexA (slot 0, #x300800) writes the position, VertexB (#x300C00) varying 0 =
-;;           (0.5 0 0 0); a triangle over the left corner (-1 -1) (0 -1) (-1 3)
+;;   draw 3  a dual vertex program: VertexA (slot 0, #x300800) writes the position, VertexB (#x300C00) writes
+;;           varying 0.x = 0.5 (hardware-accurate unwritten .y/.z = 0.0 and .w = 1.0f default -> channel 3 = 0xFF);
+;;           a triangle over the left corner (-1 -1) (0 -1) (-1 3)
 ;;   draw 4  a vertex program whose branch goes to a word that no encoding matches: refused, counted
 ;;   draw 5  (step 9g) VertexB of draw 1, a triangle over the right part (0.5 -1) (3 -1) (0.5 3); the pixel program
 ;;           (#x1400) samples (TEXS 2D.LZ) at (0.75, 0.5) by handle word 1 of the bank SET_BINDLESS_TEXTURE selects
