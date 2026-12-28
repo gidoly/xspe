@@ -228,6 +228,9 @@
   (mtlb (make-air-mtlb) :type air-mtlb)
   (iface (make-shade-iface) :type shade-iface)
   (reads-color 0 :type u1)
+  (early-z 0 :type u1)                  ; Metal [[early_fragment_tests]] (UNVERIFIED on Apple Silicon HW)
+  (has-kill 0 :type u1)
+  (has-depth 0 :type u1)
   (stage 0 :type u8)                    ; 0=vertex, 1=fragment, 2=compute
   (strict 1 :type u1)                   ; 1 = strict IEEE (FMF=0, fast_math_disable)
   (invariant-pos 1 :type u1)            ; 1 = air.invariant on vertex position
@@ -371,7 +374,7 @@
   (declare (type air-shader sh) (type u8 stage))
   (setf (ash-stage sh) stage (ash-strict sh) 1 (ash-invariant-pos sh) 1 (ash-failed sh) 0
         (ash-xtypes sh) 0 (ash-clip-n sh) 0 (ash-clip-at sh) 0
-        (ash-reads-color sh) 0 (ash-param-n sh) 0 (ash-out-n sh) 0 (ash-out-sint sh) 0 (ash-const-n sh) 0
+        (ash-reads-color sh) 0 (ash-early-z sh) 0 (ash-has-kill sh) 0 (ash-has-depth sh) 0 (ash-param-n sh) 0 (ash-out-n sh) 0 (ash-out-sint sh) 0 (ash-const-n sh) 0
         (ash-bb-n sh) 1 (ash-cur-bb sh) 0 (ash-inst-n sh) 0
         (ash-color-in-handle sh) 0 (ash-harness-buf sh) 0 (ash-harness-tid sh) 0
         (ash-strtab-len sh) 0 (ash-md-idx sh) 0)
@@ -403,6 +406,7 @@
     (when (>= i 32)
       (setf (ash-failed sh) 1)
       (return-from ais-add-out 0))
+    (when (= kind (gfx-code shade-slot depth)) (setf (ash-has-depth sh) 1))
     (setf (aref (ash-out-kind sh) i) kind
           (aref (ash-out-idx sh) i) idx
           (aref (ash-out-ty sh) i) ty
@@ -856,6 +860,7 @@
 
 (defun ais-kill (sh)
   (declare (type air-shader sh))
+  (setf (ash-has-kill sh) 1)
   (ais-call sh +ax-discard+ +aty-void+ 0 0 0 0 0))
 
 (defun ais-begin-block (sh)
@@ -1020,7 +1025,8 @@
   "Configure SH as a fragment stage from SHADE-IFACE IFACE (supports [[color(n)]])."
   (declare (type air-shader sh) (type shade-iface iface))
   (ais-reset sh +mtlb-func-fragment+)
-  (setf (ash-reads-color sh) (sif-reads-color iface))
+  (setf (ash-reads-color sh) (sif-reads-color iface)
+        (ash-early-z sh) (sif-early-z iface))
   (ais-set-lit-name sh "fs_main")
   (dotimes (s (shade-slots))
     (when (logbitp s (sif-in-used iface))
@@ -1419,7 +1425,8 @@
       (71 (ab-unabbrev-lit bc +md-code-string-old+ "air.point_coord"))
       (72 (ab-unabbrev-lit bc +md-code-string-old+ "float2"))
       (73 (ab-unabbrev-lit bc +md-code-string-old+ "air.depth_qualifier"))
-      (74 (ab-unabbrev-lit bc +md-code-string-old+ "air.any")))
+      (74 (ab-unabbrev-lit bc +md-code-string-old+ "air.any"))
+      (75 (ab-unabbrev-lit bc +md-code-string-old+ "air.early_fragment_tests")))
     (setf (ash-md-idx sh) (+ (ash-md-idx sh) 1))
     (ash-md-idx sh)))
 
@@ -1621,7 +1628,11 @@
                 ;; the source file name's node: one string, as the reference AIR carries
                 (m-src (progn (setf (aref sc 0) (ais-md-str sh 59)) (ais-md-node sh sc 1))))
             (setf (aref sc 0) m-fn (aref sc 1) m-out-list (aref sc 2) m-in-list)
-            (let ((m-stage (ais-md-node sh sc 3))
+            (let* ((ez-p (and (= (ash-stage sh) +mtlb-func-fragment+) (= (ash-early-z sh) 1)
+                              (= (ash-has-kill sh) 0) (= (ash-has-depth sh) 0)))
+                   (m-stage (progn
+                              (when ez-p (setf (aref sc 3) (ais-md-str sh 75)))
+                              (ais-md-node sh sc (if ez-p 4 3))))
                   (m-den 0) (m-fm 0) (m-fb 0) (m-ver 0) (m-lang 0))
               (declare (type u32 m-den m-fm m-fb m-ver m-lang))
               (setf (aref sc 0) s-dend) (setq m-den (ais-md-node sh sc 1))

@@ -149,6 +149,8 @@
         (setq key (logior key (ash at 24)))))
     (unless (= (gs coordinates origin-bottom) 0)
       (setq key (logior key (ash 1 27))))
+    (unless (= (gs depth early-z) 0)
+      (setq key (logior key (ash 1 28))))
     key))
 
 (declaim (type (unsigned-byte 8) *mx-vk-wb-fallback-said* *mx-vk-flushing-comp-wb*))

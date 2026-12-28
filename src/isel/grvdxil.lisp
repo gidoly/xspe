@@ -1109,8 +1109,7 @@
       (declare (type u32 zf wf sum))
       (isa.dxil:dxil-emit-store-output m (aref *gd-out-sig* *gd-pos-slot*) 0 2
                                        (isa.dxil:dxil-emit-binop m (gd-inst-code "fmul") isa.dxil:+ty-f32+ sum (isa.dxil:dxil-const-f32 m #x3F000000)))))
-  (isa.dxil:dxil-emit-ret-void *gd-m*)
-  (let ((n (isa.dxil:dxil-finish *gd-m*))) (declare (type u32 n)) (if (or (= n 0) (/= (isa.dxil:dxm-overflow *gd-m*) 0)) 0 n)))
+  (isa.dxil:dxil-finish-stage *gd-m* *gd-iface*))
 
 (defmacro gd-exact-floats-p ()
   "are the float operations with no exact plan expanded into exact ones: a call that is not relaxed, in a build whose plans are exact"

@@ -120,6 +120,8 @@
                (progn
                  (when (= stage (gfx-code shade-stage tess-eval))
                    (mx-sph-tess-params (,(slot "IFACE") x) (ldb (byte 32 0) key)))
+                 (when (= stage (gfx-code shade-stage fragment))
+                   (setf (sif-early-z (,(slot "IFACE") x)) (if (/= (gfx-ref *mx-gfx* depth early-z) 0) 1 0)))
                  ;; the parts' words: VertexA's from word 0, the program's after it (or from word 0)
                  ,@(if sm86
                        `((let ((k 0))

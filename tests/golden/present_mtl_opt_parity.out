@@ -22,5 +22,10 @@ ok mtl full depth-only clear ok
 ok mtl depth-only clear on D24S8 refused
 ok mtl scissored color clear refused
 ok mtl 128x128 clear on 256x256 RT refused
+ok mtl early-z compiled
+ok mtl early-z flag set
+ok mtl early-z no kill
+ok mtl early-z kill compiled
+ok mtl early-z kill flag
 PASS: mtl_opt_parity
 [exit 0]

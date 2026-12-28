@@ -1438,7 +1438,9 @@
                    (spv-op m OpExecutionMode main 'LocalSize (ash 1 group-log2) 1 1))))
           (is-frag
            (spv-op m OpExecutionMode main 'OriginUpperLeft)
-           (when (= depth-out 1) (spv-op m OpExecutionMode main 'DepthReplacing)))
+           (when (= depth-out 1) (spv-op m OpExecutionMode main 'DepthReplacing))
+           (when (and (= (sif-early-z f) 1) (= depth-out 0) (= (sif-kills f) 0))
+             (spv-op m OpExecutionMode main 'EarlyFragmentTests)))
           (is-geom (spv-emit-gs-modes m main f))
           (is-tess (spv-emit-tess-modes m main f stage))
           ((or is-task is-mesh)

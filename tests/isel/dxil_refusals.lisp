@@ -1453,4 +1453,32 @@
   (dxr-check "grvxl-tmml-spv-nonfrag-refused"
              (= (core:grvxl-tex-invalid-p 5 d2d 0 0 0 0 1) 1)))
 
+;; 21. DXIL EarlyDepthStencil (#x0008): set on PS with sif-early-z=1, suppressed with kill or SV_Depth
+(let ((f (make-shade-iface)))
+  (shade-iface-reset f (gfx-code shade-stage fragment))
+  (setf (sif-early-z f) 1)
+  (shade-iface-output f 0 (gfx-code shade-slot color) 0)
+  (grv-reset)
+  (let ((s (grv "state0" :imm 0)))
+    (dotimes (c 4) (setq s (grv "output" s (grv "const" :imm #x3F800000) :imm c)))
+    (grv-root s))
+  (let ((n (grvdxil-compile-iface isa.dxil:+dxil-stage-ps+ f 0 0 0 0 65536)))
+    (dxr-check "dxil-ps-early-z-set" (and (> n 0) (= (isa.dxil::dxm-early-z *gd-m*) 1))))
+  ;; suppressed with kill
+  (grv-reset)
+  (let ((s (grv "kill" (grv "state0" :imm 0) (grv "const" :imm 1))))
+    (dotimes (c 4) (setq s (grv "output" s (grv "const" :imm #x3F800000) :imm c)))
+    (grv-root s))
+  (let ((n (grvdxil-compile-iface isa.dxil:+dxil-stage-ps+ f 0 0 0 0 65536)))
+    (dxr-check "dxil-ps-early-z-kill-suppressed" (and (> n 0) (= (isa.dxil::dxm-early-z *gd-m*) 0))))
+  ;; suppressed with depth output
+  (shade-iface-output f 1 (gfx-code shade-slot depth) 0)
+  (grv-reset)
+  (let ((s (grv "state0" :imm 0)))
+    (dotimes (c 4) (setq s (grv "output" s (grv "const" :imm #x3F800000) :imm c)))
+    (setq s (grv "output" s (grv "const" :imm #x3F000000) :imm 4))
+    (grv-root s))
+  (let ((n (grvdxil-compile-iface isa.dxil:+dxil-stage-ps+ f 0 0 0 0 65536)))
+    (dxr-check "dxil-ps-early-z-depth-suppressed" (and (> n 0) (= (isa.dxil::dxm-early-z *gd-m*) 0)))))
+
 (format t "isel_dxil_refusals: ok~%")

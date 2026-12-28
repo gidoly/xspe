@@ -372,7 +372,7 @@
   ;; per-fragment tests
   (depth (:part :fragment-shader)
     (test u1) (write u1) (compare (enum compare-op)) (bounds-test u1) (bounds-min f32) (bounds-max f32 1.0)
-    (kind (enum depth-kind)) (source-constant u1) (constant u16)) ; SOURCE-CONSTANT: CONSTANT is tested, not the pixel's
+    (kind (enum depth-kind)) (source-constant u1) (constant u16) (early-z u1)) ; SOURCE-CONSTANT: CONSTANT is tested, not the pixel's
   (stencil (:part :fragment-shader)
     (test u1))
   (alpha-test (:part :fragment-shader)                  ; RSX; Vulkan: a discard in the fragment shader

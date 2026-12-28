@@ -191,6 +191,26 @@
                '(0 0))))
 
     (present-close)
+
+    ;; Metal AIR [[early_fragment_tests]] (UNVERIFIED on Apple Silicon HW): emitted iff early-z=1 and no kill/depth
+    (let ((f (make-shade-iface))
+          (sh (isa.air:make-air-shader)))
+      (shade-iface-reset f (gfx-code shade-stage fragment))
+      (setf (sif-early-z f) 1 (sif-out-used f) 1)
+      (shade-iface-output f 0 (gfx-code shade-slot color) 0)
+      (isa.air:ais-begin-fragment sh f)
+      (isa.air::ais-out-slot sh f 0 (isa.air::ais-undef sh isa.air::+aty-v4f32+))
+      (let ((n (isa.air:ais-finish sh)))
+        (check "mtl early-z compiled" (> n 0) t)
+        (check "mtl early-z flag set" (isa.air::ash-early-z sh) 1)
+        (check "mtl early-z no kill" (isa.air::ash-has-kill sh) 0))
+      (isa.air:ais-begin-fragment sh f)
+      (isa.air:ais-kill sh)
+      (isa.air::ais-out-slot sh f 0 (isa.air::ais-undef sh isa.air::+aty-v4f32+))
+      (let ((n (isa.air:ais-finish sh)))
+        (check "mtl early-z kill compiled" (> n 0) t)
+        (check "mtl early-z kill flag" (isa.air::ash-has-kill sh) 1)))
+
     (format t "PASS: mtl_opt_parity~%")))
 
 (mtl-opt-parity-main)

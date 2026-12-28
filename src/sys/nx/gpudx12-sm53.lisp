@@ -72,6 +72,8 @@
         (setf (isel::mxdxil-why x) 255)
         (let ((tess-bad 0))
           (declare (type (unsigned-byte 8) tess-bad))
+          (when (= stage (gfx-code shade-stage fragment))
+            (setf (sif-early-z (isel::mxdxil-iface x)) (if (/= (gfx-ref *mx-gfx* depth early-z) 0) 1 0)))
           (when (or (= stage (gfx-code shade-stage tess-control))
                     (= stage (gfx-code shade-stage tess-eval)))
             (let ((iface (isel::mxdxil-iface x))
@@ -116,6 +118,7 @@
                          (ash (the (unsigned-byte 64) flip-y) 40)
                          (ash (the (unsigned-byte 64) depth-neg-one) 41)
                          (ash (the (unsigned-byte 64) origin-bottom) 48)
+                         (if (and (= stage (gfx-code shade-stage fragment)) (/= (gfx-ref *mx-gfx* depth early-z) 0)) (ash 1 49) 0)
                          (if ts-p (ash (the (unsigned-byte 64) (ldb (byte 8 16) base-key)) 50) 0)
                          (if (= so-hash 0) 0 (ash (the (unsigned-byte 64) (+ 1 (mod so-hash 7))) 61))))
            (key (if (= surf-formats 0) key0
@@ -155,6 +158,7 @@
                        (ash (the (unsigned-byte 64) flip-y) 40)
                        (ash (the (unsigned-byte 64) depth-neg-one) 41)
                        (ash (the (unsigned-byte 64) origin-bottom) 48)
+                       (if (and (= stage (gfx-code shade-stage fragment)) (/= (gfx-ref *mx-gfx* depth early-z) 0)) (ash 1 49) 0)
                        (if ts-p (ash (the (unsigned-byte 64) (ldb (byte 8 16) base-key)) 50) 0)
                        (if (= so-hash 0) 0 (ash (the (unsigned-byte 64) (+ 1 (mod so-hash 7))) 61))))
          (key (if (= surf-formats 0) key0

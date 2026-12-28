@@ -459,6 +459,7 @@
   (kills 0 :type u1)
   (derivatives 0 :type u1)
   (reads-color 0 :type u1)
+  (early-z 0 :type u1)
   ;; geometry stage header: input/output primitive topology (topology code), max output vertices,
   ;; invocations per input primitive, and active output stream bitmask
   (gs-in-prim 0 :type u8)
@@ -488,7 +489,7 @@
   "make F the empty interface of STAGE (a shade-stage code)"
   (declare (type shade-iface f) (type u8 stage))
   (setf (sif-stage f) stage (sif-in-used f) 0 (sif-out-used f) 0 (sif-sampler-used f) 0
-        (sif-kills f) 0 (sif-derivatives f) 0 (sif-reads-color f) 0
+        (sif-kills f) 0 (sif-derivatives f) 0 (sif-reads-color f) 0 (sif-early-z f) 0
         (sif-gs-in-prim f) 0 (sif-gs-out-prim f) 0 (sif-gs-max-verts f) 0
         (sif-gs-invocations f) 0 (sif-gs-stream-mask f) 0
         (sif-tess-domain f) 0 (sif-tess-spacing f) 0 (sif-tess-winding f) 0
@@ -510,7 +511,7 @@
         (sif-in-used dst) (sif-in-used src) (sif-out-used dst) (sif-out-used src)
         (sif-sampler-used dst) (sif-sampler-used src)
         (sif-kills dst) (sif-kills src) (sif-derivatives dst) (sif-derivatives src)
-        (sif-reads-color dst) (sif-reads-color src)
+        (sif-reads-color dst) (sif-reads-color src) (sif-early-z dst) (sif-early-z src)
         (sif-gs-in-prim dst) (sif-gs-in-prim src)
         (sif-gs-out-prim dst) (sif-gs-out-prim src)
         (sif-gs-max-verts dst) (sif-gs-max-verts src)
@@ -967,7 +968,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(sif-stage sif-in-kind sif-in-index sif-in-interp sif-in-used sif-out-kind sif-out-index
             sif-out-used sif-bank-size sif-sampler-used sif-sampler-dim sif-sampler-flags sif-kills
-            sif-derivatives sif-reads-color
+            sif-derivatives sif-reads-color sif-early-z
             sif-gs-in-prim sif-gs-out-prim sif-gs-max-verts sif-gs-invocations sif-gs-stream-mask
             sif-tess-domain sif-tess-spacing sif-tess-winding sif-tess-point-mode
             sif-tess-patch-verts sif-tess-patch-attrs

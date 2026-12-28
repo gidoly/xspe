@@ -1401,4 +1401,13 @@
 (run-pb)
 (chk "clear-surface-mrt-select-7" (= (gfx-ref dev.gpu.nvgpu:*mx-gfx* clear aspects) 3))
 
+;; SET_API_MANDATED_EARLY_Z (#x84) -> core:gfx (depth early-z)
+(let ((mg (make-gfx)))
+  (dev.gpu.nvgpu:mx-3d-method +ch+ (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-api-mandated-early-z) 1 1)
+  (dev.gpu.nvgpu:mx-derive-tests +ch+ mg)
+  (chk "early-z-on" (= (gfx-ref mg depth early-z) 1))
+  (dev.gpu.nvgpu:mx-3d-method +ch+ (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-api-mandated-early-z) 0 1)
+  (dev.gpu.nvgpu:mx-derive-tests +ch+ mg)
+  (chk "early-z-off" (= (gfx-ref mg depth early-z) 0)))
+
 (format t "isel_mxgfx: ~D checks, ~D fails~%" *checks* *fails*)

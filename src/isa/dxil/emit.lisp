@@ -432,6 +432,8 @@
   (uses-f64-ext 0 :type (unsigned-byte 1))
   (uses-tex-uav-load 0 :type (unsigned-byte 1))
   (uses-wave 0 :type (unsigned-byte 1))
+  (early-z 0 :type (unsigned-byte 1))
+  (has-kill 0 :type (unsigned-byte 1))
   (term-n 0 :type (unsigned-byte 32))
   (num-threads-x 1 :type (unsigned-byte 32))
   (num-threads-y 1 :type (unsigned-byte 32))
@@ -1158,6 +1160,8 @@
         (dxm-uses-f64-ext m) 0
         (dxm-uses-tex-uav-load m) 0
         (dxm-uses-wave m) 0
+        (dxm-early-z m) 0
+        (dxm-has-kill m) 0
         (dxm-term-n m) 0
         (dxm-stage m) stage
         (dxm-svpos-written m) 0
@@ -1920,7 +1924,7 @@
 
 (defun dxil-emit-discard (m cond-vref)
   (declare (type dxil-module m) (type (unsigned-byte 32) cond-vref))
-  (setf (dxm-has-ext m) 1)
+  (setf (dxm-has-ext m) 1 (dxm-has-kill m) 1)
   (dxil-mark-fn m +dfn-discard+)
   (let ((c-op (dxil-const-i32 m +dxop-discard+)))
     (dxil-push-ins m +ins-call+ +dfn-discard+ +ty-fn-discard+ 0 2
@@ -4049,7 +4053,8 @@
                                       (if (= (dxm-uses-f64 m) 1) #x0004 0)
                                       (if (= (dxm-uses-f64-ext m) 1) #x0040 0)
                                       (if (= (dxm-uses-wave m) 1) #x80000 0)
-                                      (if (dxil-vs-vp-rt-p m) #x200 0))))
+                                      (if (dxil-vs-vp-rt-p m) #x200 0)
+                                      (if (and (= (dxm-stage m) +dxil-stage-ps+) (= (dxm-early-z m) 1)) #x0008 0))))
                      (declare (type (unsigned-byte 64) shf))
                      (if (or (= (dxm-stage m) +dxil-stage-cs+) (/= shf 0))
                          (dxil-const-i64 m shf)
@@ -4541,6 +4546,23 @@
          (let ((sv (aref (dxm-sig-out-sysval m) i)))
            (declare (type (unsigned-byte 8) sv))
            (when (or (= sv 4) (= sv 5)) (return t))))))
+
+(defun dxil-ps-has-depth-p (m)
+  "T when pixel shader M writes SV_Depth (+dxil-sem-sv-depth+)."
+  (declare (type dxil-module m))
+  (dotimes (i (dxm-sig-out-n m) nil)
+    (when (= (aref (dxm-sig-out-sem m) i) +dxil-sem-sv-depth+) (return t))))
+
+(defun dxil-finish-stage (m f)
+  "Finalize DXIL module M for shade-iface F, setting EarlyDepthStencil (#x0008) on PS when mandated without discard/depth."
+  (declare (type dxil-module m) (type shade-iface f))
+  (when (and (= (dxm-stage m) +dxil-stage-ps+) (= (sif-early-z f) 1)
+             (= (dxm-has-kill m) 0) (not (dxil-ps-has-depth-p m)))
+    (setf (dxm-early-z m) 1))
+  (dxil-emit-ret-void m)
+  (let ((n (dxil-finish m)))
+    (declare (type (unsigned-byte 32) n))
+    (if (or (= n 0) (/= (dxm-overflow m) 0)) 0 n)))
 
 (defun dxil-features (m)
   "the feature word of M's container (SFI0), any stage: 64-bit integers, wave operations, a typed UAV load of additional

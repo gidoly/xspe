@@ -797,6 +797,7 @@
   (set-depth-bounds-test () ((depth bounds-test) (field enable)))
   (set-depth-bounds-min () ((depth bounds-min) (float v)))
   (set-depth-bounds-max () ((depth bounds-max) (float v)))
+  (set-api-mandated-early-z () ((depth early-z) (field enable)))
   (set-stencil-test () ((stencil test) (field enable)))
   (set-alpha-test () ((alpha-test enable) (field enable)))
   (set-alpha-func () ((alpha-test compare) (name compare-op v)))

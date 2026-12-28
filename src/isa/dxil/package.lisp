@@ -10,7 +10,7 @@
     #:dxil-either #:dxil-ulp #:dxil-inexact
     #:*dxil-fenv* #:*dxil-default-fenv* #:*dxil-inst-list*
     #:dxil-op-class #:dxil-op-cost #:dxil-op-cost-units
-    #:dxil-module #:make-dxil-module #:dxil-finish #:dxil-bytes
+    #:dxil-module #:make-dxil-module #:dxil-finish #:dxil-finish-stage #:dxil-bytes
     #:dxm-out #:dxm-out-len #:dxm-stage #:dxm-overflow #:dxm-viewid-vals #:dxm-term-n
     #:+dxil-stage-cs+ #:+dxil-stage-vs+ #:+dxil-stage-ps+ #:+dxil-stage-gs+ #:+dxil-stage-as+ #:+dxil-stage-ms+ #:+dxil-stage-hs+ #:+dxil-stage-ds+
     #:dxil-stage-of-gfx
