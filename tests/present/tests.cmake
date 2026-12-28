@@ -1133,6 +1133,16 @@ set(present_dx12_grv_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lis
     ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp ${PROJECT_SOURCE_DIR}/src/core/grvcbfold.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp
     ${CMAKE_CURRENT_BINARY_DIR}/grvdxilpl_exact.lisp ${XSPE_PRESENT_DX12} ${XSPE_PRESENT_DX12_GRV})
 xspe_eval_test(present_dx12_grv_trace ${present_dx12_grv_lisp} ${present_t}/dx12grvtrace.lisp)
+if(WIN32)
+    add_test(NAME present_dx12_present_blit
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_dx12_present_blit.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} ${present_cc_launcher_arg}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+            "-DINPUT=${present_dx12_grv_lisp};${present_t}/dx12_present_blit.lisp"
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/present_dx12_present_blit.out
+            -DACCEPT=${XSPE_ACCEPT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_dx12_present_blit
+            ${xspe_lowcmp_cache} -P ${present_t}/dx12gpu.cmake)
+    set_tests_properties(present_dx12_present_blit PROPERTIES LABELS golden RUN_SERIAL TRUE)
+endif()
 xspe_eval_test(present_dx12_disk_cache ${present_dx12_grv_lisp} ${present_t}/dx12_disk_cache.lisp)
 xspe_eval_test(present_dx12_replay_api ${present_dx12_grv_lisp} ${present_t}/dx12_replay_api.lisp)
 add_test(NAME present_dx12_grv_shader_retire

@@ -9,6 +9,7 @@
             present-dx12-bind-grv-vs present-dx12-bind-grv-ps
             present-dx12-bind-grv-hs present-dx12-bind-grv-ds
             present-dx12-gx-tev-vs present-dx12-gx-tev-ps present-dx12-bind-gx-tev
+            present-dx12-ensure-present-blit
             present-dx12-grv-why present-dx12-grv-bytes
             +dx12-detile-window+ +dx12-texdec-buf-bytes+ detile-begin detile-compile-dxil
             dx12-detile-dispatch define-dx12-detile *dx12-detile-dispatches* present-dx12-detile-reset
@@ -456,6 +457,101 @@
           (when (/= ok 0)
             (setq *dx12-texdec-dispatches* (+ *dx12-texdec-dispatches* 1)))
           ok)))))
+
+(defun dx12-present-blit-vs-iface (f)
+  "Populate SHADE-IFACE F for the fullscreen-triangle presentation blit vertex shader."
+  (declare (type shade-iface f))
+  (shade-iface-reset f (gfx-code shade-stage vertex))
+  (shade-iface-input f 0 (gfx-code shade-slot vertex-id) 0 0)
+  (shade-iface-output f 0 (gfx-code shade-slot position) 0)
+  (shade-iface-output f 1 (gfx-code shade-slot varying) 0)
+  nil)
+
+(defun dx12-present-blit-vs-graph (flip-v)
+  "Build core:grv fullscreen-triangle presentation blit vertex graph (FLIP-V 1 flips V) -> 1 ok, 0 full."
+  (declare (type u32 flip-v))
+  (grv-reset)
+  (let* ((st (grv "state0" :imm 0))
+         (vid (grv "input" :imm 0))
+         (c1 (grv "const" :imm 1))
+         (c2 (grv "const" :imm 2))
+         (f0 (grv "const" :imm 0))
+         (f1 (grv "const" :imm #x3F800000))
+         (f2 (grv "const" :imm #x40000000))
+         (u (grv "u2f" (grv "shl" (grv "and" vid c1) c1)))
+         (v (grv "u2f" (grv "and" vid c2)))
+         (px (grv "fsub" (grv "fmul" u f2) f1))
+         (py (grv "fsub" f1 (grv "fmul" v f2)))
+         (ov (if (/= flip-v 0) (grv "fsub" f1 v) v)))
+    (declare (type u32 st vid c1 c2 f0 f1 f2 u v px py ov))
+    (setq st (grv "output" st px :imm 0)
+          st (grv "output" st py :imm 1)
+          st (grv "output" st f0 :imm 2)
+          st (grv "output" st f1 :imm 3)
+          st (grv "output" st u  :imm 4)
+          st (grv "output" st ov :imm 5)
+          st (grv "output" st f0 :imm 6)
+          st (grv "output" st f0 :imm 7))
+    (grv-root st))
+  (if (= *grv-full* 0) 1 0))
+
+(defun dx12-present-blit-ps-iface (f)
+  "Populate SHADE-IFACE F for the fullscreen-triangle presentation blit pixel shader."
+  (declare (type shade-iface f))
+  (shade-iface-reset f (gfx-code shade-stage fragment))
+  (shade-iface-input f 0 (gfx-code shade-slot varying) 0 0)
+  (shade-iface-output f 0 (gfx-code shade-slot color) 0)
+  nil)
+
+(defun dx12-present-blit-ps-graph ()
+  "Build core:grv fullscreen-triangle presentation blit pixel graph sampling t0/s0 at mip 0 -> 1 ok, 0 full."
+  (grv-reset)
+  (let ((st (grv "state0" :imm 0))
+        (u (grv "input" :imm 0))
+        (v (grv "input" :imm 1))
+        (f0 (grv "const" :imm 0)))
+    (declare (type u32 st u v f0))
+    (grv-stage 0 u)
+    (grv-stage 1 v)
+    (grv-stage 2 f0)
+    (grv-stage 3 f0)
+    (grv-stage 4 f0)
+    (let ((smp (grv-sample 0 (gfx-code shade-dim dim-2d) (gfx-code shade-lod explicit) 0 5)))
+      (declare (type u32 smp))
+      (dotimes (c 4)
+        (setq st (grv "output" st (grv-out smp c +grv-u32+) :imm c))))
+    (grv-root st))
+  (if (= *grv-full* 0) 1 0))
+
+(defun present-dx12-ensure-present-blit ()
+  "Compile the core:grv presentation blit VS (normal + flip-v) and PS to DXIL and install in dx12/present.c -> 1/0."
+  (let ((vs0 0) (vs0-len 0) (vs1 0) (vs1-len 0) (ps 0) (ps-len 0) (ok 0))
+    (declare (type u64 vs0 vs1 ps) (type u32 vs0-len vs1-len ps-len ok))
+    (when (/= (dx12-present-blit-vs-graph 0) 0)
+      (dx12-present-blit-vs-iface *dx12-gx-iface*)
+      (setq vs0 (present-dx12-compile-grv-iface +dxil-stage-vs+ *dx12-gx-iface* 0 0 0 0 256 0 0 0 nil)
+            vs0-len isel:*gd-bytes*))
+    (when (and (/= vs0 0) (/= (dx12-present-blit-vs-graph 1) 0))
+      (dx12-present-blit-vs-iface *dx12-gx-iface*)
+      (setq vs1 (present-dx12-compile-grv-iface +dxil-stage-vs+ *dx12-gx-iface* 0 0 0 0 256 0 0 0 nil)
+            vs1-len isel:*gd-bytes*))
+    (when (and (/= vs1 0) (/= (dx12-present-blit-ps-graph) 0))
+      (dx12-present-blit-ps-iface *dx12-gx-iface*)
+      (setq ps (present-dx12-compile-grv-iface +dxil-stage-ps+ *dx12-gx-iface* 0 0 0 0 256 0 0 0 nil)
+            ps-len isel:*gd-bytes*))
+    (when (and (/= vs0 0) (/= vs1 0) (/= ps 0))
+      (when (= (host-dx12p-set-present-blit vs0 vs0-len vs1 vs1-len ps ps-len) 0)
+        (setq ok 1)))
+    (when (/= vs0 0) (host-dx12p-shader-free vs0))
+    (when (/= vs1 0) (host-dx12p-shader-free vs1))
+    (when (/= ps 0) (host-dx12p-shader-free ps))
+    ok))
+
+(defun present-dx12-grv-open (p)
+  "Install GRV-compiled DXIL presentation blit shaders when the DX12 presenter opens."
+  (declare (type present p) (ignore p))
+  (present-dx12-ensure-present-blit)
+  nil)
 
 (defun present-dx12-detile-reset ()
   "Bump the DX12 detile/texdec pipeline generation on close so released PSOs are never reused."

@@ -499,6 +499,14 @@
   (dx12p-trace "set-flip-v" flip)
   nil)
 
+(defhost host-dx12p-set-present-blit ((vs0 u64) (vs0-len u32) (vs1 u64) (vs1-len u32) (ps u64) (ps-len u32)) s32
+  (dx12p-trace "set-present-blit" vs0 vs0-len vs1 vs1-len ps ps-len)
+  0)
+
+(defhost host-dx12p-blit-image ((src u32) (dst u32) (dx u32) (dy u32) (dw u32) (dh u32) (flip-v u32)) s32
+  (dx12p-trace "blit-image" src dst dx dy dw dh flip-v)
+  0)
+
 (defhost host-dx12p-frame-present () s32
   (dx12p-trace "frame-present")
   0)

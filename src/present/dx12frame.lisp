@@ -40,9 +40,10 @@
                 (t 0))
           (if (= has-uav 1) +dx12p-barrier-uav+ 0)))
 
-(declaim (notinline present-gpu-open present-gpu-close))
+(declaim (notinline present-gpu-open present-gpu-close present-dx12-grv-open))
 (defun present-gpu-open (p) (declare (type present p) (ignorable p)) nil)
 (defun present-gpu-close (p) (declare (type present p) (ignorable p)) nil)
+(defun present-dx12-grv-open (p) (declare (type present p) (ignorable p)) nil)
 
 (defun present-destroy-retired (p)
   (declare (type present p))
@@ -396,6 +397,7 @@
             (pr-root-sig p) (host-dx12p-root-signature)
             (pr-in-flight p) (logand (max 1 (min 8 (host-dx12p-in-flight))) #xFF))
       (present-dx12-ensure-shaders p)
+      (present-dx12-grv-open p)
       (present-reset-upload p)
       (present-gpu-open p)
       (present-pair-reset)
