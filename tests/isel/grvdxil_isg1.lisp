@@ -130,3 +130,23 @@
           (aref (isa.dxil::dxm-sig-in-reg m) 0)
           (aref (isa.dxil::dxm-sig-in-reg m) 1)
           (aref (isa.dxil::dxm-sig-in-reg m) 2)))
+
+;; (e) Empty-output VS still emits SV_Position at reg=0 in OSG1 so D3D12 PSO linkage succeeds.
+(let ((m *gd-m*)
+      (f *gd-iface*))
+  (isa.dxil:dxil-init-stage m isa.dxil:+dxil-stage-vs+)
+  (dotimes (i 32)
+    (setf (aref *gd-in-mask* i) 0
+          (aref *gd-out-mask* i) 0))
+  (shade-iface-reset f (gfx-code shade-stage vertex))
+  (gd-isg1-setup isa.dxil:+dxil-stage-vs+)
+  (gd-isg1-assert (>= (isa.dxil::dxm-sig-out-n m) 1)
+                  (format nil "expected >=1 VS OSG1 element for empty-output VS, got ~D"
+                          (isa.dxil::dxm-sig-out-n m)))
+  (gd-isg1-assert (and (= (aref (isa.dxil::dxm-sig-out-sem m) 0) isa.dxil:+dxil-sem-sv-position+)
+                       (= (aref (isa.dxil::dxm-sig-out-reg m) 0) 0))
+                  "expected SV_Position at reg=0 for empty-output VS")
+  (format t "vs empty osg1: n=~D sem0=~D reg0=~D~%"
+          (isa.dxil::dxm-sig-out-n m)
+          (aref (isa.dxil::dxm-sig-out-sem m) 0)
+          (aref (isa.dxil::dxm-sig-out-reg m) 0)))

@@ -3,4 +3,5 @@ host dxil-float-any: grv-gpu-float-any-nofma, relax-ffma 1
 host dxil-float-flush-any: grv-gpu-float-flush-any-nofma, relax-ffma 1
 ps isg1 frontface: n=3 regs=(0 1 2)
 ps isg1 point-coord+frontface: n=3 regs=(0 1 2)
+vs empty osg1: n=17 sem0=1 reg0=0
 [exit 0]

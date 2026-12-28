@@ -2646,7 +2646,7 @@
                               (max (if (>= max-var 0) (+ max-var 1) 0) (min 16 (- 31 (min 31 n-extra))))))
                   (need (+ 1 n-vars n-extra)))
              (declare (type u32 n-vars need))
-             (cond ((and (= pos -1) (= max-var -1) (= n-extra 0)) nil)
+             (cond ((and (not vs-p) (= pos -1) (= max-var -1) (= n-extra 0)) nil)
                    ((<= need 32)
                     (let ((sid (add-out +dxil-sem-sv-position+ 0 1 4 #x0F (if (>= pos 0) #x0F 0))))
                       (declare (type u32 sid))

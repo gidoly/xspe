@@ -1328,4 +1328,18 @@
   (isa.dxil:dxil-init-stage m isa.dxil:+dxil-stage-hs+)
   (dxr-check "dxil-reemit-pcf-allocas-32k" (and (= (isa.dxil:dxil-reemit-pcf-allocas m slots 2 0) 0) (/= (aref slots 1) 0))))
 
+;; 18. Empty-output VS still emits SV_Position in OSG1 and passes DXIL validation
+(let ((x (make-sm53dxr-xl)))
+  (let* ((words (isa.nvsass::sm53-program '((isa.nvsass::exit))))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (setf (sm53dxr-stage x) (gfx-code shade-stage vertex)
+          (sm53dxr-unit-base x) 0 (sm53dxr-unit-count x) 16)
+    (let ((nb (sm53dxr-translate x n 0 0)))
+      (dxr-check "sm53-dxil-vs-empty-osg1-svpos"
+                 (and (> nb 0) (= (sm53dxr-why x) 0)
+                      (dxr-dxbc-p (sm53dxr-words x) nb)
+                      (>= (isa.dxil::dxm-sig-out-n *gd-m*) 1)
+                      (= (aref (isa.dxil::dxm-sig-out-sem *gd-m*) 0) isa.dxil:+dxil-sem-sv-position+))))))
+
 (format t "isel_dxil_refusals: ok~%")
