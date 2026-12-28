@@ -216,6 +216,7 @@
       (if (/= lo #xFFFFFFFF)
           (let ((cnt (present:gfx-win-wb-extract-range addr bytes)))
             (declare (type (unsigned-byte 32) cnt))
+            (present:present-vk-ssbo-reset-if-empty)
             (setq *mx-vk-flushing-comp-wb* 1)
             ;; Pass 1: drain all selected windows out of P.wb_buf before any invalidation/callback can reuse it.
             (dotimes (i cnt)
@@ -259,6 +260,7 @@
             (if (/= lo #xFFFFFFFF)
                 (let ((cnt (present:gfx-win-wb-extract-marked)))
                   (declare (type (unsigned-byte 32) cnt))
+                  (present:present-vk-ssbo-reset-if-empty)
                   (setq *mx-vk-flushing-comp-wb* 1)
                   (dotimes (i cnt)
                     (let ((gva (present:gfx-win-sel-addr i))

@@ -9,7 +9,7 @@ enum { VKP_CHUNK_SLOTS = 8, VKP_TEXTURE_SLOTS = 20, VKP_IMAGE_SLOTS = 2048 };
 
 struct vkp_capacity {
 	uint64_t pool_bytes;
-	uint32_t upload, chunk, writeback, alignment, cache, images, pool, textures, sets, storage;
+	uint32_t upload, chunk, writeback, ssbo, alignment, cache, images, pool, textures, sets, storage;
 	uint32_t comp_sets_max, so_sets;
 };
 
@@ -52,6 +52,12 @@ static int vkp_capacity_for(struct vkp_capacity *c, uint64_t host, uint64_t loca
 	if (c->writeback < (8u << 20) || c->writeback / 4 < c->alignment ||
 	    c->chunk < (2u << 20) || c->chunk / 2 < storage_align)
 		return -1;
+	/* Persistent device-local compute SSBO writeback pool: survives across flush/present slots
+	   (bit 31 tags offsets into this pool, so vkp_pow2's <= 1 GiB cap guarantees bit 31 == 0). */
+	c->ssbo = vkp_pow2(vkp_less(local / 256, vkp_less(allocation, ssbo)));
+	if (c->ssbo < c->writeback && local / 32 >= c->writeback &&
+	    allocation >= c->writeback && ssbo >= c->writeback)
+		c->ssbo = c->writeback;
 	c->pool_bytes = local / 8;
 	c->cache = vkp_pow2(visible / 256);
 	c->images = (uint32_t)vkp_less(slots, local >> 20);

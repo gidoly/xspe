@@ -1572,6 +1572,7 @@
 (defun gfx-win-wb-addr (i) (declare (type u32 i)) (aref *gfx-win-wb-addr* i))
 (defun gfx-win-wb-size (i) (declare (type u32 i)) (aref *gfx-win-wb-size* i))
 (defun gfx-win-wb-off  (i) (declare (type u32 i)) (aref *gfx-win-wb-off* i))
+(defun gfx-win-wb-set-off (i off) (declare (type u32 i off)) (setf (aref *gfx-win-wb-off* i) off) nil)
 (defun gfx-win-wb-pack-off (i) (declare (type u32 i)) (aref *gfx-win-wb-pack* i))
 (defun gfx-win-wb-set-pack-off (i off) (declare (type u32 i off)) (setf (aref *gfx-win-wb-pack* i) off) nil)
 (defun gfx-win-wb-mark-p (i) (declare (type u32 i)) (aref *gfx-win-sel-mark* i))

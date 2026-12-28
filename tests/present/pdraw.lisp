@@ -835,7 +835,10 @@
                (setf (pr-pass-open p) 1)
                (gfx-win-wb-reset)
                (gfx-win-wb-record #x710000 64 #x200)
-               (present-flush p)
+               (let ((saved-ssbo *present-vk-ssbo-size*))
+                 (setq *present-vk-ssbo-size* 0)
+                 (present-flush p)
+                 (setq *present-vk-ssbo-size* saved-ssbo))
                (unless (and (= bf-calls 1) (= saw-open 0))
                  (error "present_pdraw: present-flush called before-flush with pass-open=~D" saw-open))
                ;; (c) mid-stage present-before-flush slot rotation re-opens cb and succeeds
@@ -1146,7 +1149,67 @@
                  (setq *present-stage-record-wb* 0)
                  (unless (and (= lok 1) (= bf-calls 1))
                    (error "present_pdraw: partially-outside 2MiB SSBO did not pre-flush (ok=~D bf=~D)"
-                          lok bf-calls))))
+                          lok bf-calls)))
+               ;; (i) Persistent Vulkan SSBO survives present-flush / present-frame-end without present-before-flush,
+               ;;     wraps cleanly via present-before-flush when full, and drains on present-close.
+               (let ((orig-cu (symbol-function 'host-vkp-copy-up-to-ssbo))
+                     (orig-cs (symbol-function 'host-vkp-copy-ssbo))
+                     (orig-ssbo-sz *present-vk-ssbo-size*)
+                     (orig-ssbo-ptr *present-vk-ssbo-ptr*)
+                     (cu-calls 0)
+                     (cs-calls 0))
+                 (unwind-protect
+                     (progn
+                       (setf (symbol-function 'host-vkp-copy-up-to-ssbo)
+                             (lambda (so uo nb)
+                               (declare (ignore so uo nb))
+                               (setq cu-calls (+ cu-calls 1))
+                               1)
+                             (symbol-function 'host-vkp-copy-ssbo)
+                             (lambda (do so nb)
+                               (declare (ignore do so nb))
+                               (setq cs-calls (+ cs-calls 1))
+                               1))
+                       (gfx-win-wb-reset)
+                       (setq *present-vk-ssbo-size* 4096
+                             *present-vk-ssbo-ptr* 0
+                             bf-calls 0)
+                       (present-frame p)
+                       (gfx-win-wb-record #xA10000 1024 #x2000)
+                       (present-flush p)
+                       (unless (and (= bf-calls 0) (= cu-calls 1)
+                                    (= (gfx-win-wb-count) 1)
+                                    (= (gfx-win-wb-off 0) (logior #x80000000 0))
+                                    (= *present-vk-ssbo-ptr* 1024))
+                         (error "present_pdraw: persistent SSBO flush failed (bf=~D cu=~D cnt=~D off=0x~X ptr=~D)"
+                                bf-calls cu-calls (gfx-win-wb-count) (gfx-win-wb-off 0) *present-vk-ssbo-ptr*))
+                       ;; Second frame-end with already-persisted window: 0 extra copies, 0 before-flush stalls
+                       (present-frame-end p 0)
+                       (unless (and (= bf-calls 0) (= cu-calls 1) (= (gfx-win-wb-count) 1))
+                         (error "present_pdraw: already-persisted SSBO re-copied or stalled on frame-end (bf=~D cu=~D cnt=~D)"
+                                bf-calls cu-calls (gfx-win-wb-count)))
+                       ;; present-stage on persisted window must NOT return bit-31 offset directly; copies via GPU merge
+                       (present-frame p)
+                       (let ((st (present-stage p #xA10000 1024 16)))
+                         (unless (and (/= st #xFFFFFFFF) (= (logand st #x80000000) 0) (= cs-calls 1))
+                           (error "present_pdraw: present-stage on persisted SSBO returned bad offset (st=0x~X cs=~D)"
+                                  st cs-calls)))
+                       ;; Wrap drain: 3584 bytes won't fit after ptr=1024 in 4096B cap -> must trigger present-before-flush
+                       (gfx-win-wb-record #xA20000 3584 #x4000)
+                       (present-flush p)
+                       (unless (and (= bf-calls 1) (= (gfx-win-wb-count) 0))
+                         (error "present_pdraw: persistent SSBO wrap did not fall back to present-before-flush (bf=~D cnt=~D)"
+                                bf-calls (gfx-win-wb-count)))
+                       ;; Explicit reset after wait + fit check for persisted offset
+                       (present-vk-ssbo-reset-if-empty)
+                       (unless (= *present-vk-ssbo-ptr* 0)
+                         (error "present_pdraw: present-vk-ssbo-reset-if-empty did not reset ptr (~D)"
+                                *present-vk-ssbo-ptr*)))
+                   (setf (symbol-function 'host-vkp-copy-up-to-ssbo) orig-cu
+                         (symbol-function 'host-vkp-copy-ssbo) orig-cs
+                         *present-vk-ssbo-size* orig-ssbo-sz
+                         *present-vk-ssbo-ptr* orig-ssbo-ptr))
+               (present-frame p)))
           (setq *present-stage-record-wb* 0)
           (gfx-win-wb-reset)
           (setf (symbol-function 'present-before-flush) orig-bf)))

@@ -76,6 +76,7 @@
   (let ((goff (gfx-win-wb-locate address bytes)))
     (declare (type u32 goff))
     (when (and (/= goff #xFFFFFFFF)
+               (= (logand goff #x80000000) 0)
                (or (<= align 1) (= (logand goff (- align 1)) 0)))
       (gfx-win-wb-note-direct-bind bytes)
       (return-from present-stage goff)))

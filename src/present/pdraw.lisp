@@ -1058,9 +1058,10 @@
                 (return-from present-draw (present-draw-skip p 2)))
               (let ((goff (gfx-win-wb-locate iaddr (wrap 32 isize))))
                 (declare (type u32 goff))
-                (setq at (if (/= goff #xFFFFFFFF) goff (present-stage p iaddr (wrap 32 isize) isz)))
-                (when (= at #xFFFFFFFF) (return-from present-draw (present-draw-skip p 2)))
-                (when (/= goff #xFFFFFFFF) (gfx-win-wb-note-direct-bind (wrap 32 isize)))
+                (let ((direct (and (/= goff #xFFFFFFFF) (= (logand goff #x80000000) 0))))
+                  (setq at (if direct goff (present-stage p iaddr (wrap 32 isize) isz)))
+                  (when (= at #xFFFFFFFF) (return-from present-draw (present-draw-skip p 2)))
+                  (when direct (gfx-win-wb-note-direct-bind (wrap 32 isize))))
                 (setq *present-draw-idx-type* itype
                       *present-draw-idx-count* (wrap 32 (floor isize isz))
                       *present-draw-idx-used* 1))))

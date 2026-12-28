@@ -438,6 +438,10 @@ static struct {
 	uint32_t up_cached;               /* 1: the upload memory type has VK_MEMORY_PROPERTY_HOST_CACHED_BIT */
 	uint32_t up_gpu_end;              /* the frame's dispatches may write the upload space below this offset: they run
 	                                     after the frame is recorded, so the host does not read there (0: none yet) */
+	/* persistent device-local compute SSBO writeback buffer (bit 31 tags offsets into this buffer) */
+	VkBuffer ssbo_buf;
+	VkDeviceMemory ssbo_mem;
+	uint32_t ssbo_size;
 	/* CPU-cached scratch for texture staging when up_cached == 0 (avoids scattered WC writes & HIC WC reads) */
 	uint8_t *tex_cpu_buf;
 	uint32_t tex_cpu_cap;
@@ -3543,6 +3547,14 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	}
 	if (make_buffer(WRITEBACK_SIZE, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &P.wb_buf, &P.wb_mem, &P.wb_ptr))
 		goto open_fail_1;
+	P.ssbo_buf = VK_NULL_HANDLE;
+	P.ssbo_mem = VK_NULL_HANDLE;
+	P.ssbo_size = 0;
+	if (P.cap.ssbo > 0 && P.cap.ssbo < 0x80000000u &&
+	    make_buffer_in(P.cap.ssbo,
+		    VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+		    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.ssbo_buf, &P.ssbo_mem, NULL) == 0)
+		P.ssbo_size = P.cap.ssbo;
 #ifdef PRESENT_WINDOW
 	if (P.window) {
 		const char *mode = CTIL_N(setting)("PRESENT_MODE");
@@ -3613,6 +3625,15 @@ open_fail_2:
 open_fail_1:
 	if (P.dev != VK_NULL_HANDLE) {
 		destroy_compute_layout();
+		if (P.ssbo_buf) {
+			vkDestroyBuffer(P.dev, P.ssbo_buf, NULL);
+			P.ssbo_buf = VK_NULL_HANDLE;
+		}
+		if (P.ssbo_mem) {
+			vkFreeMemory(P.dev, P.ssbo_mem, NULL);
+			P.ssbo_mem = VK_NULL_HANDLE;
+		}
+		P.ssbo_size = 0;
 		destroy_image(&P.out);
 	{
 		uint32_t si;
@@ -3719,6 +3740,15 @@ void CTIL_N(host_vkp_close)(void)
 #endif
 	vkDestroyBuffer(P.dev, P.wb_buf, NULL);
 	vkFreeMemory(P.dev, P.wb_mem, NULL);
+	if (P.ssbo_buf) {
+		vkDestroyBuffer(P.dev, P.ssbo_buf, NULL);
+		P.ssbo_buf = VK_NULL_HANDLE;
+	}
+	if (P.ssbo_mem) {
+		vkFreeMemory(P.dev, P.ssbo_mem, NULL);
+		P.ssbo_mem = VK_NULL_HANDLE;
+	}
+	P.ssbo_size = 0;
 	if (P.recs_buf) {
 		vkDestroyBuffer(P.dev, P.recs_buf, NULL);
 		vkFreeMemory(P.dev, P.recs_mem, NULL);
@@ -7157,22 +7187,82 @@ void CTIL_N(host_vkp_get_span)(uint32_t offset, uint32_t *words, uint32_t from, 
 	memcpy(words + from, P.wb_ptr + offset, (size_t)bytes);
 }
 
-/* Copy BYTES between non-overlapping regions of the Vulkan upload/SSBO buffer on GPU -> 1 on success, 0 on failure */
+uint32_t CTIL_N(host_vkp_ssbo_size)(void)
+{
+	return P.open ? P.ssbo_size : 0u;
+}
+
+/* Copy BYTES from the upload buffer at UP_OFF into the persistent device-local SSBO buffer at SSBO_OFF -> 1/0 */
+int32_t CTIL_N(host_vkp_copy_up_to_ssbo)(uint32_t ssbo_off, uint32_t up_off, uint32_t bytes)
+{
+	VkBufferCopy reg;
+	uint32_t sk, sloc;
+	if (!P.open || !P.recording || !P.ssbo_buf || bytes == 0u || P.up_n == 0 || P.up_chunk == 0)
+		return 0;
+	if ((uint64_t)ssbo_off + bytes > P.ssbo_size)
+		return 0;
+	sk = up_off / P.up_chunk;
+	sloc = up_off % P.up_chunk;
+	if (sk >= P.up_n || !P.up_buf[sk] || (uint64_t)sloc + bytes > P.up_chunk)
+		return 0;
+	reg.srcOffset = sloc;
+	reg.dstOffset = ssbo_off;
+	reg.size = bytes;
+	{
+		VkMemoryBarrier pre;
+		memset(&pre, 0, sizeof pre);
+		pre.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+		pre.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+		pre.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+		vkCmdPipelineBarrier(P.cb[P.slot],
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0, 1, &pre, 0, NULL, 0, NULL);
+	}
+	vkCmdCopyBuffer(P.cb[P.slot], P.up_buf[sk], P.ssbo_buf, 1, &reg);
+	{
+		VkMemoryBarrier post;
+		memset(&post, 0, sizeof post);
+		post.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+		post.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		post.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT
+			| VK_ACCESS_SHADER_READ_BIT;
+		vkCmdPipelineBarrier(P.cb[P.slot],
+			VK_PIPELINE_STAGE_TRANSFER_BIT,
+			VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+			0, 1, &post, 0, NULL, 0, NULL);
+	}
+	return 1;
+}
+
+/* Copy BYTES between non-overlapping regions of the Vulkan upload/SSBO buffer on GPU -> 1 on success, 0 on failure.
+   SRC_OFF with bit 31 set reads from persistent P.ssbo_buf at (SRC_OFF & 0x7FFFFFFF). */
 int32_t CTIL_N(host_vkp_copy_ssbo)(uint32_t dst_off, uint32_t src_off, uint32_t bytes)
 {
 	VkBufferCopy reg;
-	uint32_t dk, sk, dloc, sloc;
-	if (!P.open || !P.recording || bytes == 0u || P.up_n == 0 || P.up_chunk == 0)
+	VkBuffer src_buf;
+	uint32_t dk, dloc, sloc;
+	if (!P.open || !P.recording || bytes == 0u || P.up_n == 0 || P.up_chunk == 0 ||
+	    (dst_off & 0x80000000u) != 0u)
 		return 0;
 	dk = dst_off / P.up_chunk;
-	sk = src_off / P.up_chunk;
 	dloc = dst_off % P.up_chunk;
-	sloc = src_off % P.up_chunk;
-	if (dk >= P.up_n || sk >= P.up_n || !P.up_buf[dk] || !P.up_buf[sk] ||
-	    (uint64_t)dloc + bytes > P.up_chunk || (uint64_t)sloc + bytes > P.up_chunk)
+	if (dk >= P.up_n || !P.up_buf[dk] || (uint64_t)dloc + bytes > P.up_chunk)
 		return 0;
-	if (dk == sk && dloc < sloc + bytes && sloc < dloc + bytes)
-		return 0;
+	if ((src_off & 0x80000000u) != 0u) {
+		sloc = src_off & 0x7FFFFFFFu;
+		if (!P.ssbo_buf || (uint64_t)sloc + bytes > P.ssbo_size)
+			return 0;
+		src_buf = P.ssbo_buf;
+	} else {
+		uint32_t sk = src_off / P.up_chunk;
+		sloc = src_off % P.up_chunk;
+		if (sk >= P.up_n || !P.up_buf[sk] || (uint64_t)sloc + bytes > P.up_chunk)
+			return 0;
+		if (dk == sk && dloc < sloc + bytes && sloc < dloc + bytes)
+			return 0;
+		src_buf = P.up_buf[sk];
+	}
 	reg.srcOffset = sloc;
 	reg.dstOffset = dloc;
 	reg.size = bytes;
@@ -7187,7 +7277,7 @@ int32_t CTIL_N(host_vkp_copy_ssbo)(uint32_t dst_off, uint32_t src_off, uint32_t 
 			VK_PIPELINE_STAGE_TRANSFER_BIT,
 			0, 1, &pre, 0, NULL, 0, NULL);
 	}
-	vkCmdCopyBuffer(P.cb[P.slot], P.up_buf[sk], P.up_buf[dk], 1, &reg);
+	vkCmdCopyBuffer(P.cb[P.slot], src_buf, P.up_buf[dk], 1, &reg);
 	if (dst_off + bytes > P.up_gpu_end)
 		P.up_gpu_end = dst_off + bytes;
 	{
@@ -8181,19 +8271,31 @@ void CTIL_N(host_vkp_upload_to_guest)(uint32_t ea, uint32_t offset, uint32_t byt
 
 int32_t CTIL_N(host_vkp_read_upload_at)(uint32_t offset, uint32_t dst_off, uint32_t bytes)
 {
-	uint32_t k, local;
+	VkBuffer src_buf;
+	uint32_t local;
 	VkBufferCopy c;
 	if (!P.open || !P.recording || !P.wb_buf || bytes == 0 ||
-	    (uint64_t)dst_off + bytes > WRITEBACK_SIZE || P.up_n == 0 || P.up_chunk == 0)
+	    (uint64_t)dst_off + bytes > WRITEBACK_SIZE)
 		return -1;
-	k = offset / P.up_chunk;
-	local = offset % P.up_chunk;
-	if (k >= P.up_n || !P.up_buf[k] || (uint64_t)local + bytes > P.up_chunk)
-		return -1;
+	if ((offset & 0x80000000u) != 0u) {
+		local = offset & 0x7FFFFFFFu;
+		if (!P.ssbo_buf || (uint64_t)local + bytes > P.ssbo_size)
+			return -1;
+		src_buf = P.ssbo_buf;
+	} else {
+		uint32_t k;
+		if (P.up_n == 0 || P.up_chunk == 0)
+			return -1;
+		k = offset / P.up_chunk;
+		local = offset % P.up_chunk;
+		if (k >= P.up_n || !P.up_buf[k] || (uint64_t)local + bytes > P.up_chunk)
+			return -1;
+		src_buf = P.up_buf[k];
+	}
 	c.srcOffset = local;
 	c.dstOffset = dst_off;
 	c.size = bytes;
-	vkCmdCopyBuffer(P.cb[P.slot], P.up_buf[k], P.wb_buf, 1, &c);
+	vkCmdCopyBuffer(P.cb[P.slot], src_buf, P.wb_buf, 1, &c);
 	return 0;
 }
 
