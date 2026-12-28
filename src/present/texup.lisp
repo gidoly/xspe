@@ -404,11 +404,11 @@
           (let ((is-cube (gfx-texture-cube-p kind)))
             (cond
               ((and (not is-cube) (= eff-levels 1) (= layers 1) (<= w rw) (<= h rh))
-               (when (and (or (and (= w rw) (= h rh)) (= corner 1))
-                          (not (rtcache-attached-p gfx rt-image nil)))
-                 (return-from present-tex-rt-lookup (values 1 rt-image)))
-               (return-from present-tex-rt-lookup
-                 (values 1 (present-target-crop p rt-image w h tvkf bpp))))
+               (let ((attached (rtcache-attached-p gfx rt-image nil)))
+                 (when (and (or (and (= w rw) (= h rh)) (= corner 1)) (not attached))
+                   (return-from present-tex-rt-lookup (values 1 rt-image)))
+                 (return-from present-tex-rt-lookup
+                   (values 1 (present-target-crop p rt-image w h tvkf bpp attached)))))
               ((and (not is-cube) (= eff-levels 1) (> layers 1) (= w rw) (= h rh)
                     (<= layers rlayers) (not (rtcache-attached-p gfx rt-image nil)))
                (return-from present-tex-rt-lookup (values 1 rt-image)))
@@ -449,7 +449,7 @@
                                  (let ((mimg (aref (pr-target-image p) (- mt 1))))
                                    (declare (type u32 mimg))
                                    (setq gh (logxor (wrap 64 (* gh #x100000001B3)) (the u64 mimg)))
-                                   (setq gh (logxor (wrap 64 (* gh #x100000001B3)) (+ 1 (rtcache-write-gen mimg))))))))))
+                                   (setq gh (logxor (wrap 64 (* gh #x100000001B3)) (rtcache-snap-gen mimg (rtcache-attached-p gfx mimg nil))))))))))
                        (when (= gh 0) (setq gh 1))
                        (when (/= (aref (vkc-crop-rt-gen c) slot) gh)
                          (present-end-pass p)

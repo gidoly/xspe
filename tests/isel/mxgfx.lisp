@@ -1423,6 +1423,11 @@
   (dev.gpu.nvgpu:mx-derive-tests +ch+ mg)
   (chk "early-z-off" (= (gfx-ref mg depth early-z) 0)))
 
+;; Maxwell 3D texture barriers invoke mx-texture-barrier hook cleanly
+(dev.gpu.nvgpu:mx-3d-method +ch+ (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::invalidate-texture-data-cache-no-wfi) 0 1)
+(dev.gpu.nvgpu:mx-3d-method +ch+ (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::tiled-cache-barrier) 0 1)
+(chk "tex-barrier-methods-accepted" t)
+
 ;; TCS/TES mxgfx-prog-key mixes high tex-types bits (56..63, units 28..31)
 (chk "mxgfx-prog-key-tcs-u29"
      (/= (isel::mxgfx-prog-key (gfx-code shade-stage tess-control) #x1234 0)

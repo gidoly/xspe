@@ -1014,6 +1014,11 @@
             (return)))))
   nil)
 
+(defun present-mtl-rt-snap-gen (rt attached-p)
+  "Canonical feedback/crop snapshot generation for Metal RT reads via core:rtcache-snap-gen (UNVERIFIED on Apple Silicon HW)."
+  (declare (type u32 rt))
+  (rtcache-snap-gen rt attached-p))
+
 (defun present-mtl-evict-covered (p g img)
   "Evict unattached cached RTs provably overwritten by cleared single-slice RT IMG and retire them."
   (declare (type present p) (type gfx g) (type u32 img))

@@ -305,12 +305,12 @@
     (vka-reset *present-arena*)
     (present-vkcache-sampler-store p key s)))
 
-(defun present-target-crop (p rt-image w h vkf tex-bytes)
-  "cached W x H crop image of render target RT-IMAGE (refreshed if RT-IMAGE was written since) -> crop image, or 0"
+(defun present-target-crop (p rt-image w h vkf tex-bytes &optional attached-p)
+  "cached W x H crop/feedback-snapshot image of render target RT-IMAGE (refreshed per write-gen or feedback barrier epoch) -> image, or 0"
   (declare (type present p) (type (unsigned-byte 32) rt-image w h vkf tex-bytes))
   (when (= tex-bytes 0) (return-from present-target-crop 0))
   (let ((c *present-vkcache*)
-        (gen (rtcache-write-gen rt-image)))
+        (gen (rtcache-snap-gen rt-image attached-p)))
     (declare (type (unsigned-byte 64) gen))
     (flet ((drop-crop (old)
              (declare (type (unsigned-byte 64) old))

@@ -118,7 +118,7 @@
   :fault mx-gmmu-fault :miss mx-gmmu-miss :full gmmu-full :target (:wide 39))
 
 (declaim (type u8 *gmmu-said*)
-         (notinline mx-invalidate-shader-cache mx-tex-pa-bloom-invalidate mx-tex-units-forget))
+         (notinline mx-invalidate-shader-cache mx-tex-pa-bloom-invalidate mx-tex-units-forget mx-texture-barrier))
 (defparameter *gmmu-said* 0)
 
 (defconstant +gmmu-tlb-size+ 4096)
@@ -162,6 +162,10 @@
    render target came to lie where a texture is. REMAPPED 1: other memory may lie behind any address. A presenter that remembers
    what it resolved defines it again."
   (declare (type (unsigned-byte 8) remapped) (ignore remapped))
+  nil)
+
+(defun mx-texture-barrier ()
+  "Hook called on Maxwell 3D texture data / tiled-cache barriers to advance feedback snapshot epochs."
   nil)
 
 (declaim (type (unsigned-byte 32) *mx-zpass-n*)

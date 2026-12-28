@@ -95,7 +95,8 @@
             (check "sub-rect crop3 refreshes with +1 GPU copy (total 3)" (trace-count "copy-image-rect") 3))
           (incf hits 3))
 
-        ;; 4. Attached feedback RT snapshot: forces fresh GPU copy on each draw while attached
+        ;; 4. Attached feedback RT snapshot: reuses snapshot within same barrier epoch,
+        ;;    and refreshes with a fresh GPU copy after rtcache-texture-barrier.
         (setf (gfx-ref g color-target count) 1
               (gfx-ref g color-target 0 format) rgba8
               (gfx-ref g attachment 0 address) #x10000000
@@ -104,8 +105,12 @@
               (fb2 (present-dx12gfx-rt-lookup p g #x10000000 1920 1080 1 1 1 nil nil rgba8 0 s)))
           (check "attached feedback snap1 hit" (and (/= fb1 0) (/= fb1 rt-col)) t)
           (check "attached feedback snap2 reuses slot" fb2 fb1)
-          (check "attached feedback copies on every draw (total 5)" (trace-count "copy-image-rect") 5)
-          (incf hits 2))
+          (check "attached feedback reuses within epoch (total 4)" (trace-count "copy-image-rect") 4)
+          (rtcache-texture-barrier)
+          (let ((fb3 (present-dx12gfx-rt-lookup p g #x10000000 1920 1080 1 1 1 nil nil rgba8 0 s)))
+            (check "attached feedback snap3 reuses slot after barrier" fb3 fb1)
+            (check "attached feedback refreshes after barrier (total 5)" (trace-count "copy-image-rect") 5))
+          (incf hits 3))
         (setf (gfx-ref g color-target count) 0
               (gfx-ref g color-target 0 format) 0
               (gfx-ref g attachment 0 address) 0

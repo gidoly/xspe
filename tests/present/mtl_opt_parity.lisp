@@ -225,6 +225,21 @@
         (check "mtl early-z kill compiled" (> n 0) t)
         (check "mtl early-z kill flag" (isa.air::ash-has-kill sh) 1)))
 
+    ;; Feedback snapshot epoch parity (ScarletNX #2092/#2137):
+    ;; 1) non-feedback gen is odd and tracks rtcache-mark-dirty;
+    ;; 2) feedback gen is even and stays fixed across writes without a texture barrier;
+    ;; 3) rtcache-texture-barrier advances feedback gen for next capture.
+    (let ((g0 (present-mtl-rt-snap-gen 101 nil))
+          (f0 (present-mtl-rt-snap-gen 101 t)))
+      (check "fb snap non-fb odd" (logand g0 1) 1)
+      (check "fb snap fb even" (logand f0 1) 0)
+      (check "fb snap distinct" (/= g0 f0) t)
+      (rtcache-mark-dirty 101)
+      (check "fb snap non-fb advances on write" (/= (present-mtl-rt-snap-gen 101 nil) g0) t)
+      (check "fb snap fb fixed without barrier" (present-mtl-rt-snap-gen 101 t) f0)
+      (rtcache-texture-barrier)
+      (check "fb snap fb advances on texture barrier" (/= (present-mtl-rt-snap-gen 101 t) f0) t))
+
     (format t "PASS: mtl_opt_parity~%")))
 
 (mtl-opt-parity-main)

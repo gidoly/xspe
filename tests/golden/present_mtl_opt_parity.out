@@ -27,5 +27,11 @@ ok mtl early-z flag set
 ok mtl early-z no kill
 ok mtl early-z kill compiled
 ok mtl early-z kill flag
+ok fb snap non-fb odd
+ok fb snap fb even
+ok fb snap distinct
+ok fb snap non-fb advances on write
+ok fb snap fb fixed without barrier
+ok fb snap fb advances on texture barrier
 PASS: mtl_opt_parity
 [exit 0]

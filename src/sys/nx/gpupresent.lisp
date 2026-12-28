@@ -1580,6 +1580,9 @@
   nil)
 (defun mx-invalidate-shader-cache ()
   (present:progs-invalidate-code) nil)
+(defun mx-texture-barrier ()
+  (core:rtcache-texture-barrier))
+
 (defun mx-tex-units-forget (remapped)
   "the resolved texture units are asked for again; with other memory behind the addresses, each cached texture is looked at too"
   (declare (type (unsigned-byte 8) remapped))

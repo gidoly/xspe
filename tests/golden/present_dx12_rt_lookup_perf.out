@@ -11,7 +11,9 @@ ok sub-rect crop3 reuses slot after dirty (9)
 ok sub-rect crop3 refreshes with +1 GPU copy (total 3) (3)
 ok attached feedback snap1 hit (T)
 ok attached feedback snap2 reuses slot (10)
-ok attached feedback copies on every draw (total 5) (5)
+ok attached feedback reuses within epoch (total 4) (4)
+ok attached feedback snap3 reuses slot after barrier (10)
+ok attached feedback refreshes after barrier (total 5) (5)
 ok 2D-array 4-slice RT hit (T)
 ok 2D-array repeat reuses same array image (11)
 ok 2D-array memoized to 4 slice copies (4)
@@ -92,5 +94,5 @@ ok hybrid RT overlay leaves rt-gen 0 when any slice is attached (0)
 ok zero upload bytes across all RT-lookup paths (0)
 ok zero GPU waits across all RT-lookup paths (0)
 ok zero CPU readbacks across all RT-lookup paths (0)
-perf: rt_hits=27 rect_copies=5 slice_copies=8 mip_copies=53 upload_bytes=0 waits=0 readbacks=0
+perf: rt_hits=28 rect_copies=5 slice_copies=8 mip_copies=53 upload_bytes=0 waits=0 readbacks=0
 [exit 0]

@@ -57,6 +57,7 @@
        (epoch (make-array ,n :element-type '(unsigned-byte 64) :initial-element 0)
         :type (simple-array (unsigned-byte 64) (,n)))
        (next-epoch 1 :type (unsigned-byte 64))
+       (fb-epoch 1 :type (unsigned-byte 64))
        (load-box (make-array ,boxes :element-type '(signed-byte 32) :initial-element 0)
         :type (simple-array (signed-byte 32) (,boxes)))
        (dirty-box (make-array ,boxes :element-type '(signed-byte 32) :initial-element 0)
@@ -374,6 +375,7 @@
       (setf (aref dp i) (+rtcache-entries+))))
   (setf (rtc-dirty-count rc) 0
         (rtc-probe-steps rc) 0
+        (rtc-fb-epoch rc) 1
         (rtc-next rc) 0
         (rtc-occupied rc) 0)
   nil)
@@ -866,3 +868,25 @@
               (type (unsigned-byte 64) ,gva))
      (when (and (/= ,img 0) (> ,w 0) (> ,h 0))
        ,@body)))
+
+(defun rtcache-texture-barrier (&optional (rc *rtcache*))
+  "Advance the feedback-snapshot barrier epoch in RC on a guest texture data barrier."
+  (declare (type rtcache rc))
+  (let ((e (wrap 64 (+ (rtc-fb-epoch rc) 1))))
+    (declare (type (unsigned-byte 64) e))
+    (setf (rtc-fb-epoch rc) (if (= e 0) 1 e)))
+  nil)
+
+(defun rtcache-snap-gen (image attached-p &optional (rc *rtcache*))
+  "Canonical snapshot cache generation for reading render target IMAGE:
+   - ATTACHED-P non-nil (feedback draw): even generation 2*fb-epoch (one capture per texture barrier epoch).
+   - ATTACHED-P nil (non-feedback read): odd generation 2*write-gen + 1 (refreshed on each RT write)."
+  (declare (type (unsigned-byte 32) image) (type rtcache rc))
+  (if attached-p
+      (let ((e (ash (rtc-fb-epoch rc) 1)))
+        (declare (type (unsigned-byte 64) e))
+        (if (= e 0) 2 e))
+      (logior 1 (ash (rtcache-write-gen image) 1))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(rtcache-texture-barrier rtcache-snap-gen) :core))
