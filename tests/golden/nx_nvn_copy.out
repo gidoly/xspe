@@ -16,4 +16,9 @@ ok B2B and UBO invalid args emit nothing: 0
 ok UBO update clamped to buffer-size leaves sentinel intact: (3735928559 1432778632)
 ok 3D slice 3 T2T 2D source words: (3539992576 3539992831)
 ok 3D slice 3 MIRROR_X T2B 2D source words: (3539992591 3539992576)
+ok BC1 16x16 WriteTexels leaves post-storage sentinel intact: 3405691582
+ok BC1 16x16 WriteTexels -> ReadTexels roundtrip: (3774873601 3774873608 3774873609 3774873632)
+ok BC1 16x16 WriteTexels matches GPU CopyTextureToBuffer: (3774873601 3774873608 3774873609 3774873632)
+ok ASTC_4x4 8x8 sub-region WriteTexels leaves post-storage sentinel intact: 324508639
+ok ASTC_4x4 8x8 sub-region WriteTexels -> ReadTexels roundtrip: (4060086273 4060086276 4060086281 4060086288)
 [exit 0]
