@@ -136,6 +136,8 @@
                            (if (= (isel::mxdxil-win-used x) 1) (ash 1 63) 0))
                  (logior wb (ash wa 32)))))
       (declare (type (unsigned-byte 32) k pe pl wa wb idx) (type (unsigned-byte 64) key0 key))
+      (when (and (/= h 0) (= stage (gfx-code shade-stage tess-eval)))
+        (present::progs-set-in-mask idx (core:grv-iface-varying-in-mask (isel::mxdxil-iface x))))
       (when (or (/= h 0) (/= (isel::mxdxil-surf-used x) 0))
         (let ((ubase (isel::mxdxil-unit-base x)) (ucnt (min 32 (isel::mxdxil-unit-count x))))
           (declare (type (unsigned-byte 32) ubase ucnt))

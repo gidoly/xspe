@@ -228,6 +228,8 @@
                  (let ((f (isa.spirv::sps-iface (,(slot "SH") x))))
                    (when (and (/= h 0) (= stage (gfx-code shade-stage vertex)))
                      (present::progs-set-in-mask i (present:progs-iface-attr-mask f)))
+                   (when (and (/= h 0) (= stage (gfx-code shade-stage tess-eval)))
+                     (present::progs-set-in-mask i (core:grv-iface-varying-in-mask f)))
                    (when (and (/= h 0) (= stage (gfx-code shade-stage fragment)))
                      (present::progs-set-corner i (,(slot "TEX-CORNER-MASK") x)))
                    (dotimes (k (,(slot "UNIT-COUNT") x))

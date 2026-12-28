@@ -4,9 +4,8 @@ maxwell: a texture header with an unsupported type or invalid extent is refused 
 maxwell: a texture of 4 samples is kept with 1, so a fetch reads the same texel for each of them
 maxwell: a texture view that ends before the texture's last level: the levels behind it are sampled too
 maxwell: a texture header with a clamp or a bias of the level of detail: only the sampler's are taken
-maxwell: a draw with program slot 2, 3 or 4 on: the abstract state has the vertex and pixel stages only
 maxwell: a draw with vertex attributes 16 to 31 active: the abstract state has 16
 maxwell: a compare function 0x0000 is no value the class header names: using always
 maxwell: a texture header with an unsupported type or invalid extent is refused (counted)
-isel_mxgfx: 133 checks, 0 fails
+isel_mxgfx: 136 checks, 0 fails
 [exit 0]

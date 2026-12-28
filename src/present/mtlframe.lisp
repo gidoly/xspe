@@ -1138,7 +1138,8 @@
 (defun present-pipeline (p gfx)
   "Find or create a cached MTLRenderPipelineState for GFX -> handle or 0"
   (declare (type present p) (type gfx gfx))
-  ;; Metal lacks Geometry Shaders and post-tessellation factor pipelines are not wired yet; refuse cleanly (UNVERIFIED on Apple Silicon HW).
+  ;; Metal lacks Geometry Shaders and post-tessellation factor pipelines (including fixed tess-level-outer/inner
+  ;; passthrough via core:grv-tess-passthrough-key) are not wired yet; refuse cleanly (UNVERIFIED on Apple Silicon HW).
   (when (or (= (gfx-ref gfx primitive topology) (gfx-code topology patch-list))
             (/= (gfx-ref gfx program (gfx-code shade-stage tess-control) identity) 0)
             (/= (gfx-ref gfx program (gfx-code shade-stage tess-eval) identity) 0)

@@ -324,6 +324,11 @@
   ;; what is drawn
   (primitive (:part :vertex-input)
     (topology (enum topology)) (restart u1) (restart-index u32 #xFFFFFFFF) (patch-points u8))
+  ;; fixed tessellation levels when drawing patches without a control shader (outer[4], inner[2])
+  (tess-level-outer (:index 4 :binding t)
+    (value f32 1.0))
+  (tess-level-inner (:index 2 :binding t)
+    (value f32 1.0))
   ;; the programs, element s for the stage s (a shade-stage code, shade.lisp: vertex,
   ;; fragment, tessellation control and evaluation, geometry, compute). IDENTITY is
   ;; the program's (a guest's address or hash, a host's module); PREFIX the identity

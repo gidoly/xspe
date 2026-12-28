@@ -1436,4 +1436,38 @@
      (/= (isel::mxgfx-prog-key (gfx-code shade-stage tess-eval) #x1234 0)
          (isel::mxgfx-prog-key (gfx-code shade-stage tess-eval) #x1234 (ash 1 58))))
 
+;; Fixed tessellation levels (#xC9..#xCE): reset defaults to 1.0f and derive into core:gfx
+(progn
+  (dev.gpu.nvgpu:mx-3d-reset +ch+)
+  (chk "tess-levels-reset-1f"
+       (and (= (dev.gpu.nvgpu::reg-3d +ch+ dev.gpu.nvgpu::set-tessellation-lod-u0-or-density) #x3F800000)
+            (= (dev.gpu.nvgpu::reg-3d +ch+ dev.gpu.nvgpu::set-tessellation-lod-v0-or-detail) #x3F800000)
+            (= (dev.gpu.nvgpu::reg-3d +ch+ dev.gpu.nvgpu::set-tessellation-lod-u1-or-w0) #x3F800000)
+            (= (dev.gpu.nvgpu::reg-3d +ch+ dev.gpu.nvgpu::set-tessellation-lod-v1) #x3F800000)
+            (= (dev.gpu.nvgpu::reg-3d +ch+ dev.gpu.nvgpu::set-tg-lod-interior-u) #x3F800000)
+            (= (dev.gpu.nvgpu::reg-3d +ch+ dev.gpu.nvgpu::set-tg-lod-interior-v) #x3F800000)))
+  (emit-reg (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-tessellation-lod-u0-or-density) #x40000000)
+  (emit-reg (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-tessellation-lod-v0-or-detail) #x40400000)
+  (emit-reg (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-tessellation-lod-u1-or-w0) #x40800000)
+  (emit-reg (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-tessellation-lod-v1) #x40A00000)
+  (emit-reg (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-tg-lod-interior-u) #x40C00000)
+  (emit-reg (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-tg-lod-interior-v) #x40E00000)
+  (emit-reg (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-pipeline-shader 2) 0)
+  (emit-reg (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-pipeline-shader 3)
+            (dev.gpu.nvgpu:mxw :3d dev.gpu.nvgpu::set-pipeline-shader (dev.gpu.nvgpu::enable dev.gpu.nvgpu::true)))
+  (emit-reg (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-pipeline-program 3) #x1000)
+  (run-pb)
+  (let ((tg (make-gfx)))
+    (dev.gpu.nvgpu::mx-derive-input +ch+ tg (gfx-code topology patch-list))
+    (chk "tess-levels-derive-gfx"
+         (and (= (f32-bits (gfx-ref tg tess-level-outer 0 value)) #x40000000)
+              (= (f32-bits (gfx-ref tg tess-level-outer 1 value)) #x40400000)
+              (= (f32-bits (gfx-ref tg tess-level-outer 2 value)) #x40800000)
+              (= (f32-bits (gfx-ref tg tess-level-outer 3 value)) #x40A00000)
+              (= (f32-bits (gfx-ref tg tess-level-inner 0 value)) #x40C00000)
+              (= (f32-bits (gfx-ref tg tess-level-inner 1 value)) #x40E00000)))
+    (chk "tess-no-tcs-tes-only"
+         (and (= (gfx-ref tg program (gfx-code shade-stage tess-control) identity) 0)
+              (/= (gfx-ref tg program (gfx-code shade-stage tess-eval) identity) 0)))))
+
 (format t "isel_mxgfx: ~D checks, ~D fails~%" *checks* *fails*)

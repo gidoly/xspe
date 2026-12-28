@@ -553,6 +553,12 @@
           (gs primitive restart) (mxf :3d set-da-primitive-restart enable (reg-3d ch set-da-primitive-restart))
           (gs primitive restart-index) (reg-3d ch set-da-primitive-restart-index)
           (gs primitive patch-points) (mxf :3d set-patch size (reg-3d ch set-patch))
+          (gs tess-level-outer 0 value) (mx-f32 (reg-3d ch set-tessellation-lod-u0-or-density))
+          (gs tess-level-outer 1 value) (mx-f32 (reg-3d ch set-tessellation-lod-v0-or-detail))
+          (gs tess-level-outer 2 value) (mx-f32 (reg-3d ch set-tessellation-lod-u1-or-w0))
+          (gs tess-level-outer 3 value) (mx-f32 (reg-3d ch set-tessellation-lod-v1))
+          (gs tess-level-inner 0 value) (mx-f32 (reg-3d ch set-tg-lod-interior-u))
+          (gs tess-level-inner 1 value) (mx-f32 (reg-3d ch set-tg-lod-interior-v))
           ;; VertexB (slot 1) is always enabled on Maxwell/Ampere hardware even if SET_PIPELINE_SHADER(1) is 0
           (gs program (gfx-code shade-stage vertex) identity) (mx-program-address ch 1)
           (gs program (gfx-code shade-stage tess-control) identity)
@@ -579,7 +585,7 @@
     (let ((tcs-en (mxf :3d set-pipeline-shader enable (reg-3d ch set-pipeline-shader 2)))
           (tes-en (mxf :3d set-pipeline-shader enable (reg-3d ch set-pipeline-shader 3))))
       (declare (type (unsigned-byte 32) tcs-en tes-en))
-      (setq other (if (/= tcs-en tes-en) 1 0)))
+      (setq other (if (and (= tcs-en 1) (= tes-en 0)) 1 0)))
     (when (= other 1) (mx-undrawn 0))
     ;; the streams
     (dotimes (s 16)
