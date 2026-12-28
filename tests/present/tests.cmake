@@ -443,6 +443,13 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vk_pipeline_cache -P ${present_t}/vk_pipeline_cache.cmake)
     set_tests_properties(present_vk_pipeline_cache PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # growable compute descriptor pool chain and empty-set reuse past 4,096 dispatches/frame (present.c)
+    add_test(NAME present_vk_compute_pool
+        COMMAND ${CMAKE_COMMAND} -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t}
+            -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vk_compute_pool -P ${present_t}/vk_compute_pool.cmake)
+    set_tests_properties(present_vk_compute_pool PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # the PS1 GPU's random command streams drawn by the exact compute rasterizer against its
     # reference rasterizer, VRAM compared (raster.lisp); a validation layer's message fails it
     set(present_raster_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PSXGPU} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_ISEL_CORE}

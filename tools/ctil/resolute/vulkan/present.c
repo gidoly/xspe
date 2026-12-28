@@ -478,14 +478,21 @@ static struct {
 	                                      that range is under UPLOAD_SIZE / UPLOAD_CHUNKS */
 	VkPipeline raster_pipes[RASTER_PIPES]; /* the compute pipelines made, destroyed at close */
 	uint32_t nraster_pipes;
+#define COMPUTE_MAX_POOLS 16u
 	/* GCN compute programs (host_vkp_compute_*): set 0 = the textures and storage images, a set of
-	   comp_pool[slot] per dispatch (frame_begin empties it); set 1 = prog_layout */
+	   comp_pools[slot] per dispatch with n > 0 (or comp_empty_set when n == 0; frame_begin empties
+	   all allocated pools); set 1 = prog_layout */
 	VkDescriptorSetLayout comp_set_layout;
 	VkPipelineLayout comp_layout;
 	uint32_t comp_sto_bindings;
 	uint32_t frag_sto_bindings;
 	int frag_sto_ok;
-	VkDescriptorPool comp_pool[FRAMES_IN_FLIGHT];
+	VkDescriptorPool comp_empty_pool;
+	VkDescriptorSet comp_empty_set;
+	VkDescriptorPool comp_pools[FRAMES_IN_FLIGHT][COMPUTE_MAX_POOLS];
+	uint32_t comp_pool_n[FRAMES_IN_FLIGHT];
+	uint32_t comp_pool_cur[FRAMES_IN_FLIGHT];
+	uint32_t comp_pool_used[FRAMES_IN_FLIGHT];
 	uint32_t comp_sets[FRAMES_IN_FLIGHT];
 	/* occlusion queries (ZPASS_PIXEL_CNT / SAMPLES_PASSED) */
 	int occ_precise;
@@ -3306,6 +3313,36 @@ void CTIL_N(host_vkp_bind_vertex_buffer)(uint64_t command_buffer, uint32_t bindi
 		vkCmdBindVertexBuffers((VkCommandBuffer)(uintptr_t)command_buffer, binding, 1, &buf, &off);
 }
 
+static void destroy_compute_layout(void)
+{
+	uint32_t s, k;
+	if (P.comp_layout) {
+		vkDestroyPipelineLayout(P.dev, P.comp_layout, NULL);
+		P.comp_layout = VK_NULL_HANDLE;
+	}
+	for (s = 0; s < FRAMES_IN_FLIGHT; s++) {
+		for (k = 0; k < P.comp_pool_n[s]; k++) {
+			if (P.comp_pools[s][k]) {
+				vkDestroyDescriptorPool(P.dev, P.comp_pools[s][k], NULL);
+				P.comp_pools[s][k] = VK_NULL_HANDLE;
+			}
+		}
+		P.comp_pool_n[s] = 0;
+		P.comp_pool_cur[s] = 0;
+		P.comp_pool_used[s] = 0;
+		P.comp_sets[s] = 0;
+	}
+	if (P.comp_empty_pool) {
+		vkDestroyDescriptorPool(P.dev, P.comp_empty_pool, NULL);
+		P.comp_empty_pool = VK_NULL_HANDLE;
+	}
+	P.comp_empty_set = VK_NULL_HANDLE;
+	if (P.comp_set_layout) {
+		vkDestroyDescriptorSetLayout(P.dev, P.comp_set_layout, NULL);
+		P.comp_set_layout = VK_NULL_HANDLE;
+	}
+}
+
 int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 {
 	VkApplicationInfo app;
@@ -3572,6 +3609,7 @@ open_fail_2:
 #endif
 open_fail_1:
 	if (P.dev != VK_NULL_HANDLE) {
+		destroy_compute_layout();
 		destroy_image(&P.out);
 	{
 		uint32_t si;
@@ -3688,13 +3726,7 @@ void CTIL_N(host_vkp_close)(void)
 	destroy_image(&P.raster);
 	for (i = 0; i < P.nraster_pipes; i++)
 		vkDestroyPipeline(P.dev, P.raster_pipes[i], NULL);
-	if (P.comp_layout) {
-		vkDestroyPipelineLayout(P.dev, P.comp_layout, NULL);
-		for (i = 0; i < FRAMES_IN_FLIGHT; i++)
-			if (P.comp_pool[i])
-				vkDestroyDescriptorPool(P.dev, P.comp_pool[i], NULL);
-		vkDestroyDescriptorSetLayout(P.dev, P.comp_set_layout, NULL);
-	}
+	destroy_compute_layout();
 	if (P.raster_layout) {
 		vkDestroyPipelineLayout(P.dev, P.raster_layout, NULL);
 		vkDestroyDescriptorPool(P.dev, P.raster_pool, NULL);
@@ -4501,8 +4533,13 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 	/* this slot's previous frame's descriptor sets are free again */
 	if (P.tex_pool[s])
 		vkResetDescriptorPool(P.dev, P.tex_pool[s], 0);
-	if (P.comp_pool[s]) {
-		vkResetDescriptorPool(P.dev, P.comp_pool[s], 0);
+	{
+		uint32_t k;
+		for (k = 0; k < P.comp_pool_n[s]; k++)
+			if (P.comp_pools[s][k])
+				vkResetDescriptorPool(P.dev, P.comp_pools[s][k], 0);
+		P.comp_pool_cur[s] = 0;
+		P.comp_pool_used[s] = 0;
 		P.comp_sets[s] = 0;
 	}
 	if (P.so_pool[s])
@@ -7842,15 +7879,39 @@ uint32_t CTIL_N(host_vkp_raster_output)(uint32_t w, uint32_t h)
 #define STORAGE_BINDINGS 8      /* bindings 20..27; clamped to maxPerStageDescriptorStorageImages */
 #define COMPUTE_SETS (P.cap.sets)
 
+static int create_compute_pool(VkDescriptorPool *out, uint32_t max_sets)
+{
+	VkDescriptorPoolSize ps[2];
+	VkDescriptorPoolCreateInfo pi;
+	uint32_t nps = 0;
+	if (P.cap.textures > 0u) {
+		ps[nps].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		ps[nps].descriptorCount = max_sets * P.cap.textures;
+		nps++;
+	}
+	if (P.comp_sto_bindings > 0u) {
+		ps[nps].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+		ps[nps].descriptorCount = max_sets * P.comp_sto_bindings;
+		nps++;
+	}
+	if (nps == 0u)
+		return -1;
+	memset(&pi, 0, sizeof pi);
+	pi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+	pi.maxSets = max_sets;
+	pi.poolSizeCount = nps;
+	pi.pPoolSizes = ps;
+	return vkCreateDescriptorPool(P.dev, &pi, NULL, out) == VK_SUCCESS ? 0 : -1;
+}
+
 static int make_compute_layout(void)
 {
 	VkDescriptorSetLayoutBinding b[TEXTURE_BINDINGS + STORAGE_BINDINGS];
 	VkDescriptorSetLayoutCreateInfo dl;
 	VkDescriptorSetLayout sets[2];
 	VkPipelineLayoutCreateInfo li;
-	VkDescriptorPoolSize ps[2];
-	VkDescriptorPoolCreateInfo pi;
-	uint32_t i, sto_n = P.cap.storage;
+	VkDescriptorSetAllocateInfo ai;
+	uint32_t i, s, sto_n = P.cap.storage;
 	if (sto_n > STORAGE_BINDINGS)
 		sto_n = STORAGE_BINDINGS;
 	P.comp_sto_bindings = sto_n;
@@ -7875,24 +7936,33 @@ static int make_compute_layout(void)
 	li.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 	li.setLayoutCount = 2;
 	li.pSetLayouts = sets;
-	if (vkCreatePipelineLayout(P.dev, &li, NULL, &P.comp_layout) != VK_SUCCESS)
+	if (vkCreatePipelineLayout(P.dev, &li, NULL, &P.comp_layout) != VK_SUCCESS) {
+		destroy_compute_layout();
 		return -1;
+	}
 	CTIL_N(vk_record_pipeline_layout)(P.comp_layout, &li);
-	ps[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-	ps[0].descriptorCount = COMPUTE_SETS * P.cap.textures;
-	ps[1].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-	ps[1].descriptorCount = COMPUTE_SETS * sto_n;
-	memset(&pi, 0, sizeof pi);
-	pi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-	pi.maxSets = COMPUTE_SETS;
-	pi.poolSizeCount = 2;
-	pi.pPoolSizes = ps;
-	{
-		uint32_t s;
-		for (s = 0; s < FRAMES_IN_FLIGHT; s++) {
-			if (vkCreateDescriptorPool(P.dev, &pi, NULL, &P.comp_pool[s]) != VK_SUCCESS)
-				return -1;
+	if (create_compute_pool(&P.comp_empty_pool, 1u)) {
+		destroy_compute_layout();
+		return -1;
+	}
+	memset(&ai, 0, sizeof ai);
+	ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+	ai.descriptorPool = P.comp_empty_pool;
+	ai.descriptorSetCount = 1;
+	ai.pSetLayouts = &P.comp_set_layout;
+	if (vkAllocateDescriptorSets(P.dev, &ai, &P.comp_empty_set) != VK_SUCCESS) {
+		destroy_compute_layout();
+		return -1;
+	}
+	for (s = 0; s < FRAMES_IN_FLIGHT; s++) {
+		if (create_compute_pool(&P.comp_pools[s][0], COMPUTE_SETS)) {
+			destroy_compute_layout();
+			return -1;
 		}
+		P.comp_pool_n[s] = 1u;
+		P.comp_pool_cur[s] = 0u;
+		P.comp_pool_used[s] = 0u;
+		P.comp_sets[s] = 0u;
 	}
 	return 0;
 }
@@ -7952,23 +8022,49 @@ int32_t CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, ui
 		}
 	}
 	CTIL_N(host_vkp_frame_begin)();
-	if (P.comp_sets[P.slot] >= COMPUTE_SETS) {
-		fprintf(stderr, "present: compute set %u of this frame not allocated: the pool holds %u\n",
-			(unsigned)P.comp_sets[P.slot] + 1, (unsigned)COMPUTE_SETS);
-		return 0;
-	}
-	memset(&ai, 0, sizeof ai);
-	ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-	ai.descriptorPool = P.comp_pool[P.slot];
-	ai.descriptorSetCount = 1;
-	ai.pSetLayouts = &P.comp_set_layout;
-	if (vkAllocateDescriptorSets(P.dev, &ai, &set) != VK_SUCCESS)
-		return 0;
-	P.comp_sets[P.slot]++;
-	for (i = 0; i < n; i++)
-		w[i].dstSet = set;
-	if (n)
+	if (n == 0u) {
+		set = P.comp_empty_set;
+	} else {
+		uint32_t s = P.slot;
+		VkResult ar = VK_ERROR_OUT_OF_POOL_MEMORY;
+		if (P.comp_pool_cur[s] < P.comp_pool_n[s] && P.comp_pool_used[s] < COMPUTE_SETS) {
+			memset(&ai, 0, sizeof ai);
+			ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+			ai.descriptorPool = P.comp_pools[s][P.comp_pool_cur[s]];
+			ai.descriptorSetCount = 1;
+			ai.pSetLayouts = &P.comp_set_layout;
+			ar = vkAllocateDescriptorSets(P.dev, &ai, &set);
+		}
+		if (ar == VK_ERROR_OUT_OF_POOL_MEMORY || ar == VK_ERROR_FRAGMENTED_POOL) {
+			uint32_t next = P.comp_pool_cur[s] + 1u;
+			if (next >= COMPUTE_MAX_POOLS) {
+				fprintf(stderr, "present: compute set %u of this frame not allocated: all %u pools (%u sets) full\n",
+					(unsigned)P.comp_sets[s] + 1u, (unsigned)COMPUTE_MAX_POOLS,
+					(unsigned)(COMPUTE_MAX_POOLS * COMPUTE_SETS));
+				return 0;
+			}
+			if (next >= P.comp_pool_n[s]) {
+				if (create_compute_pool(&P.comp_pools[s][next], COMPUTE_SETS))
+					return 0;
+				P.comp_pool_n[s] = next + 1u;
+			}
+			P.comp_pool_cur[s] = next;
+			P.comp_pool_used[s] = 0u;
+			memset(&ai, 0, sizeof ai);
+			ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+			ai.descriptorPool = P.comp_pools[s][next];
+			ai.descriptorSetCount = 1;
+			ai.pSetLayouts = &P.comp_set_layout;
+			ar = vkAllocateDescriptorSets(P.dev, &ai, &set);
+		}
+		if (ar != VK_SUCCESS)
+			return 0;
+		P.comp_pool_used[s]++;
+		P.comp_sets[s]++;
+		for (i = 0; i < n; i++)
+			w[i].dstSet = set;
 		vkUpdateDescriptorSets(P.dev, n, w, 0, NULL);
+	}
 	offsets[0] = prog_offsets[0];
 	offsets[1] = prog_offsets[1];
 	offsets[2] = offset;
