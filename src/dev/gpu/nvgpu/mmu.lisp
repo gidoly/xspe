@@ -132,8 +132,14 @@
 (defparameter *gmmu-tlb-gen* (make-array +gmmu-tlb-size+ :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gmmu-tlb-cur-gen* 1)
 
+(declaim (type (unsigned-byte 64) *gmmu-gen*))
+(defparameter *gmmu-gen* 1)
+
 (defun gmmu-tlb-invalidate ()
   "Invalidate all cached 4 KiB GMMU page translations in O(1), clearing on 32-bit generation wrap."
+  (let ((g (wrap 64 (+ *gmmu-gen* 1))))
+    (declare (type (unsigned-byte 64) g))
+    (setq *gmmu-gen* (if (= g 0) 1 g)))
   (let ((next (wrap 32 (+ *gmmu-tlb-cur-gen* 1))))
     (declare (type (unsigned-byte 32) next))
     (when (= next 0)

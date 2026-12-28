@@ -1458,7 +1458,16 @@
 (defparameter *gfx-win-wb-bytes* 0)
 (defparameter *gfx-win-direct-binds* 0)
 (defparameter *gfx-win-direct-bytes* 0)
-(declaim (type u64 *gfx-win-direct-binds* *gfx-win-direct-bytes*))
+(defparameter *gfx-win-wb-gen* 1)
+(declaim (type u64 *gfx-win-direct-binds* *gfx-win-direct-bytes* *gfx-win-wb-gen*))
+
+(defun gfx-win-wb-gen () *gfx-win-wb-gen*)
+
+(defun gfx-win-wb-gen-bump ()
+  (let ((g (wrap 64 (+ *gfx-win-wb-gen* 1))))
+    (declare (type u64 g))
+    (setq *gfx-win-wb-gen* (if (= g 0) 1 g)))
+  nil)
 
 (defun gfx-win-reset ()
   "Clear pending storage-window ranges for the next dispatch/draw."
@@ -1490,6 +1499,7 @@
   "Clear recorded storage-window writeback descriptors and reset next word offset (256-byte aligned)."
   (setq *gfx-win-wb-count* 0
         *gfx-win-wb-next-word* 448)
+  (gfx-win-wb-gen-bump)
   nil)
 
 (defun gfx-win-wb-find (addr size)
@@ -1548,6 +1558,7 @@
     (let ((removed (- n keep)))
       (declare (type u32 removed))
       (setq *gfx-win-wb-count* keep)
+      (when (> removed 0) (gfx-win-wb-gen-bump))
       removed)))
 
 (defun gfx-win-wb-next-word () *gfx-win-wb-next-word*)
@@ -1562,7 +1573,8 @@
       (when (and (= (aref *gfx-win-wb-addr* i) addr)
                  (= (aref *gfx-win-wb-off* i) buf-off))
         (when (> size (aref *gfx-win-wb-size* i))
-          (setf (aref *gfx-win-wb-size* i) size))
+          (setf (aref *gfx-win-wb-size* i) size)
+          (gfx-win-wb-gen-bump))
         (return-from gfx-win-wb-record nil)))
     (when (< *gfx-win-wb-count* (+gfx-win-wb-cap+))
       (let ((k *gfx-win-wb-count*))
@@ -1570,7 +1582,8 @@
         (setf (aref *gfx-win-wb-addr* k) addr
               (aref *gfx-win-wb-size* k) size
               (aref *gfx-win-wb-off* k) buf-off
-              *gfx-win-wb-count* (+ k 1)))))
+              *gfx-win-wb-count* (+ k 1))
+        (gfx-win-wb-gen-bump))))
   nil)
 
 (defun gfx-win-wb-count () *gfx-win-wb-count*)
@@ -1710,6 +1723,7 @@
               (setq keep (+ keep 1))))))
     (setq *gfx-win-wb-count* keep)
     (when (= keep 0) (setq *gfx-win-wb-next-word* 448))
+    (when (> sel 0) (gfx-win-wb-gen-bump))
     sel))
 
 (defun gfx-win-wb-mark-range (addr bytes)
