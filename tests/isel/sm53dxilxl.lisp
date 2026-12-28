@@ -102,7 +102,7 @@
           isa.nvsass::iadd-r isa.nvsass::lop32i isa.nvsass::ldc isa.nvsass::ald isa.nvsass::ast isa.nvsass::ipa isa.nvsass::kil
           isa.nvsass::i2f-r
           isa.nvsass::texs isa.nvsass::tlds isa.nvsass::txq isa.nvsass::tld4s
-          isa.nvsass::tex isa.nvsass::tld isa.nvsass::tld4
+          isa.nvsass::tex isa.nvsass::tld isa.nvsass::tld4 isa.nvsass::tmml
           isa.nvsass::tex-b isa.nvsass::tld-b isa.nvsass::txq-b isa.nvsass::tld4-b
           isa.nvsass::suld isa.nvsass::sust))
 
@@ -783,7 +783,26 @@
           (when (= len 0) (error "~A: failed why=~D" tname (sm53dio-why xio)))
           (dx-check-container tname (sm53dio-words xio) len)
           (format t "~A: ok (~D bytes)~%" tname len)))
-      (setf (sm53dio-surf-formats xio) 0)))
+      (setf (sm53dio-surf-formats xio) 0))
+    ;; TMML (dx.op.calculateLOD.f32, opcode 81): 1D/2D/2DArray/3D/Cube -> validated by dxil.dll in CI
+    (dolist (tc '(("ps-tmml-1d" 0 0) ("ps-tmml-2d" 1 0) ("ps-tmml-2darr" 1 1)
+                  ("ps-tmml-3d" 2 0) ("ps-tmml-cube" 3 0)))
+      (let* ((tname (first tc)) (ttype (second tc)) (arr (third tc))
+             (words (dx-prog `((mov32i :rd 4 :imm32 #x3E800000)
+                               (mov32i :rd 5 :imm32 #x3F000000)
+                               (mov32i :rd 6 :imm32 #x3F400000)
+                               (tmml :rd 0 :ra 4 :rb 6 :offset 0 :mask 3 :ttype ,ttype :array ,arr)
+                               (exit))))
+             (n (length words)) (f (sm53dio-iface xio)))
+        (shade-iface-reset f (gfx-code shade-stage fragment))
+        (shade-iface-output f 0 (gfx-code shade-slot color) 0)
+        (setf (sm53dio-stage xio) (gfx-code shade-stage fragment)
+              (sm53dio-out-rt-types xio) 0 (sm53dio-tex-types xio) 0)
+        (dotimes (i n) (setf (aref (sm53dio-code xio) i) (aref words i)))
+        (let ((len (sm53dio-translate xio n 0 0)))
+          (when (= len 0) (error "~A: failed why=~D" tname (sm53dio-why xio)))
+          (dx-check-container tname (sm53dio-words xio) len)
+          (format t "~A: ok (~D bytes)~%" tname len)))))
 
   ;; 4. Expected refusal checks (word 0 is SM53 scheduling word; word 1 = 0 is invalid encoding)
   (setf (aref (sm53dxl-code xl) 0) 0 (aref (sm53dxl-code xl) 1) 0)

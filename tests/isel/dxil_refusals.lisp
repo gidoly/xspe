@@ -145,7 +145,7 @@
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::mov-c isa.nvsass::isetp-i isa.nvsass::fadd-r isa.nvsass::f2i-r
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::sust isa.nvsass::suatom isa.nvsass::sured isa.nvsass::tex isa.nvsass::tld isa.nvsass::txd isa.nvsass::ast
-          isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::iadd3-r isa.nvsass::vmnmx isa.nvsass::tld4 isa.nvsass::tld4s isa.nvsass::hadd2-r
+          isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::iadd3-r isa.nvsass::vmnmx isa.nvsass::tld4 isa.nvsass::tld4s isa.nvsass::hadd2-r isa.nvsass::tmml
           isa.nvsass::shfl isa.nvsass::vote isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::texs isa.nvsass::ipa isa.nvsass::f2f-r isa.nvsass::pixld isa.nvsass::ldc
           isa.nvsass::isetp-r isa.nvsass::bra
           isa.nvsass::atom isa.nvsass::red isa.nvsass::atom-cas isa.nvsass::atoms isa.nvsass::atoms-cas))
@@ -1321,6 +1321,32 @@
          (n (length words)))
     (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
     (dxr-check "sm53-dxil-cs-atom-inc-refused"
-               (and (= (sm53dxr-translate x n 0 0) 0) (= (sm53dxr-why x) +gpuxl-why-plan+)))))
+               (and (= (sm53dxr-translate x n 0 0) 0) (= (sm53dxr-why x) +gpuxl-why-plan+))))
+  ;; TMML: DXIL dx.op.calculateLOD.f32 (opcode 81) for PS 1D/2D/2DArray/3D/Cube + VS refusal
+  (dolist (spec '(("sm53-dxil-ps-tmml-1d" 0 0)
+                  ("sm53-dxil-ps-tmml-2d" 1 0)
+                  ("sm53-dxil-ps-tmml-2darr" 1 1)
+                  ("sm53-dxil-ps-tmml-3d" 2 0)
+                  ("sm53-dxil-ps-tmml-cube" 3 0)))
+    (destructuring-bind (lbl ttype arr) spec
+      (let* ((words (isa.nvsass::sm53-program
+                     `((isa.nvsass::tmml :rd 4 :ra 0 :rb 2 :offset 1 :mask 3 :ttype ,ttype :array ,arr)
+                       (isa.nvsass::exit))))
+             (n (length words)))
+        (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+        (setf (sm53dxr-stage x) (gfx-code shade-stage fragment)
+              (sm53dxr-unit-base x) 0 (sm53dxr-unit-count x) 16)
+        (let ((nb (sm53dxr-translate x n 0 0)))
+          (unless (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))
+            (error "~A: nb=~D why=~D pc=~D gd=~D/~D"
+                   lbl nb (sm53dxr-why x) (sm53dxr-fail-pc x) *grvdxil-why* *grvdxil-why-kind*))))))
+  (let* ((words (isa.nvsass::sm53-program
+                 '((isa.nvsass::tmml :rd 4 :ra 0 :rb 0 :offset 1 :mask 3 :ttype 1 :array 0)
+                   (isa.nvsass::exit))))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (setf (sm53dxr-stage x) (gfx-code shade-stage vertex))
+    (dxr-check "sm53-dxil-vs-tmml-refused"
+               (and (= (sm53dxr-translate x n 0 0) 0) (= (sm53dxr-why x) +gpuxl-why-texture+)))))
 
 (format t "isel_dxil_refusals: ok~%")

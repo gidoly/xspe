@@ -230,7 +230,8 @@
 (defconstant +ty-rwtex3d-su32-ptr+        139)
 (defconstant +ty-fouri32+                 140) ; dx.types.fouri32 = { i32, i32, i32, i32 }
 (defconstant +ty-fn-ballot+               141) ; waveActiveBallot : fouri32 (i32, i1)
-(defconstant +ty-gfx-ext-count+           142)
+(defconstant +ty-fn-calc-lod+             142) ; calculateLOD.f32 : f32 (i32, Handle, Handle, f32, f32, f32, i1)
+(defconstant +ty-gfx-ext-count+           143)
 (defconstant +ty-fn-stream+               +ty-gfx-ext-count+) ; emitStream / cutStream : void (i32, i8) (GS only)
 (defconstant +ty-gfx-gs-count+            (+ +ty-gfx-ext-count+ 1))
 (defconstant +ty-fn-setmesh+              +ty-gfx-ext-count+)       ; setMeshOutputCounts : void (i32, i32, i32) (AS/MS)
@@ -317,10 +318,12 @@
 (defconstant +dfn-domain-loc+           62)
 (defconstant +dfn-store-pc+             63)
 (defconstant +dfn-out-cp-id+            64)
-(defconstant +dfn-count+                65)
+(defconstant +dfn-calc-lod+             65)
+(defconstant +dfn-count+                66)
 
 ;; SM 6.0/6.5 GS/HS/DS, wave/quad/sample/surface/double, and AS/MS dx.op.* opcodes (kept here because src/isa/dxil/gen/ops.lisp is gated by Rule 4)
 (defconstant +dxop-texturestore+         67)
+(defconstant +dxop-calculate-lod+        81)
 (defconstant +dxop-sample-index+         90)
 (defconstant +dxop-emit-stream+          97)
 (defconstant +dxop-cut-stream+           98)
@@ -1867,6 +1870,21 @@
     (dxil-push-ins m +ins-call+ +dfn-getdims+ +ty-fn-getdims+ 1 3
                    c-op srv mip 0 0 0 0 0 0)))
 
+(defun dxil-emit-calculate-lod (m srv smp dim c0 c1 c2 clamped)
+  "Emit dx.op.calculateLOD.f32 (opcode 81) for texture DIM (0=1D, 1=2D, 2=3D, 3=Cube); unused
+   spatial coordinates are float undef (array slices are never passed), CLAMPED is i1 (1=clamped, 0=unclamped)."
+  (declare (type dxil-module m) (type (unsigned-byte 32) srv smp dim c0 c1 c2 clamped))
+  (setf (dxm-has-ext m) 1)
+  (dxil-mark-fn m +dfn-calc-lod+)
+  (let* ((c-op (dxil-const-i32 m +dxop-calculate-lod+))
+         (uf (dxil-const-undef m +ty-f32+))
+         (sc1 (if (= dim 0) uf c1))
+         (sc2 (if (< dim 2) uf c2))
+         (c-cl (dxil-const-i1 m (if (/= clamped 0) 1 0))))
+    (declare (type (unsigned-byte 32) c-op uf sc1 sc2 c-cl))
+    (dxil-push-ins m +ins-call+ +dfn-calc-lod+ +ty-fn-calc-lod+ 1 7
+                   c-op srv smp c0 sc1 sc2 c-cl 0 0)))
+
 (defun dxil-emit-texture-gather (m srv smp c0 c1 c2 c3 comp)
   (declare (type dxil-module m) (type (unsigned-byte 32) srv smp c0 c1 c2 c3 comp))
   (setf (dxm-has-ext m) 1)
@@ -3039,6 +3057,11 @@
       (dxil-rec-str m +type-struct-name+ "dx.types.fouri32")
       (dxil-rec5 m +type-struct-named+ 0 +ty-i32+ +ty-i32+ +ty-i32+ +ty-i32+)
       (dxil-rec4 m +type-function+ 0 +ty-fouri32+ +ty-i32+ +ty-i1+)
+      ;; 142: calculateLOD.f32 : f32 (i32, Handle, Handle, f32, f32, f32, i1)
+      (dxil-rec-hdr m +type-function+ 9)
+      (dxil-rec-op m 0) (dxil-rec-op m +ty-f32+)
+      (dxil-rec-op m +ty-i32+) (dxil-rec-op m +ty-handle+) (dxil-rec-op m +ty-handle+)
+      (dxil-rec-op m +ty-f32+) (dxil-rec-op m +ty-f32+) (dxil-rec-op m +ty-f32+) (dxil-rec-op m +ty-i1+)
       (when gs-p
         ;; +ty-fn-stream+: emitStream / cutStream : void (i32, i8)
         (dxil-rec4 m +type-function+ 0 +ty-void+ +ty-i32+ +ty-i8+))
@@ -3152,6 +3175,7 @@
     (62 +ty-fn-domloc+)
     (63 +ty-fn-stout+)
     (64 +ty-fn-u0i+)
+    (65 +ty-fn-calc-lod+)
     (t +ty-fn-u1i+)))
 
 (defun dxil-fn-attr-of (slot)
@@ -3161,7 +3185,7 @@
          (= slot +dfn-cbuf-load+) (= slot +dfn-sample+) (= slot +dfn-sample-bias+)
          (= slot +dfn-sample-level+) (= slot +dfn-sample-grad+)
          (= slot +dfn-sample-cmp+) (= slot +dfn-sample-cmplz+)
-         (= slot +dfn-textureload+) (= slot +dfn-getdims+)
+         (= slot +dfn-textureload+) (= slot +dfn-getdims+) (= slot +dfn-calc-lod+)
          (= slot +dfn-gather+) (= slot +dfn-gather-cmp+)
          (= slot +dfn-textureload-i32+) (= slot +dfn-gather-i32+)
          (= slot +dfn-wave-lane-idx+)) 2)
@@ -3244,7 +3268,8 @@
     (61 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.loadPatchConstant.f32"))
     (62 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.domainLocation.f32"))
     (63 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.storePatchConstant.f32"))
-    (64 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.outputControlPointID.i32")))
+    (64 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.outputControlPointID.i32"))
+    (65 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.calculateLOD.f32")))
   0)
 
 (defun dxil-resolve-vref (m vref cst-base)

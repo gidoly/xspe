@@ -1273,7 +1273,7 @@
                             (int-p (if (/= (logand (ash (,(s "TEX-TYPES") x) (- (* 2 slot))) 3) 0) 1 0))
                             (eff-fl (if (= what 1) (logand flags (lognot +shade-sample-shadow+)) flags)))
                        (declare (type u32 slot eff-fl) (type shade-iface f) (type u8 frag int-p))
-                       (when (/= (grvxl-tex-invalid-p what dim mode flags frag int-p ,(if spv-p 1 0)) 0) (return-from ,(s "TEX-NOTE") (,(s "FAIL") x ,+gpuxl-why-texture+)))
+                       (when (/= (grvxl-tex-invalid-p what dim mode flags frag int-p ,(cond (spv-p 1) ((eq backend :dxil) 2) (t 0))) 0) (return-from ,(s "TEX-NOTE") (,(s "FAIL") x ,+gpuxl-why-texture+)))
                        ,@(when spv-p
                            `((when (or (/= what 0) (/= dim (gfx-code shade-dim dim-2d)) (logtest flags (logior +shade-sample-shadow+ +shade-sample-array+ +shade-sample-project+ 8)))
                                (setf (,(s "TEX-CORNER-UNFIT") x) (logior (,(s "TEX-CORNER-UNFIT") x) (ash 1 slot))))))

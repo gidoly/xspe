@@ -2328,20 +2328,21 @@
         (t 4)))
 
 (defun grvxl-tex-invalid-p (what dim mode flags frag int-p full-p)
-  "1 when texture operation (WHAT 0=sample,1=fetch,2=gather,3=query,4=grad,5=lod) violates rules."
+  "1 when texture operation (WHAT 0=sample,1=fetch,2=gather,3=query,4=grad,5=lod) violates rules.
+   FULL-P: 1=SPIR-V (full), 2=DXIL (supports what=5 calculateLOD in fragment), 0=other backends."
   (declare (type u32 what dim mode flags) (type u8 frag int-p full-p))
-  (if (or (and (= full-p 0) (/= int-p 0) (logtest flags +shade-sample-shadow+))
+  (if (or (and (/= full-p 1) (/= int-p 0) (logtest flags +shade-sample-shadow+))
           (and (= dim (gfx-code shade-dim dim-cube)) (logtest flags +shade-sample-array+) (logtest flags +shade-sample-shadow+))
-          (and (= full-p 0) (/= what 3) (logtest flags +shade-sample-array+)
+          (and (/= full-p 1) (/= what 3) (logtest flags +shade-sample-array+)
                (not (or (= dim (gfx-code shade-dim dim-2d)) (and (= what 0) (= dim (gfx-code shade-dim dim-cube))))))
           (case what
-            (0 (or (and (= full-p 0) (/= int-p 0) (= dim (gfx-code shade-dim dim-cube)))
+            (0 (or (and (/= full-p 1) (/= int-p 0) (= dim (gfx-code shade-dim dim-cube)))
                    (= mode (gfx-code shade-lod gradient))))
             (1 (= dim (gfx-code shade-dim dim-cube)))
             (2 (or (= dim (gfx-code shade-dim dim-1d)) (= dim (gfx-code shade-dim dim-3d))))
             (4 (or (logtest flags (logior +shade-sample-shadow+ +shade-sample-project+ 8))
                    (and (= dim (gfx-code shade-dim dim-3d)) (logtest flags +shade-sample-array+))))
-            (5 (or (= full-p 0) (= frag 0)))
+            (5 (or (= full-p 0) (= frag 0) (logtest flags (logior +shade-sample-shadow+ 8))))
             (t nil)))
       1 0))
 

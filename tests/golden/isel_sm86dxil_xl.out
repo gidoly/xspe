@@ -1,16 +1,19 @@
-int and float, combined modifiers: 5264 bytes, 5 parts
-wide and high imad, flo, sgxt, prmt: 5876 bytes, 5 parts
+int and float, combined modifiers: 5272 bytes, 5 parts
+wide and high imad, flo, sgxt, prmt: 5884 bytes, 5 parts
 an unlisted instruction: refused, why 18 at pc 0
 suld-p 2d without surface format: refused, why 11 at pc 2
-suld-p 2d formatted: 4732 bytes, 5 parts
-compute suld-p+lds+bar+shfl: 4480 bytes, 5 parts
-compute local ldl+stl: 4668 bytes, 5 parts
+suld-p 2d formatted: 4740 bytes, 5 parts
+compute suld-p+lds+bar+shfl: 4488 bytes, 5 parts
+compute local ldl+stl: 4676 bytes, 5 parts
 stl-nou u8 refused: refused, why 2 at pc 0
-compute ssbo ldg-nou+stg-nou: 14780 bytes, 5 parts
+compute ssbo ldg-nou+stg-nou: 14788 bytes, 5 parts
 vertex sph4 setup: 1
 pixel sph4 setup: 1
 dual vertex sph4 setup: 1, parts 2
 bad vertex sph4 setup: 0, why 10
 global+shared atomics: 5 parts, win 1/1
 atomg-nou e=0: refused, why 9 at pc 0
+sm86 ps tmml 2d: 5 parts
+sm86 ps tmml 2darr: 5 parts
+sm86 vs tmml: refused, why 11
 [exit 0]
