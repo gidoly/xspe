@@ -244,8 +244,11 @@
         (dxr-check "sm53-dxil-ps-suld-2d-feature" (= (dxr-features (sm53dxr-words x)) #x0800))
         (run-sm53 "sm53-dxil-vs-suld-2d-stg" (gfx-code shade-stage vertex) both t)
         (dxr-check "sm53-dxil-vs-suld-2d-feature" (= (dxr-features (sm53dxr-words x)) #x0804))
-        (setf (sm53dxr-stage x) (gfx-code shade-stage fragment))
-        (refused "sm53-dxil-ps-suld-2d-raw" raw +gpuxl-why-plan+)
+        (setf (sm53dxr-tex-types x) 1)
+        (run-sm53 "sm53-dxil-ps-suld-2d-raw" (gfx-code shade-stage fragment) raw nil)
+        (run-sm53 "sm53-dxil-vs-suld-2d-raw" (gfx-code shade-stage vertex) raw nil)
+        (setf (sm53dxr-tex-types x) 0 (sm53dxr-stage x) (gfx-code shade-stage fragment))
+        (refused "sm53-dxil-ps-suld-2d-raw-bad-mask" '((suld :rd 16 :ra 18 :mask 5 :dim 3 :bound 1 :raw 1 :offset 8) (exit)) +gpuxl-why-plan+)
         ;; the image on the register of the guest memory's buffer
         (setf (sm53dxr-unit-base x) 1 (sm53dxr-surf-formats x) #x40)
         (refused "sm53-dxil-ps-suld-2d-on-buffer" both +gpuxl-why-range+)

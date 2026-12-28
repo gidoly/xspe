@@ -624,13 +624,20 @@
     :bswap-fn isel:mxgfx-bswap-copy :stencil-read8-fn mx-gmmu-read8
     :stencil-slice-fn mx-vk-put-stencil-slice))
 
-(defun mx-vk-texture-at (p ch u handle corner)
+(defun mx-vk-texture-at (p ch u handle corner &optional (raw-p 0))
   "texture and sampler unit U of *MX-GFX* from HANDLE through channel CH's pools; when CORNER is 1, a sub-rect
    of a compatible active render target binds the target itself instead of cropping -> image, or 0"
-  (declare (type present:present p) (type (unsigned-byte 32) ch u handle corner))
+  (declare (type present:present p) (type (unsigned-byte 32) ch u handle corner) (type (unsigned-byte 8) raw-p))
   (present:present-frame p)
   (let ((gfx *mx-gfx*))
     (when (= (isel:mxgfx-sync-texture ch gfx u handle) 0) (return-from mx-vk-texture-at 0))
+    (when (/= raw-p 0)
+      (let ((raw-fmt (mxgfx-raw-uint-texfmt (gs texture u format))))
+        (declare (type (unsigned-byte 32) raw-fmt))
+        (when (= raw-fmt 0) (return-from mx-vk-texture-at (mx-vk-tex-refuse gfx u 0)))
+        (setf (gs texture u format) raw-fmt (gs texture u srgb) 0
+              (gs texture u swizzle-r) (gfx-code component-swizzle r) (gs texture u swizzle-g) (gfx-code component-swizzle g)
+              (gs texture u swizzle-b) (gfx-code component-swizzle b) (gs texture u swizzle-a) (gfx-code component-swizzle a))))
     (when (>= (gs texture u address) #x10000000000)
       (return-from mx-vk-texture-at (mx-vk-tex-refuse gfx u 1)))
     (let* ((code (gs texture u format)) (vkf (present:present-tex-format code))
@@ -1175,6 +1182,8 @@
 (defun mx-vk-unit-numeric-kind (p ch stage entry u word)
   "numeric kind of unit U's texture view without modifying *MX-GFX*: 0 float/norm/depth, 1 UINT/stencil, 2 SINT"
   (declare (type present:present p) (type (unsigned-byte 32) ch entry u word) (type (unsigned-byte 8) stage))
+  (when (logtest (ldb (byte 8 16) word) core::+shade-sample-raw+)
+    (return-from mx-vk-unit-numeric-kind 1))
   (let* ((tic (logand (mx-unit-handle ch stage entry u word) #xFFFFF))
          (tkey (logior tic (ash ch 20)))
          (mframe (present:texcache-submit-epoch (wrap 32 (present:pr-frames p)) *mx-jobs*))
@@ -1226,7 +1235,7 @@
         (when (= rhit 1)
           (present:present-tex-set-unit u rview rsmp)
           (return-from mx-vk-unit 0))))
-    (let ((image (mx-vk-texture-at p ch u handle corner)))
+    (let ((image (mx-vk-texture-at p ch u handle corner (if (logtest flags core::+shade-sample-raw+) 1 0))))
       (declare (type (unsigned-byte 32) image))
       (when (= image 0) (return-from mx-vk-unit 7))
       (let* ((code (gs texture u format))

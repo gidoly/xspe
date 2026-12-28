@@ -214,6 +214,24 @@
            "the GPU's code (a vertex attribute's key; a texture format's first key) of texel format C, 0 for another"
            (declare (type (unsigned-byte 32) c))
            (case c ,@(mapcar (lambda (f) `(,(first f) ,(let ((k (fourth f))) (if (consp k) (first k) k)))) fs)
-             (otherwise 0)))))))
+             (otherwise 0)))
+         (defun mxgfx-raw-uint-texfmt (c)
+           "Raw matching-width UINT texture format (R32/R32G32/R32G32B32A32_UINT) for uncompressed color texfmt C, or 0."
+           (declare (type (unsigned-byte 32) c))
+           ,(let* ((u32 (first (find-if (lambda (f) (string= (second f) "MX-TX-R32-UINT")) fs)))
+                   (u64 (first (find-if (lambda (f) (string= (second f) "MX-TX-R32-G32-UINT")) fs)))
+                   (u128 (first (find-if (lambda (f) (string= (second f) "MX-TX-R32-G32-B32-A32-UINT")) fs)))
+                   (zcomps (remove-duplicates
+                            (loop for f in fs
+                                  when (and (eq (third f) :texture) (null (eighth f))
+                                            (or (member 'd (sixth f)) (member 's (sixth f))))
+                                  collect (logand (let ((k (fourth f))) (if (consp k) (first k) k)) #x7F)))))
+              `(let* ((gpu (mx-texfmt-gpu c))
+                      (comps (logand gpu #x7F)))
+                 (declare (type (unsigned-byte 32) gpu comps))
+                 (if (or (= gpu 0) (/= (mx-tex-bw comps) 1) (/= (mx-tex-bh comps) 1)
+                         (case comps (,zcomps t) (otherwise nil)))
+                     0
+                     (case (mx-tex-bytes comps) (4 ,u32) (8 ,u64) (16 ,u128) (otherwise 0))))))))))
 
 (define-mx-gfx-formats)
