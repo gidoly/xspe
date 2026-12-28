@@ -1611,8 +1611,9 @@
                        (/= (gs program (gfx-code shade-stage tess-eval) identity) 0)
                        (>= pp 1) (<= pp 32))))
     (declare (type (unsigned-byte 8) top pp))
-    ;; Vulkan forbids PATCH_LIST without tessellation stages and adjacency topologies without a geometry stage
-    (when (or (and (= (gfx-topology-direct-p top) 0) (not tess-on))
+    ;; Refuse draws with an unbound geometry shader, PATCH_LIST without tessellation, or adjacency without GS
+    (when (or (/= (gs program (gfx-code shade-stage geometry) identity) 0)
+              (and (= (gfx-topology-direct-p top) 0) (not tess-on))
               (and tess-on (or (= (present:host-vkp-tess-ok) 0)
                                (= (gfx-ref gfx stream-out enable) 1))))
       (return-from mx-vk-draw (mx-vk-unshaded p 2)))

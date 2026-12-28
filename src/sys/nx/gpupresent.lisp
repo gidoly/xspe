@@ -1383,7 +1383,9 @@
                        (/= (gs program (gfx-code shade-stage tess-eval) identity) 0)
                        (>= pp 1) (<= pp 32))))
     (declare (type (unsigned-byte 64) vs ps hs ds) (type (unsigned-byte 8) flip-y origin-bottom depth-neg-one top pp))
-    (when (or (and (= top (gfx-code topology patch-list)) (not tess-on))
+    ;; Refuse draws with an unbound geometry shader or invalid tessellation/stream-out combinations
+    (when (or (/= (gs program (gfx-code shade-stage geometry) identity) 0)
+              (and (= top (gfx-code topology patch-list)) (not tess-on))
               (and tess-on (= (gfx-ref gfx stream-out enable) 1)))
       (mx-dx12-unshaded 2) (return-from mx-dx12-draw nil))
     (setf (aref *mx-dx12-mask* 0) 0 (aref *mx-dx12-mask* 1) 0

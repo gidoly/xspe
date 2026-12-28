@@ -645,7 +645,15 @@
             (= (gfx-ref *g* program (gfx-code shade-stage tess-eval) identity) #x104000)
             (= (gfx-ref *g* program (gfx-code shade-stage geometry) identity) #x105000)
             (= (gfx-ref *g* vertex-attribute 18 enable) 1)
-            (= (gfx-ref *g* vertex-attribute 18 offset) 16))))
+            (= (gfx-ref *g* vertex-attribute 18 offset) 16)))
+  (dev.gpu.nvgpu::mx-derive-input +ch+ *g* (gfx-code topology point-list))
+  (chk "derive-input-gs-on"
+       (= (gfx-ref *g* program (gfx-code shade-stage geometry) identity) #x105000))
+  (emit-reg (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-pipeline-shader 4) 0)
+  (run-pb)
+  (dev.gpu.nvgpu::mx-derive-input +ch+ *g* (gfx-code topology point-list))
+  (chk "derive-input-gs-off"
+       (= (gfx-ref *g* program (gfx-code shade-stage geometry) identity) 0)))
 
 ;; Per-stage cbuf lookup for tess-control (group 1), tess-eval (group 2), geometry (group 3)
 (gput (+ +cb-vs+ #x400) #x11111111)
