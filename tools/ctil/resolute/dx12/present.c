@@ -93,7 +93,7 @@
 #endif
 #define DX12P_IN_FLIGHT (P.limits.frames)
 #define DX12P_SWAPCHAIN_BUFFERS 3u
-#define DX12P_TEX_UNITS 20u /* a draw's texture units: +PRESENT-TEX-UNITS+ in src/present/dx12hosts.lisp */
+#define DX12P_TEX_UNITS 32u /* a draw's texture units: +PRESENT-TEX-UNITS+ in src/present/dx12hosts.lisp */
 #define DX12P_MAX_SRV_VIEWS 2048u
 #define DX12P_MAX_SAMPLER_DEFS 512u
 #define DX12P_MAX_PERSIST_SAMPLERS 256u

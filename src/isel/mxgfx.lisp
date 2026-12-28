@@ -1262,16 +1262,16 @@
 (defun mxgfx-stage-unit-range (stage)
   "Texture unit window (values base count) for Maxwell shader STAGE."
   (declare (type (unsigned-byte 8) stage))
-  (if (= stage (gfx-code shade-stage vertex)) (values 16 4) (values 0 16)))
+  (if (or (= stage (gfx-code shade-stage vertex)) (= stage (gfx-code shade-stage tess-control)) (= stage (gfx-code shade-stage tess-eval))) (values 28 4) (values 0 28)))
 
 (defun mxgfx-prog-key (stage base-key tex-types)
   "Pack program translation cache key from STAGE, vertex/RT BASE-KEY, and per-unit TEX-TYPES."
   (declare (type (unsigned-byte 8) stage)
            (type (unsigned-byte 32) base-key)
            (type (unsigned-byte 64) tex-types))
-  (if (= stage (gfx-code shade-stage vertex))
-      (logior base-key (ash (ldb (byte 8 32) tex-types) 32))
-      (logior base-key (ash (ldb (byte 32 0) tex-types) 16))))
+  (let ((ts (if (or (= stage (gfx-code shade-stage vertex)) (= stage (gfx-code shade-stage tess-control)) (= stage (gfx-code shade-stage tess-eval))) (ldb (byte 8 56) tex-types) (ldb (byte 56 0) tex-types))))
+    (declare (type (unsigned-byte 64) ts))
+    (wrap 64 (* (logxor (wrap 64 (* (logxor #xCBF29CE484222325 base-key) #x100000001B3)) ts) #x100000001B3))))
 
 (defmacro mxgfx-part-words (entry last)
   "Translated shader word span of part ENTRY..LAST with its header: SM53's 20 words and 2 an instruction, or SM86's

@@ -71,7 +71,7 @@
   (setq dev.gpu.nvgpu:*mx-zpass-n* 0)
   (setq present:*progs-verbose* (if (>= lib:*fmt-verbose* 2) 1 0)
         *mx-dx12-last-image* 0
-        *mx-dx12-root-sig* (present:present-dx12gfx-open-root-sig p 18 20))
+        *mx-dx12-root-sig* (present:present-dx12gfx-open-root-sig p 18 32))
   nil)
 
 (defun present::present-rtcache-evicted (slot)
@@ -349,7 +349,7 @@
               ;; Refuse same-image SRV+UAV aliasing (incl. extra SRV views with custom swizzle/sRGB format).
               (let ((gfx *mx-gfx*) (tm (present::pu-unit-mask present::*present-units*)))
                 (declare (type (unsigned-byte 32) tm))
-                (dotimes (u 20)
+                (dotimes (u 32)
                   (when (logbitp u tm)
                     (let ((ua (gs texture u address)))
                       (declare (type (unsigned-byte 64) ua))
@@ -1148,7 +1148,11 @@
 (defun mx-dx12-stage-tex-key (ch stage entry)
   (declare (type (unsigned-byte 32) ch entry) (type (unsigned-byte 8) stage))
   (let ((gfx *mx-gfx*))
-    (mx-pack-stage-tex-key (stage u word (present::progs-unit entry u) (if (= stage (gfx-code shade-stage vertex)) 32 0))
+    (mx-pack-stage-tex-key (stage u word (present::progs-unit entry u)
+                             (if (or (= stage (gfx-code shade-stage vertex))
+                                     (= stage (gfx-code shade-stage tess-control))
+                                     (= stage (gfx-code shade-stage tess-eval)))
+                                 56 0))
       (let ((flags (ldb (byte 8 16) word)) (dim (ldb (byte 8 24) word)))
         (declare (type (unsigned-byte 32) flags dim))
         (cond ((logtest flags core::+shade-sample-raw+) 1)
@@ -1303,7 +1307,7 @@
                                 (logbitp u su) (not (logbitp u tu)))
                            0
                            (mx-dx12-unit p ch stage entry u word))))
-                (present:present-dx12gfx-bind-units 20 (aref *mx-dx12-entry* 0) ps-idx resolve-unit))))
+                (present:present-dx12gfx-bind-units 32 (aref *mx-dx12-entry* 0) ps-idx resolve-unit))))
     (declare (type (unsigned-byte 32) ch ps-idx tu su sdims why) (type (unsigned-byte 64) ps-mask))
     (setq present:*present-gfx-uav-mask* 0)
     (present:present-uavs-unbind)

@@ -428,7 +428,7 @@
 ;;; ---- the interface of a stage ---------------------------------------------------------------------
 
 (defmacro shade-slots () 32)            ; input and output slots per stage
-(defmacro shade-samplers () 20)         ; texture units a stage may sample
+(defmacro shade-samplers () 32)         ; texture units a stage may sample
 
 (defstruct (shade-iface (:conc-name sif-))
   (stage 0 :type u8)
@@ -450,10 +450,10 @@
    :type (simple-array (unsigned-byte 16) (2)))
   ;; texture units: dimensionality (shade-dim), flags (+shade-sample-...+ ever used)
   (sampler-used 0 :type u32)
-  (sampler-dim (make-array 20 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (20)))
-  (sampler-flags (make-array 20 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (20)))
+  (sampler-dim (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (32)))
+  (sampler-flags (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (32)))
   ;; what the program does: discards, exports depth, uses derivatives, reads its pixel's colour (colour
   ;; target 0 as input attachment 0: set 0 binding 20, src/isa/spirv/shade.lisp's sps-pixel-color)
   (kills 0 :type u1)
@@ -501,7 +501,7 @@
     (setf (aref (sif-in-kind f) i) 0 (aref (sif-in-index f) i) 0 (aref (sif-in-interp f) i) 0
           (aref (sif-out-kind f) i) 0 (aref (sif-out-index f) i) 0))
   (dotimes (i 2) (setf (aref (sif-bank-size f) i) 0))
-  (dotimes (i 20) (setf (aref (sif-sampler-dim f) i) 0 (aref (sif-sampler-flags f) i) 0))
+  (dotimes (i 32) (setf (aref (sif-sampler-dim f) i) 0 (aref (sif-sampler-flags f) i) 0))
   nil)
 
 (defun shade-iface-copy (dst src)
@@ -537,7 +537,7 @@
           (aref (sif-out-kind dst) i) (aref (sif-out-kind src) i)
           (aref (sif-out-index dst) i) (aref (sif-out-index src) i)))
   (dotimes (i 2) (setf (aref (sif-bank-size dst) i) (aref (sif-bank-size src) i)))
-  (dotimes (i 20)
+  (dotimes (i 32)
     (setf (aref (sif-sampler-dim dst) i) (aref (sif-sampler-dim src) i)
           (aref (sif-sampler-flags dst) i) (aref (sif-sampler-flags src) i)))
   nil)

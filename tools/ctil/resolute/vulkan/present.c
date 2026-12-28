@@ -411,6 +411,7 @@ static struct {
 	uint32_t hash_head, hash_n;
 	VkDescriptorSetLayout tex_layout;
 	int push_descriptor, custom_border, local_read, depth_clip, color_write, fma, fma64;
+	uint32_t max_push_descriptors;
 	int provoking_vertex, list_restart, patch_list_restart;
 	int tex_bc, tex_astc_ldr, tex_etc2; /* compressed texture features enabled on P.dev */
 	int int64;                        /* shaderInt64 on: 64-bit integers in the rasterizers' shaders */
@@ -2496,6 +2497,21 @@ static int make_device(void)
 	   (build-time: vklimits.h) */
 	P.push_descriptor = !key_off("vkCmdPushDescriptorSet") &&
 		want_extension(ext, next_n, "VK_KHR_push_descriptor", names, &next);
+	P.max_push_descriptors = 32u;
+#ifdef VK_KHR_push_descriptor
+	if (P.push_descriptor) {
+		VkPhysicalDevicePushDescriptorPropertiesKHR pdp;
+		VkPhysicalDeviceProperties2 p2;
+		memset(&pdp, 0, sizeof pdp);
+		pdp.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES_KHR;
+		memset(&p2, 0, sizeof p2);
+		p2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+		p2.pNext = &pdp;
+		vkGetPhysicalDeviceProperties2(P.pd, &p2);
+		if (pdp.maxPushDescriptors > 0u)
+			P.max_push_descriptors = pdp.maxPushDescriptors;
+	}
+#endif
 #if PRESENT_CUSTOM_BORDER
 	P.custom_border = KIT_VK_FEATURE_CUSTOM_BORDER_COLORS && KIT_VK_FEATURE_CUSTOM_BORDER_COLOR_WITHOUT_FORMAT &&
 		has_cb.customBorderColors && has_cb.customBorderColorWithoutFormat &&
@@ -3017,7 +3033,7 @@ static int make_texture_set_layout(void)
 		n++;
 	}
 	if (P.local_read) {
-		/* binding 20: colour target 0 read in place (the description writes it with the textures) */
+		/* binding TEXTURE_BINDINGS: colour target 0 read in place (the description writes it with the textures) */
 		b[n].binding = TEXTURE_BINDINGS;
 		b[n].descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
 		b[n].descriptorCount = 1;
@@ -3028,8 +3044,18 @@ static int make_texture_set_layout(void)
 		sto_n = P.cap.storage;
 		if (sto_n > 8u)
 			sto_n = 8u;
-		if (P.push_descriptor && n + sto_n > 32u)
-			sto_n = (32u > n) ? (32u - n) : 0u;
+	}
+	/* Vulkan spec (VUID-VkDescriptorSetLayoutCreateInfo-flags-00281): push descriptor layouts
+	 * cannot exceed maxPushDescriptors. Fall back to tex_pool when set 0 needs more. */
+	if (P.push_descriptor) {
+		uint32_t limit = P.max_push_descriptors ? P.max_push_descriptors : 32u;
+		if (n + sto_n > limit) {
+			fprintf(stderr, "present: set 0 needs %u bindings (> maxPushDescriptors %u); falling back to tex_pool\n",
+				(unsigned)(n + sto_n), (unsigned)limit);
+			P.push_descriptor = 0;
+		}
+	}
+	if (sto_n > 0u) {
 		for (i = 0; i < sto_n; i++) {
 			b[n].binding = TEXTURE_BINDINGS + 1u + i;
 			b[n].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;

@@ -243,11 +243,11 @@
   (textured "integers" #xC00 0 0 16)
   (put32 (+ #x360000 32) #x58D24908)
   ;; the units of a stage: none of the last draw's
-  (dotimes (u 20) (setf (aref present::*sw-tx-on* u) 1))
+  (dotimes (u 32) (setf (aref present::*sw-tx-on* u) 1))
   (format t "programs ~D" (present:present-sw-program-begin *mx-gfx*))
-  (let ((on 0)) (dotimes (u 20) (setq on (+ on (aref present::*sw-tx-on* u)))) (format t ", units of the vertex program ~D" on))
+  (let ((on 0)) (dotimes (u 32) (setq on (+ on (aref present::*sw-tx-on* u)))) (format t ", units of the vertex program ~D" on))
   (present:present-sw-pixels-begin *mx-gfx*)
-  (let ((on 0)) (dotimes (u 20) (setq on (+ on (aref present::*sw-tx-on* u)))) (format t ", of the pixel program ~D~%" on))
+  (let ((on 0)) (dotimes (u 32) (setq on (+ on (aref present::*sw-tx-on* u)))) (format t ", of the pixel program ~D~%" on))
   ;; Z24S8: the header's R is the stencil and G the depth, which NVN's header (the word) gives as r, g and b
   (dotimes (y 16)
     (dotimes (x 16)

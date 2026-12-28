@@ -172,7 +172,7 @@
   (declare (type pair-cache c) (type present p) (type u32 mask) (type u64 color-view))
   (let ((m mask) (sm (logand *present-frag-sto-mask* #xFF)) (ok 1))
     (declare (type u32 m sm ok))
-    (dotimes (u 20)
+    (dotimes (u 32)
       (when (or (= (aref (pc-views c) u) 0) (= (aref (pc-samplers c) u) 0))
         (setq m (logand m (lognot (ash 1 u))))))
     (unless (and (= m 0) (= color-view 0) (= sm 0))

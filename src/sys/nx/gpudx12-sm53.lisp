@@ -114,7 +114,7 @@
            (so-hash (if (= stage (gfx-code shade-stage vertex))
                         (gfx-so-layout-hash *mx-gfx*) 0))
            (ts-p (or (= stage (gfx-code shade-stage tess-control)) (= stage (gfx-code shade-stage tess-eval))))
-           (key0 (logior (mxgfx-prog-key stage (if ts-p (ldb (byte 16 0) base-key) base-key) tex-types)
+           (key0 (logxor (mxgfx-prog-key stage (if ts-p (ldb (byte 16 0) base-key) base-key) tex-types)
                          (ash (the (unsigned-byte 64) flip-y) 40)
                          (ash (the (unsigned-byte 64) depth-neg-one) 41)
                          (ash (the (unsigned-byte 64) origin-bottom) 48)
@@ -135,12 +135,12 @@
                  (logior wb (ash wa 32)))))
       (declare (type (unsigned-byte 32) k pe pl wa wb idx) (type (unsigned-byte 64) key0 key))
       (when (or (/= h 0) (/= (isel::mxdxil-surf-used x) 0))
-        (let ((ubase (isel::mxdxil-unit-base x)) (ucnt (min 20 (isel::mxdxil-unit-count x))))
+        (let ((ubase (isel::mxdxil-unit-base x)) (ucnt (min 32 (isel::mxdxil-unit-count x))))
           (declare (type (unsigned-byte 32) ubase ucnt))
           (dotimes (u ucnt)
             (let ((slot (+ ubase u)) (tw (aref (isel::mxdxil-tex-word x) u)))
               (declare (type (unsigned-byte 32) slot tw))
-              (when (and (< slot 20) (/= tw #xFFFFFFFF)
+              (when (and (< slot 32) (/= tw #xFFFFFFFF)
                          (or (logbitp slot (isel::mxdxil-tex-used x))
                              (and (< slot 8) (logbitp slot (isel::mxdxil-surf-used x)))))
                 (present::progs-set-unit idx slot (mxgfx-pack-unit-word tw (aref (isel::mxdxil-tex-flags x) slot)
@@ -154,7 +154,7 @@
          (so-hash (if (= stage (gfx-code shade-stage vertex))
                       (gfx-so-layout-hash gfx) 0))
          (ts-p (or (= stage (gfx-code shade-stage tess-control)) (= stage (gfx-code shade-stage tess-eval))))
-         (key0 (logior (mxgfx-prog-key stage (if ts-p (ldb (byte 16 0) base-key) base-key) tex-types)
+         (key0 (logxor (mxgfx-prog-key stage (if ts-p (ldb (byte 16 0) base-key) base-key) tex-types)
                        (ash (the (unsigned-byte 64) flip-y) 40)
                        (ash (the (unsigned-byte 64) depth-neg-one) 41)
                        (ash (the (unsigned-byte 64) origin-bottom) 48)
@@ -178,7 +178,7 @@
          (h 0) (loaded 0))
     (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 64) key h) (type (unsigned-byte 32) loaded))
     (setf (isel::mxdxil-stage x) stage (isel::mxdxil-tex-types x) 0
-          (isel::mxdxil-unit-base x) 0 (isel::mxdxil-unit-count x) 20
+          (isel::mxdxil-unit-base x) 0 (isel::mxdxil-unit-count x) 32
           (isel::mxdxil-surf-formats x) surf-formats
           (isel::mxdxil-in-attr-types x) 0 (isel::mxdxil-out-rt-types x) 0
           (isel::mxdxil-flip-y x) 0

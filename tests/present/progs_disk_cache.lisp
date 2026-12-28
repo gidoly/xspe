@@ -32,9 +32,9 @@
     (check "disk key varies with guest-hash" (/= lo1 lo-gh) t)
     (check "disk key varies with guest-bytes" (/= lo1 lo-gb) t))
 
-  ;; 2. Pack / unpack round-trip of full metadata (mask, extra, corner, 20 units + bindless) + bytecode payload
-  (let ((units (make-array 20 :element-type 'u32 :initial-element #xFFFFFFFF))
-        (bindless (make-array 20 :element-type 'u64 :initial-element 0))
+  ;; 2. Pack / unpack round-trip of full metadata (mask, extra, corner, 32 units + bindless) + bytecode payload
+  (let ((units (make-array 32 :element-type 'u32 :initial-element #xFFFFFFFF))
+        (bindless (make-array 32 :element-type 'u64 :initial-element 0))
         (src-payload (make-array 262144 :element-type '(unsigned-byte 8) :initial-element 0))
         (dst-payload (make-array 262144 :element-type '(unsigned-byte 8) :initial-element 0))
         (plen 137))
@@ -60,7 +60,7 @@
             (unless (and (= (aref (pdk-units m) u) (aref units u))
                          (= (aref (pdk-unit-bindless m) u) (aref bindless u)))
               (setq units-ok nil)))
-          (dotimes (u 15)
+          (dotimes (u 27)
             (unless (and (= (aref (pdk-units m) (+ u 5)) #xFFFFFFFF)
                          (= (aref (pdk-unit-bindless m) (+ u 5)) 0))
               (setq units-ok nil)))
@@ -78,6 +78,22 @@
         (check "apply-meta unit 4" (progs-unit slot 4) (+ #x1000 (* 4 17)))
         (check "apply-meta bindless 4" (progs-unit-bindless slot 4) (+ #xA000000000000001 (* 4 #x10001))))
 
+      ;; 3b. High texture units (>= 20: units 24 & 31) pack/unpack/apply-meta round-trip
+      (setf (aref units 24) #x24242424 (aref bindless 24) #xB000000000000024
+            (aref units 31) #x31313131 (aref bindless 31) #xB000000000000031)
+      (let* ((hp (progs-disk-pack *progs-disk-buf* (+progs-disk-cap+)
+                                  #x11 #x22 0 32 units bindless src-payload plen))
+             (hg (progs-disk-unpack *progs-disk-buf* hp dst-payload (+progs-disk-payload-cap+)))
+             (hslot (progs-store #x50000 0 1 9 #xCAFE #x50000 64 #x888 #x11 #x22)))
+        (progs-disk-apply-meta hslot)
+        (check "unpack high units >= 20 round-trip"
+               (and (= hg plen)
+                    (= (progs-unit hslot 24) #x24242424)
+                    (= (progs-unit-bindless hslot 24) #xB000000000000024)
+                    (= (progs-unit hslot 31) #x31313131)
+                    (= (progs-unit-bindless hslot 31) #xB000000000000031))
+               t))
+
       ;; 4. Truncated and corrupt buffer rejections
       (check "unpack rejects truncated header" (progs-disk-unpack *progs-disk-buf* (- (+progs-disk-hdr-bytes+) 1) dst-payload (+progs-disk-payload-cap+)) 0)
       (check "unpack rejects truncated payload" (progs-disk-unpack *progs-disk-buf* (- packed 1) dst-payload (+progs-disk-payload-cap+)) 0)
@@ -87,12 +103,12 @@
       (setf (aref *progs-disk-buf* 28) 99)
       (check "unpack rejects bad version" (progs-disk-unpack *progs-disk-buf* packed dst-payload (+progs-disk-payload-cap+)) 0)
       (setf (aref *progs-disk-buf* 28) (+progs-disk-hdr-version+))
-      ;; Corrupt nunits > 20
-      (setf (aref *progs-disk-buf* 20) 21)
-      (check "unpack rejects nunits > 20" (progs-disk-unpack *progs-disk-buf* packed dst-payload (+progs-disk-payload-cap+)) 0)
+      ;; Corrupt nunits > 32
+      (setf (aref *progs-disk-buf* 20) 33)
+      (check "unpack rejects nunits > 32" (progs-disk-unpack *progs-disk-buf* packed dst-payload (+progs-disk-payload-cap+)) 0)
       (setf (aref *progs-disk-buf* 20) 5)
       ;; Pack rejects invalid arguments
-      (check "pack rejects nunits > 20" (progs-disk-pack *progs-disk-buf* (+progs-disk-cap+) 0 0 0 21 units bindless src-payload plen) 0)
+      (check "pack rejects nunits > 32" (progs-disk-pack *progs-disk-buf* (+progs-disk-cap+) 0 0 0 33 units bindless src-payload plen) 0)
       (check "pack rejects zero payload" (progs-disk-pack *progs-disk-buf* (+progs-disk-cap+) 0 0 0 0 units bindless src-payload 0) 0)
       (check "pack rejects cap too small" (progs-disk-pack *progs-disk-buf* (- packed 1) 0 0 0 5 units bindless src-payload plen) 0))
 

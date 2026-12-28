@@ -22,7 +22,7 @@
       (error "DX12 limits for tier ~D and ~D GiB" tier gib))))
 
 (defun check-samplers (count frames)
-  (unless (and (<= count 2048) (> count (- 2048 (* frames 20))) (= (mod (- count 256) (* frames 20)) 0))
+  (unless (and (<= count 2048) (> count (- 2048 (* frames 32))) (= (mod (- count 256) (* frames 32)) 0))
     (error "incomplete sampler table in ~D descriptors" count)))
 
 (defun check-mtl (gib max-mib upload images frames residency)

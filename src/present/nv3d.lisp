@@ -332,7 +332,7 @@
                 (/= (g attachment 0 read) 0) (> (g pass layers) 1)
                 (< px 0) (< py 0) (= pw 0) (= ph 0) (> (+ (wrap 64 px) (wrap 64 pw)) 65535) (> (+ (wrap 64 py) (wrap 64 ph)) 65535))
         (fail +nv3d-r-target+)))
-    (dotimes (u 20) (when (/= (g texture u enable) 0) (fail +nv3d-r-tex+)))
+    (dotimes (u 32) (when (/= (g texture u enable) 0) (fail +nv3d-r-tex+)))
     (when (or (= (hostisa.nvrm:nvrm-3d-state-known-p colour gfx 1) 0) (= (hostisa.nvrm:nvrm-3d-state-known-p tests gfx 1) 0)
               (= (hostisa.nvrm:nvrm-3d-state-known-p raster gfx 1) 0) (/= (g coordinates origin-bottom) 0)
               (> (g multisample samples) 1) (/= (g multisample sample-mask) #xFFFFFFFF)

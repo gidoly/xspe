@@ -85,7 +85,7 @@ The last three are the format primitives (`defgfxread`: they read, through a for
 | coordinates | `coordinates` (offset, fractional bits, perspective), `viewport` | clip space through the viewport | pixels, the drawing offset added | 12.4, XYOFFSET subtracted; ST/Q or UV |
 | shading | `raster shade-model`, `fog` | flat or smooth | Gouraud | IIP; FOG with FOGCOL |
 | programs | `program`, `shade.lisp` | vertex and fragment programs | (fixed function) | (fixed function) |
-| textures | `texture`, `sampler` | 20 units, formats of `isa/rsx/format.lisp`, swizzled (morton) or linear | unit 0: the page, 4/8-bit CLUT or 15-bit, the window as `region-repeat`, texel 0 not drawn | unit 0: TEX0's PSM in local memory (`gs-swizzle`), CLUT (CSA), TEXA, CLAMP's four modes, TFX/TCC |
+| textures | `texture`, `sampler` | 32 units, formats of `isa/rsx/format.lisp`, swizzled (morton) or linear | unit 0: the page, 4/8-bit CLUT or 15-bit, the window as `region-repeat`, texel 0 not drawn | unit 0: TEX0's PSM in local memory (`gs-swizzle`), CLUT (CSA), TEXA, CLAMP's four modes, TFX/TCC |
 | tests | `alpha-test` (with `fail`), `depth`, `stencil`, `stencil-face`, `scissor` | all | the drawing area | ATE/ATST/AFAIL, ZTE/ZTST, SCISSOR |
 | blending | `blend` (Vulkan's factors and ops), `combine` ((A - B) * C >> 7) + D | `blend` | `combine`: its four modes | `combine`: ALPHA, PABE (`select`), COLCLAMP (`clamp`) |
 | the mask bit | `mask-bit force`, `test`, `pass` | - | E6h's set and check | FBA; DATE/DATM |

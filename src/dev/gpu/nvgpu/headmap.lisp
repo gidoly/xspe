@@ -36,7 +36,7 @@
 (mx-names-function reduction-mode "a REDUCTION_FILTER as a mode")
 
 (define-mx-state sampler
-  (:tsc (u 20)
+  (:tsc (u 32)
     ((sampler u address-u) (name address-mode address-u)) ((sampler u address-v) (name address-mode address-v))
     ((sampler u address-w) (name address-mode address-p))
     ((sampler u compare-enable) (field depth-compare)) ((sampler u compare) (name tsc-compare depth-compare-func))
@@ -50,9 +50,9 @@
 
 ;; the same bits in the header of either layout. A buffer's has its width in two parts
 (define-mx-state texture-size
-  (:tic-bl (u 20) ((texture u width) (less 1 width-minus-one)) ((texture u height) (less 1 height-minus-one))))
+  (:tic-bl (u 32) ((texture u width) (less 1 width-minus-one)) ((texture u height) (less 1 height-minus-one))))
 (define-mx-state texture-channels
-  (:tic-bl (u 20)
+  (:tic-bl (u 32)
     ((texture u swizzle-r) (name component-swizzle x-source)) ((texture u swizzle-g) (name component-swizzle y-source))
     ((texture u swizzle-b) (name component-swizzle z-source)) ((texture u swizzle-a) (name component-swizzle w-source))))
 

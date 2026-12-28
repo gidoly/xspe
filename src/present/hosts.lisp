@@ -84,7 +84,7 @@
 (defhost host-vkp-upload-buffer ((k u32)) u64 (+ #xB0F k))
 (defhost host-vkp-writeback-size () u32 +gfx-writeback-limit+)
 (defhost host-vkp-writeback-align () u32 +gfx-writeback-align+)
-(defhost host-vkp-texture-bindings () u32 20)
+(defhost host-vkp-texture-bindings () u32 32)
 (defhost host-vkp-upload-size () u32 #x2000000)
 (defhost host-vkp-upload-chunk () u32 #x2000000)
 (defhost host-vkp-upload-cached () u32 0)

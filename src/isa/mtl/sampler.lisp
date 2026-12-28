@@ -101,9 +101,10 @@
   "populate MTL4ArgumentTable TABLE for active texture/sampler bindings in MASK"
   (declare (type mtl-arena a) (type (unsigned-byte 64) table)
            (type (unsigned-byte 32) mask)
-           (type (simple-array (unsigned-byte 64) (20)) textures samplers)
+           (type (simple-array (unsigned-byte 64) (32)) textures samplers)
            (ignorable a))
-  (dotimes (b 20)
+  ;; Direct MTL4ArgumentTable bindings stay within 0..15 (maxSamplerStateBindCount = 16).
+  (dotimes (b 16)
     (when (logbitp b mask)
       (host-mtl-4-argument-table-set-texture-at-index table (host-mtl-resource-gpu-id (aref textures b)) b)
       (host-mtl-4-argument-table-set-sampler-state-at-index table (host-mtl-resource-gpu-id (aref samplers b)) b)))
@@ -113,6 +114,6 @@
   "populate MTL4ArgumentTable TABLE for active texture/sampler bindings in MASK and bind to STAGES"
   (declare (type mtl-arena a) (type (unsigned-byte 64) enc table)
            (type (unsigned-byte 32) mask stages)
-           (type (simple-array (unsigned-byte 64) (20)) textures samplers))
+           (type (simple-array (unsigned-byte 64) (32)) textures samplers))
   (mtl-emit-argument-table-entries a table mask textures samplers)
   (host-mtl-4-render-command-encoder-set-argument-table-at-stages enc table stages))

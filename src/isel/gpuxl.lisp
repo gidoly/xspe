@@ -177,7 +177,7 @@
       (pc 0 :type u32) (op -1 :type s32)
       ,(gpuxl-arr-slot 'ids :u32 nmax) ,(gpuxl-arr-slot 'live :u8 nmax) ,(gpuxl-arr-slot 'tv :u8 tmax)))
 
-  (defun gpuxl-stage-slots (gcount uf-count nslots in-count out-count &key (unit-count 20))
+  (defun gpuxl-stage-slots (gcount uf-count nslots in-count out-count &key (unit-count 32))
     "Shared shader-stage, register-file, multi-part, and texture-unit slots for SPIR-V and DXIL translators."
     `((env 0 :type u8) (relaxed 0 :type u32) (floats 0 :type u1)
       ,(gpuxl-arr-slot 'gpr :u32 gcount) ,(gpuxl-arr-slot 'ufs :u32 (max uf-count 1))
@@ -190,7 +190,7 @@
       ,(gpuxl-arr-slot 'part-end :u32 4) ,(gpuxl-arr-slot 'part-last :u32 4)
       (unit-base 0 :type u8) (unit-count ,unit-count :type u8) (tex-used 0 :type u32) (tex-id 0 :type u32)
       (surf-formats 0 :type u32) (surf-used 0 :type u8) (surf-written 0 :type u8) (surf-dims 0 :type u32) ; 4b fmt (1..11), used/written, 2b dim/slot
-      ,(gpuxl-arr-slot 'tex-word :u32 20 #xFFFFFFFF) ,(gpuxl-arr-slot 'tex-bindless :u64 20)))
+      ,(gpuxl-arr-slot 'tex-word :u32 32 #xFFFFFFFF) ,(gpuxl-arr-slot 'tex-bindless :u64 32)))
 
   (defun gpuxl-table-def-forms (tab vals)
     "Declaim + defparameter forms for a constant u32 step/extra table TAB."
@@ -275,7 +275,7 @@
            (ret (expr) (if (= tag-bit 0) expr `(logior ,expr ,tag-bit))))
       `((defun ,(s "HANDLE-SLOT") (x word tag)
           (declare (type ,(s "XL") x) (type u32 word) (type u64 tag))
-          (let ((n (min (,(s "UNIT-COUNT") x) 20)))
+          (let ((n (min (,(s "UNIT-COUNT") x) 32)))
             (dotimes (k n)
               (let ((tw (aref (,(s "TEX-WORD") x) k)))
                 (declare (type u32 tw))

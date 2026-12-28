@@ -864,7 +864,7 @@
                              (fixed-point-size 0 :type u8) (alpha-test 0 :type u8)
                              (fallback 0 :type u8) (nfallback 0 :type u32) (reconverge 0 :type u1))))
                      ,@(gpuxl-core-slots code-words width msteps mtests)
-                     ,@(gpuxl-stage-slots gcount uf-count nslots in-count out-count :unit-count (if spv-p 16 20))
+                     ,@(gpuxl-stage-slots gcount uf-count nslots in-count out-count :unit-count 32)
                      (flush-missing 0 :type u1)
                      (harness 0 :type u1) (dry 0 :type u1) (any-dynamic 0 :type u1) (guard-node 0 :type u32)
                      ;; 0: the presenter makes its images with one sample whatever the texture's header says; a fetch that names a
@@ -875,8 +875,8 @@
                      ,(gpuxl-arr-slot 'slot-used :u8 (max nslots 1)) ,(gpuxl-arr-slot 'slot-wr :u8 (max nslots 1))
                      ,(gpuxl-arr-slot 'out-used :u8 (max out-count 1)) ,(gpuxl-arr-slot 'out-wr :u8 (max out-count 1))
                      (in-attr-types 0 :type u32) (out-rt-types 0 :type u32) (tex-types 0 :type u64) (flip-y 0 :type u1) (origin-bottom 0 :type u1) (depth-neg-one 0 :type u1) (cs-x 1 :type u32) (cs-y 1 :type u32) (cs-z 1 :type u32) (cs-lds 0 :type u32)
-                     ,(gpuxl-arr-slot 'tex-dim :u8 20) ,(gpuxl-arr-slot 'tex-flags :u8 20)
-                     ,(gpuxl-arr-slot 'tex-has-dim :u8 20) ,(gpuxl-arr-slot 'tex-key :u32 15)
+                     ,(gpuxl-arr-slot 'tex-dim :u8 32) ,(gpuxl-arr-slot 'tex-flags :u8 32)
+                     ,(gpuxl-arr-slot 'tex-has-dim :u8 32) ,(gpuxl-arr-slot 'tex-key :u32 15)
                      (win-used 0 :type u1) (win-written 0 :type u1) ,(gpuxl-arr-slot 'win-lds :u32 64) (nwin-ld 0 :type u32)
                      (hbase 0 :type u32) (mem 0 :type u32) (cur-part 0 :type u8)
                      ,(gpuxl-arr-slot 'live-kind :u8 512) ,(gpuxl-arr-slot 'live-idx :u32 512)
@@ -1268,7 +1268,7 @@
                    (defun ,(s "TEX-NOTE") (x what dim mode flags u)
                      "Record and validate Pass-1 resource requirements for texture op WHAT on 1-based unit U."
                      (declare (type ,(s "XL") x) (type u32 what dim mode flags u))
-                     (when (or (= u 0) (> u 20)) (return-from ,(s "TEX-NOTE") (,(s "FAIL") x ,+gpuxl-why-texture+)))
+                     (when (or (= u 0) (> u 32)) (return-from ,(s "TEX-NOTE") (,(s "FAIL") x ,+gpuxl-why-texture+)))
                      (let* ((slot (- u 1)) (frag (if (= (,(s "STAGE") x) (gfx-code shade-stage fragment)) 1 0)) (f (,(s "IFACE") x))
                             (int-p (if (/= (logand (ash (,(s "TEX-TYPES") x) (- (* 2 slot))) 3) 0) 1 0))
                             (eff-fl (if (= what 1) (logand flags (lognot +shade-sample-shadow+)) flags)))
@@ -1328,7 +1328,7 @@
                        (setq flags (logand flags (lognot 8)))
                        (when (= (,(s "DRY") x) 0) (setq d (grv "const" :imm 0))))
                      (when (= (,(s "DRY") x) 1) (return-from ,(s "TEX") (,(s "TEX-NOTE") x what dim mode flags u)))
-                     (when (or (= u 0) (> u 20)) (return-from ,(s "TEX") (,(s "FAIL") x ,+gpuxl-why-texture+)))
+                     (when (or (= u 0) (> u 32)) (return-from ,(s "TEX") (,(s "FAIL") x ,+gpuxl-why-texture+)))
                      (let ((key (,(s "TEX-KEY") x)) (slot (- u 1))) (declare (type u32 slot))
                        (when (or (= (,(s "TEX-ID") x) 0)
                                  ,@(loop for v in *grvxl-tex-key* for i from 0 collect `(/= (aref key ,i) ,v)))
@@ -1737,7 +1737,7 @@
                        (setf (aref (,(s "SLOTS") x) k) 0 (aref (,(s "SLOT-USED") x) k) 0 (aref (,(s "SLOT-WR") x) k) 0))
                      (dotimes (i ,(max out-count 1))
                        (setf (aref (,(s "OUTS") x) i) 0 (aref (,(s "OUT-USED") x) i) 0 (aref (,(s "OUT-WR") x) i) 0))
-                     (dotimes (i 20)
+                     (dotimes (i 32)
                        (setf (aref (,(s "TEX-WORD") x) i) #xFFFFFFFF (aref (,(s "TEX-BINDLESS") x) i) 0
                              (aref (,(s "TEX-DIM") x) i) 0 (aref (,(s "TEX-FLAGS") x) i) 0
                              (aref (,(s "TEX-HAS-DIM") x) i) 0))

@@ -75,16 +75,16 @@
 (in-package :dev.gpu.nvgpu)
 
 (declaim (type (simple-array (unsigned-byte 32) (8)) *mx-tic* *mx-tsc*)
-         (type (simple-array (unsigned-byte 8) (20)) *mx-unit-cache-valid*)
-         (type (simple-array (unsigned-byte 32) (20)) *mx-unit-cache-ok*)
-         (type (simple-array (unsigned-byte 32) (160)) *mx-unit-cache-tic* *mx-unit-cache-tsc*)
+         (type (simple-array (unsigned-byte 8) (32)) *mx-unit-cache-valid*)
+         (type (simple-array (unsigned-byte 32) (32)) *mx-unit-cache-ok*)
+         (type (simple-array (unsigned-byte 32) (256)) *mx-unit-cache-tic* *mx-unit-cache-tsc*)
          (type (unsigned-byte 64) *mx-tex-refused* *mx-tex-derived* *mx-tic-tsc-lo* *mx-tic-tsc-hi*))
 (defparameter *mx-tic* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-tsc* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *mx-unit-cache-valid* (make-array 20 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *mx-unit-cache-ok* (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *mx-unit-cache-tic* (make-array 160 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *mx-unit-cache-tsc* (make-array 160 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-unit-cache-valid* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *mx-unit-cache-ok* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-unit-cache-tic* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-unit-cache-tsc* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-tex-refused* 0)       ; texture units refused (the reasons above)
 (defparameter *mx-tex-derived* 0)       ; texture units derived
 (defparameter *mx-tic-tsc-lo* #xFFFFFFFFFFFFFFFF) ; O(1) active TIC/TSC pool envelope lower bound (inclusive)
@@ -92,7 +92,7 @@
 
 (defun mx-tic-cache-reset ()
   "Invalidate per-unit decoded TIC/TSC memoization cache."
-  (dotimes (i 20) (setf (aref *mx-unit-cache-valid* i) 0))
+  (dotimes (i 32) (setf (aref *mx-unit-cache-valid* i) 0))
   nil)
 
 (defun mx-tex-refuse (gfx u why)
@@ -450,7 +450,7 @@
   (declare (type (unsigned-byte 32) ch u handle))
   (let ((gfx *mx-gfx*))
     (mx-pool-fetch ch handle *mx-tic* *mx-tsc*)
-    (when (and (< u 20)
+    (when (and (< u 32)
                (= (aref *mx-unit-cache-valid* u) 1)
                (= (gs texture u enable) (if (= (aref *mx-unit-cache-ok* u) 0) 0 1)))
       (let ((base (* u 8)) (same 1))
@@ -465,7 +465,7 @@
     (let ((ok (mx-tic-texture gfx u *mx-tic*)))
       (declare (type (unsigned-byte 32) ok))
       (mx-tsc-sampler gfx u *mx-tsc*)
-      (when (< u 20)
+      (when (< u 32)
         (let ((base (* u 8)))
           (declare (type (unsigned-byte 32) base))
           (dotimes (k 8)
@@ -503,17 +503,17 @@
 (defun mx-stage-unit-range (stage)
   "Texture unit window (values base count) for Maxwell shader STAGE."
   (declare (type (unsigned-byte 8) stage))
-  (if (= stage (gfx-code shade-stage vertex)) (values 16 4) (values 0 16)))
+  (if (or (= stage (gfx-code shade-stage vertex)) (= stage (gfx-code shade-stage tess-control)) (= stage (gfx-code shade-stage tess-eval))) (values 28 4) (values 0 28)))
 
 (defun mx-vk-stage-unit-range (stage)
   "Texture unit window (values base count) for Maxwell shader STAGE on the Vulkan presenter.
-   Units 16..19 are shared by non-fragment graphics stages (vertex, tess-control, tess-eval)."
+   Units 28..31 are shared by non-fragment graphics stages (vertex, tess-control, tess-eval)."
   (declare (type (unsigned-byte 8) stage))
   (if (or (= stage (gfx-code shade-stage vertex))
           (= stage (gfx-code shade-stage tess-control))
           (= stage (gfx-code shade-stage tess-eval)))
-      (values 16 4)
-      (values 0 20)))
+      (values 28 4)
+      (values 0 28)))
 
 (defmacro mx-pack-stage-tex-key ((stage u-var word-var unit-word-form bit-base &optional (range-fn 'mx-stage-unit-range)) &body nk-body)
   "Accumulate 2-bit per-unit texture numeric kinds for STAGE starting at BIT-BASE."
@@ -587,7 +587,7 @@
            (setq ,h (gfx-mix ,h (logior (if ,via-hdr 1 0) (ash (reg-3d ,cv set-bindless-texture) 1))))
            (setq ,h (gfx-mix ,h ,tic-pool))
            (setq ,h (gfx-mix ,h ,tsc-pool))
-           (dotimes (,u 20)
+           (dotimes (,u 32)
              (let ((,word (,unit-fn ,ev ,u)))
                (declare (type (unsigned-byte 32) ,word))
                (unless (= ,word #xFFFFFFFF)

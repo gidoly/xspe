@@ -440,7 +440,7 @@
                      (when (and (= tex-ok 1) (/= tex-mask 0) (/= surf-used 0))
                        ;; Refuse same-image sampled+storage aliasing (VUID-vkCmdDispatch-None-08600), incl. sRGB/UNORM view aliases.
                        (let ((gfx *mx-gfx*))
-                         (dotimes (u 20)
+                         (dotimes (u 32)
                            (when (logbitp u tex-mask)
                              (let ((ua (gs texture u address)))
                                (declare (type (unsigned-byte 64) ua))

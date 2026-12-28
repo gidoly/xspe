@@ -144,18 +144,18 @@
 ;; 0 to 15, the vertex program's 16 to 19) through the pools, as on the GPU hosts, and the shared sampler does the rest.
 ;; A level's place in the 40-bit space is worked out once a draw.
 (defconstant +nxsw-text-limit+ 16384 "the most words of a program read for its texture instructions")
-(declaim (type (simple-array u32 (20)) *nxsw-tx-handle* *nxsw-tx-comps*)
-         (type (simple-array u8 (20)) *nxsw-tx-bh* *nxsw-tx-bd* *nxsw-tx-bl* *nxsw-tx-srgb*)
-         (type (simple-array u64 (320)) *nxsw-tx-level*) (type (simple-array u64 (20)) *nxsw-tx-face*)
+(declaim (type (simple-array u32 (32)) *nxsw-tx-handle* *nxsw-tx-comps*)
+         (type (simple-array u8 (32)) *nxsw-tx-bh* *nxsw-tx-bd* *nxsw-tx-bl* *nxsw-tx-srgb*)
+         (type (simple-array u64 (512)) *nxsw-tx-level*) (type (simple-array u64 (32)) *nxsw-tx-face*)
          (type (simple-array u32 (384)) *nxsw-memo*))
-(defvar *nxsw-tx-handle* (make-array 20 :element-type 'u32 :initial-element 0))
-(defvar *nxsw-tx-comps* (make-array 20 :element-type 'u32 :initial-element 0))
-(defvar *nxsw-tx-bh* (make-array 20 :element-type 'u8 :initial-element 0))
-(defvar *nxsw-tx-bd* (make-array 20 :element-type 'u8 :initial-element 0))
-(defvar *nxsw-tx-bl* (make-array 20 :element-type 'u8 :initial-element 0))
-(defvar *nxsw-tx-srgb* (make-array 20 :element-type 'u8 :initial-element 0))
-(defvar *nxsw-tx-level* (make-array 320 :element-type 'u64 :initial-element 0) "each unit's 16 levels' GPU addresses")
-(defvar *nxsw-tx-face* (make-array 20 :element-type 'u64 :initial-element 0) "the bytes from a face to the next")
+(defvar *nxsw-tx-handle* (make-array 32 :element-type 'u32 :initial-element 0))
+(defvar *nxsw-tx-comps* (make-array 32 :element-type 'u32 :initial-element 0))
+(defvar *nxsw-tx-bh* (make-array 32 :element-type 'u8 :initial-element 0))
+(defvar *nxsw-tx-bd* (make-array 32 :element-type 'u8 :initial-element 0))
+(defvar *nxsw-tx-bl* (make-array 32 :element-type 'u8 :initial-element 0))
+(defvar *nxsw-tx-srgb* (make-array 32 :element-type 'u8 :initial-element 0))
+(defvar *nxsw-tx-level* (make-array 512 :element-type 'u64 :initial-element 0) "each unit's 16 levels' GPU addresses")
+(defvar *nxsw-tx-face* (make-array 32 :element-type 'u64 :initial-element 0) "the bytes from a face to the next")
 ;; a worker's last sample: a program asks for its four components one by one. 7 words of what was asked, 1 when valid, 4 of
 ;; the answer
 (defvar *nxsw-memo* (make-array 384 :element-type 'u32 :initial-element 0))
@@ -239,7 +239,7 @@
 
 (defun nxsw-textures-drop ()
   "no unit is a stage's: neither the shared snapshot of the engine's units, which are the last draw's, nor the other stage's"
-  (dotimes (u 20) (setf (aref present::*sw-tx-on* u) 0))
+  (dotimes (u 32) (setf (aref present::*sw-tx-on* u) 0))
   (dotimes (w 32) (setf (aref *nxsw-memo* (+ (* 12 w) 7)) 0))
   nil)
 
@@ -328,14 +328,14 @@
   "component K of the texture that HANDLE names; an array's and a depth compare's are not sampled yet (0)"
   (declare (type u8 k dim lod-kind flags) (type u32 handle x y z ref lod) (ignorable ref))
   (when (/= flags 0) (present::sw-note (par-worker) present::+sw-r-tex-op+) (return-from core::shade-tex-sample 0))
-  (let ((m (* 12 (par-worker))) (u 20))
+  (let ((m (* 12 (par-worker))) (u 32))
     (declare (type u32 m u))
     (unless (and (= (aref *nxsw-memo* (+ m 7)) 1) (= (aref *nxsw-memo* m) handle) (= (aref *nxsw-memo* (+ m 1)) x)
                  (= (aref *nxsw-memo* (+ m 2)) y) (= (aref *nxsw-memo* (+ m 3)) z) (= (aref *nxsw-memo* (+ m 4)) lod)
                  (= (aref *nxsw-memo* (+ m 5)) lod-kind) (= (aref *nxsw-memo* (+ m 6)) dim))
-      (dotimes (i 20)
+      (dotimes (i 32)
         (when (and (= (aref present::*sw-tx-on* i) 1) (= (aref *nxsw-tx-handle* i) handle)) (setq u i) (return)))
-      (when (= u 20) (present::sw-note (par-worker) present::+sw-r-tex-op+) (return-from core::shade-tex-sample 0))
+      (when (= u 32) (present::sw-note (par-worker) present::+sw-r-tex-op+) (return-from core::shade-tex-sample 0))
       (let ((v (present:present-sw-sample-3d u (bits-f32 x) (if (= dim (gfx-code shade-dim dim-1d)) 0.5 (bits-f32 y))   ; the middle of the one row
                                              (bits-f32 z)
                                              lod-kind lod (vec4-bits 0 0 0 0) (vec4-bits 0 0 0 0))))
@@ -374,7 +374,7 @@
             (when (= how 1) (setf (aref present:*sw-varying-interp* k) (gfx-code shade-interp flat))))))))
   (nxsw-load-stage-cbs gfx 0)
   (nxsw-textures-drop)
-  (nxsw-textures-take gfx *nxsw-vs-code* 0 16 4 (if (= *nxsw-vs-prefix* 0) 0 (nxsw-textures-take gfx *nxsw-vs-prefix* 0 16 4 0)))
+  (nxsw-textures-take gfx *nxsw-vs-code* 0 28 4 (if (= *nxsw-vs-prefix* 0) 0 (nxsw-textures-take gfx *nxsw-vs-prefix* 0 28 4 0)))
   (present::present-sw-programs-ready)
   1)
 
@@ -383,7 +383,7 @@
   (declare (type gfx gfx))
   (nxsw-load-stage-cbs gfx 4)
   (nxsw-textures-drop)
-  (nxsw-textures-take gfx *nxsw-fs-code* 4 0 16 0)
+  (nxsw-textures-take gfx *nxsw-fs-code* 4 0 28 0)
   nil)
 
 (defun present:present-sw-texture-back (u)

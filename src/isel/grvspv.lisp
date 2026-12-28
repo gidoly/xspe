@@ -381,7 +381,7 @@
 (defparameter *gs-stage* (gfx-code shade-stage compute) "current stage (shade-stage code)")
 (defparameter *gs-nan-preserve* 1 "1: emit SignedZeroInfNanPreserve for f32 when *GS-FLOAT* is 1")
 (defparameter *gs-denorm-preserve* 1 "1: emit DenormPreserve for f32 when *GS-FLOAT* is 1")
-(defparameter *gs-img-base* 20 "first binding number of 4-component typed storage images")
+(defparameter *gs-img-base* 32 "first binding number of 4-component typed storage images")
 (defparameter *gs-cbank-set* 1 "descriptor set for constant bank Uniform blocks")
 
 (defun gs-refuse (why kind)
@@ -795,7 +795,7 @@
             (declare (type u32 img ptr var))
             (isa.spirv:spv-op m isa.spirv::OpCapability 'isa.spirv::InputAttachment)
             (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::DescriptorSet 0)
-            (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::Binding 20)
+            (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::Binding 32)
             (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::InputAttachmentIndex 0)
             (setq *gs-color-in-img* img *gs-color-in-var* var)
             (setf (sif-reads-color *gs-iface*) 1)))
@@ -966,7 +966,7 @@
                     (if (= ms 1) 8 0))))
     (declare (type u32 fl))
     (when (/= (aref *gs-smp-var* unit) 0)
-      (when (and (= *gs-spvxl* 1) (< unit 20)
+      (when (and (= *gs-spvxl* 1) (< unit 32)
                  (or (/= (aref (sif-sampler-dim f) unit) dim)
                      (/= (logand (aref (sif-sampler-flags f) unit)
                                  (logior +shade-sample-shadow+ +shade-sample-array+ 8))
@@ -997,7 +997,7 @@
           (isa.spirv:spv-op m isa.spirv::OpDecorate v 'isa.spirv::Binding unit)
           (setf (aref *gs-smp-var* unit) v (aref *gs-smp-type* unit) si (aref *gs-smp-img* unit) img
                 (sif-sampler-used f) (logior (sif-sampler-used f) (ash 1 unit)))
-          (when (< unit 20)
+          (when (< unit 32)
             (setf (aref (sif-sampler-dim f) unit) dim
                   (aref (sif-sampler-flags f) unit) fl)))))
     (isa.spirv:spv-op m isa.spirv::OpLoad (aref *gs-smp-type* unit) :new (aref *gs-smp-var* unit))))
@@ -2054,7 +2054,7 @@
   (declare (type u32 stage))
   (grvspv-compile-stage-raw stage *gs-spec-wg* *gs-spec-wg-id* *gs-spec-wg-default*))
 
-(defun grvspv-compile-iface (stage &key (sb-set 0) (sb-base 0) (sb-readonly 1) (img-set 0) (img-base 20)
+(defun grvspv-compile-iface (stage &key (sb-set 0) (sb-base 0) (sb-readonly 1) (img-set 0) (img-base 32)
                                         (lds-dwords 0) (local-x 0) (local-y 0) (local-z 0)
                                         (nan-preserve 0) (allow-fpow 0))
   "lower the active grv graph using *GS-IFACE* with explicit binding/stage knobs -> words in *GS-WORDS*, or 0"
@@ -2149,7 +2149,7 @@
            (dotimes (i 32)
              (setf (aref (isa.spirv::sps-in-var sh) i) (aref *gs-in-var* i)
                    (aref (isa.spirv::sps-out-var sh) i) (aref *gs-out-var* i)))
-           (dotimes (i 20)
+           (dotimes (i 32)
              (setf (aref (isa.spirv::sps-sampler-var sh) i) (aref *gs-smp-var* i)
                    (aref (isa.spirv::sps-sampler-type sh) i) (aref *gs-smp-type* i)
                    (aref (isa.spirv::sps-image-type sh) i) (aref *gs-smp-img* i))))

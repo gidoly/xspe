@@ -120,8 +120,8 @@
       (progs-set-unit p1 0 #x00010002)
       (dotimes (u (+progs-units+)) (progs-set-unit p0 u (+ #x100 u)))
       (check "progs two-program unit isolation"
-             (list (+progs-units+) (progs-unit p0 0) (progs-unit p0 19) (progs-unit p1 0))
-             '(20 #x100 #x113 #x00010002)))
+             (list (+progs-units+) (progs-unit p0 0) (progs-unit p0 31) (progs-unit p1 0))
+             '(32 #x100 #x11F #x00010002)))
 
     ;; 4. Partial span: 4 pages where only page #x31 is read -> 1 bumped, 3 skipped
     (texcache-range-now #x31000 64)

@@ -38,6 +38,13 @@ int main(void)
 	assert(plan(&small, 64 * MIB, 4) < 0);
 	assert(plan(&small, 0, 4) < 0);
 	{
+		struct vkp_capacity wide;
+		assert(VKP_TEXTURE_SLOTS == 32);
+		assert(vkp_capacity_for(&wide, 24576 * MIB, 24576 * MIB, 12288 * MIB, 32 * MIB, 256, 128, 512,
+			64, 64, 8, 8, 4096) == 0);
+		assert(wide.textures == 32);
+	}
+	{
 		size_t c0 = 4u, c1 = (size_t)(UINT32_MAX / 2u) + 1u;
 		assert(!(c0 > (size_t)(UINT32_MAX / 2u) || c0 * 2u > SIZE_MAX / sizeof(void *)));
 		assert(c1 > (size_t)(UINT32_MAX / 2u));

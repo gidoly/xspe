@@ -134,7 +134,7 @@
   (dotimes (i (present-clear-fs-slots))
     (setf (aref (pr-cfs-lib p) i) 0 (aref (pr-cfs-fn p) i) 0))
   (setf (pr-tex-mask p) 0)
-  (dotimes (i 20)
+  (dotimes (i 32)
     (setf (aref (pr-tex-views p) i) 0 (aref (pr-tex-samplers p) i) 0))
   (present-stage-invalidate)
   nil)
@@ -1237,10 +1237,22 @@
         (when (/= databuf 0)
           (mtl-emit-argument-buffer a (pr-arg-table p) isa.air::+air-data-buffer-slot+ databuf)
           (mtl-emit-argument-buffer a (pr-arg-table-vs p) isa.air::+air-data-buffer-slot+ databuf)))
-      (let ((texmask (pr-tex-mask p)))
-        (when (/= texmask 0)
-          (mtl-emit-argument-table-entries a (pr-arg-table p) (logand texmask #xFFFF)
-                                           (pr-tex-views p) (pr-tex-samplers p))))
+      (let ((texmask (pr-tex-mask p))
+            (views (pr-tex-views p))
+            (smps (pr-tex-samplers p)))
+        (when (/= (logand texmask #xFFFF) 0)
+          (mtl-emit-argument-table-entries a (pr-arg-table p) (logand texmask #xFFFF) views smps))
+        ;; Remap VS texture units (Maxwell 28..31, RSX 16..19) to slots 0..3 within Metal's 16-sampler limit.
+        (dotimes (u 4)
+          (let ((src (cond ((logbitp (+ 28 u) texmask) (+ 28 u))
+                           ((logbitp (+ 16 u) texmask) (+ 16 u))
+                           (t 32))))
+            (declare (type u32 src))
+            (when (< src 32)
+              (isa.mtl::host-mtl-4-argument-table-set-texture-at-index
+               (pr-arg-table-vs p) (isa.mtl::host-mtl-resource-gpu-id (aref views src)) u)
+              (isa.mtl::host-mtl-4-argument-table-set-sampler-state-at-index
+               (pr-arg-table-vs p) (isa.mtl::host-mtl-resource-gpu-id (aref smps src)) u)))))
       (isa.mtl::host-mtl-4-render-command-encoder-set-argument-table-at-stages
        enc (pr-arg-table-vs p) (mtl-value MTLRenderStageVertex))
       (isa.mtl::host-mtl-4-render-command-encoder-set-argument-table-at-stages

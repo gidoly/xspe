@@ -288,8 +288,8 @@
     ;; 8. Program loaded from the disk cache IS tracked for constant-bank folding
     (let* ((addr-disk #x80003000)
            (key-disk #x44556677)
-           (units (make-array 20 :element-type 'u32 :initial-element #xFFFFFFFF))
-           (bindless (make-array 20 :element-type 'u64 :initial-element 0))
+           (units (make-array 32 :element-type 'u32 :initial-element #xFFFFFFFF))
+           (bindless (make-array 32 :element-type 'u64 :initial-element 0))
            (src-payload (make-array 1048576 :element-type '(unsigned-byte 8) :initial-element 0))
            (dst-payload (make-array 1048576 :element-type '(unsigned-byte 8) :initial-element 0))
            (packed 0)

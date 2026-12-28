@@ -167,22 +167,22 @@
         (vk-read a VkImageView out)
         0)))
 
-;; The shader ABI reserves 20 bindings. A smaller layout keeps the same
+;; The shader ABI reserves 32 bindings. A smaller layout keeps the same
 ;; attachment/storage indices, with a gap after the last available sampler.
 (declaim (type u32 *vk-texture-bindings*))
-(defparameter *vk-texture-bindings* 20)
+(defparameter *vk-texture-bindings* 32)
 
 (defun vk-texture-writes (a mask views samplers layouts color-view &optional (sto-mask 0) sto-views)
   "-> the VkWriteDescriptorSet (in A) of the combined image samplers of the
    bindings in MASK (bit b: binding b): VIEWS, SAMPLERS and image LAYOUTS
-   (VkImageLayout) per binding; with COLOR-VIEW not 0, binding 20, the
+   (VkImageLayout) per binding; with COLOR-VIEW not 0, binding 32, the
    input attachment of the colour attachment read in place; and with STO-MASK
-   not 0, storage images at bindings 21..28 from STO-VIEWS. Their set left to
+   not 0, storage images at bindings 33..40 from STO-VIEWS. Their set left to
    who writes them; 0 when there is none or A is full"
   (declare (type vk-arena a) (type u32 mask sto-mask) (type (unsigned-byte 64) color-view)
-           (type (simple-array (unsigned-byte 64) (20)) views samplers)
-           (type (simple-array (unsigned-byte 32) (20)) layouts))
-  (when (/= (ash mask (- *vk-texture-bindings*)) 0)
+           (type (simple-array (unsigned-byte 64) (32)) views samplers)
+           (type (simple-array (unsigned-byte 32) (32)) layouts))
+  (when (and (< *vk-texture-bindings* 32) (/= (ash mask (- *vk-texture-bindings*)) 0))
     (return-from vk-texture-writes 0))
   (let* ((sm (logand sto-mask #xFF))
          (n (+ (logcount mask) (if (= color-view 0) 0 1) (logcount sm)))
@@ -192,7 +192,7 @@
     (declare (type u32 sm n k))
     (when (or (= n 0) (= (vka-overflow a) 1))
       (return-from vk-texture-writes 0))
-    (dotimes (b 20)
+    (dotimes (b 32)
       (when (logbitp b mask)
         (let ((info (vk-elt VkDescriptorImageInfo infos k)))
           (vk-set a VkDescriptorImageInfo info
@@ -207,7 +207,7 @@
         (vk-set a VkDescriptorImageInfo info :sampler 0 :image-view color-view
                 :image-layout (vk-value VK_IMAGE_LAYOUT_GENERAL))
         (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
-                :dst-binding 20 :descriptor-count 1
+                :dst-binding 32 :descriptor-count 1
                 :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT) :p-image-info info)
         (setq k (+ k 1))))
     (when (and (/= sm 0) sto-views)
@@ -219,7 +219,7 @@
               (vk-set a VkDescriptorImageInfo info :sampler 0 :image-view (aref sv s)
                       :image-layout (vk-value VK_IMAGE_LAYOUT_GENERAL))
               (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
-                      :dst-binding (+ 21 s) :descriptor-count 1
+                      :dst-binding (+ 33 s) :descriptor-count 1
                       :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) :p-image-info info)
               (setq k (+ k 1)))))))
     writes))
@@ -255,10 +255,16 @@
 (defmacro vk-emit-descriptors (a cb layout device pool set-layout n writes)
   "set 0's descriptors, N of WRITES, for the next draws (gfx DESCRIPTOR), by the cheapest plan the device
    takes (VK-OP-CASE): pushed, or a set written and bound. 1, or 0 when none could be made"
-  `(vk-op-case descriptor ()
-     ("vkCmdPushDescriptorSet" (vk-emit-push-descriptors ,a ,cb ,layout ,n ,writes))
-     ("vkCmdBindDescriptorSets" (vk-emit-descriptor-set ,a ,cb ,layout ,device ,pool ,set-layout ,n ,writes))
-     (t 0)))
+  (let ((p (gensym "P")))
+    `(vk-op-case descriptor ()
+       ("vkCmdPushDescriptorSet"
+        (let ((,p ,pool))
+          (declare (type (unsigned-byte 64) ,p))
+          (if (= ,p 0)
+              (vk-emit-push-descriptors ,a ,cb ,layout ,n ,writes)
+              (vk-emit-descriptor-set ,a ,cb ,layout ,device ,p ,set-layout ,n ,writes))))
+       ("vkCmdBindDescriptorSets" (vk-emit-descriptor-set ,a ,cb ,layout ,device ,pool ,set-layout ,n ,writes))
+       (t 0))))
 
 (defun vk-destroy-sampler (device sampler)
   (declare (type (unsigned-byte 64) device sampler))

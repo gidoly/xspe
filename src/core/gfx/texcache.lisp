@@ -543,10 +543,10 @@
          (texcache-pitch-drop i)
          i)))))
 
-(defconstant +texcache-pin-max+ 32)
-(declaim (type (simple-array (unsigned-byte 32) (32)) *texcache-pin-img*)
+(defconstant +texcache-pin-max+ 64)
+(declaim (type (simple-array (unsigned-byte 32) (64)) *texcache-pin-img*)
          (type (unsigned-byte 32) *texcache-pin-n*))
-(defvar *texcache-pin-img* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *texcache-pin-img* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *texcache-pin-n* 0)
 
 (defun texcache-pin-reset ()

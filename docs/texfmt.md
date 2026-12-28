@@ -26,7 +26,7 @@ registry, and a matcher picks the cheapest way from one to the other.
 | `src/lib/texfmt/bc.lisp` | BC1 to BC7 and E5B9G9R9 block decoders ([KHDF13], [SCARLETNX]) |
 | `src/lib/texfmt/astc.lisp` | ASTC LDR block decoder for every 2D footprint 4x4 to 12x12 ([KHDF13], [ASTC], [SCARLETNX]) |
 | `src/lib/texfmt/etc.lisp` | ETC2 and EAC block decoders ([KHDF13], [SCARLETNX]) |
-| `src/core/gfx/gfx.lisp` | the abstract `texture` and `sampler` groups (20 units), their enums; formats as canonical codes |
+| `src/core/gfx/gfx.lisp` | the abstract `texture` and `sampler` groups (32 units), their enums; formats as canonical codes |
 | `src/isa/rsx/format.lisp` | the RSX's texture, vertex array and surface formats |
 | `src/isa/rsx/texture.lisp` | NV4097 texture units decoded into the abstract state; where levels, faces and texels lie |
 | `src/dev/gpu/nvgpu/fmtgfx.lisp` | the Maxwell GPU's colour, depth, vertex and TIC texture formats (including BC1 to BC7, ASTC 4x4 to 12x12, Y8_VIDEO, E5B9G9R9) |
@@ -191,7 +191,7 @@ anisotropy, compare, border colour (custom where the device has it).
   the target's image (moved to a sampled layout, back to an attachment when
   rendered to), never a stale upload.
 * **Views** (2048) and **samplers** (128) are cached by their parameters.
-* **Bindings**: set 0 of the pipeline layout, 20 combined image samplers
+* **Bindings**: set 0 of the pipeline layout, 32 combined image samplers
   pushed per draw, or written to a set of the frame's pool and bound where
   the build has no `VK_KHR_push_descriptor` (binding u = unit u: 0..15
   fragment, 16..19 vertex); an unset unit gets a 1 x 1 (0, 0, 0, 0) dummy

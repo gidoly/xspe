@@ -2625,7 +2625,7 @@
       (dotimes (dt 3)
         (let ((rng (case dt (0 srv-rng) (1 smp-rng) (otherwise uav-rng)))
               (rtype (case dt (0 0) (1 3) (otherwise 1)))
-              (ndesc (if (= dt 2) 16 20)))
+              (ndesc (if (= dt 2) 16 +present-tex-units+)))
           (declare (type u64 rng) (type u32 rtype ndesc))
           (dx12-set ar "Dx12DescriptorRangeDesc" rng
                     :range-type rtype :num-descriptors ndesc

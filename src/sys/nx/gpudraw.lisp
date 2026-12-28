@@ -1263,7 +1263,7 @@
   (declare (type present:present p) (type (unsigned-byte 32) ch e0 capable))
   (let ((mask 0) (gfx *mx-gfx*))
     (declare (type (unsigned-byte 32) mask))
-    (dotimes (u 20)
+    (dotimes (u 32)
       (let ((word (present::progs-unit e0 u)))
         (declare (type (unsigned-byte 32) word))
         (when (and (/= word #xFFFFFFFF)
@@ -1556,14 +1556,14 @@
                      :unit-fn one-unit)))
           (declare (type (unsigned-byte 32) why))
           (when (/= why 0) (return-from mx-vk-units why))
-          ;; Stage any TCS/TES texture units (units 16..19); refuse on binding collision with VS/FS/other tess stage.
+          ;; Stage any TCS/TES texture units (units 28..31); refuse on binding collision with VS/FS/other tess stage.
           (let ((e2 (aref *mx-vk-entry* 2)) (e3 (aref *mx-vk-entry* 3)) (none (present::+progs-entries+))
                 (has-fs (and (< e1 (present::+progs-entries+))
                              (/= (gfx-ref *mx-gfx* program (gfx-code shade-stage fragment) identity) 0))))
             (declare (type (unsigned-byte 32) e2 e3 none))
             (when (or (< e2 none) (< e3 none))
               (dotimes (u 4)
-                (let* ((slot (+ 16 u))
+                (let* ((slot (+ 28 u))
                        (w0 (present::progs-unit e0 slot))
                        (w1 (if has-fs (present::progs-unit e1 slot) #xFFFFFFFF))
                        (w2 (if (< e2 none) (present::progs-unit e2 slot) #xFFFFFFFF))
@@ -1677,17 +1677,15 @@
   nil)
 
 (defun mx-vk-high-units-ok-p (p ch ev ef)
-  "1 unless the fragment program of entry EF samples a unit 16..19 that the draw cannot give it: the vertex program
-   of entry EV samples the same binding, or the texture is an integer one (the unit kinds of the program key stop
-   at 16, so the module reads floats)"
-  (declare (type present:present p) (type (unsigned-byte 32) ch ev ef))
-  (dotimes (k 4 1)
+  "1 unless the fragment program of entry EF samples an integer texture on units 16..27
+   (the unit kinds of the program key stop at 16, so the module reads floats)"
+  (declare (type present:present p) (type (unsigned-byte 32) ch ev ef) (ignore ev))
+  (dotimes (k 12 1)
     (let* ((u (+ 16 k))
            (word (present::progs-unit ef u)))
       (declare (type (unsigned-byte 32) u word))
       (when (and (/= word #xFFFFFFFF)
-                 (or (/= (present::progs-unit ev u) #xFFFFFFFF)
-                     (/= (mx-vk-unit-numeric-kind p ch (gfx-code shade-stage fragment) ef u word) 0)))
+                 (/= (mx-vk-unit-numeric-kind p ch (gfx-code shade-stage fragment) ef u word) 0))
         (return-from mx-vk-high-units-ok-p 0)))))
 
 (defparameter *mx-vk-so-slots* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 16))
@@ -1885,7 +1883,7 @@
                                        1 0))
           (when (and (not no-fs) (= (mx-vk-high-units-ok-p p ch ev (aref *mx-vk-entry* 1)) 0))
             (when (mx-say-once 60)
-              (say 0 "maxwell: a draw is not drawn: its fragment program needs a texture unit of 16 to 19 that it cannot have"))
+              (say 0 "maxwell: a draw is not drawn: its fragment program needs a texture unit of 16 to 27 that it cannot have"))
             (return-from mx-vk-draw (mx-vk-unshaded p 7)))
           ;; the data block first: its window takes 16 MiB of a chunk, the textures' uploads less
           (when (= (mx-vk-data p) 0) (return-from mx-vk-draw (mx-vk-unshaded p 5)))
@@ -1955,13 +1953,19 @@
                                               ;; Refuse same-image sampled+storage aliasing (VUID-08600).
                                               (when (and (= alias 0) (logbitp s fs-tu)) (setq alias 1))
                                               (when (and (= alias 0) (/= sa 0))
-                                                (dotimes (u 20)
-                                                  (when (and (/= u s) (/= (gfx-ref *mx-gfx* texture u address) 0)
-                                                             (= (gfx-ref *mx-gfx* texture u address) sa)
-                                                             (or (and (< u 8) (logbitp u fs-tu))
-                                                                 (and (>= u 8) (< u 16) (/= (present::progs-unit ef1 u) #xFFFFFFFF))
-                                                                 (and (>= u 16) (/= (present::progs-unit ev u) #xFFFFFFFF))))
-                                                    (setq alias 1))))
+                                                (let ((etcs (aref *mx-vk-entry* 2)) (etes (aref *mx-vk-entry* 3))
+                                                      (none (present::+progs-entries+)))
+                                                  (declare (type (unsigned-byte 32) etcs etes none))
+                                                  (dotimes (u 32)
+                                                    (when (and (/= u s) (/= (gfx-ref *mx-gfx* texture u address) 0)
+                                                               (= (gfx-ref *mx-gfx* texture u address) sa)
+                                                               (or (and (< u 8) (logbitp u fs-tu))
+                                                                   (and (>= u 8) (< u 28) (/= (present::progs-unit ef1 u) #xFFFFFFFF))
+                                                                   (and (>= u 28)
+                                                                        (or (/= (present::progs-unit ev u) #xFFFFFFFF)
+                                                                            (and (/= tcs 0) (< etcs none) (/= (present::progs-unit etcs u) #xFFFFFFFF))
+                                                                            (and (/= tes 0) (< etes none) (/= (present::progs-unit etes u) #xFFFFFFFF))))))
+                                                      (setq alias 1)))))
                                               (if (/= alias 0)
                                                   (progn (setq sto-ok 0) (return))
                                                   (progn

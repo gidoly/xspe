@@ -105,7 +105,7 @@
 (defun mx-comp-load-code64 (code dst cap) (declare (ignore code dst cap)) 4)
 (defun mx-program-hash (b wb a wa) (declare (ignore wb a wa)) (logxor b #x12345))
 (defun mx-vk-unshaded (p why) (declare (ignore p why)) nil)
-(defun mx-vk-stage-unit-range (stage) (declare (ignore stage)) (values 0 16))
+(defun mx-vk-stage-unit-range (stage) (if (= stage (gfx-code shade-stage vertex)) (values 28 4) (values 0 28)))
 (defun mx-vk-unit (p ch stage idx u w) (declare (ignore p ch stage idx u w)) 0)
 (defun mx-comp-install-cbufs (ch) (declare (ignore ch)) nil)
 (defun mx-comp-restore-cbufs (ch) (declare (ignore ch)) nil)

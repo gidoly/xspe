@@ -14,7 +14,7 @@ int main(void)
 	unsigned tier, gib;
 	for (tier = 1; tier <= 3; ++tier) {
 		for (gib = 2; gib <= 16; gib *= 8) {
-			struct present_limits p = present_dx_limits((uint64_t)gib << 30, tier, 512, 256, 2048, 256, 20);
+			struct present_limits p = present_dx_limits((uint64_t)gib << 30, tier, 512, 256, 2048, 256, 32);
 			printf("(check-dx %u %u %u %u %u %u %u %u %u %llu %u %u %u %u %u %u %u %u)\n",
 			       tier, gib, p.upload, p.images, p.frames, p.tex_stage, p.writeback, p.ssbo, p.cs_cb,
 			       (unsigned long long)p.pool_bytes, p.pool_count, p.pso_bytes, p.extra_srv, p.extra_cbv,

@@ -448,6 +448,17 @@
 (chk "span-lin" (= (mxgfx-target-span 1280 720 5120 (gfx-code texture-layout linear) 0 4) (* 5120 720)))
 (chk "span-bl" (> (mxgfx-target-span 1280 720 5120 (gfx-code texture-layout block-linear) 4 4) 0))
 
+;; 32-unit stage ranges (FS 0..27, VS 28..31) & full 56-bit FS / 8-bit VS tex-types key discrimination
+(multiple-value-bind (fb fc) (mxgfx-stage-unit-range (gfx-code shade-stage fragment))
+  (multiple-value-bind (vb vc) (mxgfx-stage-unit-range (gfx-code shade-stage vertex))
+    (chk "stage-unit-range-32" (and (= fb 0) (= fc 28) (= vb 28) (= vc 4)))))
+(chk "prog-key-fs-unit24"
+     (/= (mxgfx-prog-key (gfx-code shade-stage fragment) #x1234 0)
+         (mxgfx-prog-key (gfx-code shade-stage fragment) #x1234 (ash 1 48))))
+(chk "prog-key-vs-unit29"
+     (/= (mxgfx-prog-key (gfx-code shade-stage vertex) #x1234 0)
+         (mxgfx-prog-key (gfx-code shade-stage vertex) #x1234 (ash 1 58))))
+
 ;; Program hashing
 (gput +shader-b+ #x11223344)
 (gput (+ +shader-b+ 4) #x55667788)
@@ -1001,10 +1012,12 @@
   (multiple-value-bind (vb vc) (mxgfx-stage-unit-range (gfx-code shade-stage vertex))
     (multiple-value-bind (fb fc) (mxgfx-stage-unit-range (gfx-code shade-stage fragment))
       (chk "wave8-stage-unit-range"
-           (and (= vb 16) (= vc 4) (= fb 0) (= fc 16)))))
+           (and (= vb 28) (= vc 4) (= fb 0) (= fc 28)))))
   (chk "wave8-prog-and-tex-keys"
-       (and (= (mxgfx-prog-key (gfx-code shade-stage vertex) #x1234 (ash #x5A 32)) #x5A00001234)
-            (= (mxgfx-prog-key (gfx-code shade-stage fragment) #x1234 #xABCD) #xABCD1234)
+       (and (/= (mxgfx-prog-key (gfx-code shade-stage vertex) #x1234 (ash #x5A 56))
+                (mxgfx-prog-key (gfx-code shade-stage vertex) #x1234 0))
+            (/= (mxgfx-prog-key (gfx-code shade-stage fragment) #x1234 #xABCD)
+                (mxgfx-prog-key (gfx-code shade-stage fragment) #x1234 0))
             (= (mxgfx-part-words 2 9) 36)
             (= (mxgfx-pack-unit-word #x12 3 2) #x02030012)
             (= (mxgfx-tex-dim-kind nil nil) 0)
@@ -1409,5 +1422,13 @@
   (dev.gpu.nvgpu:mx-3d-method +ch+ (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-api-mandated-early-z) 0 1)
   (dev.gpu.nvgpu:mx-derive-tests +ch+ mg)
   (chk "early-z-off" (= (gfx-ref mg depth early-z) 0)))
+
+;; TCS/TES mxgfx-prog-key mixes high tex-types bits (56..63, units 28..31)
+(chk "mxgfx-prog-key-tcs-u29"
+     (/= (isel::mxgfx-prog-key (gfx-code shade-stage tess-control) #x1234 0)
+         (isel::mxgfx-prog-key (gfx-code shade-stage tess-control) #x1234 (ash 1 58))))
+(chk "mxgfx-prog-key-tes-u29"
+     (/= (isel::mxgfx-prog-key (gfx-code shade-stage tess-eval) #x1234 0)
+         (isel::mxgfx-prog-key (gfx-code shade-stage tess-eval) #x1234 (ash 1 58))))
 
 (format t "isel_mxgfx: ~D checks, ~D fails~%" *checks* *fails*)

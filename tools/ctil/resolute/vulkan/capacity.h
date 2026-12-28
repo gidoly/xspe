@@ -5,7 +5,7 @@
 #define XSPE_VK_CAPACITY_H
 #include <stdint.h>
 
-enum { VKP_CHUNK_SLOTS = 8, VKP_TEXTURE_SLOTS = 20, VKP_IMAGE_SLOTS = 4096 };
+enum { VKP_CHUNK_SLOTS = 8, VKP_TEXTURE_SLOTS = 32, VKP_IMAGE_SLOTS = 4096 };
 
 struct vkp_capacity {
 	uint64_t pool_bytes;

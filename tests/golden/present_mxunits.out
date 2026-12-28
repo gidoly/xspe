@@ -1,17 +1,17 @@
-vertex units from 16
+vertex units from 28
 vertex units 4
 fragment units from 0
-fragment units 20
+fragment units 28
 maxwell: a compare function 0x0000 is no value the class header names: using always
 18 fragment units: drawn 1, refused for a unit 0, corner copies 0, pixel FF121188
+22 fragment units: drawn 1, refused for a unit 0, corner copies 0, pixel FF641188
 16, and one of the vertex stage: drawn 1, refused for a unit 0, corner copies 0, pixel FF000088
 maxwell: a non-square cube texture is not made (counted)
-maxwell: a draw is not drawn: its fragment program needs a texture unit of 16 to 19 that it cannot have
+18, and one of the vertex stage: drawn 1, refused for a unit 0, corner copies 0, pixel FF121188
+maxwell: a draw is not drawn: its fragment program needs a texture unit of 16 to 27 that it cannot have
 maxwell: a draw is not drawn: a program of it is not translated to SPIR-V (counted by reason)
-18, and one of the vertex stage: drawn 0, refused for a unit 1, corner copies 0, pixel FF000000
-maxwell: a texture whose host format needs a repack is not made yet (counted)
-an integer texture on unit 17: drawn 0, refused for a unit 1, corner copies 0, pixel FF000000
+an integer texture on unit 21: drawn 0, refused for a unit 1, corner copies 0, pixel FF000000
 a target's corner on unit 17: drawn 1, refused for a unit 0, corner copies 1, pixel FF401188
 and after a clear of the target: drawn 1, refused for a unit 0, corner copies 1, pixel FF801188
 corners read in place 0
-unshaded 2
+unshaded 1

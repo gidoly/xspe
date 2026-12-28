@@ -17,13 +17,14 @@ ok apply-meta corner
 ok apply-meta unit 0
 ok apply-meta unit 4
 ok apply-meta bindless 4
+ok unpack high units >= 20 round-trip
 ok unpack rejects truncated header
 ok unpack rejects truncated payload
 ok unpack rejects trailing garbage
 ok unpack rejects too-small dst-cap
 ok unpack rejects bad version
-ok unpack rejects nunits > 20
-ok pack rejects nunits > 20
+ok unpack rejects nunits > 32
+ok pack rejects nunits > 32
 ok pack rejects zero payload
 ok pack rejects cap too small
 ok disk-load reference miss

@@ -1721,7 +1721,7 @@
             *sw-tris* (wrap 32 (+ *sw-tris* *sw-ntri*)))
       (return-from present-sw-draw 1))
     (present-sw-pixels-begin gfx)
-    (dotimes (u 20)
+    (dotimes (u 32)
       (when (= (aref *sw-tx-on* u) 1)
         (present-sw-texture-back u)))
     (dotimes (i *sw-ncolor*) (present-sw-gpu-sync-slot (aref *sw-cslot* i) 0))

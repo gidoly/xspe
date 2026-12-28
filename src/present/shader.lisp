@@ -277,8 +277,8 @@
   "set 0 descriptor writes for a compute dispatch: sampled units of MASK (0..NUNITS-1), then storage images
    (0..NSTO-1 when STO-MASK=0, else bits 0..7 of STO-MASK) at bindings 20+slot -> VkWriteDescriptorSet array"
   (declare (type u32 mask nunits nsto sto-mask)
-           (type (simple-array u64 (20)) samplers views)
-           (type (simple-array u32 (20)) layouts)
+           (type (simple-array u64 (32)) samplers views)
+           (type (simple-array u32 (32)) layouts)
            (type (simple-array u64 (8)) sto-views))
   (let* ((a *present-arena*) (ns (if (/= sto-mask 0) (logcount (logand sto-mask #xFF)) nsto)) (n (+ (logcount mask) ns))
          (writes (vk-alloc a VkWriteDescriptorSet (max n 1))) (infos (vk-alloc a VkDescriptorImageInfo (max n 1)))
@@ -300,7 +300,7 @@
           (vk-set a VkDescriptorImageInfo info :sampler 0 :image-view (aref sto-views s)
                   :image-layout (vk-value VK_IMAGE_LAYOUT_GENERAL))
           (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
-                  :dst-binding (+ 20 s) :descriptor-count 1
+                  :dst-binding (+ 32 s) :descriptor-count 1
                   :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) :p-image-info info)
           (setq k (+ k 1)))))
     writes))

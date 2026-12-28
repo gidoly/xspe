@@ -47,9 +47,9 @@
   (view-count 0 :type u32) (view-next 0 :type u32)
   (dummy 0 :type u32)
   ;; a draw's textures: per binding its view, sampler and layout
-  (views (make-array 20 :element-type 'u64 :initial-element 0) :type (simple-array u64 (20)))
-  (samplers (make-array 20 :element-type 'u64 :initial-element 0) :type (simple-array u64 (20)))
-  (layouts (make-array 20 :element-type 'u32 :initial-element 0) :type (simple-array u32 (20)))
+  (views (make-array 32 :element-type 'u64 :initial-element 0) :type (simple-array u64 (32)))
+  (samplers (make-array 32 :element-type 'u64 :initial-element 0) :type (simple-array u64 (32)))
+  (layouts (make-array 32 :element-type 'u32 :initial-element 0) :type (simple-array u32 (32)))
   ;; a compute dispatch's storage images and buffer upload offsets
   (sto-image (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
   (sto-target (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))

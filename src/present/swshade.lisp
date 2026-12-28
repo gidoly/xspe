@@ -132,7 +132,7 @@
   (let ((units 0))
     (declare (type u32 units))
     (dotimes (w 32) (setq units (logior units (aref *sw-codec-units* w))) (setf (aref *sw-codec-units* w) 0))
-    (dotimes (u 20) (when (logbitp u units) (sw-codec-name (aref *sw-tx-format* u)))))
+    (dotimes (u 32) (when (logbitp u units) (sw-codec-name (aref *sw-tx-format* u)))))
   (dotimes (w 32)
     (dotimes (i 16)
       (when (= (aref *sw-notes* (+ (* 16 w) i)) 1)
@@ -411,11 +411,11 @@
 ;;; ---- the texture units, taken when a draw begins ------------------------------------------------------
 
 (defmacro define-sw-units (&rest specs)
-  "an array of 20 for each (name type)"
+  "an array of 32 for each (name type)"
   `(progn
      ,@(loop for (name type) in specs
-             nconc `((declaim (type (simple-array ,type (20)) ,name))
-                     (defvar ,name (make-array 20 :element-type ',type :initial-element ,(if (eq type 'single-float) 0.0 0)))))))
+             nconc `((declaim (type (simple-array ,type (32)) ,name))
+                     (defvar ,name (make-array 32 :element-type ',type :initial-element ,(if (eq type 'single-float) 0.0 0)))))))
 
 (define-sw-units
   (*sw-tx-on* u8) (*sw-tx-kind* u8) (*sw-tx-format* u32) (*sw-tx-address* u32) (*sw-tx-layout* u8)
@@ -479,7 +479,7 @@
 (defun sw-textures-take (gfx)
   "a snapshot of the state's texture units, for the workers"
   (declare (type gfx gfx))
-  (dotimes (u 20) (sw-texture-take gfx u))
+  (dotimes (u 32) (sw-texture-take gfx u))
   nil)
 
 (defun sw-unorm8 (f)
@@ -718,9 +718,9 @@
   "unit U sampled at (S, T, R) (2D, cube, or 3D), the level of detail of LOD-KIND (a shade-lod code)
    and LOD (a float's bits) or the gradients DX DY -> a vec4 (bits)"
   (declare (type u8 u lod-kind) (type single-float s tt r) (type u32 lod) (type vec4 dx dy))
-  (when (or (>= u 20) (= (aref *sw-tx-on* u) 0) (= (aref *sw-tx-bytes* u) 0))
+  (when (or (>= u 32) (= (aref *sw-tx-on* u) 0) (= (aref *sw-tx-bytes* u) 0))
     (sw-note (par-worker) +sw-r-codec+)
-    (when (and (< u 20) (= (aref *sw-tx-on* u) 1))
+    (when (and (< u 32) (= (aref *sw-tx-on* u) 1))
       (setf (aref *sw-codec-units* (par-worker)) (logior (aref *sw-codec-units* (par-worker)) (ash 1 u))))
     (return-from present-sw-sample-3d (vec4-bits 0 0 0 #x3F800000)))
   (let ((layout (aref *sw-tx-layout* u))

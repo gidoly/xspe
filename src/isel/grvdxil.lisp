@@ -199,7 +199,7 @@
 
 (defconstant +gd-bindings+ 16 "UAV bindings u0 .. u15")
 (defconstant +gd-cbanks+ 20 "Constant buffer bindings b0 .. b19")
-(defconstant +gd-textures+ 20 "Texture SRV/sampler bindings t0/s0 .. t19/s19")
+(defconstant +gd-textures+ 32 "Texture SRV/sampler bindings t0/s0 .. t31/s31")
 (defconstant +gd-io-slots+ 32 "Stage input/output signature slots 0 .. 31")
 (defconstant +gd-slots+ 32768 "Maximum alloca slots per compiled shader")
 (defconstant +gd-unset+ #xFFFFFFFF "Sentinel for unpopulated node vrefs")
@@ -218,11 +218,11 @@
 (defvar *gd-m* (isa.dxil:make-dxil-module))
 (defvar *gd-iface* (make-shade-iface))
 (define-grv-tables u32 +gd-unset+ (*gd-id* :nodes) (*gd-slot-base* :nodes))
-(define-grv-tables u32 0 (*gd-uav* 16) (*gd-cbank* 20) (*gd-srv* 20) (*gd-smp* 20) (*gd-in-sig* 32) (*gd-out-sig* 32) (*gd-prim-sig* 32)
+(define-grv-tables u32 0 (*gd-uav* 16) (*gd-cbank* 20) (*gd-srv* 32) (*gd-smp* 32) (*gd-in-sig* 32) (*gd-out-sig* 32) (*gd-prim-sig* 32)
   (*gd-slots* 32768))
 (define-grv-tables (unsigned-byte 8) 0
-  (*gd-uav-used* 16) (*gd-uav-shape* 16) (*gd-uav-fmt* 16) (*gd-cbank-used* 20) (*gd-tex-shape* 20) (*gd-tex-dim* 20) (*gd-tex-flags* 20)
-  (*gd-tex-has-dim* 20) (*gd-tex-need-smp* 20) (*gd-tex-need-cmp* 20) (*gd-in-mask* 32) (*gd-out-mask* 32) (*gd-prim-mask* 32)
+  (*gd-uav-used* 16) (*gd-uav-shape* 16) (*gd-uav-fmt* 16) (*gd-cbank-used* 20) (*gd-tex-shape* 32) (*gd-tex-dim* 32) (*gd-tex-flags* 32)
+  (*gd-tex-has-dim* 32) (*gd-tex-need-smp* 32) (*gd-tex-need-cmp* 32) (*gd-in-mask* 32) (*gd-out-mask* 32) (*gd-prim-mask* 32)
   (*gd-in-sig-i32* 32) (*gd-out-sig-i32* 32) (*gd-prim-sig-i32* 32))
 (defparameter *grvdxil-why* 0 "0 on success, else refusal reason (1..5 matching *grvspv-why*; 4=buf overflow, 6=table overflow)")
 (defparameter *grvdxil-why-kind* 0)

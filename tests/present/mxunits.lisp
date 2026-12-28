@@ -1,16 +1,15 @@
-;;;; mxunits.lisp - a fragment program's texture units 16 to 19 on the Vulkan presenter (src/sys/nx/gpudraw.lisp).
+;;;; mxunits.lisp - a fragment program's high texture units (16..27) on the Vulkan presenter (src/sys/nx/gpudraw.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Set 0 has 20 bindings. The vertex stage's units are 16 to 19, the fragment stage's 0 to 19, so a fragment program
-;;;; that samples more than 16 textures shares the last four with the vertex program. Texture k is one texel whose red
-;;;; is k + 1; pixel program #x400 reads 18 of them: red the sum of the first 16 (136), green the 17th, blue the 18th.
+;;;; Set 0 has 32 texture bindings. The vertex stage's units are 28 to 31, the fragment stage's 0 to 27, so a fragment
+;;;; program can sample up to 28 textures without colliding with vertex textures. Texture k is one texel whose red is
+;;;; k + 1; pixel program #x400 reads 18 of them (0..17) and #xA00 reads 22 of them (0..21): red the sum of the first
+;;;; 16 (136), green unit 16, blue the last unit (17 or 21).
 ;;;;
-;;;;   1. the 18 units, with a vertex program that samples nothing: drawn
-;;;;   2. a vertex program that takes its w from a texture, and a pixel program of 16 units: drawn, unit 16 is the vertex
-;;;;      stage's
-;;;;   3. that vertex program and the 18 units: both want unit 16, refused
-;;;;   4. an integer texture on unit 17: refused; texture refusal 1 was said before it, and its own message is still said
-;;;;   5. unit 17 is the corner of a render target: a copy, made before the draw's data block, so the draw resolves its
+;;;;   1. 18 units (0..17) and 22 units (0..21), with a vertex program that samples nothing: drawn
+;;;;   2. a vertex program that takes its w from a texture (unit 28), and a pixel program of 16 or 18 units: both drawn
+;;;;   3. an integer texture (A8B8G8R8_UINT) on unit 21: refused by mx-vk-high-units-ok-p (reason 7)
+;;;;   4. unit 17 is the corner of a render target: a copy, made before the draw's data block, so the draw resolves its
 ;;;;      units once (*MX-VK-CORNER-COPY* + 1), and made again when the target was drawn into
 
 (defpackage :present-mxunits-test
@@ -63,14 +62,16 @@
     `(texs :rd ,rd :ra 5 :rb 5 :rd2 255 :offset ,word :swz ,comp :ttype 2 :fp32 1))
 
   (defun mu-pixel (units)
-    "red: the sum of the first 16 units' red; green and blue: the 17th's and the 18th's, or 0"
+    "red: the sum of the first 16 units' red; green: unit 16; blue: last unit (17 or 21), or 0"
     (append (mu-ps-sph)
             (code-words `((mov32i :rd 0 :imm32 0) (mov32i :rd 1 :imm32 0) (mov32i :rd 2 :imm32 0) (mov32i :rd 3 :imm32 #x3F800000)
                           (mov32i :rd 5 :imm32 0)
                           ,@(loop for k below (min units 16)
                                   append (list (fetch 4 k 0) '(fadd-r :rd 0 :ra 0 :rb 4)))
                           ,@(when (> units 16) (list (fetch 1 16 0)))
-                          ,@(when (> units 17) (list (fetch 2 17 0)))
+                          ,@(when (> units 17)
+                              (loop for k from 17 below units
+                                    append (list (fetch 4 k 0) '(fadd-r :rd 2 :ra 2 :rb 4))))
                           (exit)))))
 
   (defun mxunits-programs ()
@@ -86,7 +87,8 @@
                                             (ast :rd 0 :ra 255 :offset #x70 :size 3 :rc 255)
                                             (exit)))))
           (cons #x400 (mu-pixel 18))
-          (cons #x800 (mu-pixel 16)))))
+          (cons #x800 (mu-pixel 16))
+          (cons #xA00 (mu-pixel 22)))))
 
 (defmacro mxunits-put-programs ()
   `(progn ,@(loop for (off . words) in (mxunits-programs)
@@ -145,16 +147,16 @@
   (mxm (mxi set-vertex-stream-a-location-a 0) 0) (mxm (mxi set-vertex-stream-a-location-b 0) #x340000)
   (mxm (mxi set-vertex-stream-limit-a-a 0) 0) (mxm (mxi set-vertex-stream-limit-a-b 0) #x34002F)
   (mxm (mxi set-vertex-attribute-a 0) (logior (ash 1 21) (ash 7 27)))
-  ;; textures 0 to 17 (A8B8G8R8, one texel, pitch 32), header 18 the same texel as unsigned integers (R32), header 19
-  ;; the 6 x 5 corner of the 8 x 8 target at #x400000; sampler 0
-  (dotimes (k 18)
+  ;; textures 0 to 21 (A8B8G8R8, one texel, pitch 32), header 22 Z24S8 sampling stencil (numeric kind 1 on spec via live zeta target),
+  ;; header 23 the 6 x 5 corner of the 8 x 8 target at #x400000; sampler 0
+  (dotimes (k 22)
     (texture-header k #x58D24908 (+ #x382000 (* 32 k)) #x400000 1 1 1)
     (gput (+ #x82000 (* 32 k)) (logior #xFF000000 (+ k 1)))
     (handle k k))
-  (texture-header 18 (logior #xF (ash 4 7) (ash 4 10) (ash 4 13) (ash 4 16) (ash 2 19) (ash 2 22) (ash 2 25) (ash 2 28)) #x382000 #x400000 1 1 1)
-  (texture-header 19 #x58D24908 #x400000 #x600000 0 6 5)
+  (texture-header 22 #x76D24A0E #x420000 #x600000 0 8 8)
+  (texture-header 23 #x58D24908 #x400000 #x600000 0 6 5)
   (gput #x81000 #x92) (gput #x81004 #x51)
-  (mxm #x55D 0) (mxm #x55E #x380000) (mxm #x55F 19)
+  (mxm #x55D 0) (mxm #x55E #x380000) (mxm #x55F 23)
   (mxm #x557 0) (mxm #x558 #x381000) (mxm #x559 0)
   ;; the handles: slot 2 of both stages' groups, which SET_BINDLESS_TEXTURE names
   (mxm (mxi set-constant-buffer-selector-a) #x100) (mxm (mxi set-constant-buffer-selector-b) 0)
@@ -199,12 +201,17 @@
       (progn (host-write-string "SKIP: no Vulkan device") (host-newline))
       (let ((p present:*present*))
         (draw-case p "18 fragment units" #x000 #x400)
+        (draw-case p "22 fragment units" #x000 #xA00)
         (draw-case p "16, and one of the vertex stage" #x200 #x800)
         (mx-vk-tex-refuse *mx-gfx* 0 1)
         (draw-case p "18, and one of the vertex stage" #x200 #x400)
-        (handle 17 18)
-        (draw-case p "an integer texture on unit 17" #x000 #x400)
-        (handle 17 19)
+        (mxm (mxi set-zt-select) 1) (mxm (mxi set-zt-a) 0) (mxm (mxi set-zt-b) #x420000)
+        (mxm (mxi set-zt-format) (mxv :3d set-zt-format v z24s8))
+        (mxm (mxi set-zt-size-a) 8) (mxm (mxi set-zt-size-b) 8) (mxm (mxi set-zt-size-c) 1) (mxm (mxi set-zt-block-size) 0)
+        (mxm (mxi clear-surface) 3) (mxm (mxi set-zt-select) 0)
+        (handle 21 22)
+        (draw-case p "an integer texture on unit 21" #x000 #xA00)
+        (handle 17 23)
         (target #x400000 8 8) (clear 0.25)
         (draw-case p "a target's corner on unit 17" #x000 #x400)
         ;; 80h to the bit: 0.5 lies between two values, and one card takes the lower, another the upper
