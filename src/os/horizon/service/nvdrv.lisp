@@ -669,14 +669,10 @@
   (setq *nv-gpu-look* (+ (clock-now) +nv-gpu-poll+))
   nil)
 
-;; the machinery's hooks (src/core/sched/hooks.lisp) for the GPU thread
+;; the machinery's hooks (src/core/sched/hooks.lisp) for the GPU thread;
+;; os-unit-* dispatch across +nv-gpu-unit+ and +audren-unit+ lives in hooks.lisp.
 (build-case
  (:gpu-thread
-  (defun os-unit-ready-p (u) (declare (type u32 u)) (and (= u +nv-gpu-unit+) (nv-gpu-due-p)))
-  (defun os-unit-recheck (u)
-    (declare (type u32 u))
-    (if (and (= u +nv-gpu-unit+) (or (/= *nv-gpu-busy* 0) (/= *mx-njobs* 0) (/= *nv-stage-njobs* 0))) +nv-gpu-poll+ 0))
-  (defun os-unit-begin (u) (declare (type u32 u)) (when (= u +nv-gpu-unit+) (nv-gpu-turn)) nil)
   ;; the deterministic mode: the turn before each pick; with no thread ready, new work keeps the run going and
   ;; jobs still queued give a deadline
   (defun os-tick () (when (and (not (sched-host-mode-p)) (nv-gpu-due-p)) (nv-gpu-turn)) nil)

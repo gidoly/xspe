@@ -154,20 +154,25 @@
 ;; the renderers: each IAudioRenderer object's parameters and state, by its object index
 (defconstant audren-frame-us 5000)                      ; the DSP's frame, 5 ms
 (defconstant audren-behind-max 10)                      ; frames behind before the clock starts again from now
+(defconstant audren-busy-poll-us 1000)                  ; deadline poll cap while off-thread DSP is in flight
 (defconstant audren-started 0)                          ; GetState's values (ScarletNX's SNX_AUDREN_STARTED)
 (defconstant audren-stopped 1)
+(defconstant +audren-unit+ 1)                           ; dedicated 5 ms audio DSP host thread: unit 1 of sched
 (declaim (type (simple-array (unsigned-byte 8) (128)) *ar-open* *ar-state* *ar-manual* *ar-slot*)
          (type (simple-array (unsigned-byte 32) (128)) *ar-rate* *ar-samples* *ar-mix-buffers* *ar-voices*
                *ar-effects* *ar-sinks* *ar-limit* *ar-drop* *ar-ev* *ar-work*)
          (type (simple-array (unsigned-byte 64) (128)) *ar-work-size* *ar-frames*)
-         (type (unsigned-byte 32) *ar-open-count* *ar-dsp-waiters*)
+         (type (unsigned-byte 32) *ar-open-count* *ar-dsp-waiters* *ar-unit-n* *ar-unit-last-who*)
          (type (unsigned-byte 8) *ar-dsp-busy*)
          (type (simple-array (unsigned-byte 32) (8)) *ar-tick-o* *ar-tick-slot*)
-         (type (unsigned-byte 64) *audren-next*))
+         (type (unsigned-byte 64) *audren-next* *ar-unit-turns*))
 (defparameter *ar-open* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ar-open-count* 0)
 (defparameter *ar-dsp-busy* 0)
 (defparameter *ar-dsp-waiters* 0)
+(defparameter *ar-unit-n* 0)
+(defparameter *ar-unit-last-who* 0)
+(defparameter *ar-unit-turns* 0)
 (declaim (type (simple-array (unsigned-byte 64) (6)) *ar-dsp-wait-mask*))
 (defparameter *ar-dsp-wait-mask* (make-array 6 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *ar-tick-o* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -302,10 +307,117 @@
   "no renderer open, the audio clock from 0"
   (audren-wait-dsp)
   (dotimes (o 128) (setf (aref *ar-open* o) 0 (aref *ar-ev* o) event-max))
-  (setq *ar-open-count* 0 *ar-dsp-busy* 0 *ar-dsp-waiters* 0)
+  (setq *ar-open-count* 0 *ar-dsp-busy* 0 *ar-dsp-waiters* 0
+        *ar-unit-n* 0 *ar-unit-last-who* 0 *ar-unit-turns* 0)
   (sched-wmask-clear *ar-dsp-wait-mask*)
   (ard-reset)
   (setq *audren-next* audren-frame-us)
+  nil)
+
+(defun audren-thread-active-p ()
+  "T when audren 5 ms DSP frames run on the dedicated +AUDREN-UNIT+ host thread
+   (:threads-host active, not --deterministic, and >= 2 runnable host threads)."
+  (and (sched-host-mode-p) (/= (sched-conc-units-default-p) 0)))
+
+(defun audren-wake-if-threaded (o)
+  "Under sched_lock: wake the dedicated audio unit when O is an open non-manual renderer in threaded host mode."
+  (declare (type (unsigned-byte 32) o))
+  (when (and (audren-thread-active-p) (< o obj-max) (= (aref *ar-open* o) 1) (= (aref *ar-manual* o) 0))
+    (sched-unit-wake +audren-unit+))
+  nil)
+
+(defun audren-snapshot-started ()
+  "Under sched_lock: snapshot started non-manual renderers into *AR-TICK-O*/*AR-TICK-SLOT* -> count."
+  (let ((n 0))
+    (declare (type (unsigned-byte 32) n))
+    (when (> *ar-open-count* 0)
+      (let ((seen 0))
+        (declare (type (unsigned-byte 32) seen))
+        (dotimes (o obj-max)
+          (when (= (aref *ar-open* o) 1)
+            (when (and (= (aref *ar-manual* o) 0) (= (aref *ar-state* o) audren-started) (< n ard-slots))
+              (setf (aref *ar-tick-o* n) o
+                    (aref *ar-tick-slot* n) (aref *ar-slot* o))
+              (setq n (+ n 1)))
+            (setq seen (+ seen 1))
+            (when (>= seen *ar-open-count*) (return))))))
+    n))
+
+(defun audren-complete-frame (n now)
+  "Under sched_lock (after DSP busy is released): count rendered frames, signal renderer events,
+   and advance *AUDREN-NEXT* relative to NOW."
+  (declare (type (unsigned-byte 32) n) (type (unsigned-byte 64) now))
+  (dotimes (i n)
+    (let ((o (aref *ar-tick-o* i)))
+      (declare (type (unsigned-byte 32) o))
+      (when (and (= (aref *ar-open* o) 1) (= (aref *ar-manual* o) 0) (= (aref *ar-state* o) audren-started))
+        (setf (aref *ar-frames* o) (wrap 64 (+ (aref *ar-frames* o) 1))))))
+  (when (> *ar-open-count* 0)
+    (let ((seen 0))
+      (declare (type (unsigned-byte 32) seen))
+      (dotimes (o obj-max)
+        (when (= (aref *ar-open* o) 1)
+          (when (= (aref *ar-manual* o) 0)
+            (event-signal (aref *ar-ev* o)))
+          (setq seen (+ seen 1))
+          (when (>= seen *ar-open-count*) (return))))))
+  (setq *audren-next* (+ *audren-next* audren-frame-us))
+  (when (> now (+ *audren-next* (* audren-behind-max audren-frame-us)))
+    (setq *audren-next* (+ now audren-frame-us)))
+  nil)
+
+(defun audren-unit-ready-p ()
+  "Under sched_lock: T when the dedicated audio unit has a 5 ms frame due and DSP is idle."
+  (and (audren-thread-active-p)
+       (> *ar-open-count* 0)
+       (= *ar-dsp-busy* 0)
+       (>= (clock-now) *audren-next*)))
+
+(defun audren-unit-recheck ()
+  "Under sched_lock: microseconds until the next 5 ms audio frame (0 when no renderer is open)."
+  (if (and (audren-thread-active-p) (> *ar-open-count* 0))
+      (let ((now (clock-now)))
+        (declare (type (unsigned-byte 64) now))
+        (if (>= now *audren-next*)
+            1
+            (min audren-frame-us (- *audren-next* now))))
+      0))
+
+(defun audren-unit-begin ()
+  "Under sched_lock: snapshot started non-manual renderers and claim DSP busy for off-thread execution."
+  (setq *ar-unit-n* (audren-snapshot-started)
+        *ar-dsp-busy* 1)
+  nil)
+
+(defun audren-unit-run ()
+  "Off-thread (no sched_lock): run one 5 ms DSP frame for all snapshotted renderers."
+  (without-lock (machine)
+    (let ((n *ar-unit-n*))
+      (declare (type (unsigned-byte 32) n))
+      (when (> n 0)
+        (ard-host-begin)
+        (dotimes (i n)
+          (let ((slot (aref *ar-tick-slot* i)))
+            (declare (type (unsigned-byte 32) slot))
+            (ard-frame slot)
+            (ard-host-add slot))))))
+  0)
+
+(defun audren-unit-end ()
+  "Under sched_lock: finish the off-thread 5 ms DSP frame, release DSP busy before signaling
+   renderer events (zero lock inversion with guest IPC), and advance *AUDREN-NEXT*."
+  (let ((n *ar-unit-n*)
+        (now (clock-now)))
+    (declare (type (unsigned-byte 32) n) (type (unsigned-byte 64) now))
+    (setq *ar-unit-n* 0)
+    (when (> n 0)
+      (ard-host-end)
+      (ard-flush-warnings))
+    (setq *ar-dsp-busy* 0
+          *ar-unit-last-who* (host-sched-self)
+          *ar-unit-turns* (wrap 64 (+ *ar-unit-turns* 1)))
+    (sched-wmask-wake-all *ar-dsp-wait-mask*)
+    (audren-complete-frame n now))
   nil)
 
 ;; audio's part of SERVICES-RESET (hooks.lisp)
@@ -651,6 +763,13 @@
                             (aref *ar-work-size* o) work-size (aref *ar-frames* o) 0)
                       (setq *ar-open-count* (+ *ar-open-count* 1)
                             *ar-made* (+ o 1))
+                      (when (and (audren-thread-active-p) (= manual 0))
+                        (let ((now (clock-now)))
+                          (declare (type (unsigned-byte 64) now))
+                          (when (and (= *ar-open-count* 1)
+                                     (> now (+ *audren-next* (* audren-behind-max audren-frame-us))))
+                            (setq *audren-next* (+ now audren-frame-us))))
+                        (sched-unit-wake +audren-unit+))
                       rc-ok)))))))))
 
 (defun audren-close (o)
@@ -748,19 +867,8 @@
     (when (>= now *audren-next*)
       (audren-wait-dsp)
       (when (>= now *audren-next*)
-        (let ((n 0))
+        (let ((n (audren-snapshot-started)))
           (declare (type (unsigned-byte 32) n))
-          (when (> *ar-open-count* 0)
-            (let ((seen 0))
-              (declare (type (unsigned-byte 32) seen))
-              (dotimes (o 128)
-                (when (= (aref *ar-open* o) 1)
-                  (when (and (= (aref *ar-manual* o) 0) (= (aref *ar-state* o) audren-started) (< n 8))
-                    (setf (aref *ar-tick-o* n) o
-                          (aref *ar-tick-slot* n) (aref *ar-slot* o))
-                    (setq n (+ n 1)))
-                  (setq seen (+ seen 1))
-                  (when (>= seen *ar-open-count*) (return))))))
           (if (and (sched-host-mode-p) (> n 0))
               (let ((me (host-sched-self))
                     (saved-cur *thr-current*)
@@ -800,23 +908,7 @@
                     (ard-host-add slot)))
                 (ard-host-end)
                 (ard-flush-warnings)))
-          (dotimes (i n)
-            (let ((o (aref *ar-tick-o* i)))
-              (declare (type (unsigned-byte 32) o))
-              (when (and (= (aref *ar-open* o) 1) (= (aref *ar-manual* o) 0) (= (aref *ar-state* o) audren-started))
-                (setf (aref *ar-frames* o) (wrap 64 (+ (aref *ar-frames* o) 1))))))
-          (when (> *ar-open-count* 0)
-            (let ((seen 0))
-              (declare (type (unsigned-byte 32) seen))
-              (dotimes (o 128)
-                (when (= (aref *ar-open* o) 1)
-                  (when (= (aref *ar-manual* o) 0)
-                    (event-signal (aref *ar-ev* o)))
-                  (setq seen (+ seen 1))
-                  (when (>= seen *ar-open-count*) (return)))))))
-        (setq *audren-next* (+ *audren-next* audren-frame-us))
-        (when (> now (+ *audren-next* (* audren-behind-max audren-frame-us)))
-          (setq *audren-next* (+ now audren-frame-us))))))
+          (audren-complete-frame n now)))))
   nil)
 
 (defun audren-next-deadline ()
@@ -831,7 +923,11 @@
           (return))
         (setq seen (+ seen 1))
         (when (>= seen *ar-open-count*) (return))))
-    (if (= found 1) *audren-next* no-deadline)))
+    (if (= found 1)
+        (if (and (audren-thread-active-p) (/= *ar-dsp-busy* 0))
+            (+ (clock-now) audren-busy-poll-us)
+            *audren-next*)
+        no-deadline)))
 
 ;;; ---- audout:u (IAudioOutManager, IAudioOut) -------------------------------------------------------
 
@@ -1281,7 +1377,9 @@
   (audren-update self input input-size output output-size))
 
 (defipc-command "nn::audio::detail::IAudioRenderer" 5 "Start"
-  (setf (aref *ar-state* self) audren-started) rc-ok)
+  (setf (aref *ar-state* self) audren-started)
+  (audren-wake-if-threaded self)
+  rc-ok)
 
 (defipc-command "nn::audio::detail::IAudioRenderer" 6 "Stop"
   (setf (aref *ar-state* self) audren-stopped) rc-ok)

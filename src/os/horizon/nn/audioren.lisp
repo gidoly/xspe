@@ -451,7 +451,9 @@
   :key :sdk :lo #x000000 :hi #x020000
   (declare (ignore context))
   (if (nn-ar-valid-id-p renderer)
-      (progn (setf (aref *ar-state* (- renderer 1)) audren-started) 0)
+      (progn (setf (aref *ar-state* (- renderer 1)) audren-started)
+             (audren-wake-if-threaded (wrap 32 (- renderer 1)))
+             0)
       rc-audio-invalid-handle))
 
 (defhook nnaudio-start-renderer "_ZN2nn5audio18StartAudioRendererENS0_19AudioRendererHandleE"

@@ -131,7 +131,9 @@
   (declare (type u64 now))
   (hid-tick now)
   (vi-tick now)
-  (audren-tick now)
+  (if (audren-thread-active-p)
+      (when (audren-unit-ready-p) (sched-unit-wake +audren-unit+))
+      (audren-tick now))
   (audout-tick now)
   (nn-audio-tick now)
   nil)
@@ -188,6 +190,39 @@
                      (sched-wmask-del *nv-gpu-wait-mask* me)
                      (sched-wmask-del *ar-dsp-wait-mask* me))))))
   nil)
+
+(defun os-unit-ready-p (u)
+  (declare (type u32 u))
+  (cond ((= u +nv-gpu-unit+) (build-case (:gpu-thread (nv-gpu-due-p)) (t nil)))
+        ((= u +audren-unit+) (audren-unit-ready-p))
+        (t nil)))
+
+(defun os-unit-recheck (u)
+  (declare (type u32 u))
+  (cond ((= u +nv-gpu-unit+)
+         (build-case (:gpu-thread (if (or (/= *nv-gpu-busy* 0) (/= *mx-njobs* 0) (/= *nv-stage-njobs* 0)) +nv-gpu-poll+ 0))
+                     (t 0)))
+        ((= u +audren-unit+) (audren-unit-recheck))
+        (t 0)))
+
+(defun os-unit-begin (u)
+  (declare (type u32 u))
+  (cond ((= u +nv-gpu-unit+) (build-case (:gpu-thread (nv-gpu-turn)) (t nil)))
+        ((= u +audren-unit+) (audren-unit-begin)))
+  nil)
+
+(defun os-unit-run (u max)
+  (declare (type u32 u) (type u64 max) (ignorable max))
+  (if (= u +audren-unit+) (audren-unit-run) 0))
+
+(defun os-unit-end (u n)
+  (declare (type u32 u) (type u64 n) (ignorable n))
+  (when (= u +audren-unit+) (audren-unit-end))
+  nil)
+
+(defun os-unit-role (u)
+  (declare (type u32 u))
+  (if (= u +audren-unit+) +cc-role-latency+ +cc-role-compute+))
 
 (defun os-slice-stop-p ()
   "Stop a host-mode slice immediately once a new frame has been shown."

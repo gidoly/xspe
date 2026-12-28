@@ -1,0 +1,8 @@
+nx: the process exited
+no audio thread before open: ok
+audren-open succeeded: ok
+off-thread audren DSP ticks ran on unit worker: ok
+concurrent RequestUpdate calls succeeded: ok
+audio unit cleanly parked after horizon-run: ok
+clean close teardown: ok
+deterministic mode stays single-threaded: ok

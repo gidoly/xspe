@@ -10,7 +10,7 @@
 (defpackage :os.horizon.nn
   (:use :cl :core :lib :lib.opus :isa.a64 :os.horizon :sched :os.horizon.kernel :os.horizon.fs)
   (:import-from :os.horizon.service
-    #:audren-revision #:audren-work-size #:audren-open #:audren-close #:audren-update
+    #:audren-revision #:audren-work-size #:audren-open #:audren-close #:audren-update #:audren-wake-if-threaded
     #:audren-started #:audren-stopped #:*ar-made* #:*ar-open* #:*ar-state* #:*ar-manual*
     #:*ar-rate* #:*ar-samples* #:*ar-mix-buffers* #:*ar-limit* #:*ar-drop* #:*ar-ev*
     #:rc-audio-invalid-revision #:rc-audio-operation-failed #:rc-audio-invalid-update-info
