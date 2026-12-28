@@ -360,11 +360,8 @@
   "define REC-SEED-CHECK and REC-SLOT-MASK-UPDATE from host 32-bit AND/OR/branch primitives"
   `(progn
      (defun rec-seed-check (off mask expect)
-       "test ((u32 at [context + OFF]) & MASK) == EXPECT, else branch to interpreter -> patch pos"
+       "test ((u32 at [context + OFF]) & MASK) == EXPECT, else branch to slow path -> patch pos"
        (declare (type u32 off mask expect))
-       (setq *rec-blk-inline-flush* 1)
-       (rec-flush-dirty)
-       (rec-fp-restore-chain)
        (,ctx 4 1 ,ip1 off)
        (rec-mov-imm ,ip0 mask)
        (if (= expect 0)

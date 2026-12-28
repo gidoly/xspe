@@ -1190,6 +1190,25 @@
                       (let ((bf (rjid-wrap-guards b-sub eg fbinds ok)))
                         (when bf (push (cons v bf) out)))))))))))))
 
+  (defun rjid-find-zflag (isa pred)
+    "Derive the ISA's canonical integer zero flag (:FLAG slot field) from DEFPREDICATE :pass-slots
+     or, on non-predicated ISAs, from a :role :flags register file's Z/ZF field."
+    (let ((pass-slot (and pred (first (getf pred :pass-slots)))))
+      (if pass-slot
+          (list :flag (first pass-slot) (second pass-slot))
+          (let ((regs (find-regs isa))
+                (fallback nil))
+            (dolist (rf regs fallback)
+              (when (eq (core::rf-role rf) :flags)
+                (let ((zf (find-if (lambda (fl)
+                                     (member (symbol-name (car fl)) '("Z" "ZF") :test #'string=))
+                                   (core::rf-fields rf))))
+                  (when zf
+                    (let ((spec (list :flag (core::rf-name rf) (car zf))))
+                      (if (eq (core::rf-codes rf) t)
+                          (return spec)
+                          (unless fallback (setq fallback spec))))))))))))
+
   (defun rjid-compile-isa-cases (isa)
     "Walk (ISA-INSN-LIST isa) at compile time and classify every instruction's DEFINSN semantics
      into a compiled static-Lisp step over the block's word sequence. Zero hardcoded opcodes!"
@@ -1201,8 +1220,7 @@
            (pred-field (and pred (getf pred :field)))
            (pred-uncond (and pred (getf pred :uncond)))
            (pred-width (and pred (getf pred :width)))
-           (pass-slot (and pred (first (getf pred :pass-slots))))
-           (zflag (and pass-slot (list :flag (first pass-slot) (second pass-slot))))
+           (zflag (rjid-find-zflag isa pred))
            (cases nil))
       (dolist (insn (isa-insn-list isa))
         (unless (rjid-ordered-p insn)
@@ -1251,7 +1269,19 @@
                             (values nil nil))
                       (setq form (or (rjid-wrap-guards sub eg fbinds ok)
                                      (rjid-try-1bit-splits insn nil assump canon0
-                                                           pc-form npc-form gw fnames fbinds zflag)))))))
+                                                           pc-form npc-form gw fnames fbinds zflag)))
+                      (when (and (null form) zflag (rjid-tree-contains-p canon0 npc-form))
+                        (dolist (fld (insn-fields insn))
+                          (let ((fn (first fld)) (fw (third fld)))
+                            (when (and (>= fw 1) (<= fw 5) (rjid-tree-contains-p canon0 fn))
+                              (let ((b-clauses (rjid-find-pred-zbranch insn fn nil fw assump canon0
+                                                                      pc-form npc-form gw fnames fbinds zflag)))
+                                (when b-clauses
+                                  (setq form `(let ,fbinds
+                                                (cond ,@(loop for (v . bf) in b-clauses
+                                                              collect `((= ,fn ,v) ,bf))
+                                                      (t nil))))
+                                  (return)))))))))))
             (when form
               (push `(,(insn-index insn) ,form) cases)))))
       (sort cases #'< :key #'car))))

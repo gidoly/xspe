@@ -23,6 +23,6 @@ selfloop alu budget 17: 1201 run, sl 0 same
 selfloop alu 1-iter: 7 run, sl 0 same
 selfloop uncond cold: 20 run, sl 1 same
 selfloop vec cold: 257 run, sl 1 same
-selfloop fp rz: 65 run, sl 0 same
+selfloop fp rz: 65 run, sl 1 same
 selfloop mem cold: 257 run, sl 1 same
 selfloop mem budget 9: 257 run, sl 0 same

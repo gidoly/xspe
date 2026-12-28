@@ -124,6 +124,8 @@
             *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*
             *rec-loop-body* *rec-blk-self-loop* *rec-blk-inline-flush* *rec-blk-host-addr*
             *rec-sl-reg* *rec-sl-max-cost*
+            *rec-blk-loop-dirty* *rec-blk-loop-vdirty*
+            *rec-seed-ok-n* *rec-seed-ok-off* *rec-seed-ok-mask* *rec-seed-ok-exp*
             *rec-blk-trace* *rec-blk-tr-span* *rec-tr-pc* *rec-tr-word* *rec-tr-kind* *rec-tr-uses-snap* *rec-tr-first-snap*)
 
 (defparameter *rec-code* (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -348,9 +350,9 @@
 ;; Thread-local outputs of lock-free block compilation, consumed by commit under rec-lock
 (declaim (type u32 *rec-blk-n* *rec-blk-entry* *rec-comp-native* *rec-comp-fallback* *rec-loop-body*
                    *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*
-                   *rec-reg-cell-imm* *rec-blk-host-addr* *rec-blk-tr-span* *rec-sl-max-cost*)
+                   *rec-reg-cell-imm* *rec-blk-host-addr* *rec-blk-tr-span* *rec-sl-max-cost* *rec-blk-loop-vdirty*)
          (type u64 *rec-blk-mask* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi* *rec-self-loops*
-                   *rec-reg-exit-t0* *rec-reg-exit-t1* *rec-regions* *rec-traces*)
+                   *rec-reg-exit-t0* *rec-reg-exit-t1* *rec-regions* *rec-traces* *rec-blk-loop-dirty*)
          (type u8 *rec-blk-hook* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*
                   *rec-blk-known* *rec-blk-exit-n* *rec-blk-self-loop* *rec-blk-inline-flush*
                   *rec-blk-region* *rec-reg-secondary* *rec-reg-exit-n* *rec-blk-trace* *rec-sl-reg*)
@@ -374,6 +376,51 @@
   "scratch snapshot of *rec-gpr-first* during speculative leaf-callee probing")
 (defparameter *rec-loop-body* 0 "post-prologue offset in *rec-code* for intra-block self-loop back-edge")
 (defparameter *rec-blk-self-loop* 0 "1 when the compiled block emitted an intra-block self-loop fast back-edge")
+(defparameter *rec-blk-loop-dirty* 0 "dirty read-first GPR alias mask carried across a self-loop back-edge")
+(defparameter *rec-blk-loop-vdirty* 0 "dirty read-first vector alias mask carried across a self-loop back-edge")
+(declaim (type u8 *rec-seed-ok-n*)
+         (type (simple-array u32 (4)) *rec-seed-ok-off* *rec-seed-ok-mask* *rec-seed-ok-exp*))
+(defparameter *rec-seed-ok-n* 0 "number of verified seed guards cached in the current block")
+(defparameter *rec-seed-ok-off* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-seed-ok-mask* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-seed-ok-exp* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun rec-seed-clear ()
+  "invalidate cached verified seed guards in the current block"
+  (setq *rec-seed-ok-n* 0)
+  nil)
+
+(defun rec-seed-ok-p (off mask exp)
+  "true when ((u32 at [context + OFF]) & MASK) == EXP was already verified earlier in this block"
+  (declare (type u32 off mask exp))
+  (let ((ok nil))
+    (dotimes (k *rec-seed-ok-n*)
+      (when (and (= (aref *rec-seed-ok-off* k) off)
+                 (= (logand (aref *rec-seed-ok-mask* k) mask) mask)
+                 (= (logand (aref *rec-seed-ok-exp* k) mask) exp))
+        (setq ok t)))
+    ok))
+
+(defun rec-note-seed-ok (off mask exp)
+  "record that ((u32 at [context + OFF]) & MASK) == EXP holds from here until the next state-slot write or fallback"
+  (declare (type u32 off mask exp))
+  (when (< *rec-seed-ok-n* 4)
+    (let ((k *rec-seed-ok-n*))
+      (declare (type u8 k))
+      (setf (aref *rec-seed-ok-off* k) off
+            (aref *rec-seed-ok-mask* k) mask
+            (aref *rec-seed-ok-exp* k) exp
+            *rec-seed-ok-n* (+ k 1))))
+  nil)
+
+(defun rec-temps-fit-p (n)
+  "true when at least N unreserved, non-alias GPR scratch registers are available in this block"
+  (declare (type u8 n))
+  (let ((free 0) (blocked (logior *rec-reserved* *rec-alias-scratch*)))
+    (declare (type u8 free) (type u32 blocked))
+    (dotimes (i +rec-nscratch+)
+      (unless (logbitp i blocked) (setq free (+ free 1))))
+    (<= n free)))
 (defparameter *rec-blk-inline-flush* 0 "1 when the compiled block emitted any inline flush/reload slow path")
 (defparameter *rec-blk-host-addr* 0 "count of raw ASLR-dependent host addresses baked into the current block")
 (defparameter *rec-self-loops* 0 "blocks emitted with an intra-block self-loop fast back-edge")
@@ -1415,7 +1462,7 @@
 (defun rec-trap-begin ()
   "before a variant with trap conditions: every alias stored, as the
    interpreter's way needs the state"
-  (setq *rec-blk-inline-flush* 1)
+  (setq *rec-blk-inline-flush* 1 *rec-seed-ok-n* 0)
   (rec-flush-dirty)
   nil)
 
@@ -1653,12 +1700,21 @@
          ,load-chain
          (setq short ,cmp-left-lt)
          ,credit
-         (dotimes (g *rec-gprs-held*)
-           (let ((r (aref *rec-alias* g)))
-             (declare (type u8 r))
-             (when (and (/= r +no-reg+) (= (aref *rec-gpr-first* g) 2)
-                        (logbitp (rec-alias-slot r) *rec-dirty*))
-               (rec-store-gpr g r))))
+         (let ((ld 0))
+           (declare (type u64 ld))
+           (dotimes (g *rec-gprs-held*)
+             (let ((r (aref *rec-alias* g)))
+               (declare (type u8 r))
+               (when (/= r +no-reg+)
+                 (let ((slot (rec-alias-slot r)))
+                   (declare (type u8 slot))
+                   (when (logbitp slot *rec-dirty*)
+                     (if (= (aref *rec-gpr-first* g) 2)
+                         (rec-store-gpr g r)
+                         (setq ld (logior ld (ash (the u64 1) slot)))))))))
+           (setq *rec-blk-loop-dirty* (logior *rec-blk-loop-dirty* ld)
+                 *rec-blk-loop-vdirty* (logior *rec-blk-loop-vdirty* (rec-vdirty-read-first))))
+         (rec-vflush-write-first)
          (rec-emit-jmp *rec-loop-body*)
          (unless (= not-self 0) (rec-patch-rel32 not-self))
          (rec-patch-rel32 short)
@@ -1677,7 +1733,8 @@
         *rec-last-const-gpr* #xFFFF *rec-last-const-val* 0 *rec-pred-uncond* 1
         *rec-store-end* 0 *rec-store-dead* 0
         *rec-blk-hook* 0 *rec-loop-body* 0 *rec-blk-self-loop* 0 *rec-blk-inline-flush* 0
-        *rec-sl-reg* 0 *rec-sl-max-cost* 0)
+        *rec-sl-reg* 0 *rec-sl-max-cost* 0
+        *rec-blk-loop-dirty* 0 *rec-blk-loop-vdirty* 0 *rec-seed-ok-n* 0)
   (rec-choose-saved)
   (when (= *rec-aot* 0)
     (rec-emit-epilogue))
@@ -1841,14 +1898,20 @@
         "emit deferred trap fallback stubs out of line (interpreter fallback path) before space cold stubs and pool"
         (when (> *rec-tcold-n* 0)
           (let ((n *rec-tcold-n*)
+                (prev-on *rec-tcold-on*)
                 (saved-pc *rec-insn-pc*) (saved-idx *rec-insn-index*)
                 (saved-word *rec-insn-word*) (saved-nb *rec-native-before*))
-            (declare (type u32 n saved-idx saved-nb) (type u64 saved-pc saved-word))
-            (setq *rec-tcold-n* 0)
+            (declare (type u32 n saved-idx saved-nb) (type u8 prev-on) (type u64 saved-pc saved-word))
+            (setq *rec-tcold-n* 0 *rec-tcold-on* 0)
+            (rec-seed-clear)
             (dotimes (k n)
               (rec-patch-rel32 (aref *rec-tcold-jmp* k))
-              (setq *rec-dirty* (aref *rec-tcold-dirty* k)
-                    *rec-vdirty* (aref *rec-tcold-vdirty* k)
+              (setq *rec-dirty* (if (= *rec-blk-self-loop* 1)
+                                    (logior (aref *rec-tcold-dirty* k) *rec-blk-loop-dirty*)
+                                    (aref *rec-tcold-dirty* k))
+                    *rec-vdirty* (if (= *rec-blk-self-loop* 1)
+                                     (logior (aref *rec-tcold-vdirty* k) *rec-blk-loop-vdirty*)
+                                     (aref *rec-tcold-vdirty* k))
                     *rec-fp-cur-word* (aref *rec-tcold-pre-fp* k)
                     *rec-insn-pc* (aref *rec-tcold-pc* k)
                     *rec-insn-index* (aref *rec-tcold-idx* k)
@@ -1857,7 +1920,7 @@
               (rec-emit-fallback (aref *rec-tcold-pc* k) (aref *rec-tcold-idx* k) (aref *rec-tcold-insn* k))
               (rec-fp-ensure (aref *rec-tcold-post-fp* k))
               (rec-emit-jmp (aref *rec-tcold-ret* k)))
-            (setq *rec-dirty* 0 *rec-vdirty* 0
+            (setq *rec-dirty* 0 *rec-vdirty* 0 *rec-tcold-on* prev-on
                   *rec-insn-pc* saved-pc *rec-insn-index* saved-idx
                   *rec-insn-word* saved-word *rec-native-before* saved-nb)))
         nil)
@@ -1885,7 +1948,6 @@
              (= *rec-blk-devirt* 0)
              (= *rec-blk-hook* 0)
              (= *rec-blk-inline-flush* 0)
-             (= *rec-tcold-n* 0)
              (= *rec-scold-n* 0)
              (/= *rec-cell-now* +code-full+)
              (or (= *rec-pc-bytes* 4) (= *rec-pc-bytes* 8))
@@ -1894,7 +1956,7 @@
              (rec-self-loop-guest-ok-p)
              (not done)
              (> *rec-loop-body* 0)
-             (<= (+ *rec-pos* 80 (* 8 *rec-nalias*)) *rec-code-limit*)
+             (<= (+ *rec-pos* 80 (* 8 *rec-nalias*) (* 12 *rec-valias-n*)) *rec-code-limit*)
              (> n 0)
              (> cost 0)
              (< cost #x40000000)
@@ -1974,7 +2036,7 @@
         (declare (type u32 slow) (type u64 insn))
         ;; the aliases the code wrote. A float home (tools/cbcaot/fpreg.lisp) was stored before the branch to SLOW, and
         ;; the slot of the one the instruction writes has its result by now: rec-aot-post-insn loads it from there
-        (setq *rec-blk-inline-flush* 1 *rec-aot-in-frame-store* 1)
+        (setq *rec-blk-inline-flush* 1 *rec-seed-ok-n* 0 *rec-aot-in-frame-store* 1)
         (rec-flush-dirty)
         (setq *rec-aot-in-frame-store* 0)
         (rec-fp-restore-chain)
@@ -2025,7 +2087,7 @@
         ;; an instruction an ahead-of-time object writes itself (aot.lisp): its own code instead
         (when (and (= *rec-aot* 1) (rec-aot-own-p insn))
           (return-from rec-emit-fallback (rec-aot-own pc i insn)))
-        (setq *rec-blk-inline-flush* 1 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
+        (setq *rec-blk-inline-flush* 1 *rec-seed-ok-n* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
         (rec-clear-const-gpr)
         (rec-flush-dirty)
         (let ((saved-fp *rec-fp-cur-word*))
@@ -2061,7 +2123,7 @@
         (declare (type u8 addr-reg dst-reg pos-reg) (type u64 entry) (type u32 i))
         (let ((saved-fp *rec-fp-cur-word*) (saved-dirty *rec-dirty*))
           (declare (type u32 saved-fp) (type u64 saved-dirty))
-          (setq *rec-blk-inline-flush* 1)
+          (setq *rec-blk-inline-flush* 1 *rec-seed-ok-n* 0)
           (rec-flush-dirty)
           (rec-fp-for-c)
           ,(if chain-pos
@@ -2085,7 +2147,7 @@
         (declare (type u8 addr-reg val-reg pos-reg) (type u64 entry pc) (type u32 i))
         (let ((saved-fp *rec-fp-cur-word*) (saved-dirty *rec-dirty*))
           (declare (type u32 saved-fp) (type u64 saved-dirty))
-          (setq *rec-blk-inline-flush* 1)
+          (setq *rec-blk-inline-flush* 1 *rec-seed-ok-n* 0)
           (rec-flush-dirty)
           (rec-fp-for-c)
           ,(if chain-pos
@@ -2118,7 +2180,7 @@
       (defun rec-emit-call (addr has-ret exit-off exit-mask nargs a0 a1 a2 a3 a4)
         "save arguments across the hook, call the entry and reload the aliases"
         (declare (type u64 addr) (type u32 exit-off exit-mask) (type u8 has-ret nargs a0 a1 a2 a3 a4))
-        (setq *rec-blk-inline-flush* 1 *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
+        (setq *rec-blk-inline-flush* 1 *rec-seed-ok-n* 0 *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
         (rec-flush-dirty)
         (let ((saved-fp *rec-fp-cur-word*))
           (declare (type u32 saved-fp))
@@ -2362,6 +2424,9 @@
     (defun rec-vmark-all-dirty () nil)
     (defun rec-vflush-dirty () nil)
     (defun rec-vflush-dirty-mask (vdmask) (declare (type u32 vdmask) (ignore vdmask)) nil)
+    (defun rec-vflush-write-first () nil)
+    (defun rec-vdirty-read-first () 0)
+    (defun rec-vtemps-fit-p (n) (declare (type u8 n)) (= n 0))
     (defun rec-fp-mode-load (word) (declare (type u32 word) (ignore word)) nil)
     (defun rec-vtrap-check (r) (declare (type u8 r) (ignore r)) 0)
     (defun rec-pool-flush () nil)))

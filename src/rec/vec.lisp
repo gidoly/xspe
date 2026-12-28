@@ -486,6 +486,37 @@
   (setq *rec-vdirty* (logand *rec-vdirty* (lognot vdmask)))
   nil)
 
+(defun rec-vflush-write-first ()
+  "store dirty write-first vector aliases back to guest state without clearing *REC-VDIRTY*
+   (used by self-loop back-edges so iter-2+ fault/trap recovery sees exact write-first values)"
+  (dotimes (k *rec-valias-n*)
+    (when (and (logbitp k *rec-vdirty*) (= (aref *rec-valias-first* k) 2))
+      (let ((w (aref *rec-valias-width* k)))
+        (declare (type u8 w))
+        (cond ((= w 0) nil)
+              ((= w 128) (rec-vctx-store (aref *rec-valias-xmm* k) (aref *rec-valias-off* k)))
+              (t (rec-vctx-store-word0 (aref *rec-valias-xmm* k) (aref *rec-valias-off* k) w))))))
+  nil)
+
+(defun rec-vdirty-read-first ()
+  "bitmask of dirty read-first (non-constant) vector aliases carried across a self-loop back-edge -> u32"
+  (let ((m 0))
+    (declare (type u32 m))
+    (dotimes (k *rec-valias-n*)
+      (when (and (logbitp k *rec-vdirty*) (/= (aref *rec-valias-first* k) 2)
+                 (> (aref *rec-valias-width* k) 0))
+        (setq m (logior m (ash (the u32 1) k)))))
+    m))
+
+(defun rec-vtemps-fit-p (n)
+  "true when at least N non-alias vector scratch registers are available in this block"
+  (declare (type u8 n))
+  (let ((free 0))
+    (declare (type u8 free))
+    (dotimes (i +rec-nvscratch+)
+      (unless (logbitp i *rec-valias-slots*) (setq free (+ free 1))))
+    (<= n free)))
+
 (defun rec-vtemp-p (r)
   "is vector register R a temporary (not a vector alias of this block)?"
   (declare (type u8 r))

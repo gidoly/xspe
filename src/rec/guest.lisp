@@ -264,14 +264,20 @@
          "emit this guest's deferred cold trap stubs (exact unconditional variant when available, else interpreter)"
          (when (> *rec-tcold-n* 0)
            (let ((nc *rec-tcold-n*)
+                 (prev-on *rec-tcold-on*)
                  (saved-pc *rec-insn-pc*) (saved-idx *rec-insn-index*)
                  (saved-word *rec-insn-word*) (saved-nb *rec-native-before*))
-             (declare (type u32 nc saved-idx saved-nb) (type u64 saved-pc saved-word))
-             (setq *rec-tcold-n* 0)
+             (declare (type u32 nc saved-idx saved-nb) (type u8 prev-on) (type u64 saved-pc saved-word))
+             (setq *rec-tcold-n* 0 *rec-tcold-on* 0)
+             (rec-seed-clear)
              (dotimes (k nc)
                (rec-patch-rel32 (aref *rec-tcold-jmp* k))
-               (setq *rec-dirty* (aref *rec-tcold-dirty* k)
-                     *rec-vdirty* (aref *rec-tcold-vdirty* k)
+               (setq *rec-dirty* (if (= *rec-blk-self-loop* 1)
+                                     (logior (aref *rec-tcold-dirty* k) *rec-blk-loop-dirty*)
+                                     (aref *rec-tcold-dirty* k))
+                     *rec-vdirty* (if (= *rec-blk-self-loop* 1)
+                                      (logior (aref *rec-tcold-vdirty* k) *rec-blk-loop-vdirty*)
+                                      (aref *rec-tcold-vdirty* k))
                      *rec-fp-cur-word* (aref *rec-tcold-pre-fp* k)
                      *rec-insn-pc* (aref *rec-tcold-pc* k)
                      *rec-insn-index* (aref *rec-tcold-idx* k)
@@ -292,7 +298,7 @@
                                           ,@(when step-address `((,step-address ,cword-form))))
                        (rec-fp-ensure (aref *rec-tcold-post-fp* k))
                        (rec-emit-jmp (aref *rec-tcold-ret* k))))))
-             (setq *rec-dirty* 0 *rec-vdirty* 0
+             (setq *rec-dirty* 0 *rec-vdirty* 0 *rec-tcold-on* prev-on
                    *rec-insn-pc* saved-pc *rec-insn-index* saved-idx
                    *rec-insn-word* saved-word *rec-native-before* saved-nb)))
          nil))))
@@ -314,7 +320,7 @@
    values and reads the next instruction may add"
   (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 15 (+ *rec-nalias* 32 (* 2 *rec-probe-room*)))
               (* 96 (+ *rec-scold-n* 1))
-              (* 512 (+ *rec-tcold-n* 1))
+              (* 512 (+ *rec-tcold-n* 3))
               15 (* 16 (+ *rec-npool* (rec-pool-insn-room)))
               ;; and the stubs of the block's prefix exits, the next instruction's too (block.lisp)
               (* (rec-prefix-stub-bytes) (+ *rec-prefix-n* *rec-prefix-exit*)))
@@ -1311,6 +1317,7 @@
                                     (declare (type u32 p-cimm p-djmp p-dmiss p-dcmp ft-n tn j)
                                              (type u8 p-known p-exn) (type u64 p-ext0 p-ext1))
                                     (rec-patch-rel32 taken-jmp)
+                                    (rec-seed-clear)
                                     (setq *rec-dirty* d0 *rec-vdirty* vd0 *rec-fp-cur-word* fp0
                                           *rec-npc-set* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
                                           *rec-link-known* 0 *rec-blk-known* 0 *rec-cell-imm* 0

@@ -1824,11 +1824,8 @@
 ;; them), so the code after them sees the guest registers alike.
 
 (defun rec-seed-check (off mask expect)
-  "the test of a seed: ((dword [context + OFF]) & MASK) == EXPECT, else jump to interpreter -> rel32 end"
+  "the test of a seed: ((dword [context + OFF]) & MASK) == EXPECT, else jump to slow path -> rel32 end"
   (declare (type u32 off mask expect))
-  (setq *rec-blk-inline-flush* 1)
-  (rec-flush-dirty)
-  (rec-fp-restore-chain)
   (cond ((= expect 0)
          (rec-x86-ctx-imm (rec-form test.r/m32.imm32) off mask)
          (rec-x86 (rec-form jne.rel32) 0 0 0 0))

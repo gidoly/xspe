@@ -564,9 +564,6 @@
 
 (defun rec-seed-check (off mask expect)
   (declare (type u32 off mask expect))
-  (setq *rec-blk-inline-flush* 1)
-  (rec-flush-dirty)
-  (rec-fp-restore-chain)
   (rec-isa-ctx 4 1 +isa-ip1+ off)
   (rec-mov-imm +isa-ip0+ mask)
   (rec-isa-and +isa-ip1+ +isa-ip1+ +isa-ip0+)
