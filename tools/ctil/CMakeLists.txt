@@ -79,17 +79,17 @@ function(ctil_program name dir engines)
     target_compile_definitions(${name} PRIVATE CTIL_PRELUDE="${dir}/prelude.lisp" CTIL_CLSYMS="${dir}/clsyms.lisp" CTIL_HAVE_ID)
     target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
     if(WIN32)
-        # Match POSIX 8 MiB default stack; Windows defaults to 1 MiB, which
-        # overflows during deep recursive tree-cover searches (e.g. SPU FREST).
+        # Reserve a 32 MiB stack on Windows (default is 1 MiB; 8 MiB overflows during
+        # deep recursive lowering such as nx gpu=dx12 and SPU FREST tree-cover searches).
         if(CMAKE_C_COMPILER_ID STREQUAL "XCC")
             include("${PROJECT_SOURCE_DIR}/cmake/xcc-win.cmake")
             target_link_libraries(${name} PRIVATE ${xspe_win_tools})
         elseif(MSVC)
-            target_link_options(${name} PRIVATE /STACK:8388608)
+            target_link_options(${name} PRIVATE /STACK:33554432)
         else()
             # --strip-debug: ctil's static arrays take nearly 2 GiB of address space, the most a PE image may
             # span, and debug sections are mapped too: with them Windows refuses ctil3 as no valid program
-            target_link_options(${name} PRIVATE -Wl,--stack,8388608 -Wl,--strip-debug)
+            target_link_options(${name} PRIVATE -Wl,--stack,33554432 -Wl,--strip-debug)
         endif()
     elseif(CMAKE_C_COMPILER_ID STREQUAL "XCC")
         target_link_libraries(${name} PRIVATE m Threads::Threads)
@@ -804,9 +804,9 @@ set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/selfhost_cli.c PROPE
     "CTIL_PRELUDE=\"${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp\";CTIL_CLSYMS=\"${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp\";CTIL_CORE_STUB=\"${CMAKE_CURRENT_SOURCE_DIR}/src/core_stub.lisp\"")
 if(WIN32)
     if(MSVC)
-        target_link_options(ctil_selfhost PRIVATE /STACK:8388608)
+        target_link_options(ctil_selfhost PRIVATE /STACK:33554432)
     else()
-        target_link_options(ctil_selfhost PRIVATE -Wl,--stack,8388608)
+        target_link_options(ctil_selfhost PRIVATE -Wl,--stack,33554432)
     endif()
 endif()
 
