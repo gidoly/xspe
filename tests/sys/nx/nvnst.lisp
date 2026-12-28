@@ -305,7 +305,29 @@
         (declare (ignore gva d mem))
         (t-check "block-texel view RT sized in blocks"
                  (list width-reg lw lh fmt)
-                 (list 16 16 16 (nvn-fmt-color #x2F)))))
+                 (list 16 16 16 (nvn-fmt-color #x2F))))
+      ;; Direct compressed colour RTs without view override: 8B/block -> RG32UI (#xCD), 16B/block -> RGBA32UI (#xC2).
+      (nw32 (+ bc-tex +tex-width+) 64)
+      (nw32 (+ bc-tex +tex-height+) 32)
+      (nw32 (+ bc-tex +tex-format+) #x42) ; RGBA_DXT1 (BC1, 4x4, 8B)
+      (multiple-value-bind (gva width-reg lw lh d fmt mem) (nvn-rt-view-plane bc-tex 0 nil)
+        (declare (ignore gva d mem))
+        (t-check "direct compressed BC1 RT maps to RG32UI in blocks"
+                 (list width-reg lw lh fmt) (list 16 16 8 #xCD)))
+      (nw32 (+ bc-tex +tex-width+) 64)
+      (nw32 (+ bc-tex +tex-height+) 64)
+      (nw32 (+ bc-tex +tex-format+) #x4D) ; BPTC_UNORM (BC7, 4x4, 16B)
+      (multiple-value-bind (gva width-reg lw lh d fmt mem) (nvn-rt-view-plane bc-tex 0 nil)
+        (declare (ignore gva d mem))
+        (t-check "direct compressed BC7 RT maps to RGBA32UI in blocks"
+                 (list width-reg lw lh fmt) (list 16 16 16 #xC2)))
+      (nw32 (+ bc-tex +tex-width+) 50)
+      (nw32 (+ bc-tex +tex-height+) 17)
+      (nw32 (+ bc-tex +tex-format+) #x79) ; RGBA_ASTC_4x4 (4x4, 16B)
+      (multiple-value-bind (gva width-reg lw lh d fmt mem) (nvn-rt-view-plane bc-tex 0 nil)
+        (declare (ignore gva d mem))
+        (t-check "direct compressed ASTC 4x4 RT maps to RGBA32UI in blocks"
+                 (list width-reg lw lh fmt) (list 13 13 5 #xC2))))
     ;; Block-texel view RT with ASTC 8x5 (#x7E) at mip level 1: non-square 100x34 -> mip1 50x17 -> ceil(50/8)xceil(17/5) = 7x4 blocks.
     (let ((astc-tex (+ +t-obj-base+ #x3B00))
           (astc-view (+ +t-obj-base+ #x3C00)))

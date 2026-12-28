@@ -787,16 +787,23 @@
          (vs (if (= view 0) 0 (nr8 view)))
          (level (if (logbitp 0 vs) (nr8 (+ view 2)) 0))
          (eff-fmt (if (logbitp 2 vs) (nr16 (+ view 4)) raw-fmt))
-         (fmt (if depth-p (nvn-fmt-zeta eff-fmt) (nvn-fmt-color eff-fmt)))
+         (fmt0 (if depth-p (nvn-fmt-zeta eff-fmt) (nvn-fmt-color eff-fmt)))
          (linear-p (= (nvn-tex-linear-p flags) 1))
          ;; A view of an uncompressed format whose texel matches the bytes of a compressed texture's block
-         ;; (e.g. writing a BC texture through an integer view): size the target in blocks, not texels.
+         ;; (e.g. writing a BC texture through an integer view), OR a compressed texture bound directly as a
+         ;; colour render target (each texel is one 8B RG32UI or 16B RGBA32UI block): size the target in blocks.
          (raw-bwh (nvn-tex-block-wh raw-fmt))
          (rbw (ldb (byte 8 0) raw-bwh))
          (rbh (ldb (byte 8 8) raw-bwh))
-         (block-view-p (and (/= eff-fmt raw-fmt)
-                            (or (> rbw 1) (> rbh 1))
-                            (= (nvn-tex-block-bytes raw-fmt) (nvn-tex-block-bytes eff-fmt))))
+         (raw-bpb (nvn-tex-block-bytes raw-fmt))
+         (direct-block-p (and (not depth-p) (= fmt0 0) (= eff-fmt raw-fmt)
+                              (or (> rbw 1) (> rbh 1))
+                              (or (= raw-bpb 8) (= raw-bpb 16))))
+         (fmt (if direct-block-p (if (= raw-bpb 16) #xC2 #xCD) fmt0))
+         (block-view-p (or direct-block-p
+                           (and (/= eff-fmt raw-fmt)
+                                (or (> rbw 1) (> rbh 1))
+                                (= raw-bpb (nvn-tex-block-bytes eff-fmt)))))
          (bw (if block-view-p rbw 1))
          (bh (if block-view-p rbh 1))
          (lw (max 1 (floor (+ (max 1 (ash w (- level))) bw -1) bw)))
@@ -842,9 +849,9 @@
                           (nvn-tex-sample-xy target (max 1 (nr32 (+ tex +tex-samples+))))
                         (declare (type (unsigned-byte 32) sx sy) (ignore sx))
                         (ash (nvn-tex-level-bh bits (* bh-h sy) (* lh sy)) 4)))))
-         (width-reg (if linear-p (if (> stride 0) stride (* lw (nvn-fmt-bpp eff-fmt))) lw)))
+         (width-reg (if linear-p (if (> stride 0) stride (* lw (if direct-block-p raw-bpb (nvn-fmt-bpp eff-fmt)))) lw)))
     (declare (type (unsigned-byte 8) vs)
-             (type (unsigned-byte 32) w h d target raw-fmt flags stride bits level eff-fmt fmt raw-bwh rbw rbh bw bh lw lh bh-h
+             (type (unsigned-byte 32) w h d target raw-fmt flags stride bits level eff-fmt fmt0 raw-bpb fmt raw-bwh rbw rbh bw bh lw lh bh-h
                    orig-layers min-layer vlayers layers mem width-reg)
              (type (unsigned-byte 64) gva))
     (values gva width-reg lw lh layers fmt mem)))
