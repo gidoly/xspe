@@ -1003,8 +1003,8 @@
                                          (= (- (pcb-tcb-hits cc) hits0) 1))
                               (error "present_pdraw: multi-chunk TCB draw 2 did not hit TCB (ok=~D gp=~D hits=~D)"
                                      ok2 mc-gp-calls (- (pcb-tcb-hits cc) hits0))))
-                          ;; Draw 3: mutate bank 0 guest content (wpg untracked) -> must allocate fresh TCB offset, not overwrite b0-at1
-                          (setq mc-b0-hash #x3333)
+                          ;; Draw 3: invalidate bank 0 range (mid-job GPU write, wpg untracked) -> must allocate fresh TCB offset, not overwrite b0-at1
+                          (present-cbuf-invalidate-range #x900000 256)
                           (multiple-value-bind (ok3 at3)
                               (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0 0 0)
                             (declare (ignore at3))
