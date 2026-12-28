@@ -173,8 +173,8 @@
 (defconstant +rd-v-tmp3+ 8)   ; pair v[8:9]
 (defconstant +rd-v-tmp4+ 10)  ; pair v[10:11]
 
-(declaim (type (simple-array (unsigned-byte 32) (65536)) *rd-reg*)
-         (type (simple-array (unsigned-byte 8) (256)) *rd-vslot* *rd-vwait*)
+(define-grv-tables (unsigned-byte 32) 0 (*rd-reg* :nodes))
+(declaim (type (simple-array (unsigned-byte 8) (256)) *rd-vslot* *rd-vwait*)
          (type (simple-array (unsigned-byte 32) (1024)) *rd-vact*)
          (type (simple-array (unsigned-byte 32) (32768)) *rd-code*)
          (type (simple-array (unsigned-byte 32) (256)) *rd-tmps*)
@@ -190,7 +190,6 @@
                *grvrdna-ps-user-sgprs* *grvrdna-ps-input-ena* *grvrdna-ps-has-kill* *grvrdna-ps-writes-z*
                *grvrdna-ps-uses-tmu*))
 
-(defvar *rd-reg*      (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *rd-vslot*    (make-array 256   :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *rd-vwait*    (make-array 256   :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *rd-vact*     (make-array 1024  :element-type '(unsigned-byte 32) :initial-element 0))

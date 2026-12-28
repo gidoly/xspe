@@ -708,6 +708,8 @@ xspe_eval_test(core_grvfew ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grvf
 xspe_eval_test(core_grvbank ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grvbank.lisp)
 # LV2 build-time GRV pool sizing (8192 nodes on :platform :lv2; src/core/grv*.lisp)
 xspe_eval_test(core_grvlv2 ${XSPE_CORE} ${xspe_tests}/core/grvlv2b.lisp ${XSPE_CORE_GRV} ${xspe_tests}/core/grvlv2.lisp)
+# Non-LV2 128k GRV node pool and 8k region/root scaling (src/core/grv*.lisp)
+xspe_eval_test(core_grv_room_scale ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv_room_scale.lisp)
 # geometry stage shade-iface fields and grv GS kinds (src/core/shade.lisp, src/core/grv.lisp)
 xspe_eval_test(core_grv_gs ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv_gs.lisp)
 # task/mesh stage shade-iface fields, built-in slots, and grv Task/Mesh kinds (src/core/shade.lisp, src/core/grv.lisp)

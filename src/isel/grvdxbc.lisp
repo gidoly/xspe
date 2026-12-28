@@ -105,9 +105,9 @@
 
 ;;; ---- run time
 
-(declaim (type (simple-array u32 (65536)) *gx-id*) (type u32 *grvdxbc-why* *grvdxbc-why-kind* *gx-bytes*))
+(define-grv-tables u32 0 (*gx-id* :nodes "a node's value: its vref"))
+(declaim (type u32 *grvdxbc-why* *grvdxbc-why-kind* *gx-bytes*))
 (defvar *gx-m* (isa.dxbc:make-dxbc-module) "the container written last")
-(defvar *gx-id* (make-array 65536 :element-type 'u32 :initial-element 0) "a node's value: its vref")
 (defparameter *grvdxbc-why* 0 "0, or why the last graph was refused")
 (defparameter *grvdxbc-why-kind* 0 "the kind refused")
 (defparameter *gx-bytes* 0 "the bytes of the container written last")

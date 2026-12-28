@@ -117,8 +117,11 @@
 (defconstant +ad-p0+ #xf8 "p0.x")
 (defconstant +ad-wgid+ #xc0 "r48.x: the work group's id")
 
-(declaim (type (simple-array (unsigned-byte 32) (65536)) *ad-reg* *ad-cb-comp* *ad-out-reg*)
-         (type (simple-array (unsigned-byte 32) (64)) *ad-out-cnt*)
+(define-grv-tables (unsigned-byte 32) 0 (*ad-reg* :nodes "a value's component")
+  (*ad-cb-comp* :nodes "a constant-indexed cbank node's c[K] component"))
+(define-grv-tables (unsigned-byte 32) #xFFFFFFFF
+  (*ad-out-reg* :nodes "coalesced fragment output component for a single-use node, or +GRV-NONE+"))
+(declaim (type (simple-array (unsigned-byte 32) (64)) *ad-out-cnt*)
          (type (simple-array (unsigned-byte 32) (4096)) *ad-sc-nodes* *ad-sc-out* *ad-sc-indeg* *ad-sc-ready*
                *ad-sc-head* *ad-sc-next* *ad-sc-to*)
          (type (simple-array (unsigned-byte 8) (4096)) *ad-sc-done*)
@@ -129,11 +132,6 @@
          (type (simple-array (unsigned-byte 32) (64)) *ad-tmps*)
          (type u32 *ad-mode* *ad-p* *ad-pc* *ad-cycle* *ad-nact* *ad-why* *ad-flags* *ad-depth* *ad-stack*
                *ad-footprint* *ad-maxcomp*))
-(defvar *ad-reg* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0) "a value's component")
-(defvar *ad-cb-comp* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0)
-  "a constant-indexed cbank node's c[K] component")
-(defvar *ad-out-reg* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element #xFFFFFFFF)
-  "coalesced fragment output component for a single-use node, or +GRV-NONE+")
 (defvar *ad-out-cnt* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
   "number of live output nodes targeting each fragment output component 0..63")
 (defvar *ad-sc-nodes* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)

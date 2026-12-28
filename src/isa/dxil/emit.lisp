@@ -10,11 +10,11 @@
 (in-package :isa.dxil)
 
 (defconstant +dxil-buf-cap+ 1048576)
-(defconstant +dxil-max-cst+ 4096)
+(defconstant +dxil-max-cst+ 8192)
 (defconstant +dxil-max-ins+ 131072)
 (defconstant +dxil-arg-stride+ 18)
 (defconstant +dxil-max-blk+ 8)
-(defconstant +dxil-max-bb+  1024)
+(defconstant +dxil-max-bb+  2048)
 (defconstant +dxil-max-sig+ 32)
 (defconstant +dxil-max-res+ 80)
 (defconstant +dxil-max-viewid+ 544)
@@ -392,12 +392,12 @@
   (overflow 0 :type (unsigned-byte 8)) ; 0=ok, 1=byte-buffer overflow, 2=table overflow
   ;; Constant pool: kind (0=int, 1=float, 2=null, 3=undef), ty, 64-bit value
   (cst-n 0 :type (unsigned-byte 32))
-  (cst-kind (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (4096)))
-  (cst-ty (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (4096)))
-  (cst-val (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (4096)))
+  (cst-kind (make-array 8192 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (8192)))
+  (cst-ty (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (8192)))
+  (cst-val (make-array 8192 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (8192)))
   ;; Buffered instructions in @main
   (ins-n 0 :type (unsigned-byte 32))
   (ins-kind (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)

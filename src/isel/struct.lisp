@@ -83,7 +83,7 @@
 
 (in-package :isel)
 
-(defconstant +scfg-blocks+ 1024)
+(defconstant +scfg-blocks+ 2048)
 (defconstant +scfg-cases+ 256)
 (defconstant +scfg-nesting+ 1024)
 (defconstant +scfg-none+ #xFFFFFFFF)

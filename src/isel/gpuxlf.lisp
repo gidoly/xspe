@@ -48,7 +48,7 @@
 
 (in-package :isel)
 
-(defconstant +xlf-nodes+ 1024 "the static stack's nodes")
+(defconstant +xlf-nodes+ 2048 "the static stack's nodes")
 (defconstant +xlf-values+ 256 "the BRX targets of a program, in all")
 (defconstant +xlf-brx-max+ 64 "one BRX's targets")
 (defconstant +xlf-dynamic+ 5 "NAME-FALLBACK: the stack is dynamic")

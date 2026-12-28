@@ -32,7 +32,7 @@
   ;; (key capacity-in-words), in module order
   (defparameter *spv-sections*
     '((:cap 64) (:ext 64) (:import 16) (:model 4) (:entry 256) (:mode 256)
-      (:debug 4096) (:annot 16384) (:types 16384) (:code 262144)))
+      (:debug 4096) (:annot 32768) (:types 32768) (:code 524288)))
 
   (defun spv-sec-sym (key suffix)
     (intern (concatenate 'string "SPVM-" (symbol-name key) suffix) :isa.spirv))

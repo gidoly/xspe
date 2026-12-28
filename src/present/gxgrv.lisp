@@ -20,14 +20,13 @@
             present-gx-grv-vp-hash present-gx-grv-vp-graph present-gx-grv-vp-constants
             present-gx-grv-to-compute)))
 
+(define-grv-tables u32 0 (*gxgrv-map* :nodes))
 (declaim (type core:gfx *gxgrv-gfx*)
          (type (simple-array u32 (21)) *gxgrv-words*)
-         (type u32 *gxgrv-why*)
-         (type (simple-array u32 (65536)) *gxgrv-map*))
+         (type u32 *gxgrv-why*))
 (defvar *gxgrv-gfx* (make-gfx))
 (defvar *gxgrv-words* (make-array 21 :element-type 'u32 :initial-element 0))
 (defparameter *gxgrv-why* 0)
-(defvar *gxgrv-map* (make-array 65536 :element-type 'u32 :initial-element 0))
 
 (defun present-gx-grv-set-word (k val)
   "Store GX draw word K (0..20) into the active host-neutral GX TEV draw block."
@@ -149,15 +148,9 @@
 
 ;;; ---- compute-channel adaptation for raw compute GPUs (nvframe/nvgrv, amframe) --------------------
 
-(declaim (type (simple-array u32 (65536)) *gxc-kind* *gxc-type* *gxc-a0* *gxc-a1* *gxc-a2* *gxc-nargs*)
-         (type (simple-array u64 (65536)) *gxc-imm*))
-(defvar *gxc-kind* (make-array 65536 :element-type 'u32 :initial-element 0))
-(defvar *gxc-type* (make-array 65536 :element-type 'u32 :initial-element 0))
-(defvar *gxc-a0*   (make-array 65536 :element-type 'u32 :initial-element 0))
-(defvar *gxc-a1*   (make-array 65536 :element-type 'u32 :initial-element 0))
-(defvar *gxc-a2*   (make-array 65536 :element-type 'u32 :initial-element 0))
-(defvar *gxc-nargs* (make-array 65536 :element-type 'u32 :initial-element 0))
-(defvar *gxc-imm*  (make-array 65536 :element-type 'u64 :initial-element 0))
+(define-grv-tables u32 0 (*gxc-kind* :nodes) (*gxc-type* :nodes) (*gxc-a0* :nodes) (*gxc-a1* :nodes)
+  (*gxc-a2* :nodes) (*gxc-nargs* :nodes))
+(define-grv-tables u64 0 (*gxc-imm* :nodes))
 
 (defun present-gx-grv-to-compute (g &optional (cbank-as-buf 1))
   "Build core:gx-tev-fp-graph for GFX state G and adapt graphics I/O to a compute grv kernel -> 1 ok, 0 refused.

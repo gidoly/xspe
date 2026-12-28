@@ -294,8 +294,8 @@
 ;;; ---- the run time's state
 
 (defconstant +gs-bindings+ 16 "storage buffer bindings 0 .. 15")
-(defconstant +gs-consts+ 4096 "constants made in a module at most (a power of two)")
-(defconstant +gs-phis+ 16384 "θ values carried at once (nested loops' together)")
+(defconstant +gs-consts+ 8192 "constants made in a module at most (a power of two)")
+(defconstant +gs-phis+ 32768 "θ values carried at once (nested loops' together)")
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(grvspv-compile grvspv-compile-stage grvspv-compile-iface grvspv-compile-spvxl grvspv-compile-vs grvspv-compile-gs grvspv-compile-fs
@@ -312,8 +312,8 @@
      (defvar *gs-m* (isa.spirv::make-spv-module))
      (defvar *gs-words* (isa.spirv::make-spv-words) "the module written (SPV-FINISH)")))
 (define-grvspv-module)
+(define-grv-tables u32 0 (*gs-id* :nodes))
 (declaim (type shade-iface *gs-iface*)
-         (type (simple-array u32 (65536)) *gs-id*)
          (type (simple-array u32 (16)) *gs-sb* *gs-sb-len*)
          (type (simple-array u32 (2)) *gs-sb-ptr*)
          (type (simple-array u32 (32)) *gs-in-var* *gs-out-var* *gs-prim-var* *gs-smp-var* *gs-smp-type* *gs-smp-img*
@@ -322,11 +322,11 @@
          (type (simple-array u32 (20)) *gs-cbank* *gs-cbank-used* *gs-cbank-size*)
          (type (simple-array u32 (8)) *gs-sto-var* *gs-sto-img* *gs-sto-meta*)
          (type (simple-array u32 (128)) *gs-out-comp*)
-         (type (simple-array (unsigned-byte 64) (4096)) *gs-ckey*)
-         (type (simple-array u32 (4096)) *gs-cid*) (type (simple-array u32 (1024)) *gs-const-pool-data* *gs-const-pool-ids*)
+         (type (simple-array (unsigned-byte 64) (8192)) *gs-ckey*)
+         (type (simple-array u32 (8192)) *gs-cid*) (type (simple-array u32 (1024)) *gs-const-pool-data* *gs-const-pool-ids*)
          (type (simple-array u64 (512)) *gs-c64val*)
          (type (simple-array u32 (512)) *gs-c64cid*)
-         (type (simple-array u32 (16384)) *gs-phi-at*)
+         (type (simple-array u32 (32768)) *gs-phi-at*)
          (type u32 *grvspv-why* *grvspv-why-kind* *gs-block* *gs-cn* *gs-c64n* *gs-float* *gs-int64* *gs-float64*
                *gs-ban-srem* *gs-spec-wg* *gs-spec-wg-id* *gs-spec-wg-default* *gs-approx* *gs-phi-n* *gs-main*
                *gs-glsl* *gs-t-void* *gs-t-fn* *gs-t-u32* *gs-t-i32* *gs-t-u64* *gs-t-bool* *gs-t-f32* *gs-t-f64* *gs-t-v2f32*
@@ -347,7 +347,6 @@
                   append (loop for n in names collect `(defvar ,n (make-array ,len :element-type ',ty :initial-element 0))))))
 (defvar *gs-iface* (make-shade-iface) "stage interface for graphics stages (populated automatically when *GS-USE-IFACE* is 0)")
 (define-gs-arrays
-  (u32 65536 *gs-id*)
   (u32 16 *gs-sb* *gs-sb-len*)
   (u32 2 *gs-sb-ptr*)
   (u32 32 *gs-in-var* *gs-out-var* *gs-prim-var* *gs-smp-var* *gs-smp-type* *gs-smp-img* *gs-dim-img* *gs-dim-si* *gs-dim-ptr*
@@ -356,11 +355,11 @@
   (u32 8 *gs-sto-var* *gs-sto-img* *gs-sto-meta*)
   (u32 128 *gs-out-comp*)
   ((unsigned-byte 8) 32 *gs-out-dirty* *gs-smp-pre-seen*)
-  ((unsigned-byte 64) 4096 *gs-ckey*)
-  (u32 4096 *gs-cid*) (u32 1024 *gs-const-pool-data* *gs-const-pool-ids*)
+  ((unsigned-byte 64) 8192 *gs-ckey*)
+  (u32 8192 *gs-cid*) (u32 1024 *gs-const-pool-data* *gs-const-pool-ids*)
   (u64 512 *gs-c64val*)
   (u32 512 *gs-c64cid*)
-  (u32 16384 *gs-phi-at*))
+  (u32 32768 *gs-phi-at*))
 (defmacro define-gs-u32s (&rest names)
   `(progn ,@(loop for n in names collect `(defparameter ,n 0))))
 (define-gs-u32s *grvspv-why* *grvspv-why-kind* *gs-block* *gs-cn* *gs-c64n* *gs-float* *gs-int64* *gs-float64*

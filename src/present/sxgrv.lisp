@@ -48,10 +48,11 @@
 
 (defconstant +sxg-pend+ 31 "the loads of one state kept before they are joined (a join's operands - 1)")
 
+(define-grv-tables (unsigned-byte 8) 0
+  (*sxg-kinds* :nodes "float hint per grv node id: 3 f32, 4 f64, else 0 (integer/bool read from *GRV-TYPE* and *GRV-KIND-FLOAT*)"))
 (declaim (type (simple-array u32 (4)) *sxg-state* *sxg-npend*)
          (type (simple-array u32 (128)) *sxg-pend*)
          (type (simple-array u32 (256)) *sxg-saved*)
-         (type (simple-array (unsigned-byte 8) (65536)) *sxg-kinds*)
          (type u32 *sxg-depth* *sxg-kinds-hi* *sx-mem-w* *sx-mem-h* *sx-mem-bits*
                *sxg-group-y-log2* *sx-image-io* *sx-vk-raster*)
          (type u8 *sx-wrote-mem* *sx-wrote-out*))
@@ -61,8 +62,6 @@
 (defvar *sxg-npend* (make-array 4 :element-type 'u32 :initial-element 0))
 (defvar *sxg-saved* (make-array 256 :element-type 'u32 :initial-element 0)
   "per open when: its predicate, its then region, the states at its start (6 words a level)")
-(defvar *sxg-kinds* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0)
-  "float hint per grv node id: 3 f32, 4 f64, else 0 (integer/bool read from *GRV-TYPE* and *GRV-KIND-FLOAT*)")
 (defparameter *sxg-depth* 0)
 (defparameter *sxg-kinds-hi* 0)
 (defparameter *sx-mem-w* 1024 "local memory width in words (power of two)")
@@ -114,7 +113,7 @@
 (defun sxg-note (id kind)
   "note float hint KIND (3 f32, 4 f64) on node ID -> ID"
   (declare (type u32 id kind))
-  (when (< id 65536)
+  (when (< id core::+grv-nodes+)
     (setf (aref *sxg-kinds* id) kind)
     (when (>= id *sxg-kinds-hi*) (setq *sxg-kinds-hi* (+ id 1))))
   id)

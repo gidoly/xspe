@@ -15,14 +15,13 @@
 
 (defconstant +mtl-gx-cache+ 64 "cached Metal AIR fragment functions for GX TEV configurations")
 
-(declaim (type (simple-array u32 (65536)) *mtl-grv-val*)
-         (type (simple-array u32 (128)) *mtl-grv-out-comp*)
+(define-grv-tables u32 0 (*mtl-grv-val* :nodes))
+(declaim (type (simple-array u32 (128)) *mtl-grv-out-comp*)
          (type (simple-array u8 (128)) *mtl-grv-out-set*)
          (type u32 *mtl-grv-why* *mtl-grv-why-kind* *mtl-grv-bytes* *mtl-gx-fs-count* *mtl-gx-fs-next*)
          (type u64 *mtl-gx-vs-fn*)
          (type (simple-array u64 (64)) *mtl-gx-fs-key* *mtl-gx-fs-fn*)
          (type shade-iface *mtl-gx-iface*))
-(defvar *mtl-grv-val* (make-array 65536 :element-type 'u32 :initial-element 0))
 (defvar *mtl-grv-out-comp* (make-array 128 :element-type 'u32 :initial-element 0))
 (defvar *mtl-grv-out-set* (make-array 128 :element-type 'u8 :initial-element 0))
 (defparameter *mtl-grv-why* 0)

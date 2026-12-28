@@ -98,10 +98,10 @@
 
 ;;; ---- run time
 
-(declaim (type (simple-array u32 (65536)) *gc-id*) (type u32 *grvcuda-why* *grvcuda-why-kind* *gc-bytes* *gc-insns*))
+(define-grv-tables u32 0 (*gc-id* :nodes "a node's value: its %r or %p index"))
+(declaim (type u32 *grvcuda-why* *grvcuda-why-kind* *gc-bytes* *gc-insns*))
 (defvar *gc-m* (isa.cuda:make-cuda-module) "the PTX module written last")
 (defvar *gc-body* (isa.cuda:make-cuda-module) "instruction body scratch buffer (assembled after .reg counts)")
-(defvar *gc-id* (make-array 65536 :element-type 'u32 :initial-element 0) "a node's value: its %r or %p index")
 (defparameter *grvcuda-why* 0 "0, or why the last graph was refused")
 (defparameter *grvcuda-why-kind* 0 "the kind refused")
 (defparameter *gc-bytes* 0 "the byte length of the PTX module written last")

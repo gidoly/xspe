@@ -397,11 +397,11 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   ;; On LV2 (213 MiB program memory budget, #4709) size the GRV shader IR and pass pools for
   ;; RSX/NV47 shaders (<=512 instructions; 8192 nodes gives >16x headroom while cutting ~14.5 MiB
-  ;; of static .bss from every LV2 kit). Other hosts keep the full 65536-node pools.
+  ;; of static .bss from every LV2 kit). Other hosts use 131072-node pools.
   (defun grv-lv2-p ()
     (let ((m (find-model 'build nil)))
       (and m (eq (getf m :platform :unix) :lv2))))
-  (defun grv-nodes-cap () (if (grv-lv2-p) 8192 65536))
+  (defun grv-nodes-cap () (if (grv-lv2-p) 8192 131072))
   (defun grv-args-cap () (* 3 (grv-nodes-cap)))
   (defun grv-table-cap () (* 2 (grv-nodes-cap)))
   (defun grv-lanes-cap () (* 4 (grv-nodes-cap)))
@@ -411,6 +411,7 @@
       (:args  (grv-args-cap))
       (:table (grv-table-cap))
       (:lanes (grv-lanes-cap))
+      (:lanes8 (* 8 (grv-nodes-cap)))
       (t cap))))
 
 (defmacro define-grv-tables (type initial &rest tables)
@@ -624,7 +625,7 @@
      (defconstant +grv-args+ ,(grv-args-cap))
      (defconstant +grv-table+ ,(grv-table-cap) "the hash table's slots: a power of two, twice +GRV-NODES+")))
 (define-grv-pool-constants)
-(defconstant +grv-roots+ 4096)
+(defconstant +grv-roots+ 8192)
 
 (defconstant +grv-uniform+ 1 "a flag: the value is the same in every lane")
 (defconstant +grv-live+ 2 "a flag: a root reaches it")
@@ -635,18 +636,18 @@
   (*grv-table* :table "node + 1 in each used slot, 0 free"))
 (define-grv-tables (unsigned-byte 64) 0 (*grv-imm* :nodes))
 
-(declaim (type (simple-array (unsigned-byte 32) (4096)) *grv-root*)
+(declaim (type (simple-array (unsigned-byte 32) (8192)) *grv-root*)
          (type (simple-array (unsigned-byte 8) (256)) *grv-uniform-rule* *grv-kind-effect* *grv-kind-folds*
                *grv-kind-hoist* *grv-kind-cse* *grv-kind-weak* *grv-kind-float* *grv-kind-wide*)
-         (type (simple-array (unsigned-byte 16) (4096)) *grv-rg-parent* *grv-rg-nres*)
-         (type (simple-array (unsigned-byte 32) (4096)) *grv-rg-owner* *grv-rg-first* *grv-rg-end* *grv-rg-res*
+         (type (simple-array (unsigned-byte 16) (8192)) *grv-rg-parent* *grv-rg-nres*)
+         (type (simple-array (unsigned-byte 32) (8192)) *grv-rg-owner* *grv-rg-first* *grv-rg-end* *grv-rg-res*
                *grv-rg-args*)
          (type (simple-array (unsigned-byte 32) (512)) *grv-stage*)
          (type (simple-array (unsigned-byte 64) (64)) *grv-bank-key*)
          (type (simple-array (unsigned-byte 32) (64)) *grv-bank-base* *grv-bank-size* *grv-bank-tbl*)
          (type u32 *grv-n* *grv-nargs-used* *grv-nroots* *grv-full* *grv-cse* *grv-folded* *grv-nregions* *grv-cur*
                *grv-bank-n* *grv-bank-last-base* *grv-bank-last-size* *grv-bank-last-tbl*))
-(defvar *grv-root* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *grv-root* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *grv-n* 0 "the nodes made")
 (defparameter *grv-nargs-used* 0)
 (defparameter *grv-nroots* 0)
@@ -661,18 +662,18 @@
 ;; the regions: 0 the graph's own, then each γ arm and θ body in the order opened. A region's nodes are
 ;; the nodes made from its opening to its closing (FIRST .. END) whose region column is it: so node order
 ;; stays a topological order, a region's nodes before the node that owns it.
-(defconstant +grv-regions+ 4096)
+(defconstant +grv-regions+ 8192)
 (defconstant +grv-none+ #xFFFFFFFF)
-(defvar *grv-rg-parent* (make-array 4096 :element-type '(unsigned-byte 16) :initial-element 0))
-(defvar *grv-rg-nres* (make-array 4096 :element-type '(unsigned-byte 16) :initial-element 0)
+(defvar *grv-rg-parent* (make-array 8192 :element-type '(unsigned-byte 16) :initial-element 0))
+(defvar *grv-rg-nres* (make-array 8192 :element-type '(unsigned-byte 16) :initial-element 0)
   "its results: a γ arm's outputs; a θ body's next values, then the predicate (1: once more)")
-(defvar *grv-rg-owner* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
+(defvar *grv-rg-owner* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0)
   "the γ or θ node that owns it, +GRV-NONE+ until made")
-(defvar *grv-rg-first* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *grv-rg-end* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *grv-rg-res* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
+(defvar *grv-rg-first* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *grv-rg-end* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *grv-rg-res* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0)
   "where its results start in *GRV-ARGS*")
-(defvar *grv-rg-args* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
+(defvar *grv-rg-args* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0)
   "a θ body's: where its ARG nodes start in *GRV-ARGS* (+GRV-NONE+ in a slot not made)")
 (defvar *grv-stage* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
   "the operands of a node of many (GRV-STAGE), or a region's results")
