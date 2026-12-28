@@ -531,6 +531,36 @@
   :ret :u32 :args ((ev :addr) (timeout :u64)))
 (defsvc-decl 295 os-wait-rendezvous-timeout "OSWaitRendezvousWithTimeout"
   :ret :u32 :args ((rendez :addr) (mask :u32) (timeout :u64)))
+;; sndcore2 (AX) 96-voice pool & mixer APIs [WUT sndcore2/voice.h]
+(defsvc-decl 296 ax-acquire-voice "AXAcquireVoice"
+  :ret :addr :args ((prio :u32) (cb :addr) (ud :addr)))
+(defsvc-decl 297 ax-acquire-voice-ex "AXAcquireVoiceEx"
+  :ret :addr :args ((prio :u32) (cb :addr) (ud :addr)))
+(defsvc-decl 298 ax-free-voice "AXFreeVoice" :ret :void :args ((voice :addr)))
+(defsvc-decl 299 ax-set-voice-state "AXSetVoiceState" :ret :void :args ((voice :addr) (state :u32)))
+(defsvc-decl 300 ax-is-voice-running "AXIsVoiceRunning" :ret :u32 :args ((voice :addr)))
+(defsvc-decl 301 ax-get-max-voices "AXGetMaxVoices" :ret :u32 :args ())
+(defsvc-decl 302 ax-set-voice-offsets "AXSetVoiceOffsets" :ret :void :args ((voice :addr) (offs :addr)))
+(defsvc-decl 303 ax-set-voice-offsets-ex "AXSetVoiceOffsetsEx"
+  :ret :void :args ((voice :addr) (offs :addr) (samples :addr)))
+(defsvc-decl 304 ax-get-voice-offsets "AXGetVoiceOffsets" :ret :void :args ((voice :addr) (offs :addr)))
+(defsvc-decl 305 ax-set-voice-cur-off "AXSetVoiceCurrentOffset" :ret :void :args ((voice :addr) (off :u32)))
+(defsvc-decl 306 ax-set-voice-loop-off "AXSetVoiceLoopOffset" :ret :void :args ((voice :addr) (off :u32)))
+(defsvc-decl 307 ax-set-voice-end-off "AXSetVoiceEndOffset" :ret :void :args ((voice :addr) (off :u32)))
+(defsvc-decl 308 ax-set-voice-loop "AXSetVoiceLoop" :ret :void :args ((voice :addr) (lp :u32)))
+(defsvc-decl 309 ax-set-voice-type "AXSetVoiceType" :ret :void :args ((voice :addr) (vtype :u32)))
+(defsvc-decl 310 ax-set-voice-ve "AXSetVoiceVe" :ret :void :args ((voice :addr) (ve :addr)))
+(defsvc-decl 311 ax-set-voice-ve-delta "AXSetVoiceVeDelta" :ret :void :args ((voice :addr) (delta :u32)))
+(defsvc-decl 312 ax-set-voice-dev-mix "AXSetVoiceDeviceMix"
+  :ret :u32 :args ((voice :addr) (dev :u32) (bus :u32) (mix :addr)))
+(defsvc-decl 313 ax-set-voice-dev-mix-old "AXSetVoiceDeviceMixOld"
+  :ret :u32 :args ((voice :addr) (dev :u32) (bus :u32) (mix :addr)))
+(defsvc-decl 314 ax-set-voice-src "AXSetVoiceSrc" :ret :void :args ((voice :addr) (src :addr)))
+(defsvc-decl 315 ax-set-voice-src-ratio "AXSetVoiceSrcRatio" :ret :u32 :args ((voice :addr)))
+(defsvc-decl 316 ax-set-voice-src-type "AXSetVoiceSrcType" :ret :void :args ((voice :addr) (stype :u32)))
+(defsvc-decl 317 ax-set-voice-adpcm "AXSetVoiceAdpcm" :ret :void :args ((voice :addr) (adpcm :addr)))
+(defsvc-decl 318 ax-set-voice-adpcm-loop "AXSetVoiceAdpcmLoop" :ret :void :args ((voice :addr) (loop-data :addr)))
+(defsvc-decl 319 ax-set-voice-priority "AXSetVoicePriority" :ret :void :args ((voice :addr) (prio :u32)))
 
 (defmacro define-cafe-ids ()
   "+CAFE-name+ for each declared call, its number"

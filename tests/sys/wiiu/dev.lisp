@@ -971,6 +971,185 @@
     (chk "dl-replay-ureg" (aref *gx2-vs-ureg* 8) #x40400000)
     (chk "dl-replay-draws" *gx2-draws* (+ d0 1)))
 
+  ;; sndcore2 (AX) 96-voice pool, PCM16 stereo mix + Ve, loop/one-shot, DSP-ADPCM + loop, 2x src-ratio
+  (let* ((ax-base #x10310000)
+         (offs-ea ax-base)
+         (ve-ea (+ ax-base #x40))
+         (mix-ea (+ ax-base #x80))
+         (adpcm-ea (+ ax-base #x100))
+         (adloop-ea (+ ax-base #x140))
+         (pcm-ea (+ ax-base #x200))
+         (adbuf-ea (+ ax-base #x300))
+         (v 0)
+         (samples nil))
+    (cafe-dispatch (cur-cpu) +cafe-ax-init+)
+    (cafe-dispatch (cur-cpu) +cafe-ax-get-max-voices+)
+    (chk "ax-max-voices" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 96)
+    ;; Acquire, state toggle, free, re-acquire
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 10
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) 0)
+    (cafe-dispatch (cur-cpu) +cafe-ax-acquire-voice+)
+    (setq v (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)))
+    (chk "ax-acq-nonzero" (if (/= v 0) 1 0) 1)
+    (chk "ax-acq-idx" (wiiu-read32 v) 0)
+    (chk "ax-acq-state0" (wiiu-read32 (+ v 4)) 0)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v)
+    (cafe-dispatch (cur-cpu) +cafe-ax-is-voice-running+)
+    (chk "ax-run0" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) 1)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-state+)
+    (chk "ax-state1-mem" (wiiu-read32 (+ v 4)) 1)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v)
+    (cafe-dispatch (cur-cpu) +cafe-ax-is-voice-running+)
+    (chk "ax-run1" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v)
+    (cafe-dispatch (cur-cpu) +cafe-ax-free-voice+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v)
+    (cafe-dispatch (cur-cpu) +cafe-ax-is-voice-running+)
+    (chk "ax-freed-run0" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0)
+    ;; Re-acquire voice for PCM16 stereo pan + Ve test
+    (setf (aref (ppu-gpr (cur-cpu)) 3) 10
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) 0)
+    (cafe-dispatch (cur-cpu) +cafe-ax-acquire-voice+)
+    (setq v (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)))
+    ;; Write 4 big-endian PCM16 samples: #x4000 (+16384), #x4000, #x4000, #x4000
+    (wiiu-write32 pcm-ea #x40004000)
+    (wiiu-write32 (+ pcm-ea 4) #x40004000)
+    ;; AXVoiceOffsets: fmt=10 (PCM16), loop=0, loopOff=0, endOff=3, curOff=0, data=pcm-ea
+    (wiiu-write32 offs-ea #x000A0000)
+    (wiiu-write32 (+ offs-ea 4) 0)
+    (wiiu-write32 (+ offs-ea 8) 3)
+    (wiiu-write32 (+ offs-ea 12) 0)
+    (wiiu-write32 (+ offs-ea 16) pcm-ea)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) offs-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-offsets+)
+    ;; Ve: vol=#x4000 (0.5), delta=0; DeviceMix TV bus 0: L=#x8000 (1.0), R=#x4000 (0.5)
+    (wiiu-write32 ve-ea #x40000000)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) ve-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-ve+)
+    (wiiu-write32 mix-ea #x80000000)
+    (wiiu-write32 (+ mix-ea #x10) #x40000000)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) 0
+          (aref (ppu-gpr (cur-cpu)) 6) mix-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-dev-mix+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) 1)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-state+)
+    ;; Mix 256 frames (one full lib:audout period) and inspect stereo output + one-shot stop
+    (setq lib:*ref-aout-frames* 0 lib:*ref-aout-keep* t lib:*ref-aout-kept* nil)
+    (cafe-ax-mix-samples 256)
+    (setq samples (nreverse lib:*ref-aout-kept*))
+    (chk "ax-pcm16-frames" lib:*ref-aout-frames* 256)
+    (chk "ax-pcm16-pan-l" (if (<= (abs (- (nth 0 samples) 8192)) 2) 1 0) 1)
+    (chk "ax-pcm16-pan-r" (if (<= (abs (- (nth 1 samples) 4096)) 2) 1 0) 1)
+    (chk "ax-pcm16-oneshot-tail" (nth 8 samples) 0)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v)
+    (cafe-dispatch (cur-cpu) +cafe-ax-is-voice-running+)
+    (chk "ax-pcm16-oneshot-stopped" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0)
+    ;; PCM16 looping test: loop=1 keeps voice running and wraps sample 4 == sample 0
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) 0)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-cur-off+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) 1)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-loop+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) 1)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-state+)
+    (setq lib:*ref-aout-kept* nil)
+    (cafe-ax-mix-samples 256)
+    (setq samples (nreverse lib:*ref-aout-kept*))
+    (chk "ax-pcm16-loop-wrap" (if (<= (abs (- (nth 8 samples) 8192)) 2) 1 0) 1)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v)
+    (cafe-dispatch (cur-cpu) +cafe-ax-is-voice-running+)
+    (chk "ax-pcm16-loop-running" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 1)
+    ;; DSP-ADPCM decode with custom coefs (c0=2048, c1=0), history yn1=1000, loop yn1=500
+    (wiiu-write32 ve-ea #x80000000)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) ve-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-ve+)
+    (wiiu-write32 (+ mix-ea #x10) #x80000000)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) 0
+          (aref (ppu-gpr (cur-cpu)) 5) 0
+          (aref (ppu-gpr (cur-cpu)) 6) mix-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-dev-mix+)
+    ;; ADPCM frame: byte 0 = 0x00 (pred 0, scale 0), byte 1 = 0x12 (nib2=+1, nib3=+2)
+    (wiiu-write32 adbuf-ea #x00120000)
+    (wiiu-write32 (+ adbuf-ea 4) 0)
+    ;; AXVoiceAdpcm: coef[0]=2048 (0x0800), coef[1..15]=0, ps=0, yn1=1000 (0x03E8), yn2=0
+    (dotimes (k 10) (wiiu-write32 (+ adpcm-ea (* k 4)) 0))
+    (wiiu-write32 adpcm-ea #x08000000)
+    (wiiu-write32 (+ adpcm-ea #x24) #x03E80000)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) adpcm-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-adpcm+)
+    ;; AXVoiceAdpcmLoop: loop_ps=0, loop_yn1=500 (0x01F4), loop_yn2=0
+    (wiiu-write32 adloop-ea #x000001F4)
+    (wiiu-write32 (+ adloop-ea 4) 0)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) adloop-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-adpcm-loop+)
+    ;; Offsets: fmt=0 (ADPCM), loop=1, loopOff=2, endOff=3, curOff=2, data=adbuf-ea
+    (wiiu-write32 offs-ea #x00000001)
+    (wiiu-write32 (+ offs-ea 4) 2)
+    (wiiu-write32 (+ offs-ea 8) 3)
+    (wiiu-write32 (+ offs-ea 12) 2)
+    (wiiu-write32 (+ offs-ea 16) adbuf-ea)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) offs-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-offsets+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) 1)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-state+)
+    (setq lib:*ref-aout-kept* nil)
+    (cafe-ax-mix-samples 256)
+    (setq samples (nreverse lib:*ref-aout-kept*))
+    ;; Expected: s0=1001, s1=1003, loop restore yn1=500 -> s2=501, s3=503
+    (chk "ax-adpcm-s0" (if (<= (abs (- (nth 0 samples) 1001)) 2) 1 0) 1)
+    (chk "ax-adpcm-s1" (if (<= (abs (- (nth 2 samples) 1003)) 2) 1 0) 1)
+    (chk "ax-adpcm-loop-s2" (if (<= (abs (- (nth 4 samples) 501)) 2) 1 0) 1)
+    (chk "ax-adpcm-loop-s3" (if (<= (abs (- (nth 6 samples) 503)) 2) 1 0) 1)
+    ;; 2x src-ratio pitch advance via AXSetVoiceSrcRatio (2.0 in FPR 1)
+    ;; PCM16: [1000, 2000, 3000, 4000, 5000, 6000], endOff=5, loop=0 -> outputs 1000, 3000, 5000, 0
+    (wiiu-write32 pcm-ea #x03E807D0)
+    (wiiu-write32 (+ pcm-ea 4) #x0BB80FA0)
+    (wiiu-write32 (+ pcm-ea 8) #x13881770)
+    (wiiu-write32 offs-ea #x000A0000)
+    (wiiu-write32 (+ offs-ea 4) 0)
+    (wiiu-write32 (+ offs-ea 8) 5)
+    (wiiu-write32 (+ offs-ea 12) 0)
+    (wiiu-write32 (+ offs-ea 16) pcm-ea)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) offs-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-offsets+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-fpr (cur-cpu)) 1) #x4000000000000000) ; 2.0 (IEEE-754 f64)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-src-ratio+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) 1)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-state+)
+    (setq lib:*ref-aout-kept* nil)
+    (cafe-ax-mix-samples 256)
+    (setq samples (nreverse lib:*ref-aout-kept*))
+    (chk "ax-src2x-s0" (if (<= (abs (- (nth 0 samples) 1000)) 2) 1 0) 1)
+    (chk "ax-src2x-s1" (if (<= (abs (- (nth 2 samples) 3000)) 2) 1 0) 1)
+    (chk "ax-src2x-s2" (if (<= (abs (- (nth 4 samples) 5000)) 2) 1 0) 1)
+    (chk "ax-src2x-s3-stop" (nth 6 samples) 0)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v)
+    (cafe-dispatch (cur-cpu) +cafe-ax-is-voice-running+)
+    (chk "ax-src2x-stopped" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v)
+    (cafe-dispatch (cur-cpu) +cafe-ax-free-voice+)
+    (setq lib:*ref-aout-keep* nil lib:*ref-aout-kept* nil))
+
   (setq *vpad-hold* #x00008000)
   (setf (aref (ppu-gpr (cur-cpu)) 3) 0
         (aref (ppu-gpr (cur-cpu)) 4) #x10300000

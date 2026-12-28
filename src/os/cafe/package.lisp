@@ -80,6 +80,14 @@
     #:+cafe-ax-get-upsample-stage+ #:+cafe-ax-set-drcvs-mode+ #:+cafe-ax-get-drcvs-mode+
     #:+cafe-ax-drcvs-noop+ #:+cafe-ax-reg-app-frame-cb+ #:+cafe-ax-reg-exceed-cb+
     #:+cafe-ax-init-profile+ #:+cafe-ax-get-samples-frame+ #:+cafe-ax-get-samples-sec+
+    #:+cafe-ax-acquire-voice+ #:+cafe-ax-acquire-voice-ex+ #:+cafe-ax-free-voice+
+    #:+cafe-ax-set-voice-state+ #:+cafe-ax-is-voice-running+ #:+cafe-ax-get-max-voices+
+    #:+cafe-ax-set-voice-offsets+ #:+cafe-ax-set-voice-offsets-ex+ #:+cafe-ax-get-voice-offsets+
+    #:+cafe-ax-set-voice-cur-off+ #:+cafe-ax-set-voice-loop-off+ #:+cafe-ax-set-voice-end-off+
+    #:+cafe-ax-set-voice-loop+ #:+cafe-ax-set-voice-type+ #:+cafe-ax-set-voice-ve+
+    #:+cafe-ax-set-voice-ve-delta+ #:+cafe-ax-set-voice-dev-mix+ #:+cafe-ax-set-voice-dev-mix-old+
+    #:+cafe-ax-set-voice-src+ #:+cafe-ax-set-voice-src-ratio+ #:+cafe-ax-set-voice-src-type+
+    #:+cafe-ax-set-voice-adpcm+ #:+cafe-ax-set-voice-adpcm-loop+ #:+cafe-ax-set-voice-priority+
     #:+cafe-os-ticks-to-cal+ #:+cafe-gx2-temp-gpu-ver+ #:+cafe-gx2-invalidate+
     #:+cafe-nn-act-init+ #:+cafe-nn-act-slot-no+ #:+cafe-nn-nfp-state+ #:+cafe-pad-gyro-noop+
     #:+cafe-save-open-file+ #:+cafe-save-get-stat+ #:+cafe-save-flush-quota+
@@ -130,6 +138,7 @@
     #:cafe-sched-ready-count #:cafe-sched-wake-due #:cafe-sched-wake-vsync
     #:cafe-sched-has-vsync-waiter-p #:cafe-sched-next-deadline #:cafe-sched-say-deadlock
     #:cafe-say-top-calls
+    #:cafe-ax-reset #:cafe-ax-mix-samples #:cafe-ax-vsync-mix #:*ax-inited*
     #:cafe-fs-set-root #:cafe-fs-set-update-root #:cafe-fs-set-root-from-image #:*fs-opens* #:*fs-reads* #:*fs-misses*
     #:*cafe-calls* #:*cafe-unk-calls* #:*cafe-threads-created* #:*cafe-context-switches*
     #:*os-report-len* #:*os-report-buf* #:*heap-ptr*))

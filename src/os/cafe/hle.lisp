@@ -201,7 +201,7 @@
 (defconstant +cafe-base-mem2-heap+  (+ +hle-data-base+ #x1460))      ; 32 B ExpHeap header for MEM_BASE_HEAP_MEM2
 (defconstant +cafe-base-fg-heap+    (+ +hle-data-base+ #x1480))      ; 32 B ExpHeap header for MEM_BASE_HEAP_FG
 (defconstant +cafe-data-alloc-base+ (+ +hle-data-base+ #x1500))      ; .dimport_* dynamic slots
-(defconstant +cafe-data-end+        (+ +hle-data-base+ #x7000))      ; top 4 KiB reserved for fs.lisp I/O/path scratch
+(defconstant +cafe-data-end+        (+ +hle-data-base+ #x6000))      ; 0x6000..0x6BFF AX voices, 0x7000..0x7FFF fs.lisp scratch
 (defconstant +cafe-data-max+        256)
 (defconstant +cafe-unk-name-stride+ 48)
 
@@ -1774,6 +1774,31 @@
 (defcafe ax-init-profile 0)
 (defcafe ax-get-samples-frame (if (= *ax-renderer* 0) 96 144))
 (defcafe ax-get-samples-sec (if (= *ax-renderer* 0) 32000 48000))
+(defcafe ax-acquire-voice (cafe-ax-acquire-voice prio cb ud))
+(defcafe ax-acquire-voice-ex (cafe-ax-acquire-voice prio cb ud))
+(defcafe ax-free-voice (cafe-ax-free-voice voice) nil)
+(defcafe ax-set-voice-state (cafe-ax-set-voice-state voice state) nil)
+(defcafe ax-is-voice-running (cafe-ax-is-voice-running voice))
+(defcafe ax-get-max-voices +ax-max-voices+)
+(defcafe ax-set-voice-offsets (cafe-ax-set-voice-offsets voice offs 0) nil)
+(defcafe ax-set-voice-offsets-ex (cafe-ax-set-voice-offsets voice offs samples) nil)
+(defcafe ax-get-voice-offsets (cafe-ax-get-voice-offsets voice offs) nil)
+(defcafe ax-set-voice-cur-off (cafe-ax-set-voice-cur-off voice off) nil)
+(defcafe ax-set-voice-loop-off (cafe-ax-set-voice-loop-off voice off) nil)
+(defcafe ax-set-voice-end-off (cafe-ax-set-voice-end-off voice off) nil)
+(defcafe ax-set-voice-loop (cafe-ax-set-voice-loop voice lp) nil)
+(defcafe ax-set-voice-type (cafe-ax-set-voice-type voice vtype) nil)
+(defcafe ax-set-voice-ve (cafe-ax-set-voice-ve voice ve) nil)
+(defcafe ax-set-voice-ve-delta (cafe-ax-set-voice-ve-delta voice delta) nil)
+(defcafe ax-set-voice-dev-mix (cafe-ax-set-voice-dev-mix voice dev bus mix))
+(defcafe ax-set-voice-dev-mix-old (cafe-ax-set-voice-dev-mix voice dev bus mix))
+(defcafe ax-set-voice-src (cafe-ax-set-voice-src voice src) nil)
+(defcafe ax-set-voice-src-ratio
+  (cafe-ax-set-voice-src-ratio-f32 voice (fcvt :f32 :f64 :rne (aref (ppu-fpr cpu) 1))))
+(defcafe ax-set-voice-src-type (cafe-ax-set-voice-src-type voice stype) nil)
+(defcafe ax-set-voice-adpcm (cafe-ax-set-voice-adpcm voice adpcm) nil)
+(defcafe ax-set-voice-adpcm-loop (cafe-ax-set-voice-adpcm-loop voice loop-data) nil)
+(defcafe ax-set-voice-priority (cafe-ax-set-voice-priority voice prio) nil)
 
 ;;; ---- Calendar time, GX2 version/invalidate, nn_act, nn_boss, nn_nfp and pad gyro [WUT] ---
 

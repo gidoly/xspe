@@ -7,12 +7,13 @@
 (defconstant +wiiu-default-quantum+ 9973)
 
 (defun vsync-event ()
-  "Periodic 60 Hz TV VSync event: updates VBL count, wakes GX2WaitForVsync waiters, schedules next VSync and runs frame hook."
+  "Periodic 60 Hz TV VSync event: updates VBL count, wakes GX2WaitForVsync waiters, schedules next VSync, mixes AX audio and runs frame hook."
   (latte-raise-vsync)
   (cafe-sched-wake-vsync)
   (sched-in ev-vsync +frame-cycles+)
   (setq *frames* (+ *frames* 1)
         *frame-done* 1)
+  (os.cafe:cafe-ax-vsync-mix)
   (wiiu-frame)
   nil)
 
