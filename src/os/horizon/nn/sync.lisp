@@ -35,23 +35,28 @@
 
 ;;; ---- Address-keyed nn::os::MutexType / nn::os::Mutex & ConditionVariableType table -------------
 
-(defconstant +sync-mtx-cap+ 65536)
-(defconstant +sync-mtx-tomb+ 1)
+(defconstant +sync-mtx-cap+ 262144)
+(defconstant +sync-mtx-mask+ 262143)
+(defconstant +sync-mtx-compact-hi+ 196608) ; 75% load threshold for idle-slot sweep
 
-(declaim (type (simple-array (unsigned-byte 64) (65536)) *sync-mtx-addr*)
-         (type (simple-array (unsigned-byte 32) (65536)) *sync-mtx-owner* *sync-mtx-depth* *sync-mtx-hint*)
-         (type (simple-array (unsigned-byte 8) (65536)) *sync-mtx-rec* *sync-mtx-contended*)
-         (type (simple-array (signed-byte 32) (65536)) *sync-mtx-level*)
-         (type (unsigned-byte 32) *sync-mtx-count* *sync-mtx-hi*))
-(defparameter *sync-mtx-addr* (make-array 65536 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *sync-mtx-owner* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *sync-mtx-depth* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *sync-mtx-hint* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *sync-mtx-rec* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *sync-mtx-contended* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *sync-mtx-level* (make-array 65536 :element-type '(signed-byte 32) :initial-element 0))
+(declaim (type (simple-array (unsigned-byte 64) (262144)) *sync-mtx-addr*)
+         (type (simple-array (unsigned-byte 32) (262144)) *sync-mtx-owner* *sync-mtx-depth* *sync-mtx-hint*)
+         (type (simple-array (unsigned-byte 8) (262144)) *sync-mtx-rec* *sync-mtx-contended*)
+         (type (simple-array (signed-byte 32) (262144)) *sync-mtx-level*)
+         (type (unsigned-byte 32) *sync-mtx-count* *sync-mtx-hi* *sync-mtx-next-compact*)
+         (type (unsigned-byte 8) *sync-mtx-full-said* *sync-mtx-reclaimable*))
+(defparameter *sync-mtx-addr* (make-array 262144 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *sync-mtx-owner* (make-array 262144 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *sync-mtx-depth* (make-array 262144 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *sync-mtx-hint* (make-array 262144 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *sync-mtx-rec* (make-array 262144 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *sync-mtx-contended* (make-array 262144 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *sync-mtx-level* (make-array 262144 :element-type '(signed-byte 32) :initial-element 0))
 (defparameter *sync-mtx-count* 0)
 (defparameter *sync-mtx-hi* 0)
+(defparameter *sync-mtx-next-compact* 196608)
+(defparameter *sync-mtx-full-said* 0)
+(defparameter *sync-mtx-reclaimable* 1)
 
 (defmacro def-sync-thread-tables ()
   (let ((n (symbol-value 'thread-max)))
@@ -70,14 +75,15 @@
           (aref *sync-mtx-depth* i) 0 (aref *sync-mtx-hint* i) 0
           (aref *sync-mtx-contended* i) 0
           (aref *sync-mtx-rec* i) 0 (aref *sync-mtx-level* i) 0))
-  (setq *sync-mtx-count* 0 *sync-mtx-hi* 0)
+  (setq *sync-mtx-count* 0 *sync-mtx-hi* 0 *sync-mtx-next-compact* +sync-mtx-compact-hi+
+        *sync-mtx-full-said* 0 *sync-mtx-reclaimable* 1)
   (dotimes (i thread-max)
     (setf (aref *sync-cv-phase* i) 0 (aref *sync-cv-got* i) 0 (aref *sync-cv-depth* i) 0))
   nil)
 
-(defun sync-mtx-wait-key (idx)
-  (declare (type (unsigned-byte 32) idx))
-  (logior #x4D55540000000000 idx))
+(defun sync-mtx-wait-key (addr)
+  (declare (type (unsigned-byte 64) addr))
+  (logior #x4D55540000000000 (ldb (byte 40 0) addr)))
 
 (defun sync-cv-wait-key (cv)
   (declare (type (unsigned-byte 64) cv))
@@ -97,14 +103,15 @@
     (when (and (/= owner 0)
                (/= (logand owner #xFFFF0000) #x3FFF0000)
                (= (thread-object owner) thread-max))
-      (setf (aref *sync-mtx-owner* idx) 0 (aref *sync-mtx-depth* idx) 0)))
+      (setf (aref *sync-mtx-owner* idx) 0 (aref *sync-mtx-depth* idx) 0)
+      (setq *sync-mtx-reclaimable* 1)))
   nil)
 
 (defun sync-mtx-hash (addr)
   (declare (type (unsigned-byte 64) addr))
   ;; Use the high bits of the wrapped product. Page-aligned objects at
   ;; the same offset otherwise probe the same few slots.
-  (ldb (byte 16 48) (wrap 64 (* (ash addr -3) #x9E3779B97F4A7C15))))
+  (ldb (byte 18 46) (wrap 64 (* (ash addr -3) #x9E3779B97F4A7C15))))
 
 (defun sync-mtx-guest-rec (addr)
   "1 when guest nn::os::MutexType at ADDR is statically initialized (state=1) with isRecursive!=0"
@@ -116,36 +123,139 @@
   (setf (aref *sync-mtx-addr* slot) addr (aref *sync-mtx-owner* slot) 0
         (aref *sync-mtx-depth* slot) 0 (aref *sync-mtx-contended* slot) 0
         (aref *sync-mtx-rec* slot) (sync-mtx-guest-rec addr) (aref *sync-mtx-level* slot) 0)
+  (setq *sync-mtx-reclaimable* 1)
   (when (/= count-p 0)
     (setq *sync-mtx-count* (+ *sync-mtx-count* 1))
     (when (> *sync-mtx-count* *sync-mtx-hi*)
       (setq *sync-mtx-hi* *sync-mtx-count*)))
   slot)
 
+(defun sync-mtx-delete-slot (idx)
+  "Remove slot IDX using Knuth backward-shift deletion so zero tombstones ever accumulate."
+  (declare (type (unsigned-byte 32) idx))
+  (let* ((del-addr (aref *sync-mtx-addr* idx))
+         (hole idx)
+         (cur (logand (+ idx 1) +sync-mtx-mask+)))
+    (declare (type (unsigned-byte 64) del-addr) (type (unsigned-byte 32) hole cur))
+    (when (/= del-addr 0)
+      (setf (aref *sync-mtx-hint* (sync-mtx-hash del-addr)) 0)
+      (when (> *sync-mtx-count* 0)
+        (setq *sync-mtx-count* (- *sync-mtx-count* 1))))
+    (setf (aref *sync-mtx-addr* hole) 0 (aref *sync-mtx-owner* hole) 0
+          (aref *sync-mtx-depth* hole) 0 (aref *sync-mtx-contended* hole) 0
+          (aref *sync-mtx-rec* hole) 0 (aref *sync-mtx-level* hole) 0)
+    (loop while (/= cur idx) do
+      (let ((a (aref *sync-mtx-addr* cur)))
+        (declare (type (unsigned-byte 64) a))
+        (when (= a 0) (return))
+        (let* ((home (sync-mtx-hash a))
+               (d-hole (logand (- hole home) +sync-mtx-mask+))
+               (d-cur (logand (- cur home) +sync-mtx-mask+)))
+          (declare (type (unsigned-byte 32) home d-hole d-cur))
+          (when (< d-hole d-cur)
+            (setf (aref *sync-mtx-addr* hole) a
+                  (aref *sync-mtx-owner* hole) (aref *sync-mtx-owner* cur)
+                  (aref *sync-mtx-depth* hole) (aref *sync-mtx-depth* cur)
+                  (aref *sync-mtx-contended* hole) (aref *sync-mtx-contended* cur)
+                  (aref *sync-mtx-rec* hole) (aref *sync-mtx-rec* cur)
+                  (aref *sync-mtx-level* hole) (aref *sync-mtx-level* cur)
+                  (aref *sync-mtx-hint* home) (+ hole 1)
+                  (aref *sync-mtx-addr* cur) 0 (aref *sync-mtx-owner* cur) 0
+                  (aref *sync-mtx-depth* cur) 0 (aref *sync-mtx-contended* cur) 0
+                  (aref *sync-mtx-rec* cur) 0 (aref *sync-mtx-level* cur) 0)
+            (setq hole cur)))
+        (setq cur (logand (+ cur 1) +sync-mtx-mask+)))))
+  nil)
+
+(defun sync-mtx-slot-reclaimable-p (idx allow-rec)
+  "1 when slot IDX is an idle, unlocked, zero-waiter mutex eligible for reclamation."
+  (declare (type (unsigned-byte 32) idx) (type (unsigned-byte 8) allow-rec))
+  (let ((a (aref *sync-mtx-addr* idx)))
+    (declare (type (unsigned-byte 64) a))
+    (when (= a 0) (return-from sync-mtx-slot-reclaimable-p 0))
+    (sync-mtx-clear-stale idx)
+    (if (and (= (aref *sync-mtx-owner* idx) 0)
+             (= (aref *sync-mtx-level* idx) 0)
+             (or (= (aref *sync-mtx-rec* idx) 0)
+                 (and (/= allow-rec 0) (/= (sync-mtx-guest-rec a) 0)))
+             (or (= (aref *sync-mtx-contended* idx) 0)
+                 (= (sched-waiters wait-addr (sync-mtx-wait-key a)) 0)))
+        1 0)))
+
+(defun sync-mtx-sweep-idle (allow-rec)
+  "Reclaim idle unlocked zero-waiter slots via backward-shift deletion, preserving O(1) linear probing."
+  (declare (type (unsigned-byte 8) allow-rec))
+  (let ((i 0))
+    (declare (type (unsigned-byte 32) i))
+    (loop while (< i +sync-mtx-cap+) do
+      (if (/= (sync-mtx-slot-reclaimable-p i allow-rec) 0)
+          (sync-mtx-delete-slot i)
+          (setq i (+ i 1)))))
+  nil)
+
+(defun sync-mtx-compact ()
+  "Reclaim idle unlocked mutex slots when load exceeds 75% so probe chains stay short."
+  (let ((before *sync-mtx-count*))
+    (declare (type (unsigned-byte 32) before))
+    (sync-mtx-sweep-idle 0)
+    (when (>= *sync-mtx-count* +sync-mtx-compact-hi+)
+      (sync-mtx-sweep-idle 1))
+    (when (and (>= *sync-mtx-count* +sync-mtx-cap+) (= *sync-mtx-count* before))
+      (setq *sync-mtx-reclaimable* 0))
+    (setq *sync-mtx-next-compact*
+          (max +sync-mtx-compact-hi+ (min +sync-mtx-cap+ (+ *sync-mtx-count* 4096)))))
+  nil)
+
+(defun sync-mtx-note-full ()
+  "Log the nn::os::Mutex table saturation limit once."
+  (when (= *sync-mtx-full-said* 0)
+    (setq *sync-mtx-full-said* 1)
+    (say 0 "hooks: " (udec +sync-mtx-cap+) " nn::os::Mutex entries are active at once (a limit of xspe, not of the "
+         "console): one more is ignored"))
+  +sync-mtx-cap+)
+
+(defun sync-mtx-probe-dist (addr)
+  "Number of linear-probe steps to locate ADDR (or reach empty slot) from its home bucket (for tests)."
+  (declare (type (unsigned-byte 64) addr))
+  (when (= addr 0) (return-from sync-mtx-probe-dist 0))
+  (let ((h (sync-mtx-hash addr)))
+    (declare (type (unsigned-byte 32) h))
+    (dotimes (k +sync-mtx-cap+ +sync-mtx-cap+)
+      (let ((a (aref *sync-mtx-addr* (logand (+ h k) +sync-mtx-mask+))))
+        (declare (type (unsigned-byte 64) a))
+        (when (or (= a addr) (= a 0))
+          (return-from sync-mtx-probe-dist (+ k 1)))))))
+
 (defun sync-mtx-probe (addr h create)
   (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) h))
-  (let ((free +sync-mtx-cap+))
-    (declare (type (unsigned-byte 32) free))
-    (dotimes (k +sync-mtx-cap+)
-      (let* ((idx (logand (+ h k) (- +sync-mtx-cap+ 1)))
-             (a (aref *sync-mtx-addr* idx)))
-        (declare (type (unsigned-byte 32) idx) (type (unsigned-byte 64) a))
-        (cond ((= a addr) (return-from sync-mtx-probe idx))
-              ((= a +sync-mtx-tomb+) (when (= free +sync-mtx-cap+) (setq free idx)))
-              ((= a 0)
-               (unless create (return-from sync-mtx-probe +sync-mtx-cap+))
-               (let ((slot (if (< free +sync-mtx-cap+) free idx)))
-                 (declare (type (unsigned-byte 32) slot))
-                 (return-from sync-mtx-probe (sync-mtx-init-slot slot addr 1)))))))
-    (unless create (return-from sync-mtx-probe +sync-mtx-cap+))
-    (when (< free +sync-mtx-cap+)
-      (return-from sync-mtx-probe (sync-mtx-init-slot free addr 1)))
-    ;; fallback: reclaim first idle unlocked slot
-    (dotimes (idx +sync-mtx-cap+ +sync-mtx-cap+)
-      (sync-mtx-clear-stale idx)
-      (when (and (= (aref *sync-mtx-owner* idx) 0)
-                 (= (sched-waiters wait-addr (sync-mtx-wait-key idx)) 0))
-        (return (sync-mtx-init-slot idx addr 0))))))
+  (dotimes (k +sync-mtx-cap+)
+    (let* ((idx (logand (+ h k) +sync-mtx-mask+))
+           (a (aref *sync-mtx-addr* idx)))
+      (declare (type (unsigned-byte 32) idx) (type (unsigned-byte 64) a))
+      (cond ((= a addr) (return-from sync-mtx-probe idx))
+            ((= a 0)
+             (unless create (return-from sync-mtx-probe +sync-mtx-cap+))
+             (when (>= *sync-mtx-count* *sync-mtx-next-compact*)
+               (sync-mtx-compact)
+               ;; Re-probe from home after compaction so the linear-probing invariant holds.
+               (dotimes (k2 +sync-mtx-cap+)
+                 (let* ((idx2 (logand (+ h k2) +sync-mtx-mask+))
+                        (a2 (aref *sync-mtx-addr* idx2)))
+                   (declare (type (unsigned-byte 32) idx2) (type (unsigned-byte 64) a2))
+                   (when (= a2 addr) (return-from sync-mtx-probe idx2))
+                   (when (= a2 0) (return-from sync-mtx-probe (sync-mtx-init-slot idx2 addr 1)))))
+               (return-from sync-mtx-probe (sync-mtx-note-full)))
+             (return-from sync-mtx-probe (sync-mtx-init-slot idx addr 1))))))
+  (unless create (return-from sync-mtx-probe +sync-mtx-cap+))
+  (when (= *sync-mtx-reclaimable* 0)
+    (return-from sync-mtx-probe (sync-mtx-note-full)))
+  (sync-mtx-compact)
+  (dotimes (k +sync-mtx-cap+ (sync-mtx-note-full))
+    (let* ((idx (logand (+ h k) +sync-mtx-mask+))
+           (a (aref *sync-mtx-addr* idx)))
+      (declare (type (unsigned-byte 32) idx) (type (unsigned-byte 64) a))
+      (when (= a addr) (return idx))
+      (when (= a 0) (return (sync-mtx-init-slot idx addr 1))))))
 
 ;; Last successful probe per home bucket, slot plus one. Recheck the full
 ;; address under the same lock as the probe. Collisions, reset, deletion
@@ -153,7 +263,7 @@
 
 (defun sync-mtx-lookup (addr create)
   (declare (type (unsigned-byte 64) addr))
-  (when (or (= addr 0) (= addr +sync-mtx-tomb+)) (return-from sync-mtx-lookup +sync-mtx-cap+))
+  (when (= addr 0) (return-from sync-mtx-lookup +sync-mtx-cap+))
   (let* ((h (sync-mtx-hash addr))
          (hint (aref *sync-mtx-hint* h)))
     (declare (type (unsigned-byte 32) h hint))
@@ -178,7 +288,8 @@
     (declare (type (unsigned-byte 32) idx))
     (when (< idx +sync-mtx-cap+)
       (setf (aref *sync-mtx-owner* idx) 0 (aref *sync-mtx-depth* idx) 0
-            (aref *sync-mtx-rec* idx) (if (/= is-rec 0) 1 0) (aref *sync-mtx-level* idx) level)))
+            (aref *sync-mtx-rec* idx) (if (/= is-rec 0) 1 0) (aref *sync-mtx-level* idx) level)
+      (setq *sync-mtx-reclaimable* 1)))
   nil)
 
 (defun sync-mtx-block (cpu idx)
@@ -186,23 +297,25 @@
    The machine lock protects the hint and the wait as a single operation."
   (declare (type a64 cpu) (type (unsigned-byte 32) idx))
   (setf (aref *sync-mtx-contended* idx) 1)
-  (hook-block-resume cpu wait-addr (sync-mtx-wait-key idx) 0))
+  (hook-block-resume cpu wait-addr (sync-mtx-wait-key (aref *sync-mtx-addr* idx)) 0))
 
 (defun sync-mtx-release-slot (idx)
   "release one lock hold on slot IDX and hand off to the best waiter if any"
   (declare (type (unsigned-byte 32) idx))
   ;; A set hint may outlive a cancelled wait or a reused slot. Only clear
   ;; it when even marked waiters are absent. Keep it across handoffs.
-  (let ((w (if (= (aref *sync-mtx-contended* idx) 0)
-               thread-max
-               (sched-waiter wait-addr (sync-mtx-wait-key idx) 2))))
-    (declare (type (unsigned-byte 32) w))
+  (let* ((key (sync-mtx-wait-key (aref *sync-mtx-addr* idx)))
+         (w (if (= (aref *sync-mtx-contended* idx) 0)
+                thread-max
+                (sched-waiter wait-addr key 2))))
+    (declare (type (unsigned-byte 64) key) (type (unsigned-byte 32) w))
     (if (= w thread-max)
         (progn
           (when (and (/= (aref *sync-mtx-contended* idx) 0)
-                     (= (sched-waiters wait-addr (sync-mtx-wait-key idx)) 0))
+                     (= (sched-waiters wait-addr key) 0))
             (setf (aref *sync-mtx-contended* idx) 0))
-          (setf (aref *sync-mtx-owner* idx) 0 (aref *sync-mtx-depth* idx) 0))
+          (setf (aref *sync-mtx-owner* idx) 0 (aref *sync-mtx-depth* idx) 0)
+          (setq *sync-mtx-reclaimable* 1))
         (let ((wh (aref *k-handle* w)))
           (declare (type (unsigned-byte 32) wh))
           (setf (aref *sync-mtx-owner* idx) (if (/= wh 0) wh (logior #x3FFF0000 w))
@@ -289,11 +402,9 @@
       (sync-mtx-clear-stale idx)
       (when (and (= (aref *sync-mtx-owner* idx) 0)
                  (or (= (aref *sync-mtx-contended* idx) 0)
-                     (= (sched-waiters wait-addr (sync-mtx-wait-key idx)) 0)))
-        (setf (aref *sync-mtx-addr* idx) +sync-mtx-tomb+ (aref *sync-mtx-depth* idx) 0
-              (aref *sync-mtx-rec* idx) 0 (aref *sync-mtx-level* idx) 0
-              (aref *sync-mtx-contended* idx) 0)
-        (when (> *sync-mtx-count* 0) (setq *sync-mtx-count* (- *sync-mtx-count* 1))))))
+                     (= (sched-waiters wait-addr (sync-mtx-wait-key m)) 0)))
+        (setq *sync-mtx-reclaimable* 1)
+        (sync-mtx-delete-slot idx))))
   nil)
 
 (defhook os-mutex-init "_ZN2nn2os15InitializeMutexEPNS0_9MutexTypeEbi"
@@ -409,7 +520,7 @@
          (let ((d (max 1 (aref *sync-mtx-depth* idx))))
            (declare (type (unsigned-byte 32) d))
            (when (and (/= (aref *sync-mtx-contended* idx) 0)
-                      (> (sched-waiters wait-addr (sync-mtx-wait-key idx)) 0))
+                      (> (sched-waiters wait-addr (sync-mtx-wait-key m)) 0))
              (setf (aref *sync-cv-depth* slot) d
                    (aref *sync-cv-got* slot) 0
                    (aref *sync-cv-phase* slot) 2)

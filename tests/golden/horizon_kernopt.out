@@ -4,5 +4,6 @@ memcmp-memchr-diffs 0
 strlen-diffs 0
 vmem-alloc-diffs 0
 kernel-sync-sched-diffs 0
+sync-mtx-probe-diffs 0
 horizon_kernopt PASS fails=0
 [exit 0]
