@@ -1485,6 +1485,102 @@
         (return-from run-trace-superblock nil))))
   t)
 
+(defmacro define-diamond-selfloop-words ()
+  (flet ((w (name &rest fields) (apply #'isa-encode 'isa.a64::a64 name fields))
+         (rel (from to bits) (ldb (byte bits 0) (- to from))))
+    (let ((twoway-loop
+            ;; Asymmetric if/else/join inside a loop:
+            ;; Head (1): tbz x0, #0, Else (4)
+            ;; Arm  (3): x1 += 7; x4 ^= x1 (Arm-only dirty); b Join (6)
+            ;; Else (2): x1 += 13; x5 ^= x1 (Else-only dirty)
+            ;; Join (2): x0 -= 1; cbnz x0, Head (0)
+            (list
+              (w 'isa.a64::tbz :rt 0 :b5 0 :b40 0 :imm14 (rel 0 4 14))                   ; 0: tbz x0, #0, 4 (Else)
+              (w 'isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 7 :sh 0)                 ; 1: x1 += 7
+              (w 'isa.a64::eor-log-shift-64 :rd 4 :rn 4 :rm 1 :shift 0 :imm6 0)          ; 2: x4 ^= x1
+              (w 'isa.a64::b-uncond :imm26 (rel 3 6 26))                                 ; 3: b 6 (Join)
+              (w 'isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 13 :sh 0)                ; 4: x1 += 13
+              (w 'isa.a64::eor-log-shift-64 :rd 5 :rn 5 :rm 1 :shift 0 :imm6 0)          ; 5: x5 ^= x1
+              (w 'isa.a64::sub-addsub-imm-64 :rd 0 :rn 0 :imm12 1 :sh 0)                 ; 6: x0 -= 1
+              (w 'isa.a64::cbnz-64 :rt 0 :imm19 (rel 7 0 19))                            ; 7: cbnz x0, 0
+              (w 'isa.a64::brk :imm16 0)))                                               ; 8: brk
+          (fwd-loop
+            ;; Forward-skip if/then inside a loop:
+            ;; Head (1): tbz x0, #0, Join (3)
+            ;; Arm  (2): x4 += 11; x1 ^= x4
+            ;; Join (2): x0 -= 1; cbnz x0, Head (0)
+            (list
+              (w 'isa.a64::tbz :rt 0 :b5 0 :b40 0 :imm14 (rel 0 3 14))                   ; 0: tbz x0, #0, 3 (Join)
+              (w 'isa.a64::add-addsub-imm-64 :rd 4 :rn 4 :imm12 11 :sh 0)                ; 1: x4 += 11
+              (w 'isa.a64::eor-log-shift-64 :rd 1 :rn 1 :rm 4 :shift 0 :imm6 0)          ; 2: x1 ^= x4
+              (w 'isa.a64::sub-addsub-imm-64 :rd 0 :rn 0 :imm12 1 :sh 0)                 ; 3: x0 -= 1
+              (w 'isa.a64::cbnz-64 :rt 0 :imm19 (rel 4 0 19))                            ; 4: cbnz x0, 0
+              (w 'isa.a64::brk :imm16 0))))                                              ; 5: brk
+      `(progn
+         (defconstant +dm-twoway-n+ ,(length twoway-loop))
+         (defconstant +dm-fwd-n+ ,(length fwd-loop))
+         (declaim (type (simple-array u32 (,(length twoway-loop))) *dm-twoway-words*)
+                  (type (simple-array u32 (,(length fwd-loop))) *dm-fwd-words*))
+         (defparameter *dm-twoway-words*
+           (make-array ,(length twoway-loop) :element-type '(unsigned-byte 32) :initial-contents ',twoway-loop))
+         (defparameter *dm-fwd-words*
+           (make-array ,(length fwd-loop) :element-type '(unsigned-byte 32) :initial-contents ',fwd-loop))))))
+
+(define-diamond-selfloop-words)
+
+(defun run-diamond-selfloop-case (kind init-x0 budget need-reg need-sl)
+  (declare (type u8 kind need-reg need-sl) (type u32 budget) (type u64 init-x0))
+  (rec-reset)
+  (if (= kind 0)
+      (dotimes (i +dm-twoway-n+)
+        (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *dm-twoway-words* i)))
+      (dotimes (i +dm-fwd-n+)
+        (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *dm-fwd-words* i))))
+  (let ((rg0 *rec-regions*) (sl0 *rec-self-loops*) (na 0) (nb 0))
+    (declare (type u64 rg0 sl0) (type u32 na nb))
+    (hot-zero-cpu *ha* +hot-org+)
+    (setf (aref (isa.a64::a64-x *ha*) 0) init-x0
+          (aref (isa.a64::a64-x *ha*) 1) 1
+          (aref (isa.a64::a64-x *ha*) 4) #x100
+          (aref (isa.a64::a64-x *ha*) 5) #x200)
+    (setq na (a64-run *ha* +hot-none+ 10000))
+    (hot-zero-cpu *hb* +hot-org+)
+    (setf (aref (isa.a64::a64-x *hb*) 0) init-x0
+          (aref (isa.a64::a64-x *hb*) 1) 1
+          (aref (isa.a64::a64-x *hb*) 4) #x100
+          (aref (isa.a64::a64-x *hb*) 5) #x200)
+    (loop
+      (when (or (/= (isa.a64::a64-exc *hb*) 0) (>= nb 10000)) (return))
+      (setq nb (+ nb (rec-run *hb* +hot-none+ budget))))
+    (when (or (/= na nb) (not (hot-same-p *ha* *hb*))
+              (and (= need-reg 1) (= (- *rec-regions* rg0) 0))
+              (and (= need-sl 1) (= (- *rec-self-loops* sl0) 0)))
+      (host-write-string "FAIL diamond-selfloop: kind=") (host-write-udec kind)
+      (host-write-string " x0=") (host-write-udec init-x0)
+      (host-write-string " bud=") (host-write-udec budget)
+      (host-write-string " na=") (host-write-udec na)
+      (host-write-string " nb=") (host-write-udec nb)
+      (host-write-string " rg=") (host-write-udec (- *rec-regions* rg0))
+      (host-write-string " sl=") (host-write-udec (- *rec-self-loops* sl0)) (host-newline)
+      (return-from run-diamond-selfloop-case nil)))
+  t)
+
+(defun run-diamond-selfloop ()
+  "Verify two-way if/else/join diamond + forward-skip diamond inside hot self-loops (disjoint dirty GPRs,
+   even/odd exit arms, and asymmetric budget boundaries)."
+  (and (run-diamond-selfloop-case 0 100 10000 1 1)
+       (run-diamond-selfloop-case 0 101 10000 1 1)
+       (run-diamond-selfloop-case 0 1   10000 1 1)
+       (run-diamond-selfloop-case 0 2   10000 1 1)
+       (run-diamond-selfloop-case 0 20  6     0 0)
+       (run-diamond-selfloop-case 0 20  12    0 0)
+       (run-diamond-selfloop-case 0 20  13    0 0)
+       (run-diamond-selfloop-case 0 20  14    0 0)
+       (run-diamond-selfloop-case 1 100 10000 1 1)
+       (run-diamond-selfloop-case 1 101 10000 1 1)
+       (run-diamond-selfloop-case 1 20  9     0 0)
+       (run-diamond-selfloop-case 1 20  10    0 0)))
+
 (define-entry main "main" ()
   (host-wmem-reserve 39)
   ;; 0a. GPR write-first entry-load elision (size reduction + RMW/read-first parity)
@@ -1495,6 +1591,8 @@
   (unless (run-pc-const-fold) (return-from main 1))
   ;; 0d. Same-page B folding + leaf BL..RET trace superblock (self-loop, LR, SMC, refusal, XSAC skip)
   (unless (run-trace-superblock) (return-from main 1))
+  ;; 0e. Two-way if/else/join diamond + forward-skip diamond inside hot self-loops
+  (unless (run-diamond-selfloop) (return-from main 1))
   ;; 1. Polymorphic BLR/RET/BR indirect branch loop (cold, warm, budgeted)
   (rec-reset)
   (poly-load (aref *poly-words* 22))

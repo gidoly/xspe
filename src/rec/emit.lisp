@@ -123,6 +123,7 @@
             *rec-blk-region* *rec-reg-secondary* *rec-reg-cell-imm* *rec-reg-exit-n* *rec-reg-exit-t0* *rec-reg-exit-t1*
             *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*
             *rec-loop-body* *rec-blk-self-loop* *rec-blk-inline-flush* *rec-blk-host-addr*
+            *rec-sl-reg* *rec-sl-max-cost*
             *rec-blk-trace* *rec-blk-tr-span* *rec-tr-pc* *rec-tr-word* *rec-tr-kind* *rec-tr-uses-snap* *rec-tr-first-snap*)
 
 (defparameter *rec-code* (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -347,16 +348,18 @@
 ;; Thread-local outputs of lock-free block compilation, consumed by commit under rec-lock
 (declaim (type u32 *rec-blk-n* *rec-blk-entry* *rec-comp-native* *rec-comp-fallback* *rec-loop-body*
                    *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*
-                   *rec-reg-cell-imm* *rec-blk-host-addr* *rec-blk-tr-span*)
+                   *rec-reg-cell-imm* *rec-blk-host-addr* *rec-blk-tr-span* *rec-sl-max-cost*)
          (type u64 *rec-blk-mask* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi* *rec-self-loops*
                    *rec-reg-exit-t0* *rec-reg-exit-t1* *rec-regions* *rec-traces*)
          (type u8 *rec-blk-hook* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*
                   *rec-blk-known* *rec-blk-exit-n* *rec-blk-self-loop* *rec-blk-inline-flush*
-                  *rec-blk-region* *rec-reg-secondary* *rec-reg-exit-n* *rec-blk-trace*)
+                  *rec-blk-region* *rec-reg-secondary* *rec-reg-exit-n* *rec-blk-trace* *rec-sl-reg*)
          (type (simple-array u64 (64)) *rec-tr-pc* *rec-tr-word*)
          (type (simple-array u8 (64)) *rec-tr-kind* *rec-tr-first-snap*)
          (type (simple-array u32 (64)) *rec-tr-uses-snap*))
 (defparameter *rec-blk-trace* 0 "1 when Pass 1 extended the block across a same-page direct jump or leaf call")
+(defparameter *rec-sl-reg* 0 "1 while emitting a diamond region exit eligible for intra-block self-loop")
+(defparameter *rec-sl-max-cost* 0 "maximum per-iteration cost across arms of a diamond self-loop, 0 for single-path")
 (defparameter *rec-blk-tr-span* 0 "packed same-page byte span (lo12 | (hi12 << 12)) of a traced block, 0 if contiguous")
 (defparameter *rec-traces* 0 "blocks compiled as linear traces across same-page jumps or leaf calls")
 (defparameter *rec-tr-pc* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -1168,6 +1171,16 @@
   (rec-vload-entry)
   nil)
 
+(defun rec-mark-all-dirty ()
+  "mark every active GPR and writable vector alias dirty (for diamond self-loop cold exits)"
+  (dotimes (g *rec-gprs-held*)
+    (let ((a (aref *rec-alias* g)))
+      (declare (type u8 a))
+      (when (/= a +no-reg+)
+        (setq *rec-dirty* (logior *rec-dirty* (ash 1 (rec-alias-slot a)))))))
+  (rec-vmark-all-dirty)
+  nil)
+
 (defun rec-flush-dirty ()
   "store the aliases whose guest register was written"
   ;; first the block's floats of the C bitcode (tools/cbcaot/fpreg.lisp), whose integers and floats are one register
@@ -1625,8 +1638,9 @@
      (declare (type u32 n cost))
      (let ((s0 +no-reg+) (s1 +no-reg+)
            (blocked (logior *rec-reserved* *rec-alias-scratch*))
+           (need (if (> *rec-sl-max-cost* cost) (+ cost *rec-sl-max-cost*) (* 2 cost)))
            (not-self 0) (short 0))
-       (declare (type u8 s0 s1) (type u32 blocked not-self short))
+       (declare (type u8 s0 s1) (type u32 blocked need not-self short) (ignorable need))
        (dotimes (k +rec-nscratch+)
          (unless (logbitp k blocked)
            (let ((r (aref *rec-scratch* k)))
@@ -1662,7 +1676,8 @@
         *rec-blk-direct-jmp* +code-full+ *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+
         *rec-last-const-gpr* #xFFFF *rec-last-const-val* 0 *rec-pred-uncond* 1
         *rec-store-end* 0 *rec-store-dead* 0
-        *rec-blk-hook* 0 *rec-loop-body* 0 *rec-blk-self-loop* 0 *rec-blk-inline-flush* 0)
+        *rec-blk-hook* 0 *rec-loop-body* 0 *rec-blk-self-loop* 0 *rec-blk-inline-flush* 0
+        *rec-sl-reg* 0 *rec-sl-max-cost* 0)
   (rec-choose-saved)
   (when (= *rec-aot* 0)
     (rec-emit-epilogue))
@@ -1899,6 +1914,8 @@
           (return-from rec-emit-end-exit nil))
         (when (rec-self-loop-eligible-p pc n done cost)
           (rec-emit-self-loop-backedge n cost))
+        (when (and (= *rec-sl-reg* 1) (= *rec-blk-self-loop* 1))
+          (rec-mark-all-dirty))
         (unless (= *rec-aot-frame* 1)
           (rec-flush-dirty))
         (when (and (not done) (= *rec-npc-set* 0))
@@ -2342,6 +2359,7 @@
     (defun rec-vload-hot () nil)
     (defun rec-vload-entry () nil)
     (defun rec-vmark-all-read () nil)
+    (defun rec-vmark-all-dirty () nil)
     (defun rec-vflush-dirty () nil)
     (defun rec-vflush-dirty-mask (vdmask) (declare (type u32 vdmask) (ignore vdmask)) nil)
     (defun rec-fp-mode-load (word) (declare (type u32 word) (ignore word)) nil)

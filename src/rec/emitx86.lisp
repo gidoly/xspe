@@ -1813,7 +1813,7 @@
                             (progn (rec-x86 (rec-form mov.r32.imm32) 0 s0 0 (wrap 32 *rec-blk-start-pc*)) (rec-x86-ctx (rec-form cmp.r32.r/m32) s0 (rec-npc-off))))
                         (rec-x86 (rec-form jne.rel32) 0 0 0 0) *rec-pos*)
      :load-chain (rec-x86-at (rec-glue :load 64) s1 +x86-sp+ (rec-chain-arg) 0)
-     :cmp-left-lt (progn (rec-x86-at (rec-form cmp.r/m32.imm32) 0 s1 4 (* 2 cost)) (rec-x86 (rec-form jb.rel32) 0 0 0 0) *rec-pos*)
+     :cmp-left-lt (progn (rec-x86-at (rec-form cmp.r/m32.imm32) 0 s1 4 need) (rec-x86 (rec-form jb.rel32) 0 0 0 0) *rec-pos*)
      :credit (progn (rec-x86-at (rec-form add.r/m32.imm32) 0 s1 0 n) (rec-x86-at (rec-form sub.r/m32.imm32) 0 s1 4 cost) (rec-x86-at (rec-form add.r/m32.imm32) 0 s1 16 n))))
   :i386 ())
 

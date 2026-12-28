@@ -454,6 +454,13 @@
 
 (define-rec-vctx-word0-defaults)
 
+(defun rec-vmark-all-dirty ()
+  "mark every writable active vector alias dirty (for diamond self-loop cold exits)"
+  (dotimes (k *rec-valias-n*)
+    (when (/= (aref *rec-valias-width* k) 0)
+      (setq *rec-vdirty* (logior *rec-vdirty* (ash 1 k)))))
+  nil)
+
 (defun rec-vflush-dirty ()
   "store dirty vector aliases back to the guest state (skipping read-only constant aliases with width 0)"
   (dotimes (k *rec-valias-n*)
