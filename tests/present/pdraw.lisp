@@ -1046,7 +1046,7 @@
                              (pr-upload-size p) (pr-upload-limit p)
                              (pr-upload p) (pr-upload-limit p))
                        (multiple-value-bind (ok-r at-r)
-                           (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0)
+                           (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0 0 0)
                          (unless (and (= ok-r 1) (= at-r 0) (= fl-n 1) (= fr-n 1))
                            (error "present_pdraw: cbuf upload exhaustion flush-retry failed (ok=~D at=~D fl=~D fr=~D)"
                                   ok-r at-r fl-n fr-n)))
@@ -1054,7 +1054,7 @@
                        (present-cbuf-invalidate)
                        (setf (pr-upload-size p) 64 (pr-upload-limit p) 64 (pr-upload p) 64)
                        (multiple-value-bind (ok-o at-o)
-                           (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0)
+                           (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0 0 0)
                          (unless (and (= ok-o 0) (= at-o 0) (= fl-n 2) (= fr-n 2))
                            (error "present_pdraw: oversized cbuf request did not fail cleanly once (ok=~D at=~D fl=~D fr=~D)"
                                   ok-o at-o fl-n fr-n))))
