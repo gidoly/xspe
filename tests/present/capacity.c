@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include <assert.h>
+#include <stddef.h>
+#include <stdint.h>
 #include "capacity.h"
 
 #define MIB (1ull << 20)
@@ -27,5 +29,10 @@ int main(void)
 	assert(plan(&small, 512 * MIB, 4) == 0 && small.writeback == 8 * MIB && small.ssbo == 8 * MIB);
 	assert(plan(&small, 64 * MIB, 4) < 0);
 	assert(plan(&small, 0, 4) < 0);
+	{
+		size_t c0 = 4u, c1 = (size_t)(UINT32_MAX / 2u) + 1u;
+		assert(!(c0 > (size_t)(UINT32_MAX / 2u) || c0 * 2u > SIZE_MAX / sizeof(void *)));
+		assert(c1 > (size_t)(UINT32_MAX / 2u));
+	}
 	return 0;
 }

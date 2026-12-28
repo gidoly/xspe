@@ -8011,15 +8011,15 @@ static int append_compute_pool(uint32_t slot)
 {
 	VkDescriptorPool pool = VK_NULL_HANDLE;
 	if (P.comp_pool_n[slot] == P.comp_pool_cap[slot]) {
-		uint32_t ncap = P.comp_pool_cap[slot] ? P.comp_pool_cap[slot] * 2u : 4u;
+		size_t cap = P.comp_pool_cap[slot], ncap = cap ? cap * 2u : 4u;
 		VkDescriptorPool *np;
-		if (ncap < P.comp_pool_cap[slot] || (size_t)ncap > SIZE_MAX / sizeof(VkDescriptorPool))
+		if (cap > (size_t)(UINT32_MAX / 2u) || ncap > SIZE_MAX / sizeof(VkDescriptorPool))
 			return -1;
-		np = (VkDescriptorPool *)realloc(P.comp_pools[slot], (size_t)ncap * sizeof(VkDescriptorPool));
+		np = (VkDescriptorPool *)realloc(P.comp_pools[slot], ncap * sizeof(VkDescriptorPool));
 		if (!np)
 			return -1;
 		P.comp_pools[slot] = np;
-		P.comp_pool_cap[slot] = ncap;
+		P.comp_pool_cap[slot] = (uint32_t)ncap;
 	}
 	if (create_compute_pool(&pool, COMPUTE_SETS))
 		return -1;
