@@ -108,6 +108,7 @@
         ;; Clear pending count BEFORE calling mx-wrote to avoid re-entering mx-dx12-flush-comp-wb;
         ;; the backing arrays *gfx-win-wb-{addr,size,off}* remain valid for indices 0..n-1.
         (present:gfx-win-wb-reset)
+        (dev.gpu.nvgpu::mx-gpuown-cwb-release-all)
         (unless (= lo #xFFFFFFFF)
           (setq *mx-dx12-flushing-comp-wb* 1)
           (dotimes (i n)
@@ -115,6 +116,7 @@
                   (sz (present:gfx-win-wb-size i))
                   (rel (present:gfx-win-wb-pack-off i)))
               (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
+              (dev.gpu.nvgpu::mx-gpuown-cwb-release-range gva (the (unsigned-byte 64) sz))
               (present:gfx-paged-wb-wmem gva rel sz dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
                                          present:present-wb-to-wmem)
               (present:present-stage-invalidate-range gva sz)
@@ -140,6 +142,7 @@
                   (sz (present:gfx-win-sel-size i))
                   (rel (present:gfx-win-wb-pack-off i)))
               (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
+              (dev.gpu.nvgpu::mx-gpuown-cwb-release-range gva (the (unsigned-byte 64) sz))
               (present:gfx-paged-wb-wmem gva rel sz dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
                                          present:host-dx12p-wb-to-wmem)))
           ;; Pass 2: invalidate caches and notify mx-wrote after all bytes are safely in guest WMEM.
@@ -167,7 +170,8 @@
           (let ((wa (present:gfx-win-wb-addr i))
                 (ws (the (unsigned-byte 64) (present:gfx-win-wb-size i))))
             (declare (type (unsigned-byte 64) wa ws))
-            (when (= (dev.gpu.nvgpu:mx-gpu-resident-span-p wa ws) 0)
+            (when (and (= (dev.gpu.nvgpu:mx-gpu-resident-span-p wa ws) 0)
+                       (= (dev.gpu.nvgpu::mx-gpuown-cwb-try-arm wa ws) 0))
               (present:gfx-win-wb-mark-set i)
               (setq marked (+ marked 1)))))
         (when (> marked 0)
@@ -182,6 +186,7 @@
                           (sz (present:gfx-win-sel-size i))
                           (rel (present:gfx-win-wb-pack-off i)))
                       (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
+                      (dev.gpu.nvgpu::mx-gpuown-cwb-release-range gva (the (unsigned-byte 64) sz))
                       (present:gfx-paged-wb-wmem gva rel sz dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
                                                  present:host-dx12p-wb-to-wmem)))
                   (dotimes (i cnt)

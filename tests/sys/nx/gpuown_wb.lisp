@@ -409,6 +409,81 @@
   (gmmu-map #x10000000 #x100010000 #x10000 0)
   (setq *test-u16-bulk-calls* 0 *test-u16-bulk-bytes* 0)
   (mx-do-copy-u16-tile (0 0 16 8 8 #x10000000 32 1 1 0 0) test-get-u32 test-wb-to-wmem)
-  (format t "u16-bulk calls=~D bytes=~D~%" *test-u16-bulk-calls* *test-u16-bulk-bytes*)))
+  (format t "u16-bulk calls=~D bytes=~D~%" *test-u16-bulk-calls* *test-u16-bulk-bytes*)
+
+  ;; 18. Compute-WB gpuown: fallback (disabled/unmapped/guard-fail), fast-path hit, CPU fault land, gmmu-unmap, range/all release
+  (gmmu-reset)
+  (gmmu-map #x10000000 #x100010000 #x20000 0)
+  (core:gpuown-reset core:*gpuown*)
+  (mx-gpuown-cwb-release-all)
+  (let ((dis (mx-gpuown-cwb-try-arm #x10000000 #x4000)))
+    (setq *mx-gpuown-trap-enabled* 1)
+    (let ((unm (mx-gpuown-cwb-try-arm #x30000000 #x1000))
+          (gfail (mx-gpuown-cwb-try-arm #x10000000 #x4000)))
+      ;; Seed CWB slot 0 (#x10000) covering [#x10000000, #x10004000) -> PA #x100010000
+      (core:gpuown-begin core:*gpuown* #x100010000 #x4000 +mx-gpuown-cwb-base+ 0 70)
+      (setf (aref *mx-gpuown-cwb-gva* 0) #x10000000
+            (aref *mx-gpuown-cwb-span* 0) #x4000
+            (aref *mx-gpuown-cwb-pa* 0) #x100010000)
+      (let ((hit-exact (mx-gpuown-cwb-try-arm #x10000000 #x4000))
+            (hit-sub (mx-gpuown-cwb-try-arm #x10001000 #x1000))
+            (wb0 *test-wb-calls*))
+        ;; CPU fault on CWB page lands, calls mx-before-read with exact (gva, span), sets cooldown, clears slot
+        (let ((landed (mx-gpuown-land #x100010200 0))
+              (wb-d (- *test-wb-calls* wb0))
+              (wb-g *test-wb-gva*)
+              (wb-s *test-wb-span*)
+              (cool (core:gpuown-granule-cooldown-p core:*gpuown* #x100010000 #x4000))
+              (pa-after (aref *mx-gpuown-cwb-pa* 0)))
+          ;; Range release drops overlapping CWB slot 0 + co-resident RT slot 8, keeps non-overlapping CWB slot 1 + RT slot 9
+          (core:gpuown-reset core:*gpuown*)
+          (core:gpuown-begin core:*gpuown* #x100010000 #x2000 +mx-gpuown-cwb-base+ 0 71)
+          (setf (aref *mx-gpuown-cwb-gva* 0) #x10000000 (aref *mx-gpuown-cwb-span* 0) #x2000 (aref *mx-gpuown-cwb-pa* 0) #x100010000)
+          (core:gpuown-begin core:*gpuown* #x100018000 #x2000 (+ +mx-gpuown-cwb-base+ 1) 0 72)
+          (setf (aref *mx-gpuown-cwb-gva* 1) #x10008000 (aref *mx-gpuown-cwb-span* 1) #x2000 (aref *mx-gpuown-cwb-pa* 1) #x100018000)
+          (core:gpuown-begin core:*gpuown* #x10001C000 #x2000 9 0 73)
+          (setf (aref *mx-gpuown-gva* 9) #x1000C000 (aref *mx-gpuown-span* 9) #x2000 (aref *mx-gpuown-pa* 9) #x10001C000)
+          (mx-gpuown-cwb-release-range #x10000000 #x2000)
+          (let ((pa0-rng (aref *mx-gpuown-cwb-pa* 0))
+                (pa1-rng (aref *mx-gpuown-cwb-pa* 1)))
+            ;; release-all drops remaining CWB slot 1 while keeping RT slot 9
+            (mx-gpuown-cwb-release-all)
+            (let ((pa1-all (aref *mx-gpuown-cwb-pa* 1))
+                  (rt9-keep (mx-gpuown-owned-p 9 #x1000C000)))
+              ;; gmmu-unmap drops active CWB owner cleanly
+              (core:gpuown-begin core:*gpuown* #x100010000 #x2000 +mx-gpuown-cwb-base+ 0 74)
+              (setf (aref *mx-gpuown-cwb-gva* 0) #x10000000 (aref *mx-gpuown-cwb-span* 0) #x2000 (aref *mx-gpuown-cwb-pa* 0) #x100010000)
+              (gmmu-unmap #x10000000 #x4000 0 0)
+              (setq *mx-gpuown-trap-enabled* 0)
+              (format t "cwb-gpuown fb=(~D ~D ~D) hit=(~D ~D) land=(~D wb=~D #x~X #x~X cool=~D pa=~D) rel=(~D ~D ~D rt9=~D unmap=~D)~%"
+                      dis unm gfail hit-exact hit-sub
+                      landed wb-d wb-g wb-s cool pa-after
+                      pa0-rng (if (/= pa1-rng 0) 1 0) pa1-all rt9-keep
+                      (aref *mx-gpuown-cwb-pa* 0))))))))
+  ;; 19. mx-gpuown-cwb-release-range: (a) sub-page co-resident RT on same host page, (b) non-contiguous GVA (pa=0)
+  (gmmu-reset)
+  (gmmu-map #x10000000 #x100010000 #x10000 0)
+  (gmmu-map #x20000000 #x100020000 #x1000 0)
+  (gmmu-map #x20001000 #x100040000 #x1000 0)
+  (core:gpuown-reset core:*gpuown*)
+  (let ((wb-a *test-wb-calls*))
+    ;; (a) RT slot 10 at [PA #x100010000, +0x200), unaligned compute buffer at [PA #x100010800, +0x400) on same page
+    (core:gpuown-begin core:*gpuown* #x100010000 #x200 10 0 80)
+    (setf (aref *mx-gpuown-gva* 10) #x10000000 (aref *mx-gpuown-span* 10) #x200 (aref *mx-gpuown-pa* 10) #x100010000)
+    (mx-gpuown-cwb-release-range #x10000800 #x400)
+    (let ((sub-wb (- *test-wb-calls* wb-a))
+          (sub-own (core:go-owners-active core:*gpuown*))
+          (sub-trap (core:gpuown-trapped-p core:*gpuown* #x100010000 #x1000))
+          (wb-b *test-wb-calls*))
+      ;; (b) Non-contiguous GVA [#x20000000, #x20002000) (pa=0) with RT slot 11 on second page (#x20001000 -> PA #x100040000)
+      (core:gpuown-begin core:*gpuown* #x100040000 #x1000 11 0 81)
+      (setf (aref *mx-gpuown-gva* 11) #x20001000 (aref *mx-gpuown-span* 11) #x1000 (aref *mx-gpuown-pa* 11) #x100040000)
+      (mx-gpuown-cwb-release-range #x20000000 #x2000)
+      (format t "cwb-rel-edge sub=(wb=~D own=~D trap=~D) noncontig=(wb=~D own=~D trap=~D)~%"
+              sub-wb sub-own sub-trap
+              (- *test-wb-calls* wb-b)
+              (core:go-owners-active core:*gpuown*)
+              (core:gpuown-trapped-p core:*gpuown* #x100040000 #x1000))))
+  (mx-gpuown-release-all)))
 
 (test-gpuown-wb)
