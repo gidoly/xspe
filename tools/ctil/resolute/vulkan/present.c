@@ -6959,6 +6959,51 @@ uint32_t CTIL_N(host_vkp_copy_image_slice)(uint32_t dst, uint32_t dst_slice, uin
 	return 1;
 }
 
+static int vkp_block_fmt_info(uint32_t fmt, uint32_t *bw, uint32_t *bh, uint32_t *bpb)
+{
+	switch (fmt) {
+	case 131u: case 132u: case 133u: case 134u: /* BC1_RGB/RGBA UNORM/SRGB */
+	case 139u: case 140u:                       /* BC4 UNORM/SNORM */
+	case 147u: case 148u: case 149u: case 150u: /* ETC2_R8G8B8 / A1 */
+	case 153u: case 154u:                       /* EAC_R11 */
+		*bw = 4u; *bh = 4u; *bpb = 8u; return 1;
+	case 135u: case 136u: case 137u: case 138u: /* BC2, BC3 */
+	case 141u: case 142u: case 143u: case 144u: /* BC5, BC6H */
+	case 145u: case 146u:                       /* BC7 */
+	case 151u: case 152u: case 155u: case 156u: /* ETC2_RGBA8, EAC_R11G11 */
+	case 157u: case 158u:                       /* ASTC_4x4 */
+		*bw = 4u; *bh = 4u; *bpb = 16u; return 1;
+	case 159u: case 160u: *bw = 5u; *bh = 4u; *bpb = 16u; return 1;
+	case 161u: case 162u: *bw = 5u; *bh = 5u; *bpb = 16u; return 1;
+	case 163u: case 164u: *bw = 6u; *bh = 5u; *bpb = 16u; return 1;
+	case 165u: case 166u: *bw = 6u; *bh = 6u; *bpb = 16u; return 1;
+	case 167u: case 168u: *bw = 8u; *bh = 5u; *bpb = 16u; return 1;
+	case 169u: case 170u: *bw = 8u; *bh = 6u; *bpb = 16u; return 1;
+	case 171u: case 172u: *bw = 8u; *bh = 8u; *bpb = 16u; return 1;
+	case 173u: case 174u: *bw = 10u; *bh = 5u; *bpb = 16u; return 1;
+	case 175u: case 176u: *bw = 10u; *bh = 6u; *bpb = 16u; return 1;
+	case 177u: case 178u: *bw = 10u; *bh = 8u; *bpb = 16u; return 1;
+	case 179u: case 180u: *bw = 10u; *bh = 10u; *bpb = 16u; return 1;
+	case 181u: case 182u: *bw = 12u; *bh = 10u; *bpb = 16u; return 1;
+	case 183u: case 184u: *bw = 12u; *bh = 12u; *bpb = 16u; return 1;
+	default:
+		return 0;
+	}
+}
+
+static uint32_t vkp_uncomp_bpp(uint32_t fmt)
+{
+	switch (fmt) {
+	case 101u: case 102u: case 103u:            /* R32G32 UINT/SINT/SFLOAT */
+	case 91u: case 92u: case 95u: case 96u: case 97u: /* R16G16B16A16 UNORM/SNORM/UINT/SINT/SFLOAT */
+		return 8u;
+	case 107u: case 108u: case 109u:            /* R32G32B32A32 UINT/SINT/SFLOAT */
+		return 16u;
+	default:
+		return 0u;
+	}
+}
+
 uint32_t CTIL_N(host_vkp_copy_image_mip)(uint32_t dst, uint32_t dst_level, uint32_t src, uint32_t width, uint32_t height)
 {
 	struct target *s, *d;
@@ -6966,14 +7011,13 @@ uint32_t CTIL_N(host_vkp_copy_image_mip)(uint32_t dst, uint32_t dst_level, uint3
 	VkImageAspectFlags aspect;
 	uint32_t lv = dst_level & 0xFFu;
 	uint32_t ly = dst_level >> 8u;
-	uint32_t dw, dh;
+	uint32_t dw, dh, dbw = 0u, dbh = 0u, dbpb = 0u;
 	if (!P.open || !P.recording || src == 0 || src > P.nimg || !P.img[src - 1].image ||
 	    dst == 0 || dst > P.nimg || !P.img[dst - 1].image || src == dst || width == 0 || height == 0)
 		return 0;
 	s = &P.img[src - 1];
 	d = &P.img[dst - 1];
-	if (lv >= (d->levels ? d->levels : 1u) || ly >= (d->layers ? d->layers : 1u) ||
-	    width > s->width || height > s->height)
+	if (lv >= (d->levels ? d->levels : 1u) || width > s->width || height > s->height)
 		return 0;
 	dw = d->width >> lv;
 	if (!dw)
@@ -6981,7 +7025,76 @@ uint32_t CTIL_N(host_vkp_copy_image_mip)(uint32_t dst, uint32_t dst_level, uint3
 	dh = d->height >> lv;
 	if (!dh)
 		dh = 1u;
-	if (width > dw || height > dh)
+	if (d->extent > 1u && !s->depth && !d->depth &&
+	    vkp_block_fmt_info(d->format, &dbw, &dbh, &dbpb) &&
+	    vkp_uncomp_bpp(s->format) == dbpb) {
+		uint32_t dd = d->extent >> lv ? (d->extent >> lv) : 1u;
+		uint32_t blk_w = (dw + dbw - 1u) / dbw;
+		uint32_t blk_h = (dh + dbh - 1u) / dbh;
+		uint64_t need = (uint64_t)width * (uint64_t)height * (uint64_t)dbpb;
+		VkImageLayout prev_s = s->layout;
+		VkBufferImageCopy bic_s, bic_d;
+		VkBufferMemoryBarrier bb;
+		if (ly >= dd || width > blk_w || height > blk_h)
+			return 0;
+		if (!P.depth_copy_buf) {
+			uint32_t cap = (uint32_t)vkp_less(P.cap.writeback, P.cap.chunk);
+			if (cap == 0 ||
+			    make_buffer_in(cap, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+				    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.depth_copy_buf, &P.depth_copy_mem, NULL) != 0)
+				return 0;
+			P.depth_copy_size = cap;
+		}
+		if (need == 0 || need > (uint64_t)P.depth_copy_size)
+			return 0;
+		CTIL_N(host_vkp_image_use)(src, 2);
+		CTIL_N(host_vkp_image_use)(dst, 3);
+		flush_img_barriers(P.cb[P.slot]);
+		memset(&bic_s, 0, sizeof bic_s);
+		bic_s.bufferOffset = 0;
+		bic_s.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		bic_s.imageSubresource.mipLevel = 0;
+		bic_s.imageSubresource.baseArrayLayer = 0;
+		bic_s.imageSubresource.layerCount = 1;
+		bic_s.imageExtent.width = width;
+		bic_s.imageExtent.height = height;
+		bic_s.imageExtent.depth = 1;
+		vkCmdCopyImageToBuffer(P.cb[P.slot], s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+			P.depth_copy_buf, 1, &bic_s);
+		memset(&bb, 0, sizeof bb);
+		bb.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+		bb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		bb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+		bb.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		bb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		bb.buffer = P.depth_copy_buf;
+		bb.offset = 0;
+		bb.size = need;
+		vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0, 0, NULL, 1, &bb, 0, NULL);
+		memset(&bic_d, 0, sizeof bic_d);
+		bic_d.bufferOffset = 0;
+		bic_d.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		bic_d.imageSubresource.mipLevel = lv;
+		bic_d.imageSubresource.baseArrayLayer = 0;
+		bic_d.imageSubresource.layerCount = 1;
+		bic_d.imageOffset.z = (int32_t)ly;
+		bic_d.imageExtent.width = (width * dbw < dw) ? (width * dbw) : dw;
+		bic_d.imageExtent.height = (height * dbh < dh) ? (height * dbh) : dh;
+		bic_d.imageExtent.depth = 1;
+		vkCmdCopyBufferToImage(P.cb[P.slot], P.depth_copy_buf, d->image,
+			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bic_d);
+		bb.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+		bb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0, 0, NULL, 1, &bb, 0, NULL);
+		if (prev_s != VK_IMAGE_LAYOUT_UNDEFINED && prev_s != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL) {
+			barrier(P.cb[P.slot], s->image, s->format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, prev_s);
+			s->layout = prev_s;
+		}
+		return 1;
+	}
+	if (ly >= (d->layers ? d->layers : 1u) || width > dw || height > dh)
 		return 0;
 	if (s->depth && !d->depth &&
 	    ((s->format == VK_FORMAT_D16_UNORM && d->format == VK_FORMAT_R16_UNORM) ||

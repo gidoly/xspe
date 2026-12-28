@@ -742,6 +742,23 @@
                 (when (= ov-hit 1)
                   (setq *mx-tex-apart* 0)
                   (return-from mx-vk-texture-at ov-img))))))
+        (when (and is-3d (> d 1) (= layers 1) bl (> fmt-bh 1) (= dec-kind 0) (= tx-mode 0) (= st-off -1))
+          (let ((fmt-bw (mx-tex-bw comps)))
+            (declare (type (unsigned-byte 32) fmt-bw))
+            (when (and (> fmt-bw 1) (or (= bpp 8) (= bpp 16)))
+              (mx-i2m-flush-all)
+              (when (= (present:gfx-win-wb-overlaps-p taddr total-bytes) 0)
+                (let ((ov-gen (present:texcache-look-gen (wrap 32 (present:pr-frames p)) *mx-jobs*)))
+                  (declare (type (unsigned-byte 64) ov-gen))
+                  (multiple-value-bind (ov-hit ov-img)
+                      (present:present-tex-rt-3d-comp-overlay p gfx taddr code w h d eff-levels
+                                                              fmt-bw fmt-bh bpp bh bd
+                                                              (gs texture u layout) tile-key pitch total-bytes
+                                                              host-vkf ov-gen)
+                    (declare (type (unsigned-byte 8) ov-hit) (type (unsigned-byte 32) ov-img))
+                    (when (= ov-hit 1)
+                      (setq *mx-tex-apart* 0)
+                      (return-from mx-vk-texture-at ov-img))))))))
         (mx-before-read taddr total-bytes)
         (setq *mx-tex-apart* (if (= (mx-rt-bloom-hit-p taddr total-bytes) 0) 1 0))
         (present:present-frame p)

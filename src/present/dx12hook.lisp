@@ -26,7 +26,7 @@
   "Copy 2D slice SRC into DST at (LEVEL, LAYER) -> 1 ok, 0 when unsupported."
   (declare (type u32 src dst level layer w h))
   (if (and (/= src 0) (/= dst 0) (< level 256) (< layer 256))
-      (progn (host-dx12p-copy-image-mip dst (logior level (ash layer 8)) src w h) 1)
+      (host-dx12p-copy-image-mip dst (logior level (ash layer 8)) src w h)
       0))
 
 (defun present-dx12-put-guest (at ea bytes swap)

@@ -110,7 +110,7 @@
     #:present-tex-view-type #:present-tex-aspect #:present-vk-tex-ds-stencil-p
     #:present-resolve-tex-format #:present-corner-put
     #:present-vk-tex-reserve #:present-vk-tex-pitch-stage #:present-vk-tex-decode-slices
-    #:present-vk-tex-commit #:present-tex-rt-lookup #:present-tex-rt-overlay #:present-vk-tex-find #:present-vk-tex-finish
+    #:present-vk-tex-commit #:present-tex-rt-lookup #:present-tex-rt-overlay #:present-tex-rt-3d-comp-overlay #:present-vk-tex-find #:present-vk-tex-finish
     #:present-upload-region-body #:present-tex-cache-sync
     ;; program cache (progs.lisp)
     #:+progs-entries+ #:+progs-units+ #:*progs* #:*progs-evicted* #:*progs-verbose*

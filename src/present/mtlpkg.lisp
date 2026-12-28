@@ -99,4 +99,5 @@
     #:host-mtlp-read-image #:host-mtlp-pixel #:host-mtlp-dump #:host-mtlp-say #:host-mtlp-release
     #:host-mtlp-host-mem-import-align #:present-host-mem-import-align #:present-cap-host-mem-import
     #:host-vkp-title #:host-vkp-title-fact
-    #:*present-mtl-trace* #:present-mtl-trace-reset #:*ref-title* #:*ref-surface-size*))
+    #:*present-mtl-trace* #:present-mtl-trace-reset #:*ref-title* #:*ref-surface-size*
+    #:present-mtl-rt-3d-comp-plan))

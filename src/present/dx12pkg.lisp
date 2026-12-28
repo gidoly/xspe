@@ -71,7 +71,7 @@
     #:present-dx12gfx-bind-units #:present-dx12gfx-sync-targets
     #:present-dx12gfx-evict-target #:present-dx12gfx-clear-gfx
     #:present-dx12gfx-bind-constants #:present-dx12gfx-finish-draw
-    #:present-dx12gfx-rt-overlay-tex
+    #:present-dx12gfx-rt-overlay-tex #:present-dx12gfx-rt-3d-comp-overlay
     #:present-dx12gfx-dirty #:present-dx12gfx-flush #:present-dx12gfx-define-bridge
     #:present-dx12gfx-define-compute-shader
     ;; a pair's caches (core/gfx/pairtab.lisp)

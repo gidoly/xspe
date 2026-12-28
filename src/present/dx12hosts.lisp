@@ -286,9 +286,9 @@
   (dx12p-trace "copy-image-slice" dst-image dst-layer src-image width height)
   nil)
 
-(defhost host-dx12p-copy-image-mip ((dst-image u32) (dst-level u32) (src-image u32) (width u32) (height u32)) nil
+(defhost host-dx12p-copy-image-mip ((dst-image u32) (dst-level u32) (src-image u32) (width u32) (height u32)) u32
   (dx12p-trace "copy-image-mip" dst-image dst-level src-image width height)
-  nil)
+  1)
 
 (defhost host-dx12p-blit-image-rect ((dst-image u32) (src-image u32) (dx u32) (dy u32) (dw u32) (dh u32)
                                      (sx u32) (sy u32) (sw u32) (sh u32) (dst-layer u32) (src-layer u32)

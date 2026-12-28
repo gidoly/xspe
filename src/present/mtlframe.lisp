@@ -1469,3 +1469,17 @@
   (declare (type present p) (type u64 pso) (type u32 gx gy gz) (values u32))
   (declare (ignore p pso gx gy gz))
   0)
+
+(defparameter *present-mtl-rt-3d-comp-refused* 0)
+(declaim (type u8 *present-mtl-rt-3d-comp-refused*))
+
+(defun present-mtl-rt-3d-comp-plan (iv gfx base host-fmt w h d levels bw bh bpb bl-bh bl-bd total-bytes look-gen compat0 compat1)
+  "Refuse compressed 3D texture slice composition on Metal until a Metal block-texel slice copy path exists (UNVERIFIED on Apple Silicon HW)."
+  (declare (type (unsigned-byte 32) iv host-fmt w h d levels bw bh bpb bl-bh bl-bd compat0 compat1)
+           (type gfx gfx)
+           (type (unsigned-byte 64) base total-bytes look-gen)
+           (ignore iv gfx base host-fmt w h d levels bw bh bpb bl-bh bl-bd total-bytes look-gen compat0 compat1))
+  (when (= *present-mtl-rt-3d-comp-refused* 0)
+    (setq *present-mtl-rt-3d-comp-refused* 1)
+    (host-mtlp-say "present/mtl: compressed 3D RT slice composition refused (no Metal block-texel slice copy path, UNVERIFIED)"))
+  (values 0 0 0))
