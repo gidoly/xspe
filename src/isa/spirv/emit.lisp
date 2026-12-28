@@ -57,6 +57,10 @@
                         :type (unsigned-byte 32)))))
                  *spv-sections*)
        (bound 1 :type (unsigned-byte 32))
+       ;; cached TCS/TES gl_PerVertex interface block variables (input, output) and emitted capability bits
+       (pv-in 0 :type (unsigned-byte 32))
+       (pv-out 0 :type (unsigned-byte 32))
+       (pv-caps 0 :type (unsigned-byte 8))
        ;; set when a section was full: the module is then incomplete
        (overflow 0 :type (unsigned-byte 1)))
      ,@(mapcar (lambda (s)

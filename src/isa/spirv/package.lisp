@@ -12,6 +12,7 @@
     #:spv-emit-entry-point #:spv-emit-entry-point-14 #:spv-emit-stage-modes #:spv-emit-stage-caps
     #:spv-emit-float-controls #:spv-emit-ballot-word #:spv-gs-emit-vertex #:spv-gs-end-primitive
     #:spv-emit-bar-red #:spv-emit-tess-modes #:spv-emit-tess-barrier #:spv-tess-var #:spv-tess-load-f32 #:spv-tess-store-f32
+    #:spv-pv-kind-p #:spv-pv-member #:spv-per-vertex-block #:spv-tess-slot-load #:spv-tess-slot-store #:spv-emit-tess-psize-cap #:spv-clip-var
     #:spv-emit-shfl #:spv-emit-raster-load #:spv-emit-raster-store #:spv-emit-srem #:spv-tcs-inv-var
     #:spv-mesh-out-var #:spv-mesh-indices-var #:spv-task-payload-var
     #:spv-mesh-emit-store #:spv-mesh-emit-prim #:spv-mesh-emit-set-counts #:spv-task-emit-mesh))
