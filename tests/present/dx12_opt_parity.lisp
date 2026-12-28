@@ -1217,6 +1217,42 @@
       (present-uavs-unbind)
       (present-units-unbind))
 
+    ;; 19. Chunked SSBO upload across upload slices + oversized SSBO clean refusal without looping
+    (let ((orig-slice (symbol-function 'present-upload-slice))
+          (orig-u1 (symbol-function 'host-dx12p-bind-uav-u1))
+          (u1-calls 0)
+          (u1-data-bytes 0))
+      (unwind-protect
+          (progn
+            (setf (symbol-function 'present-upload-slice) (lambda () 16384)
+                  (symbol-function 'host-dx12p-bind-uav-u1)
+                  (lambda (dst-off up-off bytes)
+                    (declare (ignore up-off))
+                    (setq u1-calls (+ u1-calls 1))
+                    (when (> dst-off 0)
+                      (setq u1-data-bytes (+ u1-data-bytes bytes)))))
+            (present-flush p)
+            (present-frame p)
+            (gfx-win-wb-reset)
+            (gfx-win-reset)
+            ;; 24 KiB window > 16 KiB slice (fits in 32 MiB u1): must chunk across flush and succeed
+            (gfx-win-add #x400000 24576)
+            (let ((slot0 (pr-slot p))
+                  (ok (present-dx12-stage-ssbos p #x10000000000 0)))
+              (check "dx12 chunked SSBO > slice succeeds" ok 1)
+              (check "dx12 chunked SSBO rotated upload slot" (/= (pr-slot p) slot0) t)
+              (check "dx12 chunked SSBO copied full 24 KiB in >=2 chunks"
+                     (and (>= u1-calls 3) (= u1-data-bytes 24576)) t))
+            ;; Oversized window > u1 capacity: must refuse cleanly without looping
+            (gfx-win-reset)
+            (gfx-win-add #x500000 (+ (host-dx12p-ssbo-size) 4096))
+            (check "dx12 oversized SSBO > u1 refuses cleanly"
+                   (present-dx12-stage-ssbos p #x10000000000 0) 0))
+        (setf (symbol-function 'present-upload-slice) orig-slice
+              (symbol-function 'host-dx12p-bind-uav-u1) orig-u1)
+        (gfx-win-reset)
+        (gfx-win-wb-reset)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

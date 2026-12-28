@@ -204,5 +204,9 @@ ok dx12 non-depth R32_FLOAT shadow SRV+cmp-sampler bind
 ok dx12 present-dx12-storage-format maps 1..11 + unsupported
 ok dx12 present-uav-srv-conflict-p detects same-image SRV+UAV
 ok dx12 present-uav-srv-conflict-p allows distinct SRV+UAV
+ok dx12 chunked SSBO > slice succeeds
+ok dx12 chunked SSBO rotated upload slot
+ok dx12 chunked SSBO copied full 24 KiB in >=2 chunks
+ok dx12 oversized SSBO > u1 refuses cleanly
 PASS: dx12_opt_parity
 [exit 0]
