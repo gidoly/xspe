@@ -901,12 +901,16 @@
                            (ash (ldb (byte 16 0) (+ (ldb (byte 16 0) w) (ldb (byte 16 16) w))) 16))))))
         (when (= smask 0)
           (setq aspects (logand aspects (lognot 4))))
-        (mx-3d-derive ch (gs primitive topology))
-        (gfx-clear-masked gfx aspects (mxf :3d clear-surface mrt-select v) mask
-                          (mx-f32 (reg-3d ch set-color-clear-value 0)) (mx-f32 (reg-3d ch set-color-clear-value 1))
-                          (mx-f32 (reg-3d ch set-color-clear-value 2)) (mx-f32 (reg-3d ch set-color-clear-value 3))
-                          (mx-f32 (reg-3d ch set-z-clear-value)) (reg-3d ch set-stencil-clear-value)
-                          x0 y0 (if (> x1 x0) (- x1 x0) 0) (if (> y1 y0) (- y1 y0) 0))
+        (let ((slot (mxf :3d clear-surface mrt-select v)))
+          (declare (type (unsigned-byte 32) slot))
+          (when (>= slot 8)
+            (setq aspects (logand aspects (lognot 1))))
+          (mx-3d-derive ch (gs primitive topology))
+          (gfx-clear-masked gfx aspects slot mask
+                            (mx-f32 (reg-3d ch set-color-clear-value 0)) (mx-f32 (reg-3d ch set-color-clear-value 1))
+                            (mx-f32 (reg-3d ch set-color-clear-value 2)) (mx-f32 (reg-3d ch set-color-clear-value 3))
+                            (mx-f32 (reg-3d ch set-z-clear-value)) (reg-3d ch set-stencil-clear-value)
+                            x0 y0 (if (> x1 x0) (- x1 x0) 0) (if (> y1 y0) (- y1 y0) 0)))
         (setf (gs clear stencil-mask) smask
               (gs clear layer) layer)
         (setq *mx-clears* (+ *mx-clears* 1))

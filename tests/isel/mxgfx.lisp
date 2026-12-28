@@ -1385,4 +1385,20 @@
         (unless (= (dev.gpu.nvgpu:mx-stage-unit-key mg +ch+ (gfx-code shade-stage fragment) 0 1 u-none b-none mxgfx-unit-handle t-none tic-buf tsc-buf) 0)
           (error "slice4 stage-unit-key fs-corner expected 0")))))
 
+;; CLEAR_SURFACE with 4-bit mrt-select >= 8 must mask off the color aspect (RT_CONTROL only maps 0..7)
+(emit-reg (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-render-enable-override)
+          (dev.gpu.nvgpu:mxv :3d dev.gpu.nvgpu::set-render-enable-override dev.gpu.nvgpu::mode dev.gpu.nvgpu::always-render))
+(emit-reg (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::clear-surface)
+          (dev.gpu.nvgpu:mxw :3d dev.gpu.nvgpu::clear-surface
+                        (dev.gpu.nvgpu::z-enable 1) (dev.gpu.nvgpu::r-enable 1)
+                        (dev.gpu.nvgpu::mrt-select 10)))
+(run-pb)
+(chk "clear-surface-mrt-select-oob" (= (gfx-ref dev.gpu.nvgpu:*mx-gfx* clear aspects) 2))
+(emit-reg (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::clear-surface)
+          (dev.gpu.nvgpu:mxw :3d dev.gpu.nvgpu::clear-surface
+                        (dev.gpu.nvgpu::z-enable 1) (dev.gpu.nvgpu::r-enable 1)
+                        (dev.gpu.nvgpu::mrt-select 7)))
+(run-pb)
+(chk "clear-surface-mrt-select-7" (= (gfx-ref dev.gpu.nvgpu:*mx-gfx* clear aspects) 3))
+
 (format t "isel_mxgfx: ~D checks, ~D fails~%" *checks* *fails*)
