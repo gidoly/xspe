@@ -49,6 +49,9 @@ hadd2.sat (-0.5,1.5)                 3C000000
 hadd2.f32.sat low=1.0                3F800000
 hadd2 rne tie-to-even                3C023C00
 hmul2 (2,3)*(2,0.5)                  3E004400
+hadd2 f16 nan->+0                    42000000
+hadd2.f32 nan stays qNaN             7FFFFFFF
+hmul2 0*inf->+0                      46000000
 hmnmx2 min                           3800BC00
 hfma2 a*b+c                          00004700
 hfma2.h0_nh1                         4600C400

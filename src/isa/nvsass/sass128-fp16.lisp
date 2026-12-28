@@ -31,6 +31,11 @@
                   (,hi-var (fmod :f32 (fcvt :f32 :f16 :rne (if (>= ,s 2) ,h (half-at ,b 1))) ,abs-p ,neg-p)))
              ,@body)))))
 
+(defmacro half-pack-f16 (v)
+  "Flush canonical f16 NaN (#x7FFF) to +0 when packing to f16 (matching SM53 half-pack-f32)."
+  (let ((h (gensym "H")))
+    `(let ((,h ,v)) (if (= ,h #x7FFF) 0 ,h))))
+
 (defmacro half-nminmax-f32 (min-p a b)
   (let ((x (gensym "A")) (y (gensym "B")))
     `(let ((,x ,a) (,y ,b))
@@ -498,7 +503,7 @@
                           (r1 (canon :f16 (fcvt :f16 :f32 :rne (gpu-sat :f32 (fadd :f32 :rne a1 b1) b77)))))
                       (set-dst uni (if (= b78 1)
                                        (canon :f32 (fcvt :f32 :f16 :rne (bit-field r0 0 16)))
-                                       (pack-half2 r0 r1)))))))
+                                       (pack-half2 (half-pack-f16 r0) (half-pack-f16 r1))))))))
 
               ;; UNVERIFIED: HMUL2 FTZ/zero bits 76/80 unmodeled per Sail; mode bits f78w2 /= 0 refused.
               ;; Exact single rounding: 11-bit f16 significands have an exact 22-bit product in f32 (exp [-48, 30]).
@@ -509,7 +514,7 @@
                       (unpack-half-pair-f32 op-second f60w2 abs-second neg-second b0 b1
                         (let ((r0 (canon :f16 (fcvt :f16 :f32 :rne (gpu-sat :f32 (fmul :f32 :rne a0 b0) b77))))
                               (r1 (canon :f16 (fcvt :f16 :f32 :rne (gpu-sat :f32 (fmul :f32 :rne a1 b1) b77)))))
-                          (set-dst uni (pack-half2 r0 r1)))))))
+                          (set-dst uni (pack-half2 (half-pack-f16 r0) (half-pack-f16 r1))))))))
 
               (defsm86-alu hmnmx2 (:doc "HMNMX2: packed f16x2 min where pred at 87 holds, else max")
                 (unpack-half-pair-f32 op-a f74w2 abs-a neg-a a0 a1
