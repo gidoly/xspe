@@ -1016,6 +1016,48 @@
                          (symbol-function 'host-vkp-upload-chunk) orig-up-ch
                          (symbol-function 'present-guest-put) orig-gp
                          (symbol-function 'present-guest-bytes-hash) orig-gh)))
+               ;; (e3) present-stage-cbufs flushes once on upload-slot exhaustion and returns (0 0) cleanly if still too large
+               (let ((orig-fl (symbol-function 'present-flush))
+                     (orig-fr (symbol-function 'present-frame))
+                     (fl-n 0) (fr-n 0)
+                     (saved-up (pr-upload p)) (saved-sz (pr-upload-size p)) (saved-lim (pr-upload-limit p)))
+                 (unwind-protect
+                     (progn
+                       (setf (symbol-function 'present-flush)
+                             (lambda (pp)
+                               (incf fl-n)
+                               (setf (pr-cb pp) 0)
+                               (present-cb-invalidate pp)
+                               nil)
+                             (symbol-function 'present-frame)
+                             (lambda (pp)
+                               (incf fr-n)
+                               (setf (pr-cb pp) 1 (pr-upload pp) 0
+                                     (pr-uploads pp) (wrap 32 (+ (pr-uploads pp) 1)))
+                               nil))
+                       (present-cbuf-invalidate)
+                       (gfx-win-wb-reset)
+                       (setf (gfx-ref g constant-buffer 0 address) #x900000
+                             (gfx-ref g constant-buffer 0 size) 256
+                             (pr-cb p) 1
+                             (pr-upload-size p) (pr-upload-limit p)
+                             (pr-upload p) (pr-upload-limit p))
+                       (multiple-value-bind (ok-r at-r)
+                           (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0)
+                         (unless (and (= ok-r 1) (= at-r 0) (= fl-n 1) (= fr-n 1))
+                           (error "present_pdraw: cbuf upload exhaustion flush-retry failed (ok=~D at=~D fl=~D fr=~D)"
+                                  ok-r at-r fl-n fr-n)))
+                       ;; Oversized request: flushes at most once and returns (0 0) without looping
+                       (present-cbuf-invalidate)
+                       (setf (pr-upload-size p) 64 (pr-upload-limit p) 64 (pr-upload p) 64)
+                       (multiple-value-bind (ok-o at-o)
+                           (present-stage-cbufs p g #x10000000000 #x10000 1 0 0 0 0)
+                         (unless (and (= ok-o 0) (= at-o 0) (= fl-n 2) (= fr-n 2))
+                           (error "present_pdraw: oversized cbuf request did not fail cleanly once (ok=~D at=~D fl=~D fr=~D)"
+                                  ok-o at-o fl-n fr-n))))
+                   (setf (symbol-function 'present-flush) orig-fl
+                         (symbol-function 'present-frame) orig-fr
+                         (pr-upload p) saved-up (pr-upload-size p) saved-sz (pr-upload-limit p) saved-lim)))
                (gfx-win-wb-mark-set 0)
                (unless (= (present-vk-flush-win-wb-marked p) #xFFFFFFFF)
                  (error "present_pdraw: vk marked flush did not fall back when pr-in-flight=1"))
