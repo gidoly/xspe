@@ -104,6 +104,7 @@
   (gput #x60000 #xDEAD)
   (mxm (mxi set-report-semaphore-a) 0) (mxm (mxi set-report-semaphore-b) #x360000) (mxm (mxi set-report-semaphore-c) 0)
   (mxm (mxi set-report-semaphore-d) (logior 2 (ash #xF 12) (ash (mxv :3d set-report-semaphore-d report zpass-pixel-cnt64) 23)))
+  (mx-zpass-flush)
   (host-write-string "report ") (host-write-udec (wmem-read 32 #x2000060000))
   (host-write-string ", uncounted ") (host-write-udec *mx-reports-uncounted*) (host-newline)
   nil)

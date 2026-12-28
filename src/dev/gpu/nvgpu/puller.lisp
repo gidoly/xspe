@@ -430,7 +430,8 @@
         (pt-write gmmu 32 gva v)))
   nil)
 
-(defun mx-write32 (gva v)
+(defun mx-write32-cpu (gva v)
+  "Write 32-bit word V to GPU address GVA from CPU/HLE context (notifies mx-wrote, no GPU-thread ZPASS flush)."
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) v))
   (let ((sid (mx-syncpt-shim-find gva)))
     (declare (type (unsigned-byte 32) sid))
@@ -440,6 +441,21 @@
           (declare (type (unsigned-byte 64) refused))
           (pt-write gmmu 32 gva v)
           (when (= refused *mx-unmapped*) (mx-wrote gva 4)))))
+  nil)
+
+(defun mx-write32 (gva v)
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) v))
+  (let ((sid (mx-syncpt-shim-find gva)))
+    (declare (type (unsigned-byte 32) sid))
+    (if (/= sid +no-syncpt+)
+        (when (= (logand gva #xFFF) 0) (maxwell-syncpt-incr sid))
+        (progn
+          (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p gva 4) 0))
+            (mx-zpass-flush))
+          (let ((refused *mx-unmapped*))
+            (declare (type (unsigned-byte 64) refused))
+            (pt-write gmmu 32 gva v)
+            (when (= refused *mx-unmapped*) (mx-wrote gva 4))))))
   nil)
 
 (defun mx-read8 (gva)
@@ -454,6 +470,8 @@
 
 (defun mx-write8 (gva v)
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 8) v))
+  (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p gva 1) 0))
+    (mx-zpass-flush))
   (let ((refused *mx-unmapped*))
     (declare (type (unsigned-byte 64) refused))
     (pt-write gmmu 8 gva v)
@@ -592,9 +610,13 @@
         (payload (mx-puller ch +p-semaphore-c+)))
     (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) payload))
     (case (logand v #x1F)
-      (1 (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-gva a) payload)
+      (1 (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p a 4) 0))
+           (mx-zpass-flush))
+         (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-gva a) payload)
          (mx-park ch +park-semaphore+ a payload 0 now))         ; ACQUIRE
-      (4 (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-gva a) payload)
+      (4 (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p a 4) 0))
+           (mx-zpass-flush))
+         (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-gva a) payload)
          (mx-park ch +park-semaphore+ a payload 1 now))         ; ACQ_GEQ
       (2                                                        ; RELEASE
        (mx-i2m-flush-all)
@@ -629,6 +651,8 @@
       (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) lo hi op p64 ts))
       (case op
         (0                                                      ; ACQUIRE
+         (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p a 4) 0))
+           (mx-zpass-flush))
          (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-gva a) lo)
          (mx-park ch +park-semaphore+ a lo 0 now))
         (1                                                      ; RELEASE
@@ -642,9 +666,12 @@
            (mx-write32 (+ a 12) (ldb (byte 32 32) *maxwell-ticks*)))
          (mx-stream-note-signal +mx-q-3d+ (mx-stream-sync-id-gva a) lo))
         ((2 3)                                                  ; ACQ_STRICT_GEQ / ACQ_CIRC_GEQ
+         (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p a 4) 0))
+           (mx-zpass-flush))
          (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-gva a) lo)
          (mx-park ch +park-semaphore+ a lo 1 now))
         (6                                                      ; REDUCTION
+         (mx-zpass-flush)
          (mx-i2m-flush-all)
          (mx-flush-targets)
          (let* ((old (mx-read32 a))
@@ -678,7 +705,8 @@
          (let ((sid (syncpointb-id v)))
            (declare (type (unsigned-byte 32) sid))
            (if (syncpointb-increment-p v)
-               (progn (mx-i2m-flush-all)
+               (progn (mx-zpass-flush)
+                      (mx-i2m-flush-all)
                       (maxwell-syncpt-incr sid)
                       (mx-stream-note-signal +mx-q-3d+ (mx-stream-sync-id-sp sid) (maxwell-syncpt-read sid)))
                (let ((wval (mx-puller ch +p-syncpoint-a+)))

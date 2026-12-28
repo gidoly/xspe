@@ -126,8 +126,8 @@
               (declare (type (unsigned-byte 32) val))
               (nw32 (+ sync +snc-fenced+) 1)
               (nw32 (+ sync +snc-value+) val)
-              (mx-write32 gva (pb-header +pb-increasing+ +nvn-sub-3d+ +p-syncpoint-b+ 1))
-              (mx-write32 (+ gva 4) (logior (ash sp 8) 1))
+              (mx-write32-cpu gva (pb-header +pb-increasing+ +nvn-sub-3d+ +p-syncpoint-b+ 1))
+              (mx-write32-cpu (+ gva 4) (logior (ash sp 8) 1))
               (nvn-submit-one-entry ch (logior gva (ash 2 42)))))))))
   nil)
 
@@ -156,9 +156,9 @@
             (let ((ch (nr32 (+ q +q-channel+)))
                   (val (nr32 (+ sync +snc-value+))))
               (declare (type (unsigned-byte 32) ch val))
-              (mx-write32 gva (pb-header +pb-increasing+ +nvn-sub-3d+ +p-syncpoint-a+ 2))
-              (mx-write32 (+ gva 4) val)
-              (mx-write32 (+ gva 8) (ash sp 8))
+              (mx-write32-cpu gva (pb-header +pb-increasing+ +nvn-sub-3d+ +p-syncpoint-a+ 2))
+              (mx-write32-cpu (+ gva 4) val)
+              (mx-write32-cpu (+ gva 8) (ash sp 8))
               (nvn-submit-one-entry ch (logior gva (ash 3 42)))))))))
   nil)
 

@@ -158,7 +158,24 @@
   (declare (type (unsigned-byte 8) remapped) (ignore remapped))
   nil)
 
-(declaim (notinline mx-gpuown-on-gmmu-reset mx-gpuown-on-gmmu-change))
+(declaim (type (unsigned-byte 32) *mx-zpass-n*)
+         (notinline mx-gpuown-on-gmmu-reset mx-gpuown-on-gmmu-change
+                    mx-zpass-flush mx-zpass-pending-overlaps-p mx-query-zpass-marks-reset))
+
+(defparameter *mx-zpass-n* 0)
+
+(defun mx-zpass-flush ()
+  "Resolve all pending batched ZPASS_PIXEL_CNT reports. Defined again by report.lisp."
+  nil)
+
+(defun mx-zpass-pending-overlaps-p (gva bytes)
+  "1 when any pending batched ZPASS report overlaps [GVA, GVA + BYTES), else 0. Defined again by report.lisp."
+  (declare (type (unsigned-byte 64) gva bytes) (ignore gva bytes))
+  0)
+
+(defun mx-query-zpass-marks-reset ()
+  "Release all batched ZPASS_PIXEL_CNT marks on the presenter. Defined again by report.lisp / presenter."
+  nil)
 
 (defun mx-gpuown-on-gmmu-reset ()
   "Release GPU-resident ownership on GMMU reset. Defined again by gpuwb.lisp."
@@ -170,6 +187,8 @@
   nil)
 
 (defun gmmu-reset ()
+  (setq *mx-zpass-n* 0)
+  (mx-query-zpass-marks-reset)
   (mx-gpuown-on-gmmu-reset)
   (pt-reset gmmu)
   (pt-set-layout gmmu 0)

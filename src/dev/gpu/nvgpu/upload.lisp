@@ -65,6 +65,8 @@
   "Write byte V to GVA for channel CH's upload, accumulating the pending invalidation hull instead of
    calling mx-wrote per byte; flushed on upload completion or at any engine/read sync point."
   (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) gva) (type (unsigned-byte 8) v))
+  (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p gva 1) 0))
+    (mx-zpass-flush))
   (let ((refused *mx-unmapped*))
     (declare (type (unsigned-byte 64) refused))
     (pt-write gmmu 8 gva v)
@@ -136,9 +138,14 @@
     (if (> size +i2m-max+)
         (mx-refuse-once 0)
         (progn
-          (setf (aref *mx-i2m-addr* ch) (logior (ash (logand hi #xFF) 32) lo) (aref *mx-i2m-len* ch) len
-                (aref *mx-i2m-pitch* ch) pitch (aref *mx-i2m-size* ch) size
-                (aref *mx-i2m-linear* ch) (mxf :i2m launch-dma dst-memory-layout exec))
+          (let ((dst-addr (logior (ash (logand hi #xFF) 32) lo))
+                (span (max size (* (the (unsigned-byte 64) pitch) (the (unsigned-byte 64) lines)))))
+            (declare (type (unsigned-byte 64) dst-addr span))
+            (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p dst-addr span) 0))
+              (mx-zpass-flush))
+            (setf (aref *mx-i2m-addr* ch) dst-addr (aref *mx-i2m-len* ch) len
+                  (aref *mx-i2m-pitch* ch) pitch (aref *mx-i2m-size* ch) size
+                  (aref *mx-i2m-linear* ch) (mxf :i2m launch-dma dst-memory-layout exec)))
           (when (mx-is :i2m launch-dma dst-memory-layout blocklinear exec)
             (macrolet ((latch (reg)
                          `(let ((blk (,reg ch set-dst-block-size)))
@@ -231,6 +238,8 @@
             (when (< (ldb (byte 64 64) wsp) chunk-bytes) (return))
             (let ((dst-pa (ldb (byte 39 0) wsp)))
               (declare (type (unsigned-byte 64) dst-pa))
+              (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p dst-gva chunk-bytes) 0))
+                (mx-zpass-flush))
               (if (/= use-pool 0)
                   (let ((pbase (+ pool-idx done)))
                     (declare (type (unsigned-byte 32) pbase))
@@ -291,6 +300,8 @@
                     (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 128) wsp))
                     (if (>= (ldb (byte 64 64) wsp) 4)
                         (progn
+                          (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p gva 4) 0))
+                            (mx-zpass-flush))
                           (wmem-write 32 (ldb (byte 39 0) wsp) v)
                           (mx-i2m-note-hull ch gva (wrap 64 (+ gva 4))))
                         (dotimes (k 4)

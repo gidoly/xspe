@@ -381,6 +381,8 @@
 
 (defun present::present-guest-put (at gva bytes)
   (declare (type (unsigned-byte 32) at bytes) (type (unsigned-byte 64) gva))
+  (when (and (> *mx-zpass-n* 0) (> bytes 0) (/= (mx-zpass-pending-overlaps-p gva bytes) 0))
+    (mx-zpass-flush))
   (when (and (= present:*present-ssbo-staging* 0)
              (= *mx-vk-flushing-comp-wb* 0)
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
@@ -390,6 +392,8 @@
 ;; *PRESENT-IDX-SCRATCH* at 0 := BYTES from GPU address GVA, coalesced by physical page (zeroed where no page is)
 (defun present::present-guest-get (gva bytes)
   (declare (type (unsigned-byte 32) bytes) (type (unsigned-byte 64) gva))
+  (when (and (> *mx-zpass-n* 0) (> bytes 0) (/= (mx-zpass-pending-overlaps-p gva bytes) 0))
+    (mx-zpass-flush))
   (when (and (= *mx-vk-flushing-comp-wb* 0)
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
     (mx-vk-flush-comp-wb-range present:*present* gva bytes))
@@ -474,6 +478,8 @@
 (defun mx-before-read (gva bytes)
   "flush any overlapping GPU-resident compute writebacks, pending upload invalidations, and dirty render targets"
   (declare (type (unsigned-byte 64) gva bytes))
+  (when (/= (mx-zpass-pending-overlaps-p gva bytes) 0)
+    (mx-zpass-flush))
   (when (and (= *mx-vk-flushing-comp-wb* 0)
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
     (mx-vk-flush-comp-wb-range present:*present* gva bytes))
@@ -508,6 +514,7 @@
 
 (defun mx-flush-targets ()
   "flush pending upload invalidation, non-GPU-resident compute writebacks, and any dirty non-GPU-resident render target back to guest memory: before a signal"
+  (mx-zpass-flush)
   (mx-i2m-flush-all)
   (let ((p present:*present*))
     (when (and p (/= (present:pr-open p) 0))
@@ -522,6 +529,7 @@
 
 (defun mx-flush-all-targets ()
   "flush pending upload invalidation, GPU-resident compute writebacks, and all dirty render targets back to guest memory"
+  (mx-zpass-flush)
   (mx-i2m-flush-all)
   (when present:*present*
     (mx-vk-flush-comp-wb present:*present*))
@@ -569,6 +577,36 @@
   (when (= (present:pr-open present:*present*) 1)
     (setq *mx-zpass-used* 1)
     (present:present-query-clear))
+  nil)
+
+(defun mx-query-zpass-mark ()
+  "snapshot the current ZPASS_PIXEL_CNT occlusion query range without stalling the GPU -> 1-based mark ID, or 0"
+  (let ((p present:*present*))
+    (when (= (present:pr-open p) 0)
+      (return-from mx-query-zpass-mark 0))
+    (when (and (= *mx-zpass-used* 0) (/= *mx-zpass-missed* 0))
+      (setq *mx-reports-uncounted* (+ *mx-reports-uncounted* 1))
+      (say 0 "maxwell: the first report of the sample count, with no clear before it, leaves out " (udec *mx-zpass-missed*)
+           " draws: they are counted from the first clear or report on"))
+    (setq *mx-zpass-used* 1)
+    (present:present-query-mark)))
+
+(defun mx-query-zpass-resolve ()
+  "submit and wait once for all batched ZPASS_PIXEL_CNT query marks on Vulkan"
+  (let ((p present:*present*))
+    (when (/= (present:pr-open p) 0)
+      (present:present-flush p)
+      (present:present-gpu-wait)))
+  nil)
+
+(defun mx-query-zpass-mark-read (id)
+  "read the resolved 64-bit sample count for 1-based mark ID"
+  (declare (type (unsigned-byte 32) id))
+  (present:present-query-mark-read id))
+
+(defun mx-query-zpass-marks-reset ()
+  "release all batched Vulkan occlusion query marks"
+  (present:present-query-marks-reset)
   nil)
 
 (declaim (type (unsigned-byte 64) *mx-vk-tex-refused* *mx-vk-tex-made*))
@@ -1439,6 +1477,8 @@
         (let ((wa (aref present::*present-win-addr* k))
               (ws (aref present::*present-win-size* k)))
           (declare (type (unsigned-byte 64) wa ws))
+          (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p wa ws) 0))
+            (mx-zpass-flush))
           (let ((loc (present:gfx-win-wb-locate wa (wrap 32 (min ws (* 16 1024 1024))))))
             (declare (type (unsigned-byte 32) loc))
             (when (or (= loc #xFFFFFFFF) (/= (logand loc 3) 0))
@@ -1634,8 +1674,11 @@
     (let ((zpass (mx-vk-zpass ch)))
       (declare (type (unsigned-byte 8) zpass))
       (when (and (= zpass 1) (= (present:present-query-room) 0))
-        (present:present-flush p)
-        (present:present-gpu-wait)
+        (if (> *mx-zpass-n* 0)
+            (mx-zpass-flush)
+            (progn
+              (present:present-flush p)
+              (present:present-gpu-wait)))
         (present:present-frame p))
       (setf (aref *mx-vk-mask* 0) 0 (aref *mx-vk-mask* 1) 0
             (aref *mx-vk-mask* 2) 0 (aref *mx-vk-mask* 3) 0
@@ -1858,6 +1901,8 @@
   (mx-uma-open)
   (present::progs-reset)
   (present:present-query-clear)
+  (setq *mx-zpass-n* 0)
+  (present:present-query-marks-reset)
   (setq *mx-zpass-used* 0 *mx-zpass-missed* 0)
   (setq present:*progs-verbose* (if (>= lib:*fmt-verbose* 2) 1 0)
         *mx-vk-corner-in-place* 0 *mx-vk-corner-copy* 0 *mx-vk-fs-corner* 0 *mx-vk-fixed-data* 0 *mx-vk-data-at* 0)
@@ -1891,6 +1936,8 @@
       (present:host-vkp-so-buf-free (aref *gfx-so-host-buf* i))))
   (gfx-so-reset)
   (dotimes (b 4) (setf (aref *mx-vk-so-last-va* b) 0))
+  (setq *mx-zpass-n* 0)
+  (present:present-query-marks-reset)
   (present:rtcache-reset)
   (present:present-close-progs p)
   nil)
@@ -2100,7 +2147,9 @@
   (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) src dst bytes) (ignore ch))
   (let ((p present:*present*))
     (when (or (null p) (= (present:pr-open p) 0) (= bytes 0) (> bytes #xFFFFFFFF)
-              (= src 0) (= dst 0) (= src dst))
+              (= src 0) (= dst 0) (= src dst)
+              (/= (mx-zpass-pending-overlaps-p src bytes) 0)
+              (/= (mx-zpass-pending-overlaps-p dst bytes) 0))
       (return-from mx-try-gpu-dma nil))
     (let ((bytes32 (wrap 32 bytes)))
       (declare (type (unsigned-byte 32) bytes32))

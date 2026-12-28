@@ -77,9 +77,9 @@
         (let ((b0 (nvn-bank-gpu s 0))
               (b2 (nvn-bank-gpu s 2)))
           (declare (type (unsigned-byte 64) b0 b2))
-          (dotimes (k (ash +bank0-select+ -2)) (mx-write32 (+ b0 (* 4 k)) 0))
-          (dotimes (k (ash +bank2-bytes+ -2)) (mx-write32 (+ b2 (* 4 k)) (if (< k 8) k 0)))
-          (when (< s 5) (mx-write32 (+ b0 +bank-point-size+) +bank-point-max+))))))
+          (dotimes (k (ash +bank0-select+ -2)) (mx-write32-cpu (+ b0 (* 4 k)) 0))
+          (dotimes (k (ash +bank2-bytes+ -2)) (mx-write32-cpu (+ b2 (* 4 k)) (if (< k 8) k 0)))
+          (when (< s 5) (mx-write32-cpu (+ b0 +bank-point-size+) +bank-point-max+))))))
   nil)
 
 (defun nvn-banks-bind-words (gva i)
@@ -94,7 +94,7 @@
     (let ((sz (if (= dmode +nvn-depth-zero+) (f32-bits 1.0) (f32-bits 0.5)))
           (tz (if (= dmode +nvn-depth-zero+) 0 (f32-bits 0.5))))
       (declare (type (unsigned-byte 32) sz tz))
-      (macrolet ((put (w) `(progn (mx-write32 (+ gva (* 4 n)) ,w) (setq n (+ n 1)))))
+      (macrolet ((put (w) `(progn (mx-write32-cpu (+ gva (* 4 n)) ,w) (setq n (+ n 1)))))
         (dotimes (s 5)
           ;; the stage's BIND_GROUP_CONSTANT_BUFFER group, as state.lisp's nvn-mx-cb-group gives it
           (let ((grp (case s (0 0) (1 4) (2 3) (3 1) (otherwise 2))))

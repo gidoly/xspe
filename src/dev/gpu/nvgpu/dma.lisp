@@ -403,7 +403,12 @@
   (let ((base (aref *mx-dma-base* side)))
     (declare (type (unsigned-byte 64) base))
     (flet ((notify (addr span)
-             (if (= write-p 1) (mx-wrote addr span) (mx-before-read addr span))))
+             (if (= write-p 1)
+                 (mx-wrote addr span)
+                 (progn
+                   (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p addr span) 0))
+                     (mx-zpass-flush))
+                   (mx-before-read addr span)))))
       (cond ((and (= multi 0) (= kinds-differ 1) (/= (gmmu-kind base) +gmmu-kind-pitch+))
              (let ((oy (ash (logand base 511) -6))
                    (gobs (+ (ash (+ (* width elem) 63) -6) 1)))
