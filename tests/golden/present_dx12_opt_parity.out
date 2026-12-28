@@ -210,5 +210,11 @@ ok dx12 chunked SSBO copied full 24 KiB in >=2 chunks
 ok dx12 oversized SSBO > u1 refuses cleanly
 ok dx12 present-vb-cap allows 2 MiB VB on >=8 MiB budget
 ok dx12 present-vb-cap clamps to small upload limit
+ok dx12 present-max-vertex scans past 65536 indices (70000 -> 80001)
+ok dx12 present-max-vertex adds positive vertex-offset (80000+100+1)
+ok dx12 present-max-vertex skips u16 0xFFFF primitive restart sentinel
+ok dx12 present-max-vertex without restart does not reuse restart scan
+ok dx12 present-max-vertex clamps oversized in-bytes to #x100000
+ok dx12 present-max-vertex oversized draw skips guest reads
 PASS: dx12_opt_parity
 [exit 0]

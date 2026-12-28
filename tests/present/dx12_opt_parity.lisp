@@ -1266,6 +1266,71 @@
                    (present::present-vb-cap p) #x80000))
         (setf (present::pr-upload-limit p) saved-lim)))
 
+    ;; 21. Chunked present-max-vertex scan (>65536 indices), primitive restart sentinel skip, vertex-offset, and oversized guard
+    (let ((orig-get (symbol-function 'present-guest-get))
+          (get-calls 0)
+          (ig (make-gfx)))
+      (unwind-protect
+          (progn
+            (present-ibmax-invalidate)
+            (setf (symbol-function 'present-guest-get)
+                  (lambda (addr bytes)
+                    (setq get-calls (+ get-calls 1))
+                    (let ((s *present-guest-scratch*))
+                      (dotimes (i bytes) (setf (aref s i) 0))
+                      (cond
+                        ;; u32 buffer at #x90000000 (70000 indices): index 69999 holds 80000 (#x00013880)
+                        ((and (>= addr #x90000000) (< addr #x90100000))
+                         (let* ((rel (- addr #x90000000))
+                                (target (* 69999 4)))
+                           (when (and (<= rel target) (< (+ target 3) (+ rel bytes)))
+                             (let ((o (- target rel)))
+                               (setf (aref s o) #x80 (aref s (+ o 1)) #x38
+                                     (aref s (+ o 2)) #x01 (aref s (+ o 3)) #x00))))
+                         1)
+                        ;; u16 buffer at #x91000000 (4 indices): [10, #xFFFF, 42, 7]
+                        ((= addr #x91000000)
+                         (setf (aref s 0) 10 (aref s 1) 0
+                               (aref s 2) #xFF (aref s 3) #xFF
+                               (aref s 4) 42 (aref s 5) 0
+                               (aref s 6) 7 (aref s 7) 0)
+                         1)
+                        (t 0)))))
+            (setf (gfx-ref ig draw kind) (gfx-code draw-kind indexed)
+                  (gfx-ref ig draw first) 0
+                  (gfx-ref ig draw count) 70000
+                  (gfx-ref ig draw vertex-offset) 0
+                  (gfx-ref ig index address) #x90000000
+                  (gfx-ref ig index type) (gfx-code index-type uint32)
+                  (gfx-ref ig primitive restart) 0)
+            (check "dx12 present-max-vertex scans past 65536 indices (70000 -> 80001)"
+                   (present-max-vertex ig) 80001)
+            (setf (gfx-ref ig draw vertex-offset) 100)
+            (check "dx12 present-max-vertex adds positive vertex-offset (80000+100+1)"
+                   (present-max-vertex ig) 80101)
+            (setf (gfx-ref ig draw count) 4
+                  (gfx-ref ig draw vertex-offset) 0
+                  (gfx-ref ig index address) #x91000000
+                  (gfx-ref ig index type) (gfx-code index-type uint16)
+                  (gfx-ref ig primitive restart) 1
+                  (gfx-ref ig primitive restart-index) #xFFFFFFFF)
+            (check "dx12 present-max-vertex skips u16 0xFFFF primitive restart sentinel"
+                   (present-max-vertex ig) 43)
+            (setf (gfx-ref ig primitive restart) 0)
+            (check "dx12 present-max-vertex without restart does not reuse restart scan"
+                   (present-max-vertex ig) 65536)
+            ;; Oversized index draw (in-bytes > #x100000) must clamp to #x100000 without calling present-guest-get
+            (setq get-calls 0)
+            (setf (gfx-ref ig draw count) #x100000
+                  (gfx-ref ig index address) #x92000000
+                  (gfx-ref ig index type) (gfx-code index-type uint32))
+            (check "dx12 present-max-vertex clamps oversized in-bytes to #x100000"
+                   (present-max-vertex ig) #x100000)
+            (check "dx12 present-max-vertex oversized draw skips guest reads"
+                   get-calls 0))
+        (setf (symbol-function 'present-guest-get) orig-get)
+        (present-ibmax-invalidate)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 
