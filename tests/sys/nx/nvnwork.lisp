@@ -259,7 +259,8 @@
            (ds-gva (nr64 (+ ds-tex +tex-gpu+)))
            (lvl-off (nvn-tex-level-offset #x9A (nr32 (+ ct-tex +tex-flags+)) (nr8 (+ ct-tex +tex-bits+)) 64 32 1))
            (lay-sz (nvn-tex-layer-size #x9A (nr32 (+ ct-tex +tex-flags+)) (nr32 (+ ct-tex +tex-stride+))
-                                       (nr8 (+ ct-tex +tex-bits+)) 64 32))
+                                       (nr8 (+ ct-tex +tex-bits+)) 64 32
+                                       (max 1 (min 15 (nr32 (+ ct-tex +tex-levels+))))))
            (c1 (second events))
            (c2 (third events))
            (c3 (fourth events))

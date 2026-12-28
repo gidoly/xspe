@@ -290,9 +290,9 @@
               (cond ((>= samples 16) 4) ((>= samples 4) 2) (t 1)))
       (values 1 1)))
 
-(defun nvn-tex-layer-size (fmt flags stride bits w h)
-  "the bytes of one layer (or slice) of level 0, as mem.lisp lays it out"
-  (declare (type (unsigned-byte 32) fmt flags stride bits w h))
+(defun nvn-tex-layer-size (fmt flags stride bits w h &optional (levels 1))
+  "Byte stride of one 2D/array/cube layer across LEVELS mip levels, matching MXGFX-TEX-LAYER-BYTES."
+  (declare (type (unsigned-byte 32) fmt flags stride bits w h levels))
   (let* ((bwh (nvn-tex-block-wh fmt))
          (bw (ldb (byte 8 0) bwh))
          (bhp (ldb (byte 8 8) bwh))
@@ -302,7 +302,15 @@
     (declare (type (unsigned-byte 32) bwh bw bhp bpb uw uh))
     (if (= (nvn-tex-linear-p flags) 1)
         (* (if (> stride 0) stride (* uw bpb)) uh)
-        (mx-bl-size (* uw bpb) uh 1 (nvn-tex-bh bits uh) 0))))
+        (let ((lv (max 1 (min 15 levels)))
+              (bh (nvn-tex-bh bits uh)))
+          (declare (type (unsigned-byte 32) lv bh))
+          (if (= lv 1)
+              (mx-bl-size (* uw bpb) uh 1 bh 0)
+              (let ((sz (nvn-tex-level-offset fmt flags bits w h lv 1 nil))
+                    (al (ash 512 bh)))
+                (declare (type (unsigned-byte 64) sz al))
+                (* (floor (+ sz al -1) al) al)))))))
 
 (defun nvn-tex-level-offset (fmt flags bits w h level &optional (depth 1) is-3d-p)
   "where LEVEL starts in a layer (or 3D texture when IS-3D-P or DEPTH > 1): the levels before it, each with its own
@@ -429,6 +437,10 @@
                  (unless is-3d
                    (loop while (and (> lbh 0) (<= ulh (ash 8 (- lbh 1)))) do (setq lbh (- lbh 1))))
                  (setq layer-sz (+ layer-sz (mx-bl-size (* ulw bpb) ulh ld lbh lbd)))))
+             (when (and (not is-3d) (> layers 1) (> levels 1))
+               (let ((al (ash 512 (nvn-tex-bh (nr8 (+ b +texb-bits+)) uh))))
+                 (declare (type (unsigned-byte 64) al))
+                 (setq layer-sz (* (floor (+ layer-sz al -1) al) al))))
              (let* ((total (* layer-sz layers))
                     (mask (if (/= (logand flags +nvn-tex-flag-sparse+) 0) #xFFFF #x1FF)))
                (declare (type (unsigned-byte 64) total mask))

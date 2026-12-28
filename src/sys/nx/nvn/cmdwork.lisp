@@ -376,7 +376,8 @@
                      (tex-d (if is-3d (max 1 (nr32 (+ tex +tex-depth+))) 1))
                      (ld (if is-3d (max 1 (ash tex-d (- level))) 1))
                      (level-off (nvn-tex-level-offset tex-fmt flags bits tex-w tex-h level tex-d is-3d))
-                     (layer-sz (nvn-tex-layer-size tex-fmt flags stride bits tex-w tex-h))
+                     (layer-sz (nvn-tex-layer-size tex-fmt flags stride bits tex-w tex-h
+                                                   (max 1 (min 15 (nr32 (+ tex +tex-levels+))))))
                      (lbh (if is-3d 0 (nvn-tex-bh bits tex-h)))
                      (lbd (if is-3d (nvn-tex-level-bd flags tex-d ld) 0))
                      (cs (if (/= cfmt 0)

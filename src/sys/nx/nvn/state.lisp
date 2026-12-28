@@ -828,7 +828,10 @@
                      (if is-3d
                          (nvn-tex-3d-slice-offset raw-fmt flags stride bits mw mh d level min-layer)
                          (+ (nvn-tex-level-offset raw-fmt flags bits mw mh level)
-                            (if (> min-layer 0) (* min-layer (nvn-tex-layer-size raw-fmt flags stride bits mw mh)) 0)))))))
+                            (if (> min-layer 0)
+                                (* min-layer (nvn-tex-layer-size raw-fmt flags stride bits mw mh
+                                                                 (max 1 (min 15 (nr32 (+ tex +tex-levels+))))))
+                                0)))))))
          (mem (if linear-p
                   (ash 1 12)
                   (if is-3d
