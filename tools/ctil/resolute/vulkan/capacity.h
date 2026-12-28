@@ -10,6 +10,7 @@ enum { VKP_CHUNK_SLOTS = 8, VKP_TEXTURE_SLOTS = 20, VKP_IMAGE_SLOTS = 2048 };
 struct vkp_capacity {
 	uint64_t pool_bytes;
 	uint32_t upload, chunk, writeback, alignment, cache, images, pool, textures, sets, storage;
+	uint32_t comp_sets_max, so_sets;
 };
 
 static uint64_t vkp_less(uint64_t a, uint64_t b) { return a < b ? a : b; }
@@ -58,9 +59,18 @@ static int vkp_capacity_for(struct vkp_capacity *c, uint64_t host, uint64_t loca
 	c->textures = (uint32_t)vkp_less(VKP_TEXTURE_SLOTS, vkp_less(sampled, samplers));
 	c->storage = storage;
 	/* maxBoundDescriptorSets limits set indices in the layout, not the number
-	   of draws in a pool. Budget one aligned descriptor table per draw. */
-	c->sets = (uint32_t)vkp_less(UINT32_MAX / VKP_TEXTURE_SLOTS,
-		visible / 1024 / ((uint64_t)c->textures * 32 + c->alignment));
+	   of draws in a pool. Budget one aligned descriptor table per draw, and allow
+	   compute descriptor pools to grow dynamically up to 1/64 of visible memory per slot. */
+	{
+		uint64_t set_stride = (uint64_t)c->textures * 32 + c->alignment;
+		c->sets = (uint32_t)vkp_less(UINT32_MAX / VKP_TEXTURE_SLOTS, visible / 1024 / set_stride);
+		c->comp_sets_max = (uint32_t)vkp_less(UINT32_MAX / VKP_TEXTURE_SLOTS, visible / 64 / set_stride);
+		if (c->comp_sets_max < c->sets)
+			c->comp_sets_max = c->sets;
+		c->so_sets = (uint32_t)vkp_less(c->sets, visible >> 21);
+		if (c->so_sets == 0 && c->sets > 0)
+			c->so_sets = 1;
+	}
 	return c->sets && c->pool ? 0 : -1;
 }
 #endif

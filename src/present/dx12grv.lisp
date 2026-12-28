@@ -156,8 +156,10 @@
   "Return the last grvdxil emitted DXBC byte length."
   isel:*gd-bytes*)
 
-(defconstant +dx12-detile-window+ #x1000000 "16 MiB persistent DX12 UAV detile scratch buffer size")
-(defconstant +dx12-texdec-buf-bytes+ #x4000000 "64 MiB persistent DX12 UAV codec LUT + scratch buffer size")
+(defconstant +dx12-detile-window+ #x1000000
+  "16 MiB minimum DX12 UAV detile scratch floor guaranteed by present_dx_limits (detile_bytes)")
+(defconstant +dx12-texdec-buf-bytes+ #x4000000
+  "64 MiB minimum DX12 UAV codec LUT + scratch floor guaranteed by present_dx_limits (texdec_bytes)")
 
 (declaim (type u32 *dx12-detile-gen* *dx12-texdec-pool-gen* *dx12-texdec-scratch-off*)
          (type u64 *dx12-detile-dispatches* *dx12-texdec-dispatches*)

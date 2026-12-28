@@ -443,10 +443,10 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vk_pipeline_cache -P ${present_t}/vk_pipeline_cache.cmake)
     set_tests_properties(present_vk_pipeline_cache PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
-    # growable compute descriptor pool chain and empty-set reuse past 4,096 dispatches/frame (present.c)
+    # dynamic compute descriptor pool growth, empty-set reuse, slot reset/reuse, and teardown on live Vulkan
     add_test(NAME present_vk_compute_pool
         COMMAND ${CMAKE_COMMAND} -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
-            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t} -DGEN=${XSPE_GEN_DIR}
             -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vk_compute_pool -P ${present_t}/vk_compute_pool.cmake)
     set_tests_properties(present_vk_compute_pool PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)

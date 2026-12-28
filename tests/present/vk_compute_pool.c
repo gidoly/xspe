@@ -1,20 +1,7 @@
-/* vk_compute_pool.c - live Vulkan compute descriptor empty-set reuse and growable pool chain test.
+/* vk_compute_pool.c - live Vulkan compute descriptor empty-set reuse and dynamic pool growth test.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
-#define _POSIX_C_SOURCE 200809L
-#endif
-
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-#include <vulkan/vulkan.h>
-
-#include "ctilrt.h"
-#include "vulkan.h"
-#include "unix.h"
+#include "present.c"
 
 /* the save states' table unix.c's host_state_save/_load read: none here */
 const struct ctil_state_var CTIL_N(state)[] = { { NULL, NULL, 0 } };
@@ -52,7 +39,7 @@ void CTIL_N(main)(void)
 	VkSampler smp = VK_NULL_HANDLE;
 	VkDescriptorImageInfo dii;
 	VkWriteDescriptorSet w;
-	uint32_t img, i;
+	uint32_t img, sets, max_sets, target, i, frame;
 
 	open_rc = CTIL_N(host_vkp_open)(64, 64, 2);
 	if (open_rc != 0) {
@@ -63,6 +50,9 @@ void CTIL_N(main)(void)
 	dev_u64 = CTIL_N(host_vkp_device)();
 	CHECK(dev_u64 != 0);
 	dev = (VkDevice)(uintptr_t)dev_u64;
+	sets = P.cap.sets;
+	max_sets = P.cap.comp_sets_max;
+	CHECK(sets > 0u && max_sets >= sets * 2u);
 
 	memset(&smi, 0, sizeof smi);
 	smi.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
@@ -73,6 +63,8 @@ void CTIL_N(main)(void)
 
 	cpipe = CTIL_N(host_vkp_compute_pipeline)((uint64_t)(uintptr_t)cs);
 	CHECK(cpipe != 0);
+	CHECK(P.comp_empty_set != VK_NULL_HANDLE);
+	CHECK(P.comp_pool_n[0] == 1u && P.comp_pool_n[1] == 1u);
 
 	img = CTIL_N(host_vkp_image_layers)(1, 1, (uint32_t)VK_FORMAT_R8G8B8A8_UNORM, 1);
 	CHECK(img != 0);
@@ -104,25 +96,32 @@ void CTIL_N(main)(void)
 	/* 1. 5,000 n == 0 dispatches reuse comp_empty_set with zero per-frame pool allocations. */
 	for (i = 0; i < 5000u; i++)
 		CHECK(CTIL_N(host_vkp_compute_dispatch)(cpipe, 0, 0, 0, 1, 1, 1) == 1);
+	CHECK(P.comp_sets[P.slot] == 0u && P.comp_pool_n[P.slot] == 1u);
 
-	/* 2. 5,000 n == 1 dispatches exceed 4,096 and grow cleanly into pool #2. */
-	for (i = 0; i < 5000u; i++)
-		CHECK(CTIL_N(host_vkp_compute_dispatch)(cpipe, 0, 1, (uint64_t)(uintptr_t)&w, 1, 1, 1) == 1);
+	/* 2. Across 3 frames, exceed P.cap.sets with n == 1 dispatches so both slots grow dynamically
+	 *    into pool #2 and frame 2 resets and reuses slot 0's two pools without leaking a 3rd. */
+	target = sets + 64u;
+	for (frame = 0; frame < 3u; frame++) {
+		uint32_t slot = P.slot;
+		for (i = 0; i < target; i++)
+			CHECK(CTIL_N(host_vkp_compute_dispatch)(cpipe, 0, 1, (uint64_t)(uintptr_t)&w, 1, 1, 1) == 1);
+		CHECK(P.comp_sets[slot] == target);
+		CHECK(P.comp_pool_n[slot] == 2u);
+		CHECK(P.comp_pool_cur[slot] == 1u);
+		CHECK(CTIL_N(host_vkp_frame_end)(0) >= 0);
+	}
 
-	CHECK(CTIL_N(host_vkp_frame_end)(0) == 0);
-
-	/* 3. Second frame resets all allocated pools and dispatches 5,000 n == 1 sets again. */
-	for (i = 0; i < 5000u; i++)
-		CHECK(CTIL_N(host_vkp_compute_dispatch)(cpipe, 0, 1, (uint64_t)(uintptr_t)&w, 1, 1, 1) == 1);
-
-	CHECK(CTIL_N(host_vkp_frame_end)(0) == 0);
-
-	vkDeviceWaitIdle(dev);
+	vkp_wait_slot_submit(0);
+	vkp_wait_slot_submit(1);
+	device_wait_idle();
 	vkDestroyPipeline(dev, (VkPipeline)(uintptr_t)cpipe, NULL);
 	vkDestroySampler(dev, smp, NULL);
 	vkDestroyShaderModule(dev, cs, NULL);
 	CTIL_N(host_vkp_image_free)(img);
 	CTIL_N(host_vkp_close)();
+	CHECK(P.comp_pools[0] == NULL && P.comp_pools[1] == NULL);
+	CHECK(P.comp_pool_n[0] == 0u && P.comp_pool_n[1] == 0u);
 
-	printf("vk_compute_pool ok\n");
+	printf("vk_compute_pool ok (sets=%u target=%u max=%u)\n",
+		(unsigned)sets, (unsigned)target, (unsigned)max_sets);
 }

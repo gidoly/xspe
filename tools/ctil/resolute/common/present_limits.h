@@ -10,6 +10,8 @@ struct present_limits {
 	uint32_t upload, images, frames;
 	uint32_t tex_stage, writeback, ssbo, cs_cb, pool_count, pso_bytes;
 	uint32_t samplers, extra_srv, extra_cbv;
+	uint32_t so_uav_tables_per_slot, cs_uav_tables_per_slot;
+	uint32_t detile_bytes, texdec_bytes, residency_cap;
 	uint64_t pool_bytes;
 };
 
@@ -46,11 +48,22 @@ static inline struct present_limits present_dx_limits(uint64_t budget, uint32_t 
 	l.cs_cb = l.ssbo / 32;
 	l.cs_cb -= l.cs_cb % cb_align;
 	l.pso_bytes = l.upload / 8;
+	l.detile_bytes = present_clamp(l.upload / 4, 16u << 20, 64u << 20);
+	l.texdec_bytes = present_clamp(l.upload / 4, 64u << 20, 128u << 20);
 	/* Heap capacity is distinct from per-stage limits. Budget more transient
-	 * tables when the tier permits unbounded SRVs (2+) and CBVs (3).
+	 * tables when the tier permits unbounded SRVs (2+) and CBVs/UAVs (3).
 	 * All tiers share the sampler ceiling. Reserve only whole tables. */
 	l.extra_srv = l.frames * (l.upload / tex_align / (tier >= 2 ? 16u : 32u));
 	l.extra_cbv = l.frames * (l.upload / cb_align / (tier >= 3 ? 32u : 64u));
+	l.so_uav_tables_per_slot = present_clamp((l.upload >> 21) * (tier >= 2 ? 2u : 1u), 32u, 256u);
+	{
+		uint32_t cs_want = present_clamp((l.upload >> 18) * (tier >= 3 ? 4u : tier >= 2 ? 2u : 1u), 256u, 8192u);
+		uint32_t heap_cap = tier >= 3 ? 2000000u : 1000000u;
+		uint32_t used = l.images + l.extra_srv + 16u + l.extra_cbv +
+				l.frames * l.so_uav_tables_per_slot * 16u;
+		uint32_t room_tables = (heap_cap > used) ? ((heap_cap - used) / (l.frames * 16u)) : 0u;
+		l.cs_uav_tables_per_slot = cs_want < room_tables ? cs_want : room_tables;
+	}
 	l.samplers = persistent + (sampler_limit - persistent) / (units * l.frames) * (units * l.frames);
 	return l;
 }
@@ -65,6 +78,7 @@ static inline struct present_limits present_mtl_limits(uint64_t working_set, uin
 		l.upload = (uint32_t)max_buffer;
 	l.images = present_clamp(working_set >> 22, 256, PRESENT_IMAGE_SLOTS);
 	l.frames = present_clamp(l.upload / (8u << 20), 1, PRESENT_MTL_SLOTS);
+	l.residency_cap = present_clamp(l.images / 8, 64u, 512u);
 	return l;
 }
 #endif

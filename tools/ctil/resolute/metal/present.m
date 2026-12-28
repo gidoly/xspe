@@ -327,7 +327,7 @@ int32_t CTIL_N(host_mtlp_open)(uint32_t width, uint32_t height, uint32_t mode)
 
 	MTLResidencySetDescriptor *rd = [[MTLResidencySetDescriptor alloc] init];
 	rd.label = @CTIL_NAME ".residency";
-	rd.initialCapacity = 64;
+	rd.initialCapacity = P.limits.residency_cap;
 	err = nil;
 	P.residency_set = [P.dev newResidencySetWithDescriptor:rd error:&err];
 	[rd release];

@@ -98,9 +98,9 @@
 #define DX12P_MAX_SAMPLER_DEFS 512u
 #define DX12P_MAX_PERSIST_SAMPLERS 256u
 #define DX12P_MAX_CBV_EXTRA_BANKS 18u
-#define DX12P_SO_TABLES_PER_SLOT 32u
+#define DX12P_SO_TABLES_PER_SLOT (P.limits.so_uav_tables_per_slot)
 #define DX12P_MAX_SO_UAV (DX12P_IN_FLIGHT * DX12P_SO_TABLES_PER_SLOT * 16u)
-#define DX12P_CS_UAV_TABLES_PER_SLOT 1024u
+#define DX12P_CS_UAV_TABLES_PER_SLOT (P.limits.cs_uav_tables_per_slot)
 #define DX12P_MAX_CS_UAV (DX12P_IN_FLIGHT * DX12P_CS_UAV_TABLES_PER_SLOT * 16u)
 #define DX12P_SMP_TABLE_STORAGE ((D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE - DX12P_MAX_PERSIST_SAMPLERS) / DX12P_TEX_UNITS)
 #define DX12P_SMP_TABLES_PER_SLOT ((P.limits.samplers - DX12P_MAX_PERSIST_SAMPLERS) / DX12P_IN_FLIGHT / DX12P_TEX_UNITS)
@@ -269,7 +269,7 @@ static struct {
 	/* Compute/shader storage window UAV buffer (u1, 64 MiB raw RWByteAddressBuffer) */
 	ID3D12Resource *ssbo_buf;
 	D3D12_RESOURCE_STATES ssbo_state;
-	/* Persistent GPU detile UAV scratch buffer (16 MiB DEFAULT heap) + 3-param RootSig (b0 CBV + u1 UAV + u2 LUT/scratch) */
+	/* Persistent GPU detile UAV scratch buffer (P.limits.detile_bytes DEFAULT heap) + 3-param RootSig (b0 CBV + u1 UAV + u2 LUT/scratch) */
 	ID3D12Resource *detile_buf;
 	uint64_t detile_gpu_va;
 	D3D12_RESOURCE_STATES detile_state;
@@ -3668,8 +3668,8 @@ void CTIL_N(host_dx12p_texture_copy)(uint32_t image, uint32_t level, uint32_t la
 	CTIL_N(host_dx12p_texture_copy_box)(image, level, layer, 0, 0, 0, width, height, depth, offset, 0);
 }
 
-#define DX12P_DETILE_BYTES (16u * 1024u * 1024u)
-#define DX12P_TEXDEC_BYTES (64u * 1024u * 1024u)
+#define DX12P_DETILE_BYTES (P.limits.detile_bytes)
+#define DX12P_TEXDEC_BYTES (P.limits.texdec_bytes)
 
 static int ensure_detile_resources(void)
 {
