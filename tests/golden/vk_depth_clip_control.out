@@ -1,4 +1,6 @@
 enabled: neg1=1
 disabled: neg1=0
 zero: neg1=0
+no-fs: fs=0 mask=0 wen=0 disc=0
+keys-distinct: 1
 [exit 0]

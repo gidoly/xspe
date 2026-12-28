@@ -73,6 +73,45 @@
       (check "pr-refusal counts 4 refusals and says 3 distinct formats"
              (list (texrefusal-count (pr-refusal p)) (texrefusal-said (pr-refusal p)))
              '(4 3)))
+    ;; 3. Depth-only no-PS pipeline key separation & write-mask save/restore
+    (let ((g-nofs (make-gfx)))
+      (setf (gfx-color-target-count g-nofs) 1
+            (gfx-ref g-nofs color-target 0 format) (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM")
+            (gfx-ref g-nofs blend 0 write-enable) 1
+            (gfx-ref g-nofs blend 0 write-mask) #xF
+            (gfx-ref g-nofs depth-target format) (dx12-value "DXGI_FORMAT_D32_FLOAT")
+            (gfx-ref g-nofs depth test) 1
+            (gfx-ref g-nofs depth write) 1
+            (gfx-primitive-topology g-nofs) (gfx-code topology triangle-list))
+      (present-dx12-ensure-shaders p)
+      (let* ((vs-custom (+ (pr-vs-ptr p) 64))
+             (ps-custom (+ (pr-ps-ptr p) 64))
+             (sc (pr-shader-count p)))
+        (setf (aref (pr-shader-ptr p) sc) vs-custom
+              (aref (pr-shader-len p) sc) (pr-vs-len p)
+              (aref (pr-shader-ptr p) (+ sc 1)) ps-custom
+              (aref (pr-shader-len p) (+ sc 1)) (pr-ps-len p)
+              (pr-shader-count p) (+ sc 2))
+        (setf (gfx-ref g-nofs program 0 identity) vs-custom
+              (gfx-ref g-nofs program 1 identity) ps-custom)
+        (let ((k-norm (dx12-pipeline-key g-nofs)))
+          (setf (gfx-ref g-nofs program 1 identity) 0
+                (gfx-ref g-nofs stream-out enable) 0
+                (gfx-ref g-nofs raster discard) 0)
+          (let ((k-depth (dx12-pipeline-key g-nofs))
+                (pso-depth (present-pipeline g-nofs)))
+            (check "depth-only no-PS PSO created and write-mask restored"
+                   (list (if (/= pso-depth 0) 1 0)
+                         (gfx-ref g-nofs program 1 identity)
+                         (gfx-ref g-nofs blend 0 write-mask)
+                         (gfx-ref g-nofs depth write))
+                   '(1 0 15 1))
+            (setf (gfx-ref g-nofs stream-out enable) 1
+                  (gfx-ref g-nofs raster discard) 1)
+            (let ((k-so (dx12-pipeline-key g-nofs)))
+              (check "DX12 pipeline keys distinct for normal/depth-no-ps/so-no-ps"
+                     (if (and (/= k-norm k-depth) (/= k-depth k-so) (/= k-norm k-so)) 1 0)
+                     1))))))
     (present-close)
     (present-reset p)
     (check "present-reset clears pr-refusal"

@@ -20,6 +20,8 @@ ok refused depth target returns why=2
 present: render target 64x64 of surface format ? (#x1F2C0) has no Direct3D 12 format under this build's limits; not made
 ok present-target-of refuses unsupported clear format
 ok pr-refusal counts 4 refusals and says 3 distinct formats
+ok depth-only no-PS PSO created and write-mask restored
+ok DX12 pipeline keys distinct for normal/depth-no-ps/so-no-ps
 present: 4 times a render target was not made for want of a Direct3D 12 format
 ok present-reset clears pr-refusal
 [exit 0]

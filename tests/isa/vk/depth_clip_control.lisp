@@ -32,3 +32,26 @@
 (let ((p3 (vk-emit-graphics-pipeline *a* 1 2 *g* 0)))
   (vk-emit-bind-pipeline *a* 7 p3)
   (format t "zero: neg1=~D~%" (gfx-raster-depth-negative-one (vkm-gfx *m*))))
+
+;; 4. Depth-only no-FS pipeline (fs=0, discard=0): emits 1 stage (VS only), zeroes color write masks,
+;;    keeps rasterizerDiscard=0, and hashes distinctly from normal (fs!=0) and stream-out (so=1, discard=1).
+(let ((k-norm (gfx-hash-graphics-pipeline *g* 3 1)))
+  (setf (gfx-ref *g* program (gfx-code shade-stage fragment) identity) 0
+        (gfx-ref *g* raster discard) 0
+        (gfx-ref *g* stream-out enable) 0
+        (gfx-ref *g* blend 0 write-mask) #xF
+        (gfx-ref *g* blend 0 write-enable) 1)
+  (let* ((k-depth (gfx-hash-graphics-pipeline *g* 3 1))
+         (p4 (vk-emit-graphics-pipeline *a* 1 2 *g* 0)))
+    (vk-emit-bind-pipeline *a* 7 p4)
+    (let ((mg (vkm-gfx *m*)))
+      (format t "no-fs: fs=~D mask=~D wen=~D disc=~D~%"
+              (gfx-ref mg program (gfx-code shade-stage fragment) identity)
+              (gfx-ref mg blend 0 write-mask)
+              (gfx-ref mg blend 0 write-enable)
+              (gfx-ref mg raster discard)))
+    (setf (gfx-ref *g* raster discard) 1
+          (gfx-ref *g* stream-out enable) 1)
+    (let ((k-so (gfx-hash-graphics-pipeline *g* 3 1)))
+      (format t "keys-distinct: ~D~%"
+              (if (and (/= k-norm k-depth) (/= k-depth k-so) (/= k-norm k-so)) 1 0)))))

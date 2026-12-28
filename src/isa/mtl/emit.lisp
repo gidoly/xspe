@@ -198,8 +198,12 @@
                :source-alpha-blend-factor (gfx->mtl blend-factor (gs blend c src-alpha) (mtl-value MTLBlendFactorOne))
                :destination-alpha-blend-factor (gfx->mtl blend-factor (gs blend c dst-alpha))
                :alpha-blend-operation (gfx->mtl blend-op (gs blend c alpha-op))
-               :write-mask (gfx->mtl-write-mask (gs blend c write-mask))
-               :write-enabled (gs blend c write-enable)
+               :write-mask (if (= (gs program (gfx-code shade-stage fragment) identity) 0)
+                               0
+                               (gfx->mtl-write-mask (gs blend c write-mask)))
+               :write-enabled (if (= (gs program (gfx-code shade-stage fragment) identity) 0)
+                                  0
+                                  (gs blend c write-enable))
                :programmable-blending (if (and (mtl-programmable-blending-p)
                                                (= (gs attachment c read) 1))
                                           1 0)))

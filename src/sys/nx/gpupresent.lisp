@@ -1424,10 +1424,9 @@
           ;; DX12 HS/DS constant banks, textures, surfaces, and storage windows are not yet bound: refuse cleanly.
           (when (/= (logior (aref *mx-dx12-mask* 2) (aref *mx-dx12-mask* 3)) 0)
             (mx-dx12-unshaded 2) (return-from mx-dx12-draw nil))))
-      (let ((so-no-ps (and (= (gfx-ref gfx stream-out enable) 1)
-                           (= (gs program (gfx-code shade-stage fragment) identity) 0))))
-        (setq ps (if so-no-ps 0 (resolve-stage (gfx-code shade-stage fragment) (mxgfx-bound-rt-types gfx) 1 0 origin-bottom 0)))
-        (when (and (= ps 0) (not so-no-ps)) (return-from mx-dx12-draw nil)))
+      (let ((no-ps (= (gs program (gfx-code shade-stage fragment) identity) 0)))
+        (setq ps (if no-ps 0 (resolve-stage (gfx-code shade-stage fragment) (mxgfx-bound-rt-types gfx) 1 0 origin-bottom 0)))
+        (when (and (= ps 0) (not no-ps)) (return-from mx-dx12-draw nil)))
       (let ((pg (mx-dx12-gfx)))
         (core:gfx-copy-draw-state pg gfx)
         (setf (gfx-ref pg program (gfx-code shade-stage tess-control) identity) hs

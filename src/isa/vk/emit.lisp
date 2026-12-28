@@ -398,8 +398,8 @@
               :src-alpha-blend-factor (gfx->vk blend-factor (gs blend c src-alpha))
               :dst-alpha-blend-factor (gfx->vk blend-factor (gs blend c dst-alpha))
               :alpha-blend-op (gfx->vk blend-op (gs blend c alpha-op))
-              :color-write-mask (gs blend c write-mask))
-      (vk-set a VkBool32 (vk-elt VkBool32 writes c) (gs blend c write-enable)))
+              :color-write-mask (if (= fs 0) 0 (gs blend c write-mask)))
+      (vk-set a VkBool32 (vk-elt VkBool32 writes c) (if (= fs 0) 0 (gs blend c write-enable))))
     (vk-set a VkPipelineColorWriteCreateInfoEXT cw :attachment-count (gs blend count) :p-color-write-enables writes)
     (vk-set a VkPipelineColorBlendStateCreateInfo cb :p-next cw
             :logic-op-enable (gs logic-op enable) :logic-op (gfx->vk logic-op (gs logic-op op))

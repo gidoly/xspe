@@ -3855,12 +3855,19 @@
       (present-skip p 4)
       (return-from present-pipeline 0))
     (present-dx12-ensure-shaders p)
-    (when (= (gfx-ref g program 0 identity) 0)
-      (setf (gfx-ref g program 0 identity) (pr-vs-ptr p)))
-    (let ((ps-only-none (and (= (gfx-ref g stream-out enable) 1)
-                             (or (= (gfx-ref g program 1 identity) 0)
-                                 (= (gfx-ref g raster discard) 1)))))
-      (when (and (not ps-only-none) (= (gfx-ref g program 1 identity) 0))
+    (let* ((vs-in (gfx-ref g program 0 identity))
+           (ps-only-none (or (= (gfx-ref g raster discard) 1)
+                             (and (= (gfx-ref g stream-out enable) 1)
+                                  (= (gfx-ref g program 1 identity) 0))))
+           (depth-no-ps (and (not ps-only-none)
+                             (/= vs-in 0)
+                             (/= vs-in (pr-vs-ptr p))
+                             (= (gfx-ref g program 1 identity) 0)))
+           (ps-none (or ps-only-none depth-no-ps)))
+      (declare (type u64 vs-in))
+      (when (= vs-in 0)
+        (setf (gfx-ref g program 0 identity) (pr-vs-ptr p)))
+      (when (and (not ps-none) (= (gfx-ref g program 1 identity) 0))
         (setf (gfx-ref g program 1 identity) (pr-ps-ptr p)))
       (let* ((key (dx12-pipeline-key g))
              (pso (present-pipeline-find p key)))
@@ -3885,13 +3892,14 @@
                 (saved-dtest (gfx-ref g depth test))
                 (saved-dwrite (gfx-ref g depth write))
                 (saved-stest (gfx-ref g stencil test))
+                (saved-wmasks 0)
                 (ps-sz 0)
                 (saved-samples (gfx-multisample-samples g))
                 (saved-db-en (gfx-depth-bias-enable g))
                 (saved-restart (gfx-primitive-restart g)))
-            (declare (type u32 vs-sz hs-sz ds-sz gs-sz ps-sz saved-dfmt) (type u64 saved-ps)
+            (declare (type u32 vs-sz hs-sz ds-sz gs-sz ps-sz saved-dfmt saved-wmasks) (type u64 saved-ps)
                      (type u8 saved-rt saved-dtest saved-dwrite saved-stest saved-samples saved-db-en saved-restart))
-            (unless ps-only-none
+            (unless ps-none
               (setq ps-sz (present-shader-size p saved-ps)))
             (when (= vs-sz 0)
               (present-skip p 4)
@@ -3903,6 +3911,10 @@
                     (gfx-ref g depth test) 0
                     (gfx-ref g depth write) 0
                     (gfx-ref g stencil test) 0))
+            (when depth-no-ps
+              (dotimes (i 8)
+                (setq saved-wmasks (logior saved-wmasks (ash (logand (gfx-ref g blend i write-mask) #xF) (* i 4))))
+                (setf (gfx-ref g blend i write-mask) 0)))
             (setf (gfx-multisample-samples g) 1)
             (when (/= (present-cap-dynamic-depth-bias) 0)
               (setf (gfx-depth-bias-enable g) 0))
@@ -3910,6 +3922,9 @@
               (setf (gfx-primitive-restart g) 0))
             (setq pso (dx12-emit-graphics-pipeline ar (pr-device p) (pr-root-sig p) g vs-sz ps-sz hs-sz ds-sz gs-sz))
             (dx12a-reset ar)
+            (when depth-no-ps
+              (dotimes (i 8)
+                (setf (gfx-ref g blend i write-mask) (logand (ash saved-wmasks (- (* i 4))) #xF))))
             (setf (gfx-multisample-samples g) saved-samples
                   (gfx-depth-bias-enable g) saved-db-en
                   (gfx-primitive-restart g) saved-restart
