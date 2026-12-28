@@ -1374,13 +1374,26 @@
                       (aref *dx12-vrepack-src-sz* 0) (* 4 gb))
                 (check "dx12 vrepack exact attr-bytes no over-read" (present-repack-vertex-buffers p vg 4) 1)
                 (check "dx12 vrepack max read equals exact vb end" max-end vb-end)
-                ;; Clamp elem-cnt to src-sz when max-v > src-sz / stride
-                (setf (aref *dx12-vrepack-src-addr* 0) (+ base #x1000)
-                      (aref *dx12-vrepack-src-sz* 0) (* 3 gb)
-                      vb-end (+ base #x1000 (* 3 gb)))
-                (check "dx12 vrepack clamps elem-cnt to src-sz" (present-repack-vertex-buffers p vg 100) 1)
-                (check "dx12 vrepack clamped dst size equals 3*hbytes"
-                       (gfx-ref vg vertex-buffer 0 size) (* 3 hb))
+                ;; Clamp guest read elem-cnt to src-sz while sizing D3D12 view to view-cnt with zero-filled tail
+                (let ((orig-zero (symbol-function 'present-zero))
+                      (zero-bytes 0))
+                  (unwind-protect
+                      (progn
+                        (setf (symbol-function 'present-zero)
+                              (lambda (off bytes)
+                                (declare (ignore off))
+                                (setq zero-bytes (+ zero-bytes bytes))
+                                nil)
+                              (aref *dx12-vrepack-src-addr* 0) (+ base #x1000)
+                              (aref *dx12-vrepack-src-sz* 0) (* 3 gb)
+                              max-end 0
+                              vb-end (+ base #x1000 (* 3 gb)))
+                        (check "dx12 vrepack clamps elem-cnt to src-sz" (present-repack-vertex-buffers p vg 100) 1)
+                        (check "dx12 vrepack clamped guest read stops at 3*gb" max-end vb-end)
+                        (check "dx12 vrepack view size covers 100*hbytes"
+                               (gfx-ref vg vertex-buffer 0 size) (* 100 hb))
+                        (check "dx12 vrepack zero-fills 97*hbytes tail" zero-bytes (* 97 hb)))
+                    (setf (symbol-function 'present-zero) orig-zero)))
                 ;; Unsigned underflow guard: src-sz < attr-bytes and src-off > 0 underflow refuse cleanly
                 (setf (aref *dx12-vrepack-src-addr* 0) (+ base #x2000)
                       (aref *dx12-vrepack-src-sz* 0) (max 1 (- gb 1)))
