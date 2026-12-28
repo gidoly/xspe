@@ -782,6 +782,7 @@
 (defparameter *present-wpg* (make-present-wpg))
 
 (declaim (notinline present-wpg-arm-guest present-wpg-guest-written-since-p
+                    present-wpg-guest-dirty-span
                     present-wpg-hw-clock present-wpg-hw-reset present-wpg-hw-note-write
                     present-wpg-cbuf-invalidate))
 
@@ -794,6 +795,12 @@
   "Machine hook: 1 when guest [ADDRESS, ADDRESS + BYTES) was written since hardware token WSEEN, else 0."
   (declare (type u64 address bytes wseen) (ignorable address bytes wseen))
   1)
+
+(defun present-wpg-guest-dirty-span (address bytes wseen)
+  "Machine hook: scan physical pages of [ADDRESS, ADDRESS + BYTES) written since WSEEN
+   -> (values dlo dhi dirty-pages total-pages), or (values 0 #xFFFFFFFFFFFFFFFF 0 0) when unsupported."
+  (declare (type u64 address bytes wseen) (ignorable address bytes wseen))
+  (values 0 #xFFFFFFFFFFFFFFFF 0 0))
 
 (defun present-wpg-hw-clock ()
   "Machine hook: current monotonic hardware write-watch clock."

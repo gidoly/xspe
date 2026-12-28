@@ -168,7 +168,8 @@
     #:present-guest-bytes-hash #:texcache-probe #:texcache-rt-overlay-plan #:*texcache-rt-ov-attached* #:*texcache-rt-ov-alias*
     #:texcache-invalidate #:texcache-recheck-hash
     #:texcache-dirty-lo #:texcache-dirty-hi #:texcache-clear-dirty #:texcache-mark-dirty
-    #:texcache-dirty-row-band
+    #:texcache-dirty-row-band #:texcache-watch-seen #:texcache-set-watch-seen
+    #:texcache-wmem-arm-range #:texcache-wmem-arm #:texcache-wmem-recheck #:present-wpg-guest-dirty-span
     #:texcache-pitch-find #:texcache-pitch-alloc #:texcache-pitch-drop
     #:texcache-pitch-nbands #:texcache-pitch-hash #:texcache-set-pitch-hash
     #:texcache-mark-dirty-range #:texcache-sync-gen

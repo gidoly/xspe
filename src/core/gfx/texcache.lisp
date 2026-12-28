@@ -85,6 +85,8 @@
         :type (simple-array (unsigned-byte 64) (,e64)))
        (check-serial (make-array ,e64 :element-type '(unsigned-byte 64) :initial-element 0)
         :type (simple-array (unsigned-byte 64) (,e64)))
+       (watch-seen (make-array ,e64 :element-type '(unsigned-byte 64) :initial-element 0)
+        :type (simple-array (unsigned-byte 64) (,e64)))
        (image (make-array ,e32 :element-type '(unsigned-byte 32) :initial-element 0)
         :type (simple-array (unsigned-byte 32) (,e32)))
        (dirty-lo (make-array ,e64 :element-type '(unsigned-byte 64) :initial-element #xFFFFFFFFFFFFFFFF)
@@ -142,6 +144,7 @@
       (setf (aref (tcx-ht c) b) (+texcache-entries+)))
     (dotimes (i (+texcache-entries+))
       (setf (aref (tcx-image c) i) 0 (aref (tcx-hash c) i) 0 (aref (tcx-check-serial c) i) 0
+            (aref (tcx-watch-seen c) i) 0
             (aref (tcx-dirty-lo c) i) #xFFFFFFFFFFFFFFFF (aref (tcx-dirty-hi c) i) 0
             (aref (tcx-rt-gen c) i) 0 (aref (tcx-nonrt-hash c) i) 0
             (aref (tcx-used c) i) 0
@@ -532,6 +535,7 @@
                (aref (tcx-serial c) i) 0
                (aref (tcx-hash c) i) 0
                (aref (tcx-check-serial c) i) 0
+               (aref (tcx-watch-seen c) i) 0
                (aref (tcx-clean c) i) 0
                (aref (tcx-dirty-lo c) i) #xFFFFFFFFFFFFFFFF
                (aref (tcx-dirty-hi c) i) 0
@@ -616,6 +620,7 @@
               (aref (tcx-serial c) victim) 0
               (aref (tcx-hash c) victim) 0
               (aref (tcx-check-serial c) victim) 0
+              (aref (tcx-watch-seen c) victim) 0
               (aref (tcx-clean c) victim) 0
               (aref (tcx-dirty-lo c) victim) #xFFFFFFFFFFFFFFFF
               (aref (tcx-dirty-hi c) victim) 0
@@ -638,6 +643,74 @@
           (tcx-uploads c) (+ (tcx-uploads c) 1)))
   (present-tmemo-invalidate)
   nil)
+
+(defun texcache-watch-seen (i)
+  "wmem-watch clock token recorded for texcache entry I, or 0 when not watched."
+  (declare (type (unsigned-byte 32) i))
+  (aref (tcx-watch-seen *texcache*) i))
+
+(defun texcache-set-watch-seen (i tok)
+  (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) tok))
+  (setf (aref (tcx-watch-seen *texcache*) i) tok)
+  nil)
+
+(defun texcache-wmem-arm-range (gva sz)
+  "Arm hardware wmem-watch on [GVA, GVA + SZ) (<= 4 MiB) before reading guest RAM -> watch token or 0.
+   Caller must invoke this BEFORE reading guest memory and record the returned token on completion
+   so any concurrent CPU write during upload faults and is detected on the next recheck."
+  (declare (type (unsigned-byte 64) gva sz))
+  (if (and (/= (pwpg-hw *present-wpg*) 0)
+           (/= gva 0) (> sz 0) (<= sz (* 4 1024 1024)))
+      (present-wpg-arm-and-now gva sz)
+      0))
+
+(defun texcache-wmem-arm (i)
+  "Arm hardware wmem-watch on texcache entry I (<= 4 MiB) when active -> watch token or 0."
+  (declare (type (unsigned-byte 32) i))
+  (let* ((c *texcache*)
+         (tok (texcache-wmem-arm-range (aref (tcx-address c) i) (aref (tcx-bytes c) i))))
+    (declare (type (unsigned-byte 64) tok))
+    (setf (aref (tcx-watch-seen c) i) tok)
+    tok))
+
+(defun texcache-wmem-recheck (i gva total-bytes gen)
+  "Check hardware wmem-watch dirty pages for texcache entry I since its recorded token:
+   0 = not watched / unsupported (caller falls back to content hash),
+   1 = clean (0 dirty pages; note-clean updated, skip hash and upload),
+   2 = partial dirty (<= 50% pages dirty; tight [dlo, dhi) marked, invalidated),
+   3 = full dirty (> 50% pages dirty; full range marked, invalidated)."
+  (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gva total-bytes gen))
+  (when (= (pwpg-hw *present-wpg*) 0)
+    (setf (aref (tcx-watch-seen *texcache*) i) 0)
+    (return-from texcache-wmem-recheck 0))
+  (let ((wseen (aref (tcx-watch-seen *texcache*) i)))
+    (declare (type (unsigned-byte 64) wseen))
+    (when (or (= wseen 0) (= total-bytes 0) (> total-bytes (* 4 1024 1024)))
+      (return-from texcache-wmem-recheck 0))
+    (let ((scan-tok (present-wpg-hw-clock)))
+      (declare (type (unsigned-byte 64) scan-tok))
+      (multiple-value-bind (dlo dhi dpages tpages)
+          (present-wpg-guest-dirty-span gva total-bytes wseen)
+        (declare (type (unsigned-byte 64) dlo dhi) (type (unsigned-byte 32) dpages tpages))
+        (when (= tpages 0)
+          (setf (aref (tcx-watch-seen *texcache*) i) 0)
+          (return-from texcache-wmem-recheck 0))
+        (cond
+          ((= dpages 0)
+           (when (/= scan-tok 0)
+             (setf (aref (tcx-watch-seen *texcache*) i) scan-tok))
+           (texcache-note-clean i gen)
+           1)
+          ((and (>= tpages 2) (<= (* dpages 2) tpages) (< dlo dhi))
+           (texcache-mark-dirty i dlo dhi)
+           (texcache-invalidate i)
+           (texcache-reset-clean i gen)
+           2)
+          (t
+           (texcache-mark-dirty i 0 #xFFFFFFFFFFFFFFFF)
+           (texcache-invalidate i)
+           (texcache-reset-clean i gen)
+           3))))))
 
 (defun texcache-image (i)
   "the host's handle of entry I's copy, 0 for none"
@@ -697,7 +770,8 @@
   (when (= *texcache-all-due* 1)
     (setq *texcache-all-due* 0)
     (dotimes (k (+texcache-entries+))
-      (setf (aref (tcx-clean *texcache*) k) 0 (aref (tcx-check-serial *texcache*) k) 0)))
+      (setf (aref (tcx-clean *texcache*) k) 0 (aref (tcx-check-serial *texcache*) k) 0
+            (aref (tcx-watch-seen *texcache*) k) 0)))
   (let ((next (aref (tcx-check-serial *texcache*) i)))
     (declare (type (unsigned-byte 64) next))
     (if (or (= next 0) (>= gen next)) 1 0)))
@@ -1201,19 +1275,27 @@
     (values matched gh any-attached)))
 
 (defmacro texcache-recheck-hash (slot size sync-gen hash-expr &optional (max-bytes (* 4 1024 1024)) on-clean)
-  "When cached texture SLOT is up to MAX-BYTES and due for recheck at SYNC-GEN, compare HASH-EXPR with exponential backoff."
+  "When cached texture SLOT is up to MAX-BYTES and due for recheck at SYNC-GEN, query wmem-watch dirty pages
+   first (narrowing <= 50% CPU writes to [dlo, dhi) partial-band uploads), falling back to HASH-EXPR."
   `(when (and (= *texcache-fresh* 0) (<= ,size ,max-bytes)
               (/= (texcache-needs-recheck-p ,slot ,sync-gen) 0))
-     (let ((cur-hash ,hash-expr))
-       (declare (type (unsigned-byte 64) cur-hash))
-       (if (/= cur-hash (texcache-hash ,slot))
-           (progn
-             (texcache-mark-dirty ,slot 0 #xFFFFFFFFFFFFFFFF)
-             (texcache-invalidate ,slot)
-             (texcache-reset-clean ,slot ,sync-gen))
-           (progn
-             (texcache-note-clean ,slot ,sync-gen)
-             ,@(when on-clean (list on-clean)))))))
+     (let ((wres (texcache-wmem-recheck ,slot (aref (tcx-address *texcache*) ,slot) ,size ,sync-gen)))
+       (declare (type (unsigned-byte 8) wres))
+       (cond
+         ((= wres 1)
+          ,@(when on-clean (list on-clean)))
+         ((/= wres 0) nil)
+         (t
+          (let ((cur-hash ,hash-expr))
+            (declare (type (unsigned-byte 64) cur-hash))
+            (if (/= cur-hash (texcache-hash ,slot))
+                (progn
+                  (texcache-mark-dirty ,slot 0 #xFFFFFFFFFFFFFFFF)
+                  (texcache-invalidate ,slot)
+                  (texcache-reset-clean ,slot ,sync-gen))
+                (progn
+                  (texcache-note-clean ,slot ,sync-gen)
+                  ,@(when on-clean (list on-clean))))))))))
 
 (defun texcache-sync-gen (uploads jobs now)
   "Non-zero generation key used to revalidate CPU-writable texture cache entries."

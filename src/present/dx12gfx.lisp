@@ -694,7 +694,7 @@
                                             &optional (s 'present:*dx12gfx*) (job-gen 0) (layer-stride 0))
   "Look up/evict/recheck texcache entry, upload on miss via PREP-FORM + present-texture-upload -> (values img made)."
   (let ((iv (gensym "I")) (sg (gensym "SG")) (sz (gensym "SZ")) (ls (gensym "LS"))
-        (dlo (gensym "DLO")) (dhi (gensym "DHI")) (full (gensym "FULL")))
+        (dlo (gensym "DLO")) (dhi (gensym "DHI")) (full (gensym "FULL")) (ws (gensym "WS")))
     `(let* ((,sz ,size)
             (,ls ,layer-stride)
             (,iv (present:texcache-find ,gva ,code ,w ,h ,d ,levels ,layout ,key ,pitch ,sz))
@@ -732,8 +732,9 @@
                   (,full (or (= (present:texcache-image ,iv) 0)
                              (/= ,has-st 0)
                              (>= ,dlo ,dhi)
-                             (and (= ,dlo 0) (= ,dhi #xFFFFFFFFFFFFFFFF)))))
-             (declare (type (unsigned-byte 64) ,dlo ,dhi))
+                             (and (= ,dlo 0) (= ,dhi #xFFFFFFFFFFFFFFFF))))
+                  (,ws (present:texcache-wmem-arm-range ,gva ,sz)))
+             (declare (type (unsigned-byte 64) ,dlo ,dhi ,ws))
              ,prep-form
              (multiple-value-bind (ok why)
                  (present:present-texture-upload ,p ,iv ,w ,h ,upload-d ,layers ,levels ,host-dxf ,dim-kind ,has-st)
@@ -741,8 +742,12 @@
                (if (= ok 0)
                    (values (,on-refuse why) 0)
                    (progn (present:texcache-clear-dirty ,iv)
+                          (present:texcache-set-watch-seen ,iv ,ws)
                           (present:texcache-reset-clean ,iv ,sg)
-                          (present:texcache-set-hash ,iv (if (<= ,sz (* 4 1024 1024)) ,hash-form 0))
+                          (present:texcache-set-hash ,iv
+                            (if (and (<= ,sz (* 4 1024 1024))
+                                     (or ,full (= ,ws 0)))
+                                ,hash-form 0))
                           (when (and ,full (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,levels 1))
                                      (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
                             (present:texcache-seed-nonrt-hash ,iv ,gva ,host-dxf ,w ,h ,layers ,levels ,ls ,sz

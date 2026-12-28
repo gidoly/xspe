@@ -145,6 +145,77 @@
     (rtcache-finish-writeback 0 base nil)
     (check "rtcache writeback mark-dirty nil skips redundant mark"
            (list (rtcache-dirty-p) (texcache-dirty-lo tslot) (texcache-dirty-hi tslot))
-           (list 0 #xFFFFFFFFFFFFFFFF 0))))
+           (list 0 #xFFFFFFFFFFFFFFFF 0)))
+
+  ;; 8. wmem-watch partial-band dirty-span recheck (clean skip, pre-scan clock, <= 50% partial, > 50% full, hw=0/unsupported)
+  (let ((mock-dlo 0) (mock-dhi 0) (mock-dp 0) (mock-tp 0) (mock-clk 10) (mock-bump 0))
+    (let ((orig-span (symbol-function 'present-wpg-guest-dirty-span))
+          (orig-clk (symbol-function 'present-wpg-hw-clock))
+          (orig-hw (pwpg-hw *present-wpg*)))
+      (unwind-protect
+           (progn
+             (setf (pwpg-hw *present-wpg*) 1
+                   (symbol-function 'present-wpg-guest-dirty-span)
+                   (lambda (addr bytes wseen)
+                     (declare (ignore addr bytes wseen))
+                     (when (/= mock-bump 0) (setq mock-clk (+ mock-clk mock-bump)))
+                     (values mock-dlo mock-dhi mock-dp mock-tp))
+                   (symbol-function 'present-wpg-hw-clock)
+                   (lambda () mock-clk))
+             (texcache-reset)
+             (let* ((base #x70000000)
+                    (size (* 64 1024)) ; 16 pages
+                    (slot (texcache-find base #x18116 128 128 1 1 0 0 512 size)))
+               (texcache-set-image slot 88)
+               (texcache-set-hash slot #xAAAA)
+               (texcache-uploaded slot)
+               (texcache-clear-dirty slot)
+               ;; (a) 0 dirty pages -> clean skip (returns 1, stays fresh=0), watch-seen uses pre-scan clock (11, NOT 12)
+               (texcache-set-watch-seen slot 5)
+               (setq mock-dlo 0 mock-dhi 0 mock-dp 0 mock-tp 16 mock-clk 11 mock-bump 1)
+               (texcache-find base #x18116 128 128 1 1 0 0 512 size)
+               (let ((r (texcache-wmem-recheck slot base size 2)))
+                 (check "wmem clean returns 1 and skips upload"
+                        (list r *texcache-fresh* (texcache-watch-seen slot))
+                        '(1 0 11)))
+               (setq mock-bump 0)
+               ;; (b) 2 of 16 pages dirty (<= 50%) -> partial [dlo, dhi) band (returns 2)
+               (setq mock-dlo (+ base #x2000) mock-dhi (+ base #x4000) mock-dp 2 mock-tp 16)
+               (texcache-find base #x18116 128 128 1 1 0 0 512 size)
+               (let ((r (texcache-wmem-recheck slot base size 3)))
+                 (check "wmem <=50% dirty narrows to [dlo, dhi)"
+                        (list r *texcache-fresh* (texcache-dirty-lo slot) (texcache-dirty-hi slot))
+                        (list 2 1 (+ base #x2000) (+ base #x4000))))
+               ;; (c) 10 of 16 pages dirty (> 50%) -> full upload fallback (returns 3)
+               (texcache-uploaded slot)
+               (texcache-clear-dirty slot)
+               (texcache-set-watch-seen slot 11)
+               (setq mock-dlo (+ base #x1000) mock-dhi (+ base #xB000) mock-dp 10 mock-tp 16)
+               (texcache-find base #x18116 128 128 1 1 0 0 512 size)
+               (let ((r (texcache-wmem-recheck slot base size 4)))
+                 (check "wmem >50% dirty falls back to full sentinel"
+                        (list r *texcache-fresh* (texcache-dirty-lo slot) (texcache-dirty-hi slot))
+                        '(3 1 0 #xFFFFFFFFFFFFFFFF)))
+               ;; (d) total-pages = 0 (unmapped/unsupported) -> clears watch-seen and returns 0
+               (texcache-uploaded slot)
+               (texcache-clear-dirty slot)
+               (texcache-set-watch-seen slot 11)
+               (setq mock-dlo 0 mock-dhi #xFFFFFFFFFFFFFFFF mock-dp 0 mock-tp 0)
+               (texcache-find base #x18116 128 128 1 1 0 0 512 size)
+               (let ((r (texcache-wmem-recheck slot base size 5)))
+                 (check "wmem unsupported clears watch-seen and returns 0"
+                        (list r (texcache-watch-seen slot))
+                        '(0 0)))
+               ;; (e) pwpg-hw = 0 -> arm-range returns 0 and recheck clears watch-seen & returns 0
+               (setf (pwpg-hw *present-wpg*) 0)
+               (texcache-set-watch-seen slot 11)
+               (let ((a0 (texcache-wmem-arm-range base size))
+                     (r0 (texcache-wmem-recheck slot base size 6)))
+                 (assert (= a0 0))
+                 (assert (= r0 0))
+                 (assert (= (texcache-watch-seen slot) 0)))))
+        (setf (pwpg-hw *present-wpg*) orig-hw
+              (symbol-function 'present-wpg-guest-dirty-span) orig-span
+              (symbol-function 'present-wpg-hw-clock) orig-clk)))))
 
 (dirty-band-main)

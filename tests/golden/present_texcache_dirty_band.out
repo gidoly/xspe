@@ -19,4 +19,8 @@ ok hit before recheck
 ok recheck-hash mismatch invalidates and marks full dirty
 ok rtcache writeback marks texcache dirty range
 ok rtcache writeback mark-dirty nil skips redundant mark
+ok wmem clean returns 1 and skips upload
+ok wmem <=50% dirty narrows to [dlo, dhi)
+ok wmem >50% dirty falls back to full sentinel
+ok wmem unsupported clears watch-seen and returns 0
 [exit 0]

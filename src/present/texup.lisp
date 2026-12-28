@@ -764,21 +764,33 @@
             (tex-hash 0))
        (declare (type u32 i) (type u8 has-ds-stencil)
                 (type u64 w64 wb64 pitch64 out-bpp64 host-bpp64 tex-hash))
-       ;; Small textures (<= 4 MiB): revalidate CPU writes via full-content hash with exponential backoff
+       ;; Small textures (<= 4 MiB): revalidate CPU writes via wmem-watch partial-band dirty span first,
+       ;; falling back to full-content hash with exponential backoff when wmem-watch is inactive.
        (when (and (= *texcache-fresh* 0) check-hash-p (/= (texcache-needs-recheck-p i ,gen) 0))
-         (setq tex-hash (,hash-fn ,gva (wrap 32 ,total-bytes)))
-         (if (/= (texcache-hash i) tex-hash)
-             (progn
-               (texcache-mark-dirty i 0 #xFFFFFFFFFFFFFFFF)
-               (texcache-invalidate i)
-               (texcache-reset-clean i ,gen))
-             (progn
-               (texcache-note-clean i ,gen)
-               (when (and (= (texcache-nonrt-hash i) 0)
-                          (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,eff-levels 1))
-                          (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
-                 (texcache-seed-nonrt-hash i ,gva ,host-vkf ,w ,h ,layers ,eff-levels ,layer-stride ,total-bytes
-                                           *gfx-rt-mip-offs* (gfx-rt-mip-offs-count))))))
+         (let ((wres (texcache-wmem-recheck i ,gva ,total-bytes ,gen)))
+           (declare (type u8 wres))
+           (cond
+             ((= wres 1)
+              (when (and (= (texcache-nonrt-hash i) 0)
+                         (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,eff-levels 1))
+                         (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
+                (texcache-seed-nonrt-hash i ,gva ,host-vkf ,w ,h ,layers ,eff-levels ,layer-stride ,total-bytes
+                                          *gfx-rt-mip-offs* (gfx-rt-mip-offs-count))))
+             ((/= wres 0) nil)
+             (t
+              (setq tex-hash (,hash-fn ,gva (wrap 32 ,total-bytes)))
+              (if (/= (texcache-hash i) tex-hash)
+                  (progn
+                    (texcache-mark-dirty i 0 #xFFFFFFFFFFFFFFFF)
+                    (texcache-invalidate i)
+                    (texcache-reset-clean i ,gen))
+                  (progn
+                    (texcache-note-clean i ,gen)
+                    (when (and (= (texcache-nonrt-hash i) 0)
+                               (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,eff-levels 1))
+                               (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
+                      (texcache-seed-nonrt-hash i ,gva ,host-vkf ,w ,h ,layers ,eff-levels ,layer-stride ,total-bytes
+                                                *gfx-rt-mip-offs* (gfx-rt-mip-offs-count)))))))))
        ;; Large pitch-linear textures (> 4 MiB): revalidate band-by-band so only modified bands upload
        (when (and pitch-banded-p (/= (texcache-image i) 0)
                   (or (= *texcache-fresh* 1) (/= (texcache-needs-recheck-p i ,gen) 0)))
@@ -858,10 +870,15 @@
                    (texcache-seed-nonrt-hash i ,gva ,host-vkf ,w ,h ,layers ,eff-levels ,layer-stride ,total-bytes
                                              *gfx-rt-mip-offs* (gfx-rt-mip-offs-count))))
                (progn
-                 (present-end-pass ,p)
-                 (when (and check-hash-p (= tex-hash 0))
-                   (setq tex-hash (,hash-fn ,gva (wrap 32 ,total-bytes))))
-                 (let* ((res 0)
+                 (let ((pre-wseen (texcache-wmem-arm-range ,gva ,total-bytes)))
+                   (declare (type u64 pre-wseen))
+                   (present-end-pass ,p)
+                   (when (and check-hash-p (= tex-hash 0)
+                              (or (= pre-wseen 0)
+                                  (not partial-p)
+                                  (and (= dlo 0) (= dhi #xFFFFFFFFFFFFFFFF))))
+                     (setq tex-hash (,hash-fn ,gva (wrap 32 ,total-bytes))))
+                   (let* ((res 0)
                         (multi-flush (if (or (> ,layers 1) (> ,eff-levels 1) (not ,full-fits0)) 1 0))
                         (pslot (if (and pitch-banded-p (= image 0))
                                    (let ((step (logand ,band-plan0 #x7FFFFFFF)))
@@ -1020,12 +1037,13 @@
                                                  (setq row0 (+ row0 brows) bidx (+ bidx 1)))))))))
                              (setq level-off (+ level-off lsize)))))))
                    (present-vk-tex-finish i image tex-hash ,gen)
+                   (texcache-set-watch-seen i pre-wseen)
                    (when (and (or (not partial-p) (and (= dlo 0) (= dhi #xFFFFFFFFFFFFFFFF)))
                               (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,eff-levels 1))
                               (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
                      (texcache-seed-nonrt-hash i ,gva ,host-vkf ,w ,h ,layers ,eff-levels ,layer-stride ,total-bytes
                                                *gfx-rt-mip-offs* (gfx-rt-mip-offs-count)))
-                   ,on-made)))))
+                   ,on-made))))))
        (texcache-image i))))
 
 ;;; ---- a front end's render targets and their write-back, as neutral entries (src/sys/nx/gpudraw.lisp) ---------

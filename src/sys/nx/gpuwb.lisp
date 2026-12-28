@@ -35,7 +35,7 @@
          (type (simple-array (unsigned-byte 32) (512))
                *mx-gpuown-prep-slots* *mx-gpuown-prep-sib-slot*)
          (type (unsigned-byte 64) *mx-gpuown-gen* *mx-gpuown-unguard-fails*)
-         (type (unsigned-byte 8) *mx-gpuown-trap-enabled* *mx-gpuown-page-inited*))
+         (type (unsigned-byte 8) *mx-gpuown-trap-enabled* *mx-gpuown-cwb-enabled* *mx-gpuown-page-inited*))
 (defparameter *mx-gpuown-gva*           (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-gpuown-span*          (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-gpuown-pa*            (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -58,8 +58,11 @@
 (defparameter *mx-gpuown-prep-sib-slot* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-gpuown-gen* 0)
 (defparameter *mx-gpuown-unguard-fails* 0)
-;; Enabled by default at runtime via nx-apply-gpuwb (disable with --no-gpuwb); falls back cleanly when host-wmem-guard < 0.
+;; RT trapping enabled by default at runtime via nx-apply-gpuwb (disable with --no-gpuwb);
+;; compute-WB lazy ownership is enabled by default (host-wmem-guard protects CWB pages until
+;; a CPU thread reads/writes them, falling back cleanly to sync flush when host-wmem-guard < 0).
 (defparameter *mx-gpuown-trap-enabled* 0)
+(defparameter *mx-gpuown-cwb-enabled* 1)
 (defparameter *mx-gpuown-page-inited* 0)
 
 (defun mx-gpuown-init-page-size ()
@@ -479,7 +482,8 @@ Returns 1 if SLOT is now GPU-owned (caller may skip eager writeback), else 0."
 contiguous CWB spans into a single slot so dense sub-page compute buffers do not exhaust
 +MX-GPUOWN-CWB-CAP+ or issue redundant OS guard syscalls. Returns 1 if protected, else 0."
   (declare (type (unsigned-byte 64) gva span))
-  (when (or (= *mx-gpuown-trap-enabled* 0) (= gva 0) (= span 0))
+  (when (or (and (= *mx-gpuown-trap-enabled* 0) (= *mx-gpuown-cwb-enabled* 0))
+            (= gva 0) (= span 0))
     (return-from mx-gpuown-cwb-try-arm 0))
   (when (= *mx-gpuown-page-inited* 0)
     (mx-gpuown-init-page-size))
@@ -839,7 +843,7 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
 (core:define-entry mx-wmem-fault "wmem_fault" (ea)
   (declare (type (unsigned-byte 64) ea))
   (the (unsigned-byte 32)
-       (if (= *mx-gpuown-trap-enabled* 0)
+       (if (and (= *mx-gpuown-trap-enabled* 0) (= *mx-gpuown-cwb-enabled* 0))
            0
            (let ((st (core:host-gpuown-mbox-submit ea 0)))
              (declare (type (unsigned-byte 32) st))
@@ -1669,6 +1673,45 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
           (declare (type (unsigned-byte 64) pa-pg))
           (when (/= (core:host-wmem-watch-written-since-p pa-pg #x1000 wseen) 0)
             (return-from present::present-wpg-guest-written-since-p 1)))))))
+
+(defun present::present-wpg-guest-dirty-span (gva bytes wseen)
+  "Scan 4 KiB pages of [GVA, GVA + BYTES) modified since hardware wmem-watch token WSEEN
+   -> (values dlo dhi dirty-pages total-pages), or (values 0 #xFFFFFFFFFFFFFFFF 0 0) when unmapped/unsupported."
+  (declare (type (unsigned-byte 64) gva bytes wseen))
+  (when (or (= wseen 0) (= bytes 0))
+    (return-from present::present-wpg-guest-dirty-span (values 0 #xFFFFFFFFFFFFFFFF 0 0)))
+  (when (= (core:host-wmem-watch-clock) wseen)
+    (return-from present::present-wpg-guest-dirty-span (values 0 0 0 1)))
+  (let* ((p0 (ash gva -12))
+         (end (if (> bytes (- #xFFFFFFFFFFFFFFFF gva)) #xFFFFFFFFFFFFFFFF (+ gva bytes)))
+         (last (if (> end 0) (- end 1) 0))
+         (p1 (ash last -12))
+         (np (+ (- p1 p0) 1)))
+    (declare (type (unsigned-byte 64) p0 end last p1 np))
+    (when (or (= np 0) (> np 1024))
+      (return-from present::present-wpg-guest-dirty-span (values 0 #xFFFFFFFFFFFFFFFF 0 0)))
+    (let ((dlo #xFFFFFFFFFFFFFFFF)
+          (dhi 0)
+          (dcnt 0)
+          (n32 (wrap 32 np)))
+      (declare (type (unsigned-byte 64) dlo dhi) (type (unsigned-byte 32) dcnt n32))
+      (dotimes (k n32)
+        (let* ((pg-gva (ash (+ p0 (the (unsigned-byte 64) k)) 12))
+               (pa (gmmu-translate pg-gva)))
+          (declare (type (unsigned-byte 64) pg-gva pa))
+          (when (= pa 0)
+            (return-from present::present-wpg-guest-dirty-span (values 0 #xFFFFFFFFFFFFFFFF 0 0)))
+          (let ((pa-pg (logand (ldb (byte 39 0) pa) #xFFFFFFFFFFFFF000)))
+            (declare (type (unsigned-byte 64) pa-pg))
+            (when (/= (core:host-wmem-watch-written-since-p pa-pg #x1000 wseen) 0)
+              (let ((clo (if (> gva pg-gva) gva pg-gva))
+                    (chi (let ((pg-end (wrap 64 (+ pg-gva #x1000))))
+                           (if (< end pg-end) end pg-end))))
+                (declare (type (unsigned-byte 64) clo chi))
+                (when (< clo dlo) (setq dlo clo))
+                (when (> chi dhi) (setq dhi chi))
+                (setq dcnt (+ dcnt 1)))))))
+      (values dlo dhi dcnt n32))))
 
 (defun mx-stage-look ()
   "before a draw: the copies of vertex, index and constant buffers staged before the last signal or job's end are dropped
