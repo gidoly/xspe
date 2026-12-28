@@ -359,6 +359,8 @@
             *mx-launch-smp-mode* (mxq q sampler-index)
             *mx-launch-tex-bank* (mxf :compute set-bindless-texture constant-buffer-slot-select
                                       (reg-comp ch set-bindless-texture)))
+      (mx-tic-tsc-pool-note *mx-launch-tex-pool* *mx-launch-tex-max*)
+      (mx-tic-tsc-pool-note *mx-launch-smp-pool* *mx-launch-smp-max*)
       (when (or (/= *mx-launch-tex-pool* old-tp) (/= *mx-launch-smp-pool* old-sp)
                 (/= *mx-launch-tex-max* old-tm) (/= *mx-launch-smp-max* old-sm)
                 (/= *mx-launch-smp-mode* old-md)

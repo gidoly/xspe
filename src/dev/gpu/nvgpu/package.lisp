@@ -89,6 +89,7 @@
     #:+mx-corner-wrap+ #:+mx-corner-filter+ #:+mx-corner-aniso+ #:+mx-corner-reduction+
     #:+mx-corner-compare+ #:+mx-corner-unnorm+ #:+mx-corner-target+ #:+mx-corner-ok+
     #:mx-corner-refusal #:mx-stage-unit-key #:mx-tic-tsc-pool-overlaps-p
+    #:*mx-tic-tsc-lo* #:*mx-tic-tsc-hi* #:mx-tic-tsc-bounds-reset #:mx-tic-tsc-pool-note #:mx-tic-tsc-pool-note-3d
     #:mx-fixed-point-size-p #:mx-vs-swizzle-key #:mx-depth-samples #:mx-raster-samples
     #:mx-sample-pos-byte #:mx-ms-special-p
     ;; live GPFIFO command-stream bridge over core:stream-exec / streamplan (stream.lisp)

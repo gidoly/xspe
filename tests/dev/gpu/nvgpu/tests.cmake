@@ -158,6 +158,8 @@ xspe_eval_test(maxwell_sph ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/sph.lisp)
 xspe_eval_test(maxwell_tex ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/tic.lisp)
 xspe_eval_test(maxwell_tic_array ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/tic_array.lisp)
 xspe_eval_test(maxwell_tic_bounds ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/tic_bounds.lisp)
+add_test(NAME maxwell_tic_pool_bounds
+    COMMAND $<TARGET_FILE:ctil> --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/tic_pool_bounds.lisp)
 xspe_eval_test(maxwell_ticred ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/ticred.lisp)
 # shader cache invalidation methods (3D 0x369/0x087, compute 0x5A6/0x087) -> progs invalidation,
 # and mx-derive-texture per-unit TIC/TSC memoization (hit, changed word miss, refused unit)

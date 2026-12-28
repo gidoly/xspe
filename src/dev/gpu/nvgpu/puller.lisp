@@ -460,7 +460,8 @@
 
 (declaim (notinline mx-engines-reset mx-3d-reset mx-launch-channel-reset mx-macro-channel-reset
                     mx-counts-reset mx-draw-reset mx-report-reset mx-blit-reset mx-launch-reset
-                    mx-i2m-flush-all mx-tic-cache-reset maxwell-method mx-burst-pool mx-burst-pa))
+                    mx-i2m-flush-all mx-tic-cache-reset mx-tic-tsc-bounds-reset mx-tic-tsc-pool-note-3d
+                    maxwell-method mx-burst-pool mx-burst-pa))
 
 (defun mx-engines-reset (ch)
   (declare (type (unsigned-byte 32) ch) (ignorable ch))
@@ -485,6 +486,8 @@
 (defun mx-launch-reset () nil)
 (defun mx-i2m-flush-all () nil)
 (defun mx-tic-cache-reset () nil)
+(defun mx-tic-tsc-bounds-reset () nil)
+(defun mx-tic-tsc-pool-note-3d (ch) (declare (type (unsigned-byte 32) ch) (ignore ch)) nil)
 
 (defun maxwell-method (ch sub class method value last)
   (declare (type (unsigned-byte 32) ch sub class method value) (type (unsigned-byte 8) last)
@@ -527,6 +530,7 @@
   (mx-report-reset)
   (mx-blit-reset)
   (mx-launch-reset)
+  (mx-tic-tsc-bounds-reset)
   (mx-stream-reset)
   (mx-gpu-resident-reset)
   (mx-bloom-reset)

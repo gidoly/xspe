@@ -366,6 +366,8 @@
                                (unless (= (aref *mx-pools-seen* ,k) now)
                                  (setf (aref *mx-pools-seen* ,k) now)
                                  (mx-tex-units-forget 0)))
+                             ,@(unless (eq m 'set-sampler-binding)
+                                 '((mx-tic-tsc-pool-note-3d ch)))
                              nil))))
 (define-mx-pool-methods set-tex-header-pool-a set-tex-header-pool-b set-tex-header-pool-c
                         set-tex-sampler-pool-a set-tex-sampler-pool-b set-tex-sampler-pool-c set-sampler-binding)
