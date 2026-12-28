@@ -545,8 +545,9 @@
     ;; Persistent on-disk AOT blobcache round-trip test (cold save -> rec-reset -> warm load -> 0 compiles + parity)
     ;; Save succeeded on the cold run above (or blobcache disabled in test env -> check buffer round-trip directly):
     (let ((saved0 *rec-aot-cache-saved*)
-          (loaded0 *rec-aot-cache-loaded*))
-      (declare (type u64 saved0 loaded0))
+          (loaded0 *rec-aot-cache-loaded*)
+          (cells-cold *rec-cells*))
+      (declare (type u64 saved0 loaded0) (type u32 cells-cold))
       ;; 1. Warm load after rec-reset (simulating fresh process launch with cleared code cache & fresh link cells)
       (rec-reset)
       (let ((r1 *rec-prelink-resolved*))
@@ -560,6 +561,10 @@
           ;; If blobcache is writable in this environment, warm run MUST load >0 blocks from disk!
           (when (and (> saved0 0) (<= *rec-aot-cache-loaded* loaded0))
             (host-write-string "FAIL aot-cache warm loaded=0 despite saved=") (host-write-udec saved0) (host-newline))
+          ;; 2-way cached blocks MUST allocate a 2-cell pair matching cold translation (never overlap Way-1 onto next cell!)
+          (when (and (> saved0 0) (/= *rec-cells* cells-cold))
+            (host-write-string "FAIL aot-cache warm cells=") (host-write-udec *rec-cells*)
+            (host-write-string " cold=") (host-write-udec cells-cold) (host-newline))
           (when (<= *rec-prelink-resolved* r1)
             (host-write-string "FAIL aot-cache warm no upfront prelinks") (host-newline))))
       ;; Execute BOTH paths on restored blocks: 0 runtime compiles + bit-exact parity!
