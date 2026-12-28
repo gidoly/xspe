@@ -1843,6 +1843,18 @@
          (type (simple-array (unsigned-byte 64) (16)) *dx12-save-vb-addr*)
          (type (simple-array (unsigned-byte 64) (16)) *dx12-save-vb-sz*))
 
+(defun present-vb-cap (p)
+  "Maximum bytes staged per indirect vertex buffer from P's upload budget."
+  (declare (type present p))
+  (let* ((lim (pr-upload-limit p))
+         (slice (present-upload-slice))
+         (budget (if (and (> slice 0) (or (= lim 0) (< slice lim))) slice lim))
+         (qtr (if (> budget 0) (ash budget -2) #x100000)))
+    (declare (type u32 lim slice budget qtr))
+    (if (> budget 0)
+        (min budget (max #x100000 qtr))
+        #x100000)))
+
 (defun present-stage-input-buffers (p g vb-mask)
   "Stage G's active vertex buffers (in VB-MASK) and index buffer from guest memory into upload space -> 1 or 0."
   (declare (type present p) (type gfx g) (type u32 vb-mask))
@@ -1880,10 +1892,11 @@
                 (progn
                   (when (and indirect-p (= vsz 0))
                     (return-from present-stage-input-buffers 0))
-                  (let* ((over-cap (and indirect-p (> vsz #x100000)))
+                  (let* ((vb-cap (present-vb-cap p))
+                         (over-cap (and indirect-p (> vsz vb-cap)))
                          (bytes (if over-cap
                                     (if (<= vsz #xFFFFFFFF) (the u32 vsz) 0)
-                                    (gfx-vertex-buffer-bytes g b max-v)))
+                                    (gfx-vertex-buffer-bytes g b max-v vb-cap)))
                          (goff (if (> bytes 0) (gfx-win-wb-locate vaddr bytes) #xFFFFFFFF)))
                     (declare (type u32 bytes goff))
                     (when (and over-cap (= goff #xFFFFFFFF))

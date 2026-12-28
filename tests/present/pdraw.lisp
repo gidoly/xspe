@@ -1706,7 +1706,35 @@
             (when (= (present::pr-pass-depth p) 0)
               (setf (gfx-ref pg depth-target format) 0 (gfx-ref pg depth-target stencil-format) 0 (gfx-ref pg stencil test) 0))
             (unless (= (present-draw-key p g #x111 #x222 #x333 #x444) (present-pipeline-key pg))
-              (error "present_pdraw: present-draw-key mismatch with present-pipeline-key for tessellation"))))
+              (error "present_pdraw: present-draw-key mismatch with present-pipeline-key for tessellation")))
+          ;; Upload-derived VB cap: 2 MiB VB stages whole when upload chunk permits, and clamps cleanly when chunk is small.
+          (let ((saved-ch (present::pr-upload-chunk p))
+                (saved-lim (present::pr-upload-limit p))
+                (saved-cut present::*present-input-cut*)
+                (saved-said present::*present-input-cut-said*))
+            (unwind-protect
+                (progn
+                  (setq present::*present-input-cut-said* 1)
+                  (setf (present::pr-upload-chunk p) #x2000000
+                        (present::pr-upload-limit p) #x2000000)
+                  (unless (= (present::present-vb-cap p) #x1000000)
+                    (error "present_pdraw: expected 16 MiB vb-cap for 32 MiB chunk, got ~D" (present::present-vb-cap p)))
+                  (unless (= (present::present-stage-vb-bytes #x200000 (present::present-vb-cap p)) #x200000)
+                    (error "present_pdraw: 2 MiB VB should not be truncated when vb-cap is 16 MiB"))
+                  (setf (present::pr-upload-chunk p) #x200000
+                        (present::pr-upload-limit p) #x200000)
+                  (unless (= (present::present-vb-cap p) #x100000)
+                    (error "present_pdraw: expected 1 MiB vb-cap for 2 MiB chunk, got ~D" (present::present-vb-cap p)))
+                  (unless (= (present::present-stage-vb-bytes #x200000 (present::present-vb-cap p)) #x100000)
+                    (error "present_pdraw: 2 MiB VB must clamp to 1 MiB when upload chunk is 2 MiB"))
+                  (setf (present::pr-upload-chunk p) #x80000
+                        (present::pr-upload-limit p) #x80000)
+                  (unless (= (present::present-vb-cap p) #x40000)
+                    (error "present_pdraw: expected 256 KiB vb-cap for 512 KiB chunk, got ~D" (present::present-vb-cap p))))
+              (setf (present::pr-upload-chunk p) saved-ch
+                    (present::pr-upload-limit p) saved-lim
+                    present::*present-input-cut* saved-cut
+                    present::*present-input-cut-said* saved-said))))
       (present-frame-end p 0)
       (present-close)
       (setq isa.vk:*vk-reference-model* nil)))

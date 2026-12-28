@@ -1152,7 +1152,11 @@
                        max-v))
          (need (max 16 (* (the u64 (max 16 stride)) elem-cnt))))
     (declare (type u64 sz need) (type u32 stride elem-cnt))
-    (the u32 (min cap (if (and (> sz 0) (<= sz cap)) sz need)))))
+    (let ((small (min #x100000 cap)))
+      (declare (type u32 small))
+      (the u32 (min cap (cond ((and (> sz 0) (<= sz small)) sz)
+                              ((> sz 0) (min sz need))
+                              (t need)))))))
 
 (defun gfx-overlay-ndc-rect (x0 y0 w h pw ph lower-left)
   "Compute NDC quad bounds for rectangle (X0, Y0, W, H) in PW x PH -> (values nx0 ny0 nx1 ny1)."

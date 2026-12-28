@@ -134,28 +134,28 @@
                      (gfx-ref g vertex-attribute 0 offset) 0
                      (gfx-ref g vertex-attribute 0 format) vfmt
                      (gfx-ref g vertex-buffer 0 address) va-ind
-                     (gfx-ref g vertex-buffer 0 size) (* 4 1024 1024))
+                     (gfx-ref g vertex-buffer 0 size) (+ (present::present-vb-cap p) 64))
                (core:gfx-draw g (gfx-code draw-kind direct) 36 1 0 0 0)
                (core:gfx-draw-indirect g (gfx-code draw-kind indirect) 1 0 1 16)
-               (t-check "vk indirect vb >1MiB guard"
-                        (present::present-draw-indirect-verts-ok-p g 1) nil)
-               (t-check "vk indirect vb >1MiB refused"
+               (t-check "vk indirect vb >cap guard"
+                        (present::present-draw-indirect-verts-ok-p p g 1) nil)
+               (t-check "vk indirect vb >cap refused"
                         (present::present-draw p g 1 2) 0)
                (setf (gfx-ref g vertex-binding 0 input-rate) (gfx-code input-rate instance)
                      (gfx-ref g vertex-binding 0 divisor) 2
                      (gfx-ref g vertex-buffer 0 size) 256)
                (t-check "vk indirect divisor=2 guard"
-                        (present::present-draw-indirect-verts-ok-p g 1) nil)
+                        (present::present-draw-indirect-verts-ok-p p g 1) nil)
                (t-check "vk indirect divisor=2 refused"
                         (present::present-draw p g 1 2) 0)
                (setf (gfx-ref g vertex-binding 0 divisor) 0)
                (t-check "vk indirect divisor=0 guard"
-                        (present::present-draw-indirect-verts-ok-p g 1) nil)
+                        (present::present-draw-indirect-verts-ok-p p g 1) nil)
                (t-check "vk indirect divisor=0 refused"
                         (present::present-draw p g 1 2) 0)
                (setf (gfx-ref g vertex-binding 0 divisor) 1)
                (t-check "vk indirect small vb divisor=1 guard ok"
-                        (present::present-draw-indirect-verts-ok-p g 1) t)))
+                        (present::present-draw-indirect-verts-ok-p p g 1) t)))
         (setf (symbol-function 'present:progs-fast-hit-p) orig-fast
               (symbol-function 'mx-vk-draw) orig-vk-draw
               (symbol-function 'mx-uma-finish) orig-uma

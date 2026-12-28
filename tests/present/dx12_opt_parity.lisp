@@ -1253,6 +1253,19 @@
         (gfx-win-reset)
         (gfx-win-wb-reset)))
 
+    ;; 20. Upload-budget-derived DX12 vertex-buffer cap: scales with upload budget, never truncates 2 MiB VB on
+    ;;     standard budgets, and clamps cleanly when the upload budget is small.
+    (let ((saved-lim (present::pr-upload-limit p)))
+      (unwind-protect
+          (progn
+            (setf (present::pr-upload-limit p) #x2000000)
+            (check "dx12 present-vb-cap allows 2 MiB VB on >=8 MiB budget"
+                   (>= (present::present-vb-cap p) #x200000) t)
+            (setf (present::pr-upload-limit p) #x80000)
+            (check "dx12 present-vb-cap clamps to small upload limit"
+                   (present::present-vb-cap p) #x80000))
+        (setf (present::pr-upload-limit p) saved-lim)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

@@ -208,5 +208,7 @@ ok dx12 chunked SSBO > slice succeeds
 ok dx12 chunked SSBO rotated upload slot
 ok dx12 chunked SSBO copied full 24 KiB in >=2 chunks
 ok dx12 oversized SSBO > u1 refuses cleanly
+ok dx12 present-vb-cap allows 2 MiB VB on >=8 MiB budget
+ok dx12 present-vb-cap clamps to small upload limit
 PASS: dx12_opt_parity
 [exit 0]
