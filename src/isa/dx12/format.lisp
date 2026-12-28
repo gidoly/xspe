@@ -309,6 +309,10 @@
   "the bytes of a host block of guest format CODE's plan for USE"
   `(dx12-plan-case ,code ,use ,(lambda (g p) (declare (ignore g)) (texfmt-block-bytes (getf p :host)))))
 
+(defmacro dx12-format-guest-bytes (code use)
+  "the bytes of a guest block of guest format CODE's plan for USE"
+  `(dx12-plan-case ,code ,use ,(lambda (g p) (declare (ignore p)) (texfmt-block-bytes g))))
+
 (defmacro dx12-texture-channel (code c)
   "the canonical component swizzle of the DX12 shader resource view reading channel C (0..3 = r g b a)"
   `(dx12-plan-case ,code :texture

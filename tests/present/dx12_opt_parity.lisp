@@ -1331,6 +1331,137 @@
         (setf (symbol-function 'present-guest-get) orig-get)
         (present-ibmax-invalidate)))
 
+    ;; 22. DX12 vertex repack/pad exact guest-bytes read, VB-size clamping + underflow guard, and upload-full flag
+    (present-flush p)
+    (present-frame p)
+    (let ((small-code (loop for f in *texfmts*
+                            when (and (not (tf-host f)) (member :vertex (tf-usage f))
+                                      (/= (dx12-format-of (tf-code f) :vertex) 0)
+                                      (> (dx12-format-guest-bytes (tf-code f) :vertex) 0)
+                                      (< (dx12-format-guest-bytes (tf-code f) :vertex) 16))
+                            return (tf-code f)))
+          (orig-get (symbol-function 'present-guest-get))
+          (orig-res (symbol-function 'present-reserve-upload)))
+      (check "found <16B dx12 vertex format" (not (null small-code)) t)
+      (when small-code
+        (let* ((gb (dx12-format-guest-bytes small-code :vertex))
+               (hb (logand (+ (dx12-format-host-bytes small-code :vertex) 3) (lognot 3)))
+               (base #x320000)
+               (vb-end (+ base (* 4 gb)))
+               (max-end 0)
+               (vg (make-gfx)))
+          (unwind-protect
+              (progn
+                ;; Exact guest-byte read: fail if present-guest-get reads past vb-end
+                (setf (symbol-function 'present-guest-get)
+                      (lambda (addr bytes)
+                        (let ((end (+ addr bytes)))
+                          (when (> end max-end) (setq max-end end))
+                          (if (> end vb-end) 0 1))))
+                (setf (gfx-ref vg draw kind) (gfx-code draw-kind direct)
+                      (gfx-ref vg draw count) 4
+                      (gfx-ref vg draw first) 0
+                      (gfx-ref vg draw instances) 1
+                      (gfx-ref vg vertex-binding count) 1
+                      (gfx-ref vg vertex-binding 0 input-rate) (gfx-code input-rate vertex)
+                      *dx12-vrepack-count* 1
+                      (aref *dx12-vrepack-code* 0) small-code
+                      (aref *dx12-vrepack-src-off* 0) 0
+                      (aref *dx12-vrepack-src-stride* 0) gb
+                      (aref *dx12-vrepack-dst-b* 0) 0
+                      (aref *dx12-vrepack-hbytes* 0) hb
+                      (aref *dx12-vrepack-src-addr* 0) base
+                      (aref *dx12-vrepack-src-sz* 0) (* 4 gb))
+                (check "dx12 vrepack exact attr-bytes no over-read" (present-repack-vertex-buffers p vg 4) 1)
+                (check "dx12 vrepack max read equals exact vb end" max-end vb-end)
+                ;; Clamp elem-cnt to src-sz when max-v > src-sz / stride
+                (setf (aref *dx12-vrepack-src-addr* 0) (+ base #x1000)
+                      (aref *dx12-vrepack-src-sz* 0) (* 3 gb)
+                      vb-end (+ base #x1000 (* 3 gb)))
+                (check "dx12 vrepack clamps elem-cnt to src-sz" (present-repack-vertex-buffers p vg 100) 1)
+                (check "dx12 vrepack clamped dst size equals 3*hbytes"
+                       (gfx-ref vg vertex-buffer 0 size) (* 3 hb))
+                ;; Unsigned underflow guard: src-sz < attr-bytes and src-off > 0 underflow refuse cleanly
+                (setf (aref *dx12-vrepack-src-addr* 0) (+ base #x2000)
+                      (aref *dx12-vrepack-src-sz* 0) (max 1 (- gb 1)))
+                (check "dx12 vrepack src-sz < attr-bytes refuses cleanly"
+                       (present-repack-vertex-buffers p vg 4) 0)
+                (setf (aref *dx12-vrepack-src-off* 0) 8
+                      (aref *dx12-vrepack-src-sz* 0) 8)
+                (check "dx12 vrepack src-sz <= src-off refuses cleanly"
+                       (present-repack-vertex-buffers p vg 4) 0)
+                (setf (aref *dx12-vrepack-src-sz* 0) (+ 8 (max 1 (- gb 1))))
+                (check "dx12 vrepack src-off < src-sz < src-off+attr-bytes refuses cleanly"
+                       (present-repack-vertex-buffers p vg 4) 0)
+                (setf (aref *dx12-vrepack-src-off* 0) 0)
+                ;; vpad src-sz clamping, underflow, and src-stride = 0 safety
+                (setf *dx12-vrepack-count* 0
+                      *dx12-vpad-mask* 1
+                      (aref *dx12-vpad-src-stride* 0) 6
+                      (aref *dx12-vpad-dst-stride* 0) 8
+                      (aref *dx12-vpad-src-addr* 0) (+ base #x3000)
+                      (aref *dx12-vpad-src-sz* 0) 4)
+                (check "dx12 vpad src-sz < stride refuses cleanly"
+                       (present-pad-vertex-buffers p vg 4) 0)
+                (setf (aref *dx12-vpad-src-stride* 0) 0
+                      (aref *dx12-vpad-src-sz* 0) 24)
+                (check "dx12 vpad src-stride = 0 refuses cleanly"
+                       (present-pad-vertex-buffers p vg 4) 0)
+                (setf (aref *dx12-vpad-src-stride* 0) 6
+                      (aref *dx12-vpad-src-addr* 0) (+ base #x3400)
+                      (aref *dx12-vpad-src-sz* 0) 18
+                      vb-end (+ base #x3400 18))
+                (check "dx12 vpad clamps elem-cnt to src-sz"
+                       (present-pad-vertex-buffers p vg 100) 1)
+                (check "dx12 vpad clamped dst size equals 3*8"
+                       (gfx-ref vg vertex-buffer 0 size) 24)
+                ;; present-vb-cap clamping on both vrepack and vpad with lowered pr-upload-limit
+                (let ((saved-lim (present::pr-upload-limit p)))
+                  (unwind-protect
+                      (progn
+                        (setf (present::pr-upload-limit p) 32
+                              vb-end (+ base #x100000)
+                              *dx12-vpad-mask* 0
+                              *dx12-vrepack-count* 1
+                              (aref *dx12-vrepack-src-addr* 0) (+ base #x3800)
+                              (aref *dx12-vrepack-src-sz* 0) 0)
+                        (check "dx12 vrepack clamps to present-vb-cap"
+                               (and (= (present-repack-vertex-buffers p vg 100) 1)
+                                    (<= (gfx-ref vg vertex-buffer 0 size) 32))
+                               t)
+                        (setf *dx12-vrepack-count* 0
+                              *dx12-vpad-mask* 1
+                              (aref *dx12-vpad-src-addr* 0) (+ base #x3C00)
+                              (aref *dx12-vpad-src-sz* 0) 0)
+                        (check "dx12 vpad clamps to present-vb-cap"
+                               (and (= (present-pad-vertex-buffers p vg 100) 1)
+                                    (<= (gfx-ref vg vertex-buffer 0 size) 32))
+                               t))
+                    (setf (present::pr-upload-limit p) saved-lim)))
+                ;; Upload exhaustion sets *dx12-upload-full* = 1 for both vrepack and vpad
+                (setf (symbol-function 'present-reserve-upload)
+                      (lambda (pr bytes align flush)
+                        (declare (ignore pr bytes align flush))
+                        #xFFFFFFFF))
+                (setf *dx12-upload-full* 0
+                      *dx12-vrepack-count* 1
+                      (aref *dx12-vrepack-src-addr* 0) (+ base #x4000)
+                      (aref *dx12-vrepack-src-sz* 0) (* 4 gb))
+                (check "dx12 vrepack upload-full returns 0" (present-repack-vertex-buffers p vg 4) 0)
+                (check "dx12 vrepack sets *dx12-upload-full* = 1" *dx12-upload-full* 1)
+                (setf *dx12-upload-full* 0
+                      *dx12-vrepack-count* 0
+                      *dx12-vpad-mask* 1
+                      (aref *dx12-vpad-src-addr* 0) (+ base #x5000)
+                      (aref *dx12-vpad-src-sz* 0) 24)
+                (check "dx12 vpad upload-full returns 0" (present-pad-vertex-buffers p vg 4) 0)
+                (check "dx12 vpad sets *dx12-upload-full* = 1" *dx12-upload-full* 1))
+            (setf *dx12-vrepack-count* 0
+                  *dx12-vpad-mask* 0
+                  *dx12-upload-full* 0
+                  (symbol-function 'present-guest-get) orig-get
+                  (symbol-function 'present-reserve-upload) orig-res)))))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 
