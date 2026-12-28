@@ -353,10 +353,13 @@
   (declare (type (unsigned-byte 32) w))
   (sched-lock-enter +sched-lc-unit+)
   (sched-host-pin-unlocked (os-unit-role w) +sched-lc-unit+)
+  (os-unit-worker-init w (unit-who w))
   (let ((cursor w))
     (declare (type (unsigned-byte 32) cursor))
     (loop
       (cond
+        ((os-unit-urgent-p w)
+         (os-unit-urgent-run w))
         ((/= *sched-stop* sched-stop-running)
          (setf (aref *unit-parked* w) 1)
          (sched-lock-signal thread-max)

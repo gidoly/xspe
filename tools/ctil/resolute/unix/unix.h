@@ -771,6 +771,15 @@ void CTIL_N(host_fmem_unalias)(uint32_t to, uint32_t size);
  * -> 0, or -1 with nothing changed */
 int32_t CTIL_N(host_mem_guard)(uint32_t ea, uint32_t size, uint8_t on);
 int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on);
+void CTIL_N(host_gpuown_mbox_arm)(uint32_t unit_who, uint8_t on);
+void CTIL_N(host_gpuown_mbox_enter_gpu)(void);
+uint32_t CTIL_N(host_gpuown_mbox_leave_gpu)(void);
+uint32_t CTIL_N(host_gpuown_mbox_pending_p)(void);
+uint32_t CTIL_N(host_gpuown_mbox_submit)(uint64_t pa, uint32_t is_write);
+uint32_t CTIL_N(host_gpuown_mbox_take)(void);
+uint64_t CTIL_N(host_gpuown_mbox_pa)(void);
+uint32_t CTIL_N(host_gpuown_mbox_write)(void);
+void CTIL_N(host_gpuown_mbox_reply)(uint32_t res);
 /* host OS virtual-memory page size in bytes (power of two, >= 4096) */
 uint64_t CTIL_N(host_page_size)(void);
 

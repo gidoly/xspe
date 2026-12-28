@@ -28,7 +28,8 @@
     #:os-setup #:os-call-p #:os-call #:os-call-weak #:os-weak-allow-p #:os-call-not-weak #:os-step #:os-fault-p #:os-set-result #:os-timeout #:os-pick
     #:os-tick #:os-expire #:os-next-deadline #:os-slice-begin #:os-slice-done #:os-slice-stop-p #:os-slice-usec #:os-host-tick #:os-exit-p #:os-busy-p
     #:os-idle-run #:os-stall-dump #:*sched-dump* #:os-units-dispatch #:os-unit-ready-p #:os-unit-recheck #:os-unit-begin #:os-unit-run
-    #:os-unit-end #:os-unit-role #:os-host-core-limit #:os-host-quantum #:os-host-post-turn
+    #:os-unit-end #:os-unit-role #:os-unit-worker-init #:os-unit-urgent-p #:os-unit-urgent-run
+    #:os-host-core-limit #:os-host-quantum #:os-host-post-turn
     ;; blocking and waking (wait.lisp)
     #:sched-block #:sched-wait-bit-set #:sched-wait-bit-clear #:sched-waiting-bits-any-p
     #:sched-wait-bucket #:sched-wait-bucket-set #:sched-wait-bucket-clear

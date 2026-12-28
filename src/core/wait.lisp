@@ -194,3 +194,39 @@
 
 (lock-free-hosts host-wait-late)
 (host-does :thread-join host-wait-run)
+
+;;; GPU-thread wide-memory fault mailbox (tools/ctil/resolute/common/gpuown_mbox.h):
+;;; hands guest-CPU wide-memory page faults off to the GPU thread in host-thread mode
+;;; (handling inline when self-thread, deterministic, or caller holds sched_lock while GPU is idle).
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(host-gpuown-mbox-arm
+            host-gpuown-mbox-enter-gpu
+            host-gpuown-mbox-leave-gpu
+            host-gpuown-mbox-pending-p
+            host-gpuown-mbox-submit
+            host-gpuown-mbox-take
+            host-gpuown-mbox-pa
+            host-gpuown-mbox-write
+            host-gpuown-mbox-reply)))
+
+(defhost host-gpuown-mbox-arm ((unit-who (unsigned-byte 32)) (on (unsigned-byte 8))) nil
+  nil)
+(defhost host-gpuown-mbox-enter-gpu () nil
+  nil)
+(defhost host-gpuown-mbox-leave-gpu () (unsigned-byte 32)
+  0)
+(defhost host-gpuown-mbox-pending-p () (unsigned-byte 32)
+  0)
+(defhost host-gpuown-mbox-submit ((pa (unsigned-byte 64)) (is-write (unsigned-byte 32))) (unsigned-byte 32)
+  2)
+(defhost host-gpuown-mbox-take () (unsigned-byte 32)
+  0)
+(defhost host-gpuown-mbox-pa () (unsigned-byte 64)
+  0)
+(defhost host-gpuown-mbox-write () (unsigned-byte 32)
+  0)
+(defhost host-gpuown-mbox-reply ((res (unsigned-byte 32))) nil
+  nil)
+(lock-free-hosts host-gpuown-mbox-arm host-gpuown-mbox-enter-gpu host-gpuown-mbox-leave-gpu
+                 host-gpuown-mbox-pending-p host-gpuown-mbox-submit host-gpuown-mbox-take
+                 host-gpuown-mbox-pa host-gpuown-mbox-write host-gpuown-mbox-reply)

@@ -2512,6 +2512,10 @@ int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on)
 	return -1;
 }
 
+#define CTIL_ONE_THREAD 1
+#include "../common/gpuown_mbox.h"
+#undef CTIL_ONE_THREAD
+
 uint64_t CTIL_N(host_page_size)(void)
 {
 	static int said;

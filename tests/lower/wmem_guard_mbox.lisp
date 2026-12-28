@@ -1,0 +1,143 @@
+;;;; wmem_guard_mbox.lisp - multi-threaded :threads-host test for the GPU-thread gpuown fault mailbox.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :sched)
+
+(declaim (type (unsigned-byte 32) *mb-stop* *mb-done* *mb-gpu-done* *mb-self-ok* *mb-held-ok*)
+         (type (simple-array (unsigned-byte 32) (4)) *mb-vals*))
+(defvar *mb-stop* 0)
+(defvar *mb-done* 0)
+(defvar *mb-gpu-done* 0)
+(defvar *mb-self-ok* 0)
+(defvar *mb-held-ok* 0)
+(defvar *mb-vals* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun mb-land-page (ea)
+  "Unguard the 64 KiB page containing EA and write its expected GPU-authoritative sentinel."
+  (declare (type (unsigned-byte 64) ea))
+  (let ((pg (logand ea #xFFFFFFFFFFFF0000)))
+    (declare (type (unsigned-byte 64) pg))
+    (cond
+      ((= pg #x100010000)
+       (core:host-wmem-guard #x100010000 #x10000 0)
+       (core:wmem-write 32 #x100010000 #xCAFE0001)
+       1)
+      ((= pg #x100020000)
+       (core:host-wmem-guard #x100020000 #x10000 0)
+       (core:wmem-write 32 #x100020000 #xCAFE0002)
+       1)
+      ((= pg #x100030000)
+       (core:host-wmem-guard #x100030000 #x10000 0)
+       (core:wmem-write 32 #x100030000 #xCAFE0003)
+       1)
+      ((= pg #x100040000)
+       (core:host-wmem-guard #x100040000 #x10000 0)
+       (core:wmem-write 32 #x100040000 #xCAFE0004)
+       1)
+      ((= pg #x100050000)
+       (core:host-wmem-guard #x100050000 #x10000 0)
+       (core:wmem-write 32 #x100050000 #xCAFE0005)
+       1)
+      (t 0))))
+
+(defun mb-drain ()
+  (loop while (/= (core:host-gpuown-mbox-take) 0) do
+    (let ((r (mb-land-page (core:host-gpuown-mbox-pa))))
+      (declare (type (unsigned-byte 32) r))
+      (core:host-gpuown-mbox-reply r)))
+  nil)
+
+(core:define-entry wmem-fault "wmem_fault" (ea)
+  (declare (type (unsigned-byte 64) ea))
+  (the (unsigned-byte 32)
+       (let ((st (core:host-gpuown-mbox-submit ea 0)))
+         (declare (type (unsigned-byte 32) st))
+         (cond
+           ((= st 2) (mb-land-page ea))
+           ((= st 3)
+            (let ((r (mb-land-page ea)))
+              (declare (type (unsigned-byte 32) r))
+              (loop
+                (mb-drain)
+                (when (= (core:host-gpuown-mbox-leave-gpu) 0)
+                  (return)))
+              r))
+           (t st)))))
+
+(core:define-entry sched-thread "sched_thread" (slot)
+  (declare (type (unsigned-byte 32) slot))
+  (cond
+    ;; Slot 0: GPU worker thread servicing the fault mailbox + testing self-thread fault.
+    ((= slot 0)
+     (core:host-gpuown-mbox-arm 0 1)
+     ;; Self-thread fault test while enter-gpu is active (must return 2 and never deadlock).
+     (core:host-gpuown-mbox-enter-gpu)
+     (let ((sv (core:wmem-read 32 #x100040000)))
+       (declare (type (unsigned-byte 32) sv))
+       (when (= sv #xCAFE0004)
+         (setq *mb-self-ok* 1)))
+     (loop
+       (mb-drain)
+       (when (= (core:host-gpuown-mbox-leave-gpu) 0)
+         (return)))
+     (host-sched-lock)
+     (loop while (= *mb-stop* 0) do
+       (if (/= (core:host-gpuown-mbox-pending-p) 0)
+           (progn
+             (core:host-gpuown-mbox-enter-gpu)
+             (host-sched-unlock)
+             (loop
+               (mb-drain)
+               (when (= (core:host-gpuown-mbox-leave-gpu) 0)
+                 (return)))
+             (host-sched-lock))
+           (host-sched-wait 0 2000)))
+     (setq *mb-gpu-done* 1)
+     (host-sched-signal 4)
+     (host-sched-unlock)
+     (core:host-gpuown-mbox-arm 0 0))
+    ;; Slots 1..3: Concurrent guest CPU threads faulting on guarded pages #x100010000..#x100030000.
+    ((and (>= slot 1) (<= slot 3))
+     (let* ((addr (+ #x100000000 (* (the (unsigned-byte 64) slot) #x10000)))
+            (v (core:wmem-read 32 addr)))
+       (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) v))
+       (host-sched-lock)
+       (setf (aref *mb-vals* slot) v)
+       (setq *mb-done* (+ *mb-done* 1))
+       (host-sched-signal 4)
+       (host-sched-unlock))))
+  nil)
+
+(core:define-entry main "main" ()
+  (core:host-wmem-reserve 39)
+  ;; Pre-touch and guard 5 pages (#x100010000..#x100050000).
+  (dotimes (i 5)
+    (let ((a (+ #x100010000 (* (the (unsigned-byte 64) i) #x10000))))
+      (declare (type (unsigned-byte 64) a))
+      (core:wmem-write 32 a #xBAD00000)
+      (core:host-wmem-guard a #x10000 1)))
+  ;; Start GPU worker (slot 0) and 3 concurrent faulting CPU workers (slots 1..3).
+  (host-sched-start 0)
+  (host-sched-start 1)
+  (host-sched-start 2)
+  (host-sched-start 3)
+  (host-sched-lock)
+  (loop while (< *mb-done* 3) do
+    (host-sched-wait 4 5000))
+  ;; Test sched_lock-held + GPU-idle inline fault (submit returns 3, zero deadlock).
+  (let ((hv (core:wmem-read 32 #x100050000)))
+    (declare (type (unsigned-byte 32) hv))
+    (when (= hv #xCAFE0005)
+      (setq *mb-held-ok* 1)))
+  (setq *mb-stop* 1)
+  (host-sched-signal 0)
+  (loop while (= *mb-gpu-done* 0) do
+    (host-sched-wait 4 5000))
+  (host-sched-unlock)
+  (core:host-write-string "vals ")
+  (core:host-write-hex (aref *mb-vals* 1) 8) (core:host-write-string " ")
+  (core:host-write-hex (aref *mb-vals* 2) 8) (core:host-write-string " ")
+  (core:host-write-hex (aref *mb-vals* 3) 8) (core:host-newline)
+  (core:host-write-string "self ") (core:host-write-udec *mb-self-ok*)
+  (core:host-write-string " held ") (core:host-write-udec *mb-held-ok*)
+  (core:host-newline))

@@ -174,7 +174,7 @@
       (maxwell-syncpt-read (ash (- gva #x1000000) -2))
       (pt-read gmmu 32 gva)))
 
-(declaim (notinline mx-wrote mx-before-read mx-try-gpu-blit mx-flush-targets mx-flush-all-targets mx-vk-const-word mx-invalidate-shader-cache))
+(declaim (notinline mx-wrote mx-before-read mx-try-gpu-blit mx-flush-targets mx-flush-all-targets mx-gpuown-mbox-drain mx-vk-const-word mx-invalidate-shader-cache))
 (defun mx-wrote (gva bytes)
   "BYTES bytes from GPU address GVA were written by an engine. Here nothing: a consumer of the GPU's writes (the
    presenter's texture cache, src/sys/nx/gpudraw.lisp) defines it again"
@@ -204,6 +204,10 @@
 (defun mx-flush-all-targets ()
   "write every dirty render target (including GPU-resident pools) back to guest memory for software consumers"
   (mx-flush-targets)
+  nil)
+
+(defun mx-gpuown-mbox-drain ()
+  "drain any pending guest-CPU wide-memory page fault posted to the GPU-thread mailbox: overridden by gpuwb.lisp"
   nil)
 
 ;; the guest's memory that the card alone sees: the pools whose flags say that the CPU has no access, or that it says when

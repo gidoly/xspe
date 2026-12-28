@@ -542,9 +542,14 @@
                 (ipc-suspend-save me))
               (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
                     *nv-gpu-busy* 1)
+              (core:host-gpuown-mbox-enter-gpu)
               (sched-host-unlock-step)
               (without-lock (machine)
-                (maxwell-run now))
+                (mx-gpuown-mbox-drain)
+                (maxwell-run now)
+                (loop
+                  (mx-gpuown-mbox-drain)
+                  (when (= (core:host-gpuown-mbox-leave-gpu) 0) (return))))
               (sched-host-relock-step saved-cur)
               (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
                     do (sched-park-world-wait me +sched-lc-step+))
@@ -580,9 +585,14 @@
             (ipc-suspend-save me))
           (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
                 *nv-gpu-busy* 1)
+          (core:host-gpuown-mbox-enter-gpu)
           (sched-host-unlock-step)
           (without-lock (machine)
-            (setq ok (dev.gpu.nvgpu:mx-try-gpu-indirect ch kind prim idx-type ind ib count-gva max-count stride)))
+            (mx-gpuown-mbox-drain)
+            (setq ok (dev.gpu.nvgpu:mx-try-gpu-indirect ch kind prim idx-type ind ib count-gva max-count stride))
+            (loop
+              (mx-gpuown-mbox-drain)
+              (when (= (core:host-gpuown-mbox-leave-gpu) 0) (return))))
           (sched-host-relock-step saved-cur)
           (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
                 do (sched-lock-wait me 0 +sched-lc-step+))
@@ -673,6 +683,25 @@
 ;; os-unit-* dispatch across +nv-gpu-unit+ and +audren-unit+ lives in hooks.lisp.
 (build-case
  (:gpu-thread
+  (defun nv-gpu-worker-init (who)
+    (declare (type u32 who))
+    (core:host-gpuown-mbox-arm who 1)
+    nil)
+  (defun nv-gpu-urgent-p ()
+    (and (= *nv-gpu-busy* 0) (/= (core:host-gpuown-mbox-pending-p) 0)))
+  (defun nv-gpu-urgent-run ()
+    (when (= *nv-gpu-busy* 0)
+      (setq *nv-gpu-busy* 1)
+      (core:host-gpuown-mbox-enter-gpu)
+      (sched-lock-leave)
+      (without-lock (machine)
+        (loop
+          (mx-gpuown-mbox-drain)
+          (when (= (core:host-gpuown-mbox-leave-gpu) 0) (return))))
+      (sched-lock-enter sched::+sched-lc-unit+)
+      (setq *nv-gpu-busy* 0)
+      (sched-wmask-wake-all *nv-gpu-wait-mask*))
+    nil)
   ;; the deterministic mode: the turn before each pick; with no thread ready, new work keeps the run going and
   ;; jobs still queued give a deadline
   (defun os-tick () (when (and (not (sched-host-mode-p)) (nv-gpu-due-p)) (nv-gpu-turn)) nil)
@@ -681,6 +710,9 @@
   (defun nv-gpu-next-deadline ()
     (if (and (= *nv-gpu-busy* 0) (= *mx-njobs* 0) (= *nv-stage-njobs* 0)) no-deadline *nv-gpu-look*)))
  (t
+  (defun nv-gpu-worker-init (who) (declare (type u32 who) (ignore who)) nil)
+  (defun nv-gpu-urgent-p () nil)
+  (defun nv-gpu-urgent-run () nil)
   (defun nv-gpu-next-deadline () no-deadline)))
 
 ;;; ---- /dev/nvhost-ctrl -------------------------------------------------------------------------------------------

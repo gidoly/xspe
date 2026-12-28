@@ -551,12 +551,35 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
             (mx-before-read gva span)))))
     1))
 
+(declaim (notinline mx-gpuown-land mx-gpuown-mbox-drain))
+
+(defun mx-gpuown-mbox-drain ()
+  "Drain any pending guest-CPU wide-memory page fault posted to the GPU-thread mailbox."
+  (loop while (/= (core:host-gpuown-mbox-take) 0) do
+    (let ((res (mx-gpuown-land (core:host-gpuown-mbox-pa)
+                               (core:host-gpuown-mbox-write))))
+      (declare (type (unsigned-byte 32) res))
+      (core:host-gpuown-mbox-reply res)))
+  nil)
+
 (core:define-entry mx-wmem-fault "wmem_fault" (ea)
   (declare (type (unsigned-byte 64) ea))
   (the (unsigned-byte 32)
        (if (= *mx-gpuown-trap-enabled* 0)
            0
-           (mx-gpuown-land ea 0))))
+           (let ((st (core:host-gpuown-mbox-submit ea 0)))
+             (declare (type (unsigned-byte 32) st))
+             (cond
+               ((= st 2) (mx-gpuown-land ea 0))
+               ((= st 3)
+                (let ((r (mx-gpuown-land ea 0)))
+                  (declare (type (unsigned-byte 32) r))
+                  (loop
+                    (mx-gpuown-mbox-drain)
+                    (when (= (core:host-gpuown-mbox-leave-gpu) 0)
+                      (return)))
+                  r))
+               (t st))))))
 
 (defun mx-wb-u32-batch-bytes (rc slot bpp host-bpp xfm)
   "Byte size of dirty render target SLOT when eligible for 4-bpp identity writeback batching, else 0."

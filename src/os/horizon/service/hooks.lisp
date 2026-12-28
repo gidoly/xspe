@@ -224,6 +224,20 @@
   (declare (type u32 u))
   (if (= u +audren-unit+) +cc-role-latency+ +cc-role-compute+))
 
+(defun os-unit-worker-init (w who)
+  (declare (type u32 w who))
+  (when (= w +nv-gpu-unit+) (nv-gpu-worker-init who))
+  nil)
+
+(defun os-unit-urgent-p (w)
+  (declare (type u32 w))
+  (and (= w +nv-gpu-unit+) (nv-gpu-urgent-p)))
+
+(defun os-unit-urgent-run (w)
+  (declare (type u32 w))
+  (when (= w +nv-gpu-unit+) (nv-gpu-urgent-run))
+  nil)
+
 (defun os-slice-stop-p ()
   "Stop a host-mode slice immediately once a new frame has been shown."
   (/= *vi-shown* *vi-slice-start*))
