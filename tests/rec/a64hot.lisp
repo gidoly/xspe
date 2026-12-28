@@ -1351,6 +1351,140 @@
     (host-write-string (if (and (= na nb) (hot-same-p *ha* *hb*)) " same" " DIFFER"))
     (host-newline)))
 
+(defmacro define-trace-superblock-words ()
+  (flet ((w (name &rest fields) (apply #'isa-encode 'isa.a64::a64 name fields))
+         (rel (from to bits) (ldb (byte bits 0) (- to from))))
+    (let ((b-loop (list
+                    (w 'isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 3 :sh 0)         ; 0: x1 += 3
+                    (w 'isa.a64::b-uncond :imm26 (rel 1 4 26))                          ; 1: b 4
+                    (w 'isa.a64::brk :imm16 0)                                          ; 2: brk
+                    (w 'isa.a64::brk :imm16 0)                                          ; 3: brk
+                    (w 'isa.a64::eor-log-shift-64 :rd 2 :rn 2 :rm 1 :shift 0 :imm6 0)   ; 4: x2 ^= x1
+                    (w 'isa.a64::sub-addsub-imm-64 :rd 0 :rn 0 :imm12 1 :sh 0)          ; 5: x0 -= 1
+                    (w 'isa.a64::cbnz-64 :rt 0 :imm19 (rel 6 0 19))                     ; 6: cbnz x0, 0
+                    (w 'isa.a64::brk :imm16 0)))                                        ; 7: brk
+          (bl-leaf (list
+                     (w 'isa.a64::bl :imm26 (rel 0 4 26))                               ; 0: bl 4
+                     (w 'isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0)         ; 1: x1 += 1
+                     (w 'isa.a64::brk :imm16 0)                                         ; 2: brk
+                     (w 'isa.a64::add-addsub-imm-64 :rd 0 :rn 0 :imm12 0 :sh 0)         ; 3: nop
+                     (w 'isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 7 :sh 0)         ; 4: x1 += 7
+                     (w 'isa.a64::eor-log-shift-64 :rd 2 :rn 2 :rm 1 :shift 0 :imm6 0)  ; 5: x2 ^= x1
+                     (w 'isa.a64::ret :rn 30)))                                         ; 6: ret
+          (bl-alt  (w 'isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 99 :sh 0))
+          (bl-clob (list
+                     (w 'isa.a64::bl :imm26 (rel 0 4 26))                               ; 0: bl 4
+                     (w 'isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0)         ; 1: x1 += 1
+                     (w 'isa.a64::brk :imm16 0)                                         ; 2: brk
+                     (w 'isa.a64::add-addsub-imm-64 :rd 0 :rn 0 :imm12 0 :sh 0)         ; 3: nop
+                     (w 'isa.a64::add-addsub-imm-64 :rd 9 :rn 30 :imm12 0 :sh 0)        ; 4: x9 = x30
+                     (w 'isa.a64::add-addsub-imm-64 :rd 30 :rn 30 :imm12 4 :sh 0)       ; 5: x30 += 4
+                     (w 'isa.a64::sub-addsub-imm-64 :rd 30 :rn 30 :imm12 4 :sh 0)       ; 6: x30 -= 4
+                     (w 'isa.a64::ret :rn 30))))                                        ; 7: ret
+      `(progn
+         (defconstant +tr-bloop-n+ ,(length b-loop))
+         (defconstant +tr-leaf-n+ ,(length bl-leaf))
+         (defconstant +tr-clob-n+ ,(length bl-clob))
+         (defconstant +tr-leaf-alt+ ,bl-alt)
+         (declaim (type (simple-array u32 (,(length b-loop))) *tr-bloop-words*)
+                  (type (simple-array u32 (,(length bl-leaf))) *tr-leaf-words*)
+                  (type (simple-array u32 (,(length bl-clob))) *tr-clob-words*))
+         (defparameter *tr-bloop-words*
+           (make-array ,(length b-loop) :element-type '(unsigned-byte 32) :initial-contents ',b-loop))
+         (defparameter *tr-leaf-words*
+           (make-array ,(length bl-leaf) :element-type '(unsigned-byte 32) :initial-contents ',bl-leaf))
+         (defparameter *tr-clob-words*
+           (make-array ,(length bl-clob) :element-type '(unsigned-byte 32) :initial-contents ',bl-clob))))))
+
+(define-trace-superblock-words)
+
+(defun run-trace-superblock ()
+  "Verify same-page B folding + 2-block self-loop, leaf BL..RET inlining + LR parity + SMC + tight budget,
+   callee-clobbers-LR refusal, and XSAC AOT blobcache skip on traced blocks."
+  ;; (a) 2-block B-folded loop -> self-loop + XSAC skip
+  (rec-reset)
+  (dotimes (i +tr-bloop-n+)
+    (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *tr-bloop-words* i)))
+  (let ((tr0 *rec-traces*) (sl0 *rec-self-loops*))
+    (declare (type u64 tr0 sl0))
+    (rec-aot-cache-begin-record #x1234 #x5678 #x9ABC)
+    (rec-lookup +hot-org+)
+    (let ((nrec *rec-aot-nrec*))
+      (declare (type u32 nrec))
+      (setq *rec-aot-cache-rec* 0)
+      (when (/= nrec 0)
+        (host-write-string "FAIL trace-superblock xsac-skip: nrec=") (host-write-udec nrec) (host-newline)
+        (return-from run-trace-superblock nil)))
+    (hot-zero-cpu *ha* +hot-org+)
+    (setf (aref (isa.a64::a64-x *ha*) 0) 20)
+    (hot-zero-cpu *hb* +hot-org+)
+    (setf (aref (isa.a64::a64-x *hb*) 0) 20)
+    (let ((na (a64-run *ha* +hot-none+ 10000))
+          (nb (rec-run *hb* +hot-none+ 10000)))
+      (declare (type u32 na nb))
+      (when (or (/= na nb) (not (hot-same-p *ha* *hb*))
+                (= (- *rec-traces* tr0) 0) (= (- *rec-self-loops* sl0) 0))
+        (host-write-string "FAIL trace-superblock bloop: na=") (host-write-udec na)
+        (host-write-string " nb=") (host-write-udec nb)
+        (host-write-string " tr=") (host-write-udec (- *rec-traces* tr0))
+        (host-write-string " sl=") (host-write-udec (- *rec-self-loops* sl0)) (host-newline)
+        (return-from run-trace-superblock nil))))
+  ;; (b) Leaf BL..RET inlining + exact LR + tight budget 3 + SMC on inlined callee
+  (rec-reset)
+  (dotimes (i +tr-leaf-n+)
+    (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *tr-leaf-words* i)))
+  (let ((tr0 *rec-traces*))
+    (declare (type u64 tr0))
+    (hot-zero-cpu *ha* +hot-org+)
+    (hot-zero-cpu *hb* +hot-org+)
+    (let ((na (a64-run *ha* +hot-none+ 1000))
+          (nb (rec-run *hb* +hot-none+ 1000)))
+      (declare (type u32 na nb))
+      (when (or (/= na nb) (not (hot-same-p *ha* *hb*))
+                (/= (aref (isa.a64::a64-x *hb*) 30) (+ +hot-org+ 4))
+                (= (- *rec-traces* tr0) 0))
+        (host-write-string "FAIL trace-superblock leaf-cold") (host-newline)
+        (return-from run-trace-superblock nil)))
+    ;; Tight budget 3 (< traced block length 6)
+    (hot-zero-cpu *ha* +hot-org+)
+    (hot-zero-cpu *hb* +hot-org+)
+    (let ((na (a64-run *ha* +hot-none+ 3))
+          (nb (rec-run *hb* +hot-none+ 3)))
+      (declare (type u32 na nb))
+      (when (or (/= na nb) (not (hot-same-p *ha* *hb*)))
+        (host-write-string "FAIL trace-superblock leaf-budget3") (host-newline)
+        (return-from run-trace-superblock nil)))
+    ;; SMC invalidation on inlined callee word 4 (+hot-org+ + 16) with 0 full resets
+    (let ((g0 *rec-gen*))
+      (declare (type u32 g0))
+      (host-wmem-write32 (+ +hot-org+ 16) +tr-leaf-alt+)
+      (os.horizon.kernel::os-code-gone (+ +hot-org+ 16) 4)
+      (when (/= *rec-stale* 0) (rec-drop-stale))
+      (hot-zero-cpu *ha* +hot-org+)
+      (hot-zero-cpu *hb* +hot-org+)
+      (let ((na (a64-run *ha* +hot-none+ 1000))
+            (nb (rec-run *hb* +hot-none+ 1000)))
+        (declare (type u32 na nb))
+        (when (or (/= na nb) (not (hot-same-p *ha* *hb*)) (/= (- *rec-gen* g0) 0))
+          (host-write-string "FAIL trace-superblock leaf-smc: gen=") (host-write-udec (- *rec-gen* g0)) (host-newline)
+          (return-from run-trace-superblock nil)))))
+  ;; (c) Callee touching X30 (LR) MUST refuse inlining
+  (rec-reset)
+  (dotimes (i +tr-clob-n+)
+    (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *tr-clob-words* i)))
+  (let ((tr0 *rec-traces*))
+    (declare (type u64 tr0))
+    (hot-zero-cpu *ha* +hot-org+)
+    (hot-zero-cpu *hb* +hot-org+)
+    (let ((na (a64-run *ha* +hot-none+ 1000))
+          (nb (rec-run *hb* +hot-none+ 1000)))
+      (declare (type u32 na nb))
+      (when (or (/= na nb) (not (hot-same-p *ha* *hb*)) (/= (- *rec-traces* tr0) 0))
+        (host-write-string "FAIL trace-superblock lr-clobber-refuse: tr=")
+        (host-write-udec (- *rec-traces* tr0)) (host-newline)
+        (return-from run-trace-superblock nil))))
+  t)
+
 (define-entry main "main" ()
   (host-wmem-reserve 39)
   ;; 0a. GPR write-first entry-load elision (size reduction + RMW/read-first parity)
@@ -1359,6 +1493,8 @@
   (unless (run-blk-feat-and-idiom) (return-from main 1))
   ;; 0c. Build-time 2-insn PC-const + ADD-imm fold (parity + invalidation + X31/SP safety)
   (unless (run-pc-const-fold) (return-from main 1))
+  ;; 0d. Same-page B folding + leaf BL..RET trace superblock (self-loop, LR, SMC, refusal, XSAC skip)
+  (unless (run-trace-superblock) (return-from main 1))
   ;; 1. Polymorphic BLR/RET/BR indirect branch loop (cold, warm, budgeted)
   (rec-reset)
   (poly-load (aref *poly-words* 22))

@@ -171,6 +171,17 @@
             (aref *rec-vwrites* g) 0)))
   nil)
 
+(defun rec-vmark-all-read ()
+  "conservatively downgrade any write-first vector/slot flags to read-first after an aborted speculative probe"
+  (dotimes (s *rec-vslot-n*)
+    (when (= (aref *rec-vslot-first* s) 2)
+      (setf (aref *rec-vslot-first* s) 1)))
+  (when (= *rec-gpr-bytes* 16)
+    (dotimes (g (min *rec-vgprs* 128))
+      (when (= (aref *rec-vfirst* g) 2)
+        (setf (aref *rec-vfirst* g) 1))))
+  nil)
+
 (defun rec-vslot-find (off)
   "index of tracked vector state slot at context byte offset OFF, or 255 if absent"
   (declare (type u32 off))

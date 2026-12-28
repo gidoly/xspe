@@ -122,7 +122,8 @@
             *rec-blk-known* *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi*
             *rec-blk-region* *rec-reg-secondary* *rec-reg-cell-imm* *rec-reg-exit-n* *rec-reg-exit-t0* *rec-reg-exit-t1*
             *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*
-            *rec-loop-body* *rec-blk-self-loop* *rec-blk-inline-flush* *rec-blk-host-addr*)
+            *rec-loop-body* *rec-blk-self-loop* *rec-blk-inline-flush* *rec-blk-host-addr*
+            *rec-blk-trace* *rec-blk-tr-span* *rec-tr-pc* *rec-tr-word* *rec-tr-kind* *rec-tr-uses-snap* *rec-tr-first-snap*)
 
 (defparameter *rec-code* (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)
   "the block being written (+CODE-BLOCK-MAX+ bytes)")
@@ -346,12 +347,28 @@
 ;; Thread-local outputs of lock-free block compilation, consumed by commit under rec-lock
 (declaim (type u32 *rec-blk-n* *rec-blk-entry* *rec-comp-native* *rec-comp-fallback* *rec-loop-body*
                    *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*
-                   *rec-reg-cell-imm* *rec-blk-host-addr*)
+                   *rec-reg-cell-imm* *rec-blk-host-addr* *rec-blk-tr-span*)
          (type u64 *rec-blk-mask* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi* *rec-self-loops*
-                   *rec-reg-exit-t0* *rec-reg-exit-t1* *rec-regions*)
+                   *rec-reg-exit-t0* *rec-reg-exit-t1* *rec-regions* *rec-traces*)
          (type u8 *rec-blk-hook* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*
                   *rec-blk-known* *rec-blk-exit-n* *rec-blk-self-loop* *rec-blk-inline-flush*
-                  *rec-blk-region* *rec-reg-secondary* *rec-reg-exit-n*))
+                  *rec-blk-region* *rec-reg-secondary* *rec-reg-exit-n* *rec-blk-trace*)
+         (type (simple-array u64 (64)) *rec-tr-pc* *rec-tr-word*)
+         (type (simple-array u8 (64)) *rec-tr-kind* *rec-tr-first-snap*)
+         (type (simple-array u32 (64)) *rec-tr-uses-snap*))
+(defparameter *rec-blk-trace* 0 "1 when Pass 1 extended the block across a same-page direct jump or leaf call")
+(defparameter *rec-blk-tr-span* 0 "packed same-page byte span (lo12 | (hi12 << 12)) of a traced block, 0 if contiguous")
+(defparameter *rec-traces* 0 "blocks compiled as linear traces across same-page jumps or leaf calls")
+(defparameter *rec-tr-pc* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+  "per-instruction guest PC for linear trace superblocks")
+(defparameter *rec-tr-word* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+  "per-instruction guest instruction word for linear trace superblocks")
+(defparameter *rec-tr-kind* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
+  "per-instruction trace kind: 0 normal, 1 elided B/RET, 2 inlined BL")
+(defparameter *rec-tr-uses-snap* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+  "scratch snapshot of *rec-uses* during speculative leaf-callee probing")
+(defparameter *rec-tr-first-snap* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
+  "scratch snapshot of *rec-gpr-first* during speculative leaf-callee probing")
 (defparameter *rec-loop-body* 0 "post-prologue offset in *rec-code* for intra-block self-loop back-edge")
 (defparameter *rec-blk-self-loop* 0 "1 when the compiled block emitted an intra-block self-loop fast back-edge")
 (defparameter *rec-blk-inline-flush* 0 "1 when the compiled block emitted any inline flush/reload slow path")
@@ -2324,6 +2341,7 @@
     (defun rec-choose-vhot () nil)
     (defun rec-vload-hot () nil)
     (defun rec-vload-entry () nil)
+    (defun rec-vmark-all-read () nil)
     (defun rec-vflush-dirty () nil)
     (defun rec-vflush-dirty-mask (vdmask) (declare (type u32 vdmask) (ignore vdmask)) nil)
     (defun rec-fp-mode-load (word) (declare (type u32 word) (ignore word)) nil)

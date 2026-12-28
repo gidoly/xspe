@@ -1,20 +1,20 @@
-poly cold: 1684 run, x4 120, x10 420, entered 27, linked 10, probed 210 same
-poly warm: 1684 run, x4 120, x10 420, entered 1, linked 1, probed 219 same
-ibtc entries: 10
+poly cold: 1684 run, x4 120, x10 420, entered 19, linked 5, probed 134 same
+poly warm: 1684 run, x4 120, x10 420, entered 1, linked 1, probed 139 same
+ibtc entries: 6
 unaligned br: 14 run, exc 1, x5 0 same
-poly budget 7: 1684 run, x4 120, x10 420, entered 241, linked 240, probed 80 same
-poly after range-gone: 1684 run, x4 120, x10 2420, entered 27, linked 13, probed 213 same
+poly budget 7: 1684 run, x4 120, x10 420, entered 247, linked 234, probed 0 same
+poly after range-gone: 1684 run, x4 120, x10 2420, entered 20, linked 4, probed 136 same
 full resets on range-gone: 0
 ldp/stp/q cold: 21 run same
 ldp/stp/q warm: 21 run same
 ldp/stp/q budget 3: 21 run same
-dlink cold: 403 run, x10 240, entered 5 same
+dlink cold: 403 run, x10 240, entered 3 same
 dlink warm: 403 run, x10 240, entered 1 same
-dlink budget 3: 403 run, x10 240, entered 136 same
-dlink after range-gone: 403 run, x10 560, entered 6 same
+dlink budget 3: 403 run, x10 240, entered 135 same
+dlink after range-gone: 403 run, x10 560, entered 2 same
 dlink full resets: 0
-dlink 2->6 budget 3: 723 run, x10 1200, entered 163 same
-dlink 2->6 budget 6: 723 run, x10 1200, entered 121 same
+dlink 2->6 budget 3: 723 run, x10 1200, entered 161 same
+dlink 2->6 budget 6: 723 run, x10 1200, entered 120 same
 selfloop alu cold: 1201 run, sl 1 same
 selfloop alu budget 6: 1201 run, sl 0 same
 selfloop alu budget 11: 1201 run, sl 0 same
