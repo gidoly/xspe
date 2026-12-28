@@ -366,6 +366,7 @@
              (when (or (= (present:pr-open p) 0) (= gx 0) (= gy 0) (= gz 0) (= code 0)
                        (= (mx-vk-comp-limits-ok-p tx ty tz lds-dw) 0))
                (return-from mx-vk-comp-dispatch 0))
+             (mx-stage-look)
              (let* ((stage (gfx-code shade-stage compute))
                     (key (mx-comp-key tx ty tz lds-dw))
                     (idx (present:progs-find code 0 stage key)))

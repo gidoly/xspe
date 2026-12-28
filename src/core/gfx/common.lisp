@@ -971,9 +971,10 @@
         (return-from present-pbm-hit-p 1)))))
 
 (defun present-bufcache-reset-ring ()
-  "Clear host-upload-ring entries in *PRESENT-BUFCACHE* and *PRESENT-VREPACK*. *PRESENT-IBMAX* sees to its own frame."
+  "Clear host-upload-ring entries in *PRESENT-BUFCACHE*, *PRESENT-RO-SSBO*, and *PRESENT-VREPACK*. *PRESENT-IBMAX* sees to its own frame."
   (let ((bc *present-bufcache*))
     (present-clear-ring-cache bc (+present-bufcache-cap+) pbc-valid pbc-active pbc-pbm pbc-pbm-all))
+  (present-ro-ssbo-reset)
   (present-vrepack-reset-ring)
   nil)
 
@@ -1011,6 +1012,7 @@
         (when (= (pbc-active bc) 0)
           (present-pbm-clear (pbc-pbm bc))
           (setf (pbc-pbm-all bc) 0))))
+    (present-ro-ssbo-invalidate-range address bytes)
     (present-vrepack-invalidate-range address bytes)
     (present-ibmax-invalidate-range address bytes))
   nil)
@@ -1084,6 +1086,120 @@
     (when (/= (present-pbm-add (pbc-pbm bc) address bytes) 0)
       (setf (pbc-pbm-all bc) 1))
     at))
+
+;;; ---- shared read-only compute SSBO staging cache (all backends, invalidated with stage/writeback) ---------
+(defmacro +present-ro-ssbo-cap+ () 64)
+(defmacro +present-ro-ssbo-mask+ () 63)
+
+(define-present-soa-struct present-ro-ssbo pros-
+  (uploads 0 :type u32) (last-upload 0 :type u32) (active 0 :type u32) (pbm-all 0 :type u8)
+  (:arr pbm 64 (unsigned-byte 64))
+  (:arr valid 64 (unsigned-byte 8))
+  (:arr address 64 (unsigned-byte 64))
+  (:arr bytes 64 (unsigned-byte 32))
+  (:arr offset 64 (unsigned-byte 32))
+  (:arr wseen 64 (unsigned-byte 64))
+  (hits 0 :type u64) (misses 0 :type u64) (invalidated 0 :type u64))
+
+(declaim (type present-ro-ssbo *present-ro-ssbo*))
+(defparameter *present-ro-ssbo* (make-present-ro-ssbo))
+
+(defun present-ro-ssbo-reset ()
+  "Clear all cached read-only compute SSBO entries in *PRESENT-RO-SSBO*."
+  (let ((c *present-ro-ssbo*))
+    (present-clear-ring-cache c (+present-ro-ssbo-cap+) pros-valid pros-active pros-pbm pros-pbm-all))
+  nil)
+
+(defun present-ro-ssbo-invalidate-range (address bytes)
+  "Invalidate cached read-only compute SSBO entries overlapping [ADDRESS, ADDRESS + BYTES)."
+  (declare (type u64 address bytes))
+  (when (= bytes 0) (return-from present-ro-ssbo-invalidate-range nil))
+  (let ((c *present-ro-ssbo*))
+    (when (and (> (pros-active c) 0)
+               (/= (present-pbm-hit-p (pros-pbm c) (pros-pbm-all c) address bytes) 0))
+      (let ((end (present-u64-end address bytes)))
+        (declare (type u64 end))
+        (dotimes (i (+present-ro-ssbo-cap+))
+          (when (= (aref (pros-valid c) i) 1)
+            (let* ((ea (aref (pros-address c) i))
+                   (eb (aref (pros-bytes c) i))
+                   (ee (present-u64-end ea (the u64 eb))))
+              (declare (type u64 ea ee) (type u32 eb))
+              (when (and (< ea end) (< address ee))
+                (setf (aref (pros-valid c) i) 0
+                      (pros-active c) (- (pros-active c) 1)
+                      (pros-invalidated c) (+ (pros-invalidated c) 1))))))
+        (when (= (pros-active c) 0)
+          (present-pbm-clear (pros-pbm c))
+          (setf (pros-pbm-all c) 0)))))
+  nil)
+
+(defun present-ro-ssbo-lookup (p address bytes check-cur-up)
+  "Look up read-only compute SSBO (ADDRESS, BYTES) in *PRESENT-RO-SSBO* -> (values offset slot).
+   When CHECK-CUR-UP /= 0, requires cached offset + bytes <= PR-UPLOAD (ring-backed backends like Vulkan).
+   Returns OFFSET = #xFFFFFFFF on miss (SLOT is preferred insertion slot)."
+  (declare (type present p) (type u64 address) (type u32 bytes check-cur-up))
+  (let* ((c *present-ro-ssbo*)
+         (up-gen (pr-uploads p))
+         (cur-up (pr-upload p)))
+    (declare (type u32 up-gen cur-up))
+    (when (/= check-cur-up 0)
+      (present-sync-upload-epoch c pros-uploads pros-last-upload present-ro-ssbo-reset up-gen cur-up t))
+    (let ((base (logand (logxor (wrap 32 (ash address -6)) (wrap 32 (ash address -16))) (+present-ro-ssbo-mask+)))
+          (free #xFFFFFFFF)
+          (grow #xFFFFFFFF))
+      (declare (type u32 base free grow))
+      (when (> (pros-active c) 0)
+        (dotimes (k 4)
+          (let ((s (logand (+ base k) (+present-ro-ssbo-mask+))))
+            (declare (type u32 s))
+            (if (= (aref (pros-valid c) s) 1)
+                (when (and (= (aref (pros-address c) s) address)
+                           (or (= check-cur-up 0)
+                               (<= (+ (the u64 (aref (pros-offset c) s))
+                                      (the u64 (aref (pros-bytes c) s)))
+                                   (the u64 cur-up))))
+                  (if (or (/= (present-wpg-written-since-p address (the u64 (aref (pros-bytes c) s)) (aref (pros-wseen c) s)) 0)
+                          (/= (gfx-win-wb-overlaps-p address (aref (pros-bytes c) s)) 0))
+                      (progn
+                        (setf (aref (pros-valid c) s) 0
+                              (pros-active c) (- (pros-active c) 1)
+                              (pros-invalidated c) (+ (pros-invalidated c) 1))
+                        (when (= free #xFFFFFFFF) (setq free s)))
+                      (if (>= (aref (pros-bytes c) s) bytes)
+                          (progn
+                            (setf (pros-hits c) (+ (pros-hits c) 1))
+                            (return-from present-ro-ssbo-lookup (values (aref (pros-offset c) s) s)))
+                          (when (= grow #xFFFFFFFF)
+                            (setq grow s)))))
+                (when (= free #xFFFFFFFF)
+                  (setq free s))))))
+      (setf (pros-misses c) (+ (pros-misses c) 1))
+      (values #xFFFFFFFF (cond ((/= grow #xFFFFFFFF) grow)
+                               ((/= free #xFFFFFFFF) free)
+                               (t base))))))
+
+(defun present-ro-ssbo-store (p address bytes offset slot check-cur-up)
+  "Store staged read-only compute SSBO (ADDRESS, BYTES) -> OFFSET in *PRESENT-RO-SSBO* at SLOT."
+  (declare (type present p) (type u64 address) (type u32 bytes offset slot check-cur-up))
+  (let* ((c *present-ro-ssbo*)
+         (up-gen (pr-uploads p))
+         (cur-up (pr-upload p)))
+    (declare (type u32 up-gen cur-up))
+    (when (/= check-cur-up 0)
+      (present-sync-upload-epoch c pros-uploads pros-last-upload present-ro-ssbo-reset up-gen cur-up))
+    (when (= (aref (pros-valid c) slot) 0)
+      (setf (pros-active c) (+ (pros-active c) 1)))
+    (setf (aref (pros-valid c) slot) 1
+          (aref (pros-address c) slot) address
+          (aref (pros-bytes c) slot) bytes
+          (aref (pros-offset c) slot) offset
+          (aref (pros-wseen c) slot) (present-wpg-now)
+          (pros-uploads c) up-gen
+          (pros-last-upload c) cur-up)
+    (when (/= (present-pbm-add (pros-pbm c) address bytes) 0)
+      (setf (pros-pbm-all c) 1))
+    nil))
 
 ;;; ---- shared repacked vertex buffer cache (all backends, prefix-matched by element count) ------------------
 (defmacro +present-vrepack-cap+ () 1024)
@@ -1500,6 +1616,7 @@
   (setq *gfx-win-wb-count* 0
         *gfx-win-wb-next-word* 448)
   (gfx-win-wb-gen-bump)
+  (present-ro-ssbo-reset)
   nil)
 
 (defun gfx-win-wb-find (addr size)

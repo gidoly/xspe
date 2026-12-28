@@ -1606,9 +1606,6 @@
           (setf (vgx-dispatches *vkgfx*) (+ (vgx-dispatches *vkgfx*) 1)))
         (maybe-prof-dispatch)
         (gfx-win-wb-note-dispatch (if (and (/= has-ssbo 0) (/= win-written 0)) 1 0))
-        (when (and (/= has-ssbo 0) (/= win-written 0))
-          (present-cbuf-invalidate)
-          (present-stage-invalidate))
         1))))
 
 (defun present-mesh-supported ()
