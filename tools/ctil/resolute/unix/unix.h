@@ -230,6 +230,10 @@ uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len);
 uint32_t CTIL_N(host_code_used)(void);
 uint32_t CTIL_N(host_code_fault_off)(void);
 uint64_t CTIL_N(host_code_fault_reg)(uint32_t r);
+uint32_t CTIL_N(host_code_fault_retired)(void);
+uint64_t CTIL_N(host_code_fault_vreg_lo)(uint32_t r);
+uint64_t CTIL_N(host_code_fault_vreg_hi)(uint32_t r);
+void CTIL_N(host_code_fastmem_set)(uint8_t on);
 uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu);
 /* a block with prefix exits (src/rec/block.lisp): FIT, the most instructions it may run, its third argument */
 uint32_t CTIL_N(host_code_run_upto)(uint32_t entry, void *cpu, uint32_t fit);
@@ -1034,6 +1038,7 @@ void CTIL_N(host_wait_run)(uint64_t ns, uint8_t way, uint32_t mhz);
  * in the reservation. The description masks each address to the space's
  * bits before the access. Its accesses are little-endian. */
 extern uint8_t *CTIL_N(wmem) CTIL_KIT_GLOBAL;
+extern uint64_t CTIL_N(wmem_mask) CTIL_KIT_GLOBAL;
 #if CTIL_SOFT_ALIAS
 /* its software page table, as guest memory's (fmem_soft): a plain load of the pointer, an acquire fence once seen */
 extern uint8_t ***CTIL_N(wmem_soft) CTIL_KIT_GLOBAL;
@@ -1065,6 +1070,7 @@ static inline uint8_t *CTIL_N(wmem_span)(uint64_t ea, uint32_t n)
 #else
 CTIL_INLINE uint8_t *CTIL_N(wmem_at)(uint64_t ea)
 {
+	ea &= CTIL_N(wmem_mask);
 #if CTIL_SOFT_ALIAS
 	uint8_t ***l1 = __atomic_load_n(&CTIL_N(wmem_soft), __ATOMIC_RELAXED);
 	if (__builtin_expect(l1 != NULL, 0)) {
@@ -1085,6 +1091,7 @@ CTIL_INLINE uint8_t *CTIL_N(wmem_at)(uint64_t ea)
 
 CTIL_INLINE uint8_t *CTIL_N(wmem_span)(uint64_t ea, uint32_t n)
 {
+	ea &= CTIL_N(wmem_mask);
 #if CTIL_SOFT_ALIAS
 	uint8_t ***l1 = __atomic_load_n(&CTIL_N(wmem_soft), __ATOMIC_RELAXED);
 	if (__builtin_expect(l1 != NULL, 0)) {

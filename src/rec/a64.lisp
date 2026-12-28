@@ -147,7 +147,10 @@
 ;; the address-keyed run loops, their links and their reference (guest.lisp, DEFINE-REC-RUN-LOOPS): the
 ;; wide space's chain entry; Horizon never enters a block at 0, a thread's return (OS-RUN stops there), so a
 ;; run that stops at 0 may go on through links
-(define-rec-run-loops :a64 :step a64-step :run-chain host-code-run-chain-wide :no-block-at (0))
+(defmacro define-a64-run-loops ()
+  `(define-rec-run-loops :a64 :step a64-step :run-chain host-code-run-chain-wide :no-block-at (0)
+     :fastmem ,(and (getf (core::find-mem 'isa.a64::a64 nil) :fastmem) t)))
+(define-a64-run-loops)
 
 ;; Declarative CFG + DEFABI prologue + RTTI pre-translation engine (100% OS-agnostic)
 (define-rec-discover rec-a64-disc :isa a64 :abi core::aapcs64

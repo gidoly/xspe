@@ -25,6 +25,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <sched.h>
+#include <setjmp.h>
 #include <signal.h>
 #if !defined(__xspe_cc__) && (defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)) && \
     (defined(__x86_64__) || defined(__aarch64__)) && (!defined(__ANDROID__) || __ANDROID_API__ >= 21)
@@ -5492,6 +5493,7 @@ static int mem_map(int fixed)
 		return m == MAP_FAILED ? -1 : 0;
 	}
 	wmem_size = (uint64_t)1 << CTIL_MEM_IN_WMEM;
+	CTIL_N(wmem_mask) = wmem_size - 1u;
 	m = mmap(NULL, (size_t)wmem_size + 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
 	if (m == MAP_FAILED)
 		return -1;
@@ -6118,13 +6120,23 @@ uint64_t CTIL_N(host_rec_count)(uint32_t k)
 /* the guest's blocks this host thread is in the middle of: a fault that waits (guard_fault) returns into them */
 static __thread uint32_t code_inside;
 
-/* host PC offset into code_base and host GPR snapshot captured in guard_fault for mid-block fault context */
+/* host PC offset into code_base and host GPR/SIMD snapshot captured in guard_fault for mid-block fault context.
+ * UNVERIFIED on Linux/macOS (FastMem sigsetjmp/siglongjmp bailout path). */
 typedef struct {
 	uint32_t valid;
 	uint32_t host_off;
+	uint32_t retired;
 	uint64_t gpr[32];
+	uint64_t vreg_lo[32];
+	uint64_t vreg_hi[32];
 } code_fault_t;
 static __thread code_fault_t code_fault;
+static int fastmem_enabled;
+static __thread int fastmem_armed;
+static __thread sigjmp_buf fastmem_env;
+static int guard_on; /* the handlers are there: set once, under guard_lock */
+static pthread_mutex_t guard_lock = PTHREAD_MUTEX_INITIALIZER;
+static int guard_install(void);
 
 uint32_t CTIL_N(host_code_fault_off)(void)
 {
@@ -6136,10 +6148,35 @@ uint64_t CTIL_N(host_code_fault_reg)(uint32_t r)
 	return (code_fault.valid && r < 32u) ? code_fault.gpr[r] : 0u;
 }
 
+uint32_t CTIL_N(host_code_fault_retired)(void)
+{
+	return code_fault.valid ? code_fault.retired : 0u;
+}
+
+uint64_t CTIL_N(host_code_fault_vreg_lo)(uint32_t r)
+{
+	return (code_fault.valid && r < 32u) ? code_fault.vreg_lo[r] : 0u;
+}
+
+uint64_t CTIL_N(host_code_fault_vreg_hi)(uint32_t r)
+{
+	return (code_fault.valid && r < 32u) ? code_fault.vreg_hi[r] : 0u;
+}
+
+void CTIL_N(host_code_fastmem_set)(uint8_t on)
+{
+	if (on && !__atomic_load_n(&guard_on, __ATOMIC_ACQUIRE)) {
+		if (guard_install() != 0)
+			return;
+	}
+	__atomic_store_n(&fastmem_enabled, (on && __atomic_load_n(&guard_on, __ATOMIC_ACQUIRE)) ? 1 : 0, __ATOMIC_RELEASE);
+}
+
 static void code_fault_capture(const void *uc_raw)
 {
 	code_fault.valid = 0;
 	code_fault.host_off = CODE_FULL;
+	code_fault.retired = 0;
 #if !defined(__xspe_cc__) && (defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)) && \
     (defined(__x86_64__) || defined(__aarch64__)) && (!defined(__ANDROID__) || __ANDROID_API__ >= 21)
 	if (!uc_raw)
@@ -6172,6 +6209,15 @@ static void code_fault_capture(const void *uc_raw)
 			code_fault.gpr[7] = (uint64_t)g[8];
 			for (i = 0; i < 8; i++)
 				code_fault.gpr[8 + i] = (uint64_t)g[i];
+			if (uc->uc_mcontext.fpregs) {
+				for (i = 0; i < 16; i++) {
+					uint64_t lo = 0, hi = 0;
+					memcpy(&lo, &uc->uc_mcontext.fpregs->_xmm[i].element[0], 8);
+					memcpy(&hi, &uc->uc_mcontext.fpregs->_xmm[i].element[2], 8);
+					code_fault.vreg_lo[i] = lo;
+					code_fault.vreg_hi[i] = hi;
+				}
+			}
 			code_fault.valid = 1;
 		}
 #elif defined(__linux__) && defined(__aarch64__)
@@ -6268,18 +6314,47 @@ static void code_fault_capture(const void *uc_raw)
 #endif
 }
 
+static void code_chain_zero_total(void);
+
 /* a block: uint32_t block(state *cpu, uint8_t *mem) -> instructions run;
  * the same for every guest, whose state type its Lisp declaration gives */
-uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu)
+static uint32_t code_run(uint32_t entry, void *cpu, uint8_t *mem)
 {
 	uint32_t ran;
 	uint32_t (*fn)(void *, uint8_t *);
 	void *p = code_base + entry;
 	memcpy(&fn, &p, sizeof fn);
+	if (__atomic_load_n(&fastmem_enabled, __ATOMIC_ACQUIRE)) {
+		volatile int prev_armed = fastmem_armed;
+		sigjmp_buf prev_env;
+		if (prev_armed)
+			memcpy(&prev_env, &fastmem_env, sizeof prev_env);
+		code_chain_zero_total();
+		fastmem_armed = 1;
+		code_inside++;
+		if (sigsetjmp(fastmem_env, 1) != 0) {
+			code_inside--;
+			fastmem_armed = prev_armed;
+			if (prev_armed)
+				memcpy(&fastmem_env, &prev_env, sizeof prev_env);
+			return CODE_FULL;
+		}
+		ran = fn(cpu, mem);
+		code_inside--;
+		fastmem_armed = prev_armed;
+		if (prev_armed)
+			memcpy(&fastmem_env, &prev_env, sizeof prev_env);
+		return ran;
+	}
 	code_inside++;
-	ran = fn(cpu, CTIL_N(mem));
+	ran = fn(cpu, mem);
 	code_inside--;
 	return ran;
+}
+
+uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu)
+{
+	return code_run(entry, cpu, CTIL_N(mem));
 }
 
 /* a block with prefix exits (src/rec/block.lisp): uint32_t block(state *cpu, uint8_t *mem, uint32_t fit), FIT the
@@ -6320,15 +6395,7 @@ static uint8_t *code_wide_base(const char *who)
 
 uint32_t CTIL_N(host_code_run_wide)(uint32_t entry, void *cpu)
 {
-	uint32_t ran;
-	uint32_t (*fn)(void *, uint8_t *);
-	void *p = code_base + entry;
-	uint8_t *base = code_wide_base("CTIL_N(host_code_run_wide)");
-	memcpy(&fn, &p, sizeof fn);
-	code_inside++;
-	ran = fn(cpu, base);
-	code_inside--;
-	return ran;
+	return code_run(entry, cpu, code_wide_base("CTIL_N(host_code_run_wide)"));
 }
 
 /* the PS2 VU1's blocks (src/rec/ps2x86.lisp): its Lisp reference is its own, its blocks as any */
@@ -6518,6 +6585,11 @@ typedef struct code_chain {
 static __thread code_chain_t code_chain = {0, 0, 0, 0, CODE_FULL, 0, 0, 0, 0, 0, 0};
 #endif
 
+static void code_chain_zero_total(void)
+{
+	code_chain.total = 0;
+}
+
 uint64_t CTIL_N(host_code_link_at)(uint32_t cell)
 {
 	CTIL_CHECK(cell < CODE_LINKS, "link cell out of range", "CTIL_N(host_code_link_at)");
@@ -6652,6 +6724,27 @@ static uint32_t code_run_chain(uint32_t entry, void *cpu, uint32_t left, uint8_t
 	code_chain.native = 0;
 	code_chain.probed = 0;
 	memcpy(&fn, &p, sizeof fn);
+	if (__atomic_load_n(&fastmem_enabled, __ATOMIC_ACQUIRE)) {
+		volatile int prev_armed = fastmem_armed;
+		sigjmp_buf prev_env;
+		if (prev_armed)
+			memcpy(&prev_env, &fastmem_env, sizeof prev_env);
+		fastmem_armed = 1;
+		code_inside++;
+		if (sigsetjmp(fastmem_env, 1) != 0) {
+			code_inside--;
+			fastmem_armed = prev_armed;
+			if (prev_armed)
+				memcpy(&fastmem_env, &prev_env, sizeof prev_env);
+			return CODE_FULL;
+		}
+		ran = fn(cpu, mem, &code_chain);
+		code_inside--;
+		fastmem_armed = prev_armed;
+		if (prev_armed)
+			memcpy(&fastmem_env, &prev_env, sizeof prev_env);
+		return ran;
+	}
 	code_inside++;
 	ran = fn(cpu, mem, &code_chain);
 	code_inside--;
@@ -7096,6 +7189,7 @@ int main(int argc, char **argv)
 /* ---- the wide space (src/core/mem.lisp) ---- */
 
 uint8_t *CTIL_N(wmem);
+uint64_t CTIL_N(wmem_mask) = UINT64_MAX;
 static int wmem_native_used; /* CTIL_WMEM_NATIVE: host_wmem_reserve was called */
 
 /* the guest's address space of 2^BITS bytes, which the host did not give: what it was, and the most the host does give */
@@ -7144,6 +7238,7 @@ void CTIL_N(host_wmem_reserve)(uint8_t bits)
 	if (bits >= 64)
 		CTIL_TRAP_HOST("wide guest space is too large", "CTIL_N(host_wmem_reserve)");
 	wmem_size = (uint64_t)1 << bits;
+	CTIL_N(wmem_mask) = wmem_size - 1u;
 	/* the space and a page past it, no memory until a page is touched */
 	m = mmap(NULL, (size_t)wmem_size + 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
 	if (m == MAP_FAILED)
@@ -8037,7 +8132,6 @@ static int mem_stray(uintptr_t fault)
 #endif
 
 static struct sigaction guard_old_segv, guard_old_bus;
-static int guard_on; /* the handlers are there: set once, under the machine lock */
 
 /* A synchronous fault of guest code, or of a call the guest made: no lock of this process is held in the middle of
  * the access but, in a call, the machine's (the entry answers 0 then), so the entry may lock and wait. While it
@@ -8083,6 +8177,11 @@ static void guard_fault(int sig, siginfo_t *si, void *uc)
 		errno = e;
 		return;
 	}
+	if (fastmem_armed && code_inside > 0 && code_fault.valid) {
+		code_fault.retired = code_chain.total;
+		errno = e;
+		siglongjmp(fastmem_env, 1);
+	}
 	code_fault = saved_fault;
 	code_chain = chain;
 	errno = e;
@@ -8099,17 +8198,26 @@ static void guard_fault(int sig, siginfo_t *si, void *uc)
 static int guard_install(void)
 {
 	struct sigaction sa;
+	pthread_mutex_lock(&guard_lock);
+	if (__atomic_load_n(&guard_on, __ATOMIC_ACQUIRE)) {
+		pthread_mutex_unlock(&guard_lock);
+		return 0;
+	}
 	memset(&sa, 0, sizeof sa);
 	sa.sa_sigaction = guard_fault;
 	sigemptyset(&sa.sa_mask);
 	sa.sa_flags = SA_SIGINFO | SA_NODEFER; /* a wait in the handler is long, and a fault in it is not ours */
-	if (sigaction(SIGSEGV, &sa, &guard_old_segv) != 0)
-		return -1;
-	if (sigaction(SIGBUS, &sa, &guard_old_bus) != 0) {
-		(void)sigaction(SIGSEGV, &guard_old_segv, NULL);
+	if (sigaction(SIGSEGV, &sa, &guard_old_segv) != 0) {
+		pthread_mutex_unlock(&guard_lock);
 		return -1;
 	}
-	guard_on = 1;
+	if (sigaction(SIGBUS, &sa, &guard_old_bus) != 0) {
+		(void)sigaction(SIGSEGV, &guard_old_segv, NULL);
+		pthread_mutex_unlock(&guard_lock);
+		return -1;
+	}
+	__atomic_store_n(&guard_on, 1, __ATOMIC_RELEASE);
+	pthread_mutex_unlock(&guard_lock);
 	return 0;
 }
 
@@ -8121,7 +8229,7 @@ int32_t CTIL_N(host_mem_guard)(uint32_t ea, uint32_t size, uint8_t on)
 	if (!CTIL_N(mem) || !CTIL_N(mem_fault) || (ea | size) & (page - 1) || (uint64_t)ea + size - 1 > CTIL_MEM_TOP ||
 	    !mem_has(ea, size))
 		return -1;
-	if (on && !guard_on && guard_install() != 0)
+	if (on && !__atomic_load_n(&guard_on, __ATOMIC_ACQUIRE) && guard_install() != 0)
 		return -1;
 	return mprotect(CTIL_MEM_PTR(ea), size, on ? PROT_NONE : PROT_READ | PROT_WRITE) == 0 ? 0 : -1;
 }
@@ -8134,7 +8242,7 @@ int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on)
 	if (!CTIL_N(wmem) || !CTIL_N(wmem_fault) || ((ea | size) & (page - 1)) ||
 	    ea >= wmem_size || size > wmem_size - ea)
 		return -1;
-	if (on && !guard_on && guard_install() != 0)
+	if (on && !__atomic_load_n(&guard_on, __ATOMIC_ACQUIRE) && guard_install() != 0)
 		return -1;
 	return mprotect(CTIL_N(wmem) + ea, (size_t)size, on ? PROT_NONE : PROT_READ | PROT_WRITE) == 0 ? 0 : -1;
 }

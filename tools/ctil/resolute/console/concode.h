@@ -42,6 +42,10 @@ uint32_t CTIL_N(host_code_used)(void) { return used; }
 uint32_t CTIL_N(host_code_resets)(void) { return resets; }
 uint32_t CTIL_N(host_code_fault_off)(void) { return CODE_FULL; }
 uint64_t CTIL_N(host_code_fault_reg)(uint32_t r) { (void)r; return 0u; }
+uint32_t CTIL_N(host_code_fault_retired)(void) { return 0u; }
+uint64_t CTIL_N(host_code_fault_vreg_lo)(uint32_t r) { (void)r; return 0u; }
+uint64_t CTIL_N(host_code_fault_vreg_hi)(uint32_t r) { (void)r; return 0u; }
+void CTIL_N(host_code_fastmem_set)(uint8_t on) { (void)on; }
 uint64_t CTIL_N(host_code_base)(void) { return (uint64_t)(uintptr_t)con_code_base(); }
 
 uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len)

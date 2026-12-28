@@ -38,6 +38,7 @@
 
 uint8_t *CTIL_N(mem);
 uint8_t *CTIL_N(wmem);
+uint64_t CTIL_N(wmem_mask) = UINT64_MAX;
 #ifndef CTIL_HAVE_HOST_VAR_STOP_SIGNAL
 volatile int32_t lv2_stop;
 #endif

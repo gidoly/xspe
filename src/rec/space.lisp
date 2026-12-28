@@ -269,7 +269,7 @@
       (error "define-rec-wide-space: ~S's memory is not the wide space (DEFMEM :space with no :slot): ~S"
              state m))
     `(progn
-       ,(rec-space-wide-access-forms (getf m :space))
+       ,(rec-space-wide-access-forms (getf m :space) (getf m :fastmem))
        (defun rec-space-store-check ()
          "after a native store into the wide space: its write hook, DEFMEM's, does nothing, so no call"
          (setq *rec-store-pending* 0)

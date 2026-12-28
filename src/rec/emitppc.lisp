@@ -369,9 +369,9 @@
   nil)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun rec-space-wide-access-forms (bits)
+  (defun rec-space-wide-access-forms (bits &optional fastmem)
     "PPC64 wide-space memory access helper expanded by space.lisp's DEFINE-REC-WIDE-SPACE"
-    (declare (ignore bits))
+    (declare (ignore bits fastmem))
     '(defun rec-ppc-space (load width r addr)
        "load (LOAD 1) or store WIDTH bits of register R at [membase + ADDR]"
        (declare (type u8 load width r addr))

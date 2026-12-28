@@ -1613,19 +1613,18 @@
              (a64-access (ash width -3) load r +a64-ip0+ addr :context)))
        nil))
 
-  (defun rec-space-wide-access-forms (bits)
-    "the access to the wide space of BITS address bits"
+  (defun rec-space-wide-access-forms (bits &optional fastmem)
+    "wide space access of BITS address bits"
     `(defun rec-a64-space (load width r addr &optional (disp 0))
-       "load (LOAD 1) or store WIDTH bits of register R at [membase + ADDR], or in a space of all 64 bits, which is at
-        base 0 (space.lisp), a register of at most 64 at [ADDR + DISP]: isel's (:smem what W :disp)"
        (declare (type u8 load width r addr) (type (signed-byte 64) disp) (ignorable disp))
        (if (= width 128)
            (rec-a64 (if (= load 1)
                         (a64w ldr-v-q-reg :size 0 :rt r :rn (rec-reg :membase) :rm addr :option 3 :s 0)
                         (a64w str-v-q-reg :size 0 :rt r :rn (rec-reg :membase) :rm addr :option 3 :s 0)))
-           ,(if (= bits 64)
-                '(rec-a64-base-mem (ash width -3) load r addr disp)
-                '(a64-access (ash width -3) load r (rec-reg :membase) addr :context)))
+           ,(cond (fastmem '(progn (rec-a64 (a64w add-addsub-shift :sf 1 :rd +a64-ip0+ :rn (rec-reg :membase) :rm addr :shift 0 :imm6 0))
+                                   (rec-a64-base-mem (ash width -3) load r +a64-ip0+ disp)))
+                  ((= bits 64) '(rec-a64-base-mem (ash width -3) load r addr disp))
+                  (t '(a64-access (ash width -3) load r (rec-reg :membase) addr :context))))
        nil))
 
   (defun rec-space-cold-prelude-forms () nil)

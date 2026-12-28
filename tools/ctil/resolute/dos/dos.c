@@ -31,6 +31,7 @@
 
 uint8_t *CTIL_N(mem);
 uint8_t *CTIL_N(wmem);
+uint64_t CTIL_N(wmem_mask) = UINT64_MAX;
 
 /* ---- system calls ---- */
 
@@ -2044,6 +2045,10 @@ uint32_t CTIL_N(host_code_resets)(void) { return code_resets; }
 
 uint32_t CTIL_N(host_code_fault_off)(void) { return CODE_FULL; }
 uint64_t CTIL_N(host_code_fault_reg)(uint32_t r) { (void)r; return 0u; }
+uint32_t CTIL_N(host_code_fault_retired)(void) { return 0u; }
+uint64_t CTIL_N(host_code_fault_vreg_lo)(uint32_t r) { (void)r; return 0u; }
+uint64_t CTIL_N(host_code_fault_vreg_hi)(uint32_t r) { (void)r; return 0u; }
+void CTIL_N(host_code_fastmem_set)(uint8_t on) { (void)on; }
 
 uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len)
 {

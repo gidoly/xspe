@@ -71,6 +71,21 @@
   (declare (ignore r))
   0)
 
+(defhost host-code-fault-retired () u32
+  0)
+
+(defhost host-code-fault-vreg-lo ((r u32)) u64
+  (declare (ignore r))
+  0)
+
+(defhost host-code-fault-vreg-hi ((r u32)) u64
+  (declare (ignore r))
+  0)
+
+(defhost host-code-fastmem-set ((on u8)) nil
+  (declare (ignore on))
+  nil)
+
 (defhost host-code-commit ((buf (simple-array (unsigned-byte 8) (131072))) (len u32)) u32
   (declare (ignore buf))
   (let ((at *ref-code-used*))

@@ -79,15 +79,21 @@
 (defvar *guest-wide-memory* (make-hash-table)
   "Reference implementation only: page number -> 4 KiB byte vector, of the wide space")
 
+(defvar *ref-wmem-mask* #xFFFFFFFFFFFFFFFF
+  "Reference implementation only: wide-space address mask set by host-wmem-reserve")
+
 (defun guest-wide-page (ea)
-  (let ((pn (ash ea -12)))
+  (let* ((a (logand ea *ref-wmem-mask*))
+         (pn (ash a -12)))
     (or (gethash pn *guest-wide-memory*)
         (setf (gethash pn *guest-wide-memory*)
               (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)))))
 
 ;; reserve the wide space, 2^BITS bytes: once, before its first access. The
-;; reference needs nothing
-(defhost host-wmem-reserve ((bits (unsigned-byte 8))) nil nil)
+;; reference records the space's address mask
+(defhost host-wmem-reserve ((bits (unsigned-byte 8))) nil
+  (setq *ref-wmem-mask* (if (< bits 64) (- (ash 1 bits) 1) #xFFFFFFFFFFFFFFFF))
+  nil)
 
 (defhost host-wmem-read8 ((ea (unsigned-byte 64))) (unsigned-byte 8)
   (aref (guest-wide-page ea) (logand ea 4095)))
@@ -585,13 +591,15 @@
                                              :outside-miss (bus-default-form default g n write-p gv))
                         (bus-window-dispatch devices g call flat :addr-mask mask)))))))))
 
-(defmacro defmem (state &key (order :be) (addr-width 32) bus space slot instances write-hook write-filter host-map)
+(defmacro defmem (state &key (order :be) (addr-width 32) bus space slot instances write-hook write-filter host-map fastmem)
   "declare the memory of the ISA of state type STATE: its byte ORDER (a
    keyword or a model form), ADDR-WIDTH, and optionally a machine's BUS,
    or a secondary SPACE of 2^BITS bytes (global wide space, or per-state
    byte array SLOT, with optional per-instance count INSTANCES and
    WRITE-HOOK called on writes), and a machine's HOST-MAP (a macro: guest
-   address -> 32-bit host offset) for a build whose host map is not :flat"
+   address -> 32-bit host offset) for a build whose host map is not :flat.
+   FASTMEM: omit per-access software address masking on a global wide space,
+   relying on host fault recovery (VEH/SIGSEGV) for out-of-range accesses."
   (let* ((hook (when space
                  (or write-hook
                      (intern (format nil "~A-MEM-WROTE" (symbol-name state)) (symbol-package state)))))
@@ -601,6 +609,7 @@
          (setf (gethash ',state *mems*)
                (list :order ',order :addr-width ',addr-width :bus ',bus :space ,space :slot ',slot
                      :instances ,instances :write-hook ',hook :write-filter ',write-filter
+                     :fastmem ,fastmem
                      ;; a machine's DEFMEM-HOST-MAP may come first
                      :host-map (or ',host-map (getf (gethash ',state *mems*) :host-map))
                      ;; and a machine's DEFBUSMAP (src/core/bus.lisp)
@@ -702,7 +711,8 @@
            `(smem-read ,(getf m :slot) ,(getf m :space) ,n (ldb (byte ,(getf m :space) 0) ,a)
                        ,(mem-order-key (getf m :order) env)))
           ((getf m :space)
-           `(wmem-read ,n (ldb (byte ,(getf m :space) 0) ,a) ,(mem-order-key (getf m :order) env)))
+           `(wmem-read ,n ,(if (getf m :fastmem) `(wrap 64 ,a) `(ldb (byte ,(getf m :space) 0) ,a))
+                       ,(mem-order-key (getf m :order) env)))
           (t `(mem-read ,n ,(host-ea-form a env) ,(mem-order-key (getf m :order) env))))))
 
 (defmacro set-mem (n a v &environment env)
@@ -729,7 +739,7 @@
            `(smem-write ,(getf m :slot) ,(getf m :space) ,n (ldb (byte ,(getf m :space) 0) ,a) ,v
                         ,(mem-order-key (getf m :order) env) ,(getf m :write-hook)))
           ((getf m :space)
-           `(wmem-write ,n (ldb (byte ,(getf m :space) 0) ,a) ,v
+           `(wmem-write ,n ,(if (getf m :fastmem) `(wrap 64 ,a) `(ldb (byte ,(getf m :space) 0) ,a)) ,v
                         ,(mem-order-key (getf m :order) env) ,(getf m :write-hook)))
           (t `(mem-write ,n ,(host-ea-form a env) ,v ,(mem-order-key (getf m :order) env))))))
 

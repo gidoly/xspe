@@ -28,6 +28,7 @@
 
 uint8_t *CTIL_N(mem);
 uint8_t *CTIL_N(wmem);
+uint64_t CTIL_N(wmem_mask) = UINT64_MAX;
 struct CTIL_N(rec_counts) CTIL_N(rec_counts_mine);
 struct CTIL_N(lcode_thread) CTIL_N(lcode_mine);
 

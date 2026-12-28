@@ -14,6 +14,7 @@
 #include <fcntl.h>
 #include <io.h>
 #include <inttypes.h>
+#include <setjmp.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -56,6 +57,7 @@
 
 uint8_t *CTIL_N(mem);
 uint8_t *CTIL_N(wmem);
+uint64_t CTIL_N(wmem_mask) = UINT64_MAX;
 #if CTIL_SOFT_ALIAS
 uint8_t **CTIL_N(fmem_soft);
 uint8_t ***CTIL_N(wmem_soft);
@@ -1351,6 +1353,7 @@ static int mem_map(void)
 		return -1;
 #if defined(CTIL_MEM_IN_WMEM)
 	wmem_size = UINT64_C(1) << CTIL_MEM_IN_WMEM;
+	CTIL_N(wmem_mask) = wmem_size - 1u;
 	m = reserve_guest_space(wmem_size, &wmem_alloc_bytes, &wmem_has_ph);
 	if (!m)
 		return -1;
@@ -1512,6 +1515,7 @@ void CTIL_N(host_wmem_reserve)(uint8_t bits)
 	if (bits >= 64)
 		CTIL_TRAP_HOST("wide guest space is too large", "CTIL_N(host_wmem_reserve)");
 	wmem_size = UINT64_C(1) << bits;
+	CTIL_N(wmem_mask) = wmem_size - 1u;
 	m = reserve_guest_space(wmem_size, &wmem_alloc_bytes, &wmem_has_ph);
 	if (!m)
 		CTIL_TRAP_HOST("VirtualAlloc of the wide guest space failed", "CTIL_N(host_wmem_reserve)");
@@ -5332,6 +5336,18 @@ static uint8_t *code_wide_base(const char *who)
 }
 
 static __thread uint32_t code_inside;
+static int fastmem_enabled;
+static int fastmem_veh_on;
+static SRWLOCK fastmem_lock = SRWLOCK_INIT;
+static __thread int fastmem_armed;
+static __thread jmp_buf fastmem_env;
+
+static void fastmem_bail_trampoline(void)
+{
+	longjmp(fastmem_env, 1);
+}
+
+static void code_chain_zero_total(void);
 
 static uint32_t code_run(uint32_t entry, void *cpu, uint8_t *mem)
 {
@@ -5343,6 +5359,32 @@ static uint32_t code_run(uint32_t entry, void *cpu, uint8_t *mem)
 	void *p = code_base + entry;
 	uint32_t r;
 	memcpy(&fn, &p, sizeof fn);
+	if (__atomic_load_n(&fastmem_enabled, __ATOMIC_ACQUIRE)) {
+		volatile int prev_armed = fastmem_armed;
+		jmp_buf prev_env;
+		if (prev_armed)
+			memcpy(&prev_env, &fastmem_env, sizeof prev_env);
+		code_chain_zero_total();
+		fastmem_armed = 1;
+		code_inside++;
+		if (setjmp(fastmem_env) != 0) {
+			code_inside--;
+			fastmem_armed = prev_armed;
+			if (prev_armed)
+				memcpy(&fastmem_env, &prev_env, sizeof prev_env);
+			return CODE_FULL;
+		}
+#if defined(_M_AMD64) || defined(__x86_64__)
+		/* Zero _JUMP_BUFFER.Frame so UCRT longjmp restores registers directly without RtlUnwindEx across JIT frames. */
+		((_JUMP_BUFFER *)(void *)&fastmem_env)->Frame = 0;
+#endif
+		r = fn(cpu, mem);
+		code_inside--;
+		fastmem_armed = prev_armed;
+		if (prev_armed)
+			memcpy(&fastmem_env, &prev_env, sizeof prev_env);
+		return r;
+	}
 	code_inside++;
 	r = fn(cpu, mem);
 	code_inside--;
@@ -5577,6 +5619,11 @@ typedef struct code_chain {
 static __thread code_chain_t code_chain = {0, 0, 0, 0, CODE_FULL, 0, 0, 0, 0, 0, 0};
 #endif
 
+static void code_chain_zero_total(void)
+{
+	code_chain.total = 0;
+}
+
 uint64_t CTIL_N(host_code_link_at)(uint32_t cell)
 {
 	CTIL_CHECK(cell < CODE_LINKS, "link cell out of range", "CTIL_N(host_code_link_at)");
@@ -5698,6 +5745,32 @@ static uint32_t code_run_chain(uint32_t entry, void *cpu, uint32_t left, uint8_t
 	code_chain.native = 0;
 	code_chain.probed = 0;
 	memcpy(&fn, &p, sizeof fn);
+	if (__atomic_load_n(&fastmem_enabled, __ATOMIC_ACQUIRE)) {
+		volatile int prev_armed = fastmem_armed;
+		jmp_buf prev_env;
+		uint32_t r;
+		if (prev_armed)
+			memcpy(&prev_env, &fastmem_env, sizeof prev_env);
+		fastmem_armed = 1;
+		code_inside++;
+		if (setjmp(fastmem_env) != 0) {
+			code_inside--;
+			fastmem_armed = prev_armed;
+			if (prev_armed)
+				memcpy(&fastmem_env, &prev_env, sizeof prev_env);
+			return CODE_FULL;
+		}
+#if defined(_M_AMD64) || defined(__x86_64__)
+		/* Zero _JUMP_BUFFER.Frame so UCRT longjmp restores registers directly without RtlUnwindEx across JIT frames. */
+		((_JUMP_BUFFER *)(void *)&fastmem_env)->Frame = 0;
+#endif
+		r = fn(cpu, mem, &code_chain);
+		code_inside--;
+		fastmem_armed = prev_armed;
+		if (prev_armed)
+			memcpy(&fastmem_env, &prev_env, sizeof prev_env);
+		return r;
+	}
 	code_inside++;
 	{
 		uint32_t r = fn(cpu, mem, &code_chain);
@@ -5723,7 +5796,10 @@ __attribute__((weak)) uint32_t CTIL_N(wmem_fault)(uint64_t ea)
 typedef struct {
 	uint32_t valid;
 	uint32_t host_off;
+	uint32_t retired;
 	uint64_t gpr[32];
+	uint64_t vreg_lo[32];
+	uint64_t vreg_hi[32];
 } code_fault_t;
 static __thread code_fault_t code_fault;
 
@@ -5737,39 +5813,63 @@ uint64_t CTIL_N(host_code_fault_reg)(uint32_t r)
 	return (code_fault.valid && r < 32u) ? code_fault.gpr[r] : 0u;
 }
 
+uint32_t CTIL_N(host_code_fault_retired)(void)
+{
+	return code_fault.valid ? code_fault.retired : 0u;
+}
+
+uint64_t CTIL_N(host_code_fault_vreg_lo)(uint32_t r)
+{
+	return (code_fault.valid && r < 32u) ? code_fault.vreg_lo[r] : 0u;
+}
+
+uint64_t CTIL_N(host_code_fault_vreg_hi)(uint32_t r)
+{
+	return (code_fault.valid && r < 32u) ? code_fault.vreg_hi[r] : 0u;
+}
+
 static void code_fault_capture(const CONTEXT *ctx)
 {
 	uint8_t *cb;
 	uintptr_t pc = 0;
 	code_fault.valid = 0;
 	code_fault.host_off = CODE_FULL;
+	code_fault.retired = 0;
 	if (!ctx)
 		return;
 	cb = __atomic_load_n(&code_base, __ATOMIC_ACQUIRE);
 	if (!cb)
 		return;
 #if defined(_M_AMD64) || defined(__x86_64__)
-	pc = (uintptr_t)ctx->Rip;
-	if (pc < (uintptr_t)cb || (size_t)(pc - (uintptr_t)cb) >= CODE_SIZE)
-		return;
-	code_fault.host_off = (uint32_t)(pc - (uintptr_t)cb);
-	code_fault.gpr[0] = (uint64_t)ctx->Rax;
-	code_fault.gpr[1] = (uint64_t)ctx->Rcx;
-	code_fault.gpr[2] = (uint64_t)ctx->Rdx;
-	code_fault.gpr[3] = (uint64_t)ctx->Rbx;
-	code_fault.gpr[4] = (uint64_t)ctx->Rsp;
-	code_fault.gpr[5] = (uint64_t)ctx->Rbp;
-	code_fault.gpr[6] = (uint64_t)ctx->Rsi;
-	code_fault.gpr[7] = (uint64_t)ctx->Rdi;
-	code_fault.gpr[8] = (uint64_t)ctx->R8;
-	code_fault.gpr[9] = (uint64_t)ctx->R9;
-	code_fault.gpr[10] = (uint64_t)ctx->R10;
-	code_fault.gpr[11] = (uint64_t)ctx->R11;
-	code_fault.gpr[12] = (uint64_t)ctx->R12;
-	code_fault.gpr[13] = (uint64_t)ctx->R13;
-	code_fault.gpr[14] = (uint64_t)ctx->R14;
-	code_fault.gpr[15] = (uint64_t)ctx->R15;
-	code_fault.valid = 1;
+	{
+		int i;
+		pc = (uintptr_t)ctx->Rip;
+		if (pc < (uintptr_t)cb || (size_t)(pc - (uintptr_t)cb) >= CODE_SIZE)
+			return;
+		code_fault.host_off = (uint32_t)(pc - (uintptr_t)cb);
+		code_fault.retired = code_chain.total;
+		code_fault.gpr[0] = (uint64_t)ctx->Rax;
+		code_fault.gpr[1] = (uint64_t)ctx->Rcx;
+		code_fault.gpr[2] = (uint64_t)ctx->Rdx;
+		code_fault.gpr[3] = (uint64_t)ctx->Rbx;
+		code_fault.gpr[4] = (uint64_t)ctx->Rsp;
+		code_fault.gpr[5] = (uint64_t)ctx->Rbp;
+		code_fault.gpr[6] = (uint64_t)ctx->Rsi;
+		code_fault.gpr[7] = (uint64_t)ctx->Rdi;
+		code_fault.gpr[8] = (uint64_t)ctx->R8;
+		code_fault.gpr[9] = (uint64_t)ctx->R9;
+		code_fault.gpr[10] = (uint64_t)ctx->R10;
+		code_fault.gpr[11] = (uint64_t)ctx->R11;
+		code_fault.gpr[12] = (uint64_t)ctx->R12;
+		code_fault.gpr[13] = (uint64_t)ctx->R13;
+		code_fault.gpr[14] = (uint64_t)ctx->R14;
+		code_fault.gpr[15] = (uint64_t)ctx->R15;
+		for (i = 0; i < 16; i++) {
+			code_fault.vreg_lo[i] = (uint64_t)ctx->FltSave.XmmRegisters[i].Low;
+			code_fault.vreg_hi[i] = (uint64_t)ctx->FltSave.XmmRegisters[i].High;
+		}
+		code_fault.valid = 1;
+	}
 #elif defined(_M_ARM64) || defined(__aarch64__)
 	{
 		int i;
@@ -5777,13 +5877,55 @@ static void code_fault_capture(const CONTEXT *ctx)
 		if (pc < (uintptr_t)cb || (size_t)(pc - (uintptr_t)cb) >= CODE_SIZE)
 			return;
 		code_fault.host_off = (uint32_t)(pc - (uintptr_t)cb);
+		code_fault.retired = code_chain.total;
 		for (i = 0; i < 31; i++)
 			code_fault.gpr[i] = (uint64_t)ctx->X[i];
+		for (i = 0; i < 32; i++) {
+			code_fault.vreg_lo[i] = (uint64_t)ctx->V[i].Low;
+			code_fault.vreg_hi[i] = (uint64_t)ctx->V[i].High;
+		}
 		code_fault.valid = 1;
 	}
 #else
 	(void)pc;
 #endif
+}
+
+/* Last-chance VEH (First = 0): runs strictly after guard_fault (retry-in-place) and mem_veh (lazy commit).
+ * Redirects Rip/Pc with aligned stack to fastmem_bail_trampoline (never calling longjmp inside VEH). */
+static LONG CALLBACK fastmem_veh(EXCEPTION_POINTERS *ep)
+{
+	if (!ep || !ep->ExceptionRecord || !ep->ContextRecord ||
+	    ep->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION ||
+	    !fastmem_armed || code_inside == 0)
+		return EXCEPTION_CONTINUE_SEARCH;
+	code_fault_capture(ep->ContextRecord);
+	if (!code_fault.valid)
+		return EXCEPTION_CONTINUE_SEARCH;
+#if defined(_M_AMD64) || defined(__x86_64__)
+	ep->ContextRecord->Rsp = (ep->ContextRecord->Rsp & ~(uint64_t)15u) - 8u;
+	ep->ContextRecord->Rip = (DWORD64)(uintptr_t)&fastmem_bail_trampoline;
+	return EXCEPTION_CONTINUE_EXECUTION;
+#elif defined(_M_ARM64) || defined(__aarch64__)
+	ep->ContextRecord->Sp = ep->ContextRecord->Sp & ~(uint64_t)15u;
+	ep->ContextRecord->Pc = (DWORD64)(uintptr_t)&fastmem_bail_trampoline;
+	return EXCEPTION_CONTINUE_EXECUTION;
+#else
+	return EXCEPTION_CONTINUE_SEARCH;
+#endif
+}
+
+void CTIL_N(host_code_fastmem_set)(uint8_t on)
+{
+	if (on) {
+		AcquireSRWLockExclusive(&fastmem_lock);
+		if (!fastmem_veh_on) {
+			if (AddVectoredExceptionHandler(0, fastmem_veh))
+				fastmem_veh_on = 1;
+		}
+		ReleaseSRWLockExclusive(&fastmem_lock);
+	}
+	__atomic_store_n(&fastmem_enabled, (on && fastmem_veh_on) ? 1 : 0, __ATOMIC_RELEASE);
 }
 
 static LONG CALLBACK guard_fault(EXCEPTION_POINTERS *ep)

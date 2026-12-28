@@ -3573,9 +3573,9 @@
        (rec-emit-m form reg (rec-reg :context) addr scale (+ (slot-offset ,state ,slot) disp) vvvv imm)
        nil))
 
-  (defun rec-space-wide-access-forms (bits)
+  (defun rec-space-wide-access-forms (bits &optional fastmem)
     "the access to the wide space, of BITS address bits"
-    (declare (ignore bits))
+    (declare (ignore bits fastmem))
     '(defun rec-x86-space (form reg addr vvvv imm disp &optional (scale 1))
        "form FORM with the memory operand [membase + ADDR * SCALE + DISP]: the wide space's byte at the address
         in register ADDR (or none, REC-NO-INDEX), which the plan masked to the space's bits, scaled and

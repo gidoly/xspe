@@ -1,0 +1,6 @@
+fastmem: direct-oob-load PASS
+fastmem: direct-oob-store PASS
+fastmem: guard-retry-precedence PASS
+fastmem: chained-oob-load PASS
+fastmem: self-loop-iter2-fault PASS
+fastmem: vec128-oob-load PASS
