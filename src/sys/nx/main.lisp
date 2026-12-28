@@ -61,9 +61,10 @@
 (defparameter *opt-a57-turn* 64)
 (declaim (type u64 *opt-ldn-addr*))
 (defparameter *opt-ldn-addr* 0)               ; 0 iface, 1 loop
-(declaim (type u64 *opt-hook-verify* *opt-gpuwb*))
+(declaim (type u64 *opt-hook-verify* *opt-gpuwb* *opt-no-gpuwb*))
 (defparameter *opt-hook-verify* 0)
 (defparameter *opt-gpuwb* 0)
+(defparameter *opt-no-gpuwb* 0)
 
 (build-case
   (:boot-direct
@@ -86,7 +87,8 @@
        (:path "--save" *opt-save* "DIR" "save data root directory (default: /nx/save)")
        (:path "--firmware" *opt-firmware* "DIR" "firmware directory (registered .nca archives, system/archives/<id>.romfs, or fonts/)")
        (:flag "--hook-verify" *opt-hook-verify* "each call of a hook that says what it may touch, the C library's first, runs the program's own code too: the differences and how many calls agreed; the threads on the deterministic scheduler")
-       (:flag "--gpuwb" *opt-gpuwb* "arm live wide-memory page traps on GPU-owned render targets to skip eager writebacks until the CPU touches them (uses the GPU-thread fault mailbox on host threads)")
+       (:flag "--gpuwb" *opt-gpuwb* "arm live wide-memory page traps on GPU-owned render targets and compute writebacks (default: on when host-wmem-guard is supported)")
+       (:flag "--no-gpuwb" *opt-no-gpuwb* "disable live wide-memory page traps for GPU-owned render targets and compute writebacks (eager writeback fallback)")
        (:word "--ldn-addr" *opt-ldn-addr* "WHERE" "the address of local play (ldn) on --net lan and host: iface, the host's interface's (127.0.0.N when it has none); loop, 127.0.0.N, the first N that no other console on this host has, for several consoles on one host (default iface)" ("iface" "loop")))))
 
 ;; ldn's address to the services (src/os/horizon/service/ldn.lisp), in a build with them: ldn's variable is
@@ -168,7 +170,7 @@
   (let ((sym (and (find-package "DEV.GPU.NVGPU")
                   (find-symbol "*MX-GPUOWN-TRAP-ENABLED*" "DEV.GPU.NVGPU"))))
     (if sym
-        `(setq ,sym (if (= *opt-gpuwb* 1) 1 0))
+        `(setq ,sym (if (= *opt-no-gpuwb* 1) 0 1))
         '(when (= *opt-gpuwb* 1)
            (say 0 "nx: --gpuwb: this build has no GPU writeback trap layer (requires Vulkan or DX12 presenter)")))))
 

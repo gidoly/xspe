@@ -58,7 +58,7 @@
 (defparameter *mx-gpuown-prep-sib-slot* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-gpuown-gen* 0)
 (defparameter *mx-gpuown-unguard-fails* 0)
-;; Opt-in via --gpuwb (runs threads on the deterministic scheduler until GPU-thread mailbox handoff lands).
+;; Enabled by default at runtime via nx-apply-gpuwb (disable with --no-gpuwb); falls back cleanly when host-wmem-guard < 0.
 (defparameter *mx-gpuown-trap-enabled* 0)
 (defparameter *mx-gpuown-page-inited* 0)
 

@@ -26,6 +26,26 @@
   (declare (type (unsigned-byte 32) p) (ignore p))
   nil)
 
+(defun present:present-wpg-tracked-p ()
+  (the (unsigned-byte 8) 0))
+
+(defun present:present-wpg-mark-all ()
+  nil)
+
+(defun present:present-stage-invalidate ()
+  nil)
+
+(defun present:present-stage-invalidate-range (gva size)
+  (declare (type (unsigned-byte 64) gva size) (ignore gva size))
+  nil)
+
+(defun present:present-cbuf-invalidate ()
+  nil)
+
+(defun present:present-cbuf-invalidate-range (gva size)
+  (declare (type (unsigned-byte 64) gva size) (ignore gva size))
+  nil)
+
 (defun low-get-u32 (off bytes)
   (declare (type (unsigned-byte 32) off bytes) (ignore off bytes))
   0)
