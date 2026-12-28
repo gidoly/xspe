@@ -1434,4 +1434,23 @@
               (setq ok-exp t)))))
       (dxr-check "grvxl-vs-varying-explicit-w-preserved" (and (> nb 0) (= (sm53dxr-why x) 0) ok-exp)))))
 
+;; 20. grvxl-tex-invalid-p what=5 (TMML/LOD) shadow/offset refusal is DXIL-only (full-p=2), not SPIR-V (full-p=1)
+(let ((d2d (gfx-code shade-dim dim-2d)))
+  (dxr-check "grvxl-tmml-spv-shadow-ok"
+             (= (core:grvxl-tex-invalid-p 5 d2d 0 +shade-sample-shadow+ 1 0 1) 0))
+  (dxr-check "grvxl-tmml-spv-offset-ok"
+             (= (core:grvxl-tex-invalid-p 5 d2d 0 8 1 0 1) 0))
+  (dxr-check "grvxl-tmml-spv-shadow-offset-ok"
+             (= (core:grvxl-tex-invalid-p 5 d2d 0 (logior +shade-sample-shadow+ 8) 1 0 1) 0))
+  (dxr-check "grvxl-tmml-dxil-plain-ok"
+             (= (core:grvxl-tex-invalid-p 5 d2d 0 0 1 0 2) 0))
+  (dxr-check "grvxl-tmml-dxil-shadow-refused"
+             (= (core:grvxl-tex-invalid-p 5 d2d 0 +shade-sample-shadow+ 1 0 2) 1))
+  (dxr-check "grvxl-tmml-dxil-offset-refused"
+             (= (core:grvxl-tex-invalid-p 5 d2d 0 8 1 0 2) 1))
+  (dxr-check "grvxl-tmml-other-refused"
+             (= (core:grvxl-tex-invalid-p 5 d2d 0 0 1 0 0) 1))
+  (dxr-check "grvxl-tmml-spv-nonfrag-refused"
+             (= (core:grvxl-tex-invalid-p 5 d2d 0 0 0 0 1) 1)))
+
 (format t "isel_dxil_refusals: ok~%")

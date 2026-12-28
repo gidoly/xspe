@@ -2342,7 +2342,8 @@
             (2 (or (= dim (gfx-code shade-dim dim-1d)) (= dim (gfx-code shade-dim dim-3d))))
             (4 (or (logtest flags (logior +shade-sample-shadow+ +shade-sample-project+ 8))
                    (and (= dim (gfx-code shade-dim dim-3d)) (logtest flags +shade-sample-array+))))
-            (5 (or (= full-p 0) (= frag 0) (logtest flags (logior +shade-sample-shadow+ 8))))
+            (5 (or (= full-p 0) (= frag 0)
+                   (and (= full-p 2) (logtest flags (logior +shade-sample-shadow+ 8)))))
             (t nil)))
       1 0))
 
