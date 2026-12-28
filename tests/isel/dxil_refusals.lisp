@@ -1323,4 +1323,9 @@
     (dxr-check "sm53-dxil-cs-atom-inc-refused"
                (and (= (sm53dxr-translate x n 0 0) 0) (= (sm53dxr-why x) +gpuxl-why-plan+)))))
 
+;; 17. dxil-reemit-pcf-allocas accepts the 32768-slot array (*gd-slots* size)
+(let ((m (isa.dxil:make-dxil-module)) (slots (make-array 32768 :element-type 'u32 :initial-element 0)))
+  (isa.dxil:dxil-init-stage m isa.dxil:+dxil-stage-hs+)
+  (dxr-check "dxil-reemit-pcf-allocas-32k" (and (= (isa.dxil:dxil-reemit-pcf-allocas m slots 2 0) 0) (/= (aref slots 1) 0))))
+
 (format t "isel_dxil_refusals: ok~%")

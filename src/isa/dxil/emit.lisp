@@ -2364,7 +2364,7 @@
 
 (defun dxil-reemit-pcf-allocas (m slots slot-n has-local)
   "Re-emit gamma/theta alloca slots and optional local array alloca inside HS @pcf -> new local-ptr."
-  (declare (type dxil-module m) (type (simple-array u32 (16384)) slots) (type u32 slot-n has-local))
+  (declare (type dxil-module m) (type (simple-array u32 (32768)) slots) (type u32 slot-n has-local))
   (dotimes (i slot-n)
     (setf (aref slots i) (dxil-emit-alloca m +ty-i32+)))
   (if (/= has-local 0) (dxil-emit-alloca-local m) 0))
