@@ -404,6 +404,7 @@
                        (tex-ok 1))
                    (declare (type (unsigned-byte 32) has-ssbo win-written tex-lo surf-used surf-written cb-mask tex-mask tex-ok))
                    (when (or (logbitp 62 mask) (/= surf-used 0))
+                     (present:texcache-pin-reset)
                      (mx-comp-install-cbufs ch)
                      (when (logbitp 62 mask)
                        (when (/= surf-used 0) (present:present-tmemo-invalidate))

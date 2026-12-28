@@ -156,7 +156,7 @@
     ;; generic texture cache (texcache.lisp), render-target cache (rtcache.lisp), and program cache (progs.lisp)
     #:+texcache-entries+ #:*texcache* #:*texcache-fresh* #:*texcache-evicted*
     #:texcache-reset #:texcache-wrote #:texcache-range-valid #:texcache-now #:texcache-range-now #:texcache-valid
-    #:texcache-find #:texcache-uploaded #:texcache-image #:texcache-set-image #:texcache-say
+    #:texcache-find #:texcache-evict-lru #:texcache-pin-reset #:texcache-pin-image #:texcache-pinned-p #:texcache-uploaded #:texcache-image #:texcache-set-image #:texcache-say
     #:texcache-hash #:texcache-set-hash #:texcache-check-serial #:texcache-set-check-serial
     #:texcache-rt-gen #:texcache-set-rt-gen #:texcache-nonrt-hash #:texcache-set-nonrt-hash #:texcache-seed-nonrt-hash
     #:present-guest-bytes-hash #:texcache-probe #:texcache-rt-overlay-plan #:*texcache-rt-ov-attached* #:*texcache-rt-ov-alias*

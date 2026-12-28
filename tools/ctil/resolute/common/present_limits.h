@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 /* Storage bounds, independent of how many entries the device actually uses. */
-enum { PRESENT_IMAGE_SLOTS = 2048, PRESENT_POOL_SLOTS = 1024, PRESENT_DX_SLOTS = 2, PRESENT_MTL_SLOTS = 3 };
+enum { PRESENT_IMAGE_SLOTS = 4096, PRESENT_POOL_SLOTS = 1024, PRESENT_DX_SLOTS = 2, PRESENT_MTL_SLOTS = 3 };
 struct present_limits {
 	uint32_t upload, images, frames;
 	uint32_t tex_stage, writeback, ssbo, cs_cb, pool_count, pso_bytes;

@@ -109,18 +109,18 @@
 (defvar *present-gfx* (make-gfx))
 (defvar *present-clear-gfx* (make-gfx))
 
-(defvar *dx12-image-gen* (make-array 2049 :element-type 'u32 :initial-element 0))
-(declaim (type (simple-array u32 (2049)) *dx12-image-gen*))
+(defvar *dx12-image-gen* (make-array (present-max-images) :element-type 'u32 :initial-element 0))
+(declaim (type (simple-array u32 (4097)) *dx12-image-gen*)) ; the type bound must equal (present-max-images)
 
 (defun present-dx12-image-gen (image)
   "Generation counter bumped whenever IMAGE's slot is allocated or freed."
   (declare (type u32 image))
-  (if (< image 2049) (aref *dx12-image-gen* image) 0))
+  (if (< image (present-max-images)) (aref *dx12-image-gen* image) 0))
 
 (defun present-dx12-bump-image-gen (image)
   "Bump IMAGE's generation counter when non-zero and return IMAGE."
   (declare (type u32 image))
-  (when (and (/= image 0) (< image 2049))
+  (when (and (/= image 0) (< image (present-max-images)))
     (setf (aref *dx12-image-gen* image) (wrap 32 (+ (aref *dx12-image-gen* image) 1))))
   image)
 

@@ -71,6 +71,7 @@
     #:host-mtl-4-render-command-encoder-draw-indexed-primitives-indirect
     ;; texture cache (texcache.lisp)
     #:texcache-reset #:texcache-wrote #:texcache-range-valid #:texcache-now #:texcache-range-now #:texcache-find
+    #:texcache-evict-lru #:texcache-pin-reset #:texcache-pin-image #:texcache-pinned-p
     #:texcache-uploaded #:texcache-image #:texcache-set-image #:texcache-say #:*texcache-fresh* #:*texcache-evicted*
     #:texcache-rt-gen #:texcache-set-rt-gen #:texcache-nonrt-hash #:texcache-set-nonrt-hash #:texcache-seed-nonrt-hash
     #:present-guest-bytes-hash #:texcache-probe #:texcache-rt-overlay-plan #:*texcache-rt-ov-attached* #:*texcache-rt-ov-alias*

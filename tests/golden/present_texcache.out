@@ -9,5 +9,11 @@ find 10000 64x64: entry 0 fresh 0 evicted 0
 find 9FE000 16x16: entry 0 fresh 1 evicted 100
 find 9FF000 16x16: entry 1 fresh 1 evicted 101
 find 10000 64x64: entry 2 fresh 1 evicted 0
-present: textures 2048 of 2048, uploads 7, hits 3, written over 2, taken over 3
+present: textures 2048 of 2048, uploads 7, hits 3, written over 2, taken over 2
+find 30000 32x32: entry 0 fresh 1 evicted 0
+find 40000 32x32: entry 1 fresh 1 evicted 0
+find 60000 32x32: entry 3 fresh 1 evicted 0
+evict-lru skip 0: slot 1 img 101 probe0 0 probe1 2048 probe3 3 tmemo 1
+evict-lru pinned 103: slot 2048 img 0
+evict-lru unpinned: slot 3 img 103 probe0 0 probe2 2
 [exit 0]

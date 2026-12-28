@@ -44,7 +44,7 @@
     #:present-target-at #:present-color-target-at #:present-color-target-image #:present-has-target-image-p
     #:present-refresh-crop #:present-copy-image-rect #:host-vkp-blit-image-rect #:present-show-target
     #:present-invalidate-targets #:present-note-target-writes
-    #:+texcache-entries+ #:texcache-hash #:texcache-set-hash #:texcache-check-serial
+    #:+texcache-entries+ #:texcache-evict-lru #:texcache-pin-reset #:texcache-pin-image #:texcache-pinned-p #:texcache-hash #:texcache-set-hash #:texcache-check-serial
     #:texcache-set-check-serial #:texcache-invalidate #:texcache-rt-gen #:texcache-set-rt-gen
     #:texcache-nonrt-hash #:texcache-set-nonrt-hash #:texcache-seed-nonrt-hash #:present-guest-bytes-hash
     #:texcache-probe #:texcache-rt-overlay-plan #:*texcache-rt-ov-attached* #:*texcache-rt-ov-alias*
@@ -88,7 +88,7 @@
     #:present-tex-image-bytes #:present-tex-image-transform #:present-tex-decode-format #:present-tex-decode-bytes
     #:present-tex-set-unit #:present-draw-unit-quad #:present-vkcache-sampler-store
     #:present-target-crop #:present-vkcache-set-unit
-    #:present-vkcache-stage-alive-p #:present-vkcache-bind #:present-vkcache-invalidate-binds #:present-tex-caches-close
+    #:present-vkcache-stage-alive-p #:present-vkcache-pin-stage #:present-vkcache-bind #:present-vkcache-invalidate-binds #:present-tex-caches-close
     #:present-cb-table-bytes #:present-gcn-data-bytes #:present-gcn-data-bytes-for
     #:present-stage-cbufs #:present-win-reset #:present-win-add #:present-reset-caches #:present-close-progs
     #:*present-input-hits* #:*present-bufcache* #:pbc-active #:pbc-hits #:pbc-misses #:pbc-invalidated #:pbc-evicts

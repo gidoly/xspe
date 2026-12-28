@@ -1304,6 +1304,7 @@
   (:arr frame 2048 (unsigned-byte 32))
   (:arr view 2048 (unsigned-byte 64))
   (:arr smp 2048 (unsigned-byte 64))
+  (:arr img 2048 (unsigned-byte 32))
   (:arr gen 2048 (unsigned-byte 32))
   (:arr tk-tic 2048 (unsigned-byte 32))
   (:arr tk-frame 2048 (unsigned-byte 32))
@@ -1316,13 +1317,14 @@
   (:arr rt-frame 512 (unsigned-byte 32))
   (:arr rt-view 512 (unsigned-byte 64))
   (:arr rt-smp 512 (unsigned-byte 64))
+  (:arr rt-img 512 (unsigned-byte 32))
   (:arr rt-gen 512 (unsigned-byte 32))
   (rt-epoch 1 :type (unsigned-byte 32)))
 
 (declaim (type present-tmemo *present-tmemo*))
 (defparameter *present-tmemo* (make-present-tmemo))
 
-(defmacro define-present-tmemo-pair (lookup-name store-name slot-expr epoch-acc gen-acc handle-acc tag-acc frame-acc view-acc smp-acc lookup-doc store-doc)
+(defmacro define-present-tmemo-pair (lookup-name store-name slot-expr epoch-acc gen-acc handle-acc tag-acc frame-acc view-acc smp-acc img-acc lookup-doc store-doc)
   "Define direct-mapped texture-unit memoization LOOKUP-NAME and STORE-NAME over *PRESENT-TMEMO*."
   `(progn
      (defun ,lookup-name (handle tag frame)
@@ -1337,11 +1339,11 @@
                   (= (aref (,frame-acc c) s) frame)
                   (= (aref (,handle-acc c) s) handle)
                   (= (aref (,tag-acc c) s) tag))
-             (values 1 (aref (,view-acc c) s) (aref (,smp-acc c) s))
-             (values 0 0 0))))
-     (defun ,store-name (handle tag frame view smp)
+             (values 1 (aref (,view-acc c) s) (aref (,smp-acc c) s) (aref (,img-acc c) s))
+             (values 0 0 0 0))))
+     (defun ,store-name (handle tag frame view smp &optional (img 0))
        ,store-doc
-       (declare (type u32 handle tag frame) (type u64 view smp))
+       (declare (type u32 handle tag frame img) (type u64 view smp))
        (let* ((c *present-tmemo*)
               (s ,slot-expr)
               (ep (,epoch-acc c)))
@@ -1354,6 +1356,7 @@
                (aref (,frame-acc c) s) frame
                (aref (,view-acc c) s) view
                (aref (,smp-acc c) s) smp
+               (aref (,img-acc c) s) img
                (aref (,gen-acc c) s) ep))
        nil)))
 
@@ -1366,9 +1369,9 @@
 
 (define-present-tmemo-pair present-rt-tmemo-lookup present-rt-tmemo-store
   (logand (logxor handle (ash handle -9) (wrap 32 (* tag #x9E3779B1))) 511)
-  ptm-rt-epoch ptm-rt-gen ptm-rt-handle ptm-rt-tag ptm-rt-frame ptm-rt-view ptm-rt-smp
-  "Look up cached per-pass RT (VIEW, SMP) for (HANDLE, TAG, FRAME) -> (values hit view smp)."
-  "Store resolved (VIEW, SMP) for a non-attached RT sampled texture within the current pass and FRAME.")
+  ptm-rt-epoch ptm-rt-gen ptm-rt-handle ptm-rt-tag ptm-rt-frame ptm-rt-view ptm-rt-smp ptm-rt-img
+  "Look up cached per-pass RT (VIEW, SMP, IMG) for (HANDLE, TAG, FRAME) -> (values hit view smp img)."
+  "Store resolved (VIEW, SMP, IMG) for a non-attached RT sampled texture within the current pass and FRAME.")
 
 (defun present-tmemo-invalidate ()
   "Invalidate all cached texture-unit handle resolutions and TIC numeric kinds in O(1)."
@@ -1416,9 +1419,9 @@
 
 (define-present-tmemo-pair present-tmemo-lookup present-tmemo-store
   (present-tmemo-slot handle tag)
-  ptm-epoch ptm-gen ptm-handle ptm-tag ptm-frame ptm-view ptm-smp
-  "Look up cached (VIEW, SMP) for (HANDLE, TAG, FRAME) -> (values hit view smp)."
-  "Store resolved (VIEW, SMP) for non-RT sampled texture (HANDLE, TAG, FRAME).")
+  ptm-epoch ptm-gen ptm-handle ptm-tag ptm-frame ptm-view ptm-smp ptm-img
+  "Look up cached (VIEW, SMP, IMG) for (HANDLE, TAG, FRAME) -> (values hit view smp img)."
+  "Store resolved (VIEW, SMP, IMG) for non-RT sampled texture (HANDLE, TAG, FRAME).")
 
 ;;; ---- shared compute/shader storage-window & writeback coherence table ---------------------------
 

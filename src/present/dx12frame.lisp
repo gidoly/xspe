@@ -3262,6 +3262,19 @@
   (declare (type (unsigned-byte 64) ring stage up st))
   (max 1 (min (floor ring (max 1 up)) (floor stage (max 1 st)))))
 
+(defun present-dx12-alloc-tex-image (skip-slot width height depth layers levels format dim-kind)
+  "Allocate a DX12 host texture, evicting one LRU texcache entry and retrying if host image slots are exhausted -> image or 0."
+  (declare (type u32 skip-slot width height depth layers levels format dim-kind))
+  (let ((img (host-dx12p-texture width height depth layers levels format dim-kind)))
+    (declare (type u32 img))
+    (when (= img 0)
+      (multiple-value-bind (eslot eimg) (texcache-evict-lru skip-slot)
+        (declare (type u32 eslot eimg) (ignore eslot))
+        (unless (= eimg 0)
+          (present-dx12-image-free eimg)
+          (setq img (host-dx12p-texture width height depth layers levels format dim-kind)))))
+    (if (= img 0) 0 (present-dx12-bump-image-gen img))))
+
 (defun present-texture-upload (p i width height depth layers levels format dim-kind stencil)
   "texture cache entry I's image (made on its first batch: WIDTH x HEIGHT x DEPTH, LAYERS, LEVELS, DXGI FORMAT,
    DIM-KIND) filled with the machine's texels, and its stencil plane too when STENCIL; then the image made a shader
@@ -3322,8 +3335,7 @@
                                  (host-dx12p-tex-cpu-begin at (wrap 32 cur-up))
                                  (present-texture-put-band at layer level 0 1 cur-y cur-h)
                                  (when (= image 0)
-                                   (setq image (present-dx12-bump-image-gen
-                                                (host-dx12p-texture width height depth layers levels format dim-kind)))
+                                   (setq image (present-dx12-alloc-tex-image i width height depth layers levels format dim-kind))
                                    (texcache-set-image i image))
                                  (when (= image 0)
                                    (host-dx12p-tex-cpu-end)
@@ -3341,8 +3353,7 @@
                       (declare (type u32 slices most z))
                       (when (and full-band-p (= stencil 0))
                         (when (= image 0)
-                          (setq image (present-dx12-bump-image-gen
-                                       (host-dx12p-texture width height depth layers levels format dim-kind)))
+                          (setq image (present-dx12-alloc-tex-image i width height depth layers levels format dim-kind))
                           (texcache-set-image i image))
                         (when (and (/= image 0)
                                    (/= (present-texture-gpu-detile p image level layer lw lh ld) 0))
@@ -3358,8 +3369,7 @@
                                      (present-texture-put at layer level z n)
                                      (present-texture-put-band at layer level z n y0 band-h))
                                  (when (= image 0)
-                                   (setq image (present-dx12-bump-image-gen
-                                                (host-dx12p-texture width height depth layers levels format dim-kind)))
+                                   (setq image (present-dx12-alloc-tex-image i width height depth layers levels format dim-kind))
                                    (texcache-set-image i image))
                                  (when (= image 0)
                                    (host-dx12p-tex-cpu-end)

@@ -744,13 +744,13 @@
                             base-w base-h base-d layers-total levels-total tex-flags level layer
                             d-slice y-base z-base reg-size lin-bytes dec-bytes repack-bytes
                             wb rows full-rows bl bh bd pitch srgb-astc st-off has-ds-stencil
-                            can-flush gather-slice gather-band band-gy0 band-ngobs)
+                            can-flush gather-slice gather-band band-gy0 band-ngobs slot)
   "stage, detile/decode and upload a sub-region at LEVEL, LAYER, (0, Y-BASE, Z-BASE) of size W x H x D-SLICE
    (creating IMAGE if 0) -> image, 0 if upload space exhausted, or #xFFFFFFFE if texture creation fails"
   (declare (type present:present p)
            (type (unsigned-byte 32) image code host-vkf dec-kind out-bpp tx-mode host-bpp bpp w h
                  base-w base-h base-d layers-total levels-total tex-flags level layer
-                 d-slice y-base z-base wb rows full-rows bh bd pitch srgb-astc band-gy0 band-ngobs)
+                 d-slice y-base z-base wb rows full-rows bh bd pitch srgb-astc band-gy0 band-ngobs slot)
            (type (unsigned-byte 64) gva reg-size lin-bytes dec-bytes repack-bytes)
            (type (signed-byte 32) st-off)
            (type u8 bl has-ds-stencil can-flush gather-slice gather-band))
@@ -759,7 +759,7 @@
      base-w base-h base-d layers-total levels-total tex-flags level layer
      d-slice y-base z-base reg-size lin-bytes dec-bytes repack-bytes
      wb rows full-rows bl bh bd pitch srgb-astc st-off has-ds-stencil
-     can-flush gather-slice gather-band band-gy0 band-ngobs)
+     can-flush gather-slice gather-band band-gy0 band-ngobs slot)
     :offset-fn mx-bl-offset :detile-fn mx-bl-detile
     :stage-band-fn mx-stage-bl-gob-rows :stage-slice-fn mx-stage-bl-slice
     :read8-fn isel:mxgfx-read8 :read16-fn isel:mxgfx-read16
@@ -1336,7 +1336,8 @@
         (if (or (= view 0) (= sampler 0))
             nil
             (progn
-              (present:present-tex-set-unit u view sampler)
+              (present:texcache-pin-image image)
+              (present:present-tex-set-unit u view sampler image)
               t))))))
 
 (defun mx-vk-unit-numeric-kind (p ch stage entry u word)
@@ -1384,16 +1385,18 @@
                        (if (= stage (gfx-code shade-stage compute)) (ash 1 25) 0)))
          (mframe (present:texcache-submit-epoch (wrap 32 (present:pr-frames p)) *mx-jobs*)))
     (declare (type (unsigned-byte 32) flags dim corner handle mtag mframe))
-    (multiple-value-bind (mhit mview msmp) (present:present-tmemo-lookup handle mtag mframe)
-      (declare (type (unsigned-byte 8) mhit) (type (unsigned-byte 64) mview msmp))
+    (multiple-value-bind (mhit mview msmp mimg) (present:present-tmemo-lookup handle mtag mframe)
+      (declare (type (unsigned-byte 8) mhit) (type (unsigned-byte 64) mview msmp) (type (unsigned-byte 32) mimg))
       (when (= mhit 1)
-        (present:present-tex-set-unit u mview msmp)
+        (present:texcache-pin-image mimg)
+        (present:present-tex-set-unit u mview msmp mimg)
         (return-from mx-vk-unit 0)))
     (when (= corner 0)
-      (multiple-value-bind (rhit rview rsmp) (present:present-rt-tmemo-lookup handle mtag mframe)
-        (declare (type (unsigned-byte 8) rhit) (type (unsigned-byte 64) rview rsmp))
+      (multiple-value-bind (rhit rview rsmp rimg) (present:present-rt-tmemo-lookup handle mtag mframe)
+        (declare (type (unsigned-byte 8) rhit) (type (unsigned-byte 64) rview rsmp) (type (unsigned-byte 32) rimg))
         (when (= rhit 1)
-          (present:present-tex-set-unit u rview rsmp)
+          (present:texcache-pin-image rimg)
+          (present:present-tex-set-unit u rview rsmp rimg)
           (return-from mx-vk-unit 0))))
     (let ((image (mx-vk-texture-at p ch u handle corner (if (logtest flags core::+shade-sample-raw+) 1 0))))
       (declare (type (unsigned-byte 32) image))
@@ -1442,7 +1445,8 @@
                                     (not (present:present-has-target-image-p p image)))
                                (present:present-tmemo-store handle mtag mframe
                                  (aref (present::vkc-views vkc) u)
-                                 (aref (present::vkc-samplers vkc) u))
+                                 (aref (present::vkc-samplers vkc) u)
+                                 image)
                                (let ((chk-img (if (/= target 0)
                                                   (aref (present:pr-target-image p) (- target 1))
                                                   image)))
@@ -1452,7 +1456,8 @@
                                             (not (mx-vk-target-attached-p p chk-img)))
                                    (present:present-rt-tmemo-store handle mtag mframe
                                      (aref (present::vkc-views vkc) u)
-                                     (aref (present::vkc-samplers vkc) u))))))
+                                     (aref (present::vkc-samplers vkc) u)
+                                     image)))))
                          0)
                        7)))))))))
 
@@ -1485,6 +1490,7 @@
          (img (if (= w #xFFFFFFFF) 0 (mx-vk-texture-at p ch s th 0))))
     (declare (type (unsigned-byte 32) th img))
     (when (= img 0) (return-from mx-vk-unit-storage-view (values 0 0 0)))
+    (present:texcache-pin-image img)
     (let* ((code-f (gs texture s format))
            (comps (logand (mx-texfmt-gpu code-f) #x7F))
            (tgt (mx-vk-target-at p (gs texture s address)))
@@ -1510,6 +1516,7 @@
 (defun mx-vk-units (p ch)
   "the units the draw's two modules sample (*MX-VK-ENTRY*'s), made and bound at set 0 -> 0, or the draw's reason"
   (declare (type present:present p) (type (unsigned-byte 32) ch))
+  (present:texcache-pin-reset)
   (let* ((gfx *mx-gfx*)
          (raw-cn (gfx-ref gfx color-target count))
          (cn (min 4 raw-cn))
@@ -2068,6 +2075,7 @@
 (defun mx-vk-draw-texture (p ch)
   "execute a 3D engine DRAW_TEXTURE (0x420..0x42B) on target 0 via a textured quad preserving draw state"
   (declare (type present:present p) (type (unsigned-byte 32) ch))
+  (present:texcache-pin-reset)
   (present:present-frame p)
   (let ((gfx *mx-gfx*))
     (isel:mxgfx-sync-draw-texture ch gfx)

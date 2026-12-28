@@ -1,4 +1,4 @@
-open=0 vs-ok=1 ps-ok=1 frames=1 draws=2
+open=0 vs-ok=1 ps-ok=1 frames=1 draws=2 max-img=4097 sampled=4097 gen3000=1
 dx12p: "open" 64 64 2
 dx12p: "video-mode" 64 64
 dx12p: "show-rect" 0 14 64 36

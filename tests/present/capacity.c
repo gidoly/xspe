@@ -14,6 +14,7 @@ static int plan(struct vkp_capacity *c, uint64_t bytes, uint32_t sets)
 int main(void)
 {
 	struct vkp_capacity small, large;
+	assert(VKP_IMAGE_SLOTS == 4096);
 	assert(plan(&small, 2048 * MIB, 4) == 0);
 	assert(small.upload == 128 * MIB && small.chunk == 32 * MIB);
 	assert(small.writeback == 16 * MIB && small.ssbo == 16 * MIB && small.alignment == 512);
@@ -21,6 +22,13 @@ int main(void)
 	assert(small.comp_sets_max >= small.sets && small.so_sets >= 1 && small.so_sets <= small.sets);
 	assert(small.pool_bytes == 256 * MIB && small.pool <= small.images / 2);
 	assert(plan(&large, 24576 * MIB, 8) == 0);
+	assert(large.images == 2048); /* allocations / 2 = 2048 */
+	{
+		struct vkp_capacity wide;
+		assert(vkp_capacity_for(&wide, 24576 * MIB, 24576 * MIB, 12288 * MIB, 32 * MIB, 256, 128, 512,
+			12, 8, 4, 8, 8192) == 0);
+		assert(wide.images == VKP_IMAGE_SLOTS);
+	}
 	assert(large.pool_bytes > small.pool_bytes && large.cache > small.cache);
 	assert(large.upload / large.chunk <= VKP_CHUNK_SLOTS);
 	assert(large.writeback > small.writeback && large.ssbo == 32 * MIB && large.sets > small.sets);

@@ -337,14 +337,22 @@
   (+ at (* 4 dec-dst-w)))
 
 (defun present-vk-tex-commit (p image base-w base-h base-d layers-total levels-total host-vkf tex-flags
-                              level layer y-base z-base w h d-slice dst gather-slice gather-band has-ds-stencil)
+                              level layer y-base z-base w h d-slice dst gather-slice gather-band has-ds-stencil
+                              &optional (skip-slot (+texcache-entries+)))
   "Ensure IMAGE exists, transition it to transfer-dst, and copy the staged sub-region from DST -> IMAGE or #xFFFFFFFE."
   (declare (type present p)
            (type u32 image base-w base-h base-d layers-total levels-total host-vkf tex-flags
-                 level layer y-base z-base w h d-slice dst)
+                 level layer y-base z-base w h d-slice dst skip-slot)
            (type u8 gather-slice gather-band has-ds-stencil))
   (when (= image 0)
     (setq image (host-vkp-texture base-w base-h base-d layers-total levels-total host-vkf tex-flags))
+    (when (= image 0)
+      (multiple-value-bind (eslot eimg) (texcache-evict-lru skip-slot)
+        (declare (type u32 eslot eimg) (ignore eslot))
+        (unless (= eimg 0)
+          (present-tex-views-drop p eimg)
+          (host-vkp-image-free eimg)
+          (setq image (host-vkp-texture base-w base-h base-d layers-total levels-total host-vkf tex-flags)))))
     (when (= image 0) (return-from present-vk-tex-commit #xFFFFFFFE)))
   (host-vkp-image-use image 3)
   (if (and (= y-base 0) (= z-base 0) (= gather-slice 0) (= gather-band 0) (= has-ds-stencil 0))
@@ -627,7 +635,7 @@
       base-w base-h base-d layers-total levels-total tex-flags level layer
       d-slice y-base z-base reg-size lin-bytes dec-bytes repack-bytes
       wb rows full-rows bl bh bd pitch srgb-astc st-off has-ds-stencil
-      can-flush gather-slice gather-band band-gy0 band-ngobs)
+      can-flush gather-slice gather-band band-gy0 band-ngobs &optional (slot '(+texcache-entries+)))
      &key offset-fn detile-fn stage-band-fn stage-slice-fn
           read8-fn read16-fn read32-fn read64-fn bswap-fn stencil-read8-fn stencil-slice-fn)
   "Generic Vulkan texture sub-region upload body parameterized by guest tiling and memory-read callbacks."
@@ -706,7 +714,7 @@
             (present-vk-tex-pitch-stage ,gva at 0 ,wb ,pitch ,rows ,d-slice ,z-base ,lin-bytes)))
          (let ((img (present-vk-tex-commit ,p ,image ,base-w ,base-h ,base-d ,layers-total ,levels-total
                                            ,host-vkf ,tex-flags ,level ,layer ,y-base ,z-base ,w ,h ,d-slice
-                                           dst ,gather-slice ,gather-band ,has-ds-stencil)))
+                                           dst ,gather-slice ,gather-band ,has-ds-stencil ,slot)))
            (declare (type u32 img))
            (when (= img #xFFFFFFFE) (return-from present-upload-region #xFFFFFFFE))
            (when (= ,has-ds-stencil 1)
@@ -809,7 +817,7 @@
                                          ,tx-mode ,host-bpp ,bpp ,w bh-tex ,w ,h ,d ,layers ,eff-levels ,tex-flags
                                          0 0 1 y0 0 bsz blin bdec brep
                                          ,wb brows ,rows 0 0 0 ,pitch ,srgb-astc ,st-off
-                                         has-ds-stencil 1 0 0 0 0)))
+                                         has-ds-stencil 1 0 0 0 0 i)))
                    (declare (type u64 blin bdec brep) (type u32 res))
                    (when (= res 0) (return-from present-tex-sync (,on-refuse 3)))
                    (when (= res #xFFFFFFFE) (return-from present-tex-sync (,on-refuse 2))))
@@ -928,7 +936,7 @@
                                                                    ,tx-mode ,host-bpp ,bpp lw bh-tex ,w ,h ,d ,layers ,eff-levels ,tex-flags
                                                                    level layer 1 y0 0 bsz blin bdec brep
                                                                    lwb brows lrows ,bl-flag lbh 0 lpitch ,srgb-astc ,st-off
-                                                                   has-ds-stencil 1 0 0 0 0))
+                                                                   has-ds-stencil 1 0 0 0 0 i))
                                              (when (= res 0) (return-from present-tex-sync (,on-refuse 3)))
                                              (when (= res #xFFFFFFFE) (return-from present-tex-sync (,on-refuse 2)))
                                              (when (/= res image) (setq image res) (texcache-set-image i image))
@@ -939,7 +947,7 @@
                                                           ,tx-mode ,host-bpp ,bpp lw lh ,w ,h ,d ,layers ,eff-levels ,tex-flags
                                                           level layer ld 0 0 lsize llin ldec lrepack
                                                           lwb lrows lrows ,bl-flag lbh lbd lpitch ,srgb-astc ,st-off
-                                                          has-ds-stencil multi-flush 0 0 0 0))
+                                                          has-ds-stencil multi-flush 0 0 0 0 i))
                                     (when (= res 0) (return-from present-tex-sync (,on-refuse 3)))
                                     (when (= res #xFFFFFFFE) (return-from present-tex-sync (,on-refuse 2)))
                                     (when (/= res image) (setq image res) (texcache-set-image i image)))
@@ -954,7 +962,7 @@
                                                               ,tx-mode ,host-bpp ,bpp lw lh ,w ,h ,d ,layers ,eff-levels ,tex-flags
                                                               level layer 1 0 z ls-size ls-lin ls-dec ls-repack
                                                               lwb lrows lrows ,bl-flag lbh lbd lpitch ,srgb-astc ,st-off
-                                                              has-ds-stencil 1 1 0 0 0))
+                                                              has-ds-stencil 1 1 0 0 0 i))
                                         (when (= res 0) (return-from present-tex-sync (,on-refuse 3)))
                                         (when (= res #xFFFFFFFE) (return-from present-tex-sync (,on-refuse 2)))
                                         (when (/= res image) (setq image res) (texcache-set-image i image)))))
@@ -1002,7 +1010,7 @@
                                                                          ,tx-mode ,host-bpp ,bpp lw bh-tex ,w ,h ,d ,layers ,eff-levels ,tex-flags
                                                                          level layer 1 y0 0 bsz blin bdec brep
                                                                          lwb brows lrows ,bl-flag lbh 0 lpitch ,srgb-astc ,st-off
-                                                                         has-ds-stencil 1 0 gband gy0 ngobs))
+                                                                         has-ds-stencil 1 0 gband gy0 ngobs i))
                                                    (when (= res 0) (return-from present-tex-sync (,on-refuse 3)))
                                                    (when (= res #xFFFFFFFE) (return-from present-tex-sync (,on-refuse 2)))
                                                    (when (/= res image) (setq image res) (texcache-set-image i image))

@@ -148,6 +148,7 @@
             (aref (tcx-pitch-hashes c) i) 0))
     (dotimes (k 4)
       (setf (aref (tcx-pitch-slot c) k) #xFFFFFFFF (aref (tcx-pitch-nbands c) k) 0))
+    (setq *texcache-pin-n* 0)
     (setf (tcx-pitch-next c) 0
           (tcx-count c) 0 (tcx-next c) 0 (tcx-now c) 1 (tcx-hits c) 0 (tcx-uploads c) 0 (tcx-written c) 0
           (tcx-evicted c) 0 (tcx-bumped c) 0 (tcx-skipped c) 0))
@@ -515,8 +516,9 @@
                              (setf (aref (tcx-used c) cur) 0
                                    cur (mod (+ cur 1) (+texcache-entries+)))
                              (return)))
-                       (setf (tcx-next c) (mod (+ cur 1) (+texcache-entries+))
-                             (tcx-evicted c) (+ (tcx-evicted c) 1))
+                       (setf (tcx-next c) (mod (+ cur 1) (+texcache-entries+)))
+                       (when (/= (aref (tcx-image c) cur) 0)
+                         (setf (tcx-evicted c) (+ (tcx-evicted c) 1)))
                        cur))))
          (declare (type (unsigned-byte 32) i))
          (when evicting
@@ -540,6 +542,90 @@
          (texcache-ht-insert c i address format size lt pitch bytes)
          (texcache-pitch-drop i)
          i)))))
+
+(defconstant +texcache-pin-max+ 32)
+(declaim (type (simple-array (unsigned-byte 32) (32)) *texcache-pin-img*)
+         (type (unsigned-byte 32) *texcache-pin-n*))
+(defvar *texcache-pin-img* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *texcache-pin-n* 0)
+
+(defun texcache-pin-reset ()
+  "Clear the set of texture images pinned for the current draw or dispatch."
+  (setq *texcache-pin-n* 0)
+  nil)
+
+(defun texcache-pin-image (img)
+  "Pin host texture image IMG for the remainder of the current draw or dispatch."
+  (declare (type (unsigned-byte 32) img))
+  (when (and (/= img 0) (< *texcache-pin-n* +texcache-pin-max+))
+    (dotimes (k *texcache-pin-n*)
+      (when (= (aref *texcache-pin-img* k) img)
+        (return-from texcache-pin-image nil)))
+    (setf (aref *texcache-pin-img* *texcache-pin-n*) img
+          *texcache-pin-n* (+ *texcache-pin-n* 1)))
+  nil)
+
+(defun texcache-pinned-p (img)
+  "1 when host texture image IMG is pinned for the current draw or dispatch, else 0."
+  (declare (type (unsigned-byte 32) img))
+  (when (or (= img 0) (= *texcache-pin-n* 0))
+    (return-from texcache-pinned-p 0))
+  (dotimes (k *texcache-pin-n* 0)
+    (when (= (aref *texcache-pin-img* k) img)
+      (return 1))))
+
+(defun texcache-evict-lru (skip-slot)
+  "Evict one live texcache entry (image /= 0, slot /= SKIP-SLOT, not pinned) using clock LRU, unlink it from the hash table,
+   clear its slot metadata, and return (values evicted-slot evicted-image), or (values +TEXCACHE-ENTRIES+ 0) if none."
+  (declare (type (unsigned-byte 32) skip-slot))
+  (let* ((c *texcache*)
+         (n (tcx-count c)))
+    (declare (type (unsigned-byte 32) n))
+    (when (= n 0)
+      (return-from texcache-evict-lru (values (+texcache-entries+) 0)))
+    (let ((cur (mod (tcx-next c) n))
+          (victim (+texcache-entries+)))
+      (declare (type (unsigned-byte 32) cur victim))
+      (dotimes (pass 2)
+        (declare (ignore pass))
+        (dotimes (step n)
+          (declare (ignore step))
+          (let ((img (aref (tcx-image c) cur)))
+            (declare (type (unsigned-byte 32) img))
+            (when (and (/= cur skip-slot) (/= img 0) (= (texcache-pinned-p img) 0))
+              (if (/= (aref (tcx-used c) cur) 0)
+                  (setf (aref (tcx-used c) cur) 0)
+                  (progn (setq victim cur) (return)))))
+          (setq cur (mod (+ cur 1) n)))
+        (when (< victim (+texcache-entries+)) (return)))
+      (when (= victim (+texcache-entries+))
+        (return-from texcache-evict-lru (values (+texcache-entries+) 0)))
+      (let ((eimg (aref (tcx-image c) victim)))
+        (declare (type (unsigned-byte 32) eimg))
+        (texcache-ht-remove c victim (aref (tcx-address c) victim) (aref (tcx-format c) victim)
+                            (aref (tcx-size c) victim) (aref (tcx-layout c) victim)
+                            (aref (tcx-pitch c) victim) (aref (tcx-bytes c) victim))
+        (texcache-pitch-drop victim)
+        (setf (aref (tcx-image c) victim) 0
+              (aref (tcx-address c) victim) 0
+              (aref (tcx-format c) victim) 0
+              (aref (tcx-size c) victim) 0
+              (aref (tcx-layout c) victim) 0
+              (aref (tcx-pitch c) victim) 0
+              (aref (tcx-bytes c) victim) 0
+              (aref (tcx-serial c) victim) 0
+              (aref (tcx-hash c) victim) 0
+              (aref (tcx-check-serial c) victim) 0
+              (aref (tcx-clean c) victim) 0
+              (aref (tcx-dirty-lo c) victim) #xFFFFFFFFFFFFFFFF
+              (aref (tcx-dirty-hi c) victim) 0
+              (aref (tcx-rt-gen c) victim) 0
+              (aref (tcx-nonrt-hash c) victim) 0
+              (aref (tcx-used c) victim) 0
+              (tcx-next c) (mod (+ victim 1) n)
+              (tcx-evicted c) (+ (tcx-evicted c) 1))
+        (present-tmemo-invalidate)
+        (values victim eimg)))))
 
 (defun texcache-uploaded (i)
   "entry I's upload is done: mark its buckets asked and record the write serial until a write over its bytes"

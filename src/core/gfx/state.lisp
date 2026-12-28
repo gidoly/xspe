@@ -42,7 +42,7 @@
 (defmacro present-pipelines () 1024)
 (defmacro present-pipe-ht-cap () 2048)
 (defmacro present-pipe-ht-mask () 2047)
-(defmacro present-max-images () 2049)
+(defmacro present-max-images () 4097)
 
 (defmacro define-present-state (&body extra-slots)
   "Define struct PRESENT (:conc-name PR-) with all backend-neutral slots shared by common.lisp plus EXTRA-SLOTS"
@@ -145,8 +145,8 @@
      ;; the picture a machine made itself
      (pic-image 0 :type u32) (pic-width 0 :type u32) (pic-height 0 :type u32)
      ;; images used as attachments that were since sampled (render to texture), by 1-based image number
-     (sampled (make-array 2049 :element-type '(unsigned-byte 8) :initial-element 0)
-      :type (simple-array (unsigned-byte 8) (2049)))
+     (sampled (make-array 4097 :element-type '(unsigned-byte 8) :initial-element 0)
+      :type (simple-array (unsigned-byte 8) (4097)))
      ;; counters and placement
      (frames 0 :type u32)
      (uploads 0 :type u32)                ; upload space begun again (each frame, after a flush): older offsets are gone

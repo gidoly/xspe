@@ -46,3 +46,40 @@
 (find-tex (small-at (- (present::+texcache-entries+) 1)) #x18116 16 16)
 (find-tex #x10000 #x18116 64 64)
 (present::texcache-say)
+;;; LRU eviction on host-slot exhaustion: skips SKIP-SLOT, empty images, and pinned images;
+;;; honours clock-LRU second chance, preserves hash-chain probes, and invalidates tmemo.
+(present::texcache-reset)
+(let* ((s0 (find-tex #x30000 #x18116 32 32))
+       (s1 (find-tex #x40000 #x18116 32 32))
+       (s2 (present::texcache-find #x50000 #x18116 32 32 1 1 10 2 128 4096)) ; empty image=0
+       (s3 (find-tex #x60000 #x18116 32 32))
+       (tmemo-hits 0))
+  ;; Clear used on s1 so clock-LRU skips s0 (skip-slot), skips s2 (empty image), and evicts s1 (used=0) before s3 (used=1)
+  (setf (aref (present::tcx-used present::*texcache*) s0) 1
+        (aref (present::tcx-used present::*texcache*) s1) 0
+        (aref (present::tcx-used present::*texcache*) s3) 1)
+  (let ((orig-inv (symbol-function 'present::present-tmemo-invalidate)))
+    (unwind-protect
+        (progn
+          (setf (symbol-function 'present::present-tmemo-invalidate)
+                (lambda () (setq tmemo-hits (+ tmemo-hits 1)) (funcall orig-inv)))
+          (multiple-value-bind (vs vi) (present::texcache-evict-lru s0)
+            (format t "evict-lru skip ~D: slot ~D img ~D probe0 ~D probe1 ~D probe3 ~D tmemo ~D~%"
+                    s0 vs vi
+                    (present::texcache-probe #x30000 #x18116 32 32 1 1 10 2 128 4096)
+                    (present::texcache-probe #x40000 #x18116 32 32 1 1 10 2 128 4096)
+                    (present::texcache-probe #x60000 #x18116 32 32 1 1 10 2 128 4096)
+                    tmemo-hits))
+          ;; Pin s3's image (+ 100 s3): with s0 skipped, s2 empty, and s3 pinned, no victim can be evicted
+          (present::texcache-pin-reset)
+          (present::texcache-pin-image (+ 100 s3))
+          (multiple-value-bind (vs vi) (present::texcache-evict-lru s0)
+            (format t "evict-lru pinned ~D: slot ~D img ~D~%" (+ 100 s3) vs vi))
+          ;; After pin-reset, s3 becomes evictable (clock-LRU second chance clears used=1 then evicts s3)
+          (present::texcache-pin-reset)
+          (multiple-value-bind (vs vi) (present::texcache-evict-lru s0)
+            (format t "evict-lru unpinned: slot ~D img ~D probe0 ~D probe2 ~D~%"
+                    vs vi
+                    (present::texcache-probe #x30000 #x18116 32 32 1 1 10 2 128 4096)
+                    (present::texcache-probe #x50000 #x18116 32 32 1 1 10 2 128 4096))))
+      (setf (symbol-function 'present::present-tmemo-invalidate) orig-inv))))
