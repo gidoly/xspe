@@ -140,3 +140,10 @@
 (defmacro weakened-p (name)
   "t where the weakening NAME counts in this build, else nil: a constant"
   (weakening-counts-p name))
+
+(defweakening ftz-tininess
+  :what (:value float ftz-tininess)
+  :when :always
+  :checked-by nil
+  :switch nil
+  :page "Flush-to-zero tininess before vs after rounding")

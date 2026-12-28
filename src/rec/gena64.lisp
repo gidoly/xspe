@@ -22,6 +22,13 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
+  (defun tile-lookup (op)
+    "the A64 tile OP (src/isel/a64.lisp and a64vec.lisp), or nil"
+    (when (stringp op)
+      (isel::a64-tiles)
+      (or (gethash op isel::*a64-tile-index*)
+          (find op (isel::a64-all-tiles) :key (lambda (x) (getf x :op)) :test #'equal))))
+
   (defun tile-of (op)
     "the A64 tile OP (src/isel/a64.lisp and a64vec.lisp)"
     (isel::a64-tile-of op))

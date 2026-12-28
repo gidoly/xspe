@@ -2058,7 +2058,11 @@ The floats: the front reads A64's FP functions as their expansions
 (src/isa/a64/fp.lisp, DEFFP-1; `*canon-expand-calls*`), and FPCR's RMode,
 FZ, DN, AHP and FZ16 are seeds, each planned at 0 (`*a64-seeds*`): the
 recompiled code tests those bits and runs the interpreter in another
-mode (`seeded-emit`). FCMP, FCMPE, FCCMP, FCCMPE (double precision) and
+mode (`seeded-emit`), except that variants whose plan ops are proved
+FTZ+DAZ-equivariant (hardware FP arithmetic/convert/round ops with no
+exception-flag writes and matching tininess or `core::ftz-tininess`)
+enter dynamic host FTZ+DAZ once per block on `FPCR.FZ=1` and restore
+reset mode on exits, C calls, and trap stubs. FCMP, FCMPE, FCCMP, FCCMPE (double precision) and
 the element compares FCMEQ, FCMGE, FCMGT, FCMLE, FCMLT, FACGE, FACGT are
 proved so. The element compares are partial: their case that writes
 FPSR has no covering. FADD, FSUB, FMUL, FDIV, FSQRT and the rest have a case but no

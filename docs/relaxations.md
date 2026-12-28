@@ -35,6 +35,7 @@ adds, changes or drops a relaxation.
 * [Observable state only at observable points](#observable-state-only-at-observable-points)
 * [The machine lock](#the-machine-lock)
 * [The VU's status flags](#the-vus-status-flags)
+* [Flush-to-zero tininess before vs after rounding](#flush-to-zero-tininess-before-vs-after-rounding)
 * [What is not relaxed](#what-is-not-relaxed)
 
 ## Summary
@@ -54,6 +55,7 @@ adds, changes or drops a relaxation.
 | Observable state at observable points | every recompiled guest | dead flags, fewer state writes | a fault or HLE reads exact state (guards) | in place (guards, dead fields) |
 | The machine lock | the HLE of the machines with host threads (PS3, Switch) | an uncontended call runs without the lock | ctil refuses the program; under contention the lock is taken | in place |
 | The VU's status flags | the PS2's VU1, HLE alone, while no loaded program reads status | no flags computed where MAC is dead too | a program that brings a reader finds only the sticky bits set since; a read through VU0's window stops the run; a saved state lacks the bits | in place (#4119) |
+| Flush-to-zero tininess before vs after rounding | HLE builds when guest and host `DEFFLOAT-MODE` `:ftz-tiny` differ (e.g. A64 on x86-64) | guest threads with `FPCR.FZ = 1` run native hardware FTZ+DAZ FP ops instead of interpreter fallbacks | a half-ULP result just below the smallest normal rounds up to the smallest normal instead of signed zero; MLE/LLE keep the exact interpreter path | in place |
 
 ## Code is read and execute only
 
@@ -388,6 +390,26 @@ read of status through VU0's window onto VU1's registers stops the run and says 
 the bits left out. `--exact vu-status` computes every flag for a run.
 
 **Status.** In progress (#4119).
+
+## Flush-to-zero tininess before vs after rounding
+
+**Weakening.** `ftz-tininess`, always (`src/core/weaken.lisp`): in an HLE build alone; MLE and LLE require
+an exact tininess match between guest and host `DEFFLOAT-MODE` (`:ftz-tiny`).
+
+**Assumed.** When a guest thread enables flush-to-zero (`:daz` and `:ftz` on the same control bit, such as
+A64 `FPCR.FZ`), no HLE program depends on the 1-ULP boundary where an unrounded result strictly below the
+smallest normal (`2^-126` in binary32, `2^-1022` in binary64) rounds up to the smallest normal under
+after-rounding tininess (x86-64 `MXCSR.FTZ|DAZ`) instead of flushing to signed zero under before-rounding
+tininess (A64 `FPCR.FZ`). On an A64 host both guest and host use `:before`, so no weakening is needed.
+
+**Buys.** Guest threads running with `FPCR.FZ = 1` execute native host vector/scalar FP instructions under
+hardware `FTZ|DAZ` instead of exiting the recompiler to the interpreter on every FP instruction.
+
+**If broken.** A value in the half-ULP band just below the smallest normal produces the smallest normal
+instead of signed zero on an after-rounding host. MLE and LLE builds keep the exact interpreter path when
+host tininess differs.
+
+**Status.** In place: dynamic host FTZ+DAZ mode in `src/rec/`.
 
 ## What is not relaxed
 

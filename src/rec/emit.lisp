@@ -282,20 +282,26 @@
 (defconstant +rec-max-insns+ 64)
 
 (declaim (type u8 *rec-chain* *rec-cell-per-inst* *rec-link-ways* *rec-space-cold-on* *rec-tcold-on*)
-         (type u32 *rec-cell-now* *rec-scold-n* *rec-tcold-n* *rec-fp-chain-word* *rec-fp-cur-word*)
+         (type u32 *rec-cell-now* *rec-scold-n* *rec-tcold-n* *rec-fp-chain-word* *rec-fp-cur-word*
+               *rec-fp-dyn-off* *rec-fp-dyn-bit* *rec-fp-dyn-word*)
          (type (simple-array u32 (64)) *rec-tcold-jmp* *rec-tcold-ret* *rec-tcold-idx* *rec-tcold-nbefore*
                *rec-tcold-vdirty* *rec-tcold-post-vdirty* *rec-tcold-pre-fp* *rec-tcold-post-fp*)
          (type (simple-array u64 (64)) *rec-tcold-pc* *rec-tcold-insn* *rec-tcold-step* *rec-tcold-dirty*
                *rec-tcold-post-dirty*)
          (type (simple-array u8 (64)) *rec-tcold-kind*))
 (defconstant +rec-fp-reset+ #xFFFFFFFF "host reset FP control mode (no non-reset chain mode active)")
-(define-tls *rec-fp-chain-word* *rec-fp-cur-word* *rec-tcold-n* *rec-tcold-on*
+(defconstant +rec-fp-dyn-ftz+ #xFFFFFFFE "dynamic host FP mode: reset when guest FZ=0, FTZ+DAZ when guest FZ=1")
+(define-tls *rec-fp-chain-word* *rec-fp-cur-word* *rec-fp-dyn-off* *rec-fp-dyn-bit* *rec-fp-dyn-word*
+            *rec-tcold-n* *rec-tcold-on*
             *rec-tcold-jmp* *rec-tcold-ret* *rec-tcold-idx* *rec-tcold-nbefore*
             *rec-tcold-vdirty* *rec-tcold-post-vdirty* *rec-tcold-pre-fp* *rec-tcold-post-fp*
             *rec-tcold-pc* *rec-tcold-insn* *rec-tcold-step* *rec-tcold-dirty* *rec-tcold-post-dirty*
             *rec-tcold-kind*)
 (defparameter *rec-fp-chain-word* +rec-fp-reset+ "host FP control word active at chain entry/exit (+REC-FP-RESET+: reset mode)")
 (defparameter *rec-fp-cur-word* +rec-fp-reset+ "host FP control word active at current emission point")
+(defparameter *rec-fp-dyn-off* 0 "context byte offset of guest FP control dword for +REC-FP-DYN-FTZ+")
+(defparameter *rec-fp-dyn-bit* 0 "single-bit mask of guest FZ flag inside context dword for +REC-FP-DYN-FTZ+")
+(defparameter *rec-fp-dyn-word* 0 "host FTZ+DAZ control word loaded when guest FZ bit is 1")
 (defparameter *rec-chain* 0 "1: the guest's blocks link their normal exits (hosts.lisp)")
 (defparameter *rec-link-ways* 1 "link cells per exit: 2 for two-way inline link cache, 1 for single-way")
 (defparameter *rec-cell-now* 0 "the link cell of the block being written (a local table's: its first)")
@@ -395,6 +401,8 @@
 (defun rec-seed-clear ()
   "invalidate cached verified seed guards in the current block"
   (setq *rec-seed-ok-n* 0)
+  (when (= *rec-fp-cur-word* +rec-fp-dyn-ftz+)
+    (rec-fp-restore-chain))
   nil)
 
 (defun rec-seed-ok-p (off mask exp)
@@ -1284,16 +1292,36 @@
    does: its callers are in the host's reset mode, and nothing in it loads another"
   (and (= *rec-aot* 0) (/= *rec-fp-chain-word* +rec-fp-reset+)))
 
+(declaim (notinline rec-fp-enter-dyn-ftz))
+(defun rec-fp-enter-dyn-ftz ()
+  "default no-op stub for hosts without dynamic FTZ+DAZ (redefined by define-rec-block-exit)"
+  nil)
+
 (defun rec-fp-ensure (word)
-  "ensure host FP control mode is WORD (+REC-FP-RESET+ for reset mode), emitting REC-FP-MODE-LOAD only on change"
+  "ensure host FP control mode is WORD (+REC-FP-RESET+ for reset, +REC-FP-DYN-FTZ+ for dynamic FTZ+DAZ),
+   emitting REC-FP-MODE-LOAD only on change"
   (declare (type u32 word))
   (when (= *rec-aot* 0)
     (let* ((rw (rec-fp-reset-word))
-           (target (if (or (= word +rec-fp-reset+) (= word rw)) +rec-fp-reset+ word)))
+           (target (cond ((= word +rec-fp-dyn-ftz+) +rec-fp-dyn-ftz+)
+                         ((or (= word +rec-fp-reset+) (= word rw)) +rec-fp-reset+)
+                         (t word))))
       (declare (type u32 rw target))
       (when (/= *rec-fp-cur-word* target)
-        (rec-fp-mode-load (if (= target +rec-fp-reset+) rw target))
+        (if (= target +rec-fp-dyn-ftz+)
+            (progn
+              (when (/= *rec-fp-cur-word* +rec-fp-reset+)
+                (rec-fp-mode-load rw))
+              (rec-fp-enter-dyn-ftz))
+            (rec-fp-mode-load (if (= target +rec-fp-reset+) rw target)))
         (setq *rec-fp-cur-word* target))))
+  nil)
+
+(defun rec-fp-ensure-dyn-ftz (off bit ftz-word)
+  "enter dynamic host FTZ+DAZ mode keyed on guest state bit ([ctx + OFF] & BIT) != 0 -> FTZ-WORD"
+  (declare (type u32 off bit ftz-word))
+  (setq *rec-fp-dyn-off* off *rec-fp-dyn-bit* bit *rec-fp-dyn-word* ftz-word)
+  (rec-fp-ensure +rec-fp-dyn-ftz+)
   nil)
 
 (defun rec-fp-restore-chain ()
@@ -1486,10 +1514,12 @@
    an instruction")
 
 (defun rec-trap-begin ()
-  "before a variant with trap conditions: every alias stored, as the
-   interpreter's way needs the state"
+  "before a variant with trap conditions: every alias stored and dynamic FTZ+DAZ left,
+   as the interpreter's way needs the state and reset FP control"
   (setq *rec-blk-inline-flush* 1 *rec-seed-ok-n* 0)
   (rec-flush-dirty)
+  (when (= *rec-fp-cur-word* +rec-fp-dyn-ftz+)
+    (rec-fp-restore-chain))
   nil)
 
 (defun rec-trap-join (slow insn step)
@@ -2007,6 +2037,7 @@
         (declare (type u64 pc) (type u32 n cost))
         (when (= *rec-aot-ended* 1)
           (return-from rec-emit-end-exit nil))
+        (rec-fp-restore-chain)
         (when (rec-self-loop-eligible-p pc n done cost)
           (rec-emit-self-loop-backedge n cost))
         (when (and (= *rec-sl-reg* 1) (= *rec-blk-self-loop* 1))
@@ -2025,7 +2056,6 @@
                  (rec-store-pc (rec-npc-off) pc)
                  (rec-npc-sync pc)))
         (cond ((= *rec-chain* 1)
-               (rec-fp-restore-chain)
                (let ((auto-known ,(if (rec-i386-p)
                                       nil
                                       '(and (= *rec-reg-secondary* 0) (= *rec-link-known* 0)
@@ -2043,6 +2073,14 @@
               ((= *rec-aot* 1) (rec-aot-end pc n))
               (t ,set-ret
                  (rec-emit-epilogue)))
+        nil)
+
+      (defun rec-fp-enter-dyn-ftz ()
+        "emit inline test of ([ctx + *rec-fp-dyn-off*] & *rec-fp-dyn-bit*): load *rec-fp-dyn-word* when set"
+        (let ((skip (rec-seed-check *rec-fp-dyn-off* *rec-fp-dyn-bit* *rec-fp-dyn-bit*)))
+          (declare (type u32 skip))
+          (rec-fp-mode-load *rec-fp-dyn-word*)
+          (rec-patch-rel32 skip))
         nil)
 
       (defun rec-emit-end-tail ()
@@ -2107,10 +2145,16 @@
       (defun rec-exit-with (n)
         "return the number of instructions run"
         (declare (type u32 n))
-        ,set-ret
-        (if (= *rec-aot* 1)
-            (rec-aot-emit-jump 0 6)
-            (rec-emit-jmp *rec-exit*)))
+        (let ((saved-fp *rec-fp-cur-word*))
+          (declare (type u32 saved-fp))
+          (when (and (= *rec-aot* 0) (/= saved-fp *rec-fp-chain-word*))
+            (rec-fp-restore-chain))
+          ,set-ret
+          (if (= *rec-aot* 1)
+              (rec-aot-emit-jump 0 6)
+              (rec-emit-jmp *rec-exit*))
+          (setq *rec-fp-cur-word* saved-fp))
+        nil)
 
       (defun rec-emit-fallback (pc i insn step &optional (leave 0))
         "guest instruction I of the block (at PC, the word INSN) through the interpreter: the state made exact,

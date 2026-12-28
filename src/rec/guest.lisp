@@ -935,7 +935,7 @@
                  own cell under rec-lock at commit); where npc differs the compare's jump lands after it"
                 (declare (type u64 target) (type u32 n cell))
                 (rec-flush-dirty)
-                (when (= *rec-chain* 1) (rec-fp-restore-chain))
+                (rec-fp-restore-chain)
                 (let ((other (rec-emit-pc-guard target)) (plain *rec-cell-now*))
                   (declare (type u32 other plain))
                   (setq *rec-npc-set* 0 *rec-cell-now* cell *rec-link-known* 1)

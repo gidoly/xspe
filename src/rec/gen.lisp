@@ -3629,11 +3629,105 @@
                ,root)
              ,(plan-temps plan :i64)))))
 
-  (defun seeded-emit (seeds emit)
+  (defun ftz-body-has-sym-p (x syms)
+    "T when tree X contains any symbol whose name matches one in SYMS."
+    (cond ((symbolp x) (and (member (symbol-name x) syms :test #'string-equal) t))
+          ((consp x) (or (ftz-body-has-sym-p (car x) syms)
+                         (ftz-body-has-sym-p (cdr x) syms)))
+          (t nil)))
+
+  (defun ftz-pure-move-body-p (x params)
+    "T when tile body X is a pure register/lane copy or width unwrap of PARAMS (no arithmetic/bitwise/branch)."
+    (cond ((symbolp x) (and (member x params) t))
+          ((and (consp x) (symbolp (car x))
+                (member (symbol-name (car x)) '("WRAP" "LDB" "BYTE" "VMAP" "PACK-LANES") :test #'string-equal))
+           (every (lambda (a) (or (integerp a) (keywordp a) (ftz-pure-move-body-p a params))) (cdr x)))
+          (t nil)))
+
+  (defun ftz-tile-equivariant-kind (op)
+    "Classify host tile OP for hardware FTZ+DAZ equivariance:
+     :fp when its DEFINSN body is a direct hardware FP arithmetic/convert/round op honoring MXCSR.FTZ|DAZ / FPCR.FZ;
+     :move when its body is a pure register/lane copy; NIL otherwise (bitwise/table/compare/minmax/repair/synthetic ops)."
+    (when (or (stringp op) (and (symbolp op) (not (keywordp op))))
+      (let* ((tile (and (fboundp 'tile-lookup) (tile-lookup op)))
+             (body (and tile (getf tile :body)))
+             (params (and tile (getf tile :params))))
+        (when body
+          (cond
+            ((ftz-body-has-sym-p body '("FMIN" "FMAX" "FMINNUM" "FMAXNUM" "IEEE-MINMAX"
+                                        "FEQ" "FLT" "FLE" "FUNORD" "IEEE-CMP"
+                                        "FREM" "IEEE-REM" "FROUND-PARTS" "IEEE-ROUND" "F16"))
+             nil)
+            ((ftz-body-has-sym-p body '("FADD" "FSUB" "FMUL" "FDIV" "FSQRT" "FFMA"
+                                        "FCVT" "FCVT-TO-INT" "INT-TO-F" "FROUND-INT"
+                                        "IEEE-ADD" "IEEE-SUB" "IEEE-MUL" "IEEE-DIV" "IEEE-SQRT"
+                                        "IEEE-FMA" "IEEE-CVT" "IEEE-TO-INT" "IEEE-FROM-INT" "IEEE-ROUND-INT"))
+             :fp)
+            ((ftz-pure-move-body-p body params)
+             :move)
+            (t nil))))))
+
+  (defun ftz-plan-equivariant-p (writes)
+    "T iff every write in WRITES is non-trapping and composed solely of leaves, pure moves, and at least one
+     proved FTZ+DAZ-equivariant hardware FP arithmetic/convert/round op (no bitwise/table/compare/minmax/repair)."
+    (let ((fp-n 0))
+      (labels ((ok-node (p)
+                 (cond ((atom p) t)
+                       ((member (car p) '(:leaf :const :field :imm)) t)
+                       ((eq (car p) :op)
+                        (let ((k (ftz-tile-equivariant-kind (second p))))
+                          (when (eq k :fp) (setq fp-n (+ fp-n 1)))
+                          (and k (every #'ok-node (cddddr p)))))
+                       (t nil))))
+        (and (consp writes)
+             (every (lambda (w)
+                      (and (not (and (consp (car w)) (eq (caar w) :trap)))
+                           (ok-node (cdr w))))
+                    writes)
+             (> fp-n 0)))))
+
+  (defun seeded-dyn-ftz-info (isa groups writes)
+    "When GROUPS is a single (slot . dword) seed group whose mask includes ISA's DEFFLOAT-MODE
+     single-bit FTZ+DAZ flag (expected 0), WRITES does not write the FP exception status slot,
+     every plan op in WRITES is proved FTZ+DAZ-equivariant, and the host ISA supports hardware
+     FTZ+DAZ (exact tininess match or core::ftz-tininess weakening), return (values fz-bit host-ftz-word);
+     else (values 0 0)."
+    (when (and isa (= (length groups) 1)
+               (fboundp 'rec-host-fp-mode-entry-bytes)
+               (> (rec-host-fp-mode-entry-bytes) 0)
+               (ftz-plan-equivariant-p writes))
+      (multiple-value-bind (fz-slot fz-pos guest-tiny exc-slot) (core:float-mode-ftz-daz-field isa)
+        (when (and fz-slot (integerp fz-pos))
+          (destructuring-bind ((slot . dword) mask expect) (first groups)
+            (let ((fz-bit (ash 1 (mod fz-pos 32))))
+              (when (and (core::same-name-p slot fz-slot)
+                         (= dword (floor fz-pos 32))
+                         (/= (logand mask fz-bit) 0)
+                         (= (logand expect fz-bit) 0)
+                         (or (null exc-slot)
+                             (not (some (lambda (w)
+                                          (and (member (caar w) '(:slot :field))
+                                               (core::same-name-p (cadar w) exc-slot)))
+                                        writes))))
+                (let ((hisa (cond ((fboundp 'rec-host-isa-sym) (rec-host-isa-sym))
+                                  (t (host-layer (rec-host-key) :isel-host)))))
+                  (when hisa
+                    (multiple-value-bind (ftz-word host-tiny)
+                        (core:float-mode-host-ftz-word hisa (rec-host-fp-reset-word))
+                      (when (and (/= ftz-word 0)
+                                 (or (and guest-tiny (eq guest-tiny host-tiny))
+                                     (and (core::weakening-counts-p 'core::ftz-tininess)
+                                          (progn (core:note-weakening 'core::ftz-tininess) t))))
+                        (return-from seeded-dyn-ftz-info (values fz-bit ftz-word))))))))))))
+    (values 0 0))
+
+  (defun seeded-emit (seeds emit &key isa writes mode-pre)
     "EMIT, a seeded variant's forms, behind the test of its seeds (emit.lisp,
      REC-SEED-CHECK and REC-SEED-JOIN): each (slot, dword) group tested as
-     ((dword & mask) == expect), sharing one interpreter fallback. The host's float mode of the plan is set in EMIT, not
-     before: where the fallback stands in line, the test and it run in the chain's mode"
+     ((dword & mask) == expect), sharing one interpreter fallback. MODE-PRE (the
+     plan's host float-mode prefix) is emitted behind the seed test directly
+     before EMIT (or replaced by REC-FP-ENSURE-DYN-FTZ when dynamic FTZ+DAZ is
+     active), so inline fallbacks and seed checks run in the chain's mode."
     (let ((sds (mapcar #'cdr seeds)) (groups nil))
       (dolist (sd sds)
         (destructuring-bind (slot pos width value) sd
@@ -3653,39 +3747,74 @@
       (setq groups (nreverse groups))
       (if (= (length groups) 1)
           (destructuring-bind ((slot . dword) mask expect) (first groups)
-            (let ((off-v (gensym "SOFF"))
-                  (slow (gensym "SLOW"))
-                  (tcold (gensym "TCOLD"))
-                  (pd (gensym "PD"))
-                  (pvd (gensym "PVD"))
-                  (pfp (gensym "PFP")))
-              `((let ((,off-v (+ (rec-state-off ,slot) ,(* 4 dword))))
-                  (declare (type u32 ,off-v))
-                  (if (and (= *rec-tcold-on* 1) (= *rec-aot* 0) (= *rec-slot-exit* 0)
-                           (rec-seed-ok-p ,off-v ,mask ,expect))
-                      (progn ,@emit)
-                      (let ((,tcold (if (and (= *rec-tcold-on* 1) (= *rec-aot* 0) (= *rec-slot-exit* 0)
-                                             (< (+ *rec-tcold-n* 3) 64))
-                                        1 0))
-                            (,pd 0) (,pvd 0) (,pfp 0))
-                        (declare (type u8 ,tcold) (type u64 ,pd) (type u32 ,pvd ,pfp))
-                        (if (= ,tcold 0)
-                            (progn
-                              (setq *rec-blk-inline-flush* 1)
-                              (rec-seed-clear)
-                              (rec-flush-dirty)
-                              (rec-fp-restore-chain))
-                            (rec-vslot-flush-range ,off-v 4))
-                        (setq ,pd *rec-dirty* ,pvd *rec-vdirty* ,pfp *rec-fp-cur-word*)
-                        (let ((,slow (rec-seed-check ,off-v ,mask ,expect)))
-                          (declare (type u32 ,slow))
-                          ,@emit
+            (let* ((off-v (gensym "SOFF"))
+                   (slow (gensym "SLOW"))
+                   (tcold (gensym "TCOLD"))
+                   (need-chk (gensym "NCHK"))
+                   (pd (gensym "PD"))
+                   (pvd (gensym "PVD"))
+                   (pfp (gensym "PFP")))
+              (multiple-value-bind (fz-bit ftz-word) (seeded-dyn-ftz-info isa groups writes)
+                (if (= fz-bit 0)
+                    `((let ((,off-v (+ (rec-state-off ,slot) ,(* 4 dword)))
+                            (,need-chk 1) (,tcold 0) (,pd 0) (,pvd 0) (,pfp 0) (,slow 0))
+                        (declare (type u32 ,off-v ,pvd ,pfp ,slow) (type u8 ,need-chk ,tcold) (type u64 ,pd))
+                        (when (and (= *rec-tcold-on* 1) (= *rec-aot* 0) (= *rec-slot-exit* 0)
+                                   (rec-seed-ok-p ,off-v ,mask ,expect))
+                          (setq ,need-chk 0))
+                        (when (/= ,need-chk 0)
+                          (setq ,tcold (if (and (= *rec-tcold-on* 1) (= *rec-aot* 0) (= *rec-slot-exit* 0)
+                                                (< (+ *rec-tcold-n* 3) 64))
+                                           1 0))
+                          (if (= ,tcold 0)
+                              (progn
+                                (setq *rec-blk-inline-flush* 1)
+                                (rec-seed-clear)
+                                (rec-flush-dirty)
+                                (rec-fp-restore-chain))
+                              (rec-vslot-flush-range ,off-v 4))
+                          (setq ,pd *rec-dirty* ,pvd *rec-vdirty* ,pfp *rec-fp-cur-word*
+                                ,slow (rec-seed-check ,off-v ,mask ,expect)))
+                        ,@mode-pre
+                        ,@emit
+                        (when (/= ,need-chk 0)
                           (if (= ,tcold 1)
                               (progn
                                 (rec-trap-queue ,slow insn ,(gen-step) ,pd ,pvd ,pfp 0)
                                 (when (and (= *rec-pred-uncond* 1) (= *rec-blk-region* 0))
                                   (rec-note-seed-ok ,off-v ,mask ,expect (- *rec-tcold-n* 1))))
-                              (rec-seed-join ,slow insn ,(gen-step))))))))))
+                              (rec-seed-join ,slow insn ,(gen-step))))))
+                    (let ((non-fz (logand mask (lognot fz-bit)))
+                          (dyn-on (gensym "DYN"))
+                          (eff-mask (gensym "EMSK")))
+                      `((let* ((,off-v (+ (rec-state-off ,slot) ,(* 4 dword)))
+                               (,dyn-on (if (and (= *rec-aot* 0) (= *rec-fp-chain-word* +rec-fp-reset+)) 1 0))
+                               (,eff-mask (if (/= ,dyn-on 0) ,non-fz ,mask))
+                               (,need-chk (if (= ,eff-mask 0) 0 1))
+                               (,tcold 0) (,pd 0) (,pvd 0) (,pfp 0) (,slow 0))
+                          (declare (type u32 ,off-v ,eff-mask ,pvd ,pfp ,slow)
+                                   (type u8 ,dyn-on ,need-chk ,tcold) (type u64 ,pd))
+                          (when (/= ,need-chk 0)
+                            (setq ,tcold (if (and (= *rec-tcold-on* 1) (= *rec-aot* 0) (= *rec-slot-exit* 0)
+                                                  (< (+ *rec-tcold-n* 3) 64))
+                                             1 0))
+                            (if (= ,tcold 0)
+                                (progn
+                                  (setq *rec-blk-inline-flush* 1)
+                                  (rec-seed-clear)
+                                  (rec-flush-dirty)
+                                  (rec-fp-restore-chain))
+                                (rec-vslot-flush-range ,off-v 4))
+                            (setq ,pd *rec-dirty* ,pvd *rec-vdirty* ,pfp *rec-fp-cur-word*
+                                  ,slow (rec-seed-check ,off-v ,eff-mask ,expect)))
+                          (if (/= ,dyn-on 0)
+                              (rec-fp-ensure-dyn-ftz ,off-v ,fz-bit ,ftz-word)
+                              ,(if mode-pre `(progn ,@mode-pre) nil))
+                          ,@emit
+                          (when (/= ,need-chk 0)
+                            (if (= ,tcold 1)
+                                (rec-trap-queue ,slow insn ,(gen-step) ,pd ,pvd ,pfp 0)
+                                (rec-seed-join ,slow insn ,(gen-step)))))))))))
           (let ((slows (loop repeat (length groups) collect (gensym "SLOW")))
                 (done (gensym "DONE")))
             `((progn
@@ -3696,6 +3825,7 @@
                             for ((slot . dword) mask expect) in groups
                             collect `(,s (rec-seed-check (+ (rec-state-off ,slot) ,(* 4 dword)) ,mask ,expect)))
                   (declare (type u32 ,@slows))
+                  ,@mode-pre
                   ,@emit
                   (setq *rec-aot-in-frame-store* 1)
                   (rec-flush-dirty)
@@ -4002,7 +4132,12 @@
                                       (fold-gw (and can-fold (fourth add-imm)))
                                       (fold-rz (and can-fold (fifth add-imm)))
                                       (fold-wz (and can-fold (sixth add-imm)))
-                                      (body (if seeds (seeded-emit seeds (append mode-pre emit)) (append mode-pre emit)))
+                                      (body (if seeds
+                                                (seeded-emit seeds emit
+                                                             :isa (insn-isa insn)
+                                                             :writes (third v)
+                                                             :mode-pre mode-pre)
+                                                (append mode-pre emit)))
                                       (writes-slot (or (some (lambda (w) (member (caar w) '(:slot :field))) (third v))
                                                        (and fallback
                                                             (some (lambda (w) (member (caar w) '(:slot :field)))
@@ -4064,7 +4199,13 @@
                                                           (when (and (integerp vt-need) (> vt-need 0))
                                                             `((rec-vtemps-fit-p ,vt-need)))))
                                       (seeds (variant-seed-tests (insn-isa insn) v))
-                                      (mode-pre (gen-variant-mode-prefix v)))
+                                      (mode-pre (gen-variant-mode-prefix v))
+                                      (body (if seeds
+                                                (seeded-emit seeds emit
+                                                             :isa (insn-isa insn)
+                                                             :writes (third v)
+                                                             :mode-pre mode-pre)
+                                                (append mode-pre emit))))
                                  `((and ,@fit-guards ,@(variant-cond-guards v))
                                    (let ,(mapcar (lambda (v) `(,(car v) 0)) vars)
                                      (declare ,@(mapcar (lambda (v) `(type ,(cdr v) ,(car v))) vars)
@@ -4072,7 +4213,7 @@
                                      (rec-begin-insn)
                                      ,@(first ordered)
                                      ,@(and (variant-vec-p v) '((rec-vec-begin)))
-                                     ,@(if seeds (seeded-emit seeds (append mode-pre emit)) (append mode-pre emit))
+                                     ,@body
                                      ,@(second ordered))
                                    t)))))
              (t nil)))))))

@@ -1230,9 +1230,9 @@
          (declare (type u64 n))
          (if (> n +rec-max-insns+) +rec-max-insns+ n)))))
 
-(declaim (type (simple-array u32 (#.+rec-max-insns+)) *rec-prefix-jump* *rec-prefix-ran* *rec-prefix-vdirty*)
+(declaim (type (simple-array u32 (#.+rec-max-insns+)) *rec-prefix-jump* *rec-prefix-ran* *rec-prefix-vdirty* *rec-prefix-fp*)
          (type (simple-array u64 (#.+rec-max-insns+)) *rec-prefix-pc* *rec-prefix-dirty*))
-(define-tls *rec-prefix-jump* *rec-prefix-ran* *rec-prefix-pc* *rec-prefix-dirty* *rec-prefix-vdirty*)
+(define-tls *rec-prefix-jump* *rec-prefix-ran* *rec-prefix-pc* *rec-prefix-dirty* *rec-prefix-vdirty* *rec-prefix-fp*)
 (defparameter *rec-prefix-jump* (make-array +rec-max-insns+ :element-type 'u32 :initial-element 0)
   "each prefix exit's test: where its jump's displacement ends")
 (defparameter *rec-prefix-ran* (make-array +rec-max-insns+ :element-type 'u32 :initial-element 0)
@@ -1243,6 +1243,8 @@
   "the aliases written and not stored there (*rec-dirty*)")
 (defparameter *rec-prefix-vdirty* (make-array +rec-max-insns+ :element-type 'u32 :initial-element 0)
   "the vector aliases written and not stored there (*rec-vdirty*)")
+(defparameter *rec-prefix-fp* (make-array +rec-max-insns+ :element-type 'u32 :initial-element 0)
+  "the host FP control state there (*rec-fp-cur-word*)")
 
 (defun rec-prefix-check (at i)
   "before instruction I of the block (I > 0), at guest address AT: the host's test of the instructions the block may
@@ -1254,7 +1256,8 @@
           (aref *rec-prefix-ran* k) i
           (aref *rec-prefix-pc* k) at
           (aref *rec-prefix-dirty* k) *rec-dirty*
-          (aref *rec-prefix-vdirty* k) *rec-vdirty*)
+          (aref *rec-prefix-vdirty* k) *rec-vdirty*
+          (aref *rec-prefix-fp* k) *rec-fp-cur-word*)
     (setq *rec-prefix-n* (+ k 1)))
   nil)
 
@@ -1263,8 +1266,10 @@
    npc the address of the instruction it leaves before, the instructions before it run"
   (dotimes (k *rec-prefix-n*)
     (rec-patch-rel32 (aref *rec-prefix-jump* k))
-    (setq *rec-dirty* (aref *rec-prefix-dirty* k) *rec-vdirty* (aref *rec-prefix-vdirty* k))
+    (setq *rec-dirty* (aref *rec-prefix-dirty* k) *rec-vdirty* (aref *rec-prefix-vdirty* k)
+          *rec-fp-cur-word* (aref *rec-prefix-fp* k))
     (rec-flush-dirty)
+    (rec-fp-restore-chain)
     (rec-store-pc (rec-pc-off) (aref *rec-prefix-pc* k))
     (rec-store-pc (rec-npc-off) (aref *rec-prefix-pc* k))
     (rec-exit-with (aref *rec-prefix-ran* k)))
@@ -1283,9 +1288,9 @@
   nil)
 
 (defun rec-prefix-stub-bytes ()
-  "the most bytes one prefix exit's stub takes: at most 15 a form, the aliases' and the vector aliases' stores, pc
-   and npc (two forms each), the count and the jump"
-  (* 15 (+ *rec-nalias* *rec-valias-n* 6)))
+  "the most bytes one prefix exit's stub takes: at most 15 a form, the aliases' and the vector aliases' stores,
+   FP mode restore, pc and npc (two forms each), the count and the jump"
+  (* 15 (+ *rec-nalias* *rec-valias-n* 7)))
 
 (defun rec-translate-key (pc key &optional (drop 1))
   "translate the block at guest address PC, in the guest's mode KEY (its
@@ -1371,10 +1376,11 @@
             (setq cell (if (or known (/= *rec-link-ways* 2)) (rec-new-cell) (rec-new-cell-pair)))
             (when known (setq *rec-cells-once* 1))))
         (setq *rec-cell-now* (if (= cell +code-full+) 0 cell) *rec-native-before* (logcount mask) *rec-blk-hook* first-hook)
-        (rec-emit-end at n end-pc (rec-chain-cost pc n)))
+        (rec-emit-end-exit at n end-pc (rec-chain-cost pc n)))
       (when (and (= *rec-chain* 1) (/= cell +code-full+))
         (host-code-link-probe-set cell *rec-exit-probes*))
       (rec-prefix-stubs)
+      (rec-emit-end-tail)
       ;; one thread: a block that does not fit drops the others, and goes in; a linking one takes a cell again,
       ;; the drop giving the one its code names to the next block
       (let ((slot (rec-commit-block key n entry mask cell)))

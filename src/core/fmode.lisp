@@ -140,6 +140,47 @@
           (t nil))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(float-mode-ftz-daz-field float-mode-host-ftz-word) :core))
+
+(defun float-mode-ftz-daz-field (isa &optional name)
+  "When ISA's DEFFLOAT-MODE declares :control (slot ...), :daz (pos), and :ftz (pos) on the same single
+   control bit POS of SLOT with signed-zero FTZ (:ftz-sign nil) and non-trapping DAZ (:daz-otherwise nil),
+   return (values slot pos ftz-tiny exc-slot); else (values nil nil nil nil)."
+  (let* ((m (float-mode isa name))
+         (ctrl (getf m :control))
+         (daz (getf m :daz))
+         (ftz (getf m :ftz))
+         (exc (getf m :exceptions)))
+    (if (and (consp ctrl) (symbolp (car ctrl))
+             (consp daz) (= (length daz) 1) (integerp (first daz))
+             (consp ftz) (= (length ftz) 1) (integerp (first ftz))
+             (= (first daz) (first ftz))
+             (null (getf m :ftz-sign))
+             (null (getf m :daz-otherwise)))
+        (values (car ctrl) (first daz) (getf m :ftz-tiny) (and (consp exc) (getf exc :slot)))
+        (values nil nil nil nil))))
+
+(defun float-mode-host-ftz-word (isa reset-word &optional name)
+  "When host ISA's DEFFLOAT-MODE declares both :daz (dpos) and :ftz (fpos) as single control bits
+   with signed-zero FTZ (:ftz-sign nil) and non-trapping DAZ (:daz-otherwise nil),
+   return (values (logior reset-word (ash 1 dpos) (ash 1 fpos)) ftz-tiny); else (values 0 nil)."
+  (let* ((want (if (symbolp isa) (symbol-name isa) ""))
+         (entry (find-if (lambda (m)
+                           (and (string-equal (symbol-name (first m)) want)
+                                (or (null name) (eq (second m) name))))
+                         (reverse *float-modes*)))
+         (m (cddr entry))
+         (daz (getf m :daz))
+         (ftz (getf m :ftz)))
+    (if (and (consp daz) (= (length daz) 1) (integerp (first daz)) (<= 0 (first daz) 31)
+             (consp ftz) (= (length ftz) 1) (integerp (first ftz)) (<= 0 (first ftz) 31)
+             (null (getf m :ftz-sign))
+             (null (getf m :daz-otherwise)))
+        (values (logior reset-word (ash 1 (first daz)) (ash 1 (first ftz)))
+                (getf m :ftz-tiny))
+        (values 0 nil))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *grv-float-model* :exact "the build's float model: :exact or :unsafe (XSPE_FLOAT_MODEL)")
 
   (defun fp-fmt-bits (fmt)

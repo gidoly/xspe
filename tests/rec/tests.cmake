@@ -1266,6 +1266,23 @@ foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space gen merge 
 endforeach()
 xspe_eval_test(rec_unitreg ${rec_unitreg_lisp} ${CMAKE_CURRENT_LIST_DIR}/unitreg.lisp)
 
+# dynamic host FTZ+DAZ mode for guest FPCR.FZ=1 executed natively on x86-64
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    set(rec_fp_ftz_regmap)
+    xspe_rec_auto_regmap(rec_fp_ftz_regmap "${rec_auto_gen}" a64 x86)
+    xspe_lower_run(rec_fp_ftz rec_fp_ftz NO_ECL
+        ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/a64hle.lisp ${XSPE_A64_EL0} ${XSPE_X86_BUILD}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+        ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/regmap.lisp ${rec_fp_ftz_regmap}
+        ${PROJECT_SOURCE_DIR}/src/rec/hosts.lisp ${PROJECT_SOURCE_DIR}/src/rec/emit.lisp
+        ${PROJECT_SOURCE_DIR}/src/rec/emitcore.lisp
+        ${PROJECT_SOURCE_DIR}/src/isa/x86/shortwords.lisp ${PROJECT_SOURCE_DIR}/src/rec/emitx86.lisp
+        ${PROJECT_SOURCE_DIR}/src/rec/vec.lisp ${PROJECT_SOURCE_DIR}/src/rec/space.lisp
+        ${PROJECT_SOURCE_DIR}/src/rec/gen.lisp ${PROJECT_SOURCE_DIR}/src/rec/merge.lisp
+        ${PROJECT_SOURCE_DIR}/src/rec/genx86.lisp
+        ${PROJECT_SOURCE_DIR}/src/rec/guest.lisp ${CMAKE_CURRENT_LIST_DIR}/fp_ftz.lisp)
+endif()
+
 if(NOT "ppc" IN_LIST XSPE_GUESTS)
     return()
 endif()
