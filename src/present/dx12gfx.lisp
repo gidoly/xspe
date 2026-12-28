@@ -284,9 +284,13 @@
         (let ((dst (texcache-image iv)))
           (declare (type u32 dst))
           (when (/= dst 0)
-            (multiple-value-bind (n gh any-attached)
-                (texcache-rt-overlay-plan iv gfx gva host-dxf w h layers levels layer-stride size
-                                          *gfx-rt-mip-offs* (gfx-rt-mip-offs-count) look-gen)
+            (let ((compat-dxf (cond ((= host-dxf (dx12-value "DXGI_FORMAT_R16_UNORM")) (dx12-value "DXGI_FORMAT_D16_UNORM"))
+                                    ((= host-dxf (dx12-value "DXGI_FORMAT_R32_FLOAT")) (dx12-value "DXGI_FORMAT_D32_FLOAT"))
+                                    (t 0))))
+              (declare (type u32 compat-dxf))
+              (multiple-value-bind (n gh any-attached)
+                  (texcache-rt-overlay-plan iv gfx gva host-dxf w h layers levels layer-stride size
+                                            *gfx-rt-mip-offs* (gfx-rt-mip-offs-count) look-gen compat-dxf)
               (declare (type u32 n) (type u64 gh) (type u8 any-attached))
               (when (> n 0)
                 (when (or (/= any-attached 0) (/= gh (texcache-rt-gen iv)))
@@ -310,7 +314,7 @@
                   (texcache-set-rt-gen iv (if (/= any-attached 0) 0 gh))
                   (texcache-clear-dirty iv))
                 (setq *texcache-rt-ov-attached* any-attached)
-                (return-from present-dx12gfx-rt-overlay-tex dst))))))))
+                (return-from present-dx12gfx-rt-overlay-tex dst)))))))))
   0)
 
 (defun present-dx12gfx-bump-sync (&optional (s *dx12gfx*))

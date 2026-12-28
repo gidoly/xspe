@@ -4182,9 +4182,15 @@ void CTIL_N(host_dx12p_copy_image_mip)(uint32_t dst_image, uint32_t dst_level, u
 	dst_levels = dst->levels ? dst->levels : 1u;
 	dst_layers = dst->layers ? dst->layers : 1u;
 	if (!dst->res || !src->res || lv >= dst_levels || ly >= dst_layers ||
-	    width > src->w || height > src->h ||
-	    src->is_depth != dst->is_depth || src->fmt != dst->fmt)
+	    width > src->w || height > src->h)
 		return;
+	{
+		int depth_alias = src->is_depth && !dst->is_depth &&
+			((src->fmt == DXGI_FORMAT_D16_UNORM && dst->fmt == DXGI_FORMAT_R16_UNORM) ||
+			 (src->fmt == DXGI_FORMAT_D32_FLOAT && dst->fmt == DXGI_FORMAT_R32_FLOAT));
+		if (!depth_alias && (src->is_depth != dst->is_depth || src->fmt != dst->fmt))
+			return;
+	}
 	dw = dst->w >> lv;
 	if (!dw)
 		dw = 1u;

@@ -443,6 +443,10 @@ static struct {
 	VkBuffer ssbo_buf;
 	VkDeviceMemory ssbo_mem;
 	uint32_t ssbo_size;
+	/* lazy device-local scratch buffer for GPU depth-to-color image-mip alias copies (sized from P.cap) */
+	VkBuffer depth_copy_buf;
+	VkDeviceMemory depth_copy_mem;
+	uint32_t depth_copy_size;
 	/* CPU-cached scratch for texture staging when up_cached == 0 (avoids scattered WC writes & HIC WC reads) */
 	uint8_t *tex_cpu_buf;
 	uint32_t tex_cpu_cap;
@@ -3559,6 +3563,9 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 		    VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
 		    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.ssbo_buf, &P.ssbo_mem, NULL) == 0)
 		P.ssbo_size = P.cap.ssbo;
+	P.depth_copy_buf = VK_NULL_HANDLE;
+	P.depth_copy_mem = VK_NULL_HANDLE;
+	P.depth_copy_size = 0;
 #ifdef PRESENT_WINDOW
 	if (P.window) {
 		const char *mode = CTIL_N(setting)("PRESENT_MODE");
@@ -3638,6 +3645,15 @@ open_fail_1:
 			P.ssbo_mem = VK_NULL_HANDLE;
 		}
 		P.ssbo_size = 0;
+		if (P.depth_copy_buf) {
+			vkDestroyBuffer(P.dev, P.depth_copy_buf, NULL);
+			P.depth_copy_buf = VK_NULL_HANDLE;
+		}
+		if (P.depth_copy_mem) {
+			vkFreeMemory(P.dev, P.depth_copy_mem, NULL);
+			P.depth_copy_mem = VK_NULL_HANDLE;
+		}
+		P.depth_copy_size = 0;
 		destroy_image(&P.out);
 	{
 		uint32_t si;
@@ -3753,6 +3769,15 @@ void CTIL_N(host_vkp_close)(void)
 		P.ssbo_mem = VK_NULL_HANDLE;
 	}
 	P.ssbo_size = 0;
+	if (P.depth_copy_buf) {
+		vkDestroyBuffer(P.dev, P.depth_copy_buf, NULL);
+		P.depth_copy_buf = VK_NULL_HANDLE;
+	}
+	if (P.depth_copy_mem) {
+		vkFreeMemory(P.dev, P.depth_copy_mem, NULL);
+		P.depth_copy_mem = VK_NULL_HANDLE;
+	}
+	P.depth_copy_size = 0;
 	if (P.recs_buf) {
 		vkDestroyBuffer(P.dev, P.recs_buf, NULL);
 		vkFreeMemory(P.dev, P.recs_mem, NULL);
@@ -6948,8 +6973,7 @@ uint32_t CTIL_N(host_vkp_copy_image_mip)(uint32_t dst, uint32_t dst_level, uint3
 	s = &P.img[src - 1];
 	d = &P.img[dst - 1];
 	if (lv >= (d->levels ? d->levels : 1u) || ly >= (d->layers ? d->layers : 1u) ||
-	    width > s->width || height > s->height ||
-	    s->depth != d->depth || s->format != d->format)
+	    width > s->width || height > s->height)
 		return 0;
 	dw = d->width >> lv;
 	if (!dw)
@@ -6958,6 +6982,72 @@ uint32_t CTIL_N(host_vkp_copy_image_mip)(uint32_t dst, uint32_t dst_level, uint3
 	if (!dh)
 		dh = 1u;
 	if (width > dw || height > dh)
+		return 0;
+	if (s->depth && !d->depth &&
+	    ((s->format == VK_FORMAT_D16_UNORM && d->format == VK_FORMAT_R16_UNORM) ||
+	     (s->format == VK_FORMAT_D32_SFLOAT && d->format == VK_FORMAT_R32_SFLOAT))) {
+		uint32_t bpp = s->format == VK_FORMAT_D16_UNORM ? 2u : 4u;
+		uint64_t need = (uint64_t)width * (uint64_t)height * (uint64_t)bpp;
+		VkImageLayout prev_s = s->layout;
+		VkBufferImageCopy bic_s, bic_d;
+		VkBufferMemoryBarrier bb;
+		if (!P.depth_copy_buf) {
+			uint32_t cap = (uint32_t)vkp_less(P.cap.writeback, P.cap.chunk);
+			if (cap == 0 ||
+			    make_buffer_in(cap, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+				    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.depth_copy_buf, &P.depth_copy_mem, NULL) != 0)
+				return 0;
+			P.depth_copy_size = cap;
+		}
+		if (need == 0 || need > (uint64_t)P.depth_copy_size)
+			return 0;
+		CTIL_N(host_vkp_image_use)(src, 2);
+		CTIL_N(host_vkp_image_use)(dst, 3);
+		flush_img_barriers(P.cb[P.slot]);
+		memset(&bic_s, 0, sizeof bic_s);
+		bic_s.bufferOffset = 0;
+		bic_s.imageSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+		bic_s.imageSubresource.mipLevel = 0;
+		bic_s.imageSubresource.baseArrayLayer = 0;
+		bic_s.imageSubresource.layerCount = 1;
+		bic_s.imageExtent.width = width;
+		bic_s.imageExtent.height = height;
+		bic_s.imageExtent.depth = 1;
+		vkCmdCopyImageToBuffer(P.cb[P.slot], s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+			P.depth_copy_buf, 1, &bic_s);
+		memset(&bb, 0, sizeof bb);
+		bb.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+		bb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		bb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+		bb.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		bb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		bb.buffer = P.depth_copy_buf;
+		bb.offset = 0;
+		bb.size = need;
+		vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0, 0, NULL, 1, &bb, 0, NULL);
+		memset(&bic_d, 0, sizeof bic_d);
+		bic_d.bufferOffset = 0;
+		bic_d.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		bic_d.imageSubresource.mipLevel = lv;
+		bic_d.imageSubresource.baseArrayLayer = ly;
+		bic_d.imageSubresource.layerCount = 1;
+		bic_d.imageExtent.width = width;
+		bic_d.imageExtent.height = height;
+		bic_d.imageExtent.depth = 1;
+		vkCmdCopyBufferToImage(P.cb[P.slot], P.depth_copy_buf, d->image,
+			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bic_d);
+		bb.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+		bb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0, 0, NULL, 1, &bb, 0, NULL);
+		if (prev_s != VK_IMAGE_LAYOUT_UNDEFINED && prev_s != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL) {
+			barrier(P.cb[P.slot], s->image, s->format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, prev_s);
+			s->layout = prev_s;
+		}
+		return 1;
+	}
+	if (s->depth != d->depth || s->format != d->format)
 		return 0;
 	CTIL_N(host_vkp_image_use)(src, 2);
 	CTIL_N(host_vkp_image_use)(dst, 3);

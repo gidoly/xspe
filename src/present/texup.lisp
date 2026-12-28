@@ -485,9 +485,13 @@
         (let ((dst (texcache-image iv)))
           (declare (type u32 dst))
           (when (/= dst 0)
-            (multiple-value-bind (n gh any-attached)
-                (texcache-rt-overlay-plan iv gfx taddr host-vkf w h layers levels layer-stride total-bytes
-                                          *gfx-rt-mip-offs* (gfx-rt-mip-offs-count) look-gen)
+            (let ((compat-vkf (cond ((= host-vkf (vk-value VK_FORMAT_R16_UNORM)) (vk-value VK_FORMAT_D16_UNORM))
+                                    ((= host-vkf (vk-value VK_FORMAT_R32_SFLOAT)) (vk-value VK_FORMAT_D32_SFLOAT))
+                                    (t 0))))
+              (declare (type u32 compat-vkf))
+              (multiple-value-bind (n gh any-attached)
+                  (texcache-rt-overlay-plan iv gfx taddr host-vkf w h layers levels layer-stride total-bytes
+                                            *gfx-rt-mip-offs* (gfx-rt-mip-offs-count) look-gen compat-vkf)
               (declare (type u32 n) (type u64 gh) (type u8 any-attached))
               (when (> n 0)
                 (dotimes (k n)
@@ -528,7 +532,7 @@
                   (texcache-set-rt-gen iv (if (/= any-attached 0) 0 gh))
                   (texcache-clear-dirty iv))
                 (setq *texcache-rt-ov-attached* any-attached)
-                (return-from present-tex-rt-overlay (values 1 dst)))))))))
+                (return-from present-tex-rt-overlay (values 1 dst))))))))))
   (values 0 0))
 
 (defun present-vk-tex-find (p gva code w h depth-or-layers levels layout tile-key pitch total-bytes)

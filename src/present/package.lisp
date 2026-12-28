@@ -47,7 +47,7 @@
     #:+texcache-entries+ #:texcache-hash #:texcache-set-hash #:texcache-check-serial
     #:texcache-set-check-serial #:texcache-invalidate #:texcache-rt-gen #:texcache-set-rt-gen
     #:texcache-nonrt-hash #:texcache-set-nonrt-hash #:texcache-seed-nonrt-hash #:present-guest-bytes-hash
-    #:texcache-probe #:texcache-rt-overlay-plan #:*texcache-rt-ov-attached*
+    #:texcache-probe #:texcache-rt-overlay-plan #:*texcache-rt-ov-attached* #:*texcache-rt-ov-alias*
     #:texcache-dirty-lo #:texcache-dirty-hi #:texcache-clear-dirty #:texcache-mark-dirty
     #:texcache-dirty-row-band
     #:texcache-pitch-find #:texcache-pitch-alloc #:texcache-pitch-drop
