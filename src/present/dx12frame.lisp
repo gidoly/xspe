@@ -248,6 +248,7 @@
         (pr-dyn-ib-valid p) 0
         (pr-dyn-rt-valid p) 0)
   (present-dyn-hint-reset)
+  (present-units-bind-invalidate)
   nil)
 
 (defmacro +present-cbufcache-cap+ () 512)
@@ -440,6 +441,7 @@
       (host-write-string " times a render target was not made for want of a Direct3D 12 format")
       (host-newline))
     (when (= (pr-open p) 1)
+      (present-units-bind-invalidate)
       (present-gpu-close p)
       (present-wpg-set-hw 0)
       (present-pair-reset)
@@ -2470,6 +2472,10 @@
        (unit-srvs (make-array ,+present-tex-units+ :element-type 'u32 :initial-element 0) :type (simple-array u32 (,+present-tex-units+)))
        (unit-smps (make-array ,+present-tex-units+ :element-type 'u32 :initial-element 0) :type (simple-array u32 (,+present-tex-units+)))
        (unit-mask 0 :type u32)
+       (bound-cmd 0 :type u64)
+       (bound-mask 0 :type u32)
+       (bound-srvs (make-array ,+present-tex-units+ :element-type 'u32 :initial-element 0) :type (simple-array u32 (,+present-tex-units+)))
+       (bound-smps (make-array ,+present-tex-units+ :element-type 'u32 :initial-element 0) :type (simple-array u32 (,+present-tex-units+)))
        (null-img (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
        (null-srv (make-array 20 :element-type 'u32 :initial-element 0) :type (simple-array u32 (20)))
        (null-smp (make-array 3 :element-type 'u32 :initial-element 0) :type (simple-array u32 (3)))
@@ -2784,6 +2790,7 @@
         (setf (aref (pu-srv-id c) i) 0 (aref (pu-srv-image c) i) 0 (aref (pu-srv-key c) i) 0
               (aref (pu-srv-fmt c) i) 0 (aref (pu-srv-vtype c) i) 0
               (aref (pu-srv-map c) i) 0 (aref (pu-srv-levels c) i) 0))))
+  (present-units-bind-invalidate)
   (present-tmemo-invalidate)
   nil)
 
@@ -3726,6 +3733,7 @@
       (let ((cmd (if (/= (pr-cmd p) 0) (pr-cmd p) (present-frame p))))
         (declare (type u64 cmd))
         (when (= cmd 0) (return-from present-compute-dispatch 0))
+        (present-units-bind-invalidate)
         (host-dx12-cmd-set-compute-root-signature cmd rs)
         (host-dx12-cmd-set-pipeline-state cmd pso)
         (dotimes (b 8)
@@ -3798,11 +3806,47 @@
             (pu-unit-mask c) (if (= srv 0) (logand (pu-unit-mask c) (lognot (ash 1 u))) (logior (pu-unit-mask c) (ash 1 u))))))
   nil)
 
-(defun present-bind-units ()
-  "the bound texture units recorded for the draw"
+(defun present-units-bind-invalidate ()
+  "Invalidate cached graphics texture-unit root bindings so the next draw re-emits host-dx12p-bind-textures."
   (let ((c *present-units*))
-    (unless (= (pu-unit-mask c) 0)
-      (host-dx12p-bind-textures (pu-unit-mask c) (pu-unit-srvs c) (pu-unit-smps c))))
+    (setf (pu-bound-cmd c) 0
+          (pu-bound-mask c) 0))
+  nil)
+
+(defun present-bind-units ()
+  "Record the bound texture units for the draw, skipping host-dx12p-bind-textures when (cmd, mask, srvs[], smps[]) is unchanged."
+  (let* ((c *present-units*)
+         (mask (pu-unit-mask c)))
+    (declare (type u32 mask))
+    (unless (= mask 0)
+      (let* ((cmd (pr-cmd *present*))
+             (srvs (pu-unit-srvs c))
+             (smps (pu-unit-smps c))
+             (bsrvs (pu-bound-srvs c))
+             (bsmps (pu-bound-smps c))
+             (same (if (and (/= cmd 0) (= cmd (pu-bound-cmd c)) (= mask (pu-bound-mask c))) 1 0)))
+        (declare (type u64 cmd) (type u8 same))
+        (when (= same 1)
+          (let ((m mask) (u 0))
+            (declare (type u32 m u))
+            (loop while (/= m 0) do
+              (when (/= (logand m 1) 0)
+                (when (or (/= (aref srvs u) (aref bsrvs u))
+                          (/= (aref smps u) (aref bsmps u)))
+                  (setq same 0)
+                  (return)))
+              (setq m (ash m -1) u (+ u 1)))))
+        (when (= same 0)
+          (host-dx12p-bind-textures mask srvs smps)
+          (let ((m mask) (u 0))
+            (declare (type u32 m u))
+            (loop while (/= m 0) do
+              (when (/= (logand m 1) 0)
+                (setf (aref bsrvs u) (aref srvs u)
+                      (aref bsmps u) (aref smps u)))
+              (setq m (ash m -1) u (+ u 1))))
+          (setf (pu-bound-cmd c) cmd
+                (pu-bound-mask c) mask)))))
   nil)
 
 (defun present-dx12-snaps-reset ()
@@ -3959,7 +4003,8 @@
                         (let ((new-sv (if (= sv img) snap (present-srv-clone sv snap))))
                           (declare (type u32 new-sv))
                           (when (= new-sv 0) (return-from present-uav-srv-resolve 0))
-                          (setf (aref (pu-unit-srvs c) u) new-sv))))))))))))
+                          (setf (aref (pu-unit-srvs c) u) new-sv)
+                          (present-units-bind-invalidate))))))))))))
     1))
 
 (defun present-uav-srv-conflict-p (sm)
@@ -4959,6 +5004,7 @@
               (pr-dyn-dbias-valid p) 0
               (pr-dyn-strip-cut-valid p) 0)
         (present-cbuf-reset-bound)
+        (present-units-bind-invalidate)
         (host-dx12-cmd-set-graphics-root-signature cmd (pr-root-sig p))
         (host-dx12-cmd-set-pipeline-state cmd pso))
       pso))))
@@ -5144,6 +5190,7 @@
                 (gfx-put-4x32 present-put32 uoff w0 w1 0 0)
                 (host-dx12-cmd-copy-buffer-region cmd uav 0 (host-dx12p-upload-buffer 0) uoff 256)
                 (tr "D3D12_RESOURCE_STATE_COPY_DEST" "D3D12_RESOURCE_STATE_UNORDERED_ACCESS")
+                (present-units-bind-invalidate)
                 (host-dx12-cmd-set-compute-root-signature cmd rs)
                 (host-dx12-cmd-set-pipeline-state cmd pso)
                 (host-dx12-cmd-set-compute-root-unordered-access-view cmd 0 (host-dx12-resource-gpu-virtual-address uav))

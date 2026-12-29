@@ -842,6 +842,68 @@
                                               (/= (gfx-win-wb-gen) gen0))
                                    (error "dx12_compute_win: (16h) partial copy failure did not bump gfx-win-wb-gen"))))
                           (setf (symbol-function 'host-dx12p-copy-ssbo) orig-copy))))))))
+          ;; 17. DX12 texture-bind deduplication + invalidation (incl. compute transition) & active CB clamping
+          (let ((bind-calls 0)
+                (orig-bind (symbol-function 'host-dx12p-bind-textures)))
+            (unwind-protect
+                 (progn
+                   (setf (symbol-function 'host-dx12p-bind-textures)
+                         (lambda (mask srvs smps)
+                           (declare (ignore mask srvs smps))
+                           (incf bind-calls)
+                           nil))
+                   (present-frame p)
+                   (present-units-unbind)
+                   (present-units-bind-invalidate)
+                   (present-unit-bind 0 101 201)
+                   (present-unit-bind 2 102 202)
+                   (present-bind-units)
+                   (unless (= bind-calls 1)
+                     (error "dx12_compute_win: (17a) initial bind-units did not emit (calls=~D)" bind-calls))
+                   ;; Identical bindings on same cmd must deduplicate (0 extra host-dx12p-bind-textures calls)
+                   (present-bind-units)
+                   (unless (= bind-calls 1)
+                     (error "dx12_compute_win: (17b) identical bind-units was not deduplicated (calls=~D)" bind-calls))
+                   ;; Changing sampler invalidates dedup and re-emits
+                   (present-unit-bind 2 102 203)
+                   (present-bind-units)
+                   (unless (= bind-calls 2)
+                     (error "dx12_compute_win: (17c) sampler change did not re-emit (calls=~D)" bind-calls))
+                   ;; present-units-bind-invalidate (compute/root-sig transition) forces re-emit
+                   (present-units-bind-invalidate)
+                   (present-bind-units)
+                   (unless (= bind-calls 3)
+                     (error "dx12_compute_win: (17d) bind-invalidate did not force re-emit (calls=~D)" bind-calls))
+                   ;; present-invalidate-dyn-state (frame-begin/flush) forces re-emit
+                   (present-invalidate-dyn-state p)
+                   (present-bind-units)
+                   (unless (= bind-calls 4)
+                     (error "dx12_compute_win: (17e) invalidate-dyn-state did not force re-emit (calls=~D)" bind-calls))
+                   ;; Active CB clamping: only active bits in mask0/mask1/gs-mask are clamped
+                   (let ((g (make-gfx))
+                         (clamp-hits 0))
+                     (setf (gfx-ref g constant-buffer 0 address) #x100000
+                           (gfx-ref g constant-buffer 0 size) 4096
+                           (gfx-ref g constant-buffer 5 address) #x110000
+                           (gfx-ref g constant-buffer 5 size) 4096
+                           (gfx-ref g constant-buffer 72 address) #x120000
+                           (gfx-ref g constant-buffer 72 size) 4096
+                           (gfx-ref g constant-buffer 54 address) #x130000
+                           (gfx-ref g constant-buffer 54 size) 4096)
+                     (labels ((va-ok (a) (/= a 0))
+                              (clamp-cb (a sz) (declare (ignore a)) (incf clamp-hits) (min sz 1024)))
+                       (present-dx12gfx-bind-constants p g 90 18 1 1 72 va-ok clamp-cb 1 54))
+                     (unless (and (= clamp-hits 3)
+                                  (= (gfx-ref g constant-buffer 0 size) 1024)
+                                  (= (gfx-ref g constant-buffer 72 size) 1024)
+                                  (= (gfx-ref g constant-buffer 54 size) 1024)
+                                  (= (gfx-ref g constant-buffer 5 size) 4096))
+                       (error "dx12_compute_win: (17f) active CB clamp mismatch (hits=~D s0=~D s72=~D s54=~D s5=~D)"
+                              clamp-hits (gfx-ref g constant-buffer 0 size) (gfx-ref g constant-buffer 72 size)
+                              (gfx-ref g constant-buffer 54 size) (gfx-ref g constant-buffer 5 size)))))
+              (setf (symbol-function 'host-dx12p-bind-textures) orig-bind)
+              (present-units-unbind)
+              (present-units-bind-invalidate)))
           (setf (symbol-function 'present-guest-put) orig-gp)
           (gfx-win-wb-reset)
           (present-stage-invalidate)

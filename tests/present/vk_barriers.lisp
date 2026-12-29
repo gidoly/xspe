@@ -78,6 +78,25 @@
     (vkb-check "vk wait (exec-only) count==2" *vkr-barriers-wait* 2)
     (vkb-check "vk elided count==1 (pull->pull)" *vkr-barriers-elided* 1))
 
+  ;; 4. present-draw-fit-attr-offsets fast-skip when all enabled attrs fit within max-lim
+  (let ((p *present*)
+        (g (make-gfx)))
+    (setf (gfx-ref g vertex-binding count) 4
+          (gfx-ref g vertex-attribute 0 enable) 1
+          (gfx-ref g vertex-attribute 0 binding) 0
+          (gfx-ref g vertex-attribute 0 offset) 16
+          (gfx-ref g vertex-attribute 1 enable) 1
+          (gfx-ref g vertex-attribute 1 binding) 1
+          (gfx-ref g vertex-attribute 1 offset) 64)
+    (unless (= (present-draw-fit-attr-offsets p g) 0)
+      (error "present_vk_barriers: (4a) fit-attr-offsets failed on in-range offsets"))
+    ;; Out-of-range offset with no staged buffer must still enter slow path and return 3
+    (setf (gfx-ref g vertex-attribute 0 offset) #x7FFFFFFF
+          (gfx-ref g vertex-buffer 0 buffer) 0
+          (aref (pr-vb-staged p) 0) 0)
+    (unless (= (present-draw-fit-attr-offsets p g) 3)
+      (error "present_vk_barriers: (4b) fit-attr-offsets did not refuse out-of-range offset")))
+
   (vkb-check "total failures" *vkb-fail* 0)
   (when (/= *vkb-fail* 0)
     (error "present_vk_barriers: ~D checks failed" *vkb-fail*))

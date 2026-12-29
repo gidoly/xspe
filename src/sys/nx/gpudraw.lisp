@@ -1269,6 +1269,9 @@
     present:present-wb-to-wmem)
   nil)
 
+(declaim (type (unsigned-byte 64) *mx-vk-bloom-pass-serial*))
+(defparameter *mx-vk-bloom-pass-serial* 0)
+
 (defun mx-vk-note-target-writes (p clear)
   "bump write generation and record layout/span of every active attachment image in present:*rtcache*: after a clear (CLEAR 1),
    which writes the depth target whatever the depth test's state says, or a draw (0)"
@@ -1277,11 +1280,13 @@
     (declare (ignore active))
     (when (= clear 1) (setq written (/= (logand (gfx-ref *mx-gfx* clear aspects) 6) 0)))
     (present:present-note-target-writes p *mx-gfx* mx-vk-valid-va-p isel:mxgfx-texfmt-bytes isel:mxgfx-target-span written))
-  (let* ((gfx *mx-gfx*)
+  (let* ((ps (present:pr-pass-serial p))
+         (gfx *mx-gfx*)
          (pw (gfx-ref gfx pass width))
          (ph (gfx-ref gfx pass height)))
-    (declare (type (unsigned-byte 32) pw ph))
-    (when (and (> pw 0) (> ph 0))
+    (declare (type (unsigned-byte 64) ps) (type (unsigned-byte 32) pw ph))
+    (when (and (> pw 0) (> ph 0) (or (= ps 0) (/= ps *mx-vk-bloom-pass-serial*)))
+      (setq *mx-vk-bloom-pass-serial* ps)
       (dotimes (c (min 8 (gs color-target count)))
         (let ((addr (gfx-ref gfx attachment c address))
               (fmt (gs color-target c format)))
@@ -1323,6 +1328,8 @@
   "before mx-vk-data: determine eligible FS corner slots -> mask, and refresh any needed target crop copies.
    Units 0 to 15 have a corner slot in the program's key and the data block; a corner on 16 to 19 is always a copy"
   (declare (type present:present p) (type (unsigned-byte 32) ch e0 capable))
+  (when (= (present:rtcache-occupied-p) 0)
+    (return-from mx-vk-prepare-draw 0))
   (let ((mask 0) (gfx *mx-gfx*))
     (declare (type (unsigned-byte 32) mask))
     (dotimes (u 32)
@@ -2346,7 +2353,8 @@
   (setq *mx-zpass-n* 0)
   (present:present-query-marks-reset)
   (present:present-query-pred-open)
-  (setq *mx-vk-cond-up-stamp* 0)
+  (setq *mx-vk-cond-up-stamp* 0
+        *mx-vk-bloom-pass-serial* 0)
   (setq *mx-zpass-used* 0 *mx-zpass-missed* 0)
   (setq present:*progs-verbose* (if (>= lib:*fmt-verbose* 2) 1 0)
         *mx-vk-corner-in-place* 0 *mx-vk-corner-copy* 0 *mx-vk-fs-corner* 0 *mx-vk-fixed-data* 0 *mx-vk-data-at* 0)
@@ -2395,7 +2403,8 @@
   (mx-bl-detile-close p)
   (present:texdec-close p)
   (present:present-query-pred-close p)
-  (setq *mx-vk-cond-up-stamp* 0)
+  (setq *mx-vk-cond-up-stamp* 0
+        *mx-vk-bloom-pass-serial* 0)
   (present:idxrepack-close p)
   (mx-wpg-close)
   (mx-gpuown-release-all)
