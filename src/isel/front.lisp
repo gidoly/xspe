@@ -1244,10 +1244,9 @@
                         ;; which changes alter the effects: only where sets of them are tried
                         (when (> most 1)
                           (cond ((eq assume base) (setq base-effects effects))
-                                ;; a single's change is its first assumption (GUEST-VARIANT-ASSUMPTIONS)
-                                ((or (not (equal effects base-effects))
-                                     (and (listp combine)
-                                          (some (lambda (set) (member (caar assume) set)) combine)))
+                                ((and (regs-single-diff-p assume base)
+                                      (or (not (equal effects base-effects))
+                                          (and (listp combine) (some (lambda (set) (member (caar assume) set)) combine))))
                                  (unless (eq effects :fail)
                                    (push (cons (car assume) effects) single-effects))
                                  (when (or (not (eq effects :fail)) (eq base-effects :fail))

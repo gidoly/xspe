@@ -206,7 +206,6 @@ these, which another ISA can use:
 |---|---|
 | `replicate` | a field of WIDTH bits repeated through W bits (the Sail's Replicate) |
 | `xreg`, `set-x` | register 31 as a zero register in some operand places only: `reg0` tests register 0 |
-| `extend-reg`'s sign extension | `sext` of a width known only at run time |
 | `bit-mask`'s rotation | `rotr` of a width known only at run time (DecodeBitMasks' element) |
 | EXTR's two words | ctil does not lower a shift of a 128-bit value by a run-time amount, so EXTR joins the two words' parts instead of shifting Rn:Rm (a ctil gap, not a missing form) |
 
