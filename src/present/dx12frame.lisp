@@ -2402,15 +2402,19 @@
                        (if (or (= uav-ok 0)
                                (and (= *present-so-active* 1) (/= *present-gfx-uav-mask* 0))
                                (and (= *present-so-active* 1)
-                                    (= (host-dx12p-so-bind (aref *present-so-buf* 0) (aref *present-so-buf* 1)
-                                                           (aref *present-so-buf* 2) (aref *present-so-buf* 3)
-                                                           *present-so-param-off*)
-                                       0))
+                                    (progn
+                                      (present-units-bind-invalidate)
+                                      (= (host-dx12p-so-bind (aref *present-so-buf* 0) (aref *present-so-buf* 1)
+                                                             (aref *present-so-buf* 2) (aref *present-so-buf* 3)
+                                                             *present-so-param-off*)
+                                         0)))
                                (and (/= *present-gfx-uav-mask* 0)
                                     (or (/= (present-uav-srv-conflict-p (logand *present-gfx-uav-mask* #xFF)) 0)
-                                        (= (host-dx12p-gfx-bind-uavs (logand *present-gfx-uav-mask* #xFF)
-                                                                     *present-cs-uav-imgs* *present-cs-uav-dims*)
-                                           0))))
+                                        (progn
+                                          (present-units-bind-invalidate)
+                                          (= (host-dx12p-gfx-bind-uavs (logand *present-gfx-uav-mask* #xFF)
+                                                                       *present-cs-uav-imgs* *present-cs-uav-dims*)
+                                             0)))))
                            (progn (maybe-prof-dispatch-skip 5) (values 5 img))
                            (if (= (present-draw-call g (gfx-ref g draw count) (max 1 (gfx-ref g draw instances))
                                                      (gfx-ref g draw first) (gfx-ref g draw first-instance)
@@ -2632,6 +2636,7 @@
   (present-dx12-snaps-close)
   (present-dx12-null-reset)
   (present-tmemo-invalidate)
+  (present-units-bind-invalidate)
   nil)
 
 (declaim (type gfx *present-dx12-null-gfx*))
@@ -2792,6 +2797,7 @@
               (aref (pu-srv-map c) i) 0 (aref (pu-srv-levels c) i) 0))))
   (present-units-bind-invalidate)
   (present-tmemo-invalidate)
+  (present-units-bind-invalidate)
   nil)
 
 (defun present-srv (image format view-type mapping levels)
@@ -2821,7 +2827,8 @@
           (pu-srv-ht-remove c slot (aref (pu-srv-image c) slot) (aref (pu-srv-key c) slot))
           (host-dx12p-srv-free (aref (pu-srv-id c) slot))
           ;; its number is the next view's: who remembers it would sample another texture
-          (present-tmemo-invalidate))
+          (present-tmemo-invalidate)
+          (present-units-bind-invalidate))
         (setf (aref (pu-srv-image c) slot) image (aref (pu-srv-key c) slot) key (aref (pu-srv-id c) slot) id
               (aref (pu-srv-fmt c) slot) format (aref (pu-srv-vtype c) slot) view-type
               (aref (pu-srv-map c) slot) mapping (aref (pu-srv-levels c) slot) levels
@@ -2862,7 +2869,8 @@
           (unless (= (aref (pu-smp-id c) slot) 0)
             (pu-smp-ht-remove c slot (aref (pu-smp-key c) slot))
             (host-dx12p-sampler-free (aref (pu-smp-id c) slot))
-            (present-tmemo-invalidate))
+            (present-tmemo-invalidate)
+            (present-units-bind-invalidate))
           (setf (aref (pu-smp-key c) slot) key (aref (pu-smp-id c) slot) id
                 (pu-smp-next c) (mod (+ slot 1) (+present-samplers+)))
           (pu-smp-ht-insert c slot key))

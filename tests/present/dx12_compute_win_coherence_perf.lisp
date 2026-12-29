@@ -879,9 +879,22 @@
                    (present-bind-units)
                    (unless (= bind-calls 4)
                      (error "dx12_compute_win: (17e) invalidate-dyn-state did not force re-emit (calls=~D)" bind-calls))
-                   ;; Active CB clamping: only active bits in mask0/mask1/gs-mask are clamped
+                   ;; present-units-reset invalidates bound-cmd cache so recycled SRV/sampler IDs re-emit
+                   (present-units-reset)
+                   (present-unit-bind 0 101 201)
+                   (present-unit-bind 2 102 203)
+                   (present-bind-units)
+                   (unless (= bind-calls 5)
+                     (error "dx12_compute_win: (17e2) present-units-reset did not force re-emit (calls=~D)" bind-calls))
+                   ;; present-srvs-drop invalidates bound-cmd cache so freed/recycled SRV IDs re-emit
+                   (present-srvs-drop 1)
+                   (present-bind-units)
+                   (unless (= bind-calls 6)
+                     (error "dx12_compute_win: (17e3) present-srvs-drop did not force re-emit (calls=~D)" bind-calls))
+                   ;; Active CB clamping: only active bits in mask0/mask1/gs-mask are clamped, and masks evaluate once
                    (let ((g (make-gfx))
-                         (clamp-hits 0))
+                         (clamp-hits 0)
+                         (mask-evals 0))
                      (setf (gfx-ref g constant-buffer 0 address) #x100000
                            (gfx-ref g constant-buffer 0 size) 4096
                            (gfx-ref g constant-buffer 5 address) #x110000
@@ -892,14 +905,19 @@
                            (gfx-ref g constant-buffer 54 size) 4096)
                      (labels ((va-ok (a) (/= a 0))
                               (clamp-cb (a sz) (declare (ignore a)) (incf clamp-hits) (min sz 1024)))
-                       (present-dx12gfx-bind-constants p g 90 18 1 1 72 va-ok clamp-cb 1 54))
+                       (present-dx12gfx-bind-constants p g 90 18
+                                                       (progn (incf mask-evals) 1)
+                                                       (progn (incf mask-evals) 1)
+                                                       72 va-ok clamp-cb
+                                                       (progn (incf mask-evals) 1) 54))
                      (unless (and (= clamp-hits 3)
+                                  (= mask-evals 3)
                                   (= (gfx-ref g constant-buffer 0 size) 1024)
                                   (= (gfx-ref g constant-buffer 72 size) 1024)
                                   (= (gfx-ref g constant-buffer 54 size) 1024)
                                   (= (gfx-ref g constant-buffer 5 size) 4096))
-                       (error "dx12_compute_win: (17f) active CB clamp mismatch (hits=~D s0=~D s72=~D s54=~D s5=~D)"
-                              clamp-hits (gfx-ref g constant-buffer 0 size) (gfx-ref g constant-buffer 72 size)
+                       (error "dx12_compute_win: (17f) active CB clamp mismatch (hits=~D evals=~D s0=~D s72=~D s54=~D s5=~D)"
+                              clamp-hits mask-evals (gfx-ref g constant-buffer 0 size) (gfx-ref g constant-buffer 72 size)
                               (gfx-ref g constant-buffer 54 size) (gfx-ref g constant-buffer 5 size)))))
               (setf (symbol-function 'host-dx12p-bind-textures) orig-bind)
               (present-units-unbind)
