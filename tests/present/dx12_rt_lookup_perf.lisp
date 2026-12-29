@@ -395,7 +395,7 @@
                     (texcache-clear-dirty slot))
                   ;; > 4 MiB empty-dirty skip-upload must NOT seed nonrt-hash (unverified bytes).
                   (let* ((big-base #x92000000)
-                         (big-stride #x280000)
+                         (big-stride #x900000)
                          (big-size (* 2 big-stride))
                          (big-slot (texcache-find big-base #x18167 256 256 1 1 0 1 512 big-size)))
                     (texcache-set-image big-slot htex)
