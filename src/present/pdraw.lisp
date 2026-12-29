@@ -1124,6 +1124,8 @@
       (return-from present-draw (present-draw-skip p 3)))
     (present-so-sync-barriers p gfx)
     (when (= (present-pass p gfx) 0) (return-from present-draw (present-draw-skip p 1)))
+    (when (or (= (pr-cb p) 0) (/= (pr-uploads p) up-gen))
+      (return-from present-draw (present-draw-skip p 2)))
     ;; kept draw resolve (ScarletNX#3173: hold the kept resolve by its entry's real key)
     (let ((key (present-draw-key p gfx vs fs tcs tes)) (pipeline 0))
       (declare (type u64 key pipeline))

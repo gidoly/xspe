@@ -1955,9 +1955,20 @@
                   (return-from mx-vk-draw (mx-vk-unshaded p 2))
                   (progn
                     (setq *mx-3d-dyn-dirty* 63)
-                    (when (= (mx-vk-cov-draw p ch vs fs) 1)
-                      (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))
-                      (mx-vk-note-target-writes p 0))))
+                    (let ((cov-up-gen (present:pr-uploads p))
+                          (ok (mx-vk-cov-draw p ch vs fs)))
+                      (declare (type (unsigned-byte 32) cov-up-gen) (type (unsigned-byte 8) ok))
+                      ;; If a scratch-target LRU eviction inside present-cov-draw flushed the frame,
+                      ;; re-stage MX-VK-DATA + units in the new frame and retry once.
+                      (when (and (= ok 0) (/= (present:pr-uploads p) cov-up-gen))
+                        (present:present-frame p)
+                        (present:present-texpart-invalidate)
+                        (when (= (mx-vk-data-and-units p ch) 0)
+                          (setq *mx-3d-dyn-dirty* 63
+                                ok (mx-vk-cov-draw p ch vs fs))))
+                      (when (= ok 1)
+                        (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))
+                        (mx-vk-note-target-writes p 0)))))
               (progn
                 (let* ((so-on (mx-vk-so-prepare p ch *mx-gfx*))
                        (fs-mask (if no-fs 0 (aref *mx-vk-mask* 1)))

@@ -1274,6 +1274,8 @@
       (unless (= depth 0) (setq any 1)))
     (when (= (pr-cb p) 0)
       (present-frame p))
+    (when (= (pr-cb p) 0)
+      (return-from present-pass 0))
     (dotimes (i 8)
       (let ((img (aref want i)) (bad 0))
         (declare (type u32 img) (type u1 bad))
@@ -1476,6 +1478,8 @@
       ;; if another target set has a pending clear, materialize it first
       (when (= (pr-cb p) 0)
         (present-frame p))
+      (when (= (pr-cb p) 0)
+        (return-from present-try-defer-clear 0))
       (when (= (pr-pclear-valid p) 1)
         (let ((match (if (and (= (pr-pclear-count p) n) (= (pr-pclear-depth p) depth)
                               (= (pr-pclear-w p) w) (= (pr-pclear-h p) h) (= (pr-pclear-layers p) layers))
