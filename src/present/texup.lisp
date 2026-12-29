@@ -241,7 +241,8 @@
 (defparameter *present-srgb-target-said* 0 "1 when it was said")
 (defun present-resolve-tex-format (p code taddr image srgb-flag d24s8-alias-p)
   "Resolve Vulkan format for guest texture format CODE at TADDR / IMAGE with SRGB-FLAG and optional
-   D24S8-ALIAS-P (1 allows aliasing a D24_UNORM_S8_UINT render target) -> (values vkf depth has-stencil)."
+   D24S8-ALIAS-P (1 allows aliasing a D24_UNORM_S8_UINT or promoted D32_SFLOAT_S8_UINT render target)
+   -> (values vkf depth has-stencil)."
   (declare (type present p) (type u32 code image) (type u64 taddr) (type u8 srgb-flag d24s8-alias-p))
   (let* ((vkf0 (vk-format-of code :texture))
          (vkf1 (if (/= vkf0 0) vkf0 (vk-decode-format-of code)))
@@ -251,7 +252,10 @@
          (srgb-cand (if (/= srgb-flag 0) (vk-srgb-format vkf1) 0))
          (srgb (if (and (/= srgb-cand 0) (or (= target 0) (/= image rt-img) (= tvkf srgb-cand))) srgb-cand 0))
          (vkf2 (if (/= srgb 0) srgb vkf1))
-         (vkf (if (and (= d24s8-alias-p 1) (= tvkf (vk-value VK_FORMAT_D24_UNORM_S8_UINT))) tvkf vkf2))
+         (vkf (if (and (= d24s8-alias-p 1)
+                       (or (= tvkf (vk-value VK_FORMAT_D24_UNORM_S8_UINT))
+                           (= tvkf (vk-value VK_FORMAT_D32_SFLOAT_S8_UINT))))
+                  tvkf vkf2))
          (depth (vk-depth-format-p vkf))
          (has-stencil (or (= vkf (vk-value VK_FORMAT_D24_UNORM_S8_UINT))
                           (= vkf (vk-value VK_FORMAT_D32_SFLOAT_S8_UINT)))))
@@ -383,7 +387,9 @@
              (rh (aref (pr-target-height p) (- target 1)))
              (rlayers (aref (pr-target-layers p) (- target 1)))
              (tvkf (present-surface-vk-format (aref (pr-target-format p) (- target 1))))
-             (depth-alias (or (and (= d24s8-alias-p 1) (= tvkf (vk-value VK_FORMAT_D24_UNORM_S8_UINT)))
+             (depth-alias (or (and (= d24s8-alias-p 1)
+                                   (or (= tvkf (vk-value VK_FORMAT_D24_UNORM_S8_UINT))
+                                       (= tvkf (vk-value VK_FORMAT_D32_SFLOAT_S8_UINT))))
                               (and (= tvkf (vk-value VK_FORMAT_D32_SFLOAT))
                                    (or (= host-vkf (vk-value VK_FORMAT_R32_SFLOAT))
                                        (= host-vkf (vk-value VK_FORMAT_D32_SFLOAT_S8_UINT))))
