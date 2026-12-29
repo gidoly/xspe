@@ -69,6 +69,7 @@
     #:host-mtlp-compute-dispatch-tg
     #:host-mtlp-compute-end #:host-mtlp-read-texture #:host-mtlp-upload-texture #:host-mtlp-blit-image-rect #:host-mtlp-detile-copy
     #:present-copy-image-rect #:present-mtl-detile-copy #:present-mtl-texdec-dispatch
+    #:present-mtl-null-unit #:present-mtl-null-reset
     #:host-mtl-4-render-command-encoder-draw-primitives-indirect
     #:host-mtl-4-render-command-encoder-draw-indexed-primitives-indirect
     ;; texture cache (texcache.lisp)

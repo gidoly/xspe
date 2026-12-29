@@ -123,6 +123,8 @@ xspe_eval_test(present_vk_cost_hook ${XSPE_CORE} ${XSPE_SPIRV}
     ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_cost_hook.lisp)
 # Vk descriptor bind deduplication in vkcache.lisp
 xspe_eval_test(present_vk_desc_dedup ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_desc_dedup.lisp)
+# Vulkan 1x1 null texture fallback pool and present-close cleanup (vkcache.lisp)
+xspe_eval_test(present_vk_null_unit ${XSPE_CORE} ${present_t}/pdrawfmt.lisp ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT} ${present_t}/vknull.lisp)
 # O(1) presenter pipeline HT, target MRU, and paircache view/texture HT lookup, eviction, and retirement parity
 xspe_eval_test(present_o1_caches ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/o1_caches.lisp)
 # deterministic perf-regression benchmarks (fast standalone CTest targets under label 'perf', zero GPU required)
@@ -1081,6 +1083,8 @@ set_tests_properties(present_pcraster PROPERTIES TIMEOUT 2400)
 xspe_eval_test(present_dx12_trace ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/dx12trace.lisp)
 xspe_eval_test(present_dx12_skip_units ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/dx12_skip_units.lisp)
 xspe_eval_test(present_dx12_refusal ${XSPE_CORE} ${present_t}/texrefmt.lisp ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/dx12_refusal.lisp)
+# DX12 1x1 null texture fallback pool and present-close cleanup (dx12frame.lisp)
+xspe_eval_test(present_dx12_null_unit ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/dx12null.lisp)
 # DX12 staged-buffer cache, cbuf dedup/continuation/elision, and dynamic-state dirty bitmask parity
 xspe_eval_test(present_dx12_opt_parity ${XSPE_CORE} ${present_t}/mtlvfmt.lisp ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/dx12_opt_parity.lisp)
 # DX12 optional dynamic-state ops (CommandList1/8/9), PSO-key masking, and DX12_OFF fallback

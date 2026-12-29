@@ -87,6 +87,7 @@
     #:present-blit-needs-srgb-preserve-p #:present-format-compare-p #:present-vertex-format #:present-surface-format
     #:present-tex-image-bytes #:present-tex-image-transform #:present-tex-decode-format #:present-tex-decode-bytes
     #:present-tex-set-unit #:present-draw-unit-quad #:present-vkcache-sampler-store
+    #:present-vk-null-unit #:present-vk-null-reset
     #:present-target-crop #:present-vkcache-set-unit
     #:present-vkcache-stage-alive-p #:present-vkcache-pin-stage #:present-vkcache-bind #:present-vkcache-invalidate-binds #:present-tex-caches-close
     #:present-cb-table-bytes #:present-gcn-data-bytes #:present-gcn-data-bytes-for

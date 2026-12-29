@@ -200,6 +200,7 @@
       (unless (= (pr-fs-lib p) 0) (host-mtlp-release (pr-fs-lib p)))
       (unless (= (pr-arg-table p) 0) (host-mtlp-release (pr-arg-table p)))
       (unless (= (pr-arg-table-vs p) 0) (host-mtlp-release (pr-arg-table-vs p)))
+      (present-mtl-null-reset)
       (host-mtlp-close)
       (return-from present-open -3))
     (setf (pr-open p) 1)
@@ -333,6 +334,7 @@
       (unless (= (pr-arg-table-vs p) 0)
         (host-mtlp-release (pr-arg-table-vs p))
         (setf (pr-arg-table-vs p) 0))
+      (present-mtl-null-reset)
       (host-mtlp-close)
       (present-targets-reset p)
       (rtcache-reset)
@@ -1485,6 +1487,16 @@
   (declare (type present p) (type u64 pso) (type u32 gx gy gz) (values u32))
   (declare (ignore p pso gx gy gz))
   0)
+
+(defun present-mtl-null-reset ()
+  "No-op until Metal present.m supports typed texture views for null texture fallbacks (UNVERIFIED on Apple Silicon HW)."
+  nil)
+
+(defun present-mtl-null-unit (p u dim arrayed shadow num-kind)
+  "Refuse null texture fallback on Metal (returns 7) until present.m supports typed texture views and zero-initialized null samplers (UNVERIFIED on Apple Silicon HW)."
+  (declare (type present p) (type u32 u) (type u8 dim arrayed shadow num-kind)
+           (ignore p u dim arrayed shadow num-kind))
+  7)
 
 (defparameter *present-mtl-rt-3d-comp-refused* 0)
 (declaim (type u8 *present-mtl-rt-3d-comp-refused*))

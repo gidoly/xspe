@@ -1346,8 +1346,12 @@
 (defun mx-vk-unit-numeric-kind (p ch stage entry u word)
   "numeric kind of unit U's texture view without modifying *MX-GFX*: 0 float/norm/depth, 1 UINT/stencil, 2 SINT"
   (declare (type present:present p) (type (unsigned-byte 32) ch entry u word) (type (unsigned-byte 8) stage))
-  (when (logtest (ldb (byte 8 16) word) core::+shade-sample-raw+)
-    (return-from mx-vk-unit-numeric-kind 1))
+  (let ((flags (ldb (byte 8 16) word)))
+    (declare (type (unsigned-byte 32) flags))
+    (when (logtest flags core::+shade-sample-raw+)
+      (return-from mx-vk-unit-numeric-kind 1))
+    (when (logtest flags +shade-sample-shadow+)
+      (return-from mx-vk-unit-numeric-kind 0)))
   (let* ((tic (logand (mx-unit-handle ch stage entry u word) #xFFFFF))
          (tkey (logior tic (ash ch 20)))
          (mframe (present:texcache-submit-epoch (wrap 32 (present:pr-frames p)) *mx-jobs*))
@@ -1375,6 +1379,10 @@
   (mx-pack-stage-tex-key (stage u word (present::progs-unit entry u) 32 mx-vk-stage-unit-range)
     (mx-vk-unit-numeric-kind p ch stage entry u word)))
 
+(declaim (type (unsigned-byte 32) *mx-vk-null-unbound* *mx-vk-null-mismatch*))
+(defparameter *mx-vk-null-unbound* 0)
+(defparameter *mx-vk-null-mismatch* 0)
+
 (defun mx-vk-unit (p ch stage entry u word)
   "unit U for the module's WORD (PROGS-UNIT's) of program ENTRY (STAGE): its view, sampler and layout in
    *MX-VK-UNITS* -> 0, or the draw's reason (7)"
@@ -1401,9 +1409,17 @@
           (present:texcache-pin-image rimg)
           (present:present-tex-set-unit u rview rsmp rimg)
           (return-from mx-vk-unit 0))))
-    (let ((image (mx-vk-texture-at p ch u handle corner (if (logtest flags core::+shade-sample-raw+) 1 0))))
-      (declare (type (unsigned-byte 32) image))
-      (when (= image 0) (return-from mx-vk-unit 7))
+    (let* ((raw-p (if (logtest flags core::+shade-sample-raw+) 1 0))
+           (image (mx-vk-texture-at p ch u handle corner raw-p)))
+      (declare (type (unsigned-byte 8) raw-p) (type (unsigned-byte 32) image))
+      (when (= image 0)
+        (setq *mx-vk-null-unbound* (+ *mx-vk-null-unbound* 1))
+        (return-from mx-vk-unit
+          (present:present-vk-null-unit p u dim (if arrayed 1 0) (if shadow 1 0)
+                                        (if (or (= stage (gfx-code shade-stage compute))
+                                                (and (= stage (gfx-code shade-stage fragment)) (>= u 16)))
+                                            0
+                                            (if (/= raw-p 0) 1 (mx-vk-unit-numeric-kind p ch stage entry u word))))))
       (let* ((code (gs texture u format))
              (comps (logand (mx-texfmt-gpu code) #x7F))
              (target (mx-vk-target-at p (gs texture u address))))
@@ -1420,7 +1436,16 @@
             (declare (type (unsigned-byte 8) int-p kind))
             (cond ((or (and shadow (or (/= int-p 0) srgb-p (not (present:present-format-compare-p vkf))))
                        (not (isel:mxgfx-unit-dim-ok-p d3 is-cube is-array dim arrayed)))
-                   7)
+                   (when (= *mx-vk-null-mismatch* 0)
+                     (host-write-string "mx-vk: substituting 1x1 null texture on mismatched sampled unit")
+                     (host-newline))
+                   (setq *mx-vk-null-mismatch* (+ *mx-vk-null-mismatch* 1))
+                   (setf (gs texture u address) 0)
+                   (present:present-vk-null-unit p u dim (if arrayed 1 0) (if shadow 1 0)
+                                                 (if (or (= stage (gfx-code shade-stage compute))
+                                                         (and (= stage (gfx-code shade-stage fragment)) (>= u 16)))
+                                                     0
+                                                     (if (/= raw-p 0) 1 (mx-vk-unit-numeric-kind p ch stage entry u word)))))
                   (t
                    (unless (= target 0)
                      (let ((rt-image (aref (present:pr-target-image p) (- target 1)))
