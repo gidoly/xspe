@@ -36,6 +36,8 @@
 struct vt_pic {
 	CVPixelBufferRef pb;
 	int64_t pts;
+	uint32_t width;
+	uint32_t height;
 };
 
 struct vt_stream {
@@ -49,7 +51,7 @@ struct vt_stream {
 	uint32_t in_cap;
 	uint8_t *avcc_buf;
 	uint32_t avcc_cap;
-	/* reorder queue filled by VT output callback, sorted by ascending PTS */
+	/* FIFO display-order queue filled by VT output callback (kVTDecodeFrame_EnableTemporalProcessing) */
 	struct vt_pic q[CTIL_MEDIA_SLOTS];
 	uint32_t q_len;
 	/* currently presented picture (GPU-resident until mediab_map locks it) */
@@ -130,8 +132,8 @@ static void vt_output_cb(void *refcon, void *src_refcon, OSStatus status, VTDeco
 			 CVImageBufferRef image_buf, CMTime pts, CMTime duration)
 {
 	struct vt_stream *v = (struct vt_stream *)refcon;
-	(void)src_refcon;
 	(void)info_flags;
+	(void)pts;
 	(void)duration;
 	if (status != noErr || !image_buf) {
 		if (status != noErr)
@@ -144,15 +146,15 @@ static void vt_output_cb(void *refcon, void *src_refcon, OSStatus status, VTDeco
 		memmove(&v->q[0], &v->q[1], (size_t)(v->q_len - 1u) * sizeof(v->q[0]));
 		v->q_len--;
 	}
-	/* insert sorted by PTS for B-frame reorder */
-	int64_t p = pts.value;
-	uint32_t idx = v->q_len;
-	while (idx > 0 && v->q[idx - 1u].pts > p) {
-		v->q[idx] = v->q[idx - 1u];
-		idx--;
-	}
-	v->q[idx].pb = CVPixelBufferRetain(image_buf);
-	v->q[idx].pts = p;
+	/* Append FIFO: VT emits frames in display order when kVTDecodeFrame_EnableTemporalProcessing is set. */
+	uint32_t bw = (uint32_t)CVPixelBufferGetWidth(image_buf);
+	uint32_t bh = (uint32_t)CVPixelBufferGetHeight(image_buf);
+	uint32_t fw = (v->h264.width && v->h264.width <= bw) ? v->h264.width : bw;
+	uint32_t fh = (v->h264.height && v->h264.height <= bh) ? v->h264.height : bh;
+	v->q[v->q_len].pb = CVPixelBufferRetain(image_buf);
+	v->q[v->q_len].pts = (int64_t)(uintptr_t)src_refcon;
+	v->q[v->q_len].width = fw;
+	v->q[v->q_len].height = fh;
 	v->q_len++;
 }
 
@@ -163,8 +165,12 @@ static int vt_ensure_session(struct vt_stream *v)
 	if (!v->h264.has_sps || !v->h264.has_pps)
 		return -1;
 
-	if (v->session)
+	if (v->session) {
 		vt_destroy_session(v);
+		for (uint32_t i = 0; i < v->q_len; i++)
+			CVPixelBufferRelease(v->q[i].pb);
+		v->q_len = 0;
+	}
 
 	const uint8_t *ps_ptrs[2] = {v->h264.sps, v->h264.pps};
 	size_t ps_sizes[2] = {v->h264.sps_len, v->h264.pps_len};
@@ -294,9 +300,10 @@ static void vt_present_front(uint32_t h)
 	struct vt_stream *v = &vt_streams[h];
 	struct ctil_media_state *s = &CTIL_N(media);
 
+	struct vt_pic pic = v->q[0];
 	vt_release_cur(h);
-	v->cur_pb = v->q[0].pb;
-	v->cur_pts = v->q[0].pts;
+	v->cur_pb = pic.pb;
+	v->cur_pts = pic.pts;
 	if (v->q_len > 1u)
 		memmove(&v->q[0], &v->q[1], (size_t)(v->q_len - 1u) * sizeof(v->q[0]));
 	v->q_len--;
@@ -304,8 +311,8 @@ static void vt_present_front(uint32_t h)
 	s->layout[h] = CTIL_ML_NV12;
 	s->color[h] = 2;      /* MEDIA-COLOR-YCBCR */
 	s->components[h] = 3;
-	s->width[h] = v->h264.width ? v->h264.width : (uint32_t)CVPixelBufferGetWidth(v->cur_pb);
-	s->height[h] = v->h264.height ? v->h264.height : (uint32_t)CVPixelBufferGetHeight(v->cur_pb);
+	s->width[h] = pic.width;
+	s->height[h] = pic.height;
 	s->siting[h] = v->h264.siting;
 	s->range[h] = v->h264.range ? v->h264.range : CTIL_MEDIA_RANGE_LIMITED;
 	s->matrix[h] = v->h264.matrix ? v->h264.matrix : CTIL_MEDIA_MATRIX_BT601;
@@ -467,7 +474,7 @@ int32_t CTIL_N(mediab_decode)(uint32_t h, uint32_t n)
 	 * invokes vt_output_cb on the calling thread and handles B-frame POC reordering cleanly. */
 	VTDecodeFrameFlags flags = kVTDecodeFrame_EnableTemporalProcessing;
 	VTDecodeInfoFlags out_flags = 0;
-	st = VTDecompressionSessionDecodeFrame(v->session, sample, flags, NULL, &out_flags);
+	st = VTDecompressionSessionDecodeFrame(v->session, sample, flags, (void *)(uintptr_t)s->packets[h], &out_flags);
 	CFRelease(sample);
 	if (st != noErr || v->last_err != 0)
 		return CTIL_MEDIA_INVALID;
@@ -519,7 +526,7 @@ int32_t CTIL_N(mediab_convert)(uint32_t h, uint8_t *dst, uint32_t pitch, uint32_
 		gv = full ? 120 : 136;
 		bu = full ? 475 : 541;
 	} else if (s->matrix[h] == CTIL_MEDIA_MATRIX_BT2020) {
-		rv = full ? 378 : 430;
+		rv = full ? 377 : 430;
 		gu = full ? 42 : 48;
 		gv = full ? 146 : 167;
 		bu = full ? 482 : 548;
