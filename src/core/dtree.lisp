@@ -83,7 +83,7 @@
 
 (defun dtree-st-find (st-kind st-parent s kind)
   "Nearest static-stack node from S matching KIND, or #xFFFFFFFF."
-  (declare (type (simple-array u32 (*)) st-kind st-parent) (type u32 s kind))
+  (declare (type u32 s kind))
   (let ((at s) (found #xFFFFFFFF))
     (declare (type u32 at found))
     (loop
@@ -93,8 +93,7 @@
 
 (defun dtree-st-push (st-depth st-parent st-kind st-target nst size nodes s kind target)
   "Find or append static-stack node (S, KIND, TARGET); #xFFFFFFFF past SIZE, #xFFFFFFFE past NODES."
-  (declare (type (simple-array u32 (*)) st-depth st-parent st-kind st-target)
-           (type u32 nst size nodes s kind target))
+  (declare (type u32 nst size nodes s kind target))
   (if (>= (aref st-depth s) size)
       #xFFFFFFFF
       (let ((found #xFFFFFFFF))
@@ -110,7 +109,7 @@
 
 (defun dtree-other-val (rvals first nvals)
   "Smallest u32 value not present in RVALS[FIRST .. FIRST + NVALS)."
-  (declare (type (simple-array u32 (*)) rvals) (type u32 first nvals))
+  (declare (type u32 first nvals))
   (let ((v 0) (clash 1))
     (declare (type u32 v) (type u1 clash))
     (loop
@@ -128,13 +127,13 @@
 
 (defun dtree-cfg-clear-vis (i-seen n mask)
   "Clear temporary DFS visited bits in I-SEEN[0..N) by ANDing with MASK."
-  (declare (type (simple-array u8 (*)) i-seen) (type u32 n) (type u8 mask))
+  (declare (type u32 n) (type u8 mask))
   (dotimes (m n) (setf (aref i-seen m) (logand (aref i-seen m) mask)))
   nil)
 
 (defun dtree-cfg-pred-fall (k i-seen i-term i-c)
   "Fall-through predecessor K - 1 when reachable and falling through into K, else #xFFFFFFFF."
-  (declare (type u32 k) (type (simple-array u8 (*)) i-seen i-term) (type (simple-array s8 (*)) i-c))
+  (declare (type u32 k))
   (if (and (> k 0)
            (/= (logand (aref i-seen (- k 1)) 1) 0)
            (= (dtree-cfg-falls-p (aref i-term (- k 1)) (aref i-c (- k 1))) 1))
@@ -143,9 +142,7 @@
 
 (defun dtree-cfg-next-jump-pred (k start n bytes i-seen i-term i-a i-vals i-nvals i-from vals)
   "Next reachable instruction P >= START that jumps to word K (via goto/cond/resolved-switch), else #xFFFFFFFF."
-  (declare (type u32 k start n bytes)
-           (type (simple-array u8 (*)) i-seen i-term)
-           (type (simple-array u32 (*)) i-a i-vals i-nvals i-from vals))
+  (declare (type u32 k start n bytes))
   (let ((kbyte (wrap 32 (* k bytes))))
     (declare (type u32 kbyte))
     (loop for p from start below n
@@ -166,9 +163,7 @@
                                  i-vals i-nvals i-from vals work min-top ptop vis-bit)
   "Push all CFG predecessors of K downward onto WORK (from PTOP down to MIN-TOP) marking VIS-BIT in I-SEEN.
    Returns new PTOP, or #xFFFFFFFF on entry reach, dynamic-stack jump target, or stack collision."
-  (declare (type u32 k n entry bytes min-top ptop) (type u8 dynamic vis-bit)
-           (type (simple-array u8 (*)) i-seen i-lead i-term) (type (simple-array s8 (*)) i-c)
-           (type (simple-array u32 (*)) i-a i-vals i-nvals i-from vals work))
+  (declare (type u32 k n entry bytes min-top ptop) (type u8 dynamic vis-bit))
   (when (or (= k entry) (and (= dynamic 1) (/= (logand (aref i-lead k) 2) 0)))
     (return-from dtree-cfg-push-all-preds #xFFFFFFFF))
   (let ((fp (dtree-cfg-pred-fall k i-seen i-term i-c)))
@@ -193,9 +188,7 @@
 (defun dtree-cfg-number-blocks (n entry max-blocks i-seen i-lead i-term i-block b-start b-end)
   "Number reachable basic blocks from ENTRY (0), filling I-BLOCK, B-START, B-END.
    Returns block count NB (excluding exit block), or #xFFFFFFFF if NB exceeds MAX-BLOCKS - 1."
-  (declare (type u32 n entry max-blocks)
-           (type (simple-array u8 (*)) i-seen i-lead i-term)
-           (type (simple-array u32 (*)) i-block b-start b-end))
+  (declare (type u32 n entry max-blocks))
   (let ((nb 1))
     (declare (type u32 nb))
     (setf (aref i-lead entry) (logior (aref i-lead entry) 1) (aref i-block entry) 0)
@@ -219,7 +212,7 @@
 
 (defun dtree-cfg-enqueue (i s nwork i-lead i-stack work)
   "Enqueue word I with stack S. Returns new NWORK, or #xFFFFFFFF when stack mismatch requests restart."
-  (declare (type u32 i s nwork) (type (simple-array u8 (*)) i-lead) (type (simple-array u32 (*)) i-stack work))
+  (declare (type u32 i s nwork))
   (setf (aref i-lead i) (logior (aref i-lead i) 2))
   (let ((have (aref i-stack i)))
     (declare (type u32 have))
@@ -231,8 +224,7 @@
 
 (defun dtree-cfg-add-target (i rv addr nvals max-vals max-switch verify-p i-vals i-nvals vals rvals)
   "Check/append (RV -> ADDR) for switch word I. Returns: 0 already present, 1 appended, 2 verify-miss, 3 room-full."
-  (declare (type u32 i rv addr nvals max-vals max-switch) (type u1 verify-p)
-           (type (simple-array u32 (*)) i-vals i-nvals vals rvals))
+  (declare (type u32 i rv addr nvals max-vals max-switch) (type u1 verify-p))
   (let ((first (aref i-vals i)) (nv (aref i-nvals i)))
     (declare (type u32 first nv))
     (dotimes (k nv)
@@ -243,10 +235,7 @@
 
 (defun dtree-cfg-reset (n i-seen i-stack i-term i-lead i-nvals i-op i-from st-depth st-parent)
   "Reset CFG discovery arrays for N words."
-  (declare (type u32 n)
-           (type (simple-array u8 (*)) i-seen i-term i-lead)
-           (type (simple-array u32 (*)) i-stack i-nvals i-from st-depth st-parent)
-           (type (simple-array s32 (*)) i-op))
+  (declare (type u32 n))
   (dotimes (i n)
     (setf (aref i-seen i) 0 (aref i-stack i) 0 (aref i-term i) 0 (aref i-lead i) 0
           (aref i-nvals i) 0 (aref i-op i) -1 (aref i-from i) #xFFFFFFFF))
@@ -255,8 +244,7 @@
 
 (defun dtree-cfg-next-switch (start n i-seen i-term i-from want-from)
   "Next reachable switch instruction K >= START with I-FROM[K] == WANT-FROM, or #xFFFFFFFF."
-  (declare (type u32 start n want-from) (type (simple-array u8 (*)) i-seen i-term)
-           (type (simple-array u32 (*)) i-from))
+  (declare (type u32 start n want-from))
   (loop for k from start below n
         do (when (and (= (aref i-seen k) 1) (= (aref i-term k) 3) (= (aref i-from k) want-from))
              (return-from dtree-cfg-next-switch k)))
