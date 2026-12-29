@@ -46,6 +46,7 @@ set(xcc_set ${xcc_host_target_arg}
     --set xcc-tok-t=16777216
     --set xcc-nodes=11534336
     --set xcc-lists=6291456
+    --set xcc-rawinit=20971520
     --set xcc-words=12582912
     --set xcc-data=33554432)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

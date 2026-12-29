@@ -14,7 +14,8 @@
     '("num" "fnum" "charlit" "str" "id" "call" "index" "member" "arrow" "postinc" "postdec" "preinc" "predec"
       "addr" "deref" "plus" "neg" "bnot" "lnot" "sizeof-e" "sizeof-t" "cast" "bin" "land" "lor" "cond" "assign"
       "comma" "compound" "stmtexpr" "labaddr" "init" "block" "expr" "if" "while" "do" "for" "return" "break"
-      "continue" "goto" "label" "switch" "case" "default" "decl" "empty" "func" "gdecl" "typedef" "desig" "asm")))
+      "continue" "goto" "label" "switch" "case" "default" "decl" "empty" "func" "gdecl" "typedef" "desig" "asm"
+      "rawinit")))
 
 (macrolet ((kinds ()
              `(progn ,@(loop for name in *ca-kinds* for i from 0
@@ -52,6 +53,7 @@
 
 (defconstant +nodes-cap+ (cap "nodes" 4194304) "the nodes of every unit")
 (defconstant +lst-cap+ (cap "lists" 4194304) "the entries of the nodes' lists")
+(defconstant +rawinit-cap+ (cap "rawinit" (* 1024 1024)) "bytes of flat numeric static array initialisers")
 (defconstant +syms-cap+ (cap "syms" 1048576) "the symbols of every unit")
 (defconstant +units-cap+ (cap "units" 4096) "the units of a run")
 (defconstant +warn-cap+ (cap "warn" (* 1024 1024)) "bytes of the units' warnings")
@@ -62,6 +64,7 @@
   (n) (nmax) (kind +nodes-cap+ (unsigned-byte 8)) (ty +nodes-cap+) (a +nodes-cap+) (b +nodes-cap+) (c +nodes-cap+)
   (d +nodes-cap+) (t0 +nodes-cap+) (t1 +nodes-cap+) (iv +nodes-cap+ (signed-byte 64))
   (nlst) (nlstmax) (lst +lst-cap+)
+  (nraw) (raw +rawinit-cap+ (unsigned-byte 8))
   ;; const-int's cached answers: ckey holds (n << 2) | (1 + is_const), cval holds the value when is_const = 1
   (ckey +cst-cap+) (cval +cst-cap+ (signed-byte 64)))
 (defaccess ca *ca*)
@@ -105,7 +108,7 @@
   "the pools' first entries, which are no one's: node 0, list entry 0, symbol 0"
   (when (= (ca n) 0)
     (setf (ca n) 1 (ca kind 0) +ca-empty+ (ca ty 0) +ct-void+ (ca nlst) 1 (ca lst 0) 0
-          (sy n) 1)))
+          (ca nraw) 0 (sy n) 1)))
 
 (defun ca-invalidate-cst (n)
   "clear any cached const-int entry for node N"
