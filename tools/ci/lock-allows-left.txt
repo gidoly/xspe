@@ -6,7 +6,6 @@ src/os/horizon/kernel/shmem.lisp 1
 src/os/horizon/nn/audioout.lisp 1
 src/os/horizon/nn/audiostream.lisp 1
 src/os/horizon/service/audio.lisp 1
-src/os/horizon/service/audrdsp.lisp 1
 src/os/horizon/service/fsp.lisp 24
 src/os/horizon/service/gsv.lisp 1
 src/os/horizon/service/nvdrv.lisp 1

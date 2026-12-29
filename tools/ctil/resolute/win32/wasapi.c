@@ -555,9 +555,16 @@ uint64_t wasapi_wait(struct wasapi_out *o, uint64_t want_frames, uint32_t timeou
 {
 	ULONGLONG start, now;
 	uint64_t cur;
-	if (!o || !o->client || o->stalled)
-		return wasapi_played(o);
+	if (!o || !o->client)
+		return 0;
 	cur = wasapi_played(o);
+	if (o->stalled) {
+		if (cur < want_frames) {
+			o->dropped += want_frames - cur;
+			cur = want_frames;
+		}
+		return cur;
+	}
 	if (cur >= want_frames)
 		return cur;
 	start = GetTickCount64();
@@ -571,6 +578,18 @@ uint64_t wasapi_wait(struct wasapi_out *o, uint64_t want_frames, uint32_t timeou
 		cur = wasapi_played(o);
 		if (cur >= want_frames || o->stalled)
 			break;
+	}
+	if (cur < want_frames) {
+		if (!o->stalled) {
+			o->stalled = 1;
+			snprintf(o->why, sizeof o->why, "device wait timed out (%u ms)", (unsigned)timeout_ms);
+		}
+		o->played = o->written;
+		cur = o->played + o->dropped;
+		if (cur < want_frames) {
+			o->dropped += want_frames - cur;
+			cur = want_frames;
+		}
 	}
 	return cur;
 }

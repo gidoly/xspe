@@ -53,6 +53,7 @@
 #endif
 #ifdef CTIL_AUDIO_WASAPI
 #include "wasapi.h"
+#include "../common/audstretch.h"
 #endif
 #include "winaud.h"
 
@@ -4249,7 +4250,34 @@ static void aout_winaud_close(void)
 #endif
 #ifdef CTIL_AUDIO_WASAPI
 static struct wasapi_out aout_wasapi;
-static uint64_t aout_wasapi_shift;
+static struct aud_stretch wasapi_st;
+static int16_t wasapi_pump_buf[8192 * 2];
+static HANDLE wasapi_pump_thr;
+static HANDLE wasapi_pump_ready_ev;
+static CRITICAL_SECTION wasapi_pump_cs;
+static CONDITION_VARIABLE wasapi_pump_cv;
+static int wasapi_pump_active;
+static int wasapi_pump_open_ok;
+static uint32_t wasapi_pump_want_period;
+static volatile LONG wasapi_pump_run;
+static volatile LONG wasapi_pump_stop;
+static volatile LONG wasapi_pump_waiters;
+static uint64_t wasapi_pump_committed;
+static uint64_t wasapi_pump_played_max;
+
+#ifndef CTIL_AUDIO_PACE_FREE
+static int win32_unpaced_opt(void)
+{
+	int i;
+	for (i = 1; i < CTIL_N(argc) && CTIL_N(argv)[i]; i++) {
+		if (!strcmp(CTIL_N(argv)[i], "--"))
+			break;
+		if (!strcmp(CTIL_N(argv)[i], "--unpaced") || !strcmp(CTIL_N(argv)[i], "--deterministic"))
+			return 1;
+	}
+	return 0;
+}
+#endif
 
 static uint32_t aout_wasapi_period_opt(void)
 {
@@ -4267,14 +4295,79 @@ static uint32_t aout_wasapi_period_opt(void)
 	return (uint32_t)n;
 }
 
+static DWORD WINAPI wasapi_pump_main(LPVOID arg)
+{
+	uint32_t period, max_buf, prebuf, waited_ms = 0u;
+	(void)arg;
+	if (wasapi_open(&aout_wasapi, wasapi_pump_want_period) != 0) {
+		wasapi_pump_open_ok = 0;
+		SetEvent(wasapi_pump_ready_ev);
+		return 0;
+	}
+	period = aout_wasapi.period;
+	if (period == 0u)
+		period = 256u;
+	if (period > 8192u)
+		period = 8192u;
+	max_buf = aout_wasapi.ring_frames;
+	if (max_buf < period * 2u)
+		max_buf = period * 2u;
+	aud_stretch_init(&wasapi_st, aout_wasapi.rate ? aout_wasapi.rate : 48000u, period, max_buf);
+	wasapi_pump_open_ok = 1;
+	InterlockedExchange(&wasapi_pump_run, 1);
+	SetEvent(wasapi_pump_ready_ev);
+
+	prebuf = period * 2u;
+	if (prebuf > wasapi_st.max_buf)
+		prebuf = wasapi_st.max_buf;
+	while (!InterlockedCompareExchange(&wasapi_pump_stop, 0, 0)) {
+		uint64_t av = aud_stretch_avail(&wasapi_st);
+		if (av >= prebuf || (av >= period && waited_ms >= 15u) || waited_ms >= 25u)
+			break;
+		Sleep(1);
+		waited_ms++;
+	}
+
+	while (!InterlockedCompareExchange(&wasapi_pump_stop, 0, 0) && !aout_wasapi.stalled) {
+		aud_stretch_pull(&wasapi_st, wasapi_pump_buf, period);
+		if (InterlockedCompareExchange(&wasapi_pump_waiters, 0, 0) > 0) {
+			EnterCriticalSection(&wasapi_pump_cs);
+			WakeAllConditionVariable(&wasapi_pump_cv);
+			LeaveCriticalSection(&wasapi_pump_cs);
+		}
+		wasapi_write_s16(&aout_wasapi, wasapi_pump_buf, period, 1);
+	}
+
+	InterlockedExchange(&wasapi_pump_run, 0);
+	EnterCriticalSection(&wasapi_pump_cs);
+	WakeAllConditionVariable(&wasapi_pump_cv);
+	LeaveCriticalSection(&wasapi_pump_cs);
+	if (aout_wasapi.stalled)
+		fprintf(stderr, CTIL_NAME ": audio: WASAPI stopped: %s\n", aout_wasapi.why);
+	wasapi_close(&aout_wasapi);
+	return 0;
+}
+
 static void aout_wasapi_close(void)
 {
-	if (audio_wasapi) {
-		if (aout_wasapi.stalled)
-			fprintf(stderr, CTIL_NAME ": audio: WASAPI stopped: %s\n", aout_wasapi.why);
-		wasapi_close(&aout_wasapi);
-		audio_wasapi = 0;
+	if (wasapi_pump_active) {
+		InterlockedExchange(&wasapi_pump_stop, 1);
+		EnterCriticalSection(&wasapi_pump_cs);
+		WakeAllConditionVariable(&wasapi_pump_cv);
+		LeaveCriticalSection(&wasapi_pump_cs);
+		if (wasapi_pump_thr) {
+			WaitForSingleObject(wasapi_pump_thr, 2000u);
+			CloseHandle(wasapi_pump_thr);
+			wasapi_pump_thr = NULL;
+		}
+		if (wasapi_pump_ready_ev) {
+			CloseHandle(wasapi_pump_ready_ev);
+			wasapi_pump_ready_ev = NULL;
+		}
+		DeleteCriticalSection(&wasapi_pump_cs);
+		wasapi_pump_active = 0;
 	}
+	audio_wasapi = 0;
 }
 #endif
 
@@ -4347,13 +4440,39 @@ static void audio_open(void)
 	}
 	if (want_dev) {
 		char line[256];
-		if (wasapi_open(&aout_wasapi, aout_wasapi_period_opt()) != 0) {
+		InitializeCriticalSection(&wasapi_pump_cs);
+		InitializeConditionVariable(&wasapi_pump_cv);
+		wasapi_pump_ready_ev = CreateEventW(NULL, TRUE, FALSE, NULL);
+		wasapi_pump_open_ok = 0;
+		wasapi_pump_want_period = aout_wasapi_period_opt();
+		InterlockedExchange(&wasapi_pump_run, 0);
+		InterlockedExchange(&wasapi_pump_stop, 0);
+		InterlockedExchange(&wasapi_pump_waiters, 0);
+		__atomic_store_n(&wasapi_pump_committed, 0u, __ATOMIC_RELAXED);
+		__atomic_store_n(&wasapi_pump_played_max, 0u, __ATOMIC_RELAXED);
+		if (wasapi_pump_ready_ev)
+			wasapi_pump_thr = CreateThread(NULL, 0, wasapi_pump_main, NULL, 0, NULL);
+		if (!wasapi_pump_thr || WaitForSingleObject(wasapi_pump_ready_ev, 5000u) != WAIT_OBJECT_0 ||
+		    !wasapi_pump_open_ok) {
 			fflush(stdout);
-			fprintf(stderr, CTIL_NAME ": audio: WASAPI: %s: no audio\n", aout_wasapi.why);
+			fprintf(stderr, CTIL_NAME ": audio: WASAPI: %s: no audio\n",
+				aout_wasapi.why[0] ? aout_wasapi.why : "pump thread failed to open");
+			InterlockedExchange(&wasapi_pump_stop, 1);
+			if (wasapi_pump_thr) {
+				WaitForSingleObject(wasapi_pump_thr, 2000u);
+				CloseHandle(wasapi_pump_thr);
+				wasapi_pump_thr = NULL;
+			}
+			if (wasapi_pump_ready_ev) {
+				CloseHandle(wasapi_pump_ready_ev);
+				wasapi_pump_ready_ev = NULL;
+			}
+			DeleteCriticalSection(&wasapi_pump_cs);
 		} else {
 			wasapi_describe(&aout_wasapi, line, sizeof line);
 			fflush(stdout);
 			fprintf(stderr, CTIL_NAME ": audio: WASAPI granted %s\n", line);
+			wasapi_pump_active = 1;
 			audio_wasapi = 1;
 			atexit(aout_wasapi_close);
 		}
@@ -4444,8 +4563,8 @@ void CTIL_N(host_audio_period)(uint64_t counter)
 		CTIL_N(sdl3_audio_push)(outb, sizeof out, AUDIO_MAX_QUEUED_MS);
 #endif
 #ifdef CTIL_AUDIO_WASAPI
-	if (audio_wasapi)
-		wasapi_write_48k_s16(&aout_wasapi, out, 256u, AUDIO_MAX_QUEUED_MS);
+	if (audio_wasapi && wasapi_pump_active && InterlockedCompareExchange(&wasapi_pump_run, 0, 0))
+		aud_stretch_push(&wasapi_st, out, 256u);
 #endif
 #ifdef CTIL_AUDIO_WINAUD
 	if (audio_winaud)
@@ -4470,7 +4589,7 @@ uint32_t CTIL_N(host_audio_info)(uint32_t what)
 #ifdef CTIL_AUDIO_PACE_FREE
 	case 6: return 0;
 #else
-	case 6: return audio_wasapi ? 1 : 0;
+	case 6: return (audio_wasapi && !win32_unpaced_opt()) ? 1 : 0;
 #endif
 	default: return 0;
 	}
@@ -4505,16 +4624,16 @@ uint64_t CTIL_N(host_audio_commit)(uint32_t ea, uint32_t frames, uint64_t end)
 			CTIL_N(sdl3_audio_push)(b, k, AUDIO_MAX_QUEUED_MS);
 #endif
 #ifdef CTIL_AUDIO_WASAPI
-		if (audio_wasapi)
-			wasapi_write_s16(&aout_wasapi, s, k / 4u, 0);
+		if (audio_wasapi && wasapi_pump_active && InterlockedCompareExchange(&wasapi_pump_run, 0, 0))
+			aud_stretch_push(&wasapi_st, s, k / 4u);
 #endif
 		ea += k;
 		n -= k;
 	}
 #ifdef CTIL_AUDIO_WASAPI
 	if (audio_wasapi) {
-		aout_wasapi_shift = end - (aout_wasapi.written + aout_wasapi.dropped);
-		return wasapi_played(&aout_wasapi) + aout_wasapi_shift;
+		__atomic_store_n(&wasapi_pump_committed, end, __ATOMIC_RELEASE);
+		return CTIL_N(host_audio_played)();
 	}
 #else
 	(void)end;
@@ -4526,8 +4645,21 @@ uint64_t CTIL_N(host_audio_commit)(uint32_t ea, uint32_t frames, uint64_t end)
 uint64_t CTIL_N(host_audio_played)(void)
 {
 #ifdef CTIL_AUDIO_WASAPI
-	if (audio_wasapi)
-		return wasapi_played(&aout_wasapi) + aout_wasapi_shift;
+	if (audio_wasapi) {
+		uint64_t comm = __atomic_load_n(&wasapi_pump_committed, __ATOMIC_ACQUIRE);
+		if (!wasapi_pump_active || !InterlockedCompareExchange(&wasapi_pump_run, 0, 0))
+			return comm;
+		{
+			uint64_t av = aud_stretch_avail(&wasapi_st);
+			uint64_t p = comm > av ? comm - av : 0u;
+			uint64_t prev = __atomic_load_n(&wasapi_pump_played_max, __ATOMIC_RELAXED);
+			if (p > prev)
+				__atomic_store_n(&wasapi_pump_played_max, p, __ATOMIC_RELAXED);
+			else
+				p = prev;
+			return p > comm ? comm : p;
+		}
+	}
 #endif
 	return audio_played;
 }
@@ -4536,18 +4668,41 @@ uint64_t CTIL_N(host_audio_wait)(uint64_t frames)
 {
 #if defined(CTIL_AUDIO_WASAPI) && !defined(CTIL_AUDIO_PACE_FREE)
 	if (audio_wasapi) {
-		uint64_t want = frames > aout_wasapi_shift ? frames - aout_wasapi_shift : 0;
-		uint32_t ms = (uint32_t)(4000.0 * aout_wasapi.period / (aout_wasapi.rate ? aout_wasapi.rate : 48000u));
-		if (ms < 1000u)
-			ms = 1000u;
-		return wasapi_wait(&aout_wasapi, want, ms) + aout_wasapi_shift;
+		uint64_t comm = __atomic_load_n(&wasapi_pump_committed, __ATOMIC_ACQUIRE);
+		if (win32_unpaced_opt() || !wasapi_pump_active || !InterlockedCompareExchange(&wasapi_pump_run, 0, 0))
+			return comm >= frames ? comm : frames;
+		{
+			uint32_t ms = (uint32_t)(4000.0 * aout_wasapi.period / (aout_wasapi.rate ? aout_wasapi.rate : 48000u));
+			ULONGLONG start, now;
+			uint64_t cur = CTIL_N(host_audio_played)();
+			if (cur >= frames)
+				return cur;
+			if (ms < 200u)
+				ms = 200u;
+			start = GetTickCount64();
+			EnterCriticalSection(&wasapi_pump_cs);
+			InterlockedIncrement(&wasapi_pump_waiters);
+			while ((cur = CTIL_N(host_audio_played)()) < frames &&
+			       InterlockedCompareExchange(&wasapi_pump_run, 0, 0)) {
+				now = GetTickCount64();
+				if (now - start >= (ULONGLONG)ms) {
+					cur = comm >= frames ? comm : frames;
+					break;
+				}
+				SleepConditionVariableCS(&wasapi_pump_cv, &wasapi_pump_cs,
+							 (DWORD)((ULONGLONG)ms - (now - start)));
+			}
+			InterlockedDecrement(&wasapi_pump_waiters);
+			LeaveCriticalSection(&wasapi_pump_cs);
+			return cur >= frames ? cur : (comm >= frames ? comm : frames);
+		}
 	}
 #else
 	(void)frames;
 #endif
 #ifdef CTIL_AUDIO_WASAPI
 	if (audio_wasapi)
-		return wasapi_played(&aout_wasapi) + aout_wasapi_shift;
+		return CTIL_N(host_audio_played)();
 #endif
 	return audio_played;
 }
