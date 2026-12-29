@@ -67,4 +67,30 @@
             (mx-vk-comp-limits-ok-p 1 1 1 0)
             (mx-vk-comp-limits-ok-p 1 1 1 max-lds-dw)
             (mx-vk-comp-limits-ok-p 1 1 1 (+ max-lds-dw 1))
-            (mx-vk-comp-limits-ok-p (+ max-thr 1) 1 1 0))))
+            (mx-vk-comp-limits-ok-p (+ max-thr 1) 1 1 0)))
+
+  ;; 6. Storage-image surf-formats cache isolation: two formats for one program ->
+  ;;    two distinct cached modules with unscrambled shader bits, neither overwriting/aliasing the other.
+  (setq *test-device-int64* 1 *test-device-cube-arr* 1
+        isel::*test-spv-int64* 0 isel::*test-spv-cube-arr* 0)
+  (setf (gfx-ref *mx-gfx* program fs identity) #x15000
+        (gfx-ref *mx-gfx* program fs prefix) 0)
+  (let* ((calls0 *test-vk-mod-calls*)
+         (key #x08000001) ; origin-bottom (bit 27) + corner-slots (bit 0)
+         (h1 (mx-vk-program p 0 fs key #x00000012))
+         (e1 (aref *mx-vk-entry* fs))
+         (c1 (isel::mxspv-corner-slots isa.nvsass::*mx-xl*))
+         (o1 (isel::mxspv-origin-bottom isa.nvsass::*mx-xl*))
+         (h2 (mx-vk-program p 0 fs key #x00000034))
+         (e2 (aref *mx-vk-entry* fs))
+         (c2 (isel::mxspv-corner-slots isa.nvsass::*mx-xl*))
+         (o2 (isel::mxspv-origin-bottom isa.nvsass::*mx-xl*))
+         (h1b (mx-vk-program p 0 fs key #x00000012))
+         (e1b (aref *mx-vk-entry* fs))
+         (h2b (mx-vk-program p 0 fs key #x00000034))
+         (e2b (aref *mx-vk-entry* fs)))
+    (format t "surf-formats-cache: distinct=~D hits=~D calls=~D bits=(~D ~D ~D ~D)~%"
+            (if (and (/= h1 0) (/= h2 0) (/= h1 h2) (/= e1 e2)) 1 0)
+            (if (and (= h1b h1) (= e1b e1) (= h2b h2) (= e2b e2)) 1 0)
+            (- *test-vk-mod-calls* calls0)
+            c1 o1 c2 o2)))

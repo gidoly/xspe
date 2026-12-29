@@ -1497,9 +1497,6 @@
                                          (if masked-color (lognot 1) 7)
                                          (if partial-stencil (lognot 4) 7))))
             (declare (type u32 direct-aspects))
-            (when masked-color
-              ;; Vulkan clears every channel: the masked clear is a draw (vk-op-plan's :presenter)
-              (present-clear-masked p g att (gfx-ref g clear write-mask) x y w h))
             (when (/= direct-aspects 0)
               (gfx-clear pg direct-aspects att (gfx-ref g clear r) (gfx-ref g clear g) (gfx-ref g clear b)
                          (gfx-ref g clear a) (gfx-ref g clear depth) (gfx-ref g clear stencil) x y w h)
@@ -1525,6 +1522,9 @@
                                                            x y w h rw rh) 1)
                         (present-vk-evict-covered p g dimg))))))
               (setf (pr-clears p) (+ (pr-clears p) 1)))
+            (when masked-color
+              ;; Vulkan clears every channel: the masked clear is a draw (vk-op-plan's :presenter)
+              (present-clear-masked p g att (gfx-ref g clear write-mask) x y w h))
             (when partial-stencil
               (present-clear-stencil p g smask x y w h layer))))))
   nil)

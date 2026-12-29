@@ -74,6 +74,12 @@
   (declare (type (unsigned-byte 8) stage))
   (mx-vk-subgroup-op-ok-p stage #x08))
 
+(defun mx-vk-eff-key (key surf-formats)
+  "Combine shader-bit KEY with non-zero storage-image SURF-FORMATS into the program cache key."
+  (declare (type (unsigned-byte 64) key) (type (unsigned-byte 32) surf-formats))
+  (if (= surf-formats 0) key
+      (logxor key (wrap 64 (* (logior #x100000000 (the (unsigned-byte 64) surf-formats)) #x9E3779B97F4A7C15)))))
+
 (defmacro mx-define-vk-translate ()
   "Define MX-VK-TRANSLATE parameterized over the active SPVXL translator (SM86VK when loaded, else SM53 MXSPV)."
   (let* ((pkg (find-package :sm86vk))
@@ -90,13 +96,14 @@
                  (error "isel lacks ~A~A" pfx name)))
            (s86 (name)
              (or (find-symbol name pkg) (error "sm86vk lacks ~A" name))))
-      `(defun mx-vk-translate (p stage a b &optional (key 0) (surf-formats 0))
-         "the module of STAGE's program at GPU address B (A its VertexA, 0 for none), translated with KEY -> its cache
-          entry, its handle 0 when it failed"
-         (declare (type present:present p) (type (unsigned-byte 8) stage) (type (unsigned-byte 64) a b key)
+      `(defun mx-vk-translate (p stage a b &optional (key 0) (surf-formats 0) (eff-key 0))
+         "the module of STAGE's program at GPU address B (A its VertexA, 0 for none), translated with KEY (cached under
+          EFF-KEY) -> its cache entry, its handle 0 when it failed"
+         (declare (type present:present p) (type (unsigned-byte 8) stage) (type (unsigned-byte 64) a b key eff-key)
                   (type (unsigned-byte 32) surf-formats))
-         (let* ((x ,xl) (half ,(if sm86 '(if (= a 0) 4096 2048) '(if (= a 0) 8192 4096))) (h 0))
-           (declare (type (unsigned-byte 32) half) (type (unsigned-byte 64) h))
+         (let* ((x ,xl) (half ,(if sm86 '(if (= a 0) 4096 2048) '(if (= a 0) 8192 4096))) (h 0)
+                (cache-key (if (/= eff-key 0) eff-key (mx-vk-eff-key key surf-formats))))
+           (declare (type (unsigned-byte 32) half) (type (unsigned-byte 64) h cache-key))
            ;; set 0's units: the fragment stage's 0 .. 19, the vertex stage's 16 .. 19 (docs/shade.md)
            (multiple-value-bind (ubase ucount) (mx-vk-stage-unit-range stage)
              (declare (type (unsigned-byte 8) ubase ucount))
@@ -161,10 +168,10 @@
                                               (aref (,(slot "PART-LAST") x) 0))
                          (declare (type (unsigned-byte 32) wb wa) (type (unsigned-byte 64) hash lo span)
                                   (ignore wb wa))
-                         (let ((hit-idx (present:progs-find-by-hash hash stage key)))
+                         (let ((hit-idx (present:progs-find-by-hash hash stage cache-key)))
                            (declare (type (unsigned-byte 32) hit-idx))
                            (when (< hit-idx (present:+progs-entries+))
-                             (let ((adopted (present:progs-adopt-hash hit-idx b a stage key lo span)))
+                             (let ((adopted (present:progs-adopt-hash hit-idx b a stage cache-key lo span)))
                                (declare (type (unsigned-byte 32) adopted))
                                (unless (= present:*progs-evicted* 0)
                                  (present:present-retire-shader p present:*progs-evicted*))
@@ -203,7 +210,7 @@
                                             (aref (,(slot "PART-LAST") x) last-p)
                                             (aref (,(slot "PART-LAST") x) 0))
                (declare (type (unsigned-byte 32) wb wa) (type (unsigned-byte 64) hash lo span))
-               (let ((i (present::progs-store b a stage key hash lo span h
+               (let ((i (present::progs-store b a stage cache-key hash lo span h
                                               (logior (if (= h 0) 0 (ldb (byte 18 0) (,(slot "BANK-MASK") x)))
                                                       (ash (the (unsigned-byte 64) (logand (,(slot "TEX-USED") x) #xFF)) 18)
                                                       (ash (the (unsigned-byte 64) (,(slot "SURF-USED") x)) 26)
@@ -477,11 +484,10 @@
   (declare (type present:present p) (type (unsigned-byte 32) ch surf-formats) (type (unsigned-byte 8) stage)
            (type (unsigned-byte 64) key) (ignorable ch))
   (let* ((gfx *mx-gfx*) (b (gs program stage identity)) (a (gs program stage prefix))
-         (eff-key (if (= surf-formats 0) key
-                      (logxor key (wrap 64 (* (logior #x100000000 (the (unsigned-byte 64) surf-formats)) #x9E3779B97F4A7C15))))))
+         (eff-key (mx-vk-eff-key key surf-formats)))
     (declare (type (unsigned-byte 64) b a eff-key))
     (macrolet ((unshaded (r) `(mx-vk-unshaded p ,r)))
       (present::progs-resolve b a stage eff-key mx-program-hash
-                              (mx-vk-translate p stage a b key surf-formats)
+                              (mx-vk-translate p stage a b key surf-formats eff-key)
                               *mx-vk-mask* *mx-vk-entry* (mx-sm86vk-why-form) unshaded
                               (if (and (= stage (gfx-code shade-stage fragment)) (= surf-formats 0)) 26 0)))))
