@@ -14,6 +14,10 @@
 ;;;;       (ul N)   N bits as N/8 bytes, least significant first (a RIFF file's words), byte-aligned
 ;;;;       (ue)     Exp-Golomb, unsigned ([H264] 9.1: leading zero bits Z, a 1, Z bits; 2^Z - 1 + those)
 ;;;;       (se)     Exp-Golomb, signed ([H264] 9.1.1: codeNum k as (-1)^(k+1) Ceil(k / 2))
+;;;;       (leb128) unsigned LEB128 ([AV1] 4.10.5: up to 8 bytes, value <= 2^32 - 1)
+;;;;       (uvlc)   unsigned variable-length code ([AV1] 4.10.3)
+;;;;       (ns N)   non-symmetric unsigned integer in [0, N - 1] ([AV1] 4.10.7)
+;;;;       (su N)   signed two's-complement N-bit integer ([AV1] 4.10.6; N <= 32)
 ;;;;     :equal V the value it must have (a marker, a reserved field); :min/:max its range; :local not kept
 ;;;;   (:when EXPR ITEMS...)              the items when EXPR is not 0
 ;;;;   (:repeat (VAR COUNT :max M) ITEMS...)  the items COUNT times, VAR from 0; M bounds COUNT (the arrays)

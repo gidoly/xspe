@@ -14,6 +14,14 @@ add_custom_command(OUTPUT ${media_gen_dir}/mfmt.h
     DEPENDS ctil ${media_gen_in} ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake
     COMMENT "tools/isagen: the media formats' parsers (gen/mfmt.h)" VERBATIM)
 add_custom_target(media_mfmt DEPENDS ${media_gen_dir}/mfmt.h)
+# media_av1_fmt: headless zero-FFmpeg unit tests for derived AV1 OBU / seq / frame header parsers (mfmt.h)
+add_executable(media_av1_fmt ${CMAKE_CURRENT_LIST_DIR}/av1_fmt.c)
+add_dependencies(media_av1_fmt media_mfmt)
+target_include_directories(media_av1_fmt PRIVATE ${media_gen_dir})
+if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(media_av1_fmt PRIVATE -std=c99 -Wall -Wextra -Werror)
+endif()
+add_test(NAME media_av1_fmt COMMAND media_av1_fmt)
 # the i915 MFX back end's tables (tools/isagen/mfxgen.cmake -> gen/mfxcmd.h; its mfmt.h is media_mfmt's own)
 # medmfx.c uses POSIX/DRM headers (<sys/ioctl.h>, <sys/mman.h>): not Windows
 if(NOT WIN32)

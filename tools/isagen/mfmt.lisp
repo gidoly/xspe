@@ -79,7 +79,7 @@
   (unless (or (assoc name *mg-locals*) (assoc name *mg-kept*))
     (setq *mg-locals* (append *mg-locals* (list (cons name default))))))
 
-(defun mg-ctype (type) (if (eq (car type) 'se) "int32_t" "uint32_t"))
+(defun mg-ctype (type) (if (member (car type) '(se su)) "int32_t" "uint32_t"))
 
 (defun mg-keep (name ctype dims default)
   (let ((k (assoc name *mg-kept*)))
@@ -213,7 +213,11 @@
     (u (format nil "mfmt_u(b, ~a)" (mg-expr (cadr type))))
     (ul (format nil "mfmt_ul(b, ~a)" (mg-expr (cadr type))))
     (ue "mfmt_ue(b)")
-    (se "mfmt_se(b)")))
+    (se "mfmt_se(b)")
+    (leb128 "mfmt_leb128(b)")
+    (uvlc "mfmt_uvlc(b)")
+    (ns (format nil "mfmt_ns(b, ~a)" (mg-expr (cadr type))))
+    (su (format nil "mfmt_su(b, ~a)" (mg-expr (cadr type))))))
 
 (defun mg-items (items indent)
   (dolist (it items)
@@ -359,15 +363,38 @@
          (format t "		switch (p[j]) {~%		case 0x~2,'0X:~%" (getf p :stuffing))
          (dolist (s (getf p :in-scan)) (format t "		case 0x~2,'0X:~%" s))
          (format t "			i = j + 1;~%			break;~%		default:~%			return i;~%		}~%	}~%	return n;~%}~%")))
-      (:sync
-       ;; the next frame from *AT: a sync word at a byte, its header parsed (the unit's syntax), its length taken
-       (let ((u (mg-c (getf p :unit))) (bits (getf p :sync-bits)))
-         (format t "static MFMT_FN int64_t mfmt_~a_next(const uint8_t *p, uint32_t n, uint32_t *at, struct mfmt_~a *o)~%{~%" c u)
-         (format t "	uint32_t i;~%	for (i = *at; i + 4 <= n; i++) {~%")
-         (format t "		struct mfmt_bits b = {p + i, (n - i) * 8u, 0, 0, 0, NULL};~%")
-         (format t "		if ((((uint32_t)p[i] << 8 | p[i + 1]) >> ~d) != 0x~X)~%			continue;~%" (- 16 bits) (getf p :sync))
-         (format t "		if (mfmt_~a(&b, o) < 0 || o->~a == 0 || i + o->~a > n)~%			continue;~%" u (mg-c (getf p :length)) (mg-c (getf p :length)))
-         (format t "		*at = i + (uint32_t)o->~a;~%		return i;~%	}~%	return -1;~%}~%" (mg-c (getf p :length))))))))
+       (:sync
+        ;; the next frame from *AT: a sync word at a byte, its header parsed (the unit's syntax), its length taken
+        (let ((u (mg-c (getf p :unit))) (bits (getf p :sync-bits)))
+          (format t "static MFMT_FN int64_t mfmt_~a_next(const uint8_t *p, uint32_t n, uint32_t *at, struct mfmt_~a *o)~%{~%" c u)
+          (format t "	uint32_t i;~%	for (i = *at; i + 4 <= n; i++) {~%")
+          (format t "		struct mfmt_bits b = {p + i, (n - i) * 8u, 0, 0, 0, NULL};~%")
+          (format t "		if ((((uint32_t)p[i] << 8 | p[i + 1]) >> ~d) != 0x~X)~%			continue;~%" (- 16 bits) (getf p :sync))
+          (format t "		if (mfmt_~a(&b, o) < 0 || o->~a == 0 || i + o->~a > n)~%			continue;~%" u (mg-c (getf p :length)) (mg-c (getf p :length)))
+          (format t "		*at = i + (uint32_t)o->~a;~%		return i;~%	}~%	return -1;~%}~%" (mg-c (getf p :length)))))
+       (:obu
+        ;; [AV1] 5.2, 5.3.1: the next OBU from *AT -> 1 on valid OBU, 0 on EOF, -1 on truncated/malformed OBU
+        (format t "static MFMT_FN int mfmt_~a_next(const uint8_t *p, uint32_t n, uint32_t *at, uint32_t *unit, uint32_t *len, uint32_t *obu_type)~%{~%" c)
+        (format t "	uint32_t i = *at, ext, has_size, sz = 0;~%")
+        (format t "	uint8_t hdr;~%")
+        (format t "	if (i >= n)~%		return 0;~%")
+        (format t "	hdr = p[i++];~%")
+        (format t "	if (hdr & 0x80u)~%		return -1;~%")
+        (format t "	*obu_type = (hdr >> 3) & 0x0Fu;~%")
+        (format t "	ext = (hdr >> 2) & 1u;~%")
+        (format t "	has_size = (hdr >> 1) & 1u;~%")
+        (format t "	if (ext) {~%		if (i >= n)~%			return -1;~%		i++;~%	}~%")
+        (format t "	if (has_size) {~%")
+        (format t "		uint64_t v = 0;~%		uint32_t k;~%		int done = 0;~%")
+        (format t "		for (k = 0; k < 8u; k++) {~%")
+        (format t "			uint8_t b;~%			if (i >= n)~%				return -1;~%")
+        (format t "			b = p[i++];~%			v |= (uint64_t)(b & 0x7Fu) << (k * 7u);~%")
+        (format t "			if (!(b & 0x80u)) {~%				done = 1;~%				break;~%			}~%")
+        (format t "		}~%")
+        (format t "		if (!done || v > (uint64_t)(n - i))~%			return -1;~%")
+        (format t "		sz = (uint32_t)v;~%")
+        (format t "	} else {~%		sz = n - i;~%	}~%")
+        (format t "	*unit = i;~%	*len = sz;~%	*at = i + sz;~%	return 1;~%}~%")))))
 
 (defun mg-unescape (s)
   ;; a syntax's escaped payload (:payload (:escaped :zeros Z :byte B)): B after Z zero bytes dropped
@@ -448,6 +475,83 @@ static inline int64_t mfmt_se(struct mfmt_bits *b)
 {
 	int64_t k = mfmt_ue(b);
 	return (k & 1) ? (k + 1) / 2 : -(k / 2);
+}
+
+/* [AV1] 4.10.5: unsigned LEB128, at most 8 bytes, value <= UINT32_MAX */
+static inline int64_t mfmt_leb128(struct mfmt_bits *b)
+{
+	uint64_t val = 0;
+	int i;
+	for (i = 0; i < 8; i++) {
+		int64_t byte = mfmt_u(b, 8);
+		if (b->err)
+			return 0;
+		val |= (uint64_t)(byte & 0x7f) << (i * 7);
+		if (!(byte & 0x80)) {
+			if (val > UINT32_MAX) {
+				b->err = 1;
+				return 0;
+			}
+			return (int64_t)val;
+		}
+	}
+	b->err = 1;
+	return 0;
+}
+
+/* [AV1] 4.10.3: unsigned variable-length code */
+static inline int64_t mfmt_uvlc(struct mfmt_bits *b)
+{
+	int64_t z = 0;
+	while (!b->err && mfmt_u(b, 1) == 0) {
+		if (++z > 32) {
+			b->err = 1;
+			return 0;
+		}
+	}
+	if (b->err)
+		return 0;
+	if (z >= 32)
+		return (int64_t)UINT32_MAX;
+	return mfmt_u(b, z) + ((INT64_C(1) << z) - 1);
+}
+
+/* [AV1] 4.10.7: non-symmetric unsigned integer in [0, n - 1] */
+static inline int64_t mfmt_ns(struct mfmt_bits *b, int64_t n)
+{
+	int64_t w = 0, m, v, extra, x;
+	if (n <= 0 || n > (INT64_C(1) << 31)) {
+		b->err = 1;
+		return 0;
+	}
+	if (n == 1)
+		return 0;
+	x = n;
+	while (x > 0) {
+		x >>= 1;
+		w++;
+	}
+	m = (INT64_C(1) << w) - n;
+	v = mfmt_u(b, w - 1);
+	if (v < m)
+		return v;
+	extra = mfmt_u(b, 1);
+	return (v << 1) - m + extra;
+}
+
+/* [AV1] 4.10.6: signed n-bit two's-complement integer */
+static inline int64_t mfmt_su(struct mfmt_bits *b, int64_t n)
+{
+	int64_t v, sign_mask;
+	if (n <= 0 || n > 32) {
+		b->err = 1;
+		return 0;
+	}
+	v = mfmt_u(b, n);
+	sign_mask = INT64_C(1) << (n - 1);
+	if (v & sign_mask)
+		v -= INT64_C(2) * sign_mask;
+	return v;
 }
 
 /* [H264] 7.2 more_rbsp_data(): bits before the RBSP's stop bit (its last 1) */
