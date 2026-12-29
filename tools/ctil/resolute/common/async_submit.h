@@ -313,11 +313,11 @@ ASYNC_SUBMIT_FN uint64_t async_submit_push(struct async_submit *q, const struct 
 			q->full_waits++;
 			while ((enq - q->cached_completed) >= ASYNC_SUBMIT_CAP) {
 				async_submit_lock(q);
-				__atomic_store_n(&q->putter_sleeps, 1u, __ATOMIC_SEQ_CST);
+				(void)__atomic_fetch_add(&q->putter_sleeps, 1u, __ATOMIC_SEQ_CST);
 				q->cached_completed = __atomic_load_n(&q->completed, __ATOMIC_SEQ_CST);
 				if ((enq - q->cached_completed) >= ASYNC_SUBMIT_CAP)
 					async_submit_wait_done(q);
-				__atomic_store_n(&q->putter_sleeps, 0u, __ATOMIC_RELAXED);
+				(void)__atomic_fetch_sub(&q->putter_sleeps, 1u, __ATOMIC_RELAXED);
 				async_submit_unlock(q);
 				q->cached_completed = __atomic_load_n(&q->completed, __ATOMIC_ACQUIRE);
 			}
@@ -371,13 +371,13 @@ ASYNC_SUBMIT_FN int async_submit_wait_seq(struct async_submit *q, uint64_t seq)
 		return q->last_err;
 	if (__atomic_load_n(&q->completed, __ATOMIC_ACQUIRE) >= seq)
 		return __atomic_load_n(&q->last_err, __ATOMIC_ACQUIRE);
-	q->drain_waits++;
+	(void)__atomic_fetch_add(&q->drain_waits, 1u, __ATOMIC_RELAXED);
 	while (__atomic_load_n(&q->completed, __ATOMIC_ACQUIRE) < seq) {
 		async_submit_lock(q);
-		__atomic_store_n(&q->putter_sleeps, 1u, __ATOMIC_SEQ_CST);
+		(void)__atomic_fetch_add(&q->putter_sleeps, 1u, __ATOMIC_SEQ_CST);
 		if (__atomic_load_n(&q->completed, __ATOMIC_SEQ_CST) < seq)
 			async_submit_wait_done(q);
-		__atomic_store_n(&q->putter_sleeps, 0u, __ATOMIC_RELAXED);
+		(void)__atomic_fetch_sub(&q->putter_sleeps, 1u, __ATOMIC_RELAXED);
 		async_submit_unlock(q);
 	}
 	return __atomic_load_n(&q->last_err, __ATOMIC_ACQUIRE);

@@ -41,6 +41,53 @@ static int test_worker(void *ctx, const struct async_submit_job *job)
 	return 0;
 }
 
+#ifndef CTIL_ONE_THREAD
+struct waiter_ctx {
+	struct async_submit *q;
+	int done;
+	int err;
+	uint64_t waits;
+};
+
+static void waiter_run(struct waiter_ctx *w)
+{
+	uint64_t iter = 0u;
+	while (__atomic_load_n(&w->done, __ATOMIC_ACQUIRE) == 0) {
+		uint64_t enq = __atomic_load_n(&w->q->enqueued, __ATOMIC_ACQUIRE);
+		if (enq == 0u)
+			continue;
+		int rc = ((iter & 1u) == 0u)
+			? async_submit_wait_seq(w->q, enq)
+			: async_submit_drain(w->q);
+		if (rc != 0 && w->err == 0)
+			w->err = rc;
+		w->waits++;
+		iter++;
+	}
+	/* Final drain after producer signals done */
+	{
+		int rc = async_submit_drain(w->q);
+		if (rc != 0 && w->err == 0)
+			w->err = rc;
+		w->waits++;
+	}
+}
+
+#ifdef _WIN32
+static DWORD WINAPI waiter_thread_proc(LPVOID arg)
+{
+	waiter_run((struct waiter_ctx *)arg);
+	return 0;
+}
+#else
+static void *waiter_thread_proc(void *arg)
+{
+	waiter_run((struct waiter_ctx *)arg);
+	return NULL;
+}
+#endif
+#endif /* !CTIL_ONE_THREAD */
+
 int main(void)
 {
 	struct async_submit q;
@@ -310,6 +357,97 @@ int main(void)
 			}
 		}
 	}
+
+	/* 8. Regression: concurrent producer + second waiter (wait_seq + drain) over 256 frames */
+#ifndef CTIL_ONE_THREAD
+	{
+		const uint64_t FRAMES = 256u;
+		const uint64_t PER_FRAME = 4u;
+		const uint64_t TOTAL = FRAMES * PER_FRAME;
+		uint64_t f, k, seq = 0u, exp_sum = 0u;
+		struct waiter_ctx wctx;
+#ifdef _WIN32
+		HANDLE wthr;
+#else
+		pthread_t wthr;
+#endif
+		memset(&st, 0, sizeof st);
+		st.main_tid = async_submit_self_tid();
+		st.expected_next = 1u;
+		st.burn_iters = 2000u;
+		if (async_submit_start(&q, test_worker, &st) != 0) {
+			fprintf(stderr, "async_submit_start (2-waiter test) failed\n");
+			return 1;
+		}
+		memset(&wctx, 0, sizeof wctx);
+		wctx.q = &q;
+#ifdef _WIN32
+		wthr = CreateThread(NULL, 0, waiter_thread_proc, &wctx, 0, NULL);
+		if (!wthr) {
+			fprintf(stderr, "CreateThread (2-waiter test) failed\n");
+			async_submit_stop(&q);
+			return 1;
+		}
+#else
+		if (pthread_create(&wthr, NULL, waiter_thread_proc, &wctx) != 0) {
+			fprintf(stderr, "pthread_create (2-waiter test) failed\n");
+			async_submit_stop(&q);
+			return 1;
+		}
+#endif
+		for (f = 0u; f < FRAMES; f++) {
+			for (k = 0u; k < PER_FRAME; k++) {
+				uint64_t id = f * PER_FRAME + k + 1u;
+				memset(&job, 0, sizeof job);
+				job.u[0] = id;
+				job.u[1] = id * 5u + 3u;
+				exp_sum += job.u[1];
+				seq = async_submit_push(&q, &job);
+			}
+			if ((f & 1u) == 0u) {
+				err = async_submit_wait_seq(&q, seq);
+			} else {
+				err = async_submit_drain(&q);
+			}
+			if (err != 0) {
+				fprintf(stderr, "2-waiter producer wait failed at frame %llu: err=%d\n",
+					(unsigned long long)f, err);
+				__atomic_store_n(&wctx.done, 1, __ATOMIC_RELEASE);
+#ifdef _WIN32
+				WaitForSingleObject(wthr, INFINITE);
+				CloseHandle(wthr);
+#else
+				pthread_join(wthr, NULL);
+#endif
+				async_submit_stop(&q);
+				return 1;
+			}
+		}
+		__atomic_store_n(&wctx.done, 1, __ATOMIC_RELEASE);
+		err = async_submit_drain(&q);
+#ifdef _WIN32
+		WaitForSingleObject(wthr, INFINITE);
+		CloseHandle(wthr);
+#else
+		pthread_join(wthr, NULL);
+#endif
+		async_submit_stop(&q);
+		if (err != 0 || wctx.err != 0 || wctx.waits == 0u ||
+		    st.order_errors != 0 || st.off_thread_runs != TOTAL ||
+		    st.sum != exp_sum || q.enqueued != TOTAL ||
+		    q.completed != TOTAL || q.worker_runs != TOTAL ||
+		    q.putter_sleeps != 0u) {
+			fprintf(stderr,
+				"2-waiter regression failed: err=%d werr=%d waits=%llu ord=%llu off=%llu/%llu sum=%llu/%llu comp=%llu sleeps=%u\n",
+				err, wctx.err, (unsigned long long)wctx.waits,
+				(unsigned long long)st.order_errors,
+				(unsigned long long)st.off_thread_runs, (unsigned long long)TOTAL,
+				(unsigned long long)st.sum, (unsigned long long)exp_sum,
+				(unsigned long long)q.completed, (unsigned)q.putter_sleeps);
+			return 1;
+		}
+	}
+#endif /* !CTIL_ONE_THREAD */
 
 	printf("async_submit ok\n");
 	return 0;
