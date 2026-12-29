@@ -261,8 +261,9 @@ static int stage_and_decode(uint32_t h, const uint8_t *au, uint32_t len)
 
 int main(int argc, char **argv)
 {
-	const char *dir = argc > 1 ? argv[1] : ".";
-	const char *dbg_env = getenv("XSPE_D3D12_DEBUG");
+	const char *dir = ".";
+	int want_debug = 0;
+	int ai;
 	HMODULE dbg_dll = NULL;
 	ID3D12Device *dbg_dev = NULL;
 	ID3D12InfoQueue *dbg_iq = NULL;
@@ -270,8 +271,15 @@ int main(int argc, char **argv)
 	size_t si;
 	int total_frames = 0;
 
-	/* 0. Optional D3D12 Debug Layer (set XSPE_D3D12_DEBUG=1 to verify 0 errors/warnings). */
-	if (dbg_env && dbg_env[0] == '1') {
+	for (ai = 1; ai < argc; ai++) {
+		if (!strcmp(argv[ai], "--d3d12-debug"))
+			want_debug = 1;
+		else
+			dir = argv[ai];
+	}
+
+	/* 0. Optional D3D12 Debug Layer (pass --d3d12-debug to verify 0 errors/warnings). */
+	if (want_debug) {
 		test_d3d12_get_dbg_fn get_dbg;
 		test_d3d12_create_dev_fn create_dev;
 		ID3D12Debug *dbg = NULL;
