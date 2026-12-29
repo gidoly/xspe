@@ -2006,21 +2006,21 @@ Returns the number of packed items."
 
 ;;; ---- Shared GPU-resident stream-out buffer table (used by Vulkan, DX12, Metal) -------------------------------
 
-(defconstant +gfx-so-entries+ 16)
-(declaim (type (simple-array (unsigned-byte 64) (16)) *gfx-so-va* *gfx-so-size* *gfx-so-write-ptr* *gfx-so-hi*
+(defconstant +gfx-so-entries+ 256)
+(declaim (type (simple-array (unsigned-byte 64) (256)) *gfx-so-va* *gfx-so-size* *gfx-so-write-ptr* *gfx-so-hi*
                *gfx-so-host-buf* *gfx-so-host-sz*)
-         (type (simple-array (unsigned-byte 32) (16)) *gfx-so-stride*)
-         (type (simple-array (unsigned-byte 8) (16)) *gfx-so-valid* *gfx-so-dirty*)
+         (type (simple-array (unsigned-byte 32) (256)) *gfx-so-stride*)
+         (type (simple-array (unsigned-byte 8) (256)) *gfx-so-valid* *gfx-so-dirty*)
          (type (unsigned-byte 32) *gfx-so-next*))
-(defparameter *gfx-so-va* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *gfx-so-size* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *gfx-so-write-ptr* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *gfx-so-hi* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *gfx-so-stride* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *gfx-so-host-buf* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *gfx-so-host-sz* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *gfx-so-valid* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *gfx-so-dirty* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *gfx-so-va* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *gfx-so-size* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *gfx-so-write-ptr* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *gfx-so-hi* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *gfx-so-stride* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gfx-so-host-buf* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *gfx-so-host-sz* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *gfx-so-valid* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *gfx-so-dirty* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *gfx-so-next* 0)
 
 (defun gfx-so-find (va size)
@@ -2060,12 +2060,24 @@ Returns the number of packed items."
               (return-from gfx-so-lookup-vb i))))))))
 
 (defun gfx-so-alloc (va size)
-  "Reuse matching slot for [VA, VA + SIZE) or allocate a fresh/evicted slot index 0..15."
+  "Reuse matching slot for [VA, VA + SIZE), replace a smaller slot at VA in-place, or allocate a fresh/evicted slot 0..255."
   (declare (type (unsigned-byte 64) va size))
   (let ((hit (gfx-so-find va size)))
     (declare (type (unsigned-byte 32) hit))
     (when (< hit +gfx-so-entries+)
       (return-from gfx-so-alloc hit)))
+  ;; Same-VA growth (sz2 > sz1): replace in-place so GFX-SO-LOOKUP-VB never shadows the new slot
+  ;; and the caller sees (< *GFX-SO-HOST-SZ* sz) to free the old host buffer cleanly without leaking.
+  (dotimes (i +gfx-so-entries+)
+    (when (and (= (aref *gfx-so-valid* i) 1) (= (aref *gfx-so-va* i) va))
+      (let ((keep-vb (if (and (/= (aref *gfx-so-host-buf* i) 0) (= (aref *gfx-so-dirty* i) 2)) 2 0)))
+        (declare (type (unsigned-byte 8) keep-vb))
+        (setf (aref *gfx-so-size* i) size
+              (aref *gfx-so-write-ptr* i) 0
+              (aref *gfx-so-hi* i) 0
+              (aref *gfx-so-stride* i) 0
+              (aref *gfx-so-dirty* i) keep-vb))
+      (return-from gfx-so-alloc i)))
   (dotimes (i +gfx-so-entries+)
     (when (= (aref *gfx-so-valid* i) 0)
       (setf (aref *gfx-so-valid* i) 1
@@ -2076,9 +2088,9 @@ Returns the number of packed items."
             (aref *gfx-so-stride* i) 0
             (aref *gfx-so-dirty* i) 0)
       (return-from gfx-so-alloc i)))
-  (let ((slot (logand *gfx-so-next* 15)))
+  (let ((slot (logand *gfx-so-next* 255)))
     (declare (type (unsigned-byte 32) slot))
-    (setq *gfx-so-next* (logand (+ *gfx-so-next* 1) 15))
+    (setq *gfx-so-next* (logand (+ *gfx-so-next* 1) 255))
     (let ((keep-vb (if (and (/= (aref *gfx-so-host-buf* slot) 0) (= (aref *gfx-so-dirty* slot) 2)) 2 0)))
       (declare (type (unsigned-byte 8) keep-vb))
       (setf (aref *gfx-so-valid* slot) 1

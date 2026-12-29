@@ -1714,7 +1714,7 @@
                  (/= (mx-vk-unit-numeric-kind p ch (gfx-code shade-stage fragment) ef u word) 0))
         (return-from mx-vk-high-units-ok-p 0)))))
 
-(defparameter *mx-vk-so-slots* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 16))
+(defparameter *mx-vk-so-slots* (make-array 4 :element-type '(unsigned-byte 32) :initial-element +gfx-so-entries+))
 (defparameter *mx-vk-so-last-va* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0))
 (declaim (type (simple-array (unsigned-byte 32) (4)) *mx-vk-so-slots*)
          (type (simple-array (unsigned-byte 64) (4)) *mx-vk-so-last-va*))
@@ -1796,10 +1796,12 @@
         (when (< slot +gfx-so-entries+)
           (let* ((st (gfx-ref gfx stream-out-buffer b stride))
                  (sz (aref *gfx-so-size* slot))
+                 (prev-st (aref *gfx-so-stride* slot))
+                 (had-data (> (aref *gfx-so-hi* slot) 0))
                  (nwp (min sz (+ (aref *gfx-so-write-ptr* slot) (* verts insts st)))))
-            (declare (type (unsigned-byte 32) st) (type (unsigned-byte 64) sz nwp))
+            (declare (type (unsigned-byte 32) st prev-st) (type (unsigned-byte 64) sz nwp))
             (setf (aref *gfx-so-dirty* slot) 1
-                  (aref *gfx-so-stride* slot) st
+                  (aref *gfx-so-stride* slot) (if (and had-data (/= prev-st st)) 0 st)
                   (aref *gfx-so-write-ptr* slot) nwp
                   (aref *gfx-so-hi* slot) (max (aref *gfx-so-hi* slot) nwp)))))))
   nil)

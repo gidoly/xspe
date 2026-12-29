@@ -97,6 +97,7 @@
 #endif
 #include "gpupick.h"
 #include "capacity.h"
+#include "../common/present_limits.h"
 #include "../common/gpu_slab.h"
 
 /* The paths of optional extensions compiled in: in a baked build those vklimits.h's constants allow (the build's
@@ -526,7 +527,7 @@ static struct {
 	VkDescriptorPool so_pool[FRAMES_IN_FLIGHT];
 	VkBuffer so_dummy;
 	VkDeviceMemory so_dummy_mem;
-	struct { VkBuffer buf; VkDeviceMemory mem; VkDeviceSize sz; } so_bufs[16];
+	struct { VkBuffer buf; VkDeviceMemory mem; VkDeviceSize sz; } so_bufs[PRESENT_SO_BUFS];
 	VkBuffer so_last_buf[4];
 	uint32_t so_last_chunk;
 	uint32_t so_last_slot;
@@ -3827,7 +3828,7 @@ void CTIL_N(host_vkp_close)(void)
 		P.retire_so[i] = NULL;
 		P.cap_retire_so[i] = 0;
 	}
-	for (i = 0; i < 16; i++)
+	for (i = 0; i < PRESENT_SO_BUFS; i++)
 		if (P.so_bufs[i].buf) {
 			vkDestroyBuffer(P.dev, P.so_bufs[i].buf, NULL);
 			vkFreeMemory(P.dev, P.so_bufs[i].mem, NULL);
@@ -8659,7 +8660,7 @@ uint64_t CTIL_N(host_vkp_so_buf_make)(uint64_t bytes)
 	VkDeviceSize sz = (bytes + 255u) & ~255ull;
 	if (!P.open || !P.so_vertex_stores || sz == 0)
 		return 0;
-	for (i = 0; i < 16; i++)
+	for (i = 0; i < PRESENT_SO_BUFS; i++)
 		if (!P.so_bufs[i].buf) {
 			VkCommandBuffer zcb;
 			if (make_buffer_in(sz,
@@ -8698,7 +8699,7 @@ void CTIL_N(host_vkp_so_buf_free)(uint64_t buf_h)
 	uint32_t i;
 	if (!b || !P.open)
 		return;
-	for (i = 0; i < 16; i++)
+	for (i = 0; i < PRESENT_SO_BUFS; i++)
 		if (P.so_bufs[i].buf == b) {
 			VkBuffer old_buf = P.so_bufs[i].buf;
 			VkDeviceMemory old_mem = P.so_bufs[i].mem;

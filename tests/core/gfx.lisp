@@ -362,6 +362,52 @@
     (unless (and (= (gfx-so-find #xFFFFFFFFFFFFFFF0 #x100) +gfx-so-entries+)
                  (= (gfx-so-overlaps-p s #xFFFFFFFFFFFFFFF0 #x100) 0))
       (error "core_gfx: stream-out u64 wrap guard failed"))
+    ;; 64+ concurrent stream-out buffers stay resident without eviction
+    (gfx-so-reset)
+    (dotimes (k 80)
+      (let* ((va (+ #x30000000 (* k #x10000)))
+             (slot (gfx-so-alloc va #x8000)))
+        (setf (aref *gfx-so-host-buf* slot) (+ #xCAFE1000 k)
+              (aref *gfx-so-host-sz* slot) #x8000
+              (aref *gfx-so-hi* slot) #x4000
+              (aref *gfx-so-stride* slot) 32
+              (aref *gfx-so-dirty* slot) 1)))
+    (dotimes (k 80)
+      (let ((slot (gfx-so-lookup-vb (+ #x30000000 (* k #x10000) #x100) 32)))
+        (when (= slot +gfx-so-entries+)
+          (error "core_gfx: stream-out slot ~D evicted prematurely" k))))
+    ;; Same-VA larger-size replacement (sz2 > sz1): reuses slot in-place without shadowing or leaking host-buf
+    (let* ((s0 (gfx-so-alloc #x50000000 #x1000)))
+      (setf (aref *gfx-so-host-buf* s0) #xCAFEAA00
+            (aref *gfx-so-host-sz* s0) #x1000
+            (aref *gfx-so-hi* s0) #x800
+            (aref *gfx-so-stride* s0) 24
+            (aref *gfx-so-dirty* s0) 2)
+      (let ((s1 (gfx-so-alloc #x50000000 #x4000)))
+        (unless (and (= s1 s0)
+                     (= (aref *gfx-so-size* s1) #x4000)
+                     (= (aref *gfx-so-host-buf* s1) #xCAFEAA00)
+                     (= (aref *gfx-so-host-sz* s1) #x1000)
+                     (= (aref *gfx-so-dirty* s1) 2)
+                     (= (aref *gfx-so-hi* s1) 0))
+          (error "core_gfx: same-VA larger-size SO replacement failed"))
+        (setf (aref *gfx-so-host-buf* s1) #xCAFEBB00
+              (aref *gfx-so-host-sz* s1) #x4000
+              (aref *gfx-so-hi* s1) #x2000
+              (aref *gfx-so-dirty* s1) 1)
+        (unless (= (gfx-so-lookup-vb #x50000000 0) s1)
+          (error "core_gfx: same-VA larger-size SO lookup failed"))))
+    ;; Multi-stride shared SO buffer (stride cleared to 0) matches any reader stride
+    (let ((ms (gfx-so-alloc #x40000000 #x20000)))
+      (setf (aref *gfx-so-host-buf* ms) #xCAFE9000
+            (aref *gfx-so-host-sz* ms) #x20000
+            (aref *gfx-so-hi* ms) #x8000
+            (aref *gfx-so-stride* ms) 0
+            (aref *gfx-so-dirty* ms) 1)
+      (unless (and (= (gfx-so-lookup-vb #x40000000 32) ms)
+                   (= (gfx-so-lookup-vb #x40004000 48) ms))
+        (error "core_gfx: multi-stride stream-out lookup failed")))
+    (gfx-so-reset)
     (setf (gfx-ref g stream-out enable) 1
           (gfx-ref g stream-out-buffer 0 stride) 24
           (gfx-ref g stream-out-buffer 0 comp-count) 6)

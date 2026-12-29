@@ -225,7 +225,7 @@ static struct {
 	uint32_t srv_root_slot;
 	uint32_t smp_root_slot;
 	/* Stream-out buffers (u8..u11) + 32B params buffer (u12) */
-	struct { ID3D12Resource *res; uint64_t gpu_va; uint64_t sz; int state_vb; } so_bufs[16];
+	struct { ID3D12Resource *res; uint64_t gpu_va; uint64_t sz; int state_vb; } so_bufs[PRESENT_SO_BUFS];
 	ID3D12Resource *so_param_buf;
 	uint32_t so_uav_used[PRESENT_DX_SLOTS];
 	uint32_t cs_uav_used[PRESENT_DX_SLOTS];
@@ -2434,7 +2434,7 @@ void CTIL_N(host_dx12p_close)(void)
 	P.nshaders = 0;
 	{
 		uint32_t si;
-		for (si = 0; si < 16u; si++)
+		for (si = 0; si < PRESENT_SO_BUFS; si++)
 			if (P.so_bufs[si].res) {
 				ID3D12Resource_Release(P.so_bufs[si].res);
 				P.so_bufs[si].res = NULL;
@@ -6751,7 +6751,7 @@ uint64_t CTIL_N(host_dx12p_so_buf_make)(uint64_t bytes)
 	uint64_t sz = (bytes + 255ull) & ~255ull;
 	if (!P.open || sz == 0)
 		return 0;
-	for (i = 0; i < 16u; i++) {
+	for (i = 0; i < PRESENT_SO_BUFS; i++) {
 		if (!P.so_bufs[i].res) {
 			ID3D12Resource *r = so_make_uav_buffer(sz);
 			if (!r)
@@ -6777,7 +6777,7 @@ void CTIL_N(host_dx12p_so_buf_free)(uint64_t gpu_va)
 		CTIL_N(dx12_cmd_unlock)();
 		return;
 	}
-	for (i = 0; i < 16u; i++) {
+	for (i = 0; i < PRESENT_SO_BUFS; i++) {
 		if (P.so_bufs[i].res && P.so_bufs[i].gpu_va == gpu_va) {
 			res = P.so_bufs[i].res;
 			P.so_bufs[i].res = NULL;
@@ -6829,7 +6829,7 @@ void CTIL_N(host_dx12p_so_barrier)(uint64_t gpu_va, uint32_t to_uav)
 		CTIL_N(dx12_cmd_unlock)();
 		return;
 	}
-	for (i = 0; i < 16u; i++) {
+	for (i = 0; i < PRESENT_SO_BUFS; i++) {
 		if (P.so_bufs[i].res && P.so_bufs[i].gpu_va == gpu_va) {
 			int want_vb = to_uav ? 0 : 1;
 			if (P.so_bufs[i].state_vb == want_vb)
@@ -6914,7 +6914,7 @@ uint32_t CTIL_N(host_dx12p_so_bind)(uint64_t b0, uint64_t b1, uint64_t b2, uint6
 			ID3D12Resource *res = NULL;
 			uint32_t ne = 1u;
 			if (i >= 8u && i < 12u && vas[i - 8u]) {
-				for (j = 0; j < 16u; j++)
+				for (j = 0; j < PRESENT_SO_BUFS; j++)
 					if (P.so_bufs[j].res && P.so_bufs[j].gpu_va == vas[i - 8u]) {
 						res = P.so_bufs[j].res;
 						ne = (uint32_t)(P.so_bufs[j].sz / 4ull);
