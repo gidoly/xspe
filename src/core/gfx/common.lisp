@@ -1461,10 +1461,33 @@
   (last-upload 0 :type (unsigned-byte 32))
   (active 0 :type (unsigned-byte 32))
   (pbm-all 0 :type (unsigned-byte 8))
-  (:arr pbm 64 (unsigned-byte 64)))
+  (:arr pbm 64 (unsigned-byte 64))
+  (hits 0 :type (unsigned-byte 64))
+  (misses 0 :type (unsigned-byte 64)))
 
-(declaim (type present-vrepack *present-vrepack*))
+(declaim (type present-vrepack *present-vrepack*)
+         (type (unsigned-byte 64) *present-idxrepack-gpu-dispatches* *present-idxrepack-gpu-bytes*))
 (defparameter *present-vrepack* (make-present-vrepack))
+(defparameter *present-idxrepack-gpu-dispatches* 0)
+(defparameter *present-idxrepack-gpu-bytes* 0)
+
+(defconstant +idxrepack-widen8+ 0)
+(defconstant +idxrepack-restart16+ 1)
+(defconstant +idxrepack-restart32+ 2)
+(defconstant +idxrepack-quads+ 3)
+(defconstant +idxrepack-restride+ 4)
+
+(defun present-idxrepack-cache-key (mode topo idx-type restart provoking &optional (line-poly 0))
+  "Lossless *PRESENT-VREPACK* code key for index rewrite/expansion (disjoint from vertex formats < #x80000000
+   and DX12 stride-pad #x8xxxxxxx). Full 32-bit restart-index is carried in the STRIDE field so modes never alias."
+  (declare (type u32 mode topo idx-type restart provoking line-poly))
+  (logior #x90000000
+          (ash (logand mode 15) 24)
+          (ash (logand topo #xFF) 16)
+          (ash (logand idx-type 15) 12)
+          (ash (logand restart 1) 11)
+          (ash (logand provoking 1) 10)
+          (ash (logand line-poly 1) 9)))
 
 (defun present-vrepack-reset-ring ()
   "Clear all cached repacked vertex buffer entries on host upload-ring reset."
@@ -1530,11 +1553,14 @@
                               (pvr-active vr) (- (pvr-active vr) 1))
                         (when (= free #xFFFFFFFF) (setq free s)))
                       (if (>= (aref (pvr-elems vr) s) elems)
-                          (return-from present-vrepack-lookup (values (aref (pvr-offset vr) s) s))
+                          (progn
+                            (setf (pvr-hits vr) (+ (pvr-hits vr) 1))
+                            (return-from present-vrepack-lookup (values (aref (pvr-offset vr) s) s)))
                           (when (= same #xFFFFFFFF)
                             (setq same s)))))
                 (when (= free #xFFFFFFFF)
                   (setq free s))))))
+      (setf (pvr-misses vr) (+ (pvr-misses vr) 1))
       (values #xFFFFFFFF (cond ((/= same #xFFFFFFFF) same)
                                ((/= free #xFFFFFFFF) free)
                                (t base))))))

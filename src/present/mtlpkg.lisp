@@ -56,6 +56,10 @@
     #:present-wpg-arm-and-now #:present-wpg-mark-all #:present-wpg-mark-range #:present-wpg-written-since-p
     #:present-bufcache-lookup #:present-bufcache-store
     #:present-vrepack-lookup #:present-vrepack-store
+    #:+idxrepack-widen8+ #:+idxrepack-restart16+ #:+idxrepack-restart32+ #:+idxrepack-quads+ #:+idxrepack-restride+
+    #:idxrepack-body #:present-mtl-compile-grv-compute #:present-mtl-compile-idxrepack
+    #:present-idxrepack-cache-key #:*present-idxrepack-gpu-dispatches* #:*present-idxrepack-gpu-bytes*
+    #:pvr-hits #:pvr-misses
     ;; pictures a machine makes itself (mtlframe.lisp)
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     #:present-shot

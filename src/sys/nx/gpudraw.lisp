@@ -2299,6 +2299,7 @@
   (present:texdec-close p)
   (present:present-query-pred-close p)
   (setq *mx-vk-cond-up-stamp* 0)
+  (present:idxrepack-close p)
   (mx-wpg-close)
   (mx-gpuown-release-all)
   (dotimes (i +gfx-so-entries+)

@@ -10,6 +10,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(present-mtl-compile-grv-stage present-mtl-load-grv-stage
+            present-mtl-compile-grv-compute present-mtl-compile-idxrepack
             present-mtl-gx-tev-vs present-mtl-gx-tev-fs present-mtl-bind-gx-tev
             present-mtl-gx-tev-reset present-mtl-grv-why present-mtl-grv-bytes)))
 
@@ -429,6 +430,123 @@
 (defun present-mtl-grv-bytes ()
   "Return the last Metal AIR grv emitted MTLB byte length."
   *mtl-grv-bytes*)
+
+;;; ---- flat-SSBO grv compute lowering to binary AIR 2.9 (UNVERIFIED on Apple Silicon hardware) ----------------
+
+(defun mg-emit-compute-region (sh reg buf-p tid-p)
+  "Emit all live core::grv nodes in region REG as binary AIR 2.9 compute instructions."
+  (declare (type air-shader sh) (type u32 reg buf-p tid-p))
+  (let ((x 0))
+    (declare (type u32 x))
+    (loop while (and (< x core::*grv-n*) (= *mtl-grv-why* 0) (= (ais-failed sh) 0)) do
+      (when (and (core::grv-live-p x) (= (aref core::*grv-region* x) reg))
+        (let ((k (aref core::*grv-kind* x)))
+          (declare (type u32 k))
+          (cond
+            ((or (= k (core::grv-kind "state0")) (= k (core::grv-kind "join"))
+                 (= k (core::grv-kind "arg")) (= k (core::grv-kind "out")))
+             nil)
+            ((= k (core::grv-kind "group-id"))
+             (let ((axis (core::grv-imm-of x)))
+               (declare (type u32 axis))
+               (setf (aref *mtl-grv-val* x)
+                     (if (= axis 0)
+                         (ais-binop sh isa.air::+aty-i32+ isa.air::+binop-lshr+
+                                    tid-p (isa.air::ais-const-i32 sh core::*grv-group-log2*))
+                         (isa.air::ais-const-i32 sh 0)))))
+            ((= k (core::grv-kind "local-id"))
+             (let ((axis (core::grv-imm-of x))
+                   (mask (- (ash 1 core::*grv-group-log2*) 1)))
+               (declare (type u32 axis mask))
+               (setf (aref *mtl-grv-val* x)
+                     (if (= axis 0)
+                         (ais-binop sh isa.air::+aty-i32+ isa.air::+binop-and+
+                                    tid-p (isa.air::ais-const-i32 sh mask))
+                         (isa.air::ais-const-i32 sh 0)))))
+            ((= k (core::grv-kind "param"))
+             (let ((imm (core::grv-imm-of x)))
+               (declare (type u32 imm))
+               (setf (aref *mtl-grv-val* x)
+                     (if (= imm 0)
+                         (isa.air::ais-const-i32 sh 0)
+                         (isa.air::ais-buffer-load sh buf-p isa.air::+aty-i32+ isa.air::+aty-ptr-i32-dev+
+                                                   (isa.air::ais-const-i32 sh (- imm 1)) 4)))))
+            ((= k (core::grv-kind "load"))
+             (let ((widx (ais-binop sh isa.air::+aty-i32+ isa.air::+binop-lshr+
+                                    (mg-val (core::grv-arg-of x 1)) (isa.air::ais-const-i32 sh 2))))
+               (declare (type u32 widx))
+               (setf (aref *mtl-grv-val* x)
+                     (isa.air::ais-buffer-load sh buf-p isa.air::+aty-i32+ isa.air::+aty-ptr-i32-dev+ widx 4))))
+            ((= k (core::grv-kind "store"))
+             (let ((widx (ais-binop sh isa.air::+aty-i32+ isa.air::+binop-lshr+
+                                    (mg-val (core::grv-arg-of x 1)) (isa.air::ais-const-i32 sh 2)))
+                   (val (mg-val (core::grv-arg-of x 2))))
+               (declare (type u32 widx val))
+               (isa.air::ais-buffer-store sh buf-p isa.air::+aty-i32+ isa.air::+aty-ptr-i32-dev+ widx val 4)))
+            ((= k (core::grv-kind "sdiv"))
+             (setf (aref *mtl-grv-val* x)
+                   (ais-binop sh isa.air::+aty-i32+ isa.air::+binop-sdiv+
+                              (mg-val (core::grv-arg-of x 0)) (mg-val (core::grv-arg-of x 1)))))
+            ((= k (core::grv-kind "srem"))
+             (let* ((a (mg-val (core::grv-arg-of x 0)))
+                    (b (mg-val (core::grv-arg-of x 1)))
+                    (q (ais-binop sh isa.air::+aty-i32+ isa.air::+binop-sdiv+ a b))
+                    (p (ais-binop sh isa.air::+aty-i32+ isa.air::+binop-mul+ q b)))
+               (declare (type u32 a b q p))
+               (setf (aref *mtl-grv-val* x) (ais-binop sh isa.air::+aty-i32+ isa.air::+binop-sub+ a p))))
+            ((= k (core::grv-kind "gamma"))
+             (let* ((imm (core::grv-imm-of x))
+                    (rt (logand imm #xFFFF))
+                    (re (logand (ash imm -16) #xFFFF))
+                    (cond-v (mg-val (core::grv-arg-of x 0)))
+                    (br (isa.air::ais-condbr sh cond-v 0 0))
+                    (lt (isa.air::ais-begin-block sh))
+                    (bt 0) (le 0) (be 0) (lm 0))
+               (declare (type u32 imm rt re cond-v br lt bt le be lm))
+               (isa.air::ais-set-target sh (- br 1000) 0 lt)
+               (mg-emit-compute-region sh rt buf-p tid-p)
+               (setq bt (isa.air::ais-br sh 0)
+                     le (isa.air::ais-begin-block sh))
+               (isa.air::ais-set-target sh (- br 1000) 1 le)
+               (mg-emit-compute-region sh re buf-p tid-p)
+               (setq be (isa.air::ais-br sh 0)
+                     lm (isa.air::ais-begin-block sh))
+               (isa.air::ais-set-target sh (- bt 1000) 0 lm)
+               (isa.air::ais-set-target sh (- be 1000) 0 lm)))
+            (t
+             (mg-emit-node sh (gfx-code shade-stage compute) *mtl-gx-iface* x)))))
+      (setq x (+ x 1))))
+  nil)
+
+(defun present-mtl-compile-grv-compute ()
+  "Compile the active flat-SSBO core::grv compute graph into *MTL-AIR-SHADER* (UNVERIFIED on Apple Silicon HW) -> MTLB bytes or 0."
+  (setq *mtl-grv-why* 0 *mtl-grv-why-kind* 0 *mtl-grv-bytes* 0)
+  (when (/= core::*grv-full* 0)
+    (return-from present-mtl-compile-grv-compute (mg-refuse 4 0)))
+  (core::grv-dead)
+  (let ((sh *mtl-air-shader*))
+    (isa.air::ais-begin-compute sh)
+    (let ((buf-p (isa.air::ais-add-param sh isa.air::+ap-buf-dev-rw+ isa.air::+aty-ptr-i32-dev+ 0 0))
+          (tid-p (isa.air::ais-add-param sh isa.air::+ap-tid+ isa.air::+aty-i32+ 0 0)))
+      (declare (type u32 buf-p tid-p))
+      (mg-emit-compute-region sh 0 buf-p tid-p)
+      (when (or (/= *mtl-grv-why* 0) (/= (ais-failed sh) 0))
+        (when (= *mtl-grv-why* 0) (mg-refuse 5 0))
+        (return-from present-mtl-compile-grv-compute 0))
+      (let ((len (ais-finish sh)))
+        (declare (type u32 len))
+        (when (or (= len 0) (/= (ais-failed sh) 0))
+          (return-from present-mtl-compile-grv-compute (mg-refuse 5 0)))
+        (setq *mtl-grv-bytes* len)
+        len))))
+
+(defun present-mtl-compile-idxrepack ()
+  "Build and compile shared IDXREPACK-BODY as a Metal AIR 2.9 compute kernel (UNVERIFIED on Apple Silicon HW) -> MTLB bytes or 0."
+  (setq core::*grv-group-log2* 6 *sxg-group-y-log2* 0 *sx-image-io* 0)
+  (sxg-begin)
+  (idxrepack-body)
+  (sxg-end)
+  (present-mtl-compile-grv-compute))
 
 (defun present-gpu-close (p)
   (declare (type present p) (ignore p))

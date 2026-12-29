@@ -110,6 +110,8 @@ ok cb cap stays 64 KiB
 ok input cut counted twice
 ok non-scratch u16 IB > 64 KiB alloc
 ok non-scratch u16 IB > 64 KiB count
+ok quad-list IB > 64 KiB gpu repack
+ok u16 custom restart IB > 64 KiB gpu repack
 ok quad-list IB > 64 KiB refused
 ok u16 custom restart IB > 64 KiB refused
 ok check-verts allows attr offset > vsize

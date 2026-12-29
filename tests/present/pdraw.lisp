@@ -438,7 +438,8 @@
         (check "input cut logged once" *present-input-cut-said* 1)
         (check "cb cap stays 64 KiB" (present-stage-bytes #x20000) #x10000)
         (check "input cut counted twice" *present-input-cut* 2)
-        (let ((orig-put (symbol-function 'present-guest-put)))
+        (let ((orig-put (symbol-function 'present-guest-put))
+              (orig-gpu (symbol-function 'present-gpu-idxrepack)))
           (unwind-protect
                (progn
                  (setf (symbol-function 'present-guest-put)
@@ -457,12 +458,25 @@
                    (check "non-scratch u16 IB > 64 KiB alloc" (not (= at #xFFFFFFFF)) t)
                    (check "non-scratch u16 IB > 64 KiB count" *present-draw-idx-count* 40000))
                  (setf (gfx-ref g primitive topology) (gfx-code topology quad-list))
+                 (check "quad-list IB > 64 KiB gpu repack" (not (= (present-draw-indices p g 1) #xFFFFFFFF)) t)
+                 (setf (gfx-ref g primitive topology) (gfx-code topology triangle-strip)
+                       (gfx-ref g primitive restart) 1
+                       (gfx-ref g primitive restart-index) 8)
+                 (check "u16 custom restart IB > 64 KiB gpu repack" (not (= (present-draw-indices p g 1) #xFFFFFFFF)) t)
+                 (setf (symbol-function 'present-gpu-idxrepack)
+                       (lambda (pr mode lanes out-bytes src-gva src-bytes flags const-a aux)
+                         (declare (ignorable pr mode lanes out-bytes src-gva src-bytes flags const-a aux))
+                         #xFFFFFFFF)
+                       (gfx-ref g index address) #x20000
+                       (gfx-ref g primitive topology) (gfx-code topology quad-list)
+                       (gfx-ref g primitive restart) 0)
                  (check "quad-list IB > 64 KiB refused" (present-draw-indices p g 1) #xFFFFFFFF)
                  (setf (gfx-ref g primitive topology) (gfx-code topology triangle-strip)
                        (gfx-ref g primitive restart) 1
                        (gfx-ref g primitive restart-index) 8)
                  (check "u16 custom restart IB > 64 KiB refused" (present-draw-indices p g 1) #xFFFFFFFF))
-            (setf (symbol-function 'present-guest-put) orig-put)))
+            (setf (symbol-function 'present-gpu-idxrepack) orig-gpu
+                  (symbol-function 'present-guest-put) orig-put)))
         (setup-valid-draw)
         (setf (gfx-ref g vertex-binding 0 stride) 12
               (gfx-ref g vertex-buffer 0 size) 36

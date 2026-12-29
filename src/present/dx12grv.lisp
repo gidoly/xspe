@@ -649,10 +649,25 @@
   (present-dx12-ensure-present-blit)
   nil)
 
+(declaim (type u64 *dx12-idxrepack-pso*) (type u32 *dx12-idxrepack-gen*))
+(defparameter *dx12-idxrepack-pso* 0)
+(defparameter *dx12-idxrepack-gen* #xFFFFFFFF)
+
 (defun present-dx12-detile-reset ()
-  "Bump the DX12 detile/texdec pipeline generation on close so released PSOs are never reused."
-  (setq *dx12-detile-gen* (wrap 32 (+ *dx12-detile-gen* 1)))
+  "Bump the DX12 detile/texdec/idxrepack pipeline generation on close so released PSOs are never reused."
+  (setq *dx12-detile-gen* (wrap 32 (+ *dx12-detile-gen* 1))
+        *dx12-idxrepack-pso* 0
+        *dx12-idxrepack-gen* #xFFFFFFFF)
   nil)
+
+(defun dx12-idxrepack-pso-of ()
+  "Compile and cache the DX12 grvdxil cs_6_0 PSO for shared IDXREPACK-BODY -> PSO handle or 0."
+  (when (or (= *dx12-idxrepack-pso* 0) (/= *dx12-idxrepack-gen* *dx12-detile-gen*))
+    (detile-begin)
+    (idxrepack-body)
+    (setq *dx12-idxrepack-pso* (detile-compile-dxil)
+          *dx12-idxrepack-gen* *dx12-detile-gen*))
+  *dx12-idxrepack-pso*)
 
 (defun present-gpu-close (p)
   "Emit constant-bank folding summary and release cached GX TEV shaders and detile state when DX12 GRV presenter closes."

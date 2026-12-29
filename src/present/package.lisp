@@ -270,6 +270,11 @@
     ;; shared core:grv depth/stencil readback pack shader (depthpack.lisp)
     #:+depthpack-z32f-s8+ #:+depthpack-s8-z24+ #:+depthpack-z24-s8+ #:+depthpack-z24-x8+
     #:depthpack-mode-of-zcode #:depthpack-bpp #:depthpack-body #:depthpack-ref-pack
+    ;; host-neutral grv compute index/stride repack (idxrepackbody.lisp, detile.lisp, common.lisp)
+    #:+idxrepack-widen8+ #:+idxrepack-restart16+ #:+idxrepack-restart32+ #:+idxrepack-quads+ #:+idxrepack-restride+
+    #:idxrepack-body #:idxrepack-close #:idxrepack-reset #:present-gpu-idxrepack
+    #:present-idxrepack-cache-key #:*present-idxrepack-gpu-dispatches* #:*present-idxrepack-gpu-bytes*
+    #:pvr-hits #:pvr-misses
     ;; envshade data & vertex staging (envshade.lisp, vkgfx.lisp)
     #:present-env-stage-data #:present-env-upload-vertices #:present-env-vertex-input
     ;; guest-agnostic core:gfx + core:grv Vulkan replay layer (vkgfx.lisp)

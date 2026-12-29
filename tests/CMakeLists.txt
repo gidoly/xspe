@@ -720,6 +720,7 @@ xspe_eval_test(core_gfx_gpuown ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/g
 xspe_eval_test(core_perf_gpuown_guard ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp ${xspe_tests}/core/perf_gpuown_guard.lisp)
 set_tests_properties(core_perf_gpuown_guard PROPERTIES LABELS perf)
 xspe_eval_test(core_gfx_gpuuma ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuuma.lisp ${xspe_tests}/core/gfx_gpuuma.lisp)
+xspe_eval_test(core_gfx_idxrepack ${XSPE_CORE} ${XSPE_CORE_GRV} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${xspe_tests}/core/gfx_idxrepack_env.lisp ${PROJECT_SOURCE_DIR}/src/core/gfx/common.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${PROJECT_SOURCE_DIR}/src/core/gfx/idxrepackbody.lisp ${xspe_tests}/core/gfx_idxrepack.lisp)
 xspe_eval_test(core_perf_gpuuma ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuuma.lisp ${xspe_tests}/core/perf_gpuuma.lisp)
 set_property(TEST core_perf_gpuuma APPEND PROPERTY LABELS perf)
 # arch-neutral RVSDG core + solver-derived peephole extension hook (src/core/grv*.lisp, #2497)
