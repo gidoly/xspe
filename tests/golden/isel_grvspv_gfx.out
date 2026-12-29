@@ -21,6 +21,10 @@ cs_sust_2d_mask3: 178 words, hash 51EDF9E7
 cs_sust_2darr: 177 words, hash 14323163
 cs_sust_3d: 177 words, hash B123F14E
 cs_sust_two_slots_same_type: 223 words, hash 1104410A
+cs_sust_fmtless_f32: 173 words, hash 10FD9364
+cs_sust_fmtless_u32: 144 words, hash D9E8B1E0
+cs_sust_fmtless_i32: 164 words, hash 73EF7A05
+cs_suld_sust_fmtless_f32: 230 words, hash E66FC0A8
 refuse_sust_bad_fmt: refused why 3 (ok)
 refuse_sust_bad_dim: refused why 3 (ok)
 refuse_sust_dim_mismatch: refused why 3 (ok)

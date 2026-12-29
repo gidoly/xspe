@@ -1811,6 +1811,11 @@
                       (= (present-vk-storage-format (vk-value VK_FORMAT_R32G32B32A32_SINT)) 9)
                       (= (present-vk-storage-format (vk-value VK_FORMAT_R16G16B16A16_UINT)) 10)
                       (= (present-vk-storage-format (vk-value VK_FORMAT_R8G8B8A8_UINT)) 11)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_B10G11R11_UFLOAT_PACK32)) 12)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_A2B10G10R10_UNORM_PACK32)) 12)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_R16G16_SFLOAT)) 12)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_R16G16_UINT)) 13)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_R16G16_SINT)) 14)
                       (= (present-vk-storage-format (vk-value VK_FORMAT_D32_SFLOAT)) 0))
                  t)
         (chk-fmt "vk present-blit-needs-srgb-preserve-p matches _SRGB -> _UNORM pairs only"

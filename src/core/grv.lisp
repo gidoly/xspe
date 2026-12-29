@@ -1887,6 +1887,18 @@
           (grv-region-close re 1)
           (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+)))))
 
+(defun grv-storage-fmt-kind (fmt)
+  "Numeric scalar kind of storage-image format ID FMT (1..14): 0 float/norm, 1 uint, 2 sint."
+  (declare (type u32 fmt))
+  (cond ((or (= fmt 7) (= fmt 9) (= fmt 14)) 2)
+        ((or (= fmt 6) (= fmt 8) (= fmt 10) (= fmt 11) (= fmt 13)) 1)
+        (t 0)))
+
+(defun grv-storage-fmt-ok-p (fmt)
+  "Non-nil when storage-image format ID FMT is in the supported 4-bit range (1..14)."
+  (declare (type u32 fmt))
+  (and (>= fmt 1) (<= fmt 14)))
+
 (defun grvxl-image-store4 (mem imm dim u v w r g b a)
   "Emit an image-store4 node on state MEM with encoded IMM (7 args for 1D/2D, 8 args for 2D-array/3D)."
   (declare (type u32 mem imm dim u v w r g b a))
@@ -2592,6 +2604,7 @@
                 grv-live-p grv-has-store-p grv-write-kind grv-write-node
                 grvxl-aligned-word64 grvxl-byte-addr64 grvxl-ubfe32 grvxl-ibfe32 grvxl-bfi grvxl-umulhi grvxl-smulhi grvxl-flush-f32
                 grvxl-storage-at grvxl-table-at grvxl-bank-header grvxl-storage-word *grv-bank-n* grvxl-subword-store grvxl-guarded-store grvxl-guarded-local-store grvxl-local-load grvxl-local-form
+                grv-storage-fmt-kind grv-storage-fmt-ok-p
                 grvxl-guarded-lds-store grvxl-guarded-image-store4 grvxl-guarded-image-atomic grvxl-emit-barrier grvxl-compute-id
                 grvxl-out-slot-for-word grvxl-guarded-mesh-store grvxl-guarded-mesh-counts
                 grvxl-guarded-mesh-prim grvxl-guarded-task-emit grvxl-harness-copy

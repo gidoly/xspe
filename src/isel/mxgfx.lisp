@@ -1374,12 +1374,10 @@
 
 (defun mxgfx-unit-dim-ok-p (d3 is-cube is-array dim &optional (arrayed is-array))
   "Non-nil when texture shape (D3, IS-CUBE, IS-ARRAY) matches shader sample dimension DIM and ARRAYED."
-  (declare (type (unsigned-byte 8) dim))
+  (declare (type (unsigned-byte 8) dim) (ignorable arrayed))
   (and (not (and is-array d3))
        (eq d3 (= dim (gfx-code shade-dim dim-3d)))
-       (eq is-cube (= dim (gfx-code shade-dim dim-cube)))
-       (or (and (not d3) (not is-cube) (= dim (gfx-code shade-dim dim-2d)))
-           (eq (not is-array) (not arrayed)))))
+       (eq is-cube (= dim (gfx-code shade-dim dim-cube)))))
 
 (defun mxgfx-tsc-sampler-key (force-cmp int-p tsc)
   "64-bit FNV-1a key for FORCE-CMP, INT-P, and 8-word Maxwell TSC descriptor array TSC."

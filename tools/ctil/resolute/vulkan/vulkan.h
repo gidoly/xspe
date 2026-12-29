@@ -220,6 +220,7 @@ void CTIL_N(host_vkp_query_marks_reset)(void);
 uint32_t CTIL_N(host_vkp_query_copy_mark)(uint32_t id, uint32_t dst_off, uint32_t max_segs);
 
 uint32_t CTIL_N(host_vkp_has_cond_render)(void);
+uint32_t CTIL_N(host_vkp_has_sto_fmtless)(void);
 uint32_t CTIL_N(host_vkp_cond_begin)(uint64_t buffer, uint64_t offset, uint32_t invert);
 void CTIL_N(host_vkp_cond_end)(void);
 /* stream-out device-local buffers (set 2 bindings 8..12) */

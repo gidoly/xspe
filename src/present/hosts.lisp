@@ -529,6 +529,8 @@
   0)
 
 (defhost host-vkp-has-cond-render () u32 1)
+(defhost host-vkp-has-sto-fmtless () u32 1)
+(defmacro present-storage-fmtless-ok () `(host-vkp-has-sto-fmtless))
 
 (defhost host-vkp-cond-begin ((buffer u64) (offset u64) (invert u32)) u32
   (declare (ignore buffer))

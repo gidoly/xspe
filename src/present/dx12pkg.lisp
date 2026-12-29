@@ -49,7 +49,7 @@
     #:+pconc-wait-site-generic+ #:+pconc-wait-site-rt-read+ #:+pconc-wait-site-rt-batch+
     #:+pconc-wait-site-teardown+ #:+pconc-wait-site-raster+ #:+pconc-wait-site-comp-wb+
     #:+pconc-wait-site-comp-wb-sel+
-    #:present-query-mark #:present-query-mark-read #:present-query-marks-reset
+    #:present-query-mark #:present-query-mark-read #:present-query-marks-reset #:present-storage-fmtless-ok
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     ;; frame, target, state & drawing API (for Direct3D 12 & dx12gfx)
     #:dx12gfx #:make-dx12gfx #:*dx12gfx* #:dgx-gfx #:dgx-color-img #:dgx-depth-img

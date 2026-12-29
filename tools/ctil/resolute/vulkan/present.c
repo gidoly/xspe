@@ -502,6 +502,8 @@ static struct {
 	uint32_t comp_sto_bindings;
 	uint32_t frag_sto_bindings;
 	int frag_sto_ok;
+	int sto_write_no_fmt;
+	int sto_read_no_fmt;
 	VkDescriptorPool comp_empty_pool;
 	VkDescriptorSet comp_empty_set;
 	VkDescriptorPool *comp_pools[FRAMES_IN_FLIGHT];
@@ -2750,6 +2752,10 @@ static int make_device(void)
 	P.geom_shader = has.geometryShader == VK_TRUE;
 	f2.features.fragmentStoresAndAtomics = has.fragmentStoresAndAtomics;
 	P.frag_sto_ok = has.fragmentStoresAndAtomics == VK_TRUE;
+	f2.features.shaderStorageImageWriteWithoutFormat = has.shaderStorageImageWriteWithoutFormat;
+	P.sto_write_no_fmt = has.shaderStorageImageWriteWithoutFormat == VK_TRUE;
+	f2.features.shaderStorageImageReadWithoutFormat = has.shaderStorageImageReadWithoutFormat;
+	P.sto_read_no_fmt = has.shaderStorageImageReadWithoutFormat == VK_TRUE;
 	f2.features.imageCubeArray = has.imageCubeArray;
 	P.image_cube_array = has.imageCubeArray == VK_TRUE;
 	f2.features.vertexPipelineStoresAndAtomics = has.vertexPipelineStoresAndAtomics;
@@ -9292,6 +9298,11 @@ uint32_t CTIL_N(host_vkp_so_copy_to_upload)(uint64_t cb_h, uint64_t buf_h, uint6
 uint32_t CTIL_N(host_vkp_has_cond_render)(void)
 {
 	return (P.open && P.cond_render) ? 1u : 0u;
+}
+
+uint32_t CTIL_N(host_vkp_has_sto_fmtless)(void)
+{
+	return (P.open && P.sto_write_no_fmt && P.sto_read_no_fmt) ? 1u : 0u;
 }
 
 uint32_t CTIL_N(host_vkp_cond_begin)(uint64_t buffer, uint64_t offset, uint32_t invert)
