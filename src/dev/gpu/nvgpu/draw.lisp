@@ -757,12 +757,6 @@
          (notinline mx-try-gpu-condition))
 (defparameter *mx-cond-draws-gpu* 0)
 
-(defun mx-try-gpu-condition (ch gfx)
-  "Leave constant false and never-render to MX-RENDER-ON-P before any draw state changes.
-   Report predicates also need the full Maxwell comparison."
-  (declare (type (unsigned-byte 32) ch) (type gfx gfx) (ignore ch gfx))
-  nil)
-
 ;;; ---- the draws ----------------------------------------------------------------------------------------------------
 
 (defun mx-gfx-rt-write-mask (gfx)

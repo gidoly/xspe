@@ -720,14 +720,18 @@
   (present:present-query-marks-reset)
   nil)
 
-(defun mx-query-cond-pred (mark-id prev-accum gfx addr)
+(declaim (type (unsigned-byte 64) *mx-vk-cond-up-stamp*))
+(defparameter *mx-vk-cond-up-stamp* 0 "1-based (pr-uploads p) generation when the active GPU condition was evaluated")
+
+(defun mx-query-cond-pred (mark-id gfx addr)
   "Vulkan GPU occlusion-query predicate evaluation via shared core:gfx query-pred-body."
-  (declare (type (unsigned-byte 32) mark-id) (type (unsigned-byte 64) prev-accum addr) (type gfx gfx))
+  (declare (type (unsigned-byte 32) mark-id) (type (unsigned-byte 64) addr) (type gfx gfx))
   (let ((p present:*present*))
     (when (or (= (present:pr-open p) 0) (= (present:host-vkp-has-cond-render) 0))
       (return-from mx-query-cond-pred 0))
     (present:present-frame p)
-    (when (= (present:present-query-eval-pred p mark-id prev-accum) 1)
+    (when (= (present:present-query-eval-pred p mark-id) 1)
+      (setq *mx-vk-cond-up-stamp* (+ (the (unsigned-byte 64) (present:pr-uploads p)) 1))
       (gfx-condition gfx (gfx-code condition-mode non-zero) 0 addr
                      present:*present-query-pred-buf* present:*present-query-pred-off*)
       (return-from mx-query-cond-pred 1))
@@ -742,10 +746,31 @@
       (return-from mx-query-cond-cmp 0))
     (present:present-frame p)
     (when (= (present:present-query-eval-cmp p mark-a prev-a mark-b prev-b) 1)
+      (setq *mx-vk-cond-up-stamp* (+ (the (unsigned-byte 64) (present:pr-uploads p)) 1))
       (gfx-condition gfx (gfx-code condition-mode non-zero) invert addr
                      present:*present-query-pred-buf* present:*present-query-pred-off*)
       (return-from mx-query-cond-cmp 1))
     0))
+
+(defun mx-vk-refresh-gpu-condition (p ch)
+  "Ensure a GPU-evaluated render-enable condition still matches (pr-uploads p).
+   If the upload generation advanced since evaluation, re-evaluate on GPU or fall back to CPU MX-RENDER-ON-P.
+   Re-opens the frame if MX-RENDER-ON-P / MX-ZPASS-FLUSH flushed (pr-cb p) to 0.
+   Returns 1 to proceed with the draw, 0 if CPU render-enable is false (draw skipped)."
+  (declare (type present:present p) (type (unsigned-byte 32) ch))
+  (let ((gfx *mx-gfx*))
+    (when (and (= (gfx-ref gfx condition mode) (gfx-code condition-mode non-zero))
+               (/= (gfx-ref gfx condition buffer) 0)
+               (/= *mx-vk-cond-up-stamp* (+ (the (unsigned-byte 64) (present:pr-uploads p)) 1)))
+      (unless (mx-try-gpu-condition ch gfx)
+        (setq *mx-vk-cond-up-stamp* 0)
+        (unless (mx-render-on-p ch)
+          (setq *mx-render-off* (+ *mx-render-off* 1))
+          (return-from mx-vk-refresh-gpu-condition 0))
+        (gfx-condition gfx (gfx-code condition-mode always) 0 0 0 0)
+        (when (= (present:pr-cb p) 0)
+          (present:present-frame p)))))
+  1)
 
 (declaim (type (unsigned-byte 64) *mx-vk-tex-refused* *mx-vk-tex-made*))
 (defparameter *mx-vk-tex-refused* 0)    ; texture units the presenter could not make (the reasons above)
@@ -1760,6 +1785,31 @@
       (when (or (/= why 0) (= (present:pr-uploads p) up-gen)) (return why))
       (present:present-texpart-invalidate))))
 
+(defun mx-vk-stage-and-cond (p ch)
+  "Stage draw data + texture units via MX-VK-DATA-AND-UNITS, then verify any active GPU render-enable
+   condition still matches (pr-uploads p). If staging or program builds flushed the frame, refresh the
+   GPU condition and re-stage once if the refresh itself flushed.
+   Returns 0 on success, #xFFFFFFFF if CPU render-enable is false (skip draw), or > 0 unshaded reason."
+  (declare (type present:present p) (type (unsigned-byte 32) ch))
+  (let ((why (mx-vk-data-and-units p ch)))
+    (declare (type (unsigned-byte 32) why))
+    (unless (= why 0)
+      (return-from mx-vk-stage-and-cond why))
+    (let ((gfx *mx-gfx*))
+      (when (and (= (gfx-ref gfx condition mode) (gfx-code condition-mode non-zero))
+                 (/= (gfx-ref gfx condition buffer) 0)
+                 (/= *mx-vk-cond-up-stamp* (+ (the (unsigned-byte 64) (present:pr-uploads p)) 1)))
+        (let ((up-before (present:pr-uploads p)))
+          (declare (type (unsigned-byte 32) up-before))
+          (when (= (mx-vk-refresh-gpu-condition p ch) 0)
+            (return-from mx-vk-stage-and-cond #xFFFFFFFF))
+          (when (/= (present:pr-uploads p) up-before)
+            (present:present-texpart-invalidate)
+            (setq why (mx-vk-data-and-units p ch))
+            (unless (= why 0)
+              (return-from mx-vk-stage-and-cond why))))))
+    0))
+
 ;;; ---- multisample coverage, TIR, modulation, alpha-to-coverage, mixed depth ----------------------------------
 
 (defun mx-vk-cov-draw (p ch vs fs)
@@ -1953,6 +2003,8 @@
               (present:present-flush p)
               (present:present-gpu-wait)))
         (present:present-frame p))
+      (when (= (mx-vk-refresh-gpu-condition p ch) 0)
+        (return-from mx-vk-draw nil))
       (setf (aref *mx-vk-mask* 0) 0 (aref *mx-vk-mask* 1) 0
             (aref *mx-vk-mask* 2) 0 (aref *mx-vk-mask* 3) 0 (aref *mx-vk-mask* 4) 0
             (aref *mx-vk-entry* 2) (present::+progs-entries+)
@@ -2049,8 +2101,9 @@
             (when (mx-say-once 60)
               (say 0 "maxwell: a draw is not drawn: its fragment program needs a texture unit of 16 to 27 that it cannot have"))
             (return-from mx-vk-draw (mx-vk-unshaded p 7)))
-          (let ((why (mx-vk-data-and-units p ch)))
+          (let ((why (mx-vk-stage-and-cond p ch)))
             (declare (type (unsigned-byte 32) why))
+            (when (= why #xFFFFFFFF) (return-from mx-vk-draw nil))
             (unless (= why 0) (return-from mx-vk-draw (mx-vk-unshaded p why))))
           (present:progs-prune-attrs *mx-gfx* (present:progs-in-mask ev))
           (if (and (not no-fs) (mx-ms-special-p ch *mx-gfx*))
@@ -2155,7 +2208,7 @@
                           (when (and (= ok 0) (/= (present:pr-uploads p) draw-up-gen))
                             (present:present-frame p)
                             (present:present-texpart-invalidate)
-                            (when (= (mx-vk-data-and-units p ch) 0)
+                            (when (= (mx-vk-stage-and-cond p ch) 0)
                               (when (/= so-hash 0)
                                 (setq so-on (mx-vk-so-prepare p ch *mx-gfx*)))
                               (unless (and (/= so-hash 0) (= so-on 0))
@@ -2195,6 +2248,8 @@
   (present:present-query-clear)
   (setq *mx-zpass-n* 0)
   (present:present-query-marks-reset)
+  (present:present-query-pred-open)
+  (setq *mx-vk-cond-up-stamp* 0)
   (setq *mx-zpass-used* 0 *mx-zpass-missed* 0)
   (setq present:*progs-verbose* (if (>= lib:*fmt-verbose* 2) 1 0)
         *mx-vk-corner-in-place* 0 *mx-vk-corner-copy* 0 *mx-vk-fs-corner* 0 *mx-vk-fixed-data* 0 *mx-vk-data-at* 0)
@@ -2243,6 +2298,7 @@
   (mx-bl-detile-close p)
   (present:texdec-close p)
   (present:present-query-pred-close p)
+  (setq *mx-vk-cond-up-stamp* 0)
   (mx-wpg-close)
   (mx-gpuown-release-all)
   (dotimes (i +gfx-so-entries+)
@@ -2399,12 +2455,6 @@
           (declare (type (unsigned-byte 64) arg-bytes64))
           (when (> arg-bytes64 #xFFFFFFFF)
             (return-from mx-try-gpu-indirect nil))
-          (let ((gpu-cond (mx-try-gpu-condition ch *mx-gfx*)))
-            (when (and (not gpu-cond) (not (mx-render-on-p ch)))
-              (setq *mx-render-off* (+ *mx-render-off* 1))
-              (return-from mx-try-gpu-indirect t))
-            (unless gpu-cond
-              (gfx-condition *mx-gfx* (gfx-code condition-mode always) 0 0 0 0)))
           (present:present-frame p)
           (let* ((generation (present:pr-uploads p))
                  (arg-bytes (wrap 32 arg-bytes64))
@@ -2434,6 +2484,14 @@
                 (return-from mx-try-gpu-indirect nil))
               (when (/= generation (present:pr-uploads p))
                 (return-from mx-try-gpu-indirect nil))
+              (let ((gpu-cond (mx-try-gpu-condition ch *mx-gfx*)))
+                (when (and (not gpu-cond) (not (mx-render-on-p ch)))
+                  (setq *mx-render-off* (+ *mx-render-off* 1))
+                  (return-from mx-try-gpu-indirect t))
+                (unless gpu-cond
+                  (gfx-condition *mx-gfx* (gfx-code condition-mode always) 0 0 0 0))
+                (when (or (= (present:pr-cb p) 0) (/= generation (present:pr-uploads p)))
+                  (return-from mx-try-gpu-indirect nil)))
               (mx-3d-derive-dirty ch topo)
               (setf (gfx-ref *mx-gfx* primitive topology) topo)
               (when (= indexed 1)

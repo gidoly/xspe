@@ -34,6 +34,7 @@ Loaded in exact order by [src/present/files.cmake](../../present/files.cmake) af
 | [replay.lisp](replay.lisp) | `:present` | `present-replay-*`: `core:gfx` draws replayed for any guest and host. The host gives its calls as the `rh-*` macros (`src/present/vkhook.lisp`, `src/present/dx12hook.lisp`) |
 | [input.lisp](input.lisp) | `:present` | Generic vertex-input and constant-buffer staging from guest memory |
 | [detilebody.lisp](detilebody.lisp) | `:present` | One grv detile shader body shared by Vulkan and i915 |
+| [querybody.lisp](querybody.lisp) | `:present` | Shared `core:grv` compute shader bodies (`query-pred-body`, `query-cmp-body`, `xfb-indirect-body`) lowered through `grvspv` (Vulkan) and `grvdxil` (Direct3D 12) |
 | [texdeck.lisp](texdeck.lisp) | `:present` | The compressed texture codecs, one row each: the core function of a texel, its arguments and its result; the decoder graphs (`texdecg.lisp`), the codec numbers and names come from the rows |
 | [gputrack.lisp](gputrack.lisp) | `:gputrack` | Shared raw-GPU 4 KiB page/range tracker, static/dynamic splitter, budget predictor, and N-in-flight submission ring |
 | [gpucard.lisp](gpucard.lisp) | `:gpucard` | What a system gives a raw GPU presenter: open the card, memory, a channel, submit and wait. Names and promises; `src/hostisa/nvrm/card.lisp` (Linux) and `src/hostisa/d3dkmt/card.lisp` (Windows) define them for any number of cards, and `src/present/nvframe.lisp` stands on them |

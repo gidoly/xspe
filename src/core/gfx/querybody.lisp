@@ -3,10 +3,12 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Host-neutral RVSDG bodies over sxgrv.lisp (binding 1 flat SSBO block at param 0):
-;;;; lowered automatically to SPIR-V (grvspv), DXIL (grvdxil), and AIR (mtlgrv) without
+;;;; lowered automatically to SPIR-V (grvspv) and DXIL (grvdxil) without
 ;;;; per-backend shader duplication.
 ;;;;
-;;;;   (query-pred-body)    ORs N 64-bit query results with (prev_lo, prev_hi) -> u64 {0/1, 0}
+;;;;   (query-pred-body)    sums N 64-bit query results onto (prev_lo, prev_hi) with carry
+;;;;                        -> u64 {(sum_lo != 0 && sum_hi != 0) ? 1 : 0, 0}
+;;;;                        (matching mx-render-on-p's (and (/= w0 0) (/= w1 0)))
 ;;;;   (query-cmp-body)     sums optional 64-bit query segments onto two 64-bit values A, B
 ;;;;                        with carry and writes u64 {A != B ? 1 : 0, 0}
 ;;;;   (xfb-indirect-body)  converts [stride, bytes] -> DrawIndirectCommand {bytes/stride, 1, 0, 0}
@@ -25,45 +27,6 @@
   "Store u32 VALUE at word INDEX (a grv node) of the flat SSBO block (binding 1)."
   (declare (type u32 index value))
   (sxg-store 1 (sxg-node "add" (sxg-node "param" :imm 0) (sxg-node "shl" index (sxg-const 2))) value))
-
-(defun query-pred-body ()
-  "64-bit occlusion-query predicate reduction (1 active invocation, 64-lane workgroup).
-   Block header words (param 0..4):
-     0: n_segs   (number of 64-bit query counts copied at src_word)
-     1: src_word (word index >= 8 where 64-bit query counts start)
-     2: dst_word (8-byte-aligned word index >= 8 for 64-bit predicate {0/1, 0})
-     3: prev_lo  (already-accumulated 64-bit count low 32 bits)
-     4: prev_hi  (already-accumulated 64-bit count high 32 bits)"
-  (let ((merge (sx-when-begin (sxg-node "eq" (sx-gid 0) (sxg-const 0)))))
-    (declare (type u32 merge))
-    (let* ((n-segs (sxg-param (sxg-const 0)))
-           (src-w (sxg-param (sxg-const 1)))
-           (dst-w (sxg-param (sxg-const 2)))
-           (prev-lo (sxg-param (sxg-const 3)))
-           (prev-hi (sxg-param (sxg-const 4)))
-           (v-acc (sx-private 5))
-           (v-i (sx-private 5)))
-      (declare (type u32 n-segs src-w dst-w prev-lo prev-hi v-acc v-i))
-      (sx-store v-acc 5 (sxg-node "or" prev-lo prev-hi))
-      (sx-store v-i 5 (sxg-const 0))
-      (sx-loop-enter)
-      (sx-loop-cond (sxg-node "ult" (sx-load 5 v-i) n-segs))
-      (let* ((idx (sx-load 5 v-i))
-             (w (sxg-node "add" src-w (sxg-node "shl" idx (sxg-const 1))))
-             (lo (qbody-load w))
-             (hi (qbody-load (sxg-node "add" w (sxg-const 1)))))
-        (declare (type u32 idx w lo hi))
-        (sx-store v-acc 5 (sxg-node "or" (sx-load 5 v-acc) (sxg-node "or" lo hi)))
-        (sx-store v-i 5 (sxg-node "add" idx (sxg-const 1))))
-      (sx-loop-cont)
-      (sx-loop-exit)
-      (let* ((nz (sxg-node "ne" (sx-load 5 v-acc) (sxg-const 0)))
-             (pred (sxg-node "select" nz (sxg-const 1) (sxg-const 0))))
-        (declare (type u32 nz pred))
-        (qbody-store dst-w pred)
-        (qbody-store (sxg-node "add" dst-w (sxg-const 1)) (sxg-const 0))))
-    (sx-when-end merge))
-  nil)
 
 (defun qbody-accum64 (v-lo v-hi v-i n-segs src-w)
   "Emit a loop adding N-SEGS 64-bit counts at SRC-W onto (V-LO, V-HI) with 64-bit carry."
@@ -86,6 +49,40 @@
     (sx-store v-i 5 (sxg-node "add" idx (sxg-const 1))))
   (sx-loop-cont)
   (sx-loop-exit)
+  nil)
+
+(defun query-pred-body ()
+  "64-bit occlusion-query predicate reduction (1 active invocation, 64-lane workgroup).
+   Sums N-SEGS 64-bit counts onto (prev_lo, prev_hi) with 64-bit carry and writes
+   u64 {(sum_lo != 0 && sum_hi != 0) ? 1 : 0, 0} to match mx-render-on-p bit-for-bit.
+   Block header words (param 0..4):
+     0: n_segs   (number of 64-bit query counts copied at src_word)
+     1: src_word (word index >= 8 where 64-bit query counts start)
+     2: dst_word (8-byte-aligned word index >= 8 for 64-bit predicate {0/1, 0})
+     3: prev_lo  (already-accumulated 64-bit count low 32 bits)
+     4: prev_hi  (already-accumulated 64-bit count high 32 bits)"
+  (let ((merge (sx-when-begin (sxg-node "eq" (sx-gid 0) (sxg-const 0)))))
+    (declare (type u32 merge))
+    (let* ((n-segs (sxg-param (sxg-const 0)))
+           (src-w (sxg-param (sxg-const 1)))
+           (dst-w (sxg-param (sxg-const 2)))
+           (prev-lo (sxg-param (sxg-const 3)))
+           (prev-hi (sxg-param (sxg-const 4)))
+           (v-lo (sx-private 5))
+           (v-hi (sx-private 5))
+           (v-i (sx-private 5)))
+      (declare (type u32 n-segs src-w dst-w prev-lo prev-hi v-lo v-hi v-i))
+      (sx-store v-lo 5 prev-lo)
+      (sx-store v-hi 5 prev-hi)
+      (qbody-accum64 v-lo v-hi v-i n-segs src-w)
+      (let* ((lo-nz (sxg-node "ne" (sx-load 5 v-lo) (sxg-const 0)))
+             (hi-nz (sxg-node "ne" (sx-load 5 v-hi) (sxg-const 0)))
+             (hi-one (sxg-node "select" hi-nz (sxg-const 1) (sxg-const 0)))
+             (pred (sxg-node "select" lo-nz hi-one (sxg-const 0))))
+        (declare (type u32 lo-nz hi-nz hi-one pred))
+        (qbody-store dst-w pred)
+        (qbody-store (sxg-node "add" dst-w (sxg-const 1)) (sxg-const 0))))
+    (sx-when-end merge))
   nil)
 
 (defun query-cmp-body ()

@@ -59,6 +59,22 @@
   (dotimes (i 32) (setf (aref (vgx-kept-used c) i) 0))
   nil)
 
+(declaim (type u64 *present-qpred-pipe* *present-qcmp-pipe* *present-query-pred-buf* *present-query-pred-off*)
+         (type u8 *present-qpred-failed* *present-qcmp-failed*))
+(defparameter *present-qpred-pipe* 0 "cached Vulkan compute pipeline for core:gfx query-pred-body")
+(defparameter *present-qcmp-pipe* 0 "cached Vulkan compute pipeline for core:gfx query-cmp-body")
+(defparameter *present-qpred-failed* 0)
+(defparameter *present-qcmp-failed* 0)
+(defparameter *present-query-pred-buf* 0 "host VkBuffer holding the last GPU-evaluated predicate")
+(defparameter *present-query-pred-off* 0 "byte offset within *PRESENT-QUERY-PRED-BUF* of the last GPU predicate")
+
+(defun present-query-pred-open ()
+  "Reset cached GPU query-predicate pipeline handles, failure flags, and predicate buffer state on open."
+  (setq *present-qpred-pipe* 0 *present-qcmp-pipe* 0
+        *present-qpred-failed* 0 *present-qcmp-failed* 0
+        *present-query-pred-buf* 0 *present-query-pred-off* 0)
+  nil)
+
 (defun present-gpu-open (p)
   "reset the shared guest-agnostic Vulkan graphics/compute cache on presenter open"
   (declare (type present p) (ignorable p))
@@ -68,6 +84,7 @@
     (progs-disk-reset)
     (rtcache-reset)
     (setf (vgx-detile-pipe c) 0)
+    (present-query-pred-open)
     (present-vkgfx-reset c 0)
     (dotimes (i (present-max-images)) (setf (aref (vgx-dirty c) i) 0 (aref (vgx-stale c) i) 0 (aref (vgx-known c) i) 0)))
   nil)
@@ -86,15 +103,6 @@
       (setf (vgx-detile-pipe c) 0))
     (present-vkgfx-reset c (pr-device p)))
   nil)
-
-(declaim (type u64 *present-qpred-pipe* *present-qcmp-pipe* *present-query-pred-buf* *present-query-pred-off*)
-         (type u8 *present-qpred-failed* *present-qcmp-failed*))
-(defparameter *present-qpred-pipe* 0 "cached Vulkan compute pipeline for core:gfx query-pred-body")
-(defparameter *present-qcmp-pipe* 0 "cached Vulkan compute pipeline for core:gfx query-cmp-body")
-(defparameter *present-qpred-failed* 0)
-(defparameter *present-qcmp-failed* 0)
-(defparameter *present-query-pred-buf* 0 "host VkBuffer holding the last GPU-evaluated predicate")
-(defparameter *present-query-pred-off* 0 "byte offset within *PRESENT-QUERY-PRED-BUF* of the last GPU predicate")
 
 (defun present-query-pred-close (p)
   "Destroy cached GPU query-predicate compute pipelines on presenter close."
@@ -135,15 +143,18 @@
     (if (= pipe 0) (setq *present-qcmp-failed* 1) (setq *present-qcmp-pipe* pipe))
     pipe))
 
-(defun present-query-eval-pred (p mark-id prev-accum)
-  "Evaluate 64-bit occlusion-query predicate for MARK-ID + PREV-ACCUM on GPU into upload_buf.
+(defun present-query-eval-pred (p mark-id)
+  "Evaluate 64-bit occlusion-query predicate for MARK-ID on GPU into upload_buf.
+   Reads accumulated count AFTER present-frame, upload allocation, and host-vkp-query-copy-mark
+   so retired slot counts folded by slot_done() are never missed.
    Sets *PRESENT-QUERY-PRED-BUF* and *PRESENT-QUERY-PRED-OFF* (8-byte aligned) -> 1 on GPU, 0 fallback."
-  (declare (type present p) (type u32 mark-id) (type u64 prev-accum))
+  (declare (type present p) (type u32 mark-id))
   (when (or (= (pr-open p) 0) (= (host-vkp-has-cond-render) 0) (= mark-id 0))
     (return-from present-query-eval-pred 0))
   (let ((pipe (present-query-pred-pipe p)))
     (declare (type u64 pipe))
     (when (= pipe 0) (return-from present-query-eval-pred 0))
+    (present-frame p)
     ;; Layout (2112 B, 256B aligned): words 0..7 header, words 8..519 (256 u64 segs), words 520..521 dst u64
     (let ((at (present-upload-block p 2112)))
       (declare (type u32 at))
@@ -151,31 +162,39 @@
       (let ((buf0 (present-upload-buffer-of p at))
             (buf1 (present-upload-buffer-of p (+ at 2087))))
         (declare (type u64 buf0 buf1))
-        (when (or (= buf0 0) (/= buf0 buf1)) (return-from present-query-eval-pred 0))
+        (when (or (= buf0 0) (/= buf0 buf1)
+                  (> (+ (the u64 (present-upload-local p at)) (present-gcn-data-bytes))
+                     (pr-upload-chunk p)))
+          (return-from present-query-eval-pred 0))
         (present-end-pass p)
         (let ((nsegs (host-vkp-query-copy-mark mark-id (+ at 32) 256)))
           (declare (type u32 nsegs))
           (when (= nsegs #xFFFFFFFF) (return-from present-query-eval-pred 0))
-          (host-vkp-put32 at nsegs)
-          (host-vkp-put32 (+ at 4) 8)
-          (host-vkp-put32 (+ at 8) 520)
-          (host-vkp-put32 (+ at 12) (ldb (byte 32 0) prev-accum))
-          (host-vkp-put32 (+ at 16) (ldb (byte 32 32) prev-accum))
-          (when (= (host-vkp-compute-dispatch pipe at 0 0 1 1 1) 0)
-            (return-from present-query-eval-pred 0))
-          (setq *present-query-pred-buf* buf0
-                *present-query-pred-off* (present-upload-local p (+ at 2080)))
-          1)))))
+          (let ((prev-accum (present-query-mark-read mark-id)))
+            (declare (type u64 prev-accum))
+            (host-vkp-put32 at nsegs)
+            (host-vkp-put32 (+ at 4) 8)
+            (host-vkp-put32 (+ at 8) 520)
+            (host-vkp-put32 (+ at 12) (ldb (byte 32 0) prev-accum))
+            (host-vkp-put32 (+ at 16) (ldb (byte 32 32) prev-accum))
+            (when (= (host-vkp-compute-dispatch pipe at 0 0 1 1 1) 0)
+              (return-from present-query-eval-pred 0))
+            (setq *present-query-pred-buf* buf0
+                  *present-query-pred-off* (present-upload-local p (+ at 2080)))
+            1))))))
 
-(defun present-query-eval-cmp (p mark-a prev-a mark-b prev-b)
+(defun present-query-eval-cmp (p mark-a fallback-a mark-b fallback-b)
   "Evaluate 64-bit pair comparison (A != B ? 1 : 0) on GPU where side A/B may have pending MARK-A/MARK-B.
+   Reads accumulated mark counts AFTER present-frame, upload allocation, and host-vkp-query-copy-mark
+   so retired slot counts folded by slot_done() are never missed (uses FALLBACK-A/B when mark=0).
    Sets *PRESENT-QUERY-PRED-BUF* and *PRESENT-QUERY-PRED-OFF* (8-byte aligned) -> 1 on GPU, 0 fallback."
-  (declare (type present p) (type u32 mark-a mark-b) (type u64 prev-a prev-b))
+  (declare (type present p) (type u32 mark-a mark-b) (type u64 fallback-a fallback-b))
   (when (or (= (pr-open p) 0) (= (host-vkp-has-cond-render) 0))
     (return-from present-query-eval-cmp 0))
   (let ((pipe (present-query-cmp-pipe p)))
     (declare (type u64 pipe))
     (when (= pipe 0) (return-from present-query-eval-cmp 0))
+    (present-frame p)
     ;; Layout (2112 B, 256B aligned): words 0..7 header, words 8..11 init64, words 12..267 segs A (128 u64),
     ;; words 268..523 segs B (128 u64), words 524..525 dst u64 (byte offset 2096, 8B aligned)
     (let ((at (present-upload-block p 2112)))
@@ -184,27 +203,33 @@
       (let ((buf0 (present-upload-buffer-of p at))
             (buf1 (present-upload-buffer-of p (+ at 2103))))
         (declare (type u64 buf0 buf1))
-        (when (or (= buf0 0) (/= buf0 buf1)) (return-from present-query-eval-cmp 0))
+        (when (or (= buf0 0) (/= buf0 buf1)
+                  (> (+ (the u64 (present-upload-local p at)) (present-gcn-data-bytes))
+                     (pr-upload-chunk p)))
+          (return-from present-query-eval-cmp 0))
         (present-end-pass p)
         (let ((na (if (> mark-a 0) (host-vkp-query-copy-mark mark-a (+ at 48) 128) 0))
               (nb (if (> mark-b 0) (host-vkp-query-copy-mark mark-b (+ at 1072) 128) 0)))
           (declare (type u32 na nb))
           (when (or (= na #xFFFFFFFF) (= nb #xFFFFFFFF))
             (return-from present-query-eval-cmp 0))
-          (host-vkp-put32 at na)
-          (host-vkp-put32 (+ at 4) 12)
-          (host-vkp-put32 (+ at 8) nb)
-          (host-vkp-put32 (+ at 12) 268)
-          (host-vkp-put32 (+ at 16) 524)
-          (host-vkp-put32 (+ at 32) (ldb (byte 32 0) prev-a))
-          (host-vkp-put32 (+ at 36) (ldb (byte 32 32) prev-a))
-          (host-vkp-put32 (+ at 40) (ldb (byte 32 0) prev-b))
-          (host-vkp-put32 (+ at 44) (ldb (byte 32 32) prev-b))
-          (when (= (host-vkp-compute-dispatch pipe at 0 0 1 1 1) 0)
-            (return-from present-query-eval-cmp 0))
-          (setq *present-query-pred-buf* buf0
-                *present-query-pred-off* (present-upload-local p (+ at 2096)))
-          1)))))
+          (let ((prev-a (if (> mark-a 0) (present-query-mark-read mark-a) fallback-a))
+                (prev-b (if (> mark-b 0) (present-query-mark-read mark-b) fallback-b)))
+            (declare (type u64 prev-a prev-b))
+            (host-vkp-put32 at na)
+            (host-vkp-put32 (+ at 4) 12)
+            (host-vkp-put32 (+ at 8) nb)
+            (host-vkp-put32 (+ at 12) 268)
+            (host-vkp-put32 (+ at 16) 524)
+            (host-vkp-put32 (+ at 32) (ldb (byte 32 0) prev-a))
+            (host-vkp-put32 (+ at 36) (ldb (byte 32 32) prev-a))
+            (host-vkp-put32 (+ at 40) (ldb (byte 32 0) prev-b))
+            (host-vkp-put32 (+ at 44) (ldb (byte 32 32) prev-b))
+            (when (= (host-vkp-compute-dispatch pipe at 0 0 1 1 1) 0)
+              (return-from present-query-eval-cmp 0))
+            (setq *present-query-pred-buf* buf0
+                  *present-query-pred-off* (present-upload-local p (+ at 2096)))
+            1))))))
 
 (defun present-vkgfx-skip (ctx p why)
   "record a skipped draw in CTX and inform the presenter P -> nil"

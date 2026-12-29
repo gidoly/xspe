@@ -27,16 +27,17 @@
 (defvar *qb-last-mark* 0)
 (defvar *qb-last-prev* 0)
 (defvar *qb-last-inv* 0)
-(defvar *qb-mark-val* #x100000000) ; exact 2^32 (low word 0, high word 1)
+(defvar *qb-mark-read-calls* 0)
 
 (defun mx-query-zpass-mark-read (id)
-  (declare (type (unsigned-byte 32) id))
-  (if (= id 2) *qb-mark-val* 0))
+  (declare (type (unsigned-byte 32) id) (ignore id))
+  (setq *qb-mark-read-calls* (+ *qb-mark-read-calls* 1))
+  #x100000000)
 
-(defun mx-query-cond-pred (mark-id prev-accum gfx addr)
-  (declare (type (unsigned-byte 32) mark-id) (type (unsigned-byte 64) prev-accum addr) (type gfx gfx))
+(defun mx-query-cond-pred (mark-id gfx addr)
+  (declare (type (unsigned-byte 32) mark-id) (type (unsigned-byte 64) addr) (type gfx gfx))
   (when (= *qb-cond-ok* 0) (return-from mx-query-cond-pred 0))
-  (setq *qb-last-mark* mark-id *qb-last-prev* prev-accum *qb-last-inv* 0)
+  (setq *qb-last-mark* mark-id *qb-last-inv* 0)
   (gfx-condition gfx (gfx-code condition-mode non-zero) 0 addr #xCAFE0000 #x820)
   1)
 
@@ -48,14 +49,52 @@
   (gfx-condition gfx (gfx-code condition-mode non-zero) invert addr #xCAFE0000 #x830)
   1)
 
+(defun qb-count-spv-op (n target-op)
+  "Count instructions with SPIR-V opcode TARGET-OP in the N-word module in ISEL:*GS-WORDS*."
+  (let ((i 5) (cnt 0))
+    (loop while (< i n) do
+      (let* ((w (aref isel:*gs-words* i))
+             (wc (ash w -16))
+             (op (logand w #xFFFF)))
+        (when (= wc 0) (return))
+        (when (= op target-op) (setq cnt (+ cnt 1)))
+        (setq i (+ i wc))))
+    cnt))
+
+(defun qb-sim-pred-64 (prev-lo prev-hi segs)
+  "Reference model of query-pred-body: 64-bit carry sum + (sum_lo != 0 && sum_hi != 0) matching mx-render-on-p."
+  (let ((lo prev-lo) (hi prev-hi))
+    (dolist (s segs)
+      (let* ((c-lo (car s)) (c-hi (cdr s))
+             (sum-lo (logand (+ lo c-lo) #xFFFFFFFF))
+             (carry (if (< sum-lo lo) 1 0))
+             (sum-hi (logand (+ hi c-hi carry) #xFFFFFFFF)))
+        (setq lo sum-lo hi sum-hi)))
+    (if (and (/= lo 0) (/= hi 0)) 1 0)))
+
 (defun run-vk-querybody-test ()
   ;; 1. Compile all 3 shared querybody.lisp RVSDG kernels via grvspv
   (present::detile-begin)
   (present:query-pred-body)
   (let ((n1 (present::detile-compile-spv)))
     (qb-check "grvspv query-pred-body words>0" (> n1 0) t)
+    ;; Verify qbody-accum64 carry (OpULessThan=176 >= 2) and (sum_lo != 0 && sum_hi != 0)
+    ;; (OpINotEqual=171 >= 2, OpSelect=169 >= 3) matching mx-render-on-p bit-for-bit
+    (qb-check "query-pred-body OpULessThan>=2 (loop+carry)" (>= (qb-count-spv-op n1 176) 2) t)
+    (qb-check "query-pred-body OpINotEqual>=2 (lo!=0 && hi!=0)" (>= (qb-count-spv-op n1 171) 2) t)
+    (qb-check "query-pred-body OpSelect>=3 (carry+nested-and)" (>= (qb-count-spv-op n1 169) 3) t)
     (qb-dump-spv "query_pred" n1)
     (format t "grvspv query-pred-body: ~D words~%" n1))
+
+  ;; Verify 64-bit carry + (lo != 0 && hi != 0) parity with mx-render-on-p
+  (qb-check "pred64 carry to exact 2^32 (lo=0,hi=1)->0"
+            (qb-sim-pred-64 #xFFFFFFFF 0 (list (cons 1 0))) 0)
+  (qb-check "pred64 carry past 2^32 (lo=1,hi=1)->1"
+            (qb-sim-pred-64 #xFFFFFFFF 0 (list (cons 2 0))) 1)
+  (qb-check "pred64 lo!=0 hi=0 ->0"
+            (qb-sim-pred-64 5 0 nil) 0)
+  (qb-check "pred64 lo=0 hi!=0 ->0"
+            (qb-sim-pred-64 0 1 nil) 0)
 
   (present::detile-begin)
   (present:query-cmp-body)
@@ -94,17 +133,77 @@
   (qb-check "find-exact partial overlap=FFFF" (mx-zpass-pending-find-exact #x10004) #xFFFFFFFF)
   (qb-check "find-exact reduction op=FFFF" (mx-zpass-pending-find-exact #x20000) #xFFFFFFFF)
 
-  ;; 3. Unit-test present-query-eval-{pred,cmp} fallback + close cleanup
+  ;; 3. Unit-test present-query-eval-{pred,cmp} fallback, present-query-pred-open reset, and chunk-tail guard
   (let ((p present:*present*))
     (setf (present:pr-open p) 0)
-    (qb-check "eval-pred closed presenter=0" (present:present-query-eval-pred p 2 #x100000000) 0)
-    (qb-check "eval-cmp closed presenter=0" (present:present-query-eval-cmp p 2 #x100000000 0 0) 0)
+    (qb-check "eval-pred closed presenter=0" (present:present-query-eval-pred p 2) 0)
+    (qb-check "eval-cmp closed presenter=0" (present:present-query-eval-cmp p 2 0 0 0) 0)
+    (setq present::*present-qpred-pipe* #x1111
+          present::*present-qcmp-pipe* #x2222
+          present::*present-qpred-failed* 1
+          present::*present-qcmp-failed* 1
+          present:*present-query-pred-buf* #x1234
+          present:*present-query-pred-off* #x5678)
+    (present:present-query-pred-open)
+    (qb-check "query-pred-open resets qpred-pipe=0" present::*present-qpred-pipe* 0)
+    (qb-check "query-pred-open resets qcmp-pipe=0" present::*present-qcmp-pipe* 0)
+    (qb-check "query-pred-open resets qpred-failed=0" present::*present-qpred-failed* 0)
+    (qb-check "query-pred-open resets qcmp-failed=0" present::*present-qcmp-failed* 0)
+    (qb-check "query-pred-open resets pred-buf=0" present:*present-query-pred-buf* 0)
+    (qb-check "query-pred-open resets pred-off=0" present:*present-query-pred-off* 0)
     (present:present-query-pred-close p)
-    (qb-check "close resets pipe=0" present::*present-qpred-pipe* 0))
+    (qb-check "close resets pipe=0" present::*present-qpred-pipe* 0)
+    ;; Deterministic chunk-tail refusal + in-bounds progression check under ctil --eval:
+    ;; With chunk = 2 * gcn, headroom = chunk / 4 (flushes only > 3/4 * chunk), and
+    ;; tail-off = (chunk - gcn) + 256 is below the headroom threshold so present-frame does NOT flush,
+    ;; present-upload-block allocates at tail-off, and (> (+ local gcn) chunk) returns 0 BEFORE
+    ;; present-end-pass (leaving pr-pass-open = 1). At ok-off = 256, eval-{pred,cmp} pass the
+    ;; chunk-tail guard and reach present-end-pass (clearing pr-pass-open to 0).
+    (let* ((gcn (present:present-gcn-data-bytes))
+           (chunk (* 2 gcn))
+           (tail-off (+ (- chunk gcn) 256))
+           (ok-off 256))
+      (qb-check "chunk-tail test gcn>0" (> gcn 0) t)
+      (setf (present:pr-open p) 1
+            (present::pr-cb p) 1
+            (present::pr-in-flight p) 1
+            (present::pr-slot p) 0
+            (present::pr-upload-chunk p) chunk
+            (present::pr-upload-total p) chunk
+            (present::pr-upload-limit p) chunk
+            (present::pr-upload-size p) chunk
+            (aref (present::pr-upload-buffers p) 0) #xBEEF0000)
+      (setq present::*present-qpred-pipe* #x1111
+            present::*present-qcmp-pipe* #x2222)
+      ;; Chunk-tail: must allocate tail-off and refuse at chunk-tail guard BEFORE present-end-pass
+      (setf (present::pr-upload p) tail-off
+            (present::pr-pass-open p) 1)
+      (qb-check "eval-pred refuses chunk tail" (present:present-query-eval-pred p 1) 0)
+      (qb-check "eval-pred tail reached upload-block" (present::pr-upload p) (+ tail-off 2112))
+      (qb-check "eval-pred tail stopped before end-pass" (present::pr-pass-open p) 1)
+      (setf (present::pr-upload p) tail-off
+            (present::pr-pass-open p) 1)
+      (qb-check "eval-cmp refuses chunk tail" (present:present-query-eval-cmp p 1 0 0 0) 0)
+      (qb-check "eval-cmp tail reached upload-block" (present::pr-upload p) (+ tail-off 2112))
+      (qb-check "eval-cmp tail stopped before end-pass" (present::pr-pass-open p) 1)
+      ;; In-bounds: must pass chunk-tail guard and reach present-end-pass (clearing pr-pass-open to 0)
+      (setf (present::pr-upload p) ok-off
+            (present::pr-pass-open p) 1)
+      (present:present-query-eval-pred p 1)
+      (qb-check "eval-pred in-bounds reached upload-block" (present::pr-upload p) (+ ok-off 2112))
+      (qb-check "eval-pred in-bounds passed chunk-tail to end-pass" (present::pr-pass-open p) 0)
+      (setf (present::pr-upload p) ok-off
+            (present::pr-pass-open p) 1)
+      (present:present-query-eval-cmp p 1 0 0 0)
+      (qb-check "eval-cmp in-bounds reached upload-block" (present::pr-upload p) (+ ok-off 2112))
+      (qb-check "eval-cmp in-bounds passed chunk-tail to end-pass" (present::pr-pass-open p) 0)
+      ;; Clean up mock state
+      (setf (present:pr-open p) 0 (present::pr-cb p) 0 (present::pr-pass-open p) 0)
+      (present:present-query-pred-open)))
 
-  ;; 4. Unit-test mx-try-gpu-condition across all modes + 64-bit 0x1_0000_0000 + unsupported fallback
+  ;; 4. Unit-test mx-try-gpu-condition across all modes + no premature mark-read + unsupported fallback
   (let ((gfx *mx-gfx*))
-    (setq *mx-cond-draws-gpu* 0 *qb-cond-ok* 1)
+    (setq *mx-cond-draws-gpu* 0 *qb-cond-ok* 1 *qb-mark-read-calls* 0)
     (setf (reg-3d 0 set-render-enable-override)
           (mxv :3d set-render-enable-override mode use-render-enable)
           (reg-3d 0 set-render-enable-a) 0
@@ -113,7 +212,7 @@
           (mxv :3d set-render-enable-c mode conditional))
     (qb-check "cond mode=conditional -> T" (mx-try-gpu-condition 0 gfx) t)
     (qb-check "cond mode=conditional mark=2" *qb-last-mark* 2)
-    (qb-check "cond mode=conditional 64-bit 2^32" *qb-last-prev* #x100000000)
+    (qb-check "cond mode=conditional no premature mark-read" *qb-mark-read-calls* 0)
     (qb-check "cond mode=conditional gfx.mode=non-zero"
               (gfx-ref gfx condition mode) (gfx-code condition-mode non-zero))
     (qb-check "cond mode=conditional invert=0" (gfx-ref gfx condition invert) 0)
@@ -124,7 +223,7 @@
           (mxv :3d set-render-enable-c mode render-if-equal))
     (qb-check "cond mode=render-if-equal -> T" (mx-try-gpu-condition 0 gfx) t)
     (qb-check "cond mode=render-if-equal invert=1" (gfx-ref gfx condition invert) 1)
-    (qb-check "cond mode=render-if-equal 64-bit 2^32" *qb-last-prev* #x100000000)
+    (qb-check "cond mode=render-if-equal no premature mark-read" *qb-mark-read-calls* 0)
     (qb-check "cond draws gpu=2" *mx-cond-draws-gpu* 2)
 
     ;; render-if-not-equal -> invert = 0

@@ -88,7 +88,7 @@
     #:+pconc-wait-site-teardown+ #:+pconc-wait-site-raster+ #:+pconc-wait-site-comp-wb+
     #:+pconc-wait-site-comp-wb-sel+
     #:present-query-mark #:present-query-mark-read #:present-query-marks-reset
-    #:present-query-eval-pred #:present-query-eval-cmp #:present-query-pred-close
+    #:present-query-eval-pred #:present-query-eval-cmp #:present-query-pred-open #:present-query-pred-close
     #:*present-query-pred-buf* #:*present-query-pred-off*
     #:present-format-numeric-kind #:present-format-srgb-p #:present-format-is-srgb-p
     #:present-blit-needs-srgb-preserve-p #:present-format-compare-p #:present-vertex-format #:present-surface-format

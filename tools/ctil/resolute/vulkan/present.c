@@ -8531,7 +8531,8 @@ int32_t CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, ui
 	uint32_t offsets[3], end, i;
 	if (!P.open || !P.comp_layout || !pipeline || gx == 0 || gy == 0 || gz == 0 ||
 	    (n > 0 && !w) || n > TEXTURE_BINDINGS + P.comp_sto_bindings ||
-	    P.up_chunk == 0 || (offset / P.up_chunk) >= P.up_n)
+	    P.up_chunk == 0 || (offset / P.up_chunk) >= P.up_n ||
+	    (uint64_t)(offset % P.up_chunk) + (uint64_t)gcn_data_bytes() > (uint64_t)P.up_chunk)
 		return 0;
 	for (i = 0; i < n; i++) {
 		if ((w[i].dstBinding >= P.cap.textures && w[i].dstBinding < TEXTURE_BINDINGS) ||

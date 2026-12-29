@@ -130,16 +130,17 @@
 
 (declaim (notinline mx-query-cond-pred mx-query-cond-cmp))
 
-(defun mx-query-cond-pred (mark-id prev-accum gfx addr)
-  "Host-presenter override hook: evaluate 64-bit occlusion predicate for MARK-ID + PREV-ACCUM on GPU
+(defun mx-query-cond-pred (mark-id gfx addr)
+  "Host-presenter override hook: evaluate 64-bit occlusion predicate for MARK-ID on GPU
    and program GFX condition state -> 1 on GPU, 0 to fall back cleanly to MX-RENDER-ON-P / MX-ZPASS-FLUSH."
-  (declare (type (unsigned-byte 32) mark-id) (type (unsigned-byte 64) prev-accum addr) (type gfx gfx)
-           (ignore mark-id prev-accum gfx addr))
+  (declare (type (unsigned-byte 32) mark-id) (type (unsigned-byte 64) addr) (type gfx gfx)
+           (ignore mark-id gfx addr))
   0)
 
 (defun mx-query-cond-cmp (mark-a prev-a mark-b prev-b invert gfx addr)
   "Host-presenter override hook: evaluate 64-bit pair comparison (A != B, INVERT=1 for render-if-equal)
-   on GPU and program GFX condition state -> 1 on GPU, 0 to fall back cleanly."
+   on GPU and program GFX condition state -> 1 on GPU, 0 to fall back cleanly.
+   PREV-A/PREV-B are static guest-memory values used only when MARK-A/MARK-B is 0."
   (declare (type (unsigned-byte 32) mark-a mark-b) (type (unsigned-byte 64) prev-a prev-b addr)
            (type (unsigned-byte 8) invert) (type gfx gfx)
            (ignore mark-a prev-a mark-b prev-b invert gfx addr))
@@ -164,7 +165,7 @@
        (let ((mark (mx-zpass-pending-find-exact a)))
          (declare (type (unsigned-byte 32) mark))
          (when (and (> mark 0) (/= mark #xFFFFFFFF))
-           (when (= (mx-query-cond-pred mark (mx-query-zpass-mark-read mark) gfx a) 1)
+           (when (= (mx-query-cond-pred mark gfx a) 1)
              (setq *mx-cond-draws-gpu* (+ *mx-cond-draws-gpu* 1))
              (return-from mx-try-gpu-condition t)))))
       ((render-if-equal render-if-not-equal)
@@ -174,11 +175,11 @@
          (when (and (/= mark-a #xFFFFFFFF) (/= mark-b #xFFFFFFFF)
                     (or (> mark-a 0) (> mark-b 0)))
            (let ((prev-a (if (> mark-a 0)
-                             (mx-query-zpass-mark-read mark-a)
+                             0
                              (logior (the (unsigned-byte 64) (mx-read32 a))
                                      (ash (the (unsigned-byte 64) (mx-read32 (wrap 64 (+ a 4)))) 32))))
                  (prev-b (if (> mark-b 0)
-                             (mx-query-zpass-mark-read mark-b)
+                             0
                              (logior (the (unsigned-byte 64) (mx-read32 (wrap 64 (+ a 16))))
                                      (ash (the (unsigned-byte 64) (mx-read32 (wrap 64 (+ a 20)))) 32))))
                  (inv (if (= mode (mxv :3d set-render-enable-c mode render-if-equal)) 1 0)))
