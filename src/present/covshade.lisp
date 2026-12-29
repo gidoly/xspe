@@ -207,8 +207,9 @@
          (sm-any (logior sm00 sm10 sm01 sm11))
          (base-da (gfx-ref gfx depth-attachment address))
          (base-vpx (gfx-ref gfx viewport 0 x)) (base-vpy (gfx-ref gfx viewport 0 y))
+         (up0 (pr-uploads p))
          (any-cw 0))
-    (declare (type (unsigned-byte 32) n-ct pw ph sm-any any-cw)
+    (declare (type (unsigned-byte 32) n-ct pw ph sm-any up0 any-cw)
              (type (unsigned-byte 64) base-da)
              (type single-float base-vpx base-vpy))
     (when (or (= pw 0) (= ph 0) (= sm-any 0)) (return-from present-cov-draw 1))
@@ -248,6 +249,10 @@
     (gfx-clear-masked cg 1 0 #xF 0.0 0.0 0.0 0.0 1.0 0 0 0 pw ph)
     (setf (gfx-ref cg clear layer) 0)
     (present-clear p cg)
+    ;; If Pass 0 target allocation evicted a dirty RT and flushed the frame, staged guest uniforms/descriptors
+    ;; were invalidated: bail cleanly rather than running Pass 1/2/3 with lost state or a null command buffer.
+    (when (or (= (pr-cb p) 0) (/= (pr-uploads p) up0))
+      (return-from present-cov-draw 0))
     (let ((cov-img (if (and (= (pr-pass-open p) 0) (= (pr-pclear-valid p) 1))
                        (aref (pr-pclear-color p) 0)
                        (aref (pr-pass-color p) 0)))
@@ -346,6 +351,9 @@
           (dotimes (i n-ct)
             (setf (aref tmp-imgs i) (present-target p (+ +present-cov-ct-base+ (* i +present-cov-ct-step+))
                                                     pw ph (gfx-ref gfx color-target i format)))))
+      ;; If Pass 1/2 target allocation evicted a dirty RT and flushed the frame, bail cleanly before Pass 3.
+      (when (or (= (pr-cb p) 0) (/= (pr-uploads p) up0))
+        (return-from present-cov-draw 0))
       ;; Pass 3: resolve fullscreen quad into the real guest color targets
       (let ((res-fs (present-cov-resolve-fs p n-ct ct-kinds c2c cov-ct))
             (smp (present-cov-sampler p)))

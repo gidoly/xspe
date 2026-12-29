@@ -1,4 +1,8 @@
 dirty-evict: ((:EVICT 1 1) (:FREE 1))
 clean-evict: ((:EVICT 2 0) (:FREE 2))
+flush-reopen: ((:EVICT 3 1) (:FREE 3) (:REOPEN)) cb=777
+defer-clear-reopen: ok=1 pclear=1 cb=777
 same-addr: ((:EVICT 999 0))
+dirty-recheck: already-synced=0 still-dirty=1
+prepare-dup-skip: slot0-cached=T slot1-skipped=T
 [exit 0]

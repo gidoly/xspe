@@ -1904,6 +1904,12 @@
                                                  (gfx-code shade-stage fragment) 11 (aref *mx-vk-mask* 1))
                     (mx-vk-unshaded p 2))))))
         (when (and (= fs 0) (not no-fs)) (return-from mx-vk-draw nil))
+        ;; Pre-resolve pass targets before mx-vk-prepare-draw (corner UV scaling) and
+        ;; mx-vk-data-and-units (uniform/descriptor staging) so any LRU eviction writeback
+        ;; flush completes beforehand and pr-target-* is up to date.
+        (present:present-prepare-targets p *mx-gfx*)
+        (when (= (present:pr-cb p) 0)
+          (present:present-frame p))
         (let* ((ev (aref *mx-vk-entry* 0))
                (ef (if no-fs 0 (aref *mx-vk-entry* 1)))
                (vs-tex (mx-vk-stage-tex-key p ch (gfx-code shade-stage vertex) ev))
@@ -1940,9 +1946,6 @@
             (when (mx-say-once 60)
               (say 0 "maxwell: a draw is not drawn: its fragment program needs a texture unit of 16 to 27 that it cannot have"))
             (return-from mx-vk-draw (mx-vk-unshaded p 7)))
-          ;; Pre-resolve pass targets before uniform/descriptor staging so any LRU eviction writeback
-          ;; flush completes before mx-vk-data / mx-vk-units populate the active frame.
-          (present:present-prepare-targets p *mx-gfx*)
           (let ((why (mx-vk-data-and-units p ch)))
             (declare (type (unsigned-byte 32) why))
             (unless (= why 0) (return-from mx-vk-draw (mx-vk-unshaded p why))))
@@ -2106,7 +2109,10 @@
           (mx-gpuown-prepare-writeback slot
                                        (aref (present:rtc-address rc) slot)
                                        (aref (present:rtc-span-bytes rc) slot))
-          (mx-vk-writeback-slot p slot)
+          ;; mx-gpuown-prepare-writeback -> mx-before-read -> mx-vk-sync-targets may have already
+          ;; written back SLOT in chronological rtc-epoch order and cleared rtc-dirty[slot].
+          (when (/= (aref (present:rtc-dirty rc) slot) 0)
+            (mx-vk-writeback-slot p slot))
           (mx-gpuown-release-slot slot))
         (mx-gpuown-release-slot slot)))
   nil)
