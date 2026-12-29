@@ -16,4 +16,15 @@ isetp-csetp-clobber-refused: ok=0 why=14 words>0=0
 isetp-ge-zero-refused: ok=0 why=14 words>0=0
 isetp-pred-insn-refused: ok=0 why=14 words>0=0
 isetp-dyn-preds-refused: ok=0 why=14 words>0=0
+xblk-diamond-after-ldc: ok=1 why=0 words>0=1
+xblk-diamond-between-clamp-ldc: ok=1 why=0 words>0=1
+xblk-pred-diamond: ok=1 why=0 words>0=1
+xblk-taken-pred-bound: ok=1 why=0 words>0=1
+xblk-multi-pred-bounds: ok=1 why=0 words>0=1
+xblk-pred-bra-disagree-refused: ok=0 why=14 words>0=0
+xblk-clobber-one-arm-refused: ok=0 why=14 words>0=0
+xblk-oob-target-refused: ok=0 why=14 words>0=0
+xblk-pred-bra-cc-refused: ok=0 why=14 words>0=0
+xblk-self-loop-clobber-refused: ok=0 why=14 words>0=0
+xblk-cross-brx-clobber-refused: ok=0 why=14 words>0=0
 [exit 0]

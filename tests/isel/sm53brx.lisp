@@ -337,4 +337,231 @@
                 (let ((base (cdr (assoc :base labels))))
                   (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
                         (aref *brx-test-cb* 49) (- (cdr (assoc :c0 labels)) base)
-                        (aref *brx-test-cb* 50) (- (cdr (assoc :c0 labels)) base)))))))
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c0 labels)) base)))))
+
+    ;; 19. Cross-block diamond AFTER LDC before BRX (both arms preserve R12) -> ok=1
+    (run-case "xblk-diamond-after-ldc"
+              '(:base
+                (imnmx-i :rd 12 :ra 0 :imm 2 :signed 0 :pred-s 7 :pred-s-not 0)
+                (shl-i :rd 12 :ra 12 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (bra :pred 1 :pred-not 0 :target (:to :alt))
+                (mov32i :rd 2 :imm32 1)
+                (bra :target (:to :join))
+                :alt (mov32i :rd 2 :imm32 2)
+                :join (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10) (bra :target (:to :done))
+                :c1 (mov32i :rd 1 :imm32 20) (bra :target (:to :done))
+                :c2 (mov32i :rd 1 :imm32 30)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c1 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c2 labels)) base)
+                        (aref *brx-test-cb* 51) #x10000))))
+    (unless (= (sm53brx-nvals x) 3) (error "xblk-diamond-after-ldc: expected nvals=3, got ~D" (sm53brx-nvals x)))
+
+    ;; 20. Cross-block diamond BETWEEN IMNMX clamp and SHL/LDC/BRX -> ok=1
+    (run-case "xblk-diamond-between-clamp-ldc"
+              '(:base
+                (imnmx-i :rd 0 :ra 0 :imm 2 :signed 0 :pred-s 7 :pred-s-not 0)
+                (bra :pred 1 :pred-not 0 :target (:to :alt))
+                (mov32i :rd 2 :imm32 1)
+                (bra :target (:to :join))
+                :alt (mov32i :rd 2 :imm32 2)
+                :join
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10) (bra :target (:to :done))
+                :c1 (mov32i :rd 1 :imm32 20) (bra :target (:to :done))
+                :c2 (mov32i :rd 1 :imm32 30)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c1 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c2 labels)) base)))))
+    (unless (= (sm53brx-nvals x) 3) (error "xblk-diamond-between-clamp-ldc: expected nvals=3, got ~D" (sm53brx-nvals x)))
+
+    ;; 21. Cross-block ISETP predicate bound followed by diamond before SHL/LDC/BRX -> ok=1
+    (run-case "xblk-pred-diamond"
+              '(:base
+                (isetp-i :pred-d 0 :pred-dn 7 :ra 0 :imm 2 :cmp 4 :signed 0 :bop 0 :x 0 :pred-s 7 :pred-s-not 0)
+                (bra :pred 0 :pred-not 0 :target (:to :done))
+                (bra :pred 1 :pred-not 0 :target (:to :alt))
+                (mov32i :rd 2 :imm32 1)
+                (bra :target (:to :join))
+                :alt (mov32i :rd 2 :imm32 2)
+                :join
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10) (bra :target (:to :done))
+                :c1 (mov32i :rd 1 :imm32 20) (bra :target (:to :done))
+                :c2 (mov32i :rd 1 :imm32 30)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c1 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c2 labels)) base)
+                        (aref *brx-test-cb* 51) #x10000))))
+    (unless (= (sm53brx-nvals x) 3) (error "xblk-pred-diamond: expected nvals=3, got ~D" (sm53brx-nvals x)))
+
+    ;; 22. Taken-branch predicate bound (ISETP.LE.U32 P0, R0, #2 + @P0 BRA :do_sw) -> ok=1
+    (run-case "xblk-taken-pred-bound"
+              '(:base
+                (isetp-i :pred-d 0 :pred-dn 7 :ra 0 :imm 2 :cmp 3 :signed 0 :bop 0 :x 0 :pred-s 7 :pred-s-not 0)
+                (bra :pred 0 :pred-not 0 :target (:to :do_sw))
+                (exit)
+                :do_sw
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10) (bra :target (:to :done))
+                :c1 (mov32i :rd 1 :imm32 20) (bra :target (:to :done))
+                :c2 (mov32i :rd 1 :imm32 30)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c1 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c2 labels)) base)
+                        (aref *brx-test-cb* 51) #x10000))))
+    (unless (= (sm53brx-nvals x) 3) (error "xblk-taken-pred-bound: expected nvals=3, got ~D" (sm53brx-nvals x)))
+
+    ;; 23. Multi-predecessor agreement with different bounds (min 1 vs min 2 -> max bound 2) -> ok=1
+    (run-case "xblk-multi-pred-bounds"
+              '(:base
+                (bra :pred 1 :pred-not 0 :target (:to :alt))
+                (imnmx-i :rd 0 :ra 0 :imm 1 :signed 0 :pred-s 7 :pred-s-not 0)
+                (bra :target (:to :join))
+                :alt
+                (imnmx-i :rd 0 :ra 0 :imm 2 :signed 0 :pred-s 7 :pred-s-not 0)
+                :join
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10) (bra :target (:to :done))
+                :c1 (mov32i :rd 1 :imm32 20) (bra :target (:to :done))
+                :c2 (mov32i :rd 1 :imm32 30)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c1 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c2 labels)) base)))))
+    (unless (= (sm53brx-nvals x) 3) (error "xblk-multi-pred-bounds: expected nvals=3, got ~D" (sm53brx-nvals x)))
+
+    ;; 24. Taken edge of @P0 BRA :join enters :join with R0 > 2 (unbounded) -> MUST refuse (why=14)
+    (run-case "xblk-pred-bra-disagree-refused"
+              '(:base
+                (isetp-i :pred-d 0 :pred-dn 7 :ra 0 :imm 2 :cmp 4 :signed 0 :bop 0 :x 0 :pred-s 7 :pred-s-not 0)
+                (bra :pred 0 :pred-not 0 :target (:to :join))
+                (mov32i :rd 2 :imm32 1)
+                :join
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c0 labels)) base)))))
+
+    ;; 25. One arm of diamond clobbers R0 with unknown value -> MUST refuse (why=14)
+    (run-case "xblk-clobber-one-arm-refused"
+              '(:base
+                (imnmx-i :rd 0 :ra 0 :imm 2 :signed 0 :pred-s 7 :pred-s-not 0)
+                (bra :pred 1 :pred-not 0 :target (:to :alt))
+                (iadd-r :rd 0 :ra 5 :rb 6 :sat 0 :x 0 :cc 0 :neg-a 0 :neg-b 0)
+                (bra :target (:to :join))
+                :alt (mov32i :rd 2 :imm32 2)
+                :join
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c0 labels)) base)))))
+
+    ;; 26. Cross-block diamond with out-of-range CB target -> MUST refuse (why=14)
+    (run-case "xblk-oob-target-refused"
+              '(:base
+                (imnmx-i :rd 12 :ra 0 :imm 1 :signed 0 :pred-s 7 :pred-s-not 0)
+                (shl-i :rd 12 :ra 12 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (bra :pred 1 :pred-not 0 :target (:to :alt))
+                (mov32i :rd 2 :imm32 1)
+                (bra :target (:to :join))
+                :alt (mov32i :rd 2 :imm32 2)
+                :join (brx :ra 12 :target (:to :base))
+                :c0 (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) #x10000))))
+
+    ;; 27. @P0 BRA.EQ (dynamic CC test, cc-test=2) falls through with R0 unbounded -> MUST refuse (why=14)
+    (run-case "xblk-pred-bra-cc-refused"
+              '(:base
+                (isetp-i :pred-d 0 :pred-dn 7 :ra 0 :imm 2 :cmp 4 :signed 0 :bop 0 :x 0 :pred-s 7 :pred-s-not 0)
+                (bra :pred 0 :pred-not 0 :cc-test 2 :target (:to :done))
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c0 labels)) base)))))
+
+    ;; 28. 1-BRX self-loop clobbering R0 after LDC and jumping back to already-visited :join -> MUST refuse (why=14)
+    (run-case "xblk-self-loop-clobber-refused"
+              '(:base
+                (bra :pred 1 :pred-not 0 :target (:to :done))
+                (imnmx-i :rd 0 :ra 0 :imm 1 :signed 0 :pred-s 7 :pred-s-not 0)
+                :join
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (iadd-r :rd 0 :ra 5 :rb 6 :sat 0 :x 0 :cc 0 :neg-a 0 :neg-b 0)
+                (brx :ra 12 :target (:to :base))
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :join labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :done labels)) base)))))
+
+    ;; 29. 2-BRX cross-jump: BRX #2 clobbers R0 and jumps into already-visited :mid of BRX #1 -> MUST refuse (why=14)
+    (run-case "xblk-cross-brx-clobber-refused"
+              '(:base
+                (bra :pred 1 :pred-not 0 :target (:to :b2))
+                (bra :pred 2 :pred-not 0 :target (:to :done))
+                (imnmx-i :rd 0 :ra 0 :imm 1 :signed 0 :pred-s 7 :pred-s-not 0)
+                :mid
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :b2
+                (imnmx-i :rd 3 :ra 3 :imm 1 :signed 0 :pred-s 7 :pred-s-not 0)
+                (shl-i :rd 13 :ra 3 :imm 2)
+                (ldc :rd 13 :ra 13 :bank 1 :offset #xD0 :size 4 :dyn 0)
+                (iadd-r :rd 0 :ra 5 :rb 6 :sat 0 :x 0 :cc 0 :neg-a 0 :neg-b 0)
+                (brx :ra 13 :target (:to :base))
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :done labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :done labels)) base)
+                        (aref *brx-test-cb* 52) (- (cdr (assoc :mid labels)) base)
+                        (aref *brx-test-cb* 53) (- (cdr (assoc :done labels)) base)))))))
