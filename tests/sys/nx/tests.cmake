@@ -462,7 +462,7 @@ xspe_eval_test(nx_gpuvk_int64_refusal ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SPIRV} ${X
     ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk-prog.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gpuvk_int64_refusal.lisp)
 # Switch gpuwb.lisp + core:gpuown ownership wiring (Row 1 Slice 4)
-xspe_eval_test(nx_gpuown_wb ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B}
+xspe_eval_test(nx_gpuown_wb ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/rt1024build.lisp ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B}
     ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/mxgfx.lisp

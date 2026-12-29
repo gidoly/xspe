@@ -615,13 +615,30 @@
                        (= (core:rtc-unowned-dirty rc) 0))
             (error "gpuown_wb: (22) pre-fill arm failed"))
           ;; Fill remaining (+gpuown-max+ - 1) owner slots with disjoint PAs so gpuown-begin fails on full table
+          ;; Synthetic slot IDs sit strictly above +gpuown-max+ so they never collide with valid 0..1023 RT slots.
           (dotimes (k (1- core:+gpuown-max+))
             (let ((pa (+ #x200000000 (* (the (unsigned-byte 64) (+ k 1)) #x1000))))
-              (core:gpuown-begin core:*gpuown* pa #x1000 (+ 1000 k) 0 (+ 200 k))))
+              (core:gpuown-begin core:*gpuown* pa #x1000 (+ core:+gpuown-max+ 1000 k) 0 (+ 200 k))))
           (unless (and (= (mx-gpuown-arm 4 #x10000000 #x2000) 0)
                        (= (core:rtc-unowned-dirty rc) 0))
             (error "gpuown_wb: (22) failed mx-gpuown-arm clobbered overlapping RT rtc-owned (unowned=~D)"
-                   (core:rtc-unowned-dirty rc))))
+                   (core:rtc-unowned-dirty rc)))
+          ;; :rt-targets 1024 high-slot check: exercise a valid RT slot index >= 512 through rtcache + mx-gpuown-arm
+          (unless (= (present:+rtcache-entries+) 1024)
+            (error "gpuown_wb: (22) expected :rt-targets 1024, got ~D" (present:+rtcache-entries+)))
+          (let ((hi-slot 600))
+            (gmmu-reset)
+            (gmmu-map #x10000000 #x100010000 #x10000 0)
+            (core:gpuown-reset core:*gpuown*)
+            (core:rtcache-reset-of rc)
+            (core:rtcache-record-of rc hi-slot 901 1 #x10000000 64 64 37 0 0 256 0 #x4000 0)
+            (core:rtcache-mark-dirty 901)
+            (unless (and (= (mx-gpuown-arm hi-slot #x10000000 #x4000) 1)
+                         (= (core:rtc-unowned-dirty rc) 0)
+                         (= (mx-gpuown-owned-p hi-slot #x10000000) 1))
+              (error "gpuown_wb: (22) high RT slot ~D arm failed (unowned=~D)"
+                     hi-slot (core:rtc-unowned-dirty rc)))
+            (mx-gpuown-release-slot hi-slot)))
       (setf (symbol-function 'core:host-wmem-guard) orig-guard
             (symbol-function 'core:host-wmem-watch-arm) orig-arm)
       (setq *mx-gpuown-trap-enabled* 0)
@@ -638,6 +655,79 @@
                (>= +mx-gpuown-evict-cap+ (* 2 core:+gpuown-max+)))
     (error "nx_gpuown_wb: gpuown table sizing mismatch (gva=~D disp=~D max=~D rt=~D evict=~D)"
            (length *mx-gpuown-gva*) (length *mx-gpuown-disp-slots*) core:+gpuown-max+ (present:+rtcache-entries+) +mx-gpuown-evict-cap+))
+  ;; Multi-run non-contiguous GMMU PA arming, atomic rollback, and GMMU remap cleanup
+  (mx-gpuown-release-all)
+  (setq *mx-gpuown-trap-enabled* 1
+        *mx-gpuown-cwb-enabled* 1
+        *mx-gpuown-page-inited* 1)
+  (core:gpuown-configure core:*gpuown* 16 1200 120 #x1000)
+  (let ((orig-tr (symbol-function 'gmmu-translate))
+        (orig-guard (symbol-function 'core:host-wmem-guard))
+        (guard-fail-pa 0)
+        (unmap-mid 0))
+    (unwind-protect
+         (progn
+           (setf (symbol-function 'gmmu-translate)
+                 (lambda (gva)
+                   (let ((pg (logand gva #xFFFFFFFFFFFFF000))
+                         (off (logand gva #xFFF)))
+                     (cond
+                       ;; 3-run non-contiguous virtual span at #x50000000 (3 x 4 KiB -> disjoint PAs)
+                       ((= pg #x50000000) (+ #x210000000 off))
+                       ((= pg #x50001000) (if (= unmap-mid 1) 0 (+ #x220000000 off)))
+                       ((= pg #x50002000) (+ #x230000000 off))
+                       ;; Pre-existing contiguous CWB span at #x51000000 -> #x240000000
+                       ((= pg #x51000000) (+ #x240000000 off))
+                       (t 0))))
+                 (symbol-function 'core:host-wmem-guard)
+                 (lambda (pa span on)
+                   (declare (ignore span))
+                   (if (and (= on 1) (/= guard-fail-pa 0) (= pa guard-fail-pa)) -1 0)))
+           ;; (a) 3-run non-contiguous span arms all 3 runs cleanly
+           (unless (= (mx-gpuown-cwb-try-arm #x50000000 #x3000) 1)
+             (error "nx_gpuown_wb: multi-run 3-page arm failed"))
+           (unless (and (< (core:gpuown-lookup core:*gpuown* #x210000000 #x1000) core:+gpuown-max+)
+                        (< (core:gpuown-lookup core:*gpuown* #x220000000 #x1000) core:+gpuown-max+)
+                        (< (core:gpuown-lookup core:*gpuown* #x230000000 #x1000) core:+gpuown-max+))
+             (error "nx_gpuown_wb: multi-run PA owners missing"))
+           ;; (b) GMMU remap on middle page releases middle run cleanly without breaking siblings
+           (mx-gpuown-on-gmmu-change #x50001000 #x1000 0 0)
+           (unless (and (= (core:gpuown-lookup core:*gpuown* #x220000000 #x1000) core:+gpuown-max+)
+                        (< (core:gpuown-lookup core:*gpuown* #x210000000 #x1000) core:+gpuown-max+)
+                        (< (core:gpuown-lookup core:*gpuown* #x230000000 #x1000) core:+gpuown-max+))
+             (error "nx_gpuown_wb: multi-run partial GMMU remap cleanup failed"))
+           ;; (c) mx-gpuown-cwb-release-range releases remaining runs
+           (mx-gpuown-cwb-release-range #x50000000 #x3000)
+           (unless (and (= (core:gpuown-lookup core:*gpuown* #x210000000 #x1000) core:+gpuown-max+)
+                        (= (core:gpuown-lookup core:*gpuown* #x230000000 #x1000) core:+gpuown-max+))
+             (error "nx_gpuown_wb: multi-run release-range left stale owners"))
+           ;; (d) Unmapped middle page rejected atomically (0 runs armed)
+           (setq unmap-mid 1)
+           (unless (and (= (mx-gpuown-cwb-try-arm #x50000000 #x3000) 0)
+                        (= (core:go-owners-active core:*gpuown*) 0))
+             (error "nx_gpuown_wb: unmapped middle page was not rejected atomically"))
+           (setq unmap-mid 0)
+           ;; (e) Mid-way host-wmem-guard failure on run #2 rolls back run #1 atomically while preserving pre-existing CWB slot
+           (unless (= (mx-gpuown-cwb-try-arm #x51000000 #x1000) 1)
+             (error "nx_gpuown_wb: pre-existing CWB seed failed"))
+           (setq guard-fail-pa #x220000000)
+           (unless (= (mx-gpuown-cwb-try-arm #x50000000 #x3000) 0)
+             (error "nx_gpuown_wb: mid-way guard failure did not return 0"))
+           (setq guard-fail-pa 0)
+           (unless (and (= (core:gpuown-lookup core:*gpuown* #x210000000 #x1000) core:+gpuown-max+)
+                        (= (core:gpuown-lookup core:*gpuown* #x220000000 #x1000) core:+gpuown-max+)
+                        (= (core:gpuown-lookup core:*gpuown* #x230000000 #x1000) core:+gpuown-max+)
+                        (< (core:gpuown-lookup core:*gpuown* #x240000000 #x1000) core:+gpuown-max+))
+             (error "nx_gpuown_wb: mid-way rollback leaked run #1 or clobbered pre-existing CWB slot"))
+           ;; (f) Cooldown on run #2 rejects whole multi-run atomically (0 runs armed)
+           (mx-gpuown-release-all)
+           (core:gpuown-begin core:*gpuown* #x220000000 #x1000 1 0 1)
+           (core:gpuown-touch core:*gpuown* #x220000000 #x1000 0)
+           (unless (and (= (mx-gpuown-cwb-try-arm #x50000000 #x3000) 0)
+                        (= (core:go-owners-active core:*gpuown*) 0))
+             (error "nx_gpuown_wb: cooldown on run #2 did not reject atomically")))
+      (setf (symbol-function 'gmmu-translate) orig-tr
+            (symbol-function 'core:host-wmem-guard) orig-guard)))
   (mx-gpuown-release-all)))
 
 (test-gpuown-wb)
