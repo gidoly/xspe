@@ -121,6 +121,35 @@
                 (incf diff))))))
       (ab-check (format nil "~A/bit-exact" name) diff 0))))
 
+(defun ab-run-collapse-case ()
+  "Test quantized endpoint collapse (len2 == 0): 6x6 ASTC 8x4 with (100,100,100,255) and (101,100,100,255)."
+  (let* ((w 8) (h 4) (bw 6) (bh 6) (nbx 2) (nblks 2) (bc7-nx 2) (bc7-ny 1) (src 16) (out (+ src (* nblks 4)))
+         (blocks (vector (ab-void-extent (* 100 257) (* 100 257) (* 100 257) #xFFFF)
+                         (ab-void-extent (* 101 257) (* 100 257) (* 100 257) #xFFFF))))
+    (fill *ab-mem* 0)
+    (dotimes (i nblks)
+      (dotimes (j 4)
+        (setf (aref *ab-mem* (+ src (* i 4) j)) (aref (aref blocks i) j))))
+    (loop for v in (list (* w h) src out w nbx (- out 1) 16 4 bw bh 0 0 0 0 0)
+          for i from 0 do (setf (aref *ab-mem* i) v))
+    (setf (aref *ab-frame* isel::+gf-ctl+) 1
+          (aref *ab-frame* isel::+gf-param+) 0)
+    (dotimes (k 7) (setf (aref *ab-frame* (+ isel::+gf-param+ 1 k)) (aref *ab-mem* k)))
+    (dotimes (i (* bc7-nx bc7-ny))
+      (fill *ab-priv* 0)
+      (let ((rc (isel::grvrun-wave *ab-frame* *ab-banks* 0 0 0 i)))
+        (when (/= rc 0)
+          (ab-check (format nil "astc-collapse-len0/wave-~D" i) rc 0)
+          (return-from ab-run-collapse-case nil))))
+    (let ((diff 0))
+      (dotimes (bx bc7-nx)
+        (let* ((want (ab-cpu-ref-block blocks nbx w h bw bh 0 bx 0))
+               (base (+ out (* bx 4))))
+          (dotimes (j 4)
+            (unless (= (aref *ab-mem* (+ base j)) (aref want j))
+              (incf diff)))))
+      (ab-check "astc-collapse-len0/bit-exact" diff 0))))
+
 (defun run-astc-bc7-grv-test ()
   (let ((dump-dir (and (fboundp '%setting) (%setting "astc-bc7-dump-dir"))))
     ;; 1. Build grv graph for Private-memory grvrun execution & test all footprints / edge sizes / sRGB / stride
@@ -137,6 +166,7 @@
     (ab-run-case "astc-4x4-1x1"          1  1  4  4 0 0)
     (ab-run-case "astc-6x6-2x2"          2  2  6  6 0 0)
     (ab-run-case "astc-8x8-3x3"          3  3  8  8 1 0)
+    (ab-run-collapse-case)
 
     ;; 2. Compile via grvspv (Vulkan compute SPIR-V)
     (setq isel::*grv-group-log2* 6
@@ -170,7 +200,7 @@
         (ab-dump-bytes (format nil "~A/astc_bc7.dxo" dump-dir) (isa.dxil:dxm-out isel:*gd-m*) len))))
 
   (if (= *ab-fail* 0)
-      (format t "PASS: astc_bc7_grv (grvrun 9 cases + grvspv + grvdxil, 0 failures)~%")
+      (format t "PASS: astc_bc7_grv (grvrun 10 cases + grvspv + grvdxil, 0 failures)~%")
       (error "astc_bc7_grv failed with ~D errors" *ab-fail*)))
 
 (run-astc-bc7-grv-test)

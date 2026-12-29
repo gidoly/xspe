@@ -79,8 +79,13 @@
                   (bc7e-pack-rgba (+ 20 (* x 60)) (- 220 (* x 50)) (+ 40 (* y 40)) 255))))
   (bc7e-max-err "grad-2d-plane" 68 t)
 
+  ;; 6. Quantized endpoint collapse (len2 == 0 when p0=p1=1 maps 100 and 101 both to 101)
+  (dotimes (k 16)
+    (bc7-px-set k (bc7e-pack-rgba (if (< k 8) 100 101) 100 100 255)))
+  (bc7e-max-err "endpoint-collapse-len0" 1 t)
+
   (if (= *bc7e-fail* 0)
-      (format t "PASS: core_bc7enc (11 cases, 0 failures)~%")
+      (format t "PASS: core_bc7enc (12 cases, 0 failures)~%")
       (error "core_bc7enc failed with ~D errors" *bc7e-fail*)))
 
 (run-bc7enc-tests)

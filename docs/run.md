@@ -365,6 +365,7 @@ machine's own are in its page ("Each machine's page").
 | `--headless` | off: a window when a display is there | render offscreen, no window |
 | `--touch-overlay` | off | draw the raw touch controller overlay and map touches to pad 0 |
 | `--no-gpu` | off | no presenter at all: the machine's GPU still runs, nothing is drawn or shown |
+| `--astc-bc7` | off | GPU-transcode 2D LDR ASTC textures directly into BC7 (1 B/texel) instead of RGBA8 (4 B/texel) on Vulkan and Direct3D 12 |
 | `--frames N` | 0: no limit | stop after N of the machine's frames (the PS3's flips, the Switch's frames that vi shows, the others' vertical blanks) |
 | `--insns N` | 0: no limit | stop after N guest instructions |
 | `--dump-frames DIR` | none written | headless: write each frame shown as `DIR/frame-NNNNN.ppm`; refused with `--no-gpu` |

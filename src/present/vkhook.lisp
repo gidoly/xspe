@@ -77,7 +77,8 @@
 
 (defmacro rh-decode-kind (code) "the decoder of CODE, 0 when the device samples it" `(present-vkgfx-bc-codec ,code))
 (defmacro rh-decode-format (code) `(present-tex-decode-format ,code))
-(defmacro rh-decode-bytes (code) `(vk-decode-bytes-of ,code))
+(defmacro rh-decode-bytes (code) `(present-tex-decode-bytes ,code))
+(defmacro rh-decode-slice-bytes (kind out-bpp w h) `(present-tex-dec-slice-bytes ,kind ,out-bpp ,w ,h))
 (defmacro rh-decode-astc-p (kind) `(= ,kind +texdec-astc+))
 (defmacro rh-decode-reserve (p src-bytes out-bytes) `(detile-reserve ,p ,src-bytes ,out-bytes))
 (defmacro rh-decode-dst () `*detile-dst*)

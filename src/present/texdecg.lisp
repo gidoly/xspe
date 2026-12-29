@@ -265,7 +265,6 @@
     (when (and (= kind +texdec-astc+) (= float 2))
       (sxg-codec-zero core::astc-texel)
       (sxg-codec-zero core::bc7-encode-mode6)
-      (sxg-codec-zero core::bc7-px-set)
       (texdecg-astc-bc7 tidx texels)
       (sxg-end)
       (return-from texdecg-body 1))

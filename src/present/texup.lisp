@@ -851,7 +851,7 @@
                    (present-end-pass ,p)
                    (setq uploaded-any 1))
                  (let* ((blin (* wb64 br64))
-                        (bdec (* w64 bh64 out-bpp64))
+                        (bdec (present-tex-dec-slice-bytes ,dec-kind ,out-bpp ,w bh-tex))
                         (brep (* w64 bh64 host-bpp64))
                         (res (,upload-fn ,p image bgva ,code ,host-vkf ,dec-kind ,out-bpp
                                          ,tx-mode ,host-bpp ,bpp ,w bh-tex ,w ,h ,d ,layers ,eff-levels ,tex-flags
@@ -1062,7 +1062,7 @@
                                                                  ((= gband 1) (,bl-size-fn lwb brows 1 0 0))
                                                                  (t (,bl-size-fn lwb brows 1 lbh 0))))
                                                       (blin (* lwb64 br64))
-                                                      (bdec (* lw64 bh64 out-bpp64))
+                                                      (bdec (present-tex-dec-slice-bytes ,dec-kind ,out-bpp lw bh-tex))
                                                       (brep (* lw64 bh64 host-bpp64)))
                                                  (declare (type u32 brows y0 bh-tex gy0 ngobs by0 by1)
                                                           (type u64 br64 bh64 r064 by064 by164
