@@ -47,3 +47,10 @@ xspe_validation_test(NAME dxil_psv0_val TOOLS DXILVAL DXIL_DLL
         "-DINPUT=${XSPE_CORE};${XSPE_DXIL};${dxil_dir}/psv0.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dxil_psv0
         -P ${dxil_dir}/psv0val.cmake)
+
+xspe_validation_test(NAME dxil_lds_atomic_val TOOLS DXC DXILVAL DXIL_DLL
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/dxil_emit_val.rsp -DDXC=${XSPE_DXC}
+        -DDXILVAL=${dxil_val_target} -DDXIL_DLL=${dxil_dll_path}
+        "-DINPUT=${XSPE_CORE};${XSPE_DXIL};${dxil_dir}/lds_atomic.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dxil_lds_atomic
+        -P ${dxil_dir}/ldsatomicval.cmake)
