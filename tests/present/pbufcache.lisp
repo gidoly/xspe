@@ -261,4 +261,96 @@
   (rooms *present*)
   (format t "pbufcache tests passed~%"))
 
+(defun stage-vertices-tests (p)
+  "Exercise PRESENT-STAGE-VERTICES promotion/hit/patch, intra-job non-promotion,
+   early-return *PRESENT-LAST-STAGE-WSEEN* reset, and PRESENT-KEPT-END coexistence guard."
+  (present-pbufcache-open 256 8192)
+  (setf (pbc1-budget *present-pbufcache*) (* 256 1024)
+        (pr-upload p) 0
+        (pr-upload-size p) (* 4 1024 1024))
+  (present-wpg-reset)
+  (present-wpg-set-tracked 1)
+  (present-bufcache-reset-ring)
+  (let ((gfx (make-gfx)))
+    (setf (gfx-ref gfx vertex-binding count) 1
+          (gfx-ref gfx vertex-binding 0 stride) 16
+          (gfx-ref gfx vertex-buffer 0 address) #x3000000
+          (gfx-ref gfx vertex-buffer 0 size) 65536)
+    ;; 1. PRESENT-STAGE-VERTICES promotes 64 KiB VB -> hit across ring wrap -> 4 KiB dirty-page patch
+    (let ((n (present-stage-vertices p gfx)))
+      (let ((h1 (gfx-ref gfx vertex-buffer 0 buffer))
+            (o1 (gfx-ref gfx vertex-buffer 0 offset)))
+        (check "stage-vertices staged 1 VB" n 1)
+        (check "stage-vertices promoted persistent handle" (> h1 #x5000) t)
+        (check "stage-vertices promoted offset = 0" o1 0)
+        (check "stage-vertices pbufcache active = 1" (pbc1-active *present-pbufcache*) 1)
+        (setf (pr-uploads p) (+ (pr-uploads p) 1))
+        (present-bufcache-reset-ring)
+        (let ((puts0 *test-put-calls*))
+          (check "stage-vertices hit across ring wrap"
+                 (list (present-stage-vertices p gfx) (gfx-ref gfx vertex-buffer 0 buffer) (- *test-put-calls* puts0))
+                 (list 1 h1 0)))
+        (present-wpg-mark-range (+ #x3000000 #x3000) 64)
+        (let ((bytes0 *test-put-bytes*) (patches0 *test-pbuf-patches*))
+          (check "stage-vertices dirty patch reuses handle"
+                 (list (present-stage-vertices p gfx)
+                       (gfx-ref gfx vertex-buffer 0 buffer)
+                       (- *test-pbuf-patches* patches0)
+                       *test-pbuf-last-dst*
+                       *test-pbuf-last-len*
+                       (- *test-put-bytes* bytes0))
+                 (list 1 h1 1 #x3000 4096 4096)))))
+    ;; 2. Intra-job token (bit 63 set) must NOT promote in PRESENT-PBUFCACHE-PROMOTE or PRESENT-STAGE-VERTICES
+    (let ((ij-tok (logior (+present-wseen-intrajob+) (present-wpg-now))))
+      (check "promote rejects intrajob token directly"
+             (present-pbufcache-promote p #x3100000 65536 0 ij-tok 0 65536) 0))
+    (let ((orig-arm (symbol-function 'present-wpg-arm-or-intrajob))
+          (act0 (pbc1-active *present-pbufcache*)))
+      (unwind-protect
+          (progn
+            (setf (symbol-function 'present-wpg-arm-or-intrajob)
+                  (lambda (addr bytes)
+                    (declare (ignore addr bytes))
+                    (logior (+present-wseen-intrajob+) (present-wpg-now))))
+            (setf (gfx-ref gfx vertex-buffer 0 address) #x3200000
+                  (gfx-ref gfx vertex-buffer 0 size) 65536)
+            (check "stage-vertices intrajob stages without promoting"
+                   (list (present-stage-vertices p gfx)
+                         (pbc1-active *present-pbufcache*)
+                         *present-last-stage-wseen*)
+                   (list 1 act0 0)))
+        (setf (symbol-function 'present-wpg-arm-or-intrajob) orig-arm)))
+    ;; 3. Early returns in PRESENT-STAGE (gfx-win-wb-locate and gfx-win-wb-overlaps-p) must clear *PRESENT-LAST-STAGE-WSEEN*
+    (let ((orig-loc (symbol-function 'gfx-win-wb-locate))
+          (orig-ov  (symbol-function 'gfx-win-wb-overlaps-p)))
+      (unwind-protect
+          (progn
+            (setq *present-last-stage-wseen* 42)
+            (setf (symbol-function 'gfx-win-wb-locate) (lambda (a b) (declare (ignore a b)) #x400))
+            (check "stage early-return locate clears last-stage-wseen"
+                   (list (present-stage p #x3300000 65536 4) *present-last-stage-wseen*)
+                   (list #x400 0))
+            (setf (symbol-function 'gfx-win-wb-locate) orig-loc)
+            (setq *present-last-stage-wseen* 43)
+            (setf (symbol-function 'gfx-win-wb-overlaps-p) (lambda (a b) (declare (ignore a b)) 1))
+            (present-stage p #x3300000 65536 4)
+            (check "stage early-return overlaps clears last-stage-wseen"
+                   *present-last-stage-wseen* 0))
+        (setf (symbol-function 'gfx-win-wb-locate) orig-loc
+              (symbol-function 'gfx-win-wb-overlaps-p) orig-ov)))
+    ;; 4. PRESENT-KEPT-END /= 0 coexistence guard skips pbufcache lookup and promotion
+    (let ((orig-kept-end (symbol-function 'present-kept-end)))
+      (present-pbufcache-reset)
+      (present-bufcache-reset-ring)
+      (unwind-protect
+          (progn
+            (setf (symbol-function 'present-kept-end) (lambda () 65536))
+            (setf (gfx-ref gfx vertex-buffer 0 address) #x3400000
+                  (gfx-ref gfx vertex-buffer 0 size) 65536)
+            (check "kept-end nonzero skips pbufcache promotion"
+                   (list (present-stage-vertices p gfx) (pbc1-active *present-pbufcache*))
+                   (list 1 0)))
+        (setf (symbol-function 'present-kept-end) orig-kept-end)))))
+
 (pbufcache-main)
+(stage-vertices-tests *present*)

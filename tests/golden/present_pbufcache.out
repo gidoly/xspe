@@ -59,4 +59,15 @@ ok room for 1490: the next power of two
 ok 1490 ranges a frame, 2048 entries: every one is
 ok 255 bytes are not kept
 pbufcache tests passed
+ok stage-vertices staged 1 VB
+ok stage-vertices promoted persistent handle
+ok stage-vertices promoted offset = 0
+ok stage-vertices pbufcache active = 1
+ok stage-vertices hit across ring wrap
+ok stage-vertices dirty patch reuses handle
+ok promote rejects intrajob token directly
+ok stage-vertices intrajob stages without promoting
+ok stage early-return locate clears last-stage-wseen
+ok stage early-return overlaps clears last-stage-wseen
+ok kept-end nonzero skips pbufcache promotion
 [exit 0]

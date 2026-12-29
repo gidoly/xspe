@@ -3,6 +3,11 @@
 
 (in-package :present)
 
+(defconstant +present-wpg-dirty-runs-cap+ 64)
+(defmacro +present-wseen-intrajob+ () #x8000000000000000)
+(defmacro present-wseen-intrajob-p (tok)
+  `(/= (logand ,tok (+present-wseen-intrajob+)) 0))
+
 (defun present-wpg-tracked-p ()
   "Standalone test stub: WPG tracking inactive."
   0)

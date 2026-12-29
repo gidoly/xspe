@@ -154,19 +154,56 @@ static inline uint32_t pbuf_pool_evict_lru(struct pbuf_pool *pool, uint64_t reti
 	return id;
 }
 
+/* Allocate an entry in POOL. Never silently evicts live handles: if LRU evictions are
+ * required to satisfy budget/slot limits, EVICTED_OUT and NEVICTED_OUT must be non-NULL
+ * with sufficient MAX_EVICTED and retire-queue headroom, else allocation fails atomically
+ * without mutating any live entry. */
 static inline uint32_t pbuf_pool_alloc(struct pbuf_pool *pool, uint64_t handle, uint64_t size,
-	uint32_t slab_idx, uint64_t slab_off, uint64_t retire_epoch)
+	uint32_t slab_idx, uint64_t slab_off, uint64_t retire_epoch,
+	uint64_t *evicted_out, uint32_t *nevicted_out, uint32_t max_evicted)
 {
-	uint32_t i, id = 0u;
+	uint32_t i, id = 0u, nev = 0u;
 	struct pbuf_entry *e;
+	if (nevicted_out)
+		*nevicted_out = 0u;
 	if (!pool || handle == 0u || size == 0u || size > pool->budget_bytes)
 		return 0u;
+	/* Pre-flight atomic eviction check: verify enough LRU entries can be retired
+	 * without exceeding PBUF_POOL_MAX_RETIRE and that caller can receive every evicted handle. */
+	{
+		uint64_t sim_bytes = pool->live_bytes;
+		uint32_t sim_count = pool->live_count;
+		uint32_t cur = pool->lru_head;
+		uint32_t needed = 0u;
+		while ((sim_bytes > pool->budget_bytes || size > pool->budget_bytes - sim_bytes) ||
+		       sim_count >= PBUF_POOL_MAX_ENTRIES) {
+			if (!cur || pool->nretired + needed >= PBUF_POOL_MAX_RETIRE)
+				return 0u;
+			if (!evicted_out || !nevicted_out || needed >= max_evicted)
+				return 0u;
+			e = &pool->entries[cur - 1u];
+			if (!e->active)
+				return 0u;
+			if (sim_bytes >= e->size)
+				sim_bytes -= e->size;
+			else
+				sim_bytes = 0u;
+			if (sim_count > 0u)
+				sim_count--;
+			needed++;
+			cur = e->next;
+		}
+	}
 	while (((pool->live_bytes > pool->budget_bytes || size > pool->budget_bytes - pool->live_bytes) ||
 	        pool->live_count >= PBUF_POOL_MAX_ENTRIES) &&
 	       pool->lru_head != 0u) {
-		if (!pbuf_pool_evict_lru(pool, retire_epoch, NULL))
+		uint64_t ev_handle = 0u;
+		if (!pbuf_pool_evict_lru(pool, retire_epoch, &ev_handle))
 			return 0u;
+		evicted_out[nev++] = ev_handle;
 	}
+	if (nevicted_out)
+		*nevicted_out = nev;
 	if ((pool->live_bytes > pool->budget_bytes || size > pool->budget_bytes - pool->live_bytes) ||
 	    pool->live_count >= PBUF_POOL_MAX_ENTRIES)
 		return 0u;

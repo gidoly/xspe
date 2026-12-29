@@ -33,15 +33,16 @@ int main(void)
 {
 	struct pbuf_pool pool;
 	struct destroy_log log;
-	uint32_t id1, id2, id3, drained;
+	uint32_t id1, id2, id3, drained, nev = 0u;
+	uint64_t evicted[8];
 
 	/* 1. Budget-bounded allocation, LRU touch, and epoch-gated deferred retirement */
 	memset(&log, 0, sizeof log);
 	pbuf_pool_init(&pool, 64u * 1024u);
 	CHECK(pool.budget_bytes == 64u * 1024u, "init budget");
 
-	id1 = pbuf_pool_alloc(&pool, 0x101u, 32u * 1024u, 0u, 0u, 1u);
-	id2 = pbuf_pool_alloc(&pool, 0x102u, 32u * 1024u, 0u, 32u * 1024u, 1u);
+	id1 = pbuf_pool_alloc(&pool, 0x101u, 32u * 1024u, 0u, 0u, 1u, NULL, NULL, 0u);
+	id2 = pbuf_pool_alloc(&pool, 0x102u, 32u * 1024u, 0u, 32u * 1024u, 1u, NULL, NULL, 0u);
 	CHECK(id1 != 0u && id2 != 0u, "alloc two 32K buffers");
 	CHECK(pool.live_count == 2u && pool.live_bytes == 64u * 1024u, "live 64K");
 
@@ -49,9 +50,15 @@ int main(void)
 	CHECK(pbuf_pool_touch(&pool, id1) == 1, "touch id1");
 	CHECK(pool.lru_head == id2 && pool.lru_tail == id1, "id2 is LRU head after touch");
 
-	/* Allocating 32K must evict id2 (handle 0x102) at retire_epoch=2 */
-	id3 = pbuf_pool_alloc(&pool, 0x103u, 32u * 1024u, 0u, 64u * 1024u, 2u);
-	CHECK(id3 != 0u, "alloc id3 triggers LRU eviction");
+	/* Silent eviction without evicted_out must be rejected atomically */
+	CHECK(pbuf_pool_alloc(&pool, 0x103u, 32u * 1024u, 0u, 64u * 1024u, 2u, NULL, NULL, 0u) == 0u,
+	      "silent evict without output buffer rejected");
+	CHECK(pool.evicts == 0u && pool.live_count == 2u && pool.live_bytes == 64u * 1024u,
+	      "live entries intact after silent-evict reject");
+
+	/* Allocating 32K with evicted_out must evict id2 (handle 0x102) at retire_epoch=2 and report it */
+	id3 = pbuf_pool_alloc(&pool, 0x103u, 32u * 1024u, 0u, 64u * 1024u, 2u, evicted, &nev, 8u);
+	CHECK(id3 != 0u && nev == 1u && evicted[0] == 0x102u, "alloc id3 reports evicted id2");
 	CHECK(pool.evicts == 1u && pool.live_count == 2u && pool.live_bytes == 64u * 1024u, "post-evict accounting");
 	CHECK(pool.nretired == 1u && pool.retired[0].handle == 0x102u && pool.retired[0].epoch == 2u,
 	      "evicted id2 queued at epoch 2");
@@ -66,7 +73,8 @@ int main(void)
 	      "epoch 2 drain destroys id2");
 
 	/* Oversized allocation (> budget) is rejected without evicting live entries */
-	CHECK(pbuf_pool_alloc(&pool, 0x999u, 128u * 1024u, 0u, 0u, 3u) == 0u, "oversized alloc rejected");
+	CHECK(pbuf_pool_alloc(&pool, 0x999u, 128u * 1024u, 0u, 0u, 3u, evicted, &nev, 8u) == 0u && nev == 0u,
+	      "oversized alloc rejected");
 	CHECK(pool.live_count == 2u, "live entries intact after oversized reject");
 
 	/* Free + reset cleans remaining live and retired handles */
@@ -114,6 +122,62 @@ int main(void)
 		nruns = pbuf_coalesce_runs(bits, 16u, 0u, 65536u, runs, 2u, &dbytes);
 		CHECK(nruns == 1u && dbytes == 65536u && runs[0].dst_off == 0u && runs[0].len == 65536u,
 		      "overflow collapses to full-range run");
+	}
+
+	/* 3. Atomic eviction: retire-limit and max_evicted failures must never destroy live entries */
+	{
+		uint32_t k, saved_head, ids[4];
+		uint64_t saved_evicts;
+		pbuf_pool_init(&pool, 64u * 1024u);
+		/* Fill retired queue to PBUF_POOL_MAX_RETIRE - 1 (1 retire slot left) */
+		for (k = 0u; k < PBUF_POOL_MAX_RETIRE - 1u; k++) {
+			uint32_t tid = pbuf_pool_alloc(&pool, UINT64_C(0x1000) + k, 4096u, 0u, 0u, 5u, NULL, NULL, 0u);
+			CHECK(tid != 0u, "fill retire queue alloc");
+			CHECK(pbuf_pool_free(&pool, tid, 5u) == 1, "fill retire queue free");
+		}
+		CHECK(pool.nretired == PBUF_POOL_MAX_RETIRE - 1u && pool.live_count == 0u,
+		      "retire queue has 1 slot left");
+		/* Allocate 4 x 16 KiB = 64 KiB live entries */
+		for (k = 0u; k < 4u; k++) {
+			ids[k] = pbuf_pool_alloc(&pool, UINT64_C(0x2000) + k, 16u * 1024u, 0u,
+			                         (uint64_t)k * 16u * 1024u, 6u, NULL, NULL, 0u);
+			CHECK(ids[k] != 0u, "alloc 4x16K live entries");
+		}
+		CHECK(pool.live_count == 4u && pool.live_bytes == 64u * 1024u, "4 live entries fill 64K");
+		saved_evicts = pool.evicts;
+		saved_head = pool.lru_head;
+		/* Requesting 48 KiB needs 3 evictions, but only 1 retire slot remains -> must fail atomically */
+		CHECK(pbuf_pool_alloc(&pool, 0xBEEFu, 48u * 1024u, 0u, 0u, 7u, evicted, &nev, 8u) == 0u && nev == 0u,
+		      "multi-evict exceeding retire limit rejected");
+		CHECK(pool.live_count == 4u && pool.live_bytes == 64u * 1024u,
+		      "all 4 live entries preserved on retire-limit failure");
+		CHECK(pool.nretired == PBUF_POOL_MAX_RETIRE - 1u && pool.evicts == saved_evicts &&
+		      pool.lru_head == saved_head,
+		      "no partial eviction or LRU mutation on failure");
+		for (k = 0u; k < 4u; k++)
+			CHECK(pool.entries[ids[k] - 1u].active == 1u, "each live entry still active");
+		/* Requesting 16 KiB needs 1 eviction -> fits in last retire slot and reports exact handle */
+		CHECK(pbuf_pool_alloc(&pool, 0xCAFEu, 16u * 1024u, 0u, 0u, 7u, evicted, &nev, 1u) != 0u &&
+		      nev == 1u && evicted[0] == UINT64_C(0x2000),
+		      "single evict fits last retire slot and reports handle");
+		CHECK(pool.nretired == PBUF_POOL_MAX_RETIRE && pool.live_count == 4u &&
+		      pool.live_bytes == 64u * 1024u && pool.evicts == saved_evicts + 1u,
+		      "retire queue now full after single evict");
+		/* Now 0 retire slots remain: any eviction-needing alloc must fail atomically */
+		CHECK(pbuf_pool_alloc(&pool, 0xDEADu, 16u * 1024u, 0u, 0u, 8u, evicted, &nev, 8u) == 0u && nev == 0u,
+		      "alloc fails when retire queue full");
+		CHECK(pool.live_count == 4u && pool.live_bytes == 64u * 1024u &&
+		      pool.evicts == saved_evicts + 1u,
+		      "live entries intact when retire queue full");
+		/* Drain retire queue and verify max_evicted < needed also fails atomically */
+		CHECK(pbuf_pool_drain(&pool, 10u, NULL, NULL) == PBUF_POOL_MAX_RETIRE, "drain full retire queue");
+		CHECK(pbuf_pool_alloc(&pool, 0xFACEu, 48u * 1024u, 0u, 0u, 9u, evicted, &nev, 2u) == 0u && nev == 0u,
+		      "max_evicted < needed fails atomically");
+		CHECK(pool.live_count == 4u && pool.live_bytes == 64u * 1024u &&
+		      pool.evicts == saved_evicts + 1u,
+		      "live entries intact when max_evicted too small");
+		pbuf_pool_reset(&pool, NULL, NULL);
+		CHECK(pool.live_count == 0u && pool.nretired == 0u, "reset after atomic eviction test");
 	}
 
 	printf("pbuf_pool ok\n");

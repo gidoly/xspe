@@ -284,6 +284,7 @@
     (when (or (= (present-pbuf-supported-p) 0)
               (= (present-wpg-tracked-p) 0)
               (= wseen 0)
+              (present-wseen-intrajob-p wseen)
               (= up-at #xFFFFFFFF)
               (= bytes 0)
               (= room 0)
