@@ -1564,6 +1564,11 @@ xspe_eval_test(isel_a64mrs ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_X86}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86} ${CMAKE_CURRENT_LIST_DIR}/a64mrs.lisp)
 set_tests_properties(isel_a64mrs PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_a64mrs OPTS --workers ${XSPE_CTIL_WORKERS})
+# A64 FADDP (vector) and FMLA/FMUL/FMLS (by element) on x86-64 under :hle: SAT-proved plans + cold NaN-guard fast path
+xspe_eval_test(isel_a64x86faddp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/hlebuild.lisp ${XSPE_A64_EL0} ${XSPE_X86}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86} ${CMAKE_CURRENT_LIST_DIR}/a64x86faddp.lisp)
+set_tests_properties(isel_a64x86faddp PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_a64x86faddp OPTS --workers ${XSPE_CTIL_WORKERS})
 # the C bitcode on x86-64 (src/isel/cbcx86.lisp, the auto pair): its coverage, then what tools/xcc's programs
 # run as, each proved
 xspe_eval_test(isel_cbcx86 ${XSPE_CORE} ${XSPE_CBC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_CBCX86}

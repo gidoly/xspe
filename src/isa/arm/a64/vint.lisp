@@ -151,12 +151,18 @@
     `(let ((,j ,k) (,n (* (+ q 1) ,(floor 64 esize))))
        (if (< ,j ,n) (el ,esize ,a ,j) (el ,esize ,b (- ,j ,n))))))
 ;; (vpair esize (x y) expr): element e of Vd EXPR of the pair X, Y: elements
-;; 2e and 2e + 1 of Vm:Vn
+;; 2e and 2e + 1 of Vm:Vn. The lane count is constant in each Q branch so
+;; symexec / perm-lane-gather-hoist see static lane gathers (no Q inside VMAP).
 (defmacro vpair (esize (x y) expr)
-  `(a64-vmap ,esize ((a rn :raw) (b rm :raw))
-     (let ((,x (concat-el ,esize a b (* 2 e))) (,y (concat-el ,esize a b (+ (* 2 e) 1))))
-       (declare (ignorable ,x ,y))
-       ,expr)))
+  (let* ((n (floor 64 esize))
+         (at (lambda (count)
+               `(vlanes-le ,esize ,count (e)
+                  (let ((,x (if (< (* 2 e) ,count) (el ,esize a (* 2 e)) (el ,esize b (- (* 2 e) ,count))))
+                        (,y (if (< (+ (* 2 e) 1) ,count) (el ,esize a (+ (* 2 e) 1)) (el ,esize b (- (+ (* 2 e) 1) ,count)))))
+                    (declare (ignorable ,x ,y))
+                    (wrap ,esize ,expr))))))
+    `(let ((a (vreg rn)) (b (vreg rm)))
+       (set-reg vreg rd (if (= q 1) ,(funcall at (* 2 n)) ,(funcall at n))))))
 ;; _add_wrapping_pair, _max_min_pair
 (defa64 addp-advsimd-vec (:doc "addp (vector)") (vsized (0 1 2 3) (vpair esize (x y) (+ x y))))
 (defa64 smaxp-advsimd (:doc "smaxp") (vsized (0 1 2) (vpair esize (x y) (max (sext esize x) (sext esize y)))))

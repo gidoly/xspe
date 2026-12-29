@@ -1,0 +1,8 @@
+a64 faddp/fmla-elt -> x86-64 (hle): 7 of 835 instructions with a proved plan (18 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 0 refused
+with a plan: faddp-advsimd-vec fmul-advsimd-elt fmul-advsimd-elt-fp-simd fmla-advsimd-elt fmla-advsimd-elt-fp-simd fmls-advsimd-elt fmls-advsimd-elt-fp-simd
+  faddp-advsimd-vec: 1 fast-trap, 2 exact
+  fmul-advsimd-elt-fp-simd: 1 fast-trap, 2 exact
+  fmla-advsimd-elt-fp-simd: 1 fast-trap, 2 exact
+  fmls-advsimd-elt-fp-simd: 1 fast-trap, 2 exact
+semantic checks: 0 fails
+[exit 0]
