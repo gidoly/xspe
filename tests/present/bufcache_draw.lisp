@@ -185,6 +185,29 @@
                 (symbol-value bytes-sym) saved-bytes
                 (symbol-value ups-sym) saved-ups))))
 
+    ;; 8. Graphics SSBO writeback (*present-stage-record-wb* = 1) records gfx-win-wb and invalidates overlapping SO slots
+    (gfx-win-wb-reset)
+    (gfx-so-reset)
+    (let ((so-slot (gfx-so-alloc #x700000 4096)))
+      (setf (aref *gfx-so-host-buf* so-slot) #xBEEF1234
+            (aref *gfx-so-host-sz* so-slot) 4096
+            (aref *gfx-so-hi* so-slot) 1024
+            (aref *gfx-so-dirty* so-slot) 1)
+      (present-win-reset)
+      (present-win-add #x700000 1024)
+      (setq *present-stage-record-wb* 1)
+      (multiple-value-bind (ok-wb at-wb)
+          (present-stage-cbufs p g #x10000000000 #x10000 0 0 0 0 1 0 0 0)
+        (setq *present-stage-record-wb* 0)
+        (check "gfx ssbo wb stage ok" ok-wb 1)
+        (check "gfx ssbo wb nonzero offset" (not (= at-wb #xFFFFFFFF)) t)
+        (check "gfx ssbo wb recorded" (gfx-win-wb-count) 1)
+        (check "gfx ssbo wb locates range" (not (= (gfx-win-wb-locate #x700000 1024) #xFFFFFFFF)) t)
+        (check "gfx ssbo wb invalidates overlapping SO hi" (aref *gfx-so-hi* so-slot) 0)
+        (check "gfx ssbo wb clears overlapping SO dirty" (aref *gfx-so-dirty* so-slot) 0)))
+    (gfx-win-wb-reset)
+    (gfx-so-reset)
+
     (format t "bufcache_draw tests passed~%")))
 
 (bufcache-draw-main)

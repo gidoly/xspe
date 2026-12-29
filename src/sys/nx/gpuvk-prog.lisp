@@ -218,6 +218,7 @@
                                                       (ash (the (unsigned-byte 64) (,(slot "SURF-USED") x)) 26)
                                                       (ash (the (unsigned-byte 64) (,(slot "SURF-WRITTEN") x)) 34)
                                                       (ash (the (unsigned-byte 64) (logand (,(slot "SURF-DIMS") x) #xFFFF)) 42)
+                                                      (if (and (/= h 0) (= (,(slot "WIN-WRITTEN") x) 1)) (ash 1 61) 0)
                                                       (if (and (/= h 0) (= (,(slot "WIN-USED") x) 1)) (ash 1 63) 0))
                                               (logior wb (ash wa 32)))))
                (declare (type (unsigned-byte 32) i))

@@ -132,6 +132,7 @@
                            (ash (the (unsigned-byte 64) (isel::mxdxil-surf-used x)) 26)
                            (ash (the (unsigned-byte 64) (isel::mxdxil-surf-written x)) 34)
                            (ash (the (unsigned-byte 64) (logand (isel::mxdxil-surf-dims x) #xFFFF)) 42)
+                           (if (= (isel::mxdxil-win-written x) 1) (ash 1 61) 0)
                            (if (/= (isel::mxdxil-tex-used x) 0) (ash 1 62) 0)
                            (if (= (isel::mxdxil-win-used x) 1) (ash 1 63) 0))
                  (logior wb (ash wa 32)))))

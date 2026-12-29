@@ -1717,10 +1717,13 @@
                     (return-from mx-vk-units 7))))))
           0)))))
 
+(declaim (type (unsigned-byte 8) *mx-vk-win-written*))
+(defparameter *mx-vk-win-written* 0)
+
 (defun mx-vk-data (p)
   "the draw's data block: the table of the constant banks of *MX-GFX* (90 entries), the banks the programs read
    (*MX-VK-MASK*: VS group 0, TCS group 1, TES group 2, GS group 3, FS group 4), and any bound storage buffers when
-   a stage executes global loads (bit 63 of *MX-VK-MASK*), staged and bound -> 1, 0 when there is no room"
+   a stage executes global loads/stores (bits 63/61 of *MX-VK-MASK*), staged and bound -> 1, 0 when there is no room"
   (declare (type present:present p))
   (let* ((m0 (aref *mx-vk-mask* 0))
          (m1 (aref *mx-vk-mask* 1))
@@ -1732,9 +1735,15 @@
          (tcs-win (if (logbitp 63 m2) 1 0))
          (tes-win (if (logbitp 63 m3) 1 0))
          (gs-win (if (logbitp 63 m4) 1 0))
-         (win-used (logior vs-win fs-win tcs-win tes-win gs-win)))
+         (win-used (logior vs-win fs-win tcs-win tes-win gs-win))
+         (win-written (if (and (/= win-used 0)
+                               (or (logbitp 61 m0) (logbitp 61 m1)
+                                   (logbitp 61 m2) (logbitp 61 m3)
+                                   (logbitp 61 m4)))
+                          1 0)))
     (declare (type (unsigned-byte 64) m0 m1 m2 m3 m4)
-             (type (unsigned-byte 32) vs-win fs-win tcs-win tes-win gs-win win-used))
+             (type (unsigned-byte 32) vs-win fs-win tcs-win tes-win gs-win win-used win-written))
+    (setq *mx-vk-win-written* 0)
     (when (/= win-used 0)
       (present:present-win-reset)
       (when (= vs-win 1) (mx-collect-stage-ssbos (gfx-code shade-stage vertex) #x44 0 present:present-win-add))
@@ -1752,11 +1761,15 @@
             (declare (type (unsigned-byte 32) loc))
             (when (or (= loc #xFFFFFFFF) (/= (logand loc 3) 0))
               (mx-vk-sync-rt-before-read wa ws))))))
+    (setq present::*present-stage-record-wb* (if (/= win-written 0) 1 0))
     (multiple-value-bind (ok at)
         (present:present-stage-cbufs p *mx-gfx* +gmmu-va-limit+ #x10000
                                      m0 m1 *mx-vk-fixed-data* *mx-vk-fs-corner* win-used m2 m3 m4)
       (declare (type (unsigned-byte 8) ok) (type (unsigned-byte 32) at))
-      (when (= ok 1) (setq *mx-vk-data-at* at))
+      (setq present::*present-stage-record-wb* 0)
+      (when (= ok 1)
+        (setq *mx-vk-data-at* at
+              *mx-vk-win-written* win-written))
       ok)))
 
 (defun mx-vk-fragment-storage (p ch s)
@@ -2235,6 +2248,11 @@
                           (when (= ok 1)
                             (setq *mx-3d-dyn-dirty* 0)
                             (when (= so-on 1) (mx-vk-so-finish *mx-gfx*))
+                            (when (/= *mx-vk-win-written* 0)
+                              (present:present-end-pass p)
+                              (present:host-vkp-pass-barrier-domains 4)
+                              (present:gfx-win-wb-note-dispatch 1)
+                              (setq *mx-vk-win-written* 0))
                             (when (= zpass 2) (setq *mx-zpass-missed* (+ *mx-zpass-missed* 1)))
                             (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))
                             (mx-vk-note-target-writes p 0)))))))))))))

@@ -47,5 +47,11 @@ ok dyn total draws
 ok dyn total emitted groups
 ok dyn total skipped groups
 ok dyn after cb-invalidate emits all 6 groups
+ok gfx ssbo wb stage ok
+ok gfx ssbo wb nonzero offset
+ok gfx ssbo wb recorded
+ok gfx ssbo wb locates range
+ok gfx ssbo wb invalidates overlapping SO hi
+ok gfx ssbo wb clears overlapping SO dirty
 bufcache_draw tests passed
 [exit 0]
