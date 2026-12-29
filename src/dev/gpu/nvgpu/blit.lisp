@@ -76,34 +76,44 @@
   (defun mx-blit-pad (name) (if (char= (char (symbol-name name) 0) #\O) -1 0))
 
   (defun mx-blit-fmt-class-of (tf)
-    "Classify color texfmt TF for GPU blit compatibility: 1 = norm/float/srgb, 2 = uint, 3 = sint, 0 = unsupported."
-    (let ((cls 0))
-      (dolist (fld (texfmt-fields tf) cls)
+    "Classify color texfmt TF for GPU blit compatibility:
+     bits 0..1: 1 = norm/float/srgb, 2 = uint, 3 = sint, 0 = unsupported;
+     bit 2 (+4): format has X/Z/O/V padding channels (restricted to sfmt == dfmt)."
+    (let ((cls 0) (pad 0))
+      (dolist (fld (texfmt-fields tf))
         (let ((nm (symbol-name (first fld)))
               (k  (symbol-name (third fld))))
-          (when (member nm '("R" "G" "B" "A") :test #'string=)
-            (let ((c (cond ((member k '("UNORM" "SNORM" "SFLOAT" "UFLOAT" "SRGB") :test #'string=) 1)
-                           ((string= k "UINT") 2)
-                           ((string= k "SINT") 3)
-                           (t 0))))
-              (cond ((= c 0) (return 0))
-                    ((= cls 0) (setq cls c))
-                    ((/= cls c) (return 0))))))))))
+          (cond ((member nm '("R" "G" "B" "A") :test #'string=)
+                 (let ((c (cond ((member k '("UNORM" "SNORM" "SFLOAT" "UFLOAT" "SRGB") :test #'string=) 1)
+                                ((string= k "UINT") 2)
+                                ((string= k "SINT") 3)
+                                (t 0))))
+                   (cond ((= c 0) (return-from mx-blit-fmt-class-of 0))
+                         ((= cls 0) (setq cls c))
+                         ((/= cls c) (return-from mx-blit-fmt-class-of 0)))))
+                ((member (char nm 0) '(#\X #\Z #\O #\V))
+                 (setq pad 4)))))
+      (if (= cls 0) 0 (logior cls pad)))))
 
 (defmacro define-mx-blit-conversions ()
-  "MX-BLIT-LOAD, MX-BLIT-STORE, MX-BLIT-LOADS, MX-BLIT-STORES and MX-BLIT-FMT-CLASS over the 2D engine's formats"
-  (let ((loads nil) (stores nil) (c1 nil) (c2 nil) (c3 nil))
+  "MX-BLIT-LOAD, MX-BLIT-STORE, MX-BLIT-LOADS, MX-BLIT-STORES and MX-BLIT-FMT-CLASS over the 2D/color formats"
+  (let ((loads nil) (stores nil) (cls-lists (make-array 8 :initial-element nil)))
     (loop for (code tf) in (mx-blit-texfmts)
           do (let ((l (texfmt-load-form tf (lambda (bits off) `(mx-blit-read ,bits (+ from ,off)))
                                         (lambda (k v) `(setf (aref px ,k) ,v))
                                         :channels (mx-blit-load-channels tf)))
                    (st (texfmt-store-form tf (lambda (k) `(aref px ,k))
                                           (lambda (bits off v) `(mx-blit-write ,bits (+ to ,off) ,v))
-                                          :channels (mx-blit-store-channels tf) :pad #'mx-blit-pad))
-                   (fc (mx-blit-fmt-class-of tf)))
+                                          :channels (mx-blit-store-channels tf) :pad #'mx-blit-pad)))
                (when l (push (list code l) loads))
-               (when st (push (list code st) stores))
-               (case fc (1 (push code c1)) (2 (push code c2)) (3 (push code c3)))))
+               (when st (push (list code st) stores))))
+    (dolist (e *mx-gfx-texfmts*)
+      (when (eq (second e) :color)
+        (let* ((code (third e))
+               (tf (texfmt-find (first e)))
+               (fc (if tf (mx-blit-fmt-class-of tf) 0)))
+          (when (> fc 0)
+            (pushnew code (aref cls-lists fc))))))
     `(progn
        (defun mx-blit-load (code from)
          (declare (type (unsigned-byte 32) code) (type (unsigned-byte 64) from))
@@ -116,9 +126,13 @@
        (defun mx-blit-stores (code) (declare (type (unsigned-byte 32) code))
          (case code (,(mapcar #'first stores) 1) (otherwise 0)))
        (defun mx-blit-fmt-class (code)
-         "Format class of 2D color format CODE: 1 = norm/float/srgb, 2 = uint, 3 = sint, 0 = unsupported."
+         "Format class of color format CODE: bits 0..1 (1 = norm/float/srgb, 2 = uint, 3 = sint, 0 = unsupported); bit 2 = X/Z/O/V padding."
          (declare (type (unsigned-byte 32) code))
-         (case code (,(nreverse c1) 1) (,(nreverse c2) 2) (,(nreverse c3) 3) (otherwise 0))))))
+         (case code
+           ,@(loop for fc from 1 below 8
+                   for ks = (nreverse (aref cls-lists fc))
+                   when ks collect `(,ks ,fc))
+           (otherwise 0))))))
 
 (define-mx-blit-conversions)
 
@@ -261,12 +275,17 @@
                  ;; gated on compatible format class (no integer-bilinear or int<->norm mismatch), exact/rational
                  ;; integer source rect bounds, non-deep 2D layer 0, and non-overlapping guest VA spans.
                  (let* ((linear (if (mx-is :2d set-pixels-from-memory-sample-mode filter bilinear mode) 1 0))
-                        (scls (mx-blit-fmt-class sfmt))
-                        (dcls (mx-blit-fmt-class dfmt)))
-                   (declare (type u8 linear) (type u32 scls dcls))
-                   (when (and (> du 0) (> dv 0) (> scls 0) (= scls dcls)
+                        (sraw (mx-blit-fmt-class sfmt))
+                        (draw (mx-blit-fmt-class dfmt))
+                        (scls (logand sraw 3))
+                        (dcls (logand draw 3))
+                        (pad-ok (or (= sfmt dfmt) (= (logand (logior sraw draw) 4) 0))))
+                   (declare (type u8 linear) (type u32 sraw draw scls dcls))
+                   (when (and (> du 0) (> dv 0) (> scls 0) (= scls dcls) pad-ok
                               (or (= linear 0) (= scls 1))
-                              (or (not corner) (and (= du #x100000000) (= dv #x100000000) (= linear 0)))
+                              (or (not corner)
+                                  (and (= du #x100000000) (= dv #x100000000) (= linear 0)
+                                       (= (logand sx0 #xFFFFFFFF) 0) (= (logand sy0 #xFFFFFFFF) 0)))
                               (not sdeep) (not ddeep) (= dlayer 0)
                               (/= sbase dbase) (> sspan 0) (> dspan 0)
                               (not (and (< sbase (wrap 64 (+ dbase dspan)))

@@ -6036,7 +6036,11 @@ static int dx12p_blit_to_rtv(struct dx12p_target *src, D3D12_CPU_DESCRIPTOR_HAND
 	ID3D12GraphicsCommandList_OMSetRenderTargets(P.cl, 1, &rtv, FALSE, NULL);
 	ID3D12GraphicsCommandList_RSSetViewports(P.cl, 1, &vp);
 	ID3D12GraphicsCommandList_RSSetScissorRects(P.cl, 1, &sc);
-	ID3D12GraphicsCommandList_SetDescriptorHeaps(P.cl, 1, &P.srv_heap);
+	{
+		ID3D12DescriptorHeap *heaps[2] = { P.srv_heap, P.sampler_heap };
+		ID3D12GraphicsCommandList_SetDescriptorHeaps(P.cl, P.sampler_heap ? 2u : 1u, heaps);
+		P.heaps_bound = 0;
+	}
 	ID3D12GraphicsCommandList_SetGraphicsRootSignature(P.cl, P.blit_rs);
 	ID3D12GraphicsCommandList_SetPipelineState(P.cl, pso);
 	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, 0, heap_gpu_at(P.srv_heap, P.srv_inc, desc_idx));

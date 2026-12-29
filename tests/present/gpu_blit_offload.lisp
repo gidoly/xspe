@@ -258,10 +258,19 @@
         (core:rtcache-record 7 17 1 (+ va-d #x4000) w h 1 code-u8 (gfx-code texture-layout linear) pitch 0 span 0)
         (present:rtcache-mark-dirty 16)
         (present:rtcache-mark-dirty 17)
+        ;; Positive: 1:1 nearest A8B8G8R8_UINT -> A8B8G8R8_UINT MUST offload to GPU!
+        (setq *t-before-reads* 0)
+        (t-setup-2d-blit ch va-d (+ va-d #x4000) fmt-u8 fmt-u8 1 1 0 0 pitch pitch w h w h
+                         0 0 w h 0 0 #x100000000 #x100000000 0 1)
+        (t-check "int-nearest 1:1 offloaded" *mx-blits-gpu* 7)
+        (t-check "int-nearest 1:1 zero stalls" *t-before-reads* 0)
+        ;; Guardrail: integer-bilinear (A8B8G8R8_UINT with bilinear=1) MUST fall back to CPU!
+        (present:rtcache-mark-dirty 16)
+        (present:rtcache-mark-dirty 17)
         (setq *t-before-reads* 0)
         (t-setup-2d-blit ch va-d (+ va-d #x4000) fmt-u8 fmt-u8 1 1 0 0 pitch pitch w h w h
                          0 0 w h 0 0 #x100000000 #x100000000 1 0)
-        (t-check "int-bilinear refused" *mx-blits-gpu* 6)
+        (t-check "int-bilinear refused" *mx-blits-gpu* 7)
         (t-check "int-bilinear fell back" (> *t-before-reads* 0) t)
         (core::rtcache-clear-slot rc 7))
       ;; Guardrail: fractional origin (sx = 0.5) MUST fall back to CPU!
@@ -270,8 +279,16 @@
       (setq *t-before-reads* 0)
       (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
                        0 0 16 8 #x80000000 0 #x100000000 #x100000000 0 0)
-      (t-check "fractional-origin refused" *mx-blits-gpu* 6)
+      (t-check "fractional-origin refused" *mx-blits-gpu* 7)
       (t-check "fractional-origin fell back" (> *t-before-reads* 0) t)
+      ;; Guardrail: ORIGIN == CORNER with 1-ULP sub-integer origin (sx = 0xFFFFFFFF) MUST fall back (no off-by-1 shift)!
+      (present:rtcache-mark-dirty 10)
+      (present:rtcache-mark-dirty 11)
+      (setq *t-before-reads* 0)
+      (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                       0 0 16 8 #xFFFFFFFF 0 #x100000000 #x100000000 0 1)
+      (t-check "corner-subpixel-origin refused" *mx-blits-gpu* 7)
+      (t-check "corner-subpixel-origin fell back" (> *t-before-reads* 0) t)
       (core::rtcache-clear-slot rc 6))
 
     ;; 9. Guardrail: non-contiguous multi-page physical mapping MUST fall back to CPU.
@@ -287,7 +304,7 @@
       (setq *t-before-reads* 0)
       (t-setup-2d-blit ch va-nc va-b fmt-rgba8 fmt-rgba8 1 1 0 0 nc-pitch pitch nc-w nc-h w h
                        0 0 8 8 0 0 #x100000000 #x100000000 0 1)
-      (t-check "non-contiguous PA span refused gpu" *mx-blits-gpu* 6)
+      (t-check "non-contiguous PA span refused gpu" *mx-blits-gpu* 7)
       (t-check "non-contiguous PA span fell back" (> *t-before-reads* 0) t)
       (core::rtcache-clear-slot rc 5))
 
