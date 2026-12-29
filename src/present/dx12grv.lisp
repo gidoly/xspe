@@ -12,6 +12,7 @@
             present-dx12-ensure-present-blit
             present-dx12-grv-why present-dx12-grv-bytes
             +dx12-detile-window+ +dx12-texdec-buf-bytes+ detile-begin detile-compile-dxil
+            dx12-query-pred-compile-dxil dx12-query-cmp-compile-dxil dx12-xfb-indirect-compile-dxil
             dx12-detile-dispatch dx12-detile-dispatch-ssbo define-dx12-detile
             *dx12-detile-dispatches* present-dx12-detile-reset
             dx12-texdec-ensure-pool dx12-texdec-pso-of dx12-texdec-dispatch *dx12-texdec-dispatches*)))
@@ -207,6 +208,24 @@
   (let ((sh (present-dx12-compile-grv-cs)))
     (declare (type u64 sh))
     (if (= sh 0) 0 (host-dx12p-detile-pso sh isel:*gd-bytes*))))
+
+(defun dx12-query-pred-compile-dxil ()
+  "Compile shared query-pred-body RVSDG via grvdxil cs_6_0 -> DX12 compute PSO handle or 0."
+  (detile-begin)
+  (query-pred-body)
+  (detile-compile-dxil))
+
+(defun dx12-query-cmp-compile-dxil ()
+  "Compile shared query-cmp-body RVSDG via grvdxil cs_6_0 -> DX12 compute PSO handle or 0."
+  (detile-begin)
+  (query-cmp-body)
+  (detile-compile-dxil))
+
+(defun dx12-xfb-indirect-compile-dxil ()
+  "Compile shared xfb-indirect-body RVSDG via grvdxil cs_6_0 -> DX12 compute PSO handle or 0."
+  (detile-begin)
+  (xfb-indirect-body)
+  (detile-compile-dxil))
 
 (defun dx12-detile-dispatch (p pso at src-bytes row-bytes rows d image level layer x y z width height depth word)
   "Write detile header + 256B-aligned CBV and dispatch PSO -> CopyTextureRegion into IMAGE -> 1 on GPU, 0 fallback."

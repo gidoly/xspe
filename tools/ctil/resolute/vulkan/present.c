@@ -8824,6 +8824,48 @@ void CTIL_N(host_vkp_query_marks_reset)(void)
 	P.q_mark_n = 0;
 }
 
+/* Copy current-slot occlusion query segments of 1-based mark ID directly into P.up_buf at byte
+   offset DST_OFF (8-byte aligned, up to MAX_SEGS 64-bit counts) without stalling the CPU.
+   Must be called outside an active render pass (caller ends pass first).
+   Emits TRANSFER_WRITE -> SHADER_READ barrier for the compute predicate shader that follows.
+   Returns segment count (0..MAX_SEGS) on success, or 0xFFFFFFFFu when CPU fallback is needed. */
+uint32_t CTIL_N(host_vkp_query_copy_mark)(uint32_t id, uint32_t dst_off, uint32_t max_segs)
+{
+	uint32_t s = P.slot, k, begin, end, count, dk, dloc;
+	VkMemoryBarrier mb;
+	if (!P.open || !P.recording || !P.qpool[s] || P.q_active || id == 0u || id > P.q_mark_n ||
+	    (dst_off & 7u) != 0u || P.up_chunk == 0u)
+		return 0xFFFFFFFFu;
+	/* If another in-flight slot still holds uncollected segments for this mark, fall back. */
+	for (k = 0; k < FRAMES_IN_FLIGHT; k++) {
+		if (k != s && P.q_marks[id - 1u].begin[k] < P.q_marks[id - 1u].end[k])
+			return 0xFFFFFFFFu;
+	}
+	begin = P.q_marks[id - 1u].begin[s];
+	end = P.q_marks[id - 1u].end[s];
+	if (begin >= end)
+		return 0u;
+	count = end - begin;
+	if (count > max_segs)
+		return 0xFFFFFFFFu;
+	dk = up_index(dst_off);
+	dloc = dst_off - dk * P.up_chunk;
+	if (dk >= P.up_n || !P.up_buf[dk] || (uint64_t)dloc + (uint64_t)count * 8u > P.up_chunk)
+		return 0xFFFFFFFFu;
+	vkCmdCopyQueryPoolResults(P.cb[s], P.qpool[s], begin, count,
+				  P.up_buf[dk], (VkDeviceSize)dloc, 8u,
+				  VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+	memset(&mb, 0, sizeof mb);
+	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+	vkCmdPipelineBarrier(P.cb[s],
+			     VK_PIPELINE_STAGE_TRANSFER_BIT,
+			     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+			     0, 1, &mb, 0, NULL, 0, NULL);
+	return count;
+}
+
 uint64_t CTIL_N(host_vkp_so_buf_make)(uint64_t bytes)
 {
 	uint32_t i;

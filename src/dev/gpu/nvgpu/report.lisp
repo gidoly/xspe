@@ -109,6 +109,85 @@
       (when (if (>= gva ra) (< (- gva ra) rsz) (< (- ra gva) bytes))
         (return 1)))))
 
+(defun mx-zpass-pending-find-exact (gva)
+  "Find latest pending non-reducing 64-bit ZPASS mark covering exact address GVA -> 1-based mark ID,
+   0 if no pending ZPASS report overlaps [GVA, GVA + 8), or #xFFFFFFFF if partial/reducing overlap requires CPU flush."
+  (declare (type (unsigned-byte 64) gva))
+  (when (= *mx-zpass-n* 0)
+    (return-from mx-zpass-pending-find-exact 0))
+  (let ((found 0))
+    (declare (type (unsigned-byte 32) found))
+    (dotimes (i *mx-zpass-n*)
+      (let* ((ra (aref *mx-zpass-addr* i))
+             (sz (aref *mx-zpass-sz* i))
+             (rsz (cond ((= sz 1) 4) ((= sz 2) 8) (t 16))))
+        (declare (type (unsigned-byte 64) ra rsz) (type (unsigned-byte 8) sz))
+        (when (if (>= gva ra) (< (- gva ra) rsz) (< (- ra gva) 8))
+          (if (and (= ra gva) (/= sz 1) (= (aref *mx-zpass-red* i) 0))
+              (setq found (aref *mx-zpass-mark* i))
+              (return-from mx-zpass-pending-find-exact #xFFFFFFFF)))))
+    found))
+
+(declaim (notinline mx-query-cond-pred mx-query-cond-cmp))
+
+(defun mx-query-cond-pred (mark-id prev-accum gfx addr)
+  "Host-presenter override hook: evaluate 64-bit occlusion predicate for MARK-ID + PREV-ACCUM on GPU
+   and program GFX condition state -> 1 on GPU, 0 to fall back cleanly to MX-RENDER-ON-P / MX-ZPASS-FLUSH."
+  (declare (type (unsigned-byte 32) mark-id) (type (unsigned-byte 64) prev-accum addr) (type gfx gfx)
+           (ignore mark-id prev-accum gfx addr))
+  0)
+
+(defun mx-query-cond-cmp (mark-a prev-a mark-b prev-b invert gfx addr)
+  "Host-presenter override hook: evaluate 64-bit pair comparison (A != B, INVERT=1 for render-if-equal)
+   on GPU and program GFX condition state -> 1 on GPU, 0 to fall back cleanly."
+  (declare (type (unsigned-byte 32) mark-a mark-b) (type (unsigned-byte 64) prev-a prev-b addr)
+           (type (unsigned-byte 8) invert) (type gfx gfx)
+           (ignore mark-a prev-a mark-b prev-b invert gfx addr))
+  0)
+
+(defun mx-try-gpu-condition (ch gfx)
+  "Evaluate Maxwell conditional rendering on GPU when a pending ZPASS mark covers the render-enable address.
+   Delegates to MX-QUERY-COND-PRED / MX-QUERY-COND-CMP (gated on host conditional-rendering support);
+   returns NIL to fall back cleanly to MX-RENDER-ON-P / MX-ZPASS-FLUSH."
+  (declare (type (unsigned-byte 32) ch) (type gfx gfx))
+  (when (= *mx-zpass-n* 0)
+    (return-from mx-try-gpu-condition nil))
+  (let ((o (mxf :3d set-render-enable-override mode (reg-3d ch set-render-enable-override))))
+    (declare (type (unsigned-byte 32) o))
+    (unless (= o (mxv :3d set-render-enable-override mode use-render-enable))
+      (return-from mx-try-gpu-condition nil)))
+  (let ((mode (mxf :3d set-render-enable-c mode (reg-3d ch set-render-enable-c)))
+        (a (mx-addr (reg-3d ch set-render-enable-a) (reg-3d ch set-render-enable-b))))
+    (declare (type (unsigned-byte 32) mode) (type (unsigned-byte 64) a))
+    (mx-value-case :3d set-render-enable-c mode mode
+      ((conditional)
+       (let ((mark (mx-zpass-pending-find-exact a)))
+         (declare (type (unsigned-byte 32) mark))
+         (when (and (> mark 0) (/= mark #xFFFFFFFF))
+           (when (= (mx-query-cond-pred mark (mx-query-zpass-mark-read mark) gfx a) 1)
+             (setq *mx-cond-draws-gpu* (+ *mx-cond-draws-gpu* 1))
+             (return-from mx-try-gpu-condition t)))))
+      ((render-if-equal render-if-not-equal)
+       (let ((mark-a (mx-zpass-pending-find-exact a))
+             (mark-b (mx-zpass-pending-find-exact (wrap 64 (+ a 16)))))
+         (declare (type (unsigned-byte 32) mark-a mark-b))
+         (when (and (/= mark-a #xFFFFFFFF) (/= mark-b #xFFFFFFFF)
+                    (or (> mark-a 0) (> mark-b 0)))
+           (let ((prev-a (if (> mark-a 0)
+                             (mx-query-zpass-mark-read mark-a)
+                             (logior (the (unsigned-byte 64) (mx-read32 a))
+                                     (ash (the (unsigned-byte 64) (mx-read32 (wrap 64 (+ a 4)))) 32))))
+                 (prev-b (if (> mark-b 0)
+                             (mx-query-zpass-mark-read mark-b)
+                             (logior (the (unsigned-byte 64) (mx-read32 (wrap 64 (+ a 16))))
+                                     (ash (the (unsigned-byte 64) (mx-read32 (wrap 64 (+ a 20)))) 32))))
+                 (inv (if (= mode (mxv :3d set-render-enable-c mode render-if-equal)) 1 0)))
+             (declare (type (unsigned-byte 64) prev-a prev-b) (type (unsigned-byte 8) inv))
+             (when (= (mx-query-cond-cmp mark-a prev-a mark-b prev-b inv gfx a) 1)
+               (setq *mx-cond-draws-gpu* (+ *mx-cond-draws-gpu* 1))
+               (return-from mx-try-gpu-condition t)))))))
+    nil))
+
 (defun mx-sem-reduce-val (old payload op signed)
   "apply 32-bit reduction OP (SIGNED non-nil: signed-32) to OLD and PAYLOAD"
   (declare (type (unsigned-byte 32) old payload op))

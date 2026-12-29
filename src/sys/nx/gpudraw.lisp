@@ -720,6 +720,33 @@
   (present:present-query-marks-reset)
   nil)
 
+(defun mx-query-cond-pred (mark-id prev-accum gfx addr)
+  "Vulkan GPU occlusion-query predicate evaluation via shared core:gfx query-pred-body."
+  (declare (type (unsigned-byte 32) mark-id) (type (unsigned-byte 64) prev-accum addr) (type gfx gfx))
+  (let ((p present:*present*))
+    (when (or (= (present:pr-open p) 0) (= (present:host-vkp-has-cond-render) 0))
+      (return-from mx-query-cond-pred 0))
+    (present:present-frame p)
+    (when (= (present:present-query-eval-pred p mark-id prev-accum) 1)
+      (gfx-condition gfx (gfx-code condition-mode non-zero) 0 addr
+                     present:*present-query-pred-buf* present:*present-query-pred-off*)
+      (return-from mx-query-cond-pred 1))
+    0))
+
+(defun mx-query-cond-cmp (mark-a prev-a mark-b prev-b invert gfx addr)
+  "Vulkan GPU 64-bit report comparison via shared core:gfx query-cmp-body."
+  (declare (type (unsigned-byte 32) mark-a mark-b) (type (unsigned-byte 64) prev-a prev-b addr)
+           (type (unsigned-byte 8) invert) (type gfx gfx))
+  (let ((p present:*present*))
+    (when (or (= (present:pr-open p) 0) (= (present:host-vkp-has-cond-render) 0))
+      (return-from mx-query-cond-cmp 0))
+    (present:present-frame p)
+    (when (= (present:present-query-eval-cmp p mark-a prev-a mark-b prev-b) 1)
+      (gfx-condition gfx (gfx-code condition-mode non-zero) invert addr
+                     present:*present-query-pred-buf* present:*present-query-pred-off*)
+      (return-from mx-query-cond-cmp 1))
+    0))
+
 (declaim (type (unsigned-byte 64) *mx-vk-tex-refused* *mx-vk-tex-made*))
 (defparameter *mx-vk-tex-refused* 0)    ; texture units the presenter could not make (the reasons above)
 (defparameter *mx-vk-tex-made* 0)       ; images uploaded (new or written over)
@@ -2215,6 +2242,7 @@
   (present:present-cov-close p)
   (mx-bl-detile-close p)
   (present:texdec-close p)
+  (present:present-query-pred-close p)
   (mx-wpg-close)
   (mx-gpuown-release-all)
   (dotimes (i +gfx-so-entries+)

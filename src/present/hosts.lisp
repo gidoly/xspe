@@ -565,6 +565,9 @@
 (defhost host-vkp-query-marks-reset () nil
   (present-ref-trace "query-marks-reset")
   nil)
+(defhost host-vkp-query-copy-mark ((id u32) (dst-off u32) (max-segs u32)) u32
+  (declare (ignore id dst-off max-segs))
+  #xFFFFFFFF)
 ;; stream-out device-local buffers (set 2 bindings 8..11 + dynamic params binding 12)
 (defhost host-vkp-so-buf-make ((bytes u64)) u64
   (declare (ignore bytes))

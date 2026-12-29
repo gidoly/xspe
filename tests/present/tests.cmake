@@ -1251,7 +1251,6 @@ xspe_ctil_opts(TESTS present_depthpack_grv OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(present_depthpack_grv PROPERTIES
     PROCESSORS ${XSPE_CTIL_WORKERS}
     PASS_REGULAR_EXPRESSION "PASS: depthpack_grv")
-
 set(present_detile_retile_gm20b_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
     ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${XSPE_PRESENT_VK})
@@ -1275,6 +1274,20 @@ xspe_ctil_opts(TESTS present_detile_retile_grv_ga10f OPTS --workers ${XSPE_CTIL_
 set_tests_properties(present_detile_retile_grv_ga10f PROPERTIES
     PROCESSORS ${XSPE_CTIL_WORKERS}
     PASS_REGULAR_EXPRESSION "PASS: detile_retile_grv")
+add_test(NAME present_dx12_querybody_grv
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/present_dx12_querybody_grv.rsp --eval ${xspe_ctil_cache_args}
+        ${present_dx12_detile_lisp} ${present_t}/dx12_querybody_grv.lisp)
+xspe_ctil_opts(TESTS present_dx12_querybody_grv OPTS --workers ${XSPE_CTIL_WORKERS})
+set_tests_properties(present_dx12_querybody_grv PROPERTIES
+    PROCESSORS ${XSPE_CTIL_WORKERS}
+    PASS_REGULAR_EXPRESSION "PASS: dx12_querybody_grv")
+add_test(NAME present_vk_querybody_grv
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/present_vk_querybody_grv.rsp --eval ${xspe_ctil_cache_args}
+        ${present_mx_blit_vk_lisp} ${present_t}/vk_querybody_grv.lisp)
+xspe_ctil_opts(TESTS present_vk_querybody_grv OPTS --workers ${XSPE_CTIL_WORKERS})
+set_tests_properties(present_vk_querybody_grv PROPERTIES
+    PROCESSORS ${XSPE_CTIL_WORKERS}
+    PASS_REGULAR_EXPRESSION "PASS: vk_querybody_grv")
 set(present_mx_dx12_mle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${PROJECT_SOURCE_DIR}/tests/sys/nx/mode_mle.lisp
     ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
     ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53} ${XSPE_NVSASS_SM53_SURF} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL}
