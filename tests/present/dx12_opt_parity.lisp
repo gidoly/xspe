@@ -1922,10 +1922,13 @@
         (present-stage-invalidate)))
 
     ;; (29) present-dx12gfx-tex-cache-upload re-hashes and re-uploads 8 MiB dynamic textures
-    ;; (<= +texcache-recheck-max-bytes+) when CPU writes mutate guest memory without explicit flush.
+    ;; (<= +texcache-recheck-max-bytes+) when CPU writes mutate guest memory without explicit flush,
+    ;; and promotes unwatched (ws=0) partial dirty uploads to full before stamping the whole-texture hash.
     (let ((orig-up (symbol-function 'present-texture-upload))
           (cur-hash #x11112222)
-          (uploads 0))
+          (uploads 0)
+          (seen-dlo 0)
+          (seen-dhi 0))
       (unwind-protect
           (progn
             (texcache-reset)
@@ -1933,6 +1936,8 @@
                   (lambda (pr iv w h ud lay lv dxf dk st)
                     (declare (ignore pr w h ud lay lv dxf dk st))
                     (incf uploads)
+                    (setq seen-dlo (texcache-dirty-lo iv)
+                          seen-dhi (texcache-dirty-hi iv))
                     (texcache-set-image iv 88)
                     (texcache-uploaded iv)
                     (values 1 0)))
@@ -1958,7 +1963,23 @@
                                                     1 61 0 0 cur-hash nil (lambda (w) (declare (ignore w)) 0)
                                                     *dx12gfx* 3 0)
                 (unless (and (= img 88) (= made 1) (= uploads 2))
-                  (error "dx12_opt_parity: (29c) dirty 8 MiB texture must re-upload img=~D made=~D up=~D" img made uploads)))))
+                  (error "dx12_opt_parity: (29c) dirty 8 MiB texture must re-upload img=~D made=~D up=~D" img made uploads)))
+              ;; Unwatched (ws=0) partial dirty upload for 8 MiB (<= +texcache-recheck-max-bytes+)
+              ;; must promote [dlo, dhi) to full sentinel before stamping whole-texture hash.
+              (let ((slot (texcache-find #x90000000 #x18105 2048 4096 1 1 0 0 2048 sz8)))
+                (texcache-set-watch-seen slot 0)
+                (texcache-mark-dirty slot #x90001000 #x90002000)
+                (texcache-invalidate slot)
+                (setq cur-hash #x55556666)
+                (multiple-value-bind (img made)
+                    (present-dx12gfx-tex-cache-upload p #x90000000 #x18105 2048 4096 1 1 1 0 0 2048 sz8
+                                                      1 61 0 0 cur-hash nil (lambda (w) (declare (ignore w)) 0)
+                                                      *dx12gfx* 4 0)
+                  (unless (and (= img 88) (= made 1) (= uploads 3)
+                               (= seen-dlo 0) (= seen-dhi #xFFFFFFFFFFFFFFFF)
+                               (= (texcache-hash slot) cur-hash))
+                    (error "dx12_opt_parity: (29d) unwatched 8 MiB partial upload must promote to full dlo=~X dhi=~X h=~X"
+                           seen-dlo seen-dhi (texcache-hash slot)))))))
         (setf (symbol-function 'present-texture-upload) orig-up)))
 
     (present-close)

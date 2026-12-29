@@ -57,6 +57,8 @@
 (defmacro +texcache-ht-cap+ () 4096)
 (defmacro +texcache-ht-mask+ () 4095)
 (defmacro +texcache-buckets+ () 65536)
+(defconstant +texcache-recheck-max-bytes+ (* 16 1024 1024)
+  "Maximum texture size (bytes) revalidated via whole-texture CPU-write hash/wmem recheck when pitch-banded hashing is not active.")
 
 (defmacro define-texcache-struct ()
   "Define texcache SoA struct with DRAM channel-decorrelating array padding (core:dram-decorrelated-length)."
@@ -663,12 +665,12 @@
            (fboundp 'present-wpg-guest-dirty-span))
       `(progn
          (defun texcache-wmem-arm-range (gva sz)
-           "Arm hardware wmem-watch on [GVA, GVA + SZ) (<= 4 MiB) before reading guest RAM -> watch token or 0.
+           "Arm hardware wmem-watch on [GVA, GVA + SZ) (<= +texcache-recheck-max-bytes+) before reading guest RAM -> watch token or 0.
             Caller must invoke this BEFORE reading guest memory and record the returned token on completion
             so any concurrent CPU write during upload faults and is detected on the next recheck."
            (declare (type (unsigned-byte 64) gva sz))
            (if (and (/= (pwpg-hw *present-wpg*) 0)
-                    (/= gva 0) (> sz 0) (<= sz (* 4 1024 1024)))
+                    (/= gva 0) (> sz 0) (<= sz +texcache-recheck-max-bytes+))
                (present-wpg-arm-and-now gva sz)
                0))
 
@@ -684,7 +686,7 @@
              (return-from texcache-wmem-recheck 0))
            (let ((wseen (aref (tcx-watch-seen *texcache*) i)))
              (declare (type (unsigned-byte 64) wseen))
-             (when (or (= wseen 0) (= total-bytes 0) (> total-bytes (* 4 1024 1024)))
+             (when (or (= wseen 0) (= total-bytes 0) (> total-bytes +texcache-recheck-max-bytes+))
                (return-from texcache-wmem-recheck 0))
              (let ((scan-tok (present-wpg-hw-clock)))
                (declare (type (unsigned-byte 64) scan-tok))
@@ -718,7 +720,7 @@
             to union any CPU-dirty pages into [dlo, dhi) (promoting to full upload if unsupported or > 50% dirty),
             re-arms before reading, and returns min(scan-tok, pre-wseen) (or wseen if scan-tok = 0, or 0 if unwatched/arm failed)."
            (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gva total-bytes))
-           (when (or (= (pwpg-hw *present-wpg*) 0) (= gva 0) (= total-bytes 0) (> total-bytes (* 4 1024 1024)))
+           (when (or (= (pwpg-hw *present-wpg*) 0) (= gva 0) (= total-bytes 0) (> total-bytes +texcache-recheck-max-bytes+))
              (return-from texcache-wmem-prepare-upload 0))
            (unless partial-p
              (return-from texcache-wmem-prepare-upload (texcache-wmem-arm-range gva total-bytes)))
@@ -1331,9 +1333,6 @@
                        *texcache-rt-ov-note-clean* 0)))))
     (when (= gh 0) (setq gh 1))
     (values matched gh any-attached)))
-
-(defconstant +texcache-recheck-max-bytes+ (* 16 1024 1024)
-  "Maximum texture size (bytes) revalidated via whole-texture CPU-write hash recheck when pitch-banded hashing is not active.")
 
 (defmacro texcache-recheck-hash (slot size sync-gen hash-expr &optional (max-bytes '+texcache-recheck-max-bytes+) on-clean)
   "When cached texture SLOT is up to MAX-BYTES and due for recheck at SYNC-GEN, query wmem-watch dirty pages

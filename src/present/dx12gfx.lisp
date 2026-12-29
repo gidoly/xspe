@@ -736,6 +736,8 @@
                   (,ws (present:texcache-wmem-prepare-upload ,iv ,gva ,sz (not ,full))))
              (declare (type (unsigned-byte 64) ,dlo ,dhi ,ws))
              (unless ,full
+               (when (and (= ,ws 0) (<= ,sz present:+texcache-recheck-max-bytes+))
+                 (present:texcache-mark-dirty ,iv 0 #xFFFFFFFFFFFFFFFF))
                (setq ,dlo (present:texcache-dirty-lo ,iv)
                      ,dhi (present:texcache-dirty-hi ,iv))
                (when (and (= ,dlo 0) (= ,dhi #xFFFFFFFFFFFFFFFF))

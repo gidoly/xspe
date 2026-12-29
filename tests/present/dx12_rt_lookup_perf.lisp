@@ -357,14 +357,20 @@
                           (declare (ignore pp ww hh dd ll lv fm dk st))
                           (texcache-uploaded ii)
                           (values 1 0)))
-                  ;; Partial upload (existing image + tight dirty range) must NOT seed nonrt-hash.
+                  ;; Watched partial upload (existing image + tight dirty range + ws/=0) must NOT seed nonrt-hash.
                   (texcache-wrote hbase #x1000)
                   (texcache-mark-dirty slot hbase (+ hbase #x1000))
-                  (multiple-value-bind (pimg pmade)
-                      (present-dx12gfx-tex-cache-upload p hbase #x18167 256 256 1 2 2 0 1 512 hsize
-                                                        1 d16 0 0 #xCAFE nil identity s 20 hstride)
-                    (check "partial upload returns cached image and made=1" (list pimg pmade) (list htex 1))
-                    (check "partial upload leaves nonrt-hash at 0 (no seed)" (texcache-nonrt-hash slot) 0))
+                  (let ((orig-wprep (symbol-function 'texcache-wmem-prepare-upload)))
+                    (unwind-protect
+                        (progn
+                          (setf (symbol-function 'texcache-wmem-prepare-upload)
+                                (lambda (ii gg ss pp) (declare (ignore ii gg ss pp)) 1))
+                          (multiple-value-bind (pimg pmade)
+                              (present-dx12gfx-tex-cache-upload p hbase #x18167 256 256 1 2 2 0 1 512 hsize
+                                                                1 d16 0 0 #xCAFE nil identity s 20 hstride)
+                            (check "partial upload returns cached image and made=1" (list pimg pmade) (list htex 1))
+                            (check "partial upload leaves nonrt-hash at 0 (no seed)" (texcache-nonrt-hash slot) 0)))
+                      (setf (symbol-function 'texcache-wmem-prepare-upload) orig-wprep)))
                   ;; Regular clean recheck (texcache-recheck-hash match on <=4MiB) seeds unseeded nonrt-hash.
                   (multiple-value-bind (rimg rmade)
                       (present-dx12gfx-tex-cache-upload p hbase #x18167 256 256 1 2 2 0 1 512 hsize
@@ -393,7 +399,7 @@
                     (unless (= (texcache-nonrt-hash slot) 0)
                       (error "dx12 full texcache-mark-dirty did not zero nonrt-hash"))
                     (texcache-clear-dirty slot))
-                  ;; > 4 MiB empty-dirty skip-upload must NOT seed nonrt-hash (unverified bytes).
+                  ;; > 16 MiB (+texcache-recheck-max-bytes+, here 18 MiB) empty-dirty skip-upload must NOT seed nonrt-hash (unverified bytes).
                   (let* ((big-base #x92000000)
                          (big-stride #x900000)
                          (big-size (* 2 big-stride))
