@@ -196,14 +196,83 @@
       (t-check "block-linear bh-mismatch refused" *mx-blits-gpu* 3)
       (t-check "block-linear bh-mismatch fell back" (> *t-before-reads* 0) t))
 
-    ;; 8. Guardrail: scaled blit (du/dv != 1.0) MUST fall back to CPU (gated on 1:1 equivalent-format copies).
+    ;; 8. Positive scaled bilinear RT-to-RT blit (32x16 -> 16x8, du=2.0, dv=2.0, bilinear=1, origin=CENTER) -> GPU offloaded!
+    (present:rtcache-mark-dirty 10)
+    (present:rtcache-mark-dirty 11)
+    (setq *t-before-reads* 0)
+    (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                     0 0 16 8 0 0 #x200000000 #x200000000 1 0)
+    (t-check "scaled bilinear offloaded" *mx-blits-gpu* 4)
+    (t-check "scaled bilinear zero stalls" *t-before-reads* 0)
+    (t-check "scaled bilinear src-w" (gfx-ref *mx-gfx* copy-image src-w) 32)
+    (t-check "scaled bilinear src-h" (gfx-ref *mx-gfx* copy-image src-h) 16)
+    (t-check "scaled bilinear dst-w" (gfx-ref *mx-gfx* copy-image dst-w) 16)
+    (t-check "scaled bilinear dst-h" (gfx-ref *mx-gfx* copy-image dst-h) 8)
+    (t-check "scaled bilinear filter" (gfx-ref *mx-gfx* copy-image filter) (gfx-code filter linear))
+
+    ;; 8a. Guardrail: origin=CORNER + scaled/bilinear MUST fall back to CPU (half-step phase mismatch).
     (present:rtcache-mark-dirty 10)
     (present:rtcache-mark-dirty 11)
     (setq *t-before-reads* 0)
     (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
                      0 0 16 8 0 0 #x200000000 #x200000000 1 1)
-    (t-check "scaled blit refused gpu" *mx-blits-gpu* 3)
-    (t-check "scaled blit fell back to cpu" (> *t-before-reads* 0) t)
+    (t-check "corner-origin scaled refused" *mx-blits-gpu* 4)
+    (t-check "corner-origin scaled fell back" (> *t-before-reads* 0) t)
+
+    ;; 8b. Regression: 2 consecutive mid-frame scaled/converting blits in the same frame from distinct sources
+    ;; and distinct dst formats (RGBA8 -> RGBA8 scaled, then RGBA8 -> BGRA8 format-converting) -> both GPU offloaded!
+    (let* ((fmt-bgra8 #xCF) ; A8R8G8B8 (UNORM)
+           (code-bgra8 (mx-color-texfmt fmt-bgra8))
+           (va-d #x100E0000) (pa-d #x100E00000)
+           (va-e #x100F0000) (pa-e #x100F00000))
+      (gmmu-map va-d pa-d #x10000 0)
+      (gmmu-map va-e pa-e #x10000 0)
+      (core:rtcache-record 6 16 1 va-d w h 1 code-bgra8 (gfx-code texture-layout linear) pitch 0 span 0)
+      (core:rtcache-record 7 17 1 va-e w h 1 code-rgba8 (gfx-code texture-layout linear) pitch 0 span 0)
+      (present:rtcache-mark-dirty 10)
+      (present:rtcache-mark-dirty 11)
+      (present:rtcache-mark-dirty 16)
+      (present:rtcache-mark-dirty 17)
+      (setq *t-before-reads* 0)
+      (let ((ser0 (gfx-ref *mx-gfx* copy-image serial)))
+        ;; Blit 1: va-a -> va-b (RGBA8 scaled bilinear, origin=CENTER)
+        (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                         0 0 16 8 0 0 #x200000000 #x200000000 1 0)
+        ;; Blit 2 (same frame, distinct src & distinct dst fmt): va-e -> va-d (RGBA8 -> BGRA8, scaled bilinear)
+        (t-setup-2d-blit ch va-e va-d fmt-rgba8 fmt-bgra8 1 1 0 0 pitch pitch w h w h
+                         0 0 16 8 0 0 #x200000000 #x200000000 1 0)
+        (t-check "2 consecutive mid-frame blits offloaded" *mx-blits-gpu* 6)
+        (t-check "2 consecutive mid-frame zero stalls" *t-before-reads* 0)
+        (t-check "2 consecutive mid-frame serial +2" (gfx-ref *mx-gfx* copy-image serial) (+ ser0 2)))
+      ;; Guardrail: integer-bilinear (A8B8G8R8_UINT with bilinear=1) MUST fall back to CPU!
+      (let* ((fmt-u8 #xD9) ; A8B8G8R8_UINT
+             (code-u8 (mx-color-texfmt fmt-u8)))
+        (core:rtcache-record 6 16 1 va-d w h 1 code-u8 (gfx-code texture-layout linear) pitch 0 span 0)
+        (present:rtcache-mark-dirty 16)
+        (setq *t-before-reads* 0)
+        (let ((unconv-before *mx-blits-unconverted*))
+          (t-setup-2d-blit ch va-d va-b fmt-u8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                           0 0 w h 0 0 #x100000000 #x100000000 0 1)
+          (t-check "int-to-norm mismatch refused" *mx-blits-gpu* 6)
+          (t-check "int-to-norm mismatch unconverted" (> *mx-blits-unconverted* unconv-before) t))
+        (core:rtcache-record 7 17 1 (+ va-d #x4000) w h 1 code-u8 (gfx-code texture-layout linear) pitch 0 span 0)
+        (present:rtcache-mark-dirty 16)
+        (present:rtcache-mark-dirty 17)
+        (setq *t-before-reads* 0)
+        (t-setup-2d-blit ch va-d (+ va-d #x4000) fmt-u8 fmt-u8 1 1 0 0 pitch pitch w h w h
+                         0 0 w h 0 0 #x100000000 #x100000000 1 0)
+        (t-check "int-bilinear refused" *mx-blits-gpu* 6)
+        (t-check "int-bilinear fell back" (> *t-before-reads* 0) t)
+        (core::rtcache-clear-slot rc 7))
+      ;; Guardrail: fractional origin (sx = 0.5) MUST fall back to CPU!
+      (present:rtcache-mark-dirty 10)
+      (present:rtcache-mark-dirty 11)
+      (setq *t-before-reads* 0)
+      (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                       0 0 16 8 #x80000000 0 #x100000000 #x100000000 0 0)
+      (t-check "fractional-origin refused" *mx-blits-gpu* 6)
+      (t-check "fractional-origin fell back" (> *t-before-reads* 0) t)
+      (core::rtcache-clear-slot rc 6))
 
     ;; 9. Guardrail: non-contiguous multi-page physical mapping MUST fall back to CPU.
     (let* ((va-nc #x10100000)
@@ -218,7 +287,7 @@
       (setq *t-before-reads* 0)
       (t-setup-2d-blit ch va-nc va-b fmt-rgba8 fmt-rgba8 1 1 0 0 nc-pitch pitch nc-w nc-h w h
                        0 0 8 8 0 0 #x100000000 #x100000000 0 1)
-      (t-check "non-contiguous PA span refused gpu" *mx-blits-gpu* 3)
+      (t-check "non-contiguous PA span refused gpu" *mx-blits-gpu* 6)
       (t-check "non-contiguous PA span fell back" (> *t-before-reads* 0) t)
       (core::rtcache-clear-slot rc 5))
 

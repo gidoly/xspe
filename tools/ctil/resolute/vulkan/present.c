@@ -6872,6 +6872,38 @@ uint32_t CTIL_N(host_vkp_image_blit)(uint32_t src, uint32_t dst, uint32_t level,
 }
 
 /* GPU-to-GPU subrect copy or filtered color blit from SRC to DST -> 1 if recorded, 0 to fall back */
+static int vkp_fmt_int_class(VkFormat fmt)
+{
+	switch (fmt) {
+	case VK_FORMAT_R8_UINT:
+	case VK_FORMAT_R8G8_UINT:
+	case VK_FORMAT_R8G8B8A8_UINT:
+	case VK_FORMAT_B8G8R8A8_UINT:
+	case VK_FORMAT_A2B10G10R10_UINT_PACK32:
+	case VK_FORMAT_R16_UINT:
+	case VK_FORMAT_R16G16_UINT:
+	case VK_FORMAT_R16G16B16A16_UINT:
+	case VK_FORMAT_R32_UINT:
+	case VK_FORMAT_R32G32_UINT:
+	case VK_FORMAT_R32G32B32A32_UINT:
+		return 2;
+	case VK_FORMAT_R8_SINT:
+	case VK_FORMAT_R8G8_SINT:
+	case VK_FORMAT_R8G8B8A8_SINT:
+	case VK_FORMAT_B8G8R8A8_SINT:
+	case VK_FORMAT_A2B10G10R10_SINT_PACK32:
+	case VK_FORMAT_R16_SINT:
+	case VK_FORMAT_R16G16_SINT:
+	case VK_FORMAT_R16G16B16A16_SINT:
+	case VK_FORMAT_R32_SINT:
+	case VK_FORMAT_R32G32_SINT:
+	case VK_FORMAT_R32G32B32A32_SINT:
+		return 3;
+	default:
+		return 1;
+	}
+}
+
 uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t dx, uint32_t dy, uint32_t dw, uint32_t dh,
 	uint32_t sx, uint32_t sy, uint32_t sw, uint32_t sh, uint32_t dst_layer, uint32_t src_layer, uint8_t linear)
 {
@@ -6915,6 +6947,9 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 	{
 		VkFormatProperties sp, dp;
 		VkImageBlit b;
+		int scls = vkp_fmt_int_class(s->format), dcls = vkp_fmt_int_class(d->format);
+		if (scls != dcls || (linear && scls != 1))
+			return 0;
 		vkGetPhysicalDeviceFormatProperties(P.pd, s->format, &sp);
 		vkGetPhysicalDeviceFormatProperties(P.pd, d->format, &dp);
 		if (!(sp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) ||

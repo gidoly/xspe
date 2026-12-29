@@ -294,9 +294,15 @@
                                      (sx u32) (sy u32) (sw u32) (sh u32) (dst-layer u32) (src-layer u32)
                                      (linear u8)) u32
   (dx12p-trace "blit-image-rect" dst-image src-image dx dy dw dh sx sy sw sh dst-layer src-layer linear)
-  (if (or (= dst-image 0) (= src-image 0) (= dst-image src-image)
-          (= dw 0) (= dh 0) (= sw 0) (= sh 0) (/= dw sw) (/= dh sh) (/= linear 0))
-      0 1))
+  (cond ((or (= dst-image 0) (= src-image 0) (= dst-image src-image)
+             (= dw 0) (= dh 0) (= sw 0) (= sh 0))
+         0)
+        ((and (= dw sw) (= dh sh) (= linear 0))
+         1)
+        ((and (= sx 0) (= sy 0) (= src-layer 0) (= dst-layer 0)
+              (or (/= linear 0) (and (= dw sw) (= dh sh))))
+         1)
+        (t 0)))
 
 (defhost host-dx12p-tex-stage-used () u32 0)
 

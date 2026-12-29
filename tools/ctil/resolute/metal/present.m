@@ -1294,6 +1294,8 @@ void CTIL_N(host_mtlp_upload_texture)(uint32_t image, uint32_t x, uint32_t y, ui
 uint32_t CTIL_N(host_mtlp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t dx, uint32_t dy, uint32_t dw, uint32_t dh,
 	uint32_t sx, uint32_t sy, uint32_t sw, uint32_t sh, uint32_t dst_layer, uint32_t src_layer, uint8_t linear)
 {
+	/* UNVERIFIED on Apple hardware: 1:1 same-format copies run on Metal blit encoder;
+	   scaled, bilinear, or format-converting blits return 0 for clean CPU fallback. */
 	if (!P.open || dst == 0 || dst > P.nimg || src == 0 || src > P.nimg || dst == src ||
 	    dw == 0 || dh == 0 || sw == 0 || sh == 0 || dw != sw || dh != sh || linear != 0)
 		return 0;

@@ -1232,6 +1232,17 @@ xspe_ctil_opts(TESTS present_dx12_texdec_grv OPTS --workers ${XSPE_CTIL_WORKERS}
 set_tests_properties(present_dx12_texdec_grv PROPERTIES
     PROCESSORS ${XSPE_CTIL_WORKERS}
     PASS_REGULAR_EXPRESSION "PASS: dx12_texdec_grv")
+set(present_depthpack_grv_lisp ${present_dx12_detile_lisp} ${XSPE_SPIRV} ${XSPE_ISEL_SPV}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvspvpl_exact.lisp)
+list(REMOVE_DUPLICATES present_depthpack_grv_lisp)
+add_test(NAME present_depthpack_grv
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/present_depthpack_grv.rsp --eval ${xspe_ctil_cache_args}
+        ${present_depthpack_grv_lisp} ${present_t}/depthpack_grv.lisp)
+xspe_ctil_opts(TESTS present_depthpack_grv OPTS --workers ${XSPE_CTIL_WORKERS})
+set_tests_properties(present_depthpack_grv PROPERTIES
+    PROCESSORS ${XSPE_CTIL_WORKERS}
+    PASS_REGULAR_EXPRESSION "PASS: depthpack_grv")
 set(present_mx_dx12_mle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${PROJECT_SOURCE_DIR}/tests/sys/nx/mode_mle.lisp
     ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
     ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53} ${XSPE_NVSASS_SM53_SURF} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL}

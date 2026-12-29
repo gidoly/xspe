@@ -281,14 +281,17 @@ static struct {
 	ID3D12RootSignature *detile_rs;
 	ID3D12PipelineState *detile_psos[64];
 	uint32_t ndetile_psos;
-	/* Scaled / flip-v swapchain presentation blit (compiled from core:grv via DXIL) */
+	/* Scaled / flip-v swapchain & RT-to-RT blit (compiled from core:grv via DXIL), cached per RTV format */
 	uint8_t *blit_vs[2];
 	uint32_t blit_vs_len[2];
 	uint8_t *blit_ps;
 	uint32_t blit_ps_len;
 	ID3D12RootSignature *blit_rs;
-	ID3D12PipelineState *blit_pso[2];
-	DXGI_FORMAT blit_pso_fmt;
+	struct {
+		DXGI_FORMAT fmt;
+		ID3D12PipelineState *pso[2];
+	} blit_psos[16];
+	uint32_t blit_pso_n;
 	uint32_t blit_srv_base;
 
 	uint32_t pred_active;
@@ -2378,11 +2381,19 @@ void CTIL_N(host_dx12p_close)(void)
 		ID3D12RootSignature_Release(P.detile_rs);
 		P.detile_rs = NULL;
 	}
-	for (i = 0; i < 2u; i++) {
-		if (P.blit_pso[i]) {
-			ID3D12PipelineState_Release(P.blit_pso[i]);
-			P.blit_pso[i] = NULL;
+	for (i = 0; i < P.blit_pso_n; i++) {
+		if (P.blit_psos[i].pso[0]) {
+			ID3D12PipelineState_Release(P.blit_psos[i].pso[0]);
+			P.blit_psos[i].pso[0] = NULL;
 		}
+		if (P.blit_psos[i].pso[1]) {
+			ID3D12PipelineState_Release(P.blit_psos[i].pso[1]);
+			P.blit_psos[i].pso[1] = NULL;
+		}
+		P.blit_psos[i].fmt = DXGI_FORMAT_UNKNOWN;
+	}
+	P.blit_pso_n = 0;
+	for (i = 0; i < 2u; i++) {
 		free(P.blit_vs[i]);
 		P.blit_vs[i] = NULL;
 		P.blit_vs_len[i] = 0;
@@ -2394,7 +2405,6 @@ void CTIL_N(host_dx12p_close)(void)
 		ID3D12RootSignature_Release(P.blit_rs);
 		P.blit_rs = NULL;
 	}
-	P.blit_pso_fmt = DXGI_FORMAT_UNKNOWN;
 	P.blit_srv_base = 0;
 	if (P.texdec_buf) {
 		ID3D12Resource_Release(P.texdec_buf);
@@ -4097,6 +4107,40 @@ void CTIL_N(host_dx12p_copy_image_rect)(uint32_t dst_image, uint32_t src_image, 
 	CTIL_N(dx12_cmd_unlock)();
 }
 
+static int dx12p_fmt_is_int(DXGI_FORMAT fmt)
+{
+	switch (fmt) {
+	case DXGI_FORMAT_R32G32B32A32_UINT:
+	case DXGI_FORMAT_R32G32B32A32_SINT:
+	case DXGI_FORMAT_R32G32B32_UINT:
+	case DXGI_FORMAT_R32G32B32_SINT:
+	case DXGI_FORMAT_R16G16B16A16_UINT:
+	case DXGI_FORMAT_R16G16B16A16_SINT:
+	case DXGI_FORMAT_R32G32_UINT:
+	case DXGI_FORMAT_R32G32_SINT:
+	case DXGI_FORMAT_R10G10B10A2_UINT:
+	case DXGI_FORMAT_R8G8B8A8_UINT:
+	case DXGI_FORMAT_R8G8B8A8_SINT:
+	case DXGI_FORMAT_R16G16_UINT:
+	case DXGI_FORMAT_R16G16_SINT:
+	case DXGI_FORMAT_R32_UINT:
+	case DXGI_FORMAT_R32_SINT:
+	case DXGI_FORMAT_R8G8_UINT:
+	case DXGI_FORMAT_R8G8_SINT:
+	case DXGI_FORMAT_R16_UINT:
+	case DXGI_FORMAT_R16_SINT:
+	case DXGI_FORMAT_R8_UINT:
+	case DXGI_FORMAT_R8_SINT:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
+static DXGI_FORMAT dx12p_blit_srv_format(const struct dx12p_target *src);
+int32_t CTIL_N(host_dx12p_blit_image)(uint32_t src_img, uint32_t dst_img, uint32_t dx, uint32_t dy,
+				      uint32_t dw, uint32_t dh, uint32_t flip_v);
+
 uint32_t CTIL_N(host_dx12p_blit_image_rect)(uint32_t dst_image, uint32_t src_image, uint32_t dx, uint32_t dy,
 	uint32_t dw, uint32_t dh, uint32_t sx, uint32_t sy, uint32_t sw, uint32_t sh, uint32_t dst_layer,
 	uint32_t src_layer, uint8_t linear)
@@ -4118,8 +4162,19 @@ uint32_t CTIL_N(host_dx12p_blit_image_rect)(uint32_t dst_image, uint32_t src_ima
 	    sx > src->w || sw > src->w - sx || sy > src->h || sh > src->h - sy ||
 	    dx > dst->w || dw > dst->w - dx || dy > dst->h || dh > dst->h - dy)
 		return 0;
-	if (dst->fmt != src->fmt || dw != sw || dh != sh || linear != 0)
+	if (dst->fmt != src->fmt || dw != sw || dh != sh || linear != 0) {
+		/* Full-source scaled/bilinear/format-converting 2D non-array color RT-to-RT blit via shared grvdxil blit PSO.
+		   Require persistent SRV on src and RTV on dst (avoids per-slot SRV overwrite race), refuse integer formats
+		   (no integer bilinear) and sRGB-stripped typeless mismatches. */
+		if (slayers == 1u && dlayers == 1u && src->d <= 1u && dst->d <= 1u &&
+		    src->has_srv && dst->has_rtv &&
+		    sx == 0 && sy == 0 && sw == src->w && sh == src->h && src_layer == 0 && dst_layer == 0 &&
+		    (linear != 0 || (dw == sw && dh == sh)) &&
+		    !dx12p_fmt_is_int(src->fmt) && !dx12p_fmt_is_int(dst->fmt) &&
+		    dx12p_blit_srv_format(src) == src->fmt)
+			return CTIL_N(host_dx12p_blit_image)(src_image, dst_image, dx, dy, dw, dh, 0) == 0 ? 1u : 0u;
 		return 0;
+	}
 	CTIL_N(dx12_cmd_lock)();
 	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
 		CTIL_N(dx12_cmd_unlock)();
@@ -5764,13 +5819,18 @@ static void dump_frame(void)
 static void dx12p_release_blit_psos(void)
 {
 	uint32_t i;
-	for (i = 0; i < 2u; i++) {
-		if (P.blit_pso[i]) {
-			ID3D12PipelineState_Release(P.blit_pso[i]);
-			P.blit_pso[i] = NULL;
+	for (i = 0; i < P.blit_pso_n; i++) {
+		if (P.blit_psos[i].pso[0]) {
+			ID3D12PipelineState_Release(P.blit_psos[i].pso[0]);
+			P.blit_psos[i].pso[0] = NULL;
 		}
+		if (P.blit_psos[i].pso[1]) {
+			ID3D12PipelineState_Release(P.blit_psos[i].pso[1]);
+			P.blit_psos[i].pso[1] = NULL;
+		}
+		P.blit_psos[i].fmt = DXGI_FORMAT_UNKNOWN;
 	}
-	P.blit_pso_fmt = DXGI_FORMAT_UNKNOWN;
+	P.blit_pso_n = 0;
 }
 
 int32_t CTIL_N(host_dx12p_set_present_blit)(uint64_t vs0, uint32_t vs0_len, uint64_t vs1, uint32_t vs1_len,
@@ -5806,11 +5866,11 @@ int32_t CTIL_N(host_dx12p_set_present_blit)(uint64_t vs0, uint32_t vs0_len, uint
 	return 0;
 }
 
-static int dx12p_ensure_blit_pso(DXGI_FORMAT rtv_fmt)
+static ID3D12PipelineState *dx12p_ensure_blit_pso(DXGI_FORMAT rtv_fmt, uint8_t flip_v)
 {
-	uint32_t i;
+	uint32_t i, slot;
 	if (!P.open || !P.dev || !P.blit_vs[0] || !P.blit_vs[1] || !P.blit_ps || rtv_fmt == DXGI_FORMAT_UNKNOWN)
-		return -1;
+		return NULL;
 	if (!P.blit_rs) {
 		D3D12_DESCRIPTOR_RANGE range;
 		D3D12_ROOT_PARAMETER param;
@@ -5849,7 +5909,7 @@ static int dx12p_ensure_blit_pso(DXGI_FORMAT rtv_fmt)
 		if (FAILED(D3D12SerializeRootSignature(&rsd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err))) {
 			if (err)
 				ID3D10Blob_Release(err);
-			return -1;
+			return NULL;
 		}
 		if (err)
 			ID3D10Blob_Release(err);
@@ -5858,13 +5918,20 @@ static int dx12p_ensure_blit_pso(DXGI_FORMAT rtv_fmt)
 							    (void **)&P.blit_rs))) {
 			ID3D10Blob_Release(blob);
 			P.blit_rs = NULL;
-			return -1;
+			return NULL;
 		}
 		ID3D10Blob_Release(blob);
 	}
-	if (P.blit_pso[0] && P.blit_pso[1] && P.blit_pso_fmt == rtv_fmt)
-		return 0;
-	dx12p_release_blit_psos();
+	for (i = 0; i < P.blit_pso_n; i++) {
+		if (P.blit_psos[i].fmt == rtv_fmt && P.blit_psos[i].pso[0] && P.blit_psos[i].pso[1])
+			return P.blit_psos[i].pso[flip_v ? 1u : 0u];
+	}
+	if (P.blit_pso_n >= 16u)
+		return NULL;
+	slot = P.blit_pso_n;
+	P.blit_psos[slot].fmt = DXGI_FORMAT_UNKNOWN;
+	P.blit_psos[slot].pso[0] = NULL;
+	P.blit_psos[slot].pso[1] = NULL;
 	for (i = 0; i < 2u; i++) {
 		D3D12_GRAPHICS_PIPELINE_STATE_DESC pd;
 		void *vs_owned = NULL, *ps_owned = NULL;
@@ -5887,16 +5954,24 @@ static int dx12p_ensure_blit_pso(DXGI_FORMAT rtv_fmt)
 		pd.RTVFormats[0] = rtv_fmt;
 		pd.SampleDesc.Count = 1;
 		hr = ID3D12Device_CreateGraphicsPipelineState(P.dev, &pd, &IID_ID3D12PipelineState,
-							      (void **)&P.blit_pso[i]);
+							      (void **)&P.blit_psos[slot].pso[i]);
 		free(vs_owned);
 		free(ps_owned);
 		if (FAILED(hr)) {
-			dx12p_release_blit_psos();
-			return -1;
+			if (P.blit_psos[slot].pso[0]) {
+				ID3D12PipelineState_Release(P.blit_psos[slot].pso[0]);
+				P.blit_psos[slot].pso[0] = NULL;
+			}
+			if (P.blit_psos[slot].pso[1]) {
+				ID3D12PipelineState_Release(P.blit_psos[slot].pso[1]);
+				P.blit_psos[slot].pso[1] = NULL;
+			}
+			return NULL;
 		}
 	}
-	P.blit_pso_fmt = rtv_fmt;
-	return 0;
+	P.blit_psos[slot].fmt = rtv_fmt;
+	P.blit_pso_n = slot + 1u;
+	return P.blit_psos[slot].pso[flip_v ? 1u : 0u];
 }
 
 static DXGI_FORMAT dx12p_blit_srv_format(const struct dx12p_target *src)
@@ -5920,10 +5995,12 @@ static int dx12p_blit_to_rtv(struct dx12p_target *src, D3D12_CPU_DESCRIPTOR_HAND
 	D3D12_VIEWPORT vp;
 	D3D12_RECT sc;
 	DXGI_FORMAT srv_fmt;
+	ID3D12PipelineState *pso;
 	uint32_t desc_idx;
 	if (!src || !src->res || src->is_depth || dw == 0 || dh == 0)
 		return -1;
-	if (dx12p_ensure_blit_pso(rtv_fmt) != 0)
+	pso = dx12p_ensure_blit_pso(rtv_fmt, flip_v);
+	if (!pso)
 		return -1;
 	srv_fmt = dx12p_blit_srv_format(src);
 	if (srv_fmt == DXGI_FORMAT_UNKNOWN)
@@ -5932,13 +6009,20 @@ static int dx12p_blit_to_rtv(struct dx12p_target *src, D3D12_CPU_DESCRIPTOR_HAND
 	prev_state = src->state;
 	transition_target(src, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 	flush_pending_barriers();
-	desc_idx = P.blit_srv_base + (slot % DX12P_IN_FLIGHT);
-	memset(&srv, 0, sizeof srv);
-	srv.Format = srv_fmt;
-	srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-	srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-	srv.Texture2D.MipLevels = 1;
-	ID3D12Device_CreateShaderResourceView(P.dev, src->res, &srv, heap_cpu_at(P.srv_heap, P.srv_inc, desc_idx));
+	/* Reuse src's persistent SRV descriptor when format & 2D non-array layout match, avoiding
+	   per-slot descriptor overwrite races across multiple mid-frame blits and swapchain present. */
+	if (src->has_srv && srv_fmt == src->fmt && src >= P.img && src < P.img + P.nimg &&
+	    src->d <= 1u && (src->layers ? src->layers : 1u) == 1u) {
+		desc_idx = (uint32_t)(src - P.img);
+	} else {
+		desc_idx = P.blit_srv_base + (slot % DX12P_IN_FLIGHT);
+		memset(&srv, 0, sizeof srv);
+		srv.Format = srv_fmt;
+		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+		srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+		srv.Texture2D.MipLevels = 1;
+		ID3D12Device_CreateShaderResourceView(P.dev, src->res, &srv, heap_cpu_at(P.srv_heap, P.srv_inc, desc_idx));
+	}
 	vp.TopLeftX = (float)dx;
 	vp.TopLeftY = (float)dy;
 	vp.Width = (float)dw;
@@ -5954,7 +6038,7 @@ static int dx12p_blit_to_rtv(struct dx12p_target *src, D3D12_CPU_DESCRIPTOR_HAND
 	ID3D12GraphicsCommandList_RSSetScissorRects(P.cl, 1, &sc);
 	ID3D12GraphicsCommandList_SetDescriptorHeaps(P.cl, 1, &P.srv_heap);
 	ID3D12GraphicsCommandList_SetGraphicsRootSignature(P.cl, P.blit_rs);
-	ID3D12GraphicsCommandList_SetPipelineState(P.cl, P.blit_pso[flip_v ? 1u : 0u]);
+	ID3D12GraphicsCommandList_SetPipelineState(P.cl, pso);
 	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, 0, heap_gpu_at(P.srv_heap, P.srv_inc, desc_idx));
 	ID3D12GraphicsCommandList_IASetPrimitiveTopology(P.cl, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	ID3D12GraphicsCommandList_DrawInstanced(P.cl, 3, 1, 0, 0);
@@ -5974,7 +6058,7 @@ int32_t CTIL_N(host_dx12p_blit_image)(uint32_t src_img, uint32_t dst_img, uint32
 		return -1;
 	src = &P.img[src_img - 1u];
 	dst = &P.img[dst_img - 1u];
-	if (!src->res || !dst->res || src->is_depth || dst->is_depth || src == dst)
+	if (!src->res || !dst->res || src->is_depth || dst->is_depth || !dst->has_rtv || src == dst)
 		return -1;
 	CTIL_N(dx12_cmd_lock)();
 	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {

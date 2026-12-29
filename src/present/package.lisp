@@ -265,6 +265,9 @@
     #:texdec-build-module #:texdec-dispatch #:texdec-dispatch-block #:texdec-close
     #:detile-begin #:detile-div #:detile-rem #:detile-store #:detile-pipeline-of #:detile-run #:detile-dispatch-to-image
     #:detile-block-room-p #:detile-place #:detile-reserve #:*detile-out* #:*detile-dst*
+    ;; shared core:grv depth/stencil readback pack shader (depthpack.lisp)
+    #:+depthpack-z32f-s8+ #:+depthpack-s8-z24+ #:+depthpack-z24-s8+ #:+depthpack-z24-x8+
+    #:depthpack-mode-of-zcode #:depthpack-bpp #:depthpack-body #:depthpack-ref-pack
     ;; envshade data & vertex staging (envshade.lisp, vkgfx.lisp)
     #:present-env-stage-data #:present-env-upload-vertices #:present-env-vertex-input
     ;; guest-agnostic core:gfx + core:grv Vulkan replay layer (vkgfx.lisp)
