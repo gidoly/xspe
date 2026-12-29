@@ -303,7 +303,11 @@
          (dclip (if (zerop (gfx-raster-depth-clip g)) 1 0))
          (db-en (/= (gfx-depth-bias-enable g) 0))
          (st-rmask (logand (gfx-ref g stencil-face 0 compare-mask) #xFF))
-         (st-wmask (logand (gfx-ref g stencil-face 0 write-mask) #xFF)))
+         (st-wmask (logand (gfx-ref g stencil-face 0 write-mask) #xFF))
+         (logic-en (core::gfx-effective-logic-op-enable g))
+         (eff-logic-op (if (/= logic-en 0)
+                           (gfx->dx12 logic-op (gfx-logic-op-op g))
+                           (dx12-value "D3D12_LOGIC_OP_NOOP"))))
     (dotimes (i 16)
       (when (/= (gfx-ref g vertex-attribute i enable) 0)
         (let* ((slot (gfx-ref g vertex-attribute i binding))
@@ -359,7 +363,7 @@
               "back_face.stencil_pass_op" (gfx->dx12 stencil-op (gfx-ref g stencil-face 1 pass-op))
               "back_face.stencil_func" (gfx->dx12 compare-op (gfx-ref g stencil-face 1 compare))
               :alpha-to-coverage (gfx-multisample-alpha-to-coverage g)
-              :independent-blend 1
+              :independent-blend (if (/= logic-en 0) 0 1)
               :sample-mask (gfx-multisample-sample-mask g)
               :num-render-targets nrtv
               :dsv-format (gfx-depth-target-format g)
@@ -377,8 +381,8 @@
                         (logand (gfx-ref g blend c write-mask) #xF)))
              (rb (dx12-elt "Dx12RtBlendDesc" rt-base c)))
         (dx12-set a "Dx12RtBlendDesc" rb
-                  :blend-enable (gfx-ref g blend c enable)
-                  :logic-op-enable (gfx-logic-op-enable g)
+                  :blend-enable (if (/= logic-en 0) 0 (gfx-ref g blend c enable))
+                  :logic-op-enable (if (and (/= logic-en 0) (= c 0)) 1 0)
                   :src-blend (gfx->dx12 blend-factor (gfx-ref g blend c src-color)
                                         (dx12-value "D3D12_BLEND_ONE"))
                   :dest-blend (gfx->dx12 blend-factor (gfx-ref g blend c dst-color)
@@ -391,7 +395,7 @@
                                                              (dx12-value "D3D12_BLEND_ZERO"))
                   :blend-op-alpha (gfx->dx12 blend-op (gfx-ref g blend c alpha-op)
                                              (dx12-value "D3D12_BLEND_OP_ADD"))
-                  :logic-op (gfx->dx12 logic-op (gfx-logic-op-op g))
+                  :logic-op (if (and (/= logic-en 0) (= c 0)) eff-logic-op (dx12-value "D3D12_LOGIC_OP_NOOP"))
                   :write-mask wmask
                   :write-mask-none (if (zerop wmask) 1 0))
         (dx12a-put32 a (+ (dx12a-off a rtv-base) (* c 4))

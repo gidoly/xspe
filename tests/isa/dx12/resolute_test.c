@@ -381,6 +381,40 @@ int main(int argc, char **argv)
 			fprintf(stderr, "create_graphics_pipeline_state failed\n");
 			goto cleanup;
 		}
+		/* LogicOp + BlendEnable + IndependentBlend normalization (D3D12 CreateBlendState id=403):
+		 * 1) COPY + Blend + IndependentBlend -> COPY suppressed, PSO succeeds with 0 debug errors.
+		 * 2) XOR (on RT1) + Blend + IndependentBlend -> IndependentBlend/Blend cleared, RT0 carries XOR. */
+		{
+			Dx12GraphicsPipelineDesc pd_lo = pd;
+			uint64_t pso_copy = 0, pso_xor = 0;
+			pd_lo.independent_blend = 1;
+			pd_lo.rt_blend[0].blend_enable = 1;
+			pd_lo.rt_blend[0].logic_op_enable = 1;
+			pd_lo.rt_blend[0].logic_op = 2u; /* D3D12_LOGIC_OP_COPY */
+			pso_copy = CTIL_N(host_dx12_create_graphics_pipeline_state)(dev, (uint64_t)(uintptr_t)&pd_lo);
+			if (!pso_copy) {
+				fprintf(stderr, "create_graphics_pipeline_state (COPY + Blend + IndependentBlend) failed\n");
+				goto cleanup;
+			}
+			CTIL_N(host_dx12_release)(pso_copy);
+
+			pd_lo = pd;
+			pd_lo.ps_bytecode = 0;
+			pd_lo.ps_size = 0;
+			pd_lo.rtv_formats[0] = 30u; /* DXGI_FORMAT_R8G8B8A8_UINT (logic-op capable) */
+			pd_lo.independent_blend = 1;
+			pd_lo.rt_blend[0].blend_enable = 1;
+			pd_lo.rt_blend[0].logic_op_enable = 0;
+			pd_lo.rt_blend[1].blend_enable = 1;
+			pd_lo.rt_blend[1].logic_op_enable = 1;
+			pd_lo.rt_blend[1].logic_op = 10u; /* D3D12_LOGIC_OP_XOR */
+			pso_xor = CTIL_N(host_dx12_create_graphics_pipeline_state)(dev, (uint64_t)(uintptr_t)&pd_lo);
+			if (!pso_xor) {
+				fprintf(stderr, "create_graphics_pipeline_state (XOR + Blend + IndependentBlend) failed\n");
+				goto cleanup;
+			}
+			CTIL_N(host_dx12_release)(pso_xor);
+		}
 
 		memset(&sd, 0, sizeof sd);
 		sd.filter = DX12_FILTER_MIN_MAG_MIP_POINT;

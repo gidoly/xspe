@@ -1357,6 +1357,13 @@
       (when (/= (gfx-ref g color-target c format) 0)
         (setq active (+ c 1))))))
 
+(defun gfx-effective-logic-op-enable (g)
+  "Return 1 when G enables a non-COPY logic operation, else 0 (COPY is a no-op)."
+  (declare (type gfx g))
+  (if (and (/= (gfx-logic-op-enable g) 0)
+           (/= (gfx-logic-op-op g) (gfx-code logic-op copy)))
+      1 0))
+
 (defun gfx-hash-graphics-pipeline (g topo-val sample-count)
   "Compute a 64-bit FNV-1a key covering every baked graphics pipeline field of G."
   (declare (type gfx g) (type u32 topo-val sample-count))
@@ -1364,7 +1371,7 @@
          (nrtv (gfx-trim-rtv-count g))
          (db-en (if (/= (gfx-depth-bias-enable g) 0) 1 0))
          (st-en (if (/= (gfx-stencil-test g) 0) 1 0))
-         (lo-en (if (/= (gfx-logic-op-enable g) 0) 1 0))
+         (lo-en (gfx-effective-logic-op-enable g))
          (packed0 (logior (the u64 (logand topo-val #xF))
                           (ash (the u64 (logand (gfx-raster-polygon-mode-front g) #xF)) 4)
                           (ash (the u64 (logand (gfx-raster-cull-mode g) #xF)) 8)

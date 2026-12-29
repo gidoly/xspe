@@ -88,6 +88,7 @@ xspe_eval_test(dx12_cost_bar_cap ${XSPE_CORE} ${XSPE_SPIRV}
     ${XSPE_DX12_FL12_0} ${dx12_dir}/cost_bar_cap.lisp)
 xspe_eval_test(dx12_emit_sem ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/emitsem.lisp)
 xspe_eval_test(dx12_pso_fixes ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/pso_fixes.lisp)
+xspe_eval_test(dx12_logic_op ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/logic_op.lisp)
 xspe_eval_test(dx12_s8_depth ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/s8_depth.lisp)
 
 # compiled C trace of the DX12 emitter through ctil --emit

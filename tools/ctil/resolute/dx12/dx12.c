@@ -2419,20 +2419,33 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 	}
 
 	pso_desc.BlendState.AlphaToCoverageEnable = d->alpha_to_coverage != 0;
-	pso_desc.BlendState.IndependentBlendEnable = d->independent_blend != 0;
-	for (i = 0; i < 8; i++) {
-		const Dx12RtBlendDesc *sb = &d->rt_blend[i];
-		D3D12_RENDER_TARGET_BLEND_DESC *db = &pso_desc.BlendState.RenderTarget[i];
-		db->BlendEnable = sb->blend_enable != 0;
-		db->LogicOpEnable = sb->logic_op_enable != 0;
-		db->SrcBlend = sb->src_blend ? (D3D12_BLEND)sb->src_blend : D3D12_BLEND_ONE;
-		db->DestBlend = sb->dest_blend ? (D3D12_BLEND)sb->dest_blend : D3D12_BLEND_ZERO;
-		db->BlendOp = sb->blend_op ? (D3D12_BLEND_OP)sb->blend_op : D3D12_BLEND_OP_ADD;
-		db->SrcBlendAlpha = sb->src_blend_alpha ? (D3D12_BLEND)sb->src_blend_alpha : D3D12_BLEND_ONE;
-		db->DestBlendAlpha = sb->dest_blend_alpha ? (D3D12_BLEND)sb->dest_blend_alpha : D3D12_BLEND_ZERO;
-		db->BlendOpAlpha = sb->blend_op_alpha ? (D3D12_BLEND_OP)sb->blend_op_alpha : D3D12_BLEND_OP_ADD;
-		db->LogicOp = (D3D12_LOGIC_OP)sb->logic_op;
-		db->RenderTargetWriteMask = sb->write_mask_none ? 0u : (sb->write_mask ? sb->write_mask : 0x0Fu);
+	{
+		int any_logic_op = 0;
+		D3D12_LOGIC_OP active_logic_op = D3D12_LOGIC_OP_NOOP;
+		for (i = 0; i < 8; i++) {
+			const Dx12RtBlendDesc *sb = &d->rt_blend[i];
+			if (sb->logic_op_enable != 0 && (D3D12_LOGIC_OP)sb->logic_op != D3D12_LOGIC_OP_COPY) {
+				if (!any_logic_op) {
+					any_logic_op = 1;
+					active_logic_op = (D3D12_LOGIC_OP)sb->logic_op;
+				}
+			}
+		}
+		pso_desc.BlendState.IndependentBlendEnable = any_logic_op ? FALSE : (d->independent_blend != 0);
+		for (i = 0; i < 8; i++) {
+			const Dx12RtBlendDesc *sb = &d->rt_blend[i];
+			D3D12_RENDER_TARGET_BLEND_DESC *db = &pso_desc.BlendState.RenderTarget[i];
+			db->BlendEnable = any_logic_op ? FALSE : (sb->blend_enable != 0);
+			db->LogicOpEnable = (any_logic_op && i == 0) ? TRUE : FALSE;
+			db->SrcBlend = sb->src_blend ? (D3D12_BLEND)sb->src_blend : D3D12_BLEND_ONE;
+			db->DestBlend = sb->dest_blend ? (D3D12_BLEND)sb->dest_blend : D3D12_BLEND_ZERO;
+			db->BlendOp = sb->blend_op ? (D3D12_BLEND_OP)sb->blend_op : D3D12_BLEND_OP_ADD;
+			db->SrcBlendAlpha = sb->src_blend_alpha ? (D3D12_BLEND)sb->src_blend_alpha : D3D12_BLEND_ONE;
+			db->DestBlendAlpha = sb->dest_blend_alpha ? (D3D12_BLEND)sb->dest_blend_alpha : D3D12_BLEND_ZERO;
+			db->BlendOpAlpha = sb->blend_op_alpha ? (D3D12_BLEND_OP)sb->blend_op_alpha : D3D12_BLEND_OP_ADD;
+			db->LogicOp = (any_logic_op && i == 0) ? active_logic_op : D3D12_LOGIC_OP_NOOP;
+			db->RenderTargetWriteMask = sb->write_mask_none ? 0u : (sb->write_mask ? sb->write_mask : 0x0Fu);
+		}
 	}
 
 	pso_desc.SampleMask = d->sample_mask ? d->sample_mask : 0xFFFFFFFFu;
