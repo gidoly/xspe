@@ -1288,16 +1288,12 @@ static void dx12p_query_limits(void)
 				     DX12P_MAX_PERSIST_SAMPLERS, DX12P_TEX_UNITS);
 }
 
-static int try_make_upload_ring(const D3D12_HEAP_PROPERTIES *hp, int is_local, uint32_t max_bytes)
+static int try_make_upload_ring(const D3D12_HEAP_PROPERTIES *hp, int is_local)
 {
 	uint32_t sz = P.limits.upload;
 	D3D12_RESOURCE_STATES init_state = (hp->Type == (D3D12_HEAP_TYPE)5)
 						   ? D3D12_RESOURCE_STATE_COMMON
 						   : D3D12_RESOURCE_STATE_GENERIC_READ;
-	if (max_bytes > 0u && max_bytes < sz) {
-		while (sz > max_bytes && sz > DX12P_UPLOAD_MIN)
-			sz >>= 1;
-	}
 	while (sz >= DX12P_UPLOAD_MIN) {
 		ID3D12Resource *buf = NULL;
 		if (create_committed_buf_props(sz, hp, init_state, &buf) == 0) {
@@ -1334,14 +1330,16 @@ static int make_upload_ring(void)
 		} opt16;
 		D3D12_FEATURE_DATA_ARCHITECTURE1 arch1;
 
+		/* Match Vulkan's declarative BAR upload cap policy: only select GPU_UPLOAD when bar_cap
+		 * fits the full single upload ring (P.limits.upload); never shrink P.upload_size into BAR. */
 		memset(&opt16, 0, sizeof opt16);
 		if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(P.dev, (D3D12_FEATURE)45, &opt16, sizeof opt16)) &&
-		    opt16.GPUUploadHeapSupported && (bar_cap == 0u || bar_cap >= DX12P_UPLOAD_MIN)) {
+		    opt16.GPUUploadHeapSupported && (bar_cap == 0u || bar_cap >= P.limits.upload)) {
 			memset(&hp, 0, sizeof hp);
 			hp.Type = (D3D12_HEAP_TYPE)5;
 			hp.CreationNodeMask = 1;
 			hp.VisibleNodeMask = 1;
-			if (try_make_upload_ring(&hp, 1, bar_cap) == 0)
+			if (try_make_upload_ring(&hp, 1) == 0)
 				return 0;
 		} else {
 			memset(&arch1, 0, sizeof arch1);
@@ -1357,7 +1355,7 @@ static int make_upload_ring(void)
 				hp.MemoryPoolPreference = D3D12_MEMORY_POOL_L0;
 				hp.CreationNodeMask = 1;
 				hp.VisibleNodeMask = 1;
-				if (try_make_upload_ring(&hp, 1, 0u) == 0)
+				if (try_make_upload_ring(&hp, 1) == 0)
 					return 0;
 			}
 		}
@@ -1367,7 +1365,7 @@ static int make_upload_ring(void)
 	hp.Type = D3D12_HEAP_TYPE_UPLOAD;
 	hp.CreationNodeMask = 1;
 	hp.VisibleNodeMask = 1;
-	return try_make_upload_ring(&hp, 0, 0u);
+	return try_make_upload_ring(&hp, 0);
 }
 
 static int make_default_root_signature(void)

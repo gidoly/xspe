@@ -27,6 +27,7 @@
  * value, the first arguments (resolute_test [--dx12-debug V] [PPM]) */
 static const char *t_dx12_debug;
 static const char *t_dx12_off;
+static const char *t_dx12_upload_host;
 
 const char *CTIL_N(setting)(const char *name)
 {
@@ -34,6 +35,8 @@ const char *CTIL_N(setting)(const char *name)
 		return t_dx12_debug;
 	if (!strcmp(name, "DX12_OFF"))
 		return t_dx12_off;
+	if (!strcmp(name, "DX12_UPLOAD_HOST"))
+		return t_dx12_upload_host;
 	return NULL;
 }
 
@@ -1494,6 +1497,38 @@ cleanup:
 			}
 			t_dx12_off = NULL;
 			CTIL_N(dx12_features_set)(NULL);
+		}
+		/* Declarative BAR upload cap parity: ReBAR (mode 16) must never shrink upload_size below host UPLOAD */
+		{
+			uint32_t rebar_sz = 0u, host_sz = 0u;
+			int32_t dbg_errs = 0;
+			t_dx12_upload_host = "0";
+			if (CTIL_N(host_dx12p_open)(64, 64, 2 | 16) != 0) {
+				fprintf(stderr, "rebar mode 16 host_dx12p_open failed\n");
+				return 1;
+			}
+			rebar_sz = CTIL_N(host_dx12p_upload_size)();
+			dbg_errs += CTIL_N(host_dx12p_debug_errors)();
+			CTIL_N(host_dx12p_close)();
+
+			t_dx12_upload_host = "1";
+			if (CTIL_N(host_dx12p_open)(64, 64, 2 | 16) != 0) {
+				fprintf(stderr, "host upload fallback host_dx12p_open failed\n");
+				return 1;
+			}
+			host_sz = CTIL_N(host_dx12p_upload_size)();
+			dbg_errs += CTIL_N(host_dx12p_debug_errors)();
+			CTIL_N(host_dx12p_close)();
+			t_dx12_upload_host = NULL;
+
+			if (dbg_errs != 0) {
+				fprintf(stderr, "upload BAR cap parity check had %d debug errors\n", (int)dbg_errs);
+				return 1;
+			}
+			if (rebar_sz < host_sz) {
+				fprintf(stderr, "rebar upload_size=%u shrank below host UPLOAD=%u\n", rebar_sz, host_sz);
+				return 1;
+			}
 		}
 		printf("dx12_resolute ok (0 debug errors/warnings)\n");
 	}
