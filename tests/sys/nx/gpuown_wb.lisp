@@ -604,7 +604,7 @@
                     (aref *mx-park-geq* 0) 1)
               (unless (and (mx-park-over 0 0) (> *mx-wait-gen* wg1))
                 (error "gpuown_wb: (22) mx-park-over did not advance *mx-wait-gen*"))))
-          ;; Full 512-owner table: failed core:gpuown-begin in mx-gpuown-arm MUST preserve rtc-owned=1 on overlapping RT
+          ;; Full owner table: failed core:gpuown-begin in mx-gpuown-arm MUST preserve rtc-owned=1 on overlapping RT
           (gmmu-reset)
           (gmmu-map #x10000000 #x100010000 #x10000 0)
           (core:gpuown-reset core:*gpuown*)
@@ -614,8 +614,8 @@
           (unless (and (= (mx-gpuown-arm 3 #x10000000 #x4000) 1)
                        (= (core:rtc-unowned-dirty rc) 0))
             (error "gpuown_wb: (22) pre-fill arm failed"))
-          ;; Fill remaining 511 owner slots with disjoint PAs so gpuown-begin fails on full table
-          (dotimes (k 511)
+          ;; Fill remaining (+gpuown-max+ - 1) owner slots with disjoint PAs so gpuown-begin fails on full table
+          (dotimes (k (1- core:+gpuown-max+))
             (let ((pa (+ #x200000000 (* (the (unsigned-byte 64) (+ k 1)) #x1000))))
               (core:gpuown-begin core:*gpuown* pa #x1000 (+ 1000 k) 0 (+ 200 k))))
           (unless (and (= (mx-gpuown-arm 4 #x10000000 #x2000) 0)
@@ -627,6 +627,17 @@
       (setq *mx-gpuown-trap-enabled* 0)
       (mx-gpuown-cwb-release-all)
       (core:rtcache-reset-of rc)))
+  ;; Declarative table-capacity invariants: *mx-wb-order* matches rtcache capacity,
+  ;; *mx-gpuown-* arrays match core:+gpuown-max+ (>= rtcache capacity), and evict cap >= 2x +gpuown-max+.
+  (unless (= (length *mx-wb-order*) (present:+rtcache-entries+))
+    (error "nx_gpuown_wb: *mx-wb-order* length ~D /= rtcache-entries ~D"
+           (length *mx-wb-order*) (present:+rtcache-entries+)))
+  (unless (and (= (length *mx-gpuown-gva*) core:+gpuown-max+)
+               (= (length *mx-gpuown-disp-slots*) core:+gpuown-max+)
+               (>= core:+gpuown-max+ (present:+rtcache-entries+))
+               (>= +mx-gpuown-evict-cap+ (* 2 core:+gpuown-max+)))
+    (error "nx_gpuown_wb: gpuown table sizing mismatch (gva=~D disp=~D max=~D rt=~D evict=~D)"
+           (length *mx-gpuown-gva*) (length *mx-gpuown-disp-slots*) core:+gpuown-max+ (present:+rtcache-entries+) +mx-gpuown-evict-cap+))
   (mx-gpuown-release-all)))
 
 (test-gpuown-wb)

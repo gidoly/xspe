@@ -76,8 +76,8 @@ set(XSPE_MACHINE_MODES hle mle)
 set(XSPE_MACHINE_CPU a78c)
 # the network state's sockets (src/lib/net.lisp): bsd's descriptors of all sessions, 256
 set(XSPE_MACHINE_NET_SOCKETS 256)
-# the render-target cache capacity (src/core/gfx/state.lisp, src/core/gfx/rtcache.lisp): 512
-set(XSPE_MACHINE_RT_TARGETS 512)
+# the render-target cache capacity (src/core/gfx/state.lisp, src/core/gfx/rtcache.lisp): 1024
+set(XSPE_MACHINE_RT_TARGETS 1024)
 # presenter texture view/SRV, sampler, RT-snapshot, and compute storage-window capacities
 set(XSPE_MACHINE_PRESENT_VIEWS 1024)
 set(XSPE_MACHINE_PRESENT_SAMPLERS 256)

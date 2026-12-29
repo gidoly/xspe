@@ -226,22 +226,22 @@
     (gpuown-chk "subtract-2d-4-strips" (= (go-owners-active o) 4))
     (gpuown-chk "subtract-2d-hole-clear" (= (gpuown-lookup-rect o (+ (* 50 2048) 200) 2048 32 8) +gpuown-max+))
     (gpuown-chk "subtract-2d-unwritten-kept" (< (gpuown-lookup-rect o (+ (* 10 2048) 20) 2048 16 4) +gpuown-max+))
-    ;; Overflow fallback: fill 512 distinct owners, subtract interior of owner 0 (+3 strips -> 515 > 512) -> lands it
+    ;; Overflow fallback: fill +gpuown-max+ distinct owners, subtract interior of owner 0 (+3 strips > +gpuown-max+) -> lands it
     (gpuown-reset o)
     (gpuown-begin-rect o 0 2048 64 16 100 1 910)
     (let ((r 1))
       (declare (type u32 r))
-      (loop while (< r 512) do
+      (loop while (< r +gpuown-max+) do
         (let ((col (mod r 16))
               (row (+ 16 (* (floor r 16) 4))))
           (declare (type u32 col row))
           (gpuown-begin-rect o (+ (* row 2048) (* col 64)) 2048 32 2 (+ 100 r) 1 (+ 910 r)))
         (setq r (+ r 1))))
-    (gpuown-chk "subtract-overflow-512" (= (go-owners-active o) 512))
+    (gpuown-chk "subtract-overflow-max" (= (go-owners-active o) +gpuown-max+))
     (let ((lc (gpuown-subtract-rect o (+ (* 4 2048) 16) 2048 16 4 1)))
       (declare (type u32 lc))
       (gpuown-chk "subtract-overflow-falls-back-land"
-                  (and (= lc 1) (= (aref (go-land-resource o) 0) 100) (= (go-owners-active o) 511))))
+                  (and (= lc 1) (= (aref (go-land-resource o) 0) 100) (= (go-owners-active o) (- +gpuown-max+ 1)))))
 
     ;; 17. Watch splits never crowd out owner splits in go-split-*
     (gpuown-configure o 16 1200 120 0)
