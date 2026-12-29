@@ -30,7 +30,7 @@
   (dotimes (i +sxg-cd-pool-words+)
     (setf (aref isel:*gs-const-pool-data* i) (aref *sxg-cd-pool-data* i)))
   (flet ((compile-slot (slot kind flt)
-           (setq isel:*gs-priv-words* (texdecg-frame kind))
+           (setq isel:*gs-priv-words* (texdecg-frame kind flt))
            (texdecg-body kind flt)
            (let ((n (isel:grvspv-compile-stage (gfx-code shade-stage compute))))
              (when (= n 0)
@@ -43,7 +43,8 @@
                (push copy chunks)))))
     (loop for k from 1 below +texdec-count+ do (compile-slot k k 0))
     (loop for k from 1 below +texdec-count+ when (texdec-float-kind-p k) do
-      (compile-slot (+ k 20) k 1)))
+      (compile-slot (+ k 20) k 1))
+    (compile-slot (+ +texdec-astc+ 20) +texdec-astc+ 2))
   (format t ";;;; texdecspv.lisp - precompiled texdecg -> grvspv compute SPIR-V modules (generated, do not edit).~%")
   (format t ";;;; SPDX-License-Identifier: GPL-3.0-or-later~%~%(in-package :present)~%~%")
   (format t "(declaim (type (simple-array u32 (~D)) *texdec-spv-data*)~%" total)

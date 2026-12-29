@@ -120,6 +120,7 @@ set(XSPE_PRESENT_DX12
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/progs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texdeck.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc7enc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/astc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/etc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12shader.lisp

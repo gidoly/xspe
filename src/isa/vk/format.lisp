@@ -576,6 +576,13 @@
                                     (t 0)))))))
      (otherwise 0)))
 
+(defmacro vk-bc7-supported-p ()
+  "non-nil when the host Vulkan device supports sampled VK_FORMAT_BC7_UNORM_BLOCK"
+  (let ((idx (position "VK_FORMAT_BC7_UNORM_BLOCK" (vk-optional-hosts) :key #'tf-name :test #'string=)))
+    (cond ((vk-format-feature-p "VK_FORMAT_BC7_UNORM_BLOCK" :sampled) t)
+          (idx `(= (aref *vk-format-on* ,idx) 1))
+          (t nil))))
+
 (defmacro vk-decode-format-of (code)
   "the fallback VkFormat for a codec guest format CODE when the host lacks native support (0 for none)"
   `(case ,code

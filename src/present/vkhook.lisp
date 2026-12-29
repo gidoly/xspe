@@ -76,7 +76,7 @@
 ;;; ---- a block format the device lacks, decoded by a compute shader ----
 
 (defmacro rh-decode-kind (code) "the decoder of CODE, 0 when the device samples it" `(present-vkgfx-bc-codec ,code))
-(defmacro rh-decode-format (code) `(vk-decode-format-of ,code))
+(defmacro rh-decode-format (code) `(present-tex-decode-format ,code))
 (defmacro rh-decode-bytes (code) `(vk-decode-bytes-of ,code))
 (defmacro rh-decode-astc-p (kind) `(= ,kind +texdec-astc+))
 (defmacro rh-decode-reserve (p src-bytes out-bytes) `(detile-reserve ,p ,src-bytes ,out-bytes))

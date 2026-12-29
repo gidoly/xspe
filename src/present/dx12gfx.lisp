@@ -564,7 +564,10 @@
                  (3 (dx12-value "DXGI_FORMAT_D32_FLOAT_S8X24_UINT")) (4 (dx12-value "DXGI_FORMAT_D16_UNORM"))
                  (otherwise (let ((nat (dx12-format-of code :texture)))
                               (declare (type u32 nat))
-                              (if (/= nat 0) nat (dx12-decode-format-of code :texture))))))
+                              (cond ((/= nat 0) nat)
+                                    ((= (present-dx12gfx-tex-decode-kind code) +texdec-astc+)
+                                     (dx12-value "DXGI_FORMAT_BC7_UNORM"))
+                                    (t (dx12-decode-format-of code :texture)))))))
          (sdxf (if (/= srgb 0) (dx12-srgb-format dxf0) 0)))
     (declare (type u32 dxf0 sdxf))
     (if (/= sdxf 0) sdxf dxf0)))
@@ -602,6 +605,16 @@
      ,@(loop for f in (dx12-guest-formats :texture)
              when (dx12-decode-plan f :texture) collect `(,(tf-code f) ,(third (tf-block f))))
      (otherwise 0)))
+
+(defun present-dx12gfx-transcode-astc-bc7-block (uoff)
+  "Encode the 16 RGBA8 texels in CORE::*BC7-PX*[0..15] into a 16-byte BC7 Mode 6 block at upload offset UOFF."
+  (declare (type u32 uoff))
+  (core::bc7-encode-mode6)
+  (present-put32 uoff (aref core::*bc7-out* 0))
+  (present-put32 (+ uoff 4) (aref core::*bc7-out* 1))
+  (present-put32 (+ uoff 8) (aref core::*bc7-out* 2))
+  (present-put32 (+ uoff 12) (aref core::*bc7-out* 3))
+  nil)
 
 (defun present-dx12gfx-decode-begin (kind bw bh srgb w0 w1 w2 w3)
   "Before the texels of block W0..W3 of KIND: what they share, for a codec whose row has a :split (texdeck.lisp)."

@@ -42,12 +42,11 @@
      (otherwise 1)))
 
 (defun texdec-slot (kind flags)
-  "precompiled *TEXDEC-SPV-* slot for decoder KIND and FLAGS (bit 1 selects R32/R32G32 SFLOAT output)"
+  "precompiled *TEXDEC-SPV-* slot for decoder KIND and FLAGS (bit 1: R32/R32G32 SFLOAT, bit 2: ASTC->BC7)"
   (declare (type u32 kind flags))
-  (if (and (/= (logand flags 2) 0)
-           (texdec-float-kind-p kind))
-      (+ kind 20)
-      kind))
+  (cond ((and (= kind +texdec-astc+) (/= (logand flags 4) 0)) (+ kind 20))
+        ((and (/= (logand flags 2) 0) (texdec-float-kind-p kind)) (+ kind 20))
+        (t kind)))
 
 (defun texdec-build-module (kind)
   "copy build-time grvspv SPIR-V module for codec slot KIND into *PRESENT-SPV-WORDS* -> word count"
@@ -80,7 +79,9 @@
           #xFFFFFFFF
           (let* ((texels (* width height))
                  (blocks-x (floor (+ width (- bw 1)) bw))
-                 (invocs (cond ((texdec-split-kind-p kind) (* blocks-x (floor (+ height (- bh 1)) bh)))
+                 (bc7-p (and (= kind +texdec-astc+) (/= (logand flags 4) 0)))
+                 (invocs (cond (bc7-p (* (floor (+ width 3) 4) (floor (+ height 3) 4)))
+                               ((texdec-split-kind-p kind) (* blocks-x (floor (+ height (- bh 1)) bh)))
                                ((and (texdec-r16-kind-p kind) (= (logand flags 2) 0)) (floor (+ texels 1) 2))
                                (t texels)))
                  (groups (floor (+ (max 1 invocs) 63) 64))
@@ -268,7 +269,7 @@
    -> (values vkf depth has-stencil)."
   (declare (type present p) (type u32 code image) (type u64 taddr) (type u8 srgb-flag d24s8-alias-p))
   (let* ((vkf0 (vk-format-of code :texture))
-         (vkf1 (if (/= vkf0 0) vkf0 (vk-decode-format-of code)))
+         (vkf1 (if (/= vkf0 0) vkf0 (present-tex-decode-format code)))
          (target (present-target-at p taddr))
          (rt-img (if (= target 0) 0 (aref (pr-target-image p) (- target 1))))
          (tvkf (if (= target 0) 0 (present-surface-vk-format (aref (pr-target-format p) (- target 1)))))
@@ -339,15 +340,16 @@
   nil)
 
 (defun present-vk-tex-decode-slices (p dec-kind code srgb-astc at bl w h d-slice wb rows out-bpp lin-base-w dec-dst-w)
-  "Dispatch compressed-block compute decoding across D-SLICE slices -> output byte offset in upload buffer."
+  "Dispatch compressed-block compute decoding/transcoding across D-SLICE slices -> output byte offset in upload buffer."
   (declare (type present p)
            (type u32 dec-kind code srgb-astc at w h d-slice wb rows out-bpp lin-base-w dec-dst-w)
            (type u8 bl))
-  (let ((slice-lin-w (floor (* wb rows) 4))
-        (slice-dec-w (floor (* w h out-bpp) 4))
-        (dec-flags (logior srgb-astc (if (= (vk-decode-float-p code) 1) 2 0)))
-        (bw (texdec-format-block-w code))
-        (fbh (texdec-format-block-h code)))
+  (let* ((bc7-p (present-vk-astc-bc7-p dec-kind))
+         (slice-lin-w (floor (* wb rows) 4))
+         (slice-dec-w (if bc7-p (* (floor (+ w 3) 4) (floor (+ h 3) 4) 4) (floor (* w h out-bpp) 4)))
+         (dec-flags (logior srgb-astc (if (= (vk-decode-float-p code) 1) 2 0) (if bc7-p 4 0)))
+         (bw (texdec-format-block-w code))
+         (fbh (texdec-format-block-h code)))
     (declare (type u32 slice-lin-w slice-dec-w dec-flags bw fbh))
     (dotimes (lz d-slice)
       (let* ((slot-idx (if (= bl 1) (+ 1 lz) (if (> d-slice 1) lz 0)))
@@ -934,7 +936,7 @@
                                   (lw64 lw) (lh64 lh) (ld64 ld) (lwb64 lwb) (lrows64 lrows) (lpitch64 lpitch)
                                   (lsize (if ,bl (,bl-size-fn lwb lrows ld lbh lbd) (* lpitch64 lrows64 ld64)))
                                   (llin (* lwb64 lrows64 ld64))
-                                  (ldec (* lw64 lh64 ld64 out-bpp64))
+                                  (ldec (* ld64 (present-tex-dec-slice-bytes ,dec-kind ,out-bpp lw lh)))
                                   (lrepack (* lw64 lh64 ld64 host-bpp64))
                                   (lfull (gfx-detile-region-full-fits-p (present-detile-window) ,bl (/= ,vkf 0) ,dec-kind ,tx-mode ld lsize llin ldec lrepack))
                                   (l-gva (wrap 64 (+ face-gva level-off)))
@@ -971,12 +973,13 @@
                                                           (wrap 64 (+ l-gva (* r064 lpitch64)))))
                                                 (bsz (if ,bl (,bl-size-fn lwb brows 1 lbh 0) (* lpitch64 br64)))
                                                 (blin (* lwb64 br64))
-                                                (bdec (* lw64 bh64 out-bpp64))
+                                                (bdec (present-tex-dec-slice-bytes ,dec-kind ,out-bpp lw bh-tex))
                                                 (brep (* lw64 bh64 host-bpp64)))
                                            (declare (type u32 brows y0 bh-tex gobs-x blk-bytes by0)
                                                     (type u64 br64 bh64 r064 gx64 bb64 row-blk-bytes by064
                                                           bgva bsz blin bdec brep))
                                            (when (and (> bh-tex 0)
+                                                      (or (not (present-vk-astc-bc7-p ,dec-kind)) (= (logand y0 3) 0))
                                                       (gfx-detile-region-full-fits-p (present-detile-window) ,bl (/= ,vkf 0)
                                                                                      ,dec-kind ,tx-mode 1 bsz blin bdec brep))
                                              (setq res (,upload-fn ,p image bgva ,code ,host-vkf ,dec-kind ,out-bpp
@@ -1013,7 +1016,7 @@
                                    ((> ld 1)
                                     (let ((ls-size (if ,bl (,bl-size-fn lwb lrows 1 lbh 0) (* lpitch64 lrows64)))
                                           (ls-lin (* lwb64 lrows64))
-                                          (ls-dec (* lw64 lh64 out-bpp64))
+                                          (ls-dec (present-tex-dec-slice-bytes ,dec-kind ,out-bpp lw lh))
                                           (ls-repack (* lw64 lh64 host-bpp64)))
                                       (declare (type u64 ls-size ls-lin ls-dec ls-repack))
                                       (dotimes (z ld)
@@ -1184,12 +1187,30 @@
   (declare (type u32 code))
   (vk-format-transform code :texture))
 
+(defun present-vk-astc-bc7-p (dec-kind)
+  "non-nil when DEC-KIND is ASTC and host Vulkan supports BC7 transcoding"
+  (declare (type u32 dec-kind))
+  (and (= dec-kind +texdec-astc+) (vk-bc7-supported-p)))
+
+(defun present-tex-dec-slice-bytes (dec-kind out-bpp w h)
+  "decoded output bytes for one W x H slice (BC7 16B/4x4 block when ASTC->BC7 active, else W*H*OUT-BPP)"
+  (declare (type u32 dec-kind out-bpp w h))
+  (if (present-vk-astc-bc7-p dec-kind)
+      (* (the (unsigned-byte 64) (floor (+ w 3) 4)) (floor (+ h 3) 4) 16)
+      (* (the (unsigned-byte 64) w) h out-bpp)))
+
 (defun present-tex-decode-format (code)
   "the presenter's format a texture of format CODE is decoded to when it has none of its own, 0 for none"
   (declare (type u32 code))
-  (vk-decode-format-of code))
+  (let ((vkf (vk-decode-format-of code)))
+    (declare (type u32 vkf))
+    (if (and (/= vkf 0) (present-vk-astc-bc7-p (texdec-format-kind code)))
+        (vk-value VK_FORMAT_BC7_UNORM_BLOCK)
+        vkf)))
 
 (defun present-tex-decode-bytes (code)
   "the bytes of a texel of format CODE once decoded (PRESENT-TEX-DECODE-FORMAT's)"
   (declare (type u32 code))
-  (vk-decode-bytes-of code))
+  (if (and (/= (vk-decode-format-of code) 0) (present-vk-astc-bc7-p (texdec-format-kind code)))
+      1
+      (vk-decode-bytes-of code)))

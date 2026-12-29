@@ -727,6 +727,8 @@ xspe_eval_test(core_bcn ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lis
 xspe_eval_test(core_gfxranges ${XSPE_CORE} ${xspe_tests}/core/gfxranges.lisp ${xspe_tests}/core/run.lisp)
 # ASTC LDR blocks decoded across all 14 2D footprints (src/lib/texfmt/astc.lisp), cross-checked against ScarletNX astc.c
 xspe_eval_test(core_astc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/astc.lisp ${xspe_tests}/core/astc.lisp)
+# BC7 Mode 6 fast block encoder (src/lib/texfmt/bc7enc.lisp) round-tripped against BC7 decoder
+xspe_eval_test(core_bc7enc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc7enc.lisp ${xspe_tests}/texfmt/bc7enc.lisp)
 # ASTC and BC1..BC7 full-block decoders (src/lib/texfmt/{astc,bc}.lisp) parity against per-texel decoders, evaluated and lowered
 xspe_eval_test(core_codec_block ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/bc.lisp ${PROJECT_SOURCE_DIR}/src/lib/texfmt/astc.lisp ${xspe_tests}/core/codec_block.lisp ${xspe_tests}/core/run.lisp)
 # ETC2 and EAC blocks decoded against Khronos DF 1.3 and ScarletNX etc2_decode.c (src/lib/texfmt/etc.lisp)

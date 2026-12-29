@@ -1330,6 +1330,17 @@ xspe_ctil_opts(TESTS present_vk_querybody_grv OPTS --workers ${XSPE_CTIL_WORKERS
 set_tests_properties(present_vk_querybody_grv PROPERTIES
     PROCESSORS ${XSPE_CTIL_WORKERS}
     PASS_REGULAR_EXPRESSION "PASS: vk_querybody_grv")
+set(present_astc_bc7_lisp ${present_dx12_detile_lisp} ${XSPE_SPIRV} ${XSPE_ISEL_SPV}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvspvpl_exact.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp)
+list(REMOVE_DUPLICATES present_astc_bc7_lisp)
+add_test(NAME present_astc_bc7_grv
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/present_astc_bc7_grv.rsp --eval ${xspe_ctil_cache_args}
+        ${present_astc_bc7_lisp} ${present_t}/astc_bc7_grv.lisp)
+xspe_ctil_opts(TESTS present_astc_bc7_grv OPTS --workers ${XSPE_CTIL_WORKERS})
+set_tests_properties(present_astc_bc7_grv PROPERTIES
+    PROCESSORS ${XSPE_CTIL_WORKERS}
+    PASS_REGULAR_EXPRESSION "PASS: astc_bc7_grv")
 set(present_mx_dx12_mle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${PROJECT_SOURCE_DIR}/tests/sys/nx/mode_mle.lisp
     ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
     ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53} ${XSPE_NVSASS_SM53_SURF} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL}

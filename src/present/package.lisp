@@ -93,6 +93,7 @@
     #:present-format-numeric-kind #:present-format-srgb-p #:present-format-is-srgb-p
     #:present-blit-needs-srgb-preserve-p #:present-format-compare-p #:present-vertex-format #:present-surface-format
     #:present-tex-image-bytes #:present-tex-image-transform #:present-tex-decode-format #:present-tex-decode-bytes
+    #:present-vk-astc-bc7-p #:present-tex-dec-slice-bytes
     #:present-tex-set-unit #:present-draw-unit-quad #:present-vkcache-sampler-store
     #:present-vk-null-unit #:present-vk-null-reset
     #:present-target-crop #:present-vkcache-invalidate-rt #:present-vkcache-set-unit

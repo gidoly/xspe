@@ -4,5 +4,6 @@
 # presenters and codec/GPU tests can load all codecs via XSPE_CORE_CODEC or individual files.
 set(XSPE_CORE_CODEC
     ${CMAKE_CURRENT_LIST_DIR}/bc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/bc7enc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/astc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/etc.lisp)
