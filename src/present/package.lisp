@@ -127,7 +127,7 @@
     #:present-tex-view-type #:present-tex-aspect #:present-vk-tex-ds-stencil-p
     #:present-resolve-tex-format #:present-corner-put
     #:present-vk-tex-reserve #:present-vk-tex-pitch-stage #:present-vk-tex-decode-slices
-    #:present-vk-tex-commit #:present-vk-color-compat-class #:present-vk-rt-fmt-alias-p #:present-tex-rt-lookup #:present-tex-rt-overlay #:present-tex-rt-3d-comp-overlay #:present-vk-tex-find #:present-vk-tex-finish
+    #:present-vk-tex-commit #:present-vk-color-compat-class #:present-vk-rt-fmt-alias-p #:present-vk-tex-cwb-copy #:present-tex-rt-lookup #:present-tex-rt-overlay #:present-tex-rt-3d-comp-overlay #:present-vk-tex-find #:present-vk-tex-finish
     #:present-upload-region-body #:present-tex-cache-sync
     ;; program cache (progs.lisp)
     #:+progs-entries+ #:+progs-units+ #:*progs* #:*progs-evicted* #:*progs-verbose*
@@ -261,7 +261,7 @@
     #:host-vk-cmd-draw-indirect #:host-vk-cmd-draw-indexed-indirect
     #:host-vk-cmd-draw-indirect-count #:host-vk-cmd-draw-indexed-indirect-count
     #:host-vkp-upload-to-guest
-    #:host-vkp-read-upload #:host-vkp-read-upload-at #:host-vkp-copy-ssbo
+    #:host-vkp-read-upload #:host-vkp-read-upload-at #:host-vkp-copy-ssbo #:host-vkp-copy-ssbo-to-tex
     #:host-vkp-copy-up-to-ssbo #:host-vkp-ssbo-size
     #:present-vk-persist-win-wb #:present-vk-compact-ssbo #:present-vk-ssbo-reset-if-empty
     #:*present-vk-ssbo-size* #:*present-vk-ssbo-ptr*

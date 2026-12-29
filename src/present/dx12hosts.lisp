@@ -625,6 +625,10 @@
 (defhost host-dx12p-copy-ssbo ((dst-off u32) (src-off u32) (bytes u32)) s32
   (dx12p-trace "copy-ssbo" dst-off src-off bytes)
   1)
+(defhost host-dx12p-copy-ssbo-to-tex ((image u32) (level u32) (layer u32) (width u32) (height u32) (depth u32)
+                                      (src-off u32) (row-pitch u32)) s32
+  (dx12p-trace "copy-ssbo-to-tex" image level layer width height depth src-off row-pitch)
+  1)
 
 (defhost host-dx12p-ssbo-gpu-va ((offset u32)) u64
   (dx12p-trace "ssbo-gpu-va" offset)

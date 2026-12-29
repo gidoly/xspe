@@ -75,7 +75,7 @@
     #:present-read-rect-enqueue #:present-read-rect-enqueue-active #:present-read-flush-wait
     #:present-dx12gfx-show #:present-dx12gfx-repack-texel #:present-dx12gfx-rt-snapshot
     #:present-dx12gfx-snap-invalidate-rt
-    #:present-dx12gfx-rt-lookup #:present-dx12gfx-typeless-family #:present-dx12gfx-fmt-alias-p #:present-dx12gfx-tex-cache-upload
+    #:present-dx12gfx-rt-lookup #:present-dx12gfx-typeless-family #:present-dx12gfx-fmt-alias-p #:present-dx12gfx-tex-cache-upload #:present-dx12-tex-cwb-copy
     #:present-dx12gfx-bind-units #:present-dx12gfx-sync-targets
     #:present-dx12gfx-evict-target #:present-dx12gfx-clear-gfx
     #:present-dx12gfx-bind-constants #:present-dx12gfx-finish-draw
@@ -271,7 +271,7 @@
     #:host-dx12p-set-present-blit #:host-dx12p-blit-image
     #:host-dx12p-frame-present #:host-dx12p-frame-end
     #:host-dx12p-wait #:host-dx12p-flush #:host-dx12p-read-image-rect #:host-dx12p-d24-wb-is-float
-    #:host-dx12p-read-ssbo-at #:host-dx12p-copy-ssbo #:host-dx12p-cs-barrier
+    #:host-dx12p-read-ssbo-at #:host-dx12p-copy-ssbo #:host-dx12p-cs-barrier #:host-dx12p-copy-ssbo-to-tex
     #:host-dx12p-pixel #:host-dx12p-dump
     #:host-dx12p-so-buf-make #:host-dx12p-so-buf-free #:host-dx12p-so-barrier #:host-dx12p-so-bind
     #:*present-so-active* #:*present-so-param-off* #:*present-so-buf*

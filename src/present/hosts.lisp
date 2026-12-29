@@ -316,6 +316,10 @@
 (defhost host-vkp-copy-ssbo ((dst-off u32) (src-off u32) (bytes u32)) s32
   (present-ref-trace "copy-ssbo" dst-off src-off bytes)
   1)
+(defhost host-vkp-copy-ssbo-to-tex ((image u32) (level u32) (layer u32) (width u32) (height u32) (depth u32)
+                                    (src-off u32) (row-texels u32) (texel-bytes u32)) s32
+  (present-ref-trace "copy-ssbo-to-tex" image level layer width height depth src-off row-texels texel-bytes)
+  1)
 (defhost host-vkp-copy-up-to-ssbo ((ssbo-off u32) (up-off u32) (bytes u32)) s32
   (present-ref-trace "copy-up-to-ssbo" ssbo-off up-off bytes)
   1)

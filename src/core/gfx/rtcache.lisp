@@ -510,6 +510,23 @@
              (or (= bytes 0) (and (< gva (+ tg ts)) (< tg (+ gva bytes)))))
         1 0)))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(rtcache-dirty-overlaps-p) :core))
+
+(defun rtcache-dirty-overlaps-p (gva bytes)
+  "1 when any dirty cached render target overlaps [GVA, GVA + BYTES), else 0."
+  (declare (type (unsigned-byte 64) gva bytes))
+  (when (or (= gva 0) (= bytes 0) (= (rtc-dirty-count *rtcache*) 0))
+    (return-from rtcache-dirty-overlaps-p 0))
+  (let ((rc *rtcache*)
+        (dc (rtc-dirty-count *rtcache*)))
+    (declare (type (unsigned-byte 32) dc))
+    (dotimes (i dc 0)
+      (let ((s (aref (rtc-dirty-list rc) i)))
+        (declare (type (unsigned-byte 32) s))
+        (when (= (rtcache-overlaps-p s gva bytes) 1)
+          (return-from rtcache-dirty-overlaps-p 1))))))
+
 (defun rtcache-find-match (address width height host-fmt)
   "Return slot matching (ADDRESS WIDTH HEIGHT HOST-FMT), or +RTCACHE-ENTRIES+ if none."
   (declare (type (unsigned-byte 64) address) (type (unsigned-byte 32) width height host-fmt))

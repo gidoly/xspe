@@ -3960,6 +3960,86 @@ void CTIL_N(host_dx12p_texture_copy)(uint32_t image, uint32_t level, uint32_t la
 	CTIL_N(host_dx12p_texture_copy_box)(image, level, layer, 0, 0, 0, width, height, depth, offset, 0);
 }
 
+/* Copy a pitch-linear uncompressed color texture directly from P.ssbo_buf into IMAGE on GPU,
+   avoiding synchronous CPU writeback + re-upload. Caller must already have an open command list
+   (P.recording && P.cl). Enforces D3D12 512B placement and 256B row-pitch alignment. Returns 1 on success, 0 on refusal. */
+int32_t CTIL_N(host_dx12p_copy_ssbo_to_tex)(uint32_t image, uint32_t level, uint32_t layer, uint32_t width,
+	uint32_t height, uint32_t depth, uint32_t src_off, uint32_t row_pitch)
+{
+	struct dx12p_target *t;
+	D3D12_TEXTURE_COPY_LOCATION src, dst;
+	uint32_t mw, mh, md, eff_d, bw, bh, bbytes;
+	uint64_t row_bytes, copy_bytes;
+	if (!P.open || !P.recording || !P.cl || !P.ssbo_buf ||
+	    image == 0u || image > P.nimg || !P.img[image - 1u].res ||
+	    width == 0u || height == 0u || depth == 0u)
+		return 0;
+	t = &P.img[image - 1u];
+	if (t->is_depth || is_typeless_format(t->fmt))
+		return 0;
+	if (level >= t->levels || level >= 32u || layer >= t->layers)
+		return 0;
+	mw = t->w >> level;
+	mh = t->h >> level;
+	md = t->d >> level;
+	if (!mw)
+		mw = 1u;
+	if (!mh)
+		mh = 1u;
+	if (!md)
+		md = 1u;
+	eff_d = ((t->flags & 2u) || t->d > 1u) ? depth : 1u;
+	if (width > mw || height > mh || eff_d > md)
+		return 0;
+	format_block_info(t->fmt, &bw, &bh, &bbytes);
+	if (bw != 1u || bh != 1u || bbytes == 0u)
+		return 0;
+	row_bytes = (uint64_t)width * bbytes;
+	if ((src_off & (D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT - 1u)) != 0u ||
+	    (row_pitch & (D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1u)) != 0u ||
+	    (uint64_t)row_pitch < row_bytes)
+		return 0;
+	copy_bytes = (eff_d > 1u)
+		? ((uint64_t)row_pitch * (uint64_t)height * (uint64_t)eff_d)
+		: ((uint64_t)row_pitch * (uint64_t)(height - 1u) + row_bytes);
+	if (copy_bytes == 0u || copy_bytes > P.limits.ssbo || (uint64_t)src_off > P.limits.ssbo - copy_bytes)
+		return 0;
+	CTIL_N(dx12_cmd_lock)();
+	if (!P.open || !P.recording || !P.cl || !P.ssbo_buf || !t->res) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0;
+	}
+	CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
+	if (P.ssbo_state != D3D12_RESOURCE_STATE_COPY_SOURCE) {
+		queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+		P.ssbo_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
+	}
+	if (t->state != D3D12_RESOURCE_STATE_COPY_DEST)
+		transition_target(t, D3D12_RESOURCE_STATE_COPY_DEST);
+	flush_pending_barriers();
+	memset(&dst, 0, sizeof dst);
+	dst.pResource = t->res;
+	dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	dst.SubresourceIndex = level + layer * t->levels;
+	memset(&src, 0, sizeof src);
+	src.pResource = P.ssbo_buf;
+	src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+	src.PlacedFootprint.Offset = src_off;
+	src.PlacedFootprint.Footprint.Format = t->fmt;
+	src.PlacedFootprint.Footprint.Width = width;
+	src.PlacedFootprint.Footprint.Height = height;
+	src.PlacedFootprint.Footprint.Depth = eff_d;
+	src.PlacedFootprint.Footprint.RowPitch = row_pitch;
+	ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dst, 0, 0, 0, &src, NULL);
+	queue_transition_barrier(P.ssbo_buf, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	P.ssbo_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+	transition_target(t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
+			     D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+	flush_pending_barriers();
+	CTIL_N(dx12_cmd_unlock)();
+	return 1;
+}
+
 #define DX12P_DETILE_BYTES (P.limits.detile_bytes)
 #define DX12P_TEXDEC_BYTES (P.limits.texdec_bytes)
 

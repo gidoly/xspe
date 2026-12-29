@@ -169,6 +169,8 @@ void CTIL_N(host_vkp_put_guest)(uint32_t offset, uint32_t ea, uint32_t bytes, ui
 void CTIL_N(host_vkp_put_wmem)(uint32_t offset, uint64_t ea, uint32_t bytes);
 void CTIL_N(host_vkp_get_wmem)(uint8_t *dst, uint32_t dst_off, uint64_t ea, uint32_t bytes);
 int32_t CTIL_N(host_vkp_copy_ssbo)(uint32_t dst_off, uint32_t src_off, uint32_t bytes);
+int32_t CTIL_N(host_vkp_copy_ssbo_to_tex)(uint32_t image, uint32_t level, uint32_t layer, uint32_t width,
+	uint32_t height, uint32_t depth, uint32_t src_off, uint32_t row_texels, uint32_t texel_bytes);
 int32_t CTIL_N(host_vkp_copy_up_to_ssbo)(uint32_t ssbo_off, uint32_t up_off, uint32_t bytes);
 uint32_t CTIL_N(host_vkp_ssbo_size)(void);
 void CTIL_N(host_vkp_wb_to_wmem)(uint32_t wb_off, uint64_t ea, uint32_t bytes);

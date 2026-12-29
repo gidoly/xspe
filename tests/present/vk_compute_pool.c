@@ -135,6 +135,36 @@ void CTIL_N(main)(void)
 		CTIL_N(host_vkp_image_free)(src_uav);
 	}
 
+	/* 4. Live GPU SSBO->texture copy: host_vkp_copy_ssbo_to_tex pixel readback + negative gates (0 VUIDs). */
+	{
+		uint32_t cwb_tex = CTIL_N(host_vkp_texture)(64u, 64u, 1u, 1u, 1u, (uint32_t)VK_FORMAT_R8G8B8A8_UNORM, 0u);
+		uint32_t x, y, px;
+		CHECK(cwb_tex != 0u);
+		CHECK(P.ssbo_buf != VK_NULL_HANDLE && P.ssbo_size >= 1024u + 64u * 64u * 4u);
+		CHECK(CTIL_N(host_vkp_frame_begin)() != 0u);
+		for (y = 0u; y < 64u; y++) {
+			for (x = 0u; x < 64u; x++) {
+				uint32_t v = 0xFF000000u | ((y & 0xFFu) << 16) | ((x & 0xFFu) << 8) | 0xA5u;
+				CTIL_N(host_vkp_put32)((y * 64u + x) * 4u, v);
+			}
+		}
+		CHECK(CTIL_N(host_vkp_copy_up_to_ssbo)(1024u, 0u, 64u * 64u * 4u) == 1);
+		/* Negative gates: out-of-range level, 3-byte alignment at sloc=4, unaligned 4-byte offset. */
+		CHECK(CTIL_N(host_vkp_copy_ssbo_to_tex)(cwb_tex, 32u, 0u, 64u, 64u, 1u, 0x80000000u | 1024u, 64u, 4u) == 0);
+		CHECK(CTIL_N(host_vkp_copy_ssbo_to_tex)(cwb_tex, 0u, 0u, 4u, 4u, 1u, 0x80000000u | 4u, 4u, 3u) == 0);
+		CHECK(CTIL_N(host_vkp_copy_ssbo_to_tex)(cwb_tex, 0u, 0u, 64u, 64u, 1u, 0x80000000u | 1026u, 64u, 4u) == 0);
+		/* Positive GPU-to-GPU copy from persistent SSBO into 64x64 RGBA8 texture. */
+		CHECK(CTIL_N(host_vkp_copy_ssbo_to_tex)(cwb_tex, 0u, 0u, 64u, 64u, 1u, 0x80000000u | 1024u, 64u, 4u) == 1);
+		CHECK(CTIL_N(host_vkp_frame_end)(cwb_tex) >= 0);
+		px = CTIL_N(host_vkp_pixel)(0u, 0u);
+		CHECK(px == 0xA50000FFu);
+		px = CTIL_N(host_vkp_pixel)(13u, 27u);
+		CHECK(px == (0xA50000FFu | (13u << 16) | (27u << 8)));
+		px = CTIL_N(host_vkp_pixel)(63u, 63u);
+		CHECK(px == (0xA50000FFu | (63u << 16) | (63u << 8)));
+		CTIL_N(host_vkp_image_free)(cwb_tex);
+	}
+
 	vkp_wait_slot_submit(0);
 	vkp_wait_slot_submit(1);
 	device_wait_idle();

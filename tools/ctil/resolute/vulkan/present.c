@@ -6858,6 +6858,98 @@ void CTIL_N(host_vkp_texture_copy)(uint32_t image, uint32_t level, uint32_t laye
 	CTIL_N(host_vkp_texture_copy_aspect)(image, level, layer, width, height, depth, offset, 0);
 }
 
+/* Copy a 2D/3D pitch-linear uncompressed color texture directly from the compute SSBO / upload buffer on GPU
+   into IMAGE (level, layer), avoiding synchronous CPU writeback + re-upload. Caller must end any open dynamic
+   rendering pass first. SRC_OFF with bit 31 set reads from persistent P.ssbo_buf at (SRC_OFF & 0x7FFFFFFF).
+   Returns 1 on success, 0 on refusal. */
+int32_t CTIL_N(host_vkp_copy_ssbo_to_tex)(uint32_t image, uint32_t level, uint32_t layer, uint32_t width,
+	uint32_t height, uint32_t depth, uint32_t src_off, uint32_t row_texels, uint32_t texel_bytes)
+{
+	struct target *t;
+	VkBuffer src_buf;
+	VkBufferImageCopy c;
+	VkMemoryBarrier pre;
+	uint32_t mw, mh, md, eff_d, eff_row, sloc;
+	uint64_t row_stride, copy_bytes;
+	if (!P.open || !P.recording || image == 0u || image > P.nimg || !P.img[image - 1u].image ||
+	    width == 0u || height == 0u || depth == 0u || texel_bytes == 0u || texel_bytes > 64u)
+		return 0;
+	t = &P.img[image - 1u];
+	if (t->depth || t->format == VK_FORMAT_UNDEFINED ||
+	    (t->format >= VK_FORMAT_BC1_RGB_UNORM_BLOCK && t->format <= VK_FORMAT_BC7_SRGB_BLOCK) ||
+	    (t->format >= VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK && t->format <= VK_FORMAT_EAC_R11G11_SNORM_BLOCK) ||
+	    (t->format >= VK_FORMAT_ASTC_4x4_UNORM_BLOCK && t->format <= VK_FORMAT_ASTC_12x12_SRGB_BLOCK))
+		return 0;
+	if (level >= t->levels || level >= 32u || layer >= t->layers)
+		return 0;
+	mw = t->width >> level;
+	mh = t->height >> level;
+	md = (t->extent ? t->extent : 1u) >> level;
+	if (!mw)
+		mw = 1u;
+	if (!mh)
+		mh = 1u;
+	if (!md)
+		md = 1u;
+	eff_d = (t->flags & 2u) ? depth : 1u;
+	if (width > mw || height > mh || eff_d > md)
+		return 0;
+	if (row_texels != 0u && row_texels < width)
+		return 0;
+	eff_row = row_texels ? row_texels : width;
+	row_stride = (uint64_t)eff_row * texel_bytes;
+	copy_bytes = (eff_d > 1u)
+		? (row_stride * (uint64_t)height * (uint64_t)eff_d)
+		: (row_stride * (uint64_t)(height - 1u) + (uint64_t)width * texel_bytes);
+	if (copy_bytes == 0u)
+		return 0;
+	if ((src_off & 0x80000000u) != 0u) {
+		sloc = src_off & 0x7FFFFFFFu;
+		if (!P.ssbo_buf || copy_bytes > P.ssbo_size || (uint64_t)sloc > P.ssbo_size - copy_bytes)
+			return 0;
+		src_buf = P.ssbo_buf;
+	} else {
+		uint32_t sk;
+		if (P.up_n == 0u || P.up_chunk == 0u)
+			return 0;
+		sk = src_off / P.up_chunk;
+		sloc = src_off % P.up_chunk;
+		if (sk >= P.up_n || !P.up_buf[sk] || copy_bytes > P.up_chunk || (uint64_t)sloc > P.up_chunk - copy_bytes)
+			return 0;
+		src_buf = P.up_buf[sk];
+	}
+	/* VUID-VkBufferImageCopy-bufferOffset-00193 / 07975: bufferOffset must be a multiple of BOTH 4 and texel_bytes. */
+	if ((sloc & 3u) != 0u || (sloc % texel_bytes) != 0u)
+		return 0;
+	memset(&pre, 0, sizeof pre);
+	pre.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	pre.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+	pre.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+	vkCmdPipelineBarrier(P.cb[P.slot],
+		VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+		VK_PIPELINE_STAGE_TRANSFER_BIT,
+		0, 1, &pre, 0, NULL, 0, NULL);
+	CTIL_N(host_vkp_image_use)(image, 3);
+	flush_img_barriers(P.cb[P.slot]);
+	memset(&c, 0, sizeof c);
+	c.bufferOffset = sloc;
+	c.bufferRowLength = (eff_row == width) ? 0u : eff_row;
+	c.bufferImageHeight = 0u;
+	c.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	c.imageSubresource.mipLevel = level;
+	c.imageSubresource.baseArrayLayer = layer;
+	c.imageSubresource.layerCount = 1u;
+	c.imageOffset.x = 0;
+	c.imageOffset.y = 0;
+	c.imageOffset.z = 0;
+	c.imageExtent.width = width;
+	c.imageExtent.height = height;
+	c.imageExtent.depth = eff_d;
+	vkCmdCopyBufferToImage(P.cb[P.slot], src_buf, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+	CTIL_N(host_vkp_image_use)(image, 1);
+	return 1;
+}
+
 /* BYTES of wide guest memory at EA into the upload buffer at OFFSET */
 void CTIL_N(host_vkp_put_wmem)(uint32_t offset, uint64_t ea, uint32_t bytes)
 {

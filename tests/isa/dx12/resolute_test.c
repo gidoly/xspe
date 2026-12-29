@@ -1233,6 +1233,62 @@ int main(int argc, char **argv)
 			}
 		}
 
+		/* 4d. Live GPU SSBO->texture copy (host_dx12p_copy_ssbo_to_tex + pixel readback + gates). */
+		{
+			uint32_t cwb_tex = CTIL_N(host_dx12p_texture)(64u, 64u, 1u, 1u, 1u, DX12_FORMAT_R8G8B8A8_UNORM, 0u);
+			uint32_t x, y, cpx;
+			if (!cwb_tex) {
+				fprintf(stderr, "cwb_tex allocation failed\n");
+				goto cleanup;
+			}
+			if (!CTIL_N(host_dx12p_frame_begin)()) {
+				CTIL_N(host_dx12p_image_free)(cwb_tex);
+				fprintf(stderr, "frame_begin (cwb copy) failed\n");
+				goto cleanup;
+			}
+			for (y = 0u; y < 64u; y++) {
+				for (x = 0u; x < 64u; x++) {
+					uint32_t v = 0xFF000000u | ((y & 0xFFu) << 16) | ((x & 0xFFu) << 8) | 0xA5u;
+					CTIL_N(host_dx12p_put32)((y * 64u + x) * 4u, v);
+				}
+			}
+			CTIL_N(host_dx12p_bind_uav_u1)(512u, 0u, 64u * 256u);
+			/* Negative gates: level >= 32 (no UB shift), unaligned 512B offset, unaligned 256B pitch. */
+			if (CTIL_N(host_dx12p_copy_ssbo_to_tex)(cwb_tex, 32u, 0u, 64u, 64u, 1u, 512u, 256u) != 0 ||
+			    CTIL_N(host_dx12p_copy_ssbo_to_tex)(cwb_tex, 0u, 0u, 64u, 64u, 1u, 516u, 256u) != 0 ||
+			    CTIL_N(host_dx12p_copy_ssbo_to_tex)(cwb_tex, 0u, 0u, 64u, 64u, 1u, 512u, 252u) != 0) {
+				CTIL_N(host_dx12p_image_free)(cwb_tex);
+				fprintf(stderr, "host_dx12p_copy_ssbo_to_tex negative gate failed\n");
+				goto cleanup;
+			}
+			if (CTIL_N(host_dx12p_copy_ssbo_to_tex)(cwb_tex, 0u, 0u, 64u, 64u, 1u, 512u, 256u) != 1) {
+				CTIL_N(host_dx12p_image_free)(cwb_tex);
+				fprintf(stderr, "host_dx12p_copy_ssbo_to_tex failed\n");
+				goto cleanup;
+			}
+			if (CTIL_N(host_dx12p_frame_end)(cwb_tex) != 0) {
+				CTIL_N(host_dx12p_image_free)(cwb_tex);
+				fprintf(stderr, "frame_end (cwb copy) failed\n");
+				goto cleanup;
+			}
+			CTIL_N(host_dx12p_image_free)(cwb_tex);
+			cpx = CTIL_N(host_dx12p_pixel)(0u, 0u);
+			if (cpx != 0xA50000FFu) {
+				fprintf(stderr, "cwb_copy pixel (0,0) mismatch: got 0x%08X, expected 0xA50000FF\n", cpx);
+				goto cleanup;
+			}
+			cpx = CTIL_N(host_dx12p_pixel)(13u, 27u);
+			if (cpx != (0xA50000FFu | (13u << 16) | (27u << 8))) {
+				fprintf(stderr, "cwb_copy pixel (13,27) mismatch: got 0x%08X\n", cpx);
+				goto cleanup;
+			}
+			cpx = CTIL_N(host_dx12p_pixel)(63u, 63u);
+			if (cpx != (0xA50000FFu | (63u << 16) | (63u << 8))) {
+				fprintf(stderr, "cwb_copy pixel (63,63) mismatch: got 0x%08X\n", cpx);
+				goto cleanup;
+			}
+		}
+
 		/* 4c. Regression: depth RT -> DEPTH_READ | PIXEL_SHADER_RESOURCE | NON_PIXEL_SHADER_RESOURCE
 		 *     (id=1331 DIRECT_QUEUE_GENERIC_READ) and newly created RT / depth / copy-dest textures
 		 *     transitioned via enhanced barriers (id=1351 initial layout). */
