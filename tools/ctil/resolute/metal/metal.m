@@ -17,6 +17,8 @@
 _Static_assert(sizeof(MTLResourceID) == sizeof(uint64_t), "MTLResourceID must be 64 bits");
 
 id<MTLBinaryArchive> CTIL_N(mtl_active_archive) = nil;
+id<MTLDevice> CTIL_N(mtl_active_device) = nil;
+struct async_pso *CTIL_N(mtl_pso_q) = NULL;
 int CTIL_N(mtl_validation_active) = 0;
 
 /* FNV-1a 32-bit hash matching mtl-key-hash in src/isa/mtl/cost.lisp */
@@ -532,6 +534,91 @@ void CTIL_N(host_mtl_residency_set_commit)(uint64_t residency_set)
 
 /* ---- MTLDevice object creation ------------------------------------------------------------------- */
 
+static uint64_t mtl_fnv1a(uint64_t h, const void *data, size_t n)
+{
+	const uint8_t *p = (const uint8_t *)data;
+	size_t i;
+	for (i = 0u; i < n; i++) {
+		h ^= (uint64_t)p[i];
+		h *= 1099511628211ull;
+	}
+	return h;
+}
+
+static uint64_t mtl_render_pso_key(const MtlRenderPipelineDesc *d)
+{
+	uint64_t h = 0xCBF29CE484222325ull;
+	h = mtl_fnv1a(h, &d->vertexFunction, sizeof d->vertexFunction);
+	h = mtl_fnv1a(h, &d->fragmentFunction, sizeof d->fragmentFunction);
+	h = mtl_fnv1a(h, &d->vertexLayoutCount, sizeof d->vertexLayoutCount);
+	if (d->vertexLayoutCount > 0u && d->vertexLayouts)
+		h = mtl_fnv1a(h, (const void *)(uintptr_t)d->vertexLayouts,
+			(size_t)d->vertexLayoutCount * sizeof(MtlVertexLayoutDesc));
+	h = mtl_fnv1a(h, &d->vertexAttrCount, sizeof d->vertexAttrCount);
+	if (d->vertexAttrCount > 0u && d->vertexAttrs)
+		h = mtl_fnv1a(h, (const void *)(uintptr_t)d->vertexAttrs,
+			(size_t)d->vertexAttrCount * sizeof(MtlVertexAttrDesc));
+	h = mtl_fnv1a(h, &d->inputPrimitiveTopology, sizeof d->inputPrimitiveTopology);
+	h = mtl_fnv1a(h, &d->rasterSampleCount, sizeof d->rasterSampleCount);
+	h = mtl_fnv1a(h, &d->alphaToCoverageEnabled, sizeof d->alphaToCoverageEnabled);
+	h = mtl_fnv1a(h, &d->alphaToOneEnabled, sizeof d->alphaToOneEnabled);
+	h = mtl_fnv1a(h, &d->rasterizationEnabled, sizeof d->rasterizationEnabled);
+	h = mtl_fnv1a(h, &d->colorAttachmentCount, sizeof d->colorAttachmentCount);
+	if (d->colorAttachmentCount > 0u && d->colorAttachments) {
+		uint32_t n = d->colorAttachmentCount < 8u ? d->colorAttachmentCount : 8u;
+		h = mtl_fnv1a(h, (const void *)(uintptr_t)d->colorAttachments,
+			(size_t)n * sizeof(MtlColorAttachmentPipelineDesc));
+	}
+	h = mtl_fnv1a(h, &d->depthAttachmentPixelFormat, sizeof d->depthAttachmentPixelFormat);
+	h = mtl_fnv1a(h, &d->stencilAttachmentPixelFormat, sizeof d->stencilAttachmentPixelFormat);
+	return h ? h : 1ull;
+}
+
+struct mtl_render_pso_job {
+	id<MTLDevice> dev;
+	MTLRenderPipelineDescriptor *rp;
+	id<MTLBinaryArchive> archive;
+};
+
+static int mtl_render_pso_compile_fn(void *arg, uint64_t *out_handle)
+{
+	struct mtl_render_pso_job *j = (struct mtl_render_pso_job *)arg;
+	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+	NSError *err = nil;
+	if (j->archive) {
+		NSError *arch_err = nil;
+		[j->archive addRenderPipelineFunctionsWithDescriptor:j->rp error:&arch_err];
+	}
+	id<MTLRenderPipelineState> pso = [j->dev newRenderPipelineStateWithDescriptor:j->rp error:&err];
+	if (!pso && err)
+		fprintf(stderr, CTIL_NAME ": newRenderPipelineStateWithDescriptor failed: %s (%s) %s\n",
+			[[err localizedDescription] UTF8String],
+			[[err localizedFailureReason] UTF8String] ?: "",
+			[[[err userInfo] description] UTF8String]);
+	if (out_handle)
+		*out_handle = (uint64_t)(uintptr_t)pso;
+	[pool drain];
+	return pso ? 0 : -1;
+}
+
+static void mtl_render_pso_cleanup(void *arg)
+{
+	struct mtl_render_pso_job *j = (struct mtl_render_pso_job *)arg;
+	if (!j)
+		return;
+	[j->rp release];
+	[j->archive release];
+	[j->dev release];
+	free(j);
+}
+
+static void mtl_render_pso_drop_handle(void *ctx, uint64_t handle)
+{
+	(void)ctx;
+	if (handle)
+		[(id<MTLRenderPipelineState>)(uintptr_t)handle release];
+}
+
 uint64_t CTIL_N(host_mtl_device_new_render_pipeline_state_with_descriptor_error)(uint64_t device, uint64_t descriptor,
 	uint64_t error_out)
 {
@@ -539,6 +626,16 @@ uint64_t CTIL_N(host_mtl_device_new_render_pipeline_state_with_descriptor_error)
 	const MtlRenderPipelineDesc *d = (const MtlRenderPipelineDesc *)(uintptr_t)descriptor;
 	if (!dev || !d)
 		return 0;
+	if (!error_out && dev == CTIL_N(mtl_active_device) && async_pso_can_offload(CTIL_N(mtl_pso_q))) {
+		uint64_t key = mtl_render_pso_key(d);
+		uint64_t handle = 0u;
+		int err_code = 0;
+		int st = async_pso_poll_key(CTIL_N(mtl_pso_q), key, &handle, &err_code);
+		if (st == ASYNC_PSO_READY)
+			return err_code == 0 ? handle : 0u;
+		if (st == ASYNC_PSO_PENDING)
+			return 0u;
+	}
 	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
 	MTLRenderPipelineDescriptor *rp = [[MTLRenderPipelineDescriptor alloc] init];
 	rp.vertexFunction = (id<MTLFunction>)(uintptr_t)d->vertexFunction;
@@ -589,9 +686,27 @@ uint64_t CTIL_N(host_mtl_device_new_render_pipeline_state_with_descriptor_error)
 	}
 	rp.depthAttachmentPixelFormat = d->depthAttachmentPixelFormat;
 	rp.stencilAttachmentPixelFormat = d->stencilAttachmentPixelFormat;
+	if (CTIL_N(mtl_active_archive))
+		rp.binaryArchives = @[ CTIL_N(mtl_active_archive) ];
+	if (!error_out && dev == CTIL_N(mtl_active_device) && async_pso_can_offload(CTIL_N(mtl_pso_q))) {
+		struct mtl_render_pso_job *job = (struct mtl_render_pso_job *)calloc(1, sizeof *job);
+		if (job) {
+			uint64_t key = mtl_render_pso_key(d);
+			uint64_t handle = 0u;
+			int err_code = 0;
+			int st;
+			job->dev = [dev retain];
+			job->rp = rp; /* ownership transferred to job */
+			job->archive = CTIL_N(mtl_active_archive) ? [CTIL_N(mtl_active_archive) retain] : nil;
+			st = async_pso_submit_keyed(CTIL_N(mtl_pso_q), key,
+				mtl_render_pso_compile_fn, mtl_render_pso_cleanup,
+				mtl_render_pso_drop_handle, NULL, job, &handle, &err_code);
+			[pool drain];
+			return (st == ASYNC_PSO_READY && err_code == 0) ? handle : 0u;
+		}
+	}
 	if (CTIL_N(mtl_active_archive)) {
 		NSError *arch_err = nil;
-		rp.binaryArchives = @[ CTIL_N(mtl_active_archive) ];
 		[CTIL_N(mtl_active_archive) addRenderPipelineFunctionsWithDescriptor:rp error:&arch_err];
 	}
 	NSError *err = nil;

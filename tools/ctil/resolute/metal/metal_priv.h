@@ -162,8 +162,12 @@ typedef struct MtlLibraryDataDesc {
 	uint64_t size;
 } MtlLibraryDataDesc;
 
-/* Shared device, archive, and validation state (metal.m) */
+#include "../common/async_pso.h"
+
+/* Shared device, archive, async PSO pool, and validation state (metal.m) */
 extern id<MTLBinaryArchive> CTIL_N(mtl_active_archive);
+extern id<MTLDevice> CTIL_N(mtl_active_device);
+extern struct async_pso *CTIL_N(mtl_pso_q);
 extern int CTIL_N(mtl_validation_active);
 
 id<MTLDevice> CTIL_N(mtl_select_device)(void);

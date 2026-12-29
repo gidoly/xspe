@@ -331,6 +331,562 @@ struct vk_gfx_pso_job {
 	VkResult r;
 };
 
+static uint64_t vk_fnv1a(uint64_t h, const void *data, size_t n)
+{
+	const uint8_t *p = (const uint8_t *)data;
+	size_t i;
+	for (i = 0; i < n; i++) {
+		h ^= (uint64_t)p[i];
+		h *= 1099511628211ull;
+	}
+	return h;
+}
+
+static void *vk_dup_bytes(const void *src, size_t n)
+{
+	void *p;
+	if (!src || n == 0)
+		return NULL;
+	p = malloc(n);
+	if (p)
+		memcpy(p, src, n);
+	return p;
+}
+
+/* Deep-copy known pNext chains for VkGraphicsPipelineCreateInfo and sub-structs.
+ * Returns 0 on success, -1 on OOM or unrecognized sType (caller falls back to sync). */
+static int vk_clone_pnext_chain(const void *head, void **out_head, void ***ptrs, uint32_t *nptrs, uint32_t cap,
+	uint64_t *hash)
+{
+	const VkBaseInStructure *cur = (const VkBaseInStructure *)head;
+	void **tail = out_head;
+	*out_head = NULL;
+	while (cur) {
+		void *copy = NULL;
+		if (*nptrs + 2u > cap)
+			return -1;
+		*hash = vk_fnv1a(*hash, &cur->sType, sizeof cur->sType);
+		switch (cur->sType) {
+		case VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO: {
+			const VkPipelineRenderingCreateInfo *s = (const VkPipelineRenderingCreateInfo *)cur;
+			VkPipelineRenderingCreateInfo *d = (VkPipelineRenderingCreateInfo *)vk_dup_bytes(s, sizeof *s);
+			if (!d)
+				return -1;
+			d->pNext = NULL;
+			d->pColorAttachmentFormats = NULL;
+			(*ptrs)[(*nptrs)++] = d;
+			if (s->colorAttachmentCount > 0 && s->pColorAttachmentFormats) {
+				size_t sz = (size_t)s->colorAttachmentCount * sizeof(VkFormat);
+				VkFormat *fmts = (VkFormat *)vk_dup_bytes(s->pColorAttachmentFormats, sz);
+				if (!fmts)
+					return -1;
+				(*ptrs)[(*nptrs)++] = fmts;
+				d->pColorAttachmentFormats = fmts;
+				*hash = vk_fnv1a(*hash, fmts, sz);
+			}
+			*hash = vk_fnv1a(*hash, &s->viewMask, sizeof s->viewMask);
+			*hash = vk_fnv1a(*hash, &s->colorAttachmentCount, sizeof s->colorAttachmentCount);
+			*hash = vk_fnv1a(*hash, &s->depthAttachmentFormat, sizeof s->depthAttachmentFormat);
+			*hash = vk_fnv1a(*hash, &s->stencilAttachmentFormat, sizeof s->stencilAttachmentFormat);
+			copy = d;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_DEPTH_CLIP_CONTROL_CREATE_INFO_EXT: {
+			const VkPipelineViewportDepthClipControlCreateInfoEXT *s =
+				(const VkPipelineViewportDepthClipControlCreateInfoEXT *)cur;
+			VkPipelineViewportDepthClipControlCreateInfoEXT *d =
+				(VkPipelineViewportDepthClipControlCreateInfoEXT *)vk_dup_bytes(s, sizeof *s);
+			if (!d)
+				return -1;
+			d->pNext = NULL;
+			(*ptrs)[(*nptrs)++] = d;
+			*hash = vk_fnv1a(*hash, &s->negativeOneToOne, sizeof s->negativeOneToOne);
+			copy = d;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_DEPTH_CLIP_STATE_CREATE_INFO_EXT: {
+			const VkPipelineRasterizationDepthClipStateCreateInfoEXT *s =
+				(const VkPipelineRasterizationDepthClipStateCreateInfoEXT *)cur;
+			VkPipelineRasterizationDepthClipStateCreateInfoEXT *d =
+				(VkPipelineRasterizationDepthClipStateCreateInfoEXT *)vk_dup_bytes(s, sizeof *s);
+			if (!d)
+				return -1;
+			d->pNext = NULL;
+			(*ptrs)[(*nptrs)++] = d;
+			*hash = vk_fnv1a(*hash, &s->flags, sizeof s->flags);
+			*hash = vk_fnv1a(*hash, &s->depthClipEnable, sizeof s->depthClipEnable);
+			copy = d;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_PROVOKING_VERTEX_STATE_CREATE_INFO_EXT: {
+			const VkPipelineRasterizationProvokingVertexStateCreateInfoEXT *s =
+				(const VkPipelineRasterizationProvokingVertexStateCreateInfoEXT *)cur;
+			VkPipelineRasterizationProvokingVertexStateCreateInfoEXT *d =
+				(VkPipelineRasterizationProvokingVertexStateCreateInfoEXT *)vk_dup_bytes(s, sizeof *s);
+			if (!d)
+				return -1;
+			d->pNext = NULL;
+			(*ptrs)[(*nptrs)++] = d;
+			*hash = vk_fnv1a(*hash, &s->provokingVertexMode, sizeof s->provokingVertexMode);
+			copy = d;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_LINE_STATE_CREATE_INFO: {
+			const VkPipelineRasterizationLineStateCreateInfo *s =
+				(const VkPipelineRasterizationLineStateCreateInfo *)cur;
+			VkPipelineRasterizationLineStateCreateInfo *d =
+				(VkPipelineRasterizationLineStateCreateInfo *)vk_dup_bytes(s, sizeof *s);
+			if (!d)
+				return -1;
+			d->pNext = NULL;
+			(*ptrs)[(*nptrs)++] = d;
+			*hash = vk_fnv1a(*hash, &s->lineRasterizationMode, sizeof s->lineRasterizationMode);
+			*hash = vk_fnv1a(*hash, &s->stippledLineEnable, sizeof s->stippledLineEnable);
+			*hash = vk_fnv1a(*hash, &s->lineStippleFactor, sizeof s->lineStippleFactor);
+			*hash = vk_fnv1a(*hash, &s->lineStipplePattern, sizeof s->lineStipplePattern);
+			copy = d;
+			break;
+		}
+		case VK_STRUCTURE_TYPE_PIPELINE_COLOR_WRITE_CREATE_INFO_EXT: {
+			const VkPipelineColorWriteCreateInfoEXT *s = (const VkPipelineColorWriteCreateInfoEXT *)cur;
+			VkPipelineColorWriteCreateInfoEXT *d =
+				(VkPipelineColorWriteCreateInfoEXT *)vk_dup_bytes(s, sizeof *s);
+			if (!d)
+				return -1;
+			d->pNext = NULL;
+			d->pColorWriteEnables = NULL;
+			(*ptrs)[(*nptrs)++] = d;
+			if (s->attachmentCount > 0 && s->pColorWriteEnables) {
+				size_t sz = (size_t)s->attachmentCount * sizeof(VkBool32);
+				VkBool32 *en = (VkBool32 *)vk_dup_bytes(s->pColorWriteEnables, sz);
+				if (!en)
+					return -1;
+				(*ptrs)[(*nptrs)++] = en;
+				d->pColorWriteEnables = en;
+				*hash = vk_fnv1a(*hash, en, sz);
+			}
+			*hash = vk_fnv1a(*hash, &s->attachmentCount, sizeof s->attachmentCount);
+			copy = d;
+			break;
+		}
+		default:
+			return -1;
+		}
+		*tail = copy;
+		tail = (void **)&((VkBaseOutStructure *)copy)->pNext;
+		cur = cur->pNext;
+	}
+	return 0;
+}
+
+#define VK_PSO_CLONE_MAX_PTRS 64u
+
+struct vk_gfx_pso_async_job {
+	VkDevice dev;
+	VkPipelineCache cache;
+	VkGraphicsPipelineCreateInfo info;
+	void *owned[VK_PSO_CLONE_MAX_PTRS];
+	uint32_t owned_n;
+	int use_cache_flag;
+};
+
+static void vk_gfx_pso_async_cleanup(void *arg)
+{
+	struct vk_gfx_pso_async_job *j = (struct vk_gfx_pso_async_job *)arg;
+	uint32_t i;
+	if (!j)
+		return;
+	for (i = 0u; i < j->owned_n; i++)
+		free(j->owned[i]);
+	free(j);
+}
+
+static void vk_gfx_pso_drop_handle(void *ctx, uint64_t handle)
+{
+	VkDevice dev = (VkDevice)ctx;
+	VkPipeline pipe = (VkPipeline)(uintptr_t)handle;
+	if (dev && pipe != VK_NULL_HANDLE)
+		vkDestroyPipeline(dev, pipe, NULL);
+}
+
+static int vk_gfx_pso_async_compile_fn(void *arg, uint64_t *out_handle)
+{
+	struct vk_gfx_pso_async_job *j = (struct vk_gfx_pso_async_job *)arg;
+	VkPipeline pipe = VK_NULL_HANDLE;
+	VkResult r = vkCreateGraphicsPipelines(j->dev, j->cache, 1u, &j->info, NULL, &pipe);
+	if (r == VK_SUCCESS && pipe != VK_NULL_HANDLE && j->use_cache_flag) {
+#if defined(_MSC_VER)
+		InterlockedExchange((volatile LONG *)&CTIL_N(vk_pipeline_cache_used), 1);
+#else
+		__atomic_store_n(&CTIL_N(vk_pipeline_cache_used), 1u, __ATOMIC_RELEASE);
+#endif
+	}
+	if (out_handle)
+		*out_handle = (r == VK_SUCCESS) ? (uint64_t)(uintptr_t)pipe : 0u;
+	return r == VK_SUCCESS ? 0 : (int)r;
+}
+
+static struct vk_gfx_pso_async_job *vk_gfx_pso_clone_job(VkDevice dev, VkPipelineCache cache,
+	const VkGraphicsPipelineCreateInfo *src, uint64_t *out_key)
+{
+	struct vk_gfx_pso_async_job *j = (struct vk_gfx_pso_async_job *)calloc(1, sizeof *j);
+	void **ptrs;
+	uint64_t h = 0xCBF29CE484222325ull;
+	void *pnext_copy = NULL;
+	uint32_t i;
+	if (!j)
+		return NULL;
+	ptrs = j->owned;
+	j->dev = dev;
+	j->cache = cache;
+	j->info = *src;
+	j->info.pNext = NULL;
+	j->info.pStages = NULL;
+	j->info.pVertexInputState = NULL;
+	j->info.pInputAssemblyState = NULL;
+	j->info.pTessellationState = NULL;
+	j->info.pViewportState = NULL;
+	j->info.pRasterizationState = NULL;
+	j->info.pMultisampleState = NULL;
+	j->info.pDepthStencilState = NULL;
+	j->info.pColorBlendState = NULL;
+	j->info.pDynamicState = NULL;
+	j->use_cache_flag = (cache != VK_NULL_HANDLE && cache == CTIL_N(vk_pipeline_cache)) ? 1 : 0;
+
+	h = vk_fnv1a(h, &src->flags, sizeof src->flags);
+	h = vk_fnv1a(h, &src->layout, sizeof src->layout);
+	h = vk_fnv1a(h, &src->renderPass, sizeof src->renderPass);
+	h = vk_fnv1a(h, &src->subpass, sizeof src->subpass);
+	if (vk_clone_pnext_chain(src->pNext, &pnext_copy, &ptrs, &j->owned_n, VK_PSO_CLONE_MAX_PTRS, &h) != 0)
+		goto fail;
+	j->info.pNext = pnext_copy;
+
+	if (src->stageCount > 0 && src->pStages) {
+		size_t sz = (size_t)src->stageCount * sizeof(VkPipelineShaderStageCreateInfo);
+		VkPipelineShaderStageCreateInfo *stages = (VkPipelineShaderStageCreateInfo *)vk_dup_bytes(src->pStages, sz);
+		if (!stages || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+			free(stages);
+			goto fail;
+		}
+		j->owned[j->owned_n++] = stages;
+		j->info.pStages = stages;
+		for (i = 0u; i < src->stageCount; i++) {
+			stages[i].pNext = NULL;
+			stages[i].pName = NULL;
+			stages[i].pSpecializationInfo = NULL;
+			if (src->pStages[i].pNext)
+				goto fail;
+			h = vk_fnv1a(h, &src->pStages[i].flags, sizeof src->pStages[i].flags);
+			h = vk_fnv1a(h, &src->pStages[i].stage, sizeof src->pStages[i].stage);
+			h = vk_fnv1a(h, &src->pStages[i].module, sizeof src->pStages[i].module);
+			if (src->pStages[i].pName) {
+				size_t nlen = strlen(src->pStages[i].pName) + 1u;
+				char *nm = (char *)vk_dup_bytes(src->pStages[i].pName, nlen);
+				if (!nm || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+					free(nm);
+					goto fail;
+				}
+				j->owned[j->owned_n++] = nm;
+				stages[i].pName = nm;
+				h = vk_fnv1a(h, nm, nlen);
+			}
+			if (src->pStages[i].pSpecializationInfo) {
+				const VkSpecializationInfo *si = src->pStages[i].pSpecializationInfo;
+				VkSpecializationInfo *dsi = (VkSpecializationInfo *)vk_dup_bytes(si, sizeof *si);
+				if (!dsi || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+					free(dsi);
+					goto fail;
+				}
+				dsi->pMapEntries = NULL;
+				dsi->pData = NULL;
+				j->owned[j->owned_n++] = dsi;
+				stages[i].pSpecializationInfo = dsi;
+				if (si->mapEntryCount > 0 && si->pMapEntries) {
+					size_t msz = (size_t)si->mapEntryCount * sizeof(VkSpecializationMapEntry);
+					VkSpecializationMapEntry *me =
+						(VkSpecializationMapEntry *)vk_dup_bytes(si->pMapEntries, msz);
+					if (!me || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+						free(me);
+						goto fail;
+					}
+					j->owned[j->owned_n++] = me;
+					dsi->pMapEntries = me;
+					h = vk_fnv1a(h, me, msz);
+				}
+				if (si->dataSize > 0 && si->pData) {
+					void *sd = vk_dup_bytes(si->pData, si->dataSize);
+					if (!sd || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+						free(sd);
+						goto fail;
+					}
+					j->owned[j->owned_n++] = sd;
+					dsi->pData = sd;
+					h = vk_fnv1a(h, sd, si->dataSize);
+				}
+			}
+		}
+	}
+
+	if (src->pVertexInputState) {
+		const VkPipelineVertexInputStateCreateInfo *s = src->pVertexInputState;
+		VkPipelineVertexInputStateCreateInfo *d =
+			(VkPipelineVertexInputStateCreateInfo *)vk_dup_bytes(s, sizeof *s);
+		if (!d || s->pNext || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+			free(d);
+			goto fail;
+		}
+		d->pNext = NULL;
+		d->pVertexBindingDescriptions = NULL;
+		d->pVertexAttributeDescriptions = NULL;
+		j->owned[j->owned_n++] = d;
+		j->info.pVertexInputState = d;
+		h = vk_fnv1a(h, &s->vertexBindingDescriptionCount, sizeof s->vertexBindingDescriptionCount);
+		h = vk_fnv1a(h, &s->vertexAttributeDescriptionCount, sizeof s->vertexAttributeDescriptionCount);
+		if (s->vertexBindingDescriptionCount > 0 && s->pVertexBindingDescriptions) {
+			size_t sz = (size_t)s->vertexBindingDescriptionCount * sizeof(VkVertexInputBindingDescription);
+			VkVertexInputBindingDescription *b =
+				(VkVertexInputBindingDescription *)vk_dup_bytes(s->pVertexBindingDescriptions, sz);
+			if (!b || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+				free(b);
+				goto fail;
+			}
+			j->owned[j->owned_n++] = b;
+			d->pVertexBindingDescriptions = b;
+			h = vk_fnv1a(h, b, sz);
+		}
+		if (s->vertexAttributeDescriptionCount > 0 && s->pVertexAttributeDescriptions) {
+			size_t sz = (size_t)s->vertexAttributeDescriptionCount * sizeof(VkVertexInputAttributeDescription);
+			VkVertexInputAttributeDescription *a =
+				(VkVertexInputAttributeDescription *)vk_dup_bytes(s->pVertexAttributeDescriptions, sz);
+			if (!a || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+				free(a);
+				goto fail;
+			}
+			j->owned[j->owned_n++] = a;
+			d->pVertexAttributeDescriptions = a;
+			h = vk_fnv1a(h, a, sz);
+		}
+	}
+
+	if (src->pInputAssemblyState) {
+		const VkPipelineInputAssemblyStateCreateInfo *s = src->pInputAssemblyState;
+		VkPipelineInputAssemblyStateCreateInfo *d =
+			(VkPipelineInputAssemblyStateCreateInfo *)vk_dup_bytes(s, sizeof *s);
+		if (!d || s->pNext || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+			free(d);
+			goto fail;
+		}
+		d->pNext = NULL;
+		j->owned[j->owned_n++] = d;
+		j->info.pInputAssemblyState = d;
+		h = vk_fnv1a(h, &s->topology, sizeof s->topology);
+		h = vk_fnv1a(h, &s->primitiveRestartEnable, sizeof s->primitiveRestartEnable);
+	}
+
+	if (src->pTessellationState) {
+		const VkPipelineTessellationStateCreateInfo *s = src->pTessellationState;
+		VkPipelineTessellationStateCreateInfo *d =
+			(VkPipelineTessellationStateCreateInfo *)vk_dup_bytes(s, sizeof *s);
+		if (!d || s->pNext || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+			free(d);
+			goto fail;
+		}
+		d->pNext = NULL;
+		j->owned[j->owned_n++] = d;
+		j->info.pTessellationState = d;
+		h = vk_fnv1a(h, &s->patchControlPoints, sizeof s->patchControlPoints);
+	}
+
+	if (src->pViewportState) {
+		const VkPipelineViewportStateCreateInfo *s = src->pViewportState;
+		VkPipelineViewportStateCreateInfo *d = (VkPipelineViewportStateCreateInfo *)vk_dup_bytes(s, sizeof *s);
+		if (!d || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+			free(d);
+			goto fail;
+		}
+		d->pNext = NULL;
+		d->pViewports = NULL;
+		d->pScissors = NULL;
+		j->owned[j->owned_n++] = d;
+		j->info.pViewportState = d;
+		if (vk_clone_pnext_chain(s->pNext, &pnext_copy, &ptrs, &j->owned_n, VK_PSO_CLONE_MAX_PTRS, &h) != 0)
+			goto fail;
+		d->pNext = pnext_copy;
+		h = vk_fnv1a(h, &s->viewportCount, sizeof s->viewportCount);
+		h = vk_fnv1a(h, &s->scissorCount, sizeof s->scissorCount);
+		if (s->viewportCount > 0 && s->pViewports) {
+			size_t sz = (size_t)s->viewportCount * sizeof(VkViewport);
+			VkViewport *vp = (VkViewport *)vk_dup_bytes(s->pViewports, sz);
+			if (!vp || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+				free(vp);
+				goto fail;
+			}
+			j->owned[j->owned_n++] = vp;
+			d->pViewports = vp;
+			h = vk_fnv1a(h, vp, sz);
+		}
+		if (s->scissorCount > 0 && s->pScissors) {
+			size_t sz = (size_t)s->scissorCount * sizeof(VkRect2D);
+			VkRect2D *sc = (VkRect2D *)vk_dup_bytes(s->pScissors, sz);
+			if (!sc || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+				free(sc);
+				goto fail;
+			}
+			j->owned[j->owned_n++] = sc;
+			d->pScissors = sc;
+			h = vk_fnv1a(h, sc, sz);
+		}
+	}
+
+	if (src->pRasterizationState) {
+		const VkPipelineRasterizationStateCreateInfo *s = src->pRasterizationState;
+		VkPipelineRasterizationStateCreateInfo *d =
+			(VkPipelineRasterizationStateCreateInfo *)vk_dup_bytes(s, sizeof *s);
+		if (!d || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+			free(d);
+			goto fail;
+		}
+		d->pNext = NULL;
+		j->owned[j->owned_n++] = d;
+		j->info.pRasterizationState = d;
+		if (vk_clone_pnext_chain(s->pNext, &pnext_copy, &ptrs, &j->owned_n, VK_PSO_CLONE_MAX_PTRS, &h) != 0)
+			goto fail;
+		d->pNext = pnext_copy;
+		h = vk_fnv1a(h, &s->depthClampEnable, sizeof s->depthClampEnable);
+		h = vk_fnv1a(h, &s->rasterizerDiscardEnable, sizeof s->rasterizerDiscardEnable);
+		h = vk_fnv1a(h, &s->polygonMode, sizeof s->polygonMode);
+		h = vk_fnv1a(h, &s->cullMode, sizeof s->cullMode);
+		h = vk_fnv1a(h, &s->frontFace, sizeof s->frontFace);
+		h = vk_fnv1a(h, &s->depthBiasEnable, sizeof s->depthBiasEnable);
+		h = vk_fnv1a(h, &s->depthBiasConstantFactor, sizeof s->depthBiasConstantFactor);
+		h = vk_fnv1a(h, &s->depthBiasClamp, sizeof s->depthBiasClamp);
+		h = vk_fnv1a(h, &s->depthBiasSlopeFactor, sizeof s->depthBiasSlopeFactor);
+		h = vk_fnv1a(h, &s->lineWidth, sizeof s->lineWidth);
+	}
+
+	if (src->pMultisampleState) {
+		const VkPipelineMultisampleStateCreateInfo *s = src->pMultisampleState;
+		VkPipelineMultisampleStateCreateInfo *d =
+			(VkPipelineMultisampleStateCreateInfo *)vk_dup_bytes(s, sizeof *s);
+		if (!d || s->pNext || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+			free(d);
+			goto fail;
+		}
+		d->pNext = NULL;
+		d->pSampleMask = NULL;
+		j->owned[j->owned_n++] = d;
+		j->info.pMultisampleState = d;
+		h = vk_fnv1a(h, &s->rasterizationSamples, sizeof s->rasterizationSamples);
+		h = vk_fnv1a(h, &s->sampleShadingEnable, sizeof s->sampleShadingEnable);
+		h = vk_fnv1a(h, &s->minSampleShading, sizeof s->minSampleShading);
+		h = vk_fnv1a(h, &s->alphaToCoverageEnable, sizeof s->alphaToCoverageEnable);
+		h = vk_fnv1a(h, &s->alphaToOneEnable, sizeof s->alphaToOneEnable);
+		if (s->pSampleMask) {
+			uint32_t words = ((uint32_t)s->rasterizationSamples + 31u) / 32u;
+			size_t sz;
+			VkSampleMask *sm;
+			if (words == 0u)
+				words = 1u;
+			sz = (size_t)words * sizeof(VkSampleMask);
+			sm = (VkSampleMask *)vk_dup_bytes(s->pSampleMask, sz);
+			if (!sm || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+				free(sm);
+				goto fail;
+			}
+			j->owned[j->owned_n++] = sm;
+			d->pSampleMask = sm;
+			h = vk_fnv1a(h, sm, sz);
+		}
+	}
+
+	if (src->pDepthStencilState) {
+		const VkPipelineDepthStencilStateCreateInfo *s = src->pDepthStencilState;
+		VkPipelineDepthStencilStateCreateInfo *d =
+			(VkPipelineDepthStencilStateCreateInfo *)vk_dup_bytes(s, sizeof *s);
+		if (!d || s->pNext || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+			free(d);
+			goto fail;
+		}
+		d->pNext = NULL;
+		j->owned[j->owned_n++] = d;
+		j->info.pDepthStencilState = d;
+		h = vk_fnv1a(h, &s->depthTestEnable, sizeof s->depthTestEnable);
+		h = vk_fnv1a(h, &s->depthWriteEnable, sizeof s->depthWriteEnable);
+		h = vk_fnv1a(h, &s->depthCompareOp, sizeof s->depthCompareOp);
+		h = vk_fnv1a(h, &s->depthBoundsTestEnable, sizeof s->depthBoundsTestEnable);
+		h = vk_fnv1a(h, &s->stencilTestEnable, sizeof s->stencilTestEnable);
+		h = vk_fnv1a(h, &s->front, sizeof s->front);
+		h = vk_fnv1a(h, &s->back, sizeof s->back);
+		h = vk_fnv1a(h, &s->minDepthBounds, sizeof s->minDepthBounds);
+		h = vk_fnv1a(h, &s->maxDepthBounds, sizeof s->maxDepthBounds);
+	}
+
+	if (src->pColorBlendState) {
+		const VkPipelineColorBlendStateCreateInfo *s = src->pColorBlendState;
+		VkPipelineColorBlendStateCreateInfo *d =
+			(VkPipelineColorBlendStateCreateInfo *)vk_dup_bytes(s, sizeof *s);
+		if (!d || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+			free(d);
+			goto fail;
+		}
+		d->pNext = NULL;
+		d->pAttachments = NULL;
+		j->owned[j->owned_n++] = d;
+		j->info.pColorBlendState = d;
+		if (vk_clone_pnext_chain(s->pNext, &pnext_copy, &ptrs, &j->owned_n, VK_PSO_CLONE_MAX_PTRS, &h) != 0)
+			goto fail;
+		d->pNext = pnext_copy;
+		h = vk_fnv1a(h, &s->logicOpEnable, sizeof s->logicOpEnable);
+		h = vk_fnv1a(h, &s->logicOp, sizeof s->logicOp);
+		h = vk_fnv1a(h, &s->attachmentCount, sizeof s->attachmentCount);
+		h = vk_fnv1a(h, s->blendConstants, sizeof s->blendConstants);
+		if (s->attachmentCount > 0 && s->pAttachments) {
+			size_t sz = (size_t)s->attachmentCount * sizeof(VkPipelineColorBlendAttachmentState);
+			VkPipelineColorBlendAttachmentState *atts =
+				(VkPipelineColorBlendAttachmentState *)vk_dup_bytes(s->pAttachments, sz);
+			if (!atts || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+				free(atts);
+				goto fail;
+			}
+			j->owned[j->owned_n++] = atts;
+			d->pAttachments = atts;
+			h = vk_fnv1a(h, atts, sz);
+		}
+	}
+
+	if (src->pDynamicState) {
+		const VkPipelineDynamicStateCreateInfo *s = src->pDynamicState;
+		VkPipelineDynamicStateCreateInfo *d = (VkPipelineDynamicStateCreateInfo *)vk_dup_bytes(s, sizeof *s);
+		if (!d || s->pNext || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+			free(d);
+			goto fail;
+		}
+		d->pNext = NULL;
+		d->pDynamicStates = NULL;
+		j->owned[j->owned_n++] = d;
+		j->info.pDynamicState = d;
+		h = vk_fnv1a(h, &s->dynamicStateCount, sizeof s->dynamicStateCount);
+		if (s->dynamicStateCount > 0 && s->pDynamicStates) {
+			size_t sz = (size_t)s->dynamicStateCount * sizeof(VkDynamicState);
+			VkDynamicState *ds = (VkDynamicState *)vk_dup_bytes(s->pDynamicStates, sz);
+			if (!ds || j->owned_n >= VK_PSO_CLONE_MAX_PTRS) {
+				free(ds);
+				goto fail;
+			}
+			j->owned[j->owned_n++] = ds;
+			d->pDynamicStates = ds;
+			h = vk_fnv1a(h, ds, sz);
+		}
+	}
+
+	*out_key = h ? h : 1ull;
+	return j;
+
+fail:
+	vk_gfx_pso_async_cleanup(j);
+	return NULL;
+}
+
 static int vk_gfx_pso_compile_fn(void *arg, uint64_t *out_handle)
 {
 	struct vk_gfx_pso_job *j = (struct vk_gfx_pso_job *)arg;
@@ -353,20 +909,42 @@ int32_t CTIL_N(host_vk_create_graphics_pipelines)(uint64_t device, uint64_t pipe
 	if (cache == VK_NULL_HANDLE && dev == CTIL_N(vk_device) && CTIL_N(vk_pipeline_cache) != VK_NULL_HANDLE)
 		cache = CTIL_N(vk_pipeline_cache);
 	if (!g_pipeline_record.on && !g_pipeline_record.inner) {
-		struct vk_gfx_pso_job job;
-		uint64_t handle = 0;
-		job.dev = dev;
-		job.cache = cache;
-		job.count = create_info_count;
-		job.infos = (const VkGraphicsPipelineCreateInfo *)(uintptr_t)p_create_infos;
-		job.alloc = (const VkAllocationCallbacks *)(uintptr_t)p_allocator;
-		job.out = (VkPipeline *)(uintptr_t)p_pipelines;
-		job.r = VK_ERROR_INITIALIZATION_FAILED;
-		if (dev == CTIL_N(vk_device) && CTIL_N(vk_pso_q))
-			(void)async_pso_compile(CTIL_N(vk_pso_q), vk_gfx_pso_compile_fn, &job, &handle);
-		else
-			(void)vk_gfx_pso_compile_fn(&job, &handle);
-		r = job.r;
+		const VkGraphicsPipelineCreateInfo *infos = (const VkGraphicsPipelineCreateInfo *)(uintptr_t)p_create_infos;
+		VkPipeline *out = (VkPipeline *)(uintptr_t)p_pipelines;
+		if (create_info_count == 1u && p_allocator == 0u && dev == CTIL_N(vk_device) &&
+		    async_pso_can_offload(CTIL_N(vk_pso_q))) {
+			uint64_t key = 0u;
+			struct vk_gfx_pso_async_job *aj = vk_gfx_pso_clone_job(dev, cache, &infos[0], &key);
+			if (aj) {
+				uint64_t handle = 0u;
+				int err = 0;
+				int st = async_pso_submit_keyed(CTIL_N(vk_pso_q), key,
+					vk_gfx_pso_async_compile_fn, vk_gfx_pso_async_cleanup,
+					vk_gfx_pso_drop_handle, (void *)dev, aj, &handle, &err);
+				if (st == ASYNC_PSO_READY) {
+					out[0] = (VkPipeline)(uintptr_t)handle;
+					return (int32_t)(err == 0 && handle != 0u ? VK_SUCCESS : VK_ERROR_INITIALIZATION_FAILED);
+				}
+				out[0] = VK_NULL_HANDLE;
+				return (int32_t)VK_NOT_READY;
+			}
+		}
+		{
+			struct vk_gfx_pso_job job;
+			uint64_t handle = 0;
+			job.dev = dev;
+			job.cache = cache;
+			job.count = create_info_count;
+			job.infos = infos;
+			job.alloc = (const VkAllocationCallbacks *)(uintptr_t)p_allocator;
+			job.out = out;
+			job.r = VK_ERROR_INITIALIZATION_FAILED;
+			if (dev == CTIL_N(vk_device) && CTIL_N(vk_pso_q))
+				(void)async_pso_compile(CTIL_N(vk_pso_q), vk_gfx_pso_compile_fn, &job, &handle);
+			else
+				(void)vk_gfx_pso_compile_fn(&job, &handle);
+			r = job.r;
+		}
 	} else {
 		r = vk_record_graphics_pipelines(dev, cache, create_info_count,
 			(const VkGraphicsPipelineCreateInfo *)(uintptr_t)p_create_infos,
@@ -405,12 +983,15 @@ int32_t CTIL_N(host_vk_create_shader_module)(uint64_t device, uint64_t p_create_
 
 void CTIL_N(host_vk_destroy_shader_module)(uint64_t device, uint64_t shader_module, uint64_t p_allocator)
 {
+	VkDevice dev = (VkDevice)(uintptr_t)device;
 	VkShaderModule m = (VkShaderModule)(uintptr_t)shader_module;
-	if (!device || !m)
+	if (!dev || !m)
 		return;
+	if (dev == CTIL_N(vk_device) && CTIL_N(vk_pso_q) && !async_pso_idle(CTIL_N(vk_pso_q)))
+		(void)async_pso_drain(CTIL_N(vk_pso_q));
 	if (g_pipeline_record.on)
 		vk_record_module_drop(m);
-	vkDestroyShaderModule((VkDevice)(uintptr_t)device, m, (const VkAllocationCallbacks *)(uintptr_t)p_allocator);
+	vkDestroyShaderModule(dev, m, (const VkAllocationCallbacks *)(uintptr_t)p_allocator);
 }
 
 void CTIL_N(host_vk_destroy_pipeline)(uint64_t device, uint64_t pipeline, uint64_t p_allocator)

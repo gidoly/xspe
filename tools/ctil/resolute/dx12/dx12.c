@@ -2055,7 +2055,7 @@ static uint64_t dx12_fnv1a(uint64_t h, const void *data, size_t n)
 	return h;
 }
 
-static void dx12_pso_key_from_desc(const D3D12_GRAPHICS_PIPELINE_STATE_DESC *d, uint32_t stream_flags,
+static uint64_t dx12_pso_key_from_desc(const D3D12_GRAPHICS_PIPELINE_STATE_DESC *d, uint32_t stream_flags,
 	wchar_t out[24])
 {
 	uint64_t h = 0xCBF29CE484222325ull;
@@ -2101,14 +2101,17 @@ static void dx12_pso_key_from_desc(const D3D12_GRAPHICS_PIPELINE_STATE_DESC *d, 
 	h = dx12_fnv1a(h, &d->GS.BytecodeLength, sizeof d->GS.BytecodeLength);
 	if (d->GS.pShaderBytecode && d->GS.BytecodeLength > 0)
 		h = dx12_fnv1a(h, d->GS.pShaderBytecode, (size_t)d->GS.BytecodeLength);
-	len = snprintf(buf, sizeof buf, "g%016llx", (unsigned long long)h);
-	if (len < 0)
-		len = 0;
-	if (len > 23)
-		len = 23;
-	for (i = 0; i < (uint32_t)len; i++)
-		out[i] = (wchar_t)(unsigned char)buf[i];
-	out[len] = L'\0';
+	if (out) {
+		len = snprintf(buf, sizeof buf, "g%016llx", (unsigned long long)h);
+		if (len < 0)
+			len = 0;
+		if (len > 23)
+			len = 23;
+		for (i = 0; i < (uint32_t)len; i++)
+			out[i] = (wchar_t)(unsigned char)buf[i];
+		out[len] = L'\0';
+	}
+	return h ? h : 1ull;
 }
 
 static uint32_t dx12_read_u32_le(const uint8_t *p)
@@ -2340,6 +2343,221 @@ static int dx12_build_gfx_pso_stream(struct dx12_pso_stream_buf *s, const D3D12_
 	return 0;
 }
 
+struct dx12_gfx_pso_async_job {
+	ID3D12Device *dev;
+	ID3D12Device2 *dev2;
+	ID3D12PipelineLibrary *lib;
+	D3D12_GRAPHICS_PIPELINE_STATE_DESC desc;
+	D3D12_INPUT_ELEMENT_DESC elems[32];
+	char sem_names[32][64];
+	D3D12_SO_DECLARATION_ENTRY *so_decls;
+	char **so_names;
+	uint32_t so_count;
+	UINT *so_strides;
+	void *vs_bc;
+	void *ps_bc;
+	void *hs_bc;
+	void *ds_bc;
+	void *gs_bc;
+	wchar_t pso_key[24];
+	BOOL depth_bounds_en;
+	int use_stream;
+	int has_lib;
+};
+
+static void dx12_gfx_pso_async_cleanup(void *arg)
+{
+	struct dx12_gfx_pso_async_job *j = (struct dx12_gfx_pso_async_job *)arg;
+	uint32_t i;
+	if (!j)
+		return;
+	if (j->desc.pRootSignature)
+		IUnknown_Release((IUnknown *)j->desc.pRootSignature);
+	if (j->lib)
+		IUnknown_Release((IUnknown *)j->lib);
+	if (j->dev2)
+		ID3D12Device2_Release(j->dev2);
+	if (j->dev)
+		IUnknown_Release((IUnknown *)j->dev);
+	if (j->so_names) {
+		for (i = 0u; i < j->so_count; i++)
+			free(j->so_names[i]);
+		free(j->so_names);
+	}
+	free(j->so_decls);
+	free(j->so_strides);
+	free(j->vs_bc);
+	free(j->ps_bc);
+	free(j->hs_bc);
+	free(j->ds_bc);
+	free(j->gs_bc);
+	free(j);
+}
+
+static void dx12_gfx_pso_drop_handle(void *ctx, uint64_t handle)
+{
+	(void)ctx;
+	if (handle > 1u)
+		IUnknown_Release((IUnknown *)(uintptr_t)handle);
+}
+
+static void *dx12_dup_buf(const void *src, size_t n)
+{
+	void *p;
+	if (!src || n == 0u)
+		return NULL;
+	p = malloc(n);
+	if (p)
+		memcpy(p, src, n);
+	return p;
+}
+
+static struct dx12_gfx_pso_async_job *dx12_gfx_pso_clone_async(ID3D12Device *dev, ID3D12Device2 *dev2,
+	ID3D12PipelineLibrary *lib, const D3D12_GRAPHICS_PIPELINE_STATE_DESC *src,
+	const wchar_t pso_key[24], int use_stream, BOOL depth_bounds_en)
+{
+	struct dx12_gfx_pso_async_job *j = (struct dx12_gfx_pso_async_job *)calloc(1, sizeof *j);
+	uint32_t i;
+	if (!j)
+		return NULL;
+	j->dev = dev;
+	IUnknown_AddRef((IUnknown *)dev);
+	if (use_stream && dev2) {
+		j->dev2 = dev2;
+		IUnknown_AddRef((IUnknown *)dev2);
+		j->use_stream = 1;
+	}
+	if (lib) {
+		j->lib = lib;
+		IUnknown_AddRef((IUnknown *)lib);
+		j->has_lib = 1;
+	}
+	j->depth_bounds_en = depth_bounds_en;
+	if (pso_key)
+		memcpy(j->pso_key, pso_key, sizeof j->pso_key);
+	j->desc = *src;
+	if (j->desc.pRootSignature)
+		IUnknown_AddRef((IUnknown *)j->desc.pRootSignature);
+	j->desc.VS.pShaderBytecode = NULL;
+	j->desc.PS.pShaderBytecode = NULL;
+	j->desc.HS.pShaderBytecode = NULL;
+	j->desc.DS.pShaderBytecode = NULL;
+	j->desc.GS.pShaderBytecode = NULL;
+	j->desc.InputLayout.pInputElementDescs = NULL;
+	j->desc.StreamOutput.pSODeclaration = NULL;
+	j->desc.StreamOutput.pBufferStrides = NULL;
+
+	if (src->VS.pShaderBytecode && src->VS.BytecodeLength > 0u) {
+		j->vs_bc = dx12_dup_buf(src->VS.pShaderBytecode, (size_t)src->VS.BytecodeLength);
+		if (!j->vs_bc)
+			goto fail;
+		j->desc.VS.pShaderBytecode = j->vs_bc;
+	}
+	if (src->PS.pShaderBytecode && src->PS.BytecodeLength > 0u) {
+		j->ps_bc = dx12_dup_buf(src->PS.pShaderBytecode, (size_t)src->PS.BytecodeLength);
+		if (!j->ps_bc)
+			goto fail;
+		j->desc.PS.pShaderBytecode = j->ps_bc;
+	}
+	if (src->HS.pShaderBytecode && src->HS.BytecodeLength > 0u) {
+		j->hs_bc = dx12_dup_buf(src->HS.pShaderBytecode, (size_t)src->HS.BytecodeLength);
+		if (!j->hs_bc)
+			goto fail;
+		j->desc.HS.pShaderBytecode = j->hs_bc;
+	}
+	if (src->DS.pShaderBytecode && src->DS.BytecodeLength > 0u) {
+		j->ds_bc = dx12_dup_buf(src->DS.pShaderBytecode, (size_t)src->DS.BytecodeLength);
+		if (!j->ds_bc)
+			goto fail;
+		j->desc.DS.pShaderBytecode = j->ds_bc;
+	}
+	if (src->GS.pShaderBytecode && src->GS.BytecodeLength > 0u) {
+		j->gs_bc = dx12_dup_buf(src->GS.pShaderBytecode, (size_t)src->GS.BytecodeLength);
+		if (!j->gs_bc)
+			goto fail;
+		j->desc.GS.pShaderBytecode = j->gs_bc;
+	}
+	if (src->InputLayout.NumElements > 0u && src->InputLayout.pInputElementDescs) {
+		if (src->InputLayout.NumElements > 32u)
+			goto fail;
+		for (i = 0u; i < src->InputLayout.NumElements; i++) {
+			const char *sn = src->InputLayout.pInputElementDescs[i].SemanticName;
+			size_t slen = sn ? strlen(sn) : 0u;
+			j->elems[i] = src->InputLayout.pInputElementDescs[i];
+			if (slen >= sizeof j->sem_names[i])
+				slen = sizeof j->sem_names[i] - 1u;
+			if (sn && slen > 0u)
+				memcpy(j->sem_names[i], sn, slen);
+			j->sem_names[i][slen] = '\0';
+			j->elems[i].SemanticName = j->sem_names[i];
+		}
+		j->desc.InputLayout.pInputElementDescs = j->elems;
+	}
+	if (src->StreamOutput.NumEntries > 0u && src->StreamOutput.pSODeclaration) {
+		j->so_count = src->StreamOutput.NumEntries;
+		j->so_decls = (D3D12_SO_DECLARATION_ENTRY *)dx12_dup_buf(
+			src->StreamOutput.pSODeclaration, (size_t)j->so_count * sizeof(D3D12_SO_DECLARATION_ENTRY));
+		j->so_names = (char **)calloc(j->so_count, sizeof(char *));
+		if (!j->so_decls || !j->so_names)
+			goto fail;
+		for (i = 0u; i < j->so_count; i++) {
+			if (src->StreamOutput.pSODeclaration[i].SemanticName) {
+				size_t slen = strlen(src->StreamOutput.pSODeclaration[i].SemanticName) + 1u;
+				j->so_names[i] = (char *)dx12_dup_buf(
+					src->StreamOutput.pSODeclaration[i].SemanticName, slen);
+				if (!j->so_names[i])
+					goto fail;
+				j->so_decls[i].SemanticName = j->so_names[i];
+			}
+		}
+		j->desc.StreamOutput.pSODeclaration = j->so_decls;
+	}
+	if (src->StreamOutput.NumStrides > 0u && src->StreamOutput.pBufferStrides) {
+		j->so_strides = (UINT *)dx12_dup_buf(
+			src->StreamOutput.pBufferStrides, (size_t)src->StreamOutput.NumStrides * sizeof(UINT));
+		if (!j->so_strides)
+			goto fail;
+		j->desc.StreamOutput.pBufferStrides = j->so_strides;
+	}
+	return j;
+
+fail:
+	dx12_gfx_pso_async_cleanup(j);
+	return NULL;
+}
+
+static int dx12_gfx_pso_async_compile_fn(void *arg, uint64_t *out_handle)
+{
+	struct dx12_gfx_pso_async_job *j = (struct dx12_gfx_pso_async_job *)arg;
+	ID3D12PipelineState *pso = NULL;
+	HRESULT hr = E_FAIL;
+	if (j->use_stream && j->dev2) {
+		struct dx12_pso_stream_buf sb;
+		D3D12_PIPELINE_STATE_STREAM_DESC sd;
+		if (dx12_build_gfx_pso_stream(&sb, &j->desc, j->depth_bounds_en, &sd) == 0)
+			hr = ID3D12Device2_CreatePipelineState(
+				j->dev2, &sd, &IID_ID3D12PipelineState, (void **)&pso);
+		else
+			hr = ID3D12Device_CreateGraphicsPipelineState(
+				j->dev, &j->desc, &IID_ID3D12PipelineState, (void **)&pso);
+	} else {
+		hr = ID3D12Device_CreateGraphicsPipelineState(
+			j->dev, &j->desc, &IID_ID3D12PipelineState, (void **)&pso);
+	}
+	if (j->has_lib && j->lib && SUCCEEDED(hr) && pso) {
+		if (SUCCEEDED(ID3D12PipelineLibrary_StorePipeline(j->lib, j->pso_key, pso))) {
+#if defined(_MSC_VER)
+			InterlockedExchange((volatile LONG *)&CTIL_N(dx12_pso_lib_dirty), 1);
+#else
+			__atomic_store_n(&CTIL_N(dx12_pso_lib_dirty), 1, __ATOMIC_RELEASE);
+#endif
+		}
+	}
+	if (out_handle)
+		*out_handle = SUCCEEDED(hr) ? (uint64_t)(uintptr_t)pso : 0u;
+	return SUCCEEDED(hr) ? 0 : -1;
+}
+
 struct dx12_gfx_pso_job {
 	ID3D12Device *dev;
 	ID3D12Device2 *dev2;
@@ -2529,9 +2747,12 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 			}
 		}
 
+		uint32_t key_flags = (use_stream ? 1u : 0u) | (depth_bounds_en ? 2u : 0u);
+		uint64_t pso_hash = dx12_pso_key_from_desc(&pso_desc, key_flags, pso_key);
+		int pso_pending = 0;
+		int pso_async_done = 0;
+
 		if (lib) {
-			uint32_t key_flags = (use_stream ? 1u : 0u) | (depth_bounds_en ? 2u : 0u);
-			dx12_pso_key_from_desc(&pso_desc, key_flags, pso_key);
 			if (use_stream) {
 				ID3D12PipelineLibrary1 *lib1 = NULL;
 				if (SUCCEEDED(ID3D12PipelineLibrary_QueryInterface(
@@ -2547,27 +2768,59 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 			}
 		}
 		if (FAILED(hr) || !pso) {
-			struct dx12_gfx_pso_job job;
-			uint64_t handle = 0;
-			job.dev = dev;
-			job.dev2 = use_stream ? dev2 : NULL;
-			job.desc = &pso_desc;
-			job.stream_desc = use_stream ? &stream_desc : NULL;
-			job.pso = NULL;
-			job.hr = E_FAIL;
-			if (dev == CTIL_N(dx12_device) && CTIL_N(dx12_pso_q))
-				(void)async_pso_compile(CTIL_N(dx12_pso_q), dx12_gfx_pso_compile_fn, &job, &handle);
-			else
-				(void)dx12_gfx_pso_compile_fn(&job, &handle);
-			hr = job.hr;
-			pso = job.pso;
-			if (lib && SUCCEEDED(hr) && pso) {
-				if (SUCCEEDED(ID3D12PipelineLibrary_StorePipeline(lib, pso_key, pso)))
-					CTIL_N(dx12_pso_lib_dirty) = 1;
+			if (dev == CTIL_N(dx12_device) && async_pso_can_offload(CTIL_N(dx12_pso_q))) {
+				uint64_t handle = 0u;
+				int err = 0;
+				int st = async_pso_poll_key(CTIL_N(dx12_pso_q), pso_hash, &handle, &err);
+				if (st == ASYNC_PSO_MISS) {
+					struct dx12_gfx_pso_async_job *aj = dx12_gfx_pso_clone_async(
+						dev, use_stream ? dev2 : NULL, lib, &pso_desc,
+						pso_key, use_stream, depth_bounds_en);
+					if (aj) {
+						st = async_pso_submit_keyed(CTIL_N(dx12_pso_q), pso_hash,
+							dx12_gfx_pso_async_compile_fn, dx12_gfx_pso_async_cleanup,
+							dx12_gfx_pso_drop_handle, NULL, aj, &handle, &err);
+					}
+				}
+				if (st == ASYNC_PSO_PENDING) {
+					pso_pending = 1;
+				} else if (st == ASYNC_PSO_READY) {
+					pso_async_done = 1;
+					pso = (ID3D12PipelineState *)(uintptr_t)handle;
+					hr = (err == 0 && pso) ? S_OK : E_FAIL;
+				}
+			}
+			if (!pso_pending && !pso_async_done && (FAILED(hr) || !pso)) {
+				struct dx12_gfx_pso_job job;
+				uint64_t handle = 0;
+				job.dev = dev;
+				job.dev2 = use_stream ? dev2 : NULL;
+				job.desc = &pso_desc;
+				job.stream_desc = use_stream ? &stream_desc : NULL;
+				job.pso = NULL;
+				job.hr = E_FAIL;
+				if (dev == CTIL_N(dx12_device) && CTIL_N(dx12_pso_q))
+					(void)async_pso_compile(CTIL_N(dx12_pso_q), dx12_gfx_pso_compile_fn, &job, &handle);
+				else
+					(void)dx12_gfx_pso_compile_fn(&job, &handle);
+				hr = job.hr;
+				pso = job.pso;
+				if (lib && SUCCEEDED(hr) && pso) {
+					if (SUCCEEDED(ID3D12PipelineLibrary_StorePipeline(lib, pso_key, pso)))
+						CTIL_N(dx12_pso_lib_dirty) = 1;
+				}
 			}
 		}
 		if (dev2)
 			ID3D12Device2_Release(dev2);
+		if (pso_pending) {
+			free(owned_vs);
+			free(owned_ps);
+			free(owned_hs);
+			free(owned_ds);
+			free(owned_gs);
+			return 1u; /* non-blocking async PSO in flight (dx12frame.lisp skips without blacklisting) */
+		}
 	}
 	free(owned_vs);
 	free(owned_ps);

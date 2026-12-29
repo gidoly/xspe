@@ -121,6 +121,7 @@ static struct {
 	uint8_t flip_v;
 	uint32_t rect_w;
 	uint32_t rect_h;
+	struct async_pso pso_q;
 } P;
 
 static int is_depth_or_stencil_format(MTLPixelFormat fmt)
@@ -347,6 +348,13 @@ int32_t CTIL_N(host_mtlp_open)(uint32_t width, uint32_t height, uint32_t mode)
 
 	P.binary_archive = CTIL_N(mtl_open_binary_archive)(P.dev, P.archive_path, sizeof P.archive_path);
 	CTIL_N(mtl_active_archive) = P.binary_archive;
+	CTIL_N(mtl_active_device) = P.dev;
+	{
+		int pso_det = async_pso_mode_deterministic(mode, CTIL_N(setting)("ASYNC_PSO"));
+		int pso_threads = async_pso_parse_threads(CTIL_N(setting)("ASYNC_PSO_THREADS"));
+		(void)async_pso_start_n(&P.pso_q, pso_det, pso_threads);
+		CTIL_N(mtl_pso_q) = &P.pso_q;
+	}
 
 	P.shared_event = [P.dev newSharedEvent];
 	if (!P.shared_event) {
@@ -390,6 +398,9 @@ int32_t CTIL_N(host_mtlp_open)(uint32_t width, uint32_t height, uint32_t mode)
 void CTIL_N(host_mtlp_close)(void)
 {
 	uint32_t i;
+	CTIL_N(mtl_pso_q) = NULL;
+	CTIL_N(mtl_active_device) = nil;
+	async_pso_stop(&P.pso_q);
 	if (P.open)
 		CTIL_N(host_mtlp_wait)();
 	if (P.capturing) {

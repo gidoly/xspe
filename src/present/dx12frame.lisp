@@ -4294,6 +4294,10 @@
                   (gfx-ref g depth test) saved-dtest
                   (gfx-ref g depth write) saved-dwrite
                   (gfx-ref g stencil test) saved-stest))
+        (when (= pso 1)
+          ;; Non-blocking async PSO compile in flight: skip this draw without blacklisting KEY.
+          (present-skip p 4)
+          (return-from present-pipeline 0))
         (when (= pso 0)
           (present-failed-pso-add key
                                   (gfx-ref g program 0 identity)

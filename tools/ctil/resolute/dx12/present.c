@@ -2107,7 +2107,8 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 	/* Start off-thread cold PSO compiler (stays synchronous/ordered in deterministic or concplan-inline mode). */
 	{
 		int pso_det = async_pso_mode_deterministic(mode, CTIL_N(setting)("ASYNC_PSO"));
-		(void)async_pso_start(&P.pso_q, pso_det);
+		int pso_threads = async_pso_parse_threads(CTIL_N(setting)("ASYNC_PSO_THREADS"));
+		(void)async_pso_start_n(&P.pso_q, pso_det, pso_threads);
 		CTIL_N(dx12_pso_q) = &P.pso_q;
 	}
 	{
