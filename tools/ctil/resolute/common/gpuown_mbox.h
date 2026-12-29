@@ -98,6 +98,7 @@ static struct {
 	gpuown_mbox_mtx_t mtx;
 	gpuown_mbox_cv_t slot_cv;
 	gpuown_mbox_cv_t done_cv;
+	gpuown_mbox_cv_t gpu_idle_cv;
 	uint8_t armed;
 	uint8_t gpu_busy;
 	uint8_t req_busy;
@@ -112,6 +113,7 @@ static struct {
 	uint32_t cur_write;
 } CTIL_N(gpuown_mbox) = {
 	GPUOWN_MBOX_MTX_INIT,
+	GPUOWN_MBOX_CV_INIT,
 	GPUOWN_MBOX_CV_INIT,
 	GPUOWN_MBOX_CV_INIT,
 	0, 0, 0, 0, 0,
@@ -131,6 +133,7 @@ void CTIL_N(host_gpuown_mbox_arm)(uint32_t unit_who, uint8_t on)
 		__atomic_store_n(&CTIL_N(gpuown_mbox).pending_flag, 0u, __ATOMIC_RELEASE);
 		gpuown_mbox_wake_all(&CTIL_N(gpuown_mbox).done_cv);
 		gpuown_mbox_wake_all(&CTIL_N(gpuown_mbox).slot_cv);
+		gpuown_mbox_wake_all(&CTIL_N(gpuown_mbox).gpu_idle_cv);
 	}
 	gpuown_mbox_unlock(&CTIL_N(gpuown_mbox).mtx);
 }
@@ -161,6 +164,7 @@ uint32_t CTIL_N(host_gpuown_mbox_leave_gpu)(void)
 		return 1u;
 	}
 	CTIL_N(gpuown_mbox).gpu_busy = 0u;
+	gpuown_mbox_wake_all(&CTIL_N(gpuown_mbox).gpu_idle_cv);
 	gpuown_mbox_unlock(&CTIL_N(gpuown_mbox).mtx);
 	CTIL_N(gpuown_gpu_depth) = 0u;
 	return 0u;
@@ -189,7 +193,7 @@ static inline void gpuown_mbox_wake_gpu(uint32_t who)
 uint32_t CTIL_N(host_gpuown_mbox_submit)(uint64_t pa, uint32_t is_write)
 {
 	uint8_t need_wake;
-	uint8_t released_sched = 0u;
+	uint8_t done, armed_now;
 	uint32_t wake_who;
 	uint32_t res;
 
@@ -202,29 +206,25 @@ uint32_t CTIL_N(host_gpuown_mbox_submit)(uint64_t pa, uint32_t is_write)
 		gpuown_mbox_unlock(&CTIL_N(gpuown_mbox).mtx);
 		return 2u;
 	}
-	/* Caller holds sched_lock while GPU is idle: GPU cannot enter maxwell-run without sched_lock,
-	 * so handle inline under gpu_busy=1 (and drain any queued faults on leave_gpu). */
-	if (sched_held && !CTIL_N(gpuown_mbox).gpu_busy) {
+	/* Caller holds sched_lock: NEVER drop sched_lock (would break caller's critical section).
+	 * Wait on gpu_idle_cv until the GPU finishes its unlocked turn (maxwell-run never takes
+	 * sched_lock before leave_gpu), then claim gpu_busy=1 and handle inline (3u). */
+	if (sched_held) {
+		while (CTIL_N(gpuown_mbox).gpu_busy && CTIL_N(gpuown_mbox).armed)
+			gpuown_mbox_wait(&CTIL_N(gpuown_mbox).gpu_idle_cv, &CTIL_N(gpuown_mbox).mtx);
+		if (!CTIL_N(gpuown_mbox).armed) {
+			gpuown_mbox_unlock(&CTIL_N(gpuown_mbox).mtx);
+			return 2u;
+		}
 		CTIL_N(gpuown_mbox).gpu_busy = 1u;
 		CTIL_N(gpuown_gpu_depth) = 1u;
 		gpuown_mbox_unlock(&CTIL_N(gpuown_mbox).mtx);
 		return 3u;
 	}
-	/* Caller holds sched_lock while GPU is busy: release sched_lock before blocking on slot_cv /
-	 * done_cv so the GPU thread can acquire sched_lock and drain the mailbox without deadlocking;
-	 * re-acquire sched_lock before returning to the faulting caller. */
-	if (sched_held) {
-		gpuown_mbox_unlock(&CTIL_N(gpuown_mbox).mtx);
-		CTIL_N(host_sched_unlock)();
-		released_sched = 1u;
-		gpuown_mbox_lock(&CTIL_N(gpuown_mbox).mtx);
-	}
 	while (CTIL_N(gpuown_mbox).req_busy && CTIL_N(gpuown_mbox).armed)
 		gpuown_mbox_wait(&CTIL_N(gpuown_mbox).slot_cv, &CTIL_N(gpuown_mbox).mtx);
 	if (!CTIL_N(gpuown_mbox).armed) {
 		gpuown_mbox_unlock(&CTIL_N(gpuown_mbox).mtx);
-		if (released_sched)
-			CTIL_N(host_sched_lock)();
 		return 2u;
 	}
 	CTIL_N(gpuown_mbox).req_busy = 1u;
@@ -252,12 +252,14 @@ uint32_t CTIL_N(host_gpuown_mbox_submit)(uint64_t pa, uint32_t is_write)
 			gpuown_mbox_lock(&CTIL_N(gpuown_mbox).mtx);
 		}
 	}
-	res = CTIL_N(gpuown_mbox).req_done ? CTIL_N(gpuown_mbox).req_result : 0u;
+	done = CTIL_N(gpuown_mbox).req_done;
+	armed_now = CTIL_N(gpuown_mbox).armed;
+	res = done ? CTIL_N(gpuown_mbox).req_result : 0u;
 	CTIL_N(gpuown_mbox).req_busy = 0u;
 	gpuown_mbox_wake_one(&CTIL_N(gpuown_mbox).slot_cv);
 	gpuown_mbox_unlock(&CTIL_N(gpuown_mbox).mtx);
-	if (released_sched)
-		CTIL_N(host_sched_lock)();
+	if (!done && !armed_now)
+		return 2u;
 	return res ? 1u : 0u;
 }
 #endif

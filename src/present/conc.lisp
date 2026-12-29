@@ -30,6 +30,10 @@
     #:+pconc-sync-vk-wait+ #:+pconc-sync-dx12-wait+ #:+pconc-sync-mtl-wait+
     #:+pconc-sync-gputrack-wait+ #:+pconc-sync-submit-drain+ #:+pconc-sync-pso-drain+
     #:+pconc-sync-count+ #:+pconc-max-spin-ns+
+    ;; shared fence-wait caller site IDs (0..15)
+    #:+pconc-wait-site-generic+ #:+pconc-wait-site-rt-read+ #:+pconc-wait-site-rt-batch+
+    #:+pconc-wait-site-teardown+ #:+pconc-wait-site-raster+ #:+pconc-wait-site-comp-wb+
+    #:+pconc-wait-site-comp-wb-sel+
     ;; runtime state & tables
     #:*pconc-table* #:*pconc-state* #:*pconc-initialized* #:*pconc-deterministic*
     #:*pconc-submit-exec* #:*pconc-pso-exec* #:*pconc-sw-exec*

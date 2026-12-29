@@ -96,20 +96,21 @@
      (host-sched-lock)
      (loop while (= *mb-stop* 0) do
        (cond
-         ;; C4 regression: hold gpu_busy=1 while acquiring sched_lock before draining mailbox,
-         ;; proving a faulting caller with sched_held=1 && gpu_busy=1 drops sched_lock before waiting.
+         ;; C4 regression: hold gpu_busy=1 WITHOUT taking sched_lock before leave_gpu (matching real
+         ;; maxwell-run), proving a faulting caller with sched_held=1 && gpu_busy=1 waits on gpu_idle_cv
+         ;; while keeping sched_lock held continuously, then lands inline (3u) once GPU leaves.
          ((= *mb-busy-req* 1)
           (setq *mb-busy-req* 2)
           (core:host-gpuown-mbox-enter-gpu)
           (setq *mb-busy-ready* 1)
           (host-sched-signal 4)
           (host-sched-unlock)
-          ;; Wait until main thread faults & queues into mailbox, then acquire sched_lock (would
-          ;; deadlock if main thread held sched_lock across done_cv!) and drain the mailbox.
-          (loop while (= (core:host-gpuown-mbox-pending-p) 0) do
-            (progn))
-          (host-sched-lock)
-          (host-sched-unlock)
+          ;; Brief unlocked GPU work delay (never taking sched_lock!), then leave_gpu wakes gpu_idle_cv.
+          (let ((acc 0))
+            (declare (type (unsigned-byte 32) acc))
+            (dotimes (k 50000)
+              (setq acc (core:wrap 32 (+ acc k))))
+            (when (= acc #xFFFFFFFF) (setq *mb-busy-req* 3)))
           (loop
             (mb-drain)
             (when (= (core:host-gpuown-mbox-leave-gpu) 0)

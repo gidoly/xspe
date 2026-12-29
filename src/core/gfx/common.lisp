@@ -11,6 +11,15 @@
 
 (in-package :present)
 
+;; Shared presenter fence-wait caller site IDs (0..15) reported by maybe-prof-wait across VK, DX12, and Metal
+(defconstant +pconc-wait-site-generic+     1 "present-gpu-wait (ZPASS, UMA, fallback)")
+(defconstant +pconc-wait-site-rt-read+     2 "single RT / image / depth-stencil readback")
+(defconstant +pconc-wait-site-rt-batch+    3 "coalesced RT (+ compute WB) readback flush")
+(defconstant +pconc-wait-site-teardown+    4 "presenter close / shader & pipeline retirement")
+(defconstant +pconc-wait-site-raster+      5 "raster / direct replay / helper compute wait")
+(defconstant +pconc-wait-site-comp-wb+    10 "full compute SSBO writeback flush")
+(defconstant +pconc-wait-site-comp-wb-sel+ 11 "selective/marked compute SSBO writeback flush")
+
 (defun present-mix (h v)
   "FNV-1a over 64-bit values"
   (declare (type (unsigned-byte 64) h v))

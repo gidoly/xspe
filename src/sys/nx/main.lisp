@@ -165,14 +165,28 @@
 (defmacro nx-say-hook-verify ()
   (when (build-has :hle) `(,(find-symbol "HOOK-VERIFY-SAY" "OS.HORIZON.NN"))))
 
-;; live GPU writeback page-trap gating (src/sys/nx/gpuwb.lisp), in builds with Vulkan or DX12 presenter
+;; live GPU writeback page-trap gating (src/sys/nx/gpuwb.lisp), in builds with Vulkan or DX12 presenter.
+;; Default ON only in safe configs (deterministic mode, or HLE with dedicated :gpu-thread and >1 host unit);
+;; stays OFF in LLE (:boot-direct), MLE (:gpu-thread off + :threads-host on), and 1-core HLE unless --gpuwb is given.
 (defmacro nx-apply-gpuwb ()
-  (let ((sym (and (find-package "DEV.GPU.NVGPU")
-                  (find-symbol "*MX-GPUOWN-TRAP-ENABLED*" "DEV.GPU.NVGPU"))))
-    (if sym
-        `(setq ,sym (if (= *opt-no-gpuwb* 1) 0 1))
-        '(when (= *opt-gpuwb* 1)
-           (say 0 "nx: --gpuwb: this build has no GPU writeback trap layer (requires Vulkan or DX12 presenter)")))))
+  (build-case
+   (:boot-direct nil)
+   (t
+    (let ((sym (and (find-package "DEV.GPU.NVGPU")
+                    (find-symbol "*MX-GPUOWN-TRAP-ENABLED*" "DEV.GPU.NVGPU")))
+          (cu-sym (and (find-package "SCHED")
+                       (find-symbol "SCHED-CONC-UNITS-DEFAULT-P" "SCHED"))))
+      (if sym
+          `(setq ,sym
+                 (cond
+                   ((= *opt-no-gpuwb* 1) 0)
+                   ((= *opt-gpuwb* 1) 1)
+                   ((machine-deterministic-p) 1)
+                   ,(if (and (build-has :gpu-thread) cu-sym)
+                        `(t (if (/= (,cu-sym) 0) 1 0))
+                        '(t 0))))
+          '(when (= *opt-gpuwb* 1)
+             (say 0 "nx: --gpuwb: this build has no GPU writeback trap layer (requires Vulkan or DX12 presenter)")))))))
 
 (defmacro nx-apply-uma ()
   (let ((sym (and (find-package "DEV.GPU.NVGPU")

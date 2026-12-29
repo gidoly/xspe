@@ -303,7 +303,7 @@
       (unless (= (pr-cb p) 0)
         (host-mtlp-frame-end 0))
       ;; UNVERIFIED on Apple Silicon HW: aligned teardown wait-site ID 4 with Vulkan/DX12.
-      (maybe-prof-wait 4 (host-mtlp-wait))
+      (maybe-prof-wait +pconc-wait-site-teardown+ (host-mtlp-wait))
       (dotimes (i (pr-pipe-count p))
         (host-mtlp-release (aref (pr-pipe-handle p) i)))
       (dotimes (k 3) (declare (ignore k)) (present-destroy-retired p))

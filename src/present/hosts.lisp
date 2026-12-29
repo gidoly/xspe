@@ -582,7 +582,7 @@
 ;; a front end's waits and occlusion queries, as neutral entries (src/sys/nx/gpudraw.lisp): over the calls above
 (defmacro present-gpu-wait ()
   "the GPU's work submitted so far, finished"
-  `(maybe-prof-wait 1 (host-vkp-wait)))
+  `(maybe-prof-wait +pconc-wait-site-generic+ (host-vkp-wait)))
 (defmacro present-query-count ()
   "the samples the occlusion queries counted since their clear"
   `(host-vkp-query-read))

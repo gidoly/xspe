@@ -2008,31 +2008,42 @@ static HANDLE alias_share(struct alias_range *table, unsigned *n, unsigned max, 
 			break;
 	if (i == max)
 		CTIL_TRAP_HOST("more ranges are from of an alias than the resolute's table holds (unix.h)", who);
-	sec = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE | SEC_RESERVE, (DWORD)(size >> 32),
-				 (DWORD)(size & 0xFFFFFFFFu), NULL);
-	if (!sec)
-		CTIL_TRAP_HOST("CreateFileMappingA of an alias failed", who);
-	tmp = (uint8_t *)MapViewOfFile(sec, FILE_MAP_WRITE, 0, 0, (SIZE_T)size);
-	if (!tmp) {
-		CloseHandle(sec);
-		CTIL_TRAP_HOST("MapViewOfFile of an alias failed", who);
-	}
-	/* Copy guest pages BEFORE entering wmem_watch_fault_begin() so any PAGE_NOACCESS fault on a
-	 * GPU-owned page can land via guard_fault -> gpuown_mbox without deadlocking wmem_watch_wait_no_faults(). */
-	for (k = 0; k < size; k += 4096u) {
-		const uint8_t *p = base + from + k;
-		if (page_is_committed_nonzero(p)) {
-			if (!VirtualAlloc(tmp + k, 4096u, MEM_COMMIT, PAGE_READWRITE)) {
-				UnmapViewOfFile(tmp);
-				CloseHandle(sec);
-				CTIL_TRAP_HOST("VirtualAlloc of an alias page failed", who);
-			}
-			memcpy(tmp + k, p, 4096u);
+	for (;;) {
+		sec = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE | SEC_RESERVE, (DWORD)(size >> 32),
+					 (DWORD)(size & 0xFFFFFFFFu), NULL);
+		if (!sec)
+			CTIL_TRAP_HOST("CreateFileMappingA of an alias failed", who);
+		tmp = (uint8_t *)MapViewOfFile(sec, FILE_MAP_WRITE, 0, 0, (SIZE_T)size);
+		if (!tmp) {
+			CloseHandle(sec);
+			CTIL_TRAP_HOST("MapViewOfFile of an alias failed", who);
 		}
+		/* Copy guest pages BEFORE entering wmem_watch_fault_begin() so any PAGE_NOACCESS fault on a
+		 * GPU-owned page can land via guard_fault -> gpuown_mbox without deadlocking wmem_watch_wait_no_faults(). */
+		for (k = 0; k < size; k += 4096u) {
+			const uint8_t *p = base + from + k;
+			if (page_is_committed_nonzero(p)) {
+				if (!VirtualAlloc(tmp + k, 4096u, MEM_COMMIT, PAGE_READWRITE)) {
+					UnmapViewOfFile(tmp);
+					CloseHandle(sec);
+					CTIL_TRAP_HOST("VirtualAlloc of an alias page failed", who);
+				}
+				memcpy(tmp + k, p, 4096u);
+			}
+		}
+		UnmapViewOfFile(tmp);
+		if (watch_remap) {
+			wmem_watch_fault_begin();
+			/* Close TOCTOU: if a page in [from, from + size) was re-guarded while copying,
+			 * drop fault_begin and retry so the newly guarded page faults and lands cleanly. */
+			if (wmem_noaccess_any(from >> 12, (from + size - 1u) >> 12)) {
+				wmem_watch_fault_end();
+				CloseHandle(sec);
+				continue;
+			}
+		}
+		break;
 	}
-	UnmapViewOfFile(tmp);
-	if (watch_remap)
-		wmem_watch_fault_begin();
 	alias_map_chunks(base, from, size, sec, 0, who);
 	if (i < *n)
 		CloseHandle(table[i].sec);
@@ -2137,16 +2148,15 @@ void CTIL_N(host_wmem_unalias)(uint64_t to, uint64_t size)
 	if (size == 0)
 		return;
 	wmem_check(to, size, "CTIL_N(host_wmem_unalias)");
-	wmem_watch_fault_begin();
 #if CTIL_SOFT_ALIAS
 	if (alias_use_soft()) {
 		wmem_soft_unalias(to, size);
 		if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u)
 			wmem_watch_note_write(to, size);
-		wmem_watch_fault_end();
 		return;
 	}
 #endif
+	wmem_watch_fault_begin();
 	alias_unmap_chunks(CTIL_N(wmem), to, size, "CTIL_N(host_wmem_unalias)");
 	if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u)
 		wmem_watch_note_write(to, size);

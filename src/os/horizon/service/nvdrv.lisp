@@ -542,6 +542,10 @@
                 (ipc-suspend-save me))
               (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
                     *nv-gpu-busy* 1)
+              (build-case (:gpu-thread
+                           (when (/= (sched-conc-units-default-p) 0)
+                             (core:host-gpuown-mbox-arm (unit-who +nv-gpu-unit+) 1)))
+                          (t nil))
               (core:host-gpuown-mbox-enter-gpu)
               (sched-host-unlock-step)
               (without-lock (machine)
@@ -2923,6 +2927,7 @@
 
 (defun nvdrv-reset ()
   (nv-gpu-wait-idle)
+  (core:host-gpuown-mbox-arm 0 0)
   (dotimes (fd nv-fds)
     (setf (aref *nvf-dev* fd) dev-none (aref *nvf-chan* fd) 0 (aref *nvf-h1x-ch* fd) 0
           (aref *nvev-reg* fd) 0 (aref *nvev-armed* fd) 0

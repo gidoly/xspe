@@ -681,7 +681,7 @@
       0
       (progn
         (present-flush *present*)
-        (maybe-prof-wait 5 (host-vkp-wait))
+        (maybe-prof-wait +pconc-wait-site-raster+ (host-vkp-wait))
         (vkr-sync-clear)
         (host-vkp-hash-rgb 0 (* w h)))))
 (defun present-raster-hash-later (image w h)
@@ -698,7 +698,7 @@
 (defun present-raster-hashes-settle ()
   "wait for every submitted frame so deferred hashes are ready"
   (present-flush *present*)
-  (maybe-prof-wait 5 (host-vkp-wait))
+  (maybe-prof-wait +pconc-wait-site-raster+ (host-vkp-wait))
   (vkr-sync-clear)
   nil)
 
@@ -714,7 +714,7 @@
       -1
       (progn
         (present-flush *present*)
-        (maybe-prof-wait 5 (host-vkp-wait-last))
+        (maybe-prof-wait +pconc-wait-site-raster+ (host-vkp-wait-last))
         (vkr-sync-clear)
         0)))
 
@@ -760,7 +760,7 @@
          (setq rc (host-vkp-raster-read 0 (* 2 lo) 1024 (* 2 span-pages) (* lo 8192)))
           (when (= rc 0)
            (present-flush *present*)
-           (maybe-prof-wait 5 (host-vkp-wait-last))
+           (maybe-prof-wait +pconc-wait-site-raster+ (host-vkp-wait-last))
            (vkr-sync-clear)
            (let ((t1 (host-vkp-now-ns)))
              (declare (type u64 t1))
@@ -769,7 +769,7 @@
          (setq rc (host-vkp-raster-read-runs *vkr-run-starts* *vkr-run-counts* nruns))
          (when (= rc 0)
            (present-flush *present*)
-           (maybe-prof-wait 5 (host-vkp-wait-last))
+           (maybe-prof-wait +pconc-wait-site-raster+ (host-vkp-wait-last))
            (vkr-sync-clear)
            (let ((t1 (host-vkp-now-ns)))
              (declare (type u64 t1))

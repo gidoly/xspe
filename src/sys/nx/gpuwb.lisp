@@ -728,6 +728,39 @@ owners are landed and unguarded before mx-before-read."
               (aref *mx-gpuown-snap-span* nsnap) 0)
         (setq nsnap (+ nsnap 1))))))
 
+(defconstant +mx-gpuown-landed-cap+ 16)
+(declaim (type (simple-array (unsigned-byte 64) (16)) *mx-gpuown-landed-lo* *mx-gpuown-landed-hi*)
+         (type (unsigned-byte 32) *mx-gpuown-landed-idx*))
+(defvar *mx-gpuown-landed-lo* (make-array +mx-gpuown-landed-cap+ :element-type '(unsigned-byte 64) :initial-element 0))
+(defvar *mx-gpuown-landed-hi* (make-array +mx-gpuown-landed-cap+ :element-type '(unsigned-byte 64) :initial-element 0))
+(defvar *mx-gpuown-landed-idx* 0)
+
+(defun mx-gpuown-note-landed (pa span)
+  "Record page-aligned recently-landed PA span so concurrent same-page faults retry cleanly."
+  (declare (type (unsigned-byte 64) pa span))
+  (when (> span 0)
+    (let* ((ps (mx-gpuown-page-size))
+           (pmask (logxor #xFFFFFFFFFFFFFFFF (- ps 1)))
+           (lo (logand pa pmask))
+           (hi (logand (wrap 64 (+ pa span (- ps 1))) pmask))
+           (k (logand *mx-gpuown-landed-idx* 15)))
+      (declare (type (unsigned-byte 64) ps pmask lo hi) (type (unsigned-byte 32) k))
+      (when (> hi lo)
+        (setf (aref *mx-gpuown-landed-lo* k) lo
+              (aref *mx-gpuown-landed-hi* k) hi
+              *mx-gpuown-landed-idx* (logand (+ k 1) 15)))))
+  nil)
+
+(defun mx-gpuown-recently-landed-p (ea)
+  "Return 1 if EA lies within a recently landed span, else 0."
+  (declare (type (unsigned-byte 64) ea))
+  (dotimes (k +mx-gpuown-landed-cap+ 0)
+    (let ((lo (aref *mx-gpuown-landed-lo* k))
+          (hi (aref *mx-gpuown-landed-hi* k)))
+      (declare (type (unsigned-byte 64) lo hi))
+      (when (and (> hi lo) (>= ea lo) (< ea hi))
+        (return-from mx-gpuown-recently-landed-p 1)))))
+
 (defun mx-gpuown-land (pa &optional (is-write 0))
   "Handle a CPU wide-memory landing at PA: transitively land all owners overlapping every host page
 of every landed owner's full span, unguard all landed pages, then force writeback from the snapshot.
@@ -764,8 +797,11 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
         (setq idx (+ idx 1)))
       ;; Unguard all landed spans (now guaranteed untrapped) before calling mx-before-read.
       (dotimes (i nsnap)
-        (mx-gpuown-unguard-span (aref *mx-gpuown-snap-base* i)
-                                (aref *mx-gpuown-snap-size* i)))
+        (let ((sb (aref *mx-gpuown-snap-base* i))
+              (ss (aref *mx-gpuown-snap-size* i)))
+          (declare (type (unsigned-byte 64) sb ss))
+          (mx-gpuown-unguard-span sb ss)
+          (mx-gpuown-note-landed sb ss)))
       (dotimes (i nsnap)
         (let ((gva (aref *mx-gpuown-snap-gva* i))
               (span (aref *mx-gpuown-snap-span* i)))
@@ -776,11 +812,23 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
 
 (declaim (notinline mx-gpuown-land mx-gpuown-mbox-drain))
 
+(defun mx-gpuown-land-or-raced (ea is-write)
+  "Land EA via mx-gpuown-land; if another thread already unguarded EA concurrently (no active owner
+   left and EA lies in a recently landed span), return 1 so the faulting instruction retries cleanly."
+  (declare (type (unsigned-byte 64) ea) (type (unsigned-byte 8) is-write))
+  (let ((r (mx-gpuown-land ea is-write)))
+    (declare (type (unsigned-byte 32) r))
+    (if (and (= r 0)
+             (= (core:gpuown-lookup core:*gpuown* ea 4) core:+gpuown-max+)
+             (/= (mx-gpuown-recently-landed-p ea) 0))
+        1
+        r)))
+
 (defun mx-gpuown-mbox-drain ()
   "Drain any pending guest-CPU wide-memory page fault posted to the GPU-thread mailbox."
   (loop while (/= (core:host-gpuown-mbox-take) 0) do
-    (let ((res (mx-gpuown-land (core:host-gpuown-mbox-pa)
-                               (core:host-gpuown-mbox-write))))
+    (let ((res (mx-gpuown-land-or-raced (core:host-gpuown-mbox-pa)
+                                        (core:host-gpuown-mbox-write))))
       (declare (type (unsigned-byte 32) res))
       (core:host-gpuown-mbox-reply res)))
   nil)
@@ -793,9 +841,9 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
            (let ((st (core:host-gpuown-mbox-submit ea 0)))
              (declare (type (unsigned-byte 32) st))
              (cond
-               ((= st 2) (mx-gpuown-land ea 0))
+               ((= st 2) (mx-gpuown-land-or-raced ea 0))
                ((= st 3)
-                (let ((r (mx-gpuown-land ea 0)))
+                (let ((r (mx-gpuown-land-or-raced ea 0)))
                   (declare (type (unsigned-byte 32) r))
                   (loop
                     (mx-gpuown-mbox-drain)

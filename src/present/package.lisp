@@ -82,6 +82,9 @@
     #:present-tex-format #:present-target-surface-format #:present-format-float-p #:present-format-d24s8-p
     #:present-format-d32fs8-p #:present-tex-host-bytes #:present-tex-host-transform #:present-readback-get
     #:present-unpack-color #:present-gpu-wait #:present-query-count #:present-query-clear #:present-query-room
+    #:+pconc-wait-site-generic+ #:+pconc-wait-site-rt-read+ #:+pconc-wait-site-rt-batch+
+    #:+pconc-wait-site-teardown+ #:+pconc-wait-site-raster+ #:+pconc-wait-site-comp-wb+
+    #:+pconc-wait-site-comp-wb-sel+
     #:present-query-mark #:present-query-mark-read #:present-query-marks-reset
     #:present-format-numeric-kind #:present-format-srgb-p #:present-format-is-srgb-p
     #:present-blit-needs-srgb-preserve-p #:present-format-compare-p #:present-vertex-format #:present-surface-format

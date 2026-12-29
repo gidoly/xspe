@@ -7573,67 +7573,78 @@ static int alias_share(struct alias_range *table, unsigned *n, unsigned max, uin
 	int fd;
 	uint8_t *view;
 	uint64_t k;
-	if (lock_watch)
-		pthread_mutex_lock(&wmem_watch_lock);
-	for (i = 0; i < *n; i++)
-		if (table[i].from <= from && size <= table[i].size && from - table[i].from <= table[i].size - size) {
-			*off = from - table[i].from;
-			if (lock_watch)
-				wmem_watch_fault_begin();
-			return table[i].fd;
-		}
-	for (i = 0; i < *n; i++)
-		if (table[i].from == from)
-			break;
-	if (i == max) {
+	for (;;) {
 		if (lock_watch)
-			pthread_mutex_unlock(&wmem_watch_lock);
-		CTIL_TRAP_HOST("more ranges are from of an alias than the resolute's table holds (unix.h)", who);
-	}
-	/* Release wmem_watch_lock (and keep wmem_watch_in_flight == 0) while copying guest pages so any
-	 * PROT_NONE fault on a GPU-owned page can land via guard_fault -> gpuown_mbox without deadlocking. */
-	if (lock_watch)
-		pthread_mutex_unlock(&wmem_watch_lock);
-	fd = anon_fd("xspe-alias");
-	if (fd < 0 || ftruncate(fd, (off_t)size) != 0)
-		CTIL_TRAP_HOST("memfd_create of an alias failed", who);
-#if defined(__linux__)
-	/* its size is fixed: a udmabuf of display memory in it wants F_SEAL_SHRINK [UDMABUF] [LNXFCNTL] */
-	fcntl(fd, 1033 /* F_ADD_SEALS */, 2 /* F_SEAL_SHRINK */);
-#endif
-	/* the bytes at from now, then the memory in their place. A page of zeros is not copied: the memory has
-	   zeros there already, and a page the guest never touched gets no memory */
-	view = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-	if (view == MAP_FAILED)
-		CTIL_TRAP_HOST("mmap of an alias failed", who);
-	for (k = 0; k < size; k += 4096) {
-		const uint8_t *p = alias_at(base, from + k);
-		unsigned j;
-		for (j = 0; j < 4096 && p[j] == 0; j++)
-			;
-		if (j < 4096)
-			memcpy(view + k, p, 4096);
-	}
-	munmap(view, size);
-	if (lock_watch) {
-		pthread_mutex_lock(&wmem_watch_lock);
+			pthread_mutex_lock(&wmem_watch_lock);
 		for (i = 0; i < *n; i++)
-			if (table[i].from <= from && size <= table[i].size &&
-			    from - table[i].from <= table[i].size - size) {
-				close(fd);
+			if (table[i].from <= from && size <= table[i].size && from - table[i].from <= table[i].size - size) {
 				*off = from - table[i].from;
-				wmem_watch_fault_begin();
+				if (lock_watch)
+					wmem_watch_fault_begin();
 				return table[i].fd;
 			}
 		for (i = 0; i < *n; i++)
 			if (table[i].from == from)
 				break;
 		if (i == max) {
-			close(fd);
-			pthread_mutex_unlock(&wmem_watch_lock);
+			if (lock_watch)
+				pthread_mutex_unlock(&wmem_watch_lock);
 			CTIL_TRAP_HOST("more ranges are from of an alias than the resolute's table holds (unix.h)", who);
 		}
-		wmem_watch_fault_begin();
+		/* Release wmem_watch_lock (and keep wmem_watch_in_flight == 0) while copying guest pages so any
+		 * PROT_NONE fault on a GPU-owned page can land via guard_fault -> gpuown_mbox without deadlocking. */
+		if (lock_watch)
+			pthread_mutex_unlock(&wmem_watch_lock);
+		fd = anon_fd("xspe-alias");
+		if (fd < 0 || ftruncate(fd, (off_t)size) != 0)
+			CTIL_TRAP_HOST("memfd_create of an alias failed", who);
+#if defined(__linux__)
+		/* its size is fixed: a udmabuf of display memory in it wants F_SEAL_SHRINK [UDMABUF] [LNXFCNTL] */
+		fcntl(fd, 1033 /* F_ADD_SEALS */, 2 /* F_SEAL_SHRINK */);
+#endif
+		/* the bytes at from now, then the memory in their place. A page of zeros is not copied: the memory has
+		   zeros there already, and a page the guest never touched gets no memory */
+		view = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+		if (view == MAP_FAILED)
+			CTIL_TRAP_HOST("mmap of an alias failed", who);
+		for (k = 0; k < size; k += 4096) {
+			const uint8_t *p = alias_at(base, from + k);
+			unsigned j;
+			for (j = 0; j < 4096 && p[j] == 0; j++)
+				;
+			if (j < 4096)
+				memcpy(view + k, p, 4096);
+		}
+		munmap(view, size);
+		if (lock_watch) {
+			pthread_mutex_lock(&wmem_watch_lock);
+			for (i = 0; i < *n; i++)
+				if (table[i].from <= from && size <= table[i].size &&
+				    from - table[i].from <= table[i].size - size) {
+					close(fd);
+					*off = from - table[i].from;
+					wmem_watch_fault_begin();
+					return table[i].fd;
+				}
+			for (i = 0; i < *n; i++)
+				if (table[i].from == from)
+					break;
+			if (i == max) {
+				close(fd);
+				pthread_mutex_unlock(&wmem_watch_lock);
+				CTIL_TRAP_HOST("more ranges are from of an alias than the resolute's table holds (unix.h)", who);
+			}
+			wmem_watch_fault_begin();
+			/* Close TOCTOU: if a page in [from, from + size) was re-guarded while copying,
+			 * drop watch lock/fault_begin and retry so the newly guarded page faults and lands cleanly. */
+			if (wmem_noaccess_any(from >> 12, (from + size - 1u) >> 12)) {
+				wmem_watch_fault_end();
+				pthread_mutex_unlock(&wmem_watch_lock);
+				close(fd);
+				continue;
+			}
+		}
+		break;
 	}
 	if (mmap(alias_at(base, from), size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED)
 		CTIL_TRAP_HOST("mmap of an alias failed", who);
@@ -7717,11 +7728,9 @@ void CTIL_N(host_wmem_unalias)(uint64_t to, uint64_t size)
 	wmem_check(to, size, "CTIL_N(host_wmem_unalias)");
 #if CTIL_SOFT_ALIAS
 	if (alias_use_soft()) {
-		wmem_watch_fault_begin();
 		wmem_soft_unalias(to, size);
 		if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u)
 			wmem_watch_note_write(to, size);
-		wmem_watch_fault_end();
 		return;
 	}
 #endif

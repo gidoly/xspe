@@ -87,6 +87,9 @@
     #:*rtcache-evict-slots* #:*rtcache-evict-imgs* #:*rtcache-evict-addrs*
     #:present-tkind-lookup #:present-tkind-store
     #:tcx-bumped #:tcx-skipped
+    #:+pconc-wait-site-generic+ #:+pconc-wait-site-rt-read+ #:+pconc-wait-site-rt-batch+
+    #:+pconc-wait-site-teardown+ #:+pconc-wait-site-raster+ #:+pconc-wait-site-comp-wb+
+    #:+pconc-wait-site-comp-wb-sel+
     ;; Metal device layer (mtlhosts.lisp, tools/ctil/resolute/metal/present.m)
     #:host-mtlp-open #:host-mtlp-close #:host-mtlp-device #:host-mtlp-queue #:host-mtlp-residency-set
     #:host-mtlp-binary-archive #:host-mtlp-poll #:host-mtlp-title #:host-mtlp-title-fact
