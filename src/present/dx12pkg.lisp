@@ -134,6 +134,7 @@
     #:present-dx12-build-gfx-root-sig #:present-dx12-gpu-teardown #:present-dx12-dispatch-uav
     #:present-compute-dispatch #:present-dx12-compact-ssbo #:present-dx12-stage-ssbos #:present-dx12-flush-win-wb #:present-ssbo-staging-p
     #:present-uav-bind #:present-uavs-unbind #:present-dx12-storage-format #:*present-gfx-uav-mask* #:host-dx12p-gfx-bind-uavs
+    #:present-uav-srv-resolve #:present-dx12-uav-snapshot #:present-dx12-snap-used-reset
     #:present-mesh-supported #:present-mesh-pipeline #:present-mesh-pipeline-free #:present-draw-mesh-tasks
     #:present-dx12-expand-topology-p
     #:+idxrepack-widen8+ #:+idxrepack-restart16+ #:+idxrepack-restart32+ #:+idxrepack-quads+ #:+idxrepack-restride+
@@ -243,7 +244,7 @@
     #:host-dx12p-texture #:host-dx12p-image-handle #:host-dx12p-image-free #:host-dx12p-image-use
     #:host-dx12p-texture-copy #:host-dx12p-texture-copy-box #:host-dx12p-copy-image-rect #:host-dx12p-blit-image-rect
     #:present-copy-image-rect
-    #:host-dx12p-copy-image-slice #:host-dx12p-copy-image-mip #:host-dx12p-tex-stage-used
+    #:host-dx12p-copy-image-slice #:host-dx12p-copy-image-mip #:host-dx12p-image-geom #:host-dx12p-copy-image-all #:host-dx12p-tex-stage-used
     #:host-dx12p-tex-cpu-begin #:host-dx12p-tex-cpu-end #:host-dx12p-detile-pso #:host-dx12p-detile-dispatch-to-tex
     #:host-dx12p-detile-dispatch-ssbo
     #:host-dx12p-texdec-init-pool #:host-dx12p-texdec-dispatch-to-tex

@@ -1137,6 +1137,22 @@ if(WIN32)
     target_link_libraries(present_dx12_cmd_root_guard PRIVATE d3d12 dxgi dxguid)
     add_test(NAME present_dx12_cmd_root_guard COMMAND present_dx12_cmd_root_guard --dx12-debug 1)
     set_tests_properties(present_dx12_cmd_root_guard PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
+    add_executable(present_dx12_uav_srv_snap
+        ${present_t}/dx12_uav_srv_snap.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32/win32.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/dx12/dx12.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/dx12/present.c)
+    target_compile_definitions(present_dx12_uav_srv_snap PRIVATE
+        CTIL_PREFIX=${XSPE_PREFIX} "CTIL_ENV_PREFIX=\"${XSPE_ENV_PREFIX}_\"")
+    target_include_directories(present_dx12_uav_srv_snap PRIVATE
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/dx12)
+    target_compile_options(present_dx12_uav_srv_snap PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    target_link_libraries(present_dx12_uav_srv_snap PRIVATE d3d12 dxgi dxguid)
+    add_test(NAME present_dx12_uav_srv_snap COMMAND present_dx12_uav_srv_snap --dx12-debug 1)
+    set_tests_properties(present_dx12_uav_srv_snap PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
 endif()
 add_executable(present_dx12_d24_wb ${present_t}/dx12_d24_wb.c)
 target_compile_definitions(present_dx12_d24_wb PRIVATE

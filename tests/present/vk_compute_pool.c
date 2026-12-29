@@ -111,6 +111,30 @@ void CTIL_N(main)(void)
 		CHECK(CTIL_N(host_vkp_frame_end)(0) >= 0);
 	}
 
+	/* 3. SRV+UAV snapshot: host_vkp_image_geom + host_vkp_copy_image_all (all mips/layers + exact layouts). */
+	{
+		uint32_t geom[7];
+		uint32_t src_uav = CTIL_N(host_vkp_texture)(16u, 16u, 1u, 2u, 2u, (uint32_t)VK_FORMAT_R8G8B8A8_UNORM, 0u);
+		uint32_t dst_snap;
+		CHECK(src_uav != 0u);
+		CHECK(CTIL_N(host_vkp_image_geom)(src_uav, geom) == 1u);
+		CHECK(geom[0] == 16u && geom[1] == 16u && geom[2] == 1u &&
+		      geom[3] == 2u && geom[4] == 2u && geom[5] == (uint32_t)VK_FORMAT_R8G8B8A8_UNORM);
+		dst_snap = CTIL_N(host_vkp_texture)(geom[0], geom[1], geom[2], geom[3], geom[4], geom[5], geom[6]);
+		CHECK(dst_snap != 0u);
+		CTIL_N(host_vkp_image_use)(src_uav, 1u);
+		CHECK(CTIL_N(host_vkp_copy_image_all)(dst_snap, src_uav) == 1u);
+		CHECK(P.img[dst_snap - 1u].layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		CHECK(P.img[src_uav - 1u].layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		CTIL_N(host_vkp_image_use)(src_uav, 4u);
+		CHECK(CTIL_N(host_vkp_copy_image_all)(dst_snap, src_uav) == 1u);
+		CHECK(P.img[dst_snap - 1u].layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		CHECK(P.img[src_uav - 1u].layout == VK_IMAGE_LAYOUT_GENERAL);
+		CHECK(CTIL_N(host_vkp_frame_end)(0) >= 0);
+		CTIL_N(host_vkp_image_free)(dst_snap);
+		CTIL_N(host_vkp_image_free)(src_uav);
+	}
+
 	vkp_wait_slot_submit(0);
 	vkp_wait_slot_submit(1);
 	device_wait_idle();

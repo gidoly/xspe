@@ -382,6 +382,18 @@
   (present-ref-trace "copy-image-mip" dst dst-level src width height)
   1)
 
+(defhost host-vkp-image-geom ((image u32) (out (simple-array (unsigned-byte 32) (7)))) u32
+  (if (= image 0)
+      0
+      (progn
+        (setf (aref out 0) 16 (aref out 1) 16 (aref out 2) 1
+              (aref out 3) 1 (aref out 4) 1 (aref out 5) 37 (aref out 6) 0)
+        1)))
+
+(defhost host-vkp-copy-image-all ((dst u32) (src u32)) u32
+  (present-ref-trace "copy-image-all" dst src)
+  (if (or (= dst 0) (= src 0) (= dst src)) 0 1))
+
 (defhost host-vkp-blit-image-rect ((dst u32) (src u32) (dx u32) (dy u32) (dw u32) (dh u32)
                                    (sx u32) (sy u32) (sw u32) (sh u32) (dst-layer u32) (src-layer u32)
                                    (linear u8)) u32

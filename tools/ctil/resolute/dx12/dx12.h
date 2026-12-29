@@ -777,6 +777,8 @@ void CTIL_N(host_dx12p_copy_image_slice)(uint32_t dst_image, uint32_t dst_layer,
 	uint32_t width, uint32_t height);
 uint32_t CTIL_N(host_dx12p_copy_image_mip)(uint32_t dst_image, uint32_t dst_level, uint32_t src_image,
 	uint32_t width, uint32_t height);
+uint32_t CTIL_N(host_dx12p_image_geom)(uint32_t image, uint32_t *out);
+uint32_t CTIL_N(host_dx12p_copy_image_all)(uint32_t dst_image, uint32_t src_image);
 uint32_t CTIL_N(host_dx12p_tex_stage_used)(void);
 void CTIL_N(host_dx12p_tex_cpu_begin)(uint32_t offset, uint32_t bytes);
 void CTIL_N(host_dx12p_tex_cpu_end)(void);

@@ -4390,6 +4390,70 @@ static uint32_t dx12p_uncomp_bpp(DXGI_FORMAT fmt)
 	}
 }
 
+uint32_t CTIL_N(host_dx12p_image_geom)(uint32_t image, uint32_t *out)
+{
+	struct dx12p_target *t;
+	if (!P.open || !out || image == 0u || image > P.nimg || !P.img[image - 1u].res)
+		return 0u;
+	t = &P.img[image - 1u];
+	out[0] = t->w;
+	out[1] = t->h;
+	out[2] = t->d ? t->d : 1u;
+	out[3] = t->layers ? t->layers : 1u;
+	out[4] = t->levels ? t->levels : 1u;
+	out[5] = (uint32_t)t->fmt;
+	out[6] = t->flags & 6u;
+	return 1u;
+}
+
+uint32_t CTIL_N(host_dx12p_copy_image_all)(uint32_t dst_image, uint32_t src_image)
+{
+	struct dx12p_target *dst, *src;
+	uint32_t sd, dd, slayers, dlayers, slevels, dlevels;
+	D3D12_RESOURCE_STATES dst_srv_state;
+	if (!P.open || dst_image == 0u || dst_image > P.nimg || src_image == 0u || src_image > P.nimg ||
+	    dst_image == src_image)
+		return 0u;
+	dst = &P.img[dst_image - 1u];
+	src = &P.img[src_image - 1u];
+	if (!dst->res || !src->res || !src->has_uav)
+		return 0u;
+	sd = src->d ? src->d : 1u;
+	dd = dst->d ? dst->d : 1u;
+	slayers = src->layers ? src->layers : 1u;
+	dlayers = dst->layers ? dst->layers : 1u;
+	slevels = src->levels ? src->levels : 1u;
+	dlevels = dst->levels ? dst->levels : 1u;
+	if (dst->w != src->w || dst->h != src->h || dd != sd || dlayers != slayers || dlevels != slevels ||
+	    dst->fmt != src->fmt || dst->is_depth != src->is_depth || (dst->flags & 6u) != (src->flags & 6u))
+		return 0u;
+	CTIL_N(dx12_cmd_lock)();
+	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	if (!P.cl) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	transition_target(src, D3D12_RESOURCE_STATE_COPY_SOURCE);
+	transition_target(dst, D3D12_RESOURCE_STATE_COPY_DEST);
+	flush_pending_barriers();
+	ID3D12GraphicsCommandList_CopyResource(P.cl, dst->res, src->res);
+	dst->used = 1;
+	src->used = 1;
+	dst->needs_discard = 0u;
+	dst_srv_state = dst->is_depth
+		? (D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
+		   D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)
+		: (D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+	transition_target(dst, dst_srv_state);
+	transition_target(src, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	flush_pending_barriers();
+	CTIL_N(dx12_cmd_unlock)();
+	return 1u;
+}
+
 uint32_t CTIL_N(host_dx12p_copy_image_mip)(uint32_t dst_image, uint32_t dst_level, uint32_t src_image,
 	uint32_t width, uint32_t height)
 {

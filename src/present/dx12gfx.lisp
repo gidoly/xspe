@@ -18,26 +18,12 @@
                     (intern (symbol-name (second gf)) :isa.dx12)))
             fields)))
 
-(defmacro +dx12-snap-cap+ () (build-value :present-snaps 16))
-(defmacro +dx12-snap-mask+ () (- (build-value :present-snaps 16) 1))
-
 (defmacro define-dx12gfx-struct ()
-  (let ((ns (build-value :present-snaps 16)))
-    `(defstruct (dx12gfx (:include replay) (:conc-name dgx-))
-       (gfx (make-gfx) :type gfx)
-       (clear-serial 0 :type u32) (draw-serial 0 :type u32) (pso-dirty 1 :type u1)
-       (color-img 0 :type u32) (depth-img 0 :type u32)
-       (root-sig 0 :type u64) (saved-root-sig 0 :type u64) (last-image 0 :type u32)
-       (snap-src (make-array ,ns :element-type 'u32 :initial-element 0) :type (simple-array u32 (,ns)))
-       (snap-dst (make-array ,ns :element-type 'u32 :initial-element 0) :type (simple-array u32 (,ns)))
-       (snap-w   (make-array ,ns :element-type 'u32 :initial-element 0) :type (simple-array u32 (,ns)))
-       (snap-h   (make-array ,ns :element-type 'u32 :initial-element 0) :type (simple-array u32 (,ns)))
-       (snap-layers (make-array ,ns :element-type 'u32 :initial-element 0) :type (simple-array u32 (,ns)))
-       (snap-levels (make-array ,ns :element-type 'u32 :initial-element 0) :type (simple-array u32 (,ns)))
-       (snap-fmt (make-array ,ns :element-type 'u32 :initial-element 0) :type (simple-array u32 (,ns)))
-       (snap-gen (make-array ,ns :element-type 'u64 :initial-element 0) :type (simple-array u64 (,ns)))
-       (snap-used 0 :type u64)
-       (snap-next 0 :type u32))))
+  `(defstruct (dx12gfx (:include replay) (:conc-name dgx-))
+     (gfx (make-gfx) :type gfx)
+     (clear-serial 0 :type u32) (draw-serial 0 :type u32) (pso-dirty 1 :type u1)
+     (color-img 0 :type u32) (depth-img 0 :type u32)
+     (root-sig 0 :type u64) (saved-root-sig 0 :type u64) (last-image 0 :type u32)))
 (define-dx12gfx-struct)
 
 (declaim (type dx12gfx *dx12gfx*))
@@ -51,12 +37,7 @@
   (setf (pc-vb-count (dgx-pc s)) 0
         (dgx-clear-serial s) 0 (dgx-draw-serial s) 0 (dgx-pso-dirty s) 1
         (dgx-color-img s) 0 (dgx-depth-img s) 0 (dgx-last-image s) 0)
-  (dotimes (i (+dx12-snap-cap+))
-    (setf (aref (dgx-snap-src s) i) 0 (aref (dgx-snap-dst s) i) 0
-          (aref (dgx-snap-w s) i) 0 (aref (dgx-snap-h s) i) 0
-          (aref (dgx-snap-layers s) i) 0 (aref (dgx-snap-levels s) i) 0
-          (aref (dgx-snap-fmt s) i) 0 (aref (dgx-snap-gen s) i) 0))
-  (setf (dgx-snap-used s) 0 (dgx-snap-next s) 0)
+  (present-dx12-snaps-reset)
   0)
 
 (defun present-dx12gfx-open-root-sig (p cb-banks tex-units &optional (s *dx12gfx*))
@@ -76,79 +57,19 @@
   (present-wait 4)
   (pair-cache-close (dgx-pc s) p)
   (replay-reset s (pr-device p))
-  (dotimes (i (+dx12-snap-cap+))
-    (let ((d (aref (dgx-snap-dst s) i)))
-      (declare (type u32 d))
-      (when (/= d 0)
-        (present-dx12-image-free d)
-        (setf (aref (dgx-snap-src s) i) 0 (aref (dgx-snap-dst s) i) 0
-              (aref (dgx-snap-w s) i) 0 (aref (dgx-snap-h s) i) 0
-              (aref (dgx-snap-layers s) i) 0 (aref (dgx-snap-levels s) i) 0
-              (aref (dgx-snap-fmt s) i) 0
-              (aref (dgx-snap-gen s) i) 0))))
-  (setf (dgx-snap-next s) 0 (dgx-snap-used s) 0)
+  (present-dx12-snaps-close)
   (present-dx12-gpu-teardown p (dgx-root-sig s) (dgx-saved-root-sig s))
   (setf (dgx-last-image s) 0 (dgx-root-sig s) 0 (dgx-saved-root-sig s) 0) 0)
 
 (defun present-dx12gfx-rt-snapshot-slot (rt w h layers levels dxf s)
-  "Find or allocate a reusable GPU snapshot/array/mipchain texture slot in S for (RT, W, H, LAYERS, LEVELS, DXF) -> (values dst slot)."
-  (declare (type u32 rt w h layers levels dxf) (type dx12gfx s))
-  (when (or (= rt 0) (= w 0) (= h 0) (= layers 0) (= levels 0) (= dxf 0))
-    (return-from present-dx12gfx-rt-snapshot-slot (values 0 (+dx12-snap-cap+))))
-  (let ((slot (+dx12-snap-cap+))
-        (dst 0))
-    (declare (type u32 slot dst))
-    (dotimes (i (+dx12-snap-cap+))
-      (when (and (= (aref (dgx-snap-src s) i) rt)
-                 (= (aref (dgx-snap-w s) i) w)
-                 (= (aref (dgx-snap-h s) i) h)
-                 (= (aref (dgx-snap-layers s) i) layers)
-                 (= (aref (dgx-snap-levels s) i) levels)
-                 (= (aref (dgx-snap-fmt s) i) dxf)
-                 (/= (aref (dgx-snap-dst s) i) 0))
-        (setq slot i dst (aref (dgx-snap-dst s) i))
-        (return)))
-    (when (= dst 0)
-      ;; An earlier unit may already hold the next victim's SRV.
-      (dotimes (i (+dx12-snap-cap+))
-        (let ((candidate (logand (+ (dgx-snap-next s) i) (+dx12-snap-mask+))))
-          (declare (type u32 candidate))
-          (unless (logbitp candidate (dgx-snap-used s))
-            (setq slot candidate)
-            (return))))
-      (when (= slot (+dx12-snap-cap+)) (return-from present-dx12gfx-rt-snapshot-slot (values 0 (+dx12-snap-cap+))))
-      (setf (dgx-snap-next s) (logand (+ slot 1) (+dx12-snap-mask+)))
-      (let ((old (aref (dgx-snap-dst s) slot)))
-        (declare (type u32 old))
-        (when (/= old 0)
-          (present-srvs-drop old)
-          (present-target-free old)))
-      (setq dst (present-dx12-bump-image-gen (host-dx12p-texture w h 1 layers levels dxf 0)))
-      (setf (aref (dgx-snap-src s) slot) (if (/= dst 0) rt 0)
-            (aref (dgx-snap-dst s) slot) dst
-            (aref (dgx-snap-w s) slot) w
-            (aref (dgx-snap-h s) slot) h
-            (aref (dgx-snap-layers s) slot) layers
-            (aref (dgx-snap-levels s) slot) levels
-            (aref (dgx-snap-fmt s) slot) dxf
-            (aref (dgx-snap-gen s) slot) 0)
-      (when (= dst 0)
-        (return-from present-dx12gfx-rt-snapshot-slot (values 0 (+dx12-snap-cap+)))))
-    (setf (dgx-snap-used s) (logior (dgx-snap-used s) (ash 1 slot)))
-    (values dst slot)))
+  "Find or allocate a reusable GPU snapshot/array/mipchain texture slot for (RT, W, H, LAYERS, LEVELS, DXF) -> (values dst slot)."
+  (declare (type u32 rt w h layers levels dxf) (type dx12gfx s) (ignore s) (values u32 u32))
+  (present-dx12-snap-slot rt w h 1 layers levels dxf 0))
 
 (defun present-dx12gfx-snap-invalidate-rt (rt &optional (s *dx12gfx*))
   "Invalidate cached snapshot slots referencing evicted RT image RT (and clear gen on multi-layer/multi-mip slots)."
-  (declare (type u32 rt) (type dx12gfx s))
-  (when (/= rt 0)
-    (dotimes (i (+dx12-snap-cap+))
-      (cond ((= (aref (dgx-snap-src s) i) rt)
-             (setf (aref (dgx-snap-src s) i) 0
-                   (aref (dgx-snap-gen s) i) 0))
-            ((or (> (aref (dgx-snap-layers s) i) 1)
-                 (> (aref (dgx-snap-levels s) i) 1))
-             (setf (aref (dgx-snap-gen s) i) 0)))))
-  nil)
+  (declare (type u32 rt) (type dx12gfx s) (ignore s))
+  (present-dx12-snap-invalidate rt))
 
 (defun present-dx12gfx-rt-snapshot (rt w h dxf &optional (s *dx12gfx*) (gen 0))
   "Copy render target RT (W x H, format DXF) into a reusable GPU snapshot image for shader reads -> image or 0.
@@ -157,9 +78,10 @@
   (multiple-value-bind (dst slot) (present-dx12gfx-rt-snapshot-slot rt w h 1 1 dxf s)
     (declare (type u32 dst slot))
     (when (= dst 0) (return-from present-dx12gfx-rt-snapshot 0))
-    (when (or (= gen 0) (/= (aref (dgx-snap-gen s) slot) gen))
-      (host-dx12p-copy-image-rect dst rt 0 0 w h)
-      (setf (aref (dgx-snap-gen s) slot) gen))
+    (let ((c *present-units*))
+      (when (or (= gen 0) (/= (aref (pu-snap-gen c) slot) gen))
+        (host-dx12p-copy-image-rect dst rt 0 0 w h)
+        (setf (aref (pu-snap-gen c) slot) gen)))
     (host-dx12p-image-use dst 1)
     dst))
 
@@ -244,7 +166,7 @@
                                        (setq gh (logxor (wrap 64 (* gh #x100000001B3)) (the u64 rtm)))
                                        (setq gh (logxor (wrap 64 (* gh #x100000001B3)) (rtcache-snap-gen rtm (rtcache-attached-p gfx rtm nil)))))))))))
                          (when (= gh 0) (setq gh 1))
-                         (when (/= (aref (dgx-snap-gen s) slot) gh)
+                         (when (/= (aref (pu-snap-gen *present-units*) slot) gh)
                            (dotimes (sl layers)
                              (let ((sbase (wrap 64 (+ gva (* sl layer-stride)))))
                                (declare (type u64 sbase))
@@ -261,7 +183,7 @@
                                          (if (and (= eff-levels 1) (not is-cube))
                                              (host-dx12p-copy-image-slice dst sl rtm lw lh)
                                              (host-dx12p-copy-image-mip dst (logior lv (ash sl 8)) rtm lw lh)))))))))
-                           (setf (aref (dgx-snap-gen s) slot) gh)))
+                           (setf (aref (pu-snap-gen *present-units*) slot) gh)))
                        (host-dx12p-image-use dst 1)
                        (return-from present-dx12gfx-rt-lookup dst))))))))))))
   0)
@@ -774,7 +696,7 @@
        (let ((,v0 ,e0) (,v1 ,e1) (,v4 ,(or e4 '(present:+progs-entries+))) (,none (present:+progs-entries+)))
          (declare (type (unsigned-byte 32) ,v0 ,v1 ,v4 ,none))
          (present:present-units-unbind)
-         (setf (dgx-snap-used *dx12gfx*) 0)
+         (present:present-dx12-snap-used-reset)
          (dotimes (u ,n 0)
            (let* ((w0 (if (< ,v0 ,none) (present:progs-unit ,v0 u) #xFFFFFFFF)) (vs-p (/= w0 #xFFFFFFFF))
                   (w4 (if (< ,v4 ,none) (present:progs-unit ,v4 u) #xFFFFFFFF)) (gs-p (/= w4 #xFFFFFFFF))

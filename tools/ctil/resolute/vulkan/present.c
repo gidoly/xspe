@@ -7194,6 +7194,93 @@ static uint32_t vkp_uncomp_bpp(uint32_t fmt)
 	}
 }
 
+uint32_t CTIL_N(host_vkp_image_geom)(uint32_t image, uint32_t *out)
+{
+	struct target *t;
+	if (!P.open || !out || image == 0u || image > P.nimg || !P.img[image - 1u].image)
+		return 0u;
+	t = &P.img[image - 1u];
+	out[0] = t->width;
+	out[1] = t->height;
+	out[2] = t->extent ? t->extent : 1u;
+	out[3] = t->layers ? t->layers : 1u;
+	out[4] = t->levels ? t->levels : 1u;
+	out[5] = t->format;
+	out[6] = t->flags & 7u;
+	return 1u;
+}
+
+uint32_t CTIL_N(host_vkp_copy_image_all)(uint32_t dst, uint32_t src)
+{
+	struct target *s, *d;
+	uint32_t sd, dd, slayers, dlayers, slevels, dlevels, lv;
+	VkImageAspectFlags aspect;
+	VkImageLayout prev_src;
+	VkImageCopy regions[16];
+	uint32_t nreg = 0u;
+	if (!P.open || src == 0u || src > P.nimg || !P.img[src - 1u].image ||
+	    dst == 0u || dst > P.nimg || !P.img[dst - 1u].image || src == dst)
+		return 0u;
+	s = &P.img[src - 1u];
+	d = &P.img[dst - 1u];
+	sd = s->extent ? s->extent : 1u;
+	dd = d->extent ? d->extent : 1u;
+	slayers = s->layers ? s->layers : 1u;
+	dlayers = d->layers ? d->layers : 1u;
+	slevels = s->levels ? s->levels : 1u;
+	dlevels = d->levels ? d->levels : 1u;
+	if (s->width != d->width || s->height != d->height || sd != dd || slayers != dlayers ||
+	    slevels != dlevels || s->depth != d->depth || s->format != d->format || (s->flags & 3u) != (d->flags & 3u))
+		return 0u;
+	if (!P.recording)
+		CTIL_N(host_vkp_frame_begin)();
+	if (!P.recording)
+		return 0u;
+	prev_src = s->layout;
+	CTIL_N(host_vkp_image_use)(src, 2u);
+	CTIL_N(host_vkp_image_use)(dst, 3u);
+	flush_img_barriers(P.cb[P.slot]);
+	aspect = s->depth ? ((s->format == VK_FORMAT_D24_UNORM_S8_UINT ||
+			      s->format == VK_FORMAT_D32_SFLOAT_S8_UINT ||
+			      s->format == VK_FORMAT_D16_UNORM_S8_UINT)
+				     ? (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
+				     : VK_IMAGE_ASPECT_DEPTH_BIT)
+			  : VK_IMAGE_ASPECT_COLOR_BIT;
+	for (lv = 0u; lv < slevels; lv++) {
+		VkImageCopy *c = &regions[nreg++];
+		uint32_t mw = s->width >> lv;
+		uint32_t mh = s->height >> lv;
+		uint32_t md = sd >> lv;
+		memset(c, 0, sizeof *c);
+		c->srcSubresource.aspectMask = aspect;
+		c->srcSubresource.mipLevel = lv;
+		c->srcSubresource.baseArrayLayer = 0u;
+		c->srcSubresource.layerCount = slayers;
+		c->dstSubresource.aspectMask = aspect;
+		c->dstSubresource.mipLevel = lv;
+		c->dstSubresource.baseArrayLayer = 0u;
+		c->dstSubresource.layerCount = slayers;
+		c->extent.width = mw ? mw : 1u;
+		c->extent.height = mh ? mh : 1u;
+		c->extent.depth = md ? md : 1u;
+		if (nreg == 16u || lv + 1u == slevels) {
+			vkCmdCopyImage(P.cb[P.slot], s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, d->image,
+				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, nreg, regions);
+			nreg = 0u;
+		}
+	}
+	CTIL_N(host_vkp_image_use)(dst, 1u);
+	if (prev_src == VK_IMAGE_LAYOUT_UNDEFINED || prev_src == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL ||
+	    prev_src == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) {
+		CTIL_N(host_vkp_image_use)(src, 1u);
+	} else if (prev_src != s->layout) {
+		barrier(P.cb[P.slot], s->image, s->format, s->layout, prev_src);
+		s->layout = prev_src;
+	}
+	flush_img_barriers(P.cb[P.slot]);
+	return 1u;
+}
+
 uint32_t CTIL_N(host_vkp_copy_image_mip)(uint32_t dst, uint32_t dst_level, uint32_t src, uint32_t width, uint32_t height)
 {
 	struct target *s, *d;

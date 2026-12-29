@@ -30,6 +30,12 @@
        (view-image (make-array ,nv :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (,nv)))
        (view-key (make-array ,nv :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (,nv)))
        (view-handle (make-array ,nv :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (,nv)))
+       (view-fmt (make-array ,nv :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (,nv)))
+       (view-vtype (make-array ,nv :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (,nv)))
+       (view-swizzle (make-array ,nv :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (,nv)))
+       (view-aspect (make-array ,nv :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (,nv)))
+       (view-levels (make-array ,nv :element-type '(unsigned-byte 32) :initial-element 1) :type (simple-array (unsigned-byte 32) (,nv)))
+       (view-layers (make-array ,nv :element-type '(unsigned-byte 32) :initial-element 1) :type (simple-array (unsigned-byte 32) (,nv)))
        (view-ht (make-array ,vht :element-type '(unsigned-byte 16) :initial-element 0) :type (simple-array (unsigned-byte 16) (,vht)))
        (view-next 0 :type (unsigned-byte 32))
        (sampler-key (make-array ,ns :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (,ns)))
@@ -39,12 +45,14 @@
        (crop-rt (make-array ,nc :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (,nc)))
        (crop-w (make-array ,nc :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (,nc)))
        (crop-h (make-array ,nc :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (,nc)))
+       (crop-d (make-array ,nc :element-type '(unsigned-byte 32) :initial-element 1) :type (simple-array (unsigned-byte 32) (,nc)))
        (crop-layers (make-array ,nc :element-type '(unsigned-byte 32) :initial-element 1) :type (simple-array (unsigned-byte 32) (,nc)))
        (crop-levels (make-array ,nc :element-type '(unsigned-byte 32) :initial-element 1) :type (simple-array (unsigned-byte 32) (,nc)))
        (crop-flags (make-array ,nc :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (,nc)))
        (crop-vkf (make-array ,nc :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (,nc)))
        (crop-rt-gen (make-array ,nc :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (,nc)))
        (crop-image (make-array ,nc :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (,nc)))
+       (crop-used (make-array ,nc :element-type '(unsigned-byte 8) :initial-element 0) :type (simple-array (unsigned-byte 8) (,nc)))
        (crop-next 0 :type (unsigned-byte 32))
        (views (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (32)))
        (samplers (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (32)))
@@ -62,6 +70,10 @@
 
 (declaim (type present-vkcache *present-vkcache*))
 (defparameter *present-vkcache* (make-present-vkcache))
+(declaim (type (simple-array (unsigned-byte 32) (7)) *present-vk-geom-buf*))
+(defparameter *present-vk-geom-buf* (make-array 7 :element-type '(unsigned-byte 32) :initial-element 0))
+(declaim (type (unsigned-byte 64) *present-vk-uav-snap-epoch*))
+(defparameter *present-vk-uav-snap-epoch* 0)
 
 (defun present-vkcache-invalidate-binds ()
   "clear cached set-0 descriptor binding state so the next PRESENT-VKCACHE-BIND emits unconditionally"
@@ -196,7 +208,10 @@
       (when (and (= (aref (vkc-view-image c) i) image) (/= (aref (vkc-view-handle c) i) 0))
         (vkc-view-ht-remove c i image (aref (vkc-view-key c) i))
         (vk-destroy-image-view dev (aref (vkc-view-handle c) i))
-        (setf (aref (vkc-view-handle c) i) 0 (aref (vkc-view-image c) i) 0 (aref (vkc-view-key c) i) 0))))
+        (setf (aref (vkc-view-handle c) i) 0 (aref (vkc-view-image c) i) 0 (aref (vkc-view-key c) i) 0
+              (aref (vkc-view-fmt c) i) 0 (aref (vkc-view-vtype c) i) 0
+              (aref (vkc-view-swizzle c) i) 0 (aref (vkc-view-aspect c) i) 0
+              (aref (vkc-view-levels c) i) 1 (aref (vkc-view-layers c) i) 1))))
   (present-vkcache-invalidate-binds)
   (let ((imgs (vkc-unit-images *present-vkcache*)))
     (dotimes (u 32)
@@ -262,6 +277,9 @@
           (present-vkcache-invalidate-binds)
           (present-tmemo-invalidate))
         (setf (aref (vkc-view-image c) slot) image (aref (vkc-view-key c) slot) key (aref (vkc-view-handle c) slot) v
+              (aref (vkc-view-fmt c) slot) format (aref (vkc-view-vtype c) slot) view-type
+              (aref (vkc-view-swizzle c) slot) swizzle (aref (vkc-view-aspect c) slot) aspect
+              (aref (vkc-view-levels c) slot) eff-lv (aref (vkc-view-layers c) slot) layers
               (vkc-view-next c) (mod (+ slot 1) (+vkcache-views+)))
         (vkc-view-ht-insert c slot image key))
       v)))
@@ -311,6 +329,25 @@
     (vka-reset *present-arena*)
     (present-vkcache-sampler-store p key s)))
 
+(defun present-vkcache-crop-pins-reset ()
+  "Reset per-draw/dispatch pinned crop/snapshot slots."
+  (let ((c *present-vkcache*))
+    (dotimes (i (+vkcache-crops+))
+      (setf (aref (vkc-crop-used c) i) 0)))
+  nil)
+
+(defun vkc-crop-pick-slot (c)
+  "Pick the next unpinned crop/snapshot slot starting from VKC-CROP-NEXT -> slot index, or (+vkcache-crops+) if all are pinned."
+  (declare (type present-vkcache c))
+  (let ((start (vkc-crop-next c))
+        (cap (+vkcache-crops+)))
+    (declare (type (unsigned-byte 32) start cap))
+    (dotimes (step cap cap)
+      (let ((cand (mod (+ start step) cap)))
+        (declare (type (unsigned-byte 32) cand))
+        (when (= (aref (vkc-crop-used c) cand) 0)
+          (return cand))))))
+
 (defun present-target-crop (p rt-image w h vkf tex-bytes &optional attached-p)
   "cached W x H crop/feedback-snapshot image of render target RT-IMAGE (refreshed per write-gen or feedback barrier epoch) -> image, or 0"
   (declare (type present p) (type (unsigned-byte 32) rt-image w h vkf tex-bytes))
@@ -329,6 +366,7 @@
           (declare (type (unsigned-byte 32) crop))
           (when (and (/= crop 0) (= (aref (vkc-crop-rt c) i) rt-image)
                      (= (aref (vkc-crop-w c) i) w) (= (aref (vkc-crop-h c) i) h)
+                     (= (aref (vkc-crop-d c) i) 1)
                      (= (aref (vkc-crop-layers c) i) 1)
                      (= (aref (vkc-crop-levels c) i) 1)
                      (= (aref (vkc-crop-flags c) i) 0)
@@ -336,17 +374,32 @@
             (unless (= (aref (vkc-crop-rt-gen c) i) gen)
               (present-refresh-crop p rt-image crop w h tex-bytes)
               (setf (aref (vkc-crop-rt-gen c) i) gen))
+            (setf (aref (vkc-crop-used c) i) 1)
             (return-from present-target-crop crop))))
-      (gfx-ring-store slot (+vkcache-crops+) (vkc-crop-next c) (vkc-crop-image c) drop-crop
-                      (let ((img (host-vkp-texture w h 1 1 1 vkf (if (/= (vk-srgb-format vkf) 0) 4 0))))
-                        (declare (type (unsigned-byte 32) img))
-                        (if (= img 0) 0 (present-refresh-crop p rt-image img w h tex-bytes)))
-                      (aref (vkc-crop-rt c) slot) rt-image (aref (vkc-crop-w c) slot) w
-                      (aref (vkc-crop-h c) slot) h (aref (vkc-crop-layers c) slot) 1
-                      (aref (vkc-crop-levels c) slot) 1
-                      (aref (vkc-crop-flags c) slot) 0
-                      (aref (vkc-crop-vkf c) slot) vkf
-                      (aref (vkc-crop-rt-gen c) slot) gen))))
+      (let ((slot (vkc-crop-pick-slot c)))
+        (declare (type (unsigned-byte 32) slot))
+        (when (= slot (+vkcache-crops+)) (return-from present-target-crop 0))
+        (let ((img (host-vkp-texture w h 1 1 1 vkf (if (/= (vk-srgb-format vkf) 0) 4 0))))
+          (declare (type (unsigned-byte 32) img))
+          (when (= img 0) (return-from present-target-crop 0))
+          (let ((ref (present-refresh-crop p rt-image img w h tex-bytes)))
+            (declare (type (unsigned-byte 32) ref))
+            (when (= ref 0)
+              (host-vkp-image-free img)
+              (return-from present-target-crop 0))
+            (let ((old (aref (vkc-crop-image c) slot)))
+              (declare (type (unsigned-byte 32) old))
+              (unless (= old 0) (drop-crop old)))
+            (setf (aref (vkc-crop-image c) slot) ref
+                  (aref (vkc-crop-rt c) slot) rt-image (aref (vkc-crop-w c) slot) w
+                  (aref (vkc-crop-h c) slot) h (aref (vkc-crop-d c) slot) 1 (aref (vkc-crop-layers c) slot) 1
+                  (aref (vkc-crop-levels c) slot) 1
+                  (aref (vkc-crop-flags c) slot) 0
+                  (aref (vkc-crop-vkf c) slot) vkf
+                  (aref (vkc-crop-rt-gen c) slot) gen
+                  (aref (vkc-crop-used c) slot) 1
+                  (vkc-crop-next c) (mod (+ slot 1) (+vkcache-crops+)))
+            ref))))))
 
 (defun present-target-array-get (p rt0-image w h layers vkf)
   "Allocate or reuse a cached Vulkan Texture2DArray (W x H x LAYERS, VKF) keyed by RT0-IMAGE -> (values image slot)."
@@ -357,27 +410,32 @@
         (declare (type (unsigned-byte 32) crop))
         (when (and (/= crop 0) (= (aref (vkc-crop-rt c) i) rt0-image)
                    (= (aref (vkc-crop-w c) i) w) (= (aref (vkc-crop-h c) i) h)
+                   (= (aref (vkc-crop-d c) i) 1)
                    (= (aref (vkc-crop-layers c) i) layers)
                    (= (aref (vkc-crop-levels c) i) 1)
                    (= (aref (vkc-crop-flags c) i) 0)
                    (= (aref (vkc-crop-vkf c) i) vkf))
+          (setf (aref (vkc-crop-used c) i) 1)
           (return-from present-target-array-get (values crop i)))))
-    (let* ((slot (vkc-crop-next c))
-           (old (aref (vkc-crop-image c) slot))
-           (img (host-vkp-texture w h 1 layers 1 vkf (if (/= (vk-srgb-format vkf) 0) 4 0))))
-      (declare (type (unsigned-byte 32) slot old img))
-      (when (= img 0) (return-from present-target-array-get (values 0 0)))
-      (unless (= old 0)
-        (present-tex-views-drop p old)
-        (host-vkp-image-free old))
-      (setf (aref (vkc-crop-rt c) slot) rt0-image (aref (vkc-crop-w c) slot) w
-            (aref (vkc-crop-h c) slot) h (aref (vkc-crop-layers c) slot) layers
-            (aref (vkc-crop-levels c) slot) 1
-            (aref (vkc-crop-flags c) slot) 0
-            (aref (vkc-crop-vkf c) slot) vkf (aref (vkc-crop-rt-gen c) slot) 0
-            (aref (vkc-crop-image c) slot) img
-            (vkc-crop-next c) (mod (+ slot 1) (+vkcache-crops+)))
-      (values img slot))))
+    (let ((slot (vkc-crop-pick-slot c)))
+      (declare (type (unsigned-byte 32) slot))
+      (when (= slot (+vkcache-crops+)) (return-from present-target-array-get (values 0 0)))
+      (let* ((old (aref (vkc-crop-image c) slot))
+             (img (host-vkp-texture w h 1 layers 1 vkf (if (/= (vk-srgb-format vkf) 0) 4 0))))
+        (declare (type (unsigned-byte 32) old img))
+        (when (= img 0) (return-from present-target-array-get (values 0 0)))
+        (unless (= old 0)
+          (present-tex-views-drop p old)
+          (host-vkp-image-free old))
+        (setf (aref (vkc-crop-rt c) slot) rt0-image (aref (vkc-crop-w c) slot) w
+              (aref (vkc-crop-h c) slot) h (aref (vkc-crop-d c) slot) 1 (aref (vkc-crop-layers c) slot) layers
+              (aref (vkc-crop-levels c) slot) 1
+              (aref (vkc-crop-flags c) slot) 0
+              (aref (vkc-crop-vkf c) slot) vkf (aref (vkc-crop-rt-gen c) slot) 0
+              (aref (vkc-crop-image c) slot) img
+              (aref (vkc-crop-used c) slot) 1
+              (vkc-crop-next c) (mod (+ slot 1) (+vkcache-crops+)))
+        (values img slot)))))
 
 (defun present-target-mipchain-get (p rt0-image w h layers levels vkf flags)
   "Allocate or reuse a cached Vulkan multi-mip/array/cube Texture2D (W x H, LAYERS, LEVELS, VKF, FLAGS) keyed by RT0-IMAGE -> (values image slot)."
@@ -388,26 +446,137 @@
         (declare (type (unsigned-byte 32) crop))
         (when (and (/= crop 0) (= (aref (vkc-crop-rt c) i) rt0-image)
                    (= (aref (vkc-crop-w c) i) w) (= (aref (vkc-crop-h c) i) h)
+                   (= (aref (vkc-crop-d c) i) 1)
                    (= (aref (vkc-crop-layers c) i) layers)
                    (= (aref (vkc-crop-levels c) i) levels)
                    (= (aref (vkc-crop-flags c) i) flags)
                    (= (aref (vkc-crop-vkf c) i) vkf))
+          (setf (aref (vkc-crop-used c) i) 1)
           (return-from present-target-mipchain-get (values crop i)))))
-    (let* ((slot (vkc-crop-next c))
-           (old (aref (vkc-crop-image c) slot))
-           (img (host-vkp-texture w h 1 layers levels vkf (logior flags (if (/= (vk-srgb-format vkf) 0) 4 0)))))
-      (declare (type (unsigned-byte 32) slot old img))
-      (when (= img 0) (return-from present-target-mipchain-get (values 0 0)))
-      (unless (= old 0)
-        (present-tex-views-drop p old)
-        (host-vkp-image-free old))
-      (setf (aref (vkc-crop-rt c) slot) rt0-image (aref (vkc-crop-w c) slot) w
-            (aref (vkc-crop-h c) slot) h (aref (vkc-crop-layers c) slot) layers
-            (aref (vkc-crop-levels c) slot) levels (aref (vkc-crop-flags c) slot) flags
-            (aref (vkc-crop-vkf c) slot) vkf (aref (vkc-crop-rt-gen c) slot) 0
-            (aref (vkc-crop-image c) slot) img
-            (vkc-crop-next c) (mod (+ slot 1) (+vkcache-crops+)))
-      (values img slot))))
+    (let ((slot (vkc-crop-pick-slot c)))
+      (declare (type (unsigned-byte 32) slot))
+      (when (= slot (+vkcache-crops+)) (return-from present-target-mipchain-get (values 0 0)))
+      (let* ((old (aref (vkc-crop-image c) slot))
+             (img (host-vkp-texture w h 1 layers levels vkf (logior flags (if (/= (vk-srgb-format vkf) 0) 4 0)))))
+        (declare (type (unsigned-byte 32) old img))
+        (when (= img 0) (return-from present-target-mipchain-get (values 0 0)))
+        (unless (= old 0)
+          (present-tex-views-drop p old)
+          (host-vkp-image-free old))
+        (setf (aref (vkc-crop-rt c) slot) rt0-image (aref (vkc-crop-w c) slot) w
+              (aref (vkc-crop-h c) slot) h (aref (vkc-crop-d c) slot) 1 (aref (vkc-crop-layers c) slot) layers
+              (aref (vkc-crop-levels c) slot) levels (aref (vkc-crop-flags c) slot) flags
+              (aref (vkc-crop-vkf c) slot) vkf (aref (vkc-crop-rt-gen c) slot) 0
+              (aref (vkc-crop-image c) slot) img
+              (aref (vkc-crop-used c) slot) 1
+              (vkc-crop-next c) (mod (+ slot 1) (+vkcache-crops+)))
+        (values img slot)))))
+
+(defun present-vkcache-crop-invalidate (image)
+  "Invalidate cached Vulkan crop/snapshot generation entries referencing IMAGE."
+  (declare (type (unsigned-byte 32) image))
+  (when (/= image 0)
+    (let ((c *present-vkcache*))
+      (dotimes (i (+vkcache-crops+))
+        (cond ((= (aref (vkc-crop-rt c) i) image)
+               (setf (aref (vkc-crop-rt-gen c) i) 0))
+              ((or (> (aref (vkc-crop-layers c) i) 1)
+                   (> (aref (vkc-crop-levels c) i) 1))
+               (setf (aref (vkc-crop-rt-gen c) i) 0))))))
+  nil)
+
+(defun present-vkcache-uav-snapshot (p img epoch)
+  "Snapshot all subresources of IMG into the shared Vulkan crop/snapshot pool for sampled reads while IMG is bound as a storage image -> dst or 0."
+  (declare (type present p) (type (unsigned-byte 32) img) (type (unsigned-byte 64) epoch))
+  (let ((g *present-vk-geom-buf*))
+    (when (= (host-vkp-image-geom img g) 0)
+      (return-from present-vkcache-uav-snapshot 0))
+    (let ((w (aref g 0)) (h (aref g 1)) (d (aref g 2))
+          (layers (aref g 3)) (levels (aref g 4)) (vkf (aref g 5)) (flags (aref g 6))
+          (c *present-vkcache*)
+          (slot (+vkcache-crops+))
+          (dst 0))
+      (declare (type (unsigned-byte 32) w h d layers levels vkf flags slot dst))
+      (when (or (= w 0) (= h 0) (= d 0) (= layers 0) (= levels 0) (= vkf 0))
+        (return-from present-vkcache-uav-snapshot 0))
+      (dotimes (i (+vkcache-crops+))
+        (let ((crop (aref (vkc-crop-image c) i)))
+          (declare (type (unsigned-byte 32) crop))
+          (when (and (/= crop 0) (= (aref (vkc-crop-rt c) i) img)
+                     (= (aref (vkc-crop-w c) i) w) (= (aref (vkc-crop-h c) i) h)
+                     (= (aref (vkc-crop-d c) i) d) (= (aref (vkc-crop-layers c) i) layers)
+                     (= (aref (vkc-crop-levels c) i) levels) (= (aref (vkc-crop-flags c) i) flags)
+                     (= (aref (vkc-crop-vkf c) i) vkf))
+            (setq dst crop slot i)
+            (return))))
+      (when (= dst 0)
+        (let ((nslot (vkc-crop-pick-slot c)))
+          (declare (type (unsigned-byte 32) nslot))
+          (when (= nslot (+vkcache-crops+)) (return-from present-vkcache-uav-snapshot 0))
+          (let* ((old (aref (vkc-crop-image c) nslot))
+                 (nimg (host-vkp-texture w h d layers levels vkf
+                                         (logior flags (if (/= (vk-srgb-format vkf) 0) 4 0)))))
+            (declare (type (unsigned-byte 32) old nimg))
+            (when (= nimg 0) (return-from present-vkcache-uav-snapshot 0))
+            (unless (= old 0)
+              (present-tex-views-drop p old)
+              (host-vkp-image-free old))
+            (setf (aref (vkc-crop-rt c) nslot) img (aref (vkc-crop-w c) nslot) w
+                  (aref (vkc-crop-h c) nslot) h (aref (vkc-crop-d c) nslot) d
+                  (aref (vkc-crop-layers c) nslot) layers (aref (vkc-crop-levels c) nslot) levels
+                  (aref (vkc-crop-flags c) nslot) flags (aref (vkc-crop-vkf c) nslot) vkf
+                  (aref (vkc-crop-rt-gen c) nslot) 0 (aref (vkc-crop-image c) nslot) nimg
+                  (vkc-crop-next c) (mod (+ nslot 1) (+vkcache-crops+)))
+            (setq dst nimg slot nslot))))
+      (setf (aref (vkc-crop-used c) slot) 1)
+      (when (or (= epoch 0) (/= (aref (vkc-crop-rt-gen c) slot) epoch))
+        (present-end-pass p)
+        (when (= (host-vkp-copy-image-all dst img) 0)
+          (return-from present-vkcache-uav-snapshot 0))
+        (setf (aref (vkc-crop-rt-gen c) slot) epoch))
+      dst)))
+
+(defun present-tex-view-clone (p view-handle old-img new-img)
+  "Recreate VkImageView VIEW-HANDLE against NEW-IMG preserving exact format, view-type, swizzle, aspect, levels, and layers -> handle or 0."
+  (declare (type present p) (type (unsigned-byte 64) view-handle) (type (unsigned-byte 32) old-img new-img))
+  (let ((c *present-vkcache*))
+    (dotimes (i (+vkcache-views+))
+      (when (= (aref (vkc-view-handle c) i) view-handle)
+        (return-from present-tex-view-clone
+          (present-tex-view p new-img (aref (vkc-view-fmt c) i) (aref (vkc-view-vtype c) i)
+                            (aref (vkc-view-swizzle c) i) (aref (vkc-view-aspect c) i)
+                            (aref (vkc-view-levels c) i) (aref (vkc-view-layers c) i))))))
+  (if (= view-handle (host-vkp-image-view old-img))
+      (host-vkp-image-view new-img)
+      0))
+
+(defun present-vkcache-uav-srv-resolve (p sto-img tex-mask)
+  "Resolve any sampled+storage aliasing against STO-IMG across units in TEX-MASK by snapshotting STO-IMG and rebinding conflicting units -> 1 or 0."
+  (declare (type present p) (type (unsigned-byte 32) sto-img tex-mask))
+  (when (or (= sto-img 0) (= tex-mask 0))
+    (return-from present-vkcache-uav-srv-resolve 1))
+  (let ((c *present-vkcache*)
+        (epoch 0)
+        (changed 0))
+    (declare (type (unsigned-byte 64) epoch) (type (unsigned-byte 32) changed))
+    (dotimes (u 32)
+      (when (and (logbitp u tex-mask) (= (aref (vkc-unit-images c) u) sto-img))
+        (when (= epoch 0)
+          (setq *present-vk-uav-snap-epoch* (wrap 64 (+ *present-vk-uav-snap-epoch* 1)))
+          (when (= *present-vk-uav-snap-epoch* 0) (setq *present-vk-uav-snap-epoch* 1))
+          (setq epoch (logior #x8000000000000000 *present-vk-uav-snap-epoch*)))
+        (let ((snap (present-vkcache-uav-snapshot p sto-img epoch)))
+          (declare (type (unsigned-byte 32) snap))
+          (when (= snap 0) (return-from present-vkcache-uav-srv-resolve 0))
+          (let ((new-view (present-tex-view-clone p (aref (vkc-views c) u) sto-img snap)))
+            (declare (type (unsigned-byte 64) new-view))
+            (when (= new-view 0) (return-from present-vkcache-uav-srv-resolve 0))
+            (present-tex-set-unit u new-view (aref (vkc-samplers c) u) snap)
+            (setq changed 1)))))
+    (when (/= changed 0)
+      (present-vkcache-invalidate-binds)
+      (present-texpart-invalidate))
+    1))
 
 (defun present-vkcache-set-unit (u view sampler layout)
   "record VIEW, SAMPLER and LAYOUT for draw texture unit U"
@@ -530,11 +699,19 @@
            (free-sampler (h) (declare (type (unsigned-byte 64) h)) (vk-destroy-sampler dev h))
            (free-crop (h) (declare (type (unsigned-byte 64) h)) (host-vkp-image-free (wrap 32 h))))
       (gfx-clear-table i (+vkcache-views+) (aref (vkc-view-handle c) i) free-view
-                       ((aref (vkc-view-handle c) i) (aref (vkc-view-image c) i)))
+                       ((aref (vkc-view-handle c) i) (aref (vkc-view-image c) i)
+                        (aref (vkc-view-fmt c) i) (aref (vkc-view-vtype c) i)
+                        (aref (vkc-view-swizzle c) i) (aref (vkc-view-aspect c) i)))
       (gfx-clear-table i (+vkcache-samplers+) (aref (vkc-sampler-handle c) i) free-sampler
                        ((aref (vkc-sampler-handle c) i) (aref (vkc-sampler-key c) i)))
       (gfx-clear-table i (+vkcache-crops+) (aref (vkc-crop-image c) i) free-crop
                        ((aref (vkc-crop-image c) i) (aref (vkc-crop-rt c) i) (aref (vkc-crop-rt-gen c) i))))
+    (dotimes (i (+vkcache-views+))
+      (setf (aref (vkc-view-levels c) i) 1
+            (aref (vkc-view-layers c) i) 1))
+    (dotimes (i (+vkcache-crops+))
+      (setf (aref (vkc-crop-d c) i) 1
+            (aref (vkc-crop-used c) i) 0))
     (dotimes (i (+vkcache-view-ht-cap+)) (setf (aref (vkc-view-ht c) i) 0))
     (dotimes (i (+vkcache-smp-ht-cap+)) (setf (aref (vkc-sampler-ht c) i) 0))
     (setf (vkc-view-next c) 0 (vkc-sampler-next c) 0 (vkc-crop-next c) 0))

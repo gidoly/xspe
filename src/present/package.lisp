@@ -42,7 +42,7 @@
     #:present-ubo-align #:present-ubo-alloc #:present-nan-preserve
     #:present-sample-image #:present-quad-vertices #:present-init-quad-gfx #:present-draw-texture-quad
     #:present-target-at #:present-color-target-at #:present-color-target-image #:present-has-target-image-p
-    #:present-refresh-crop #:present-copy-image-rect #:host-vkp-blit-image-rect #:present-show-target
+    #:present-refresh-crop #:present-copy-image-rect #:host-vkp-blit-image-rect #:host-vkp-image-geom #:host-vkp-copy-image-all #:present-show-target
     #:present-invalidate-targets #:present-note-target-writes
     #:+texcache-entries+ #:+texcache-recheck-max-bytes+ #:texcache-evict-lru #:texcache-pin-reset #:texcache-pin-image #:texcache-pinned-p #:texcache-hash #:texcache-set-hash #:texcache-check-serial
     #:texcache-set-check-serial #:texcache-invalidate #:texcache-rt-gen #:texcache-set-rt-gen
@@ -97,6 +97,7 @@
     #:present-vk-null-unit #:present-vk-null-reset
     #:present-target-crop #:present-vkcache-set-unit
     #:present-vkcache-stage-alive-p #:present-vkcache-pin-stage #:present-vkcache-bind #:present-vkcache-invalidate-binds #:present-tex-caches-close
+    #:present-vkcache-crop-invalidate #:present-vkcache-crop-pins-reset #:present-vkcache-uav-srv-resolve
     #:present-cb-table-bytes #:present-gcn-data-bytes #:present-gcn-data-bytes-for
     #:present-stage-cbufs #:present-win-reset #:present-win-add #:present-reset-caches #:present-close-progs
     #:*present-input-hits* #:*present-bufcache* #:pbc-active #:pbc-hits #:pbc-misses #:pbc-invalidated #:pbc-evicts

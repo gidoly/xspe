@@ -290,6 +290,25 @@
   (dx12p-trace "copy-image-mip" dst-image dst-level src-image width height)
   1)
 
+(defhost host-dx12p-image-geom ((image u32) (out (simple-array u32 (7)))) u32
+  (if (and (> image 0) (< image (length *present-dx12-img-fmt*))
+           (/= (aref *present-dx12-img-fmt* image) 0))
+      (let ((sz (aref *present-dx12-img-size* image)))
+        (declare (type u32 sz))
+        (setf (aref out 0) (logand sz #xFFFF)
+              (aref out 1) (ash sz -16)
+              (aref out 2) 1
+              (aref out 3) 1
+              (aref out 4) 1
+              (aref out 5) (aref *present-dx12-img-fmt* image)
+              (aref out 6) 0)
+        1)
+      0))
+
+(defhost host-dx12p-copy-image-all ((dst-image u32) (src-image u32)) u32
+  (dx12p-trace "copy-image-all" dst-image src-image)
+  (if (or (= dst-image 0) (= src-image 0) (= dst-image src-image)) 0 1))
+
 (defhost host-dx12p-blit-image-rect ((dst-image u32) (src-image u32) (dx u32) (dy u32) (dw u32) (dh u32)
                                      (sx u32) (sy u32) (sw u32) (sh u32) (dst-layer u32) (src-layer u32)
                                      (linear u8)) u32
