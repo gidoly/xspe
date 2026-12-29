@@ -1,9 +1,4 @@
-a64 -> x86-64, part 1 of 16: 46 of 46 instructions (835 in all) with a proved plan (104 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 0 refused; 9 proved given a case that is sampled, not proved: sign-bit spelling (4), underflow before rounding as an inexact directed result under the least normal (3), a single's comparison by its bits (2), a mode that is a value, as a choice of modes (2), a product by a power of two (2)
-  2 warning: proved given a product by a power of two: fcvtzs-advsimd-fix scvtf-advsimd-fix-int-simd
-  2 warning: proved given a mode that is a value, as a choice of modes: frinti-advsimd fcvtmu-advsimd-bulk-simd
-  2 warning: proved given sign-bit spelling; underflow before rounding as an inexact directed result under the least normal: fsqrt-float fnmadd-float
-  1 warning: proved given underflow before rounding as an inexact directed result under the least normal; sign-bit spelling: fmla-advsimd-elt
-  1 warning: proved given a single's comparison by its bits: fmaxv-advsimd
-  1 warning: proved given a single's comparison by its bits; sign-bit spelling: fcmlt-advsimd
+a64 -> x86-64, part 1 of 16: 46 of 46 instructions (841 in all) with a proved plan (119 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 0 refused; 3 proved given a case that is sampled, not proved: underflow before rounding as an inexact directed result under the least normal (3)
+  3 warning: proved given underflow before rounding as an inexact directed result under the least normal: fsqrt-float fnmadd-float fmla-advsimd-elt
 with a plan: subs-addsub-shift-64 eor-log-imm-32 csel-32 csneg-64 msub-32 smaddl ldrb-uimm strb-unscaled ldrsb-64-uimm ldrsh-64-unpriv ldrsh-64-reg ldrsw-post stp-32-off ldarb stlrh ldaxrb stxp-32 fsqrt-float fnmadd-float fcvtps-float-32 ldr-v-bhsd-pre str-v-bhsd-post st3-sngl-s st4-sngl-s-post urhadd-advsimd cmgt-advsimd-zero addp-advsimd-pair uaddlv-advsimd neg-advsimd umull-advsimd-vec usra-advsimd-right-simd srsra-advsimd-right-simd sqrshrn-advsimd-uniform-simd sshll-advsimd sqxtn-advsimd uzp1-advsimd tbx-advsimd fcmlt-advsimd frinti-advsimd fcvtnu-advsimd fcvtmu-advsimd-bulk-simd fcvtzs-advsimd-fix scvtf-advsimd-fix-int-simd fmaxv-advsimd fmla-advsimd-elt sha256su1-advsimd
 [exit 0]

@@ -223,10 +223,10 @@
       (:spsel '(a64-set-pstate cpu (logior (logand (a64-pstate cpu) #xFFFFFFFE) (logand v 1))))
       (:nzcv '(set-reg nzcv (bit-field v 28 4)))
       (:daif '(setf (a64-pstate cpu) (logior (logand (a64-pstate cpu) (wrap 32 (lognot #x3C0))) (logand v #x3C0))))
-      (:fpcr '(setf (a64-fpcr cpu) (logand (wrap 32 v) +a57-fpcr-mask+)))
-      (:fpsr '(setf (a64-fpsr cpu) (logand (wrap 32 v) +a57-fpsr-mask+)))
-      (:tpidr '(setf (a64-tpidr cpu) v))
-      (:tpidrro '(setf (a64-tpidrro cpu) v))
+      (:fpcr '(set-reg fpcr (logand (wrap 32 v) +a57-fpcr-mask+)))
+      (:fpsr '(set-reg fpsr (logand (wrap 32 v) +a57-fpsr-mask+)))
+      (:tpidr '(set-reg tpidr v))
+      (:tpidrro '(set-reg tpidrro v))
       ;; TVAL: CVAL := the count + TVAL as a signed 32-bit value
       (:tval-p '(progn (setf (sreg cntp-cval-el0) (wrap 64 (+ (timer-count nil) (sext 32 (wrap 32 v))))) (a64-timer-changed)))
       (:tval-v '(progn (setf (sreg cntv-cval-el0) (wrap 64 (+ (timer-count t) (sext 32 (wrap 32 v))))) (a64-timer-changed)))
@@ -336,12 +336,12 @@
      (let ((key (sysreg-key o0 op1 crn crm op2)) (v (xreg rt 64)))
        (cond ((= key (sysreg 3 4 2 0)) (set-reg nzcv (bit-field v 28 4)))
              ((= key (sysreg 3 4 4 0))
-              (setf (a64-fpcr cpu)
-                    (logand (wrap 32 v)
-                            (feature-case (:fp16 (logior +a57-fpcr-mask+ +fp16-fpcr-fz16+))
-                                          (t +a57-fpcr-mask+)))))
-             ((= key (sysreg 3 4 4 1)) (setf (a64-fpsr cpu) (logand (wrap 32 v) +a57-fpsr-mask+)))
-             ((= key (sysreg 3 13 0 2)) (setf (a64-tpidr cpu) v))
+              (set-reg fpcr
+                       (logand (wrap 32 v)
+                               (feature-case (:fp16 (logior +a57-fpcr-mask+ +fp16-fpcr-fz16+))
+                                             (t +a57-fpcr-mask+)))))
+             ((= key (sysreg 3 4 4 1)) (set-reg fpsr (logand (wrap 32 v) +a57-fpsr-mask+)))
+             ((= key (sysreg 3 13 0 2)) (set-reg tpidr v))
              (t (raise :illegal)))))))
 
 ;;; ---- MSR (immediate): PSTATE's SPSel, DAIFSet, DAIFClr (a57) --------------------------

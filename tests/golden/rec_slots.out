@@ -13,7 +13,7 @@ x86 gpr reach: (0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)
 x86-64 vector scratch: (0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15)
 x86-64 vectors only EVEX names: (16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31)
 x86-64 the layer's own aliases: NIL
-a64 units (file first count bits): ((:GPR 0 32 64) (:NZCV 32 1 4) (:VREG 33 32 128) (:FPCR 65 1 32) (:FPSR 66 1 32) (:EXCL-ON 67 1 1) (:EXCL-ADDR 68 1 64) (:EXCL-SIZE 69 1 8) (:EXCL-LO 70 1 64) (:EXCL-HI 71 1 64))
+a64 units (file first count bits): ((:GPR 0 32 64) (:NZCV 32 1 4) (:VREG 33 32 128) (:FPCR 65 1 32) (:FPSR 66 1 32) (:TPIDR 67 1 64) (:TPIDRRO 68 1 64) (:EXCL-ON 69 1 1) (:EXCL-ADDR 70 1 64) (:EXCL-SIZE 71 1 8) (:EXCL-LO 72 1 64) (:EXCL-HI 73 1 64))
 a64 q7: ((40 0 128))
 a64 d7: ((40 0 64))
 a64 s7: ((40 0 32))

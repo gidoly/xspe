@@ -16,7 +16,7 @@ memset:
   b-cond 54FFFFC1/FFFFFFFF
   ret D65F03C0/FFFFFFFF
 tpidrro:
-  mrs D53BD060/FFFFFFFF
+  mrs-tpidrro-el0 D53BD060/FFFFFFFF
   ret D65F03C0/FFFFFFFF
 sia: the root reads word 0 under FFE0FC00; the shifts: any other key by 1
 sia: naive 6 hits, 8232 words read for 2048 positions
@@ -27,7 +27,7 @@ sia: tree and shifts 6 hits, 2134 words read, the same
   strlen at 0A00 (strlen): orr-log-shift-64 ldrb-post cbnz-32 sub-addsub-shift-64 sub-addsub-imm-64 ret, the pattern's instructions
   memset at 1000 (memset): cbz-64 strb-post subs-addsub-imm-64 b-cond ret, the pattern's instructions
   memset at 1600 (memset, other registers): cbz-64 strb-post subs-addsub-imm-64 b-cond ret, the pattern's instructions
-  tpidrro at 1900 (tpidrro): mrs ret, the pattern's instructions
+  tpidrro at 1900 (tpidrro): mrs-tpidrro-el0 ret, the pattern's instructions
 callonly:
   stp-64-pre A9BF7BFD/FFFFFFFF
   add-addsub-imm-64 910003FD/FFFFFFFF
@@ -57,7 +57,7 @@ adrpcall:
 tls:
   stp-64-pre A9BF7BFD/FFFFFFFF
   add-addsub-imm-64 910003FD/FFFFFFFF
-  mrs D53BD060/FFFFFFFF
+  mrs-tpidrro-el0 D53BD060/FFFFFFFF
   ldp-64-post A8C17BFD/FFFFFFFF
   ret D65F03C0/FFFFFFFF
 sib: the root reads word 2 under 9C000000; the shifts: 88000000 by 2, 90000000 by 1, any other key by 3
@@ -68,5 +68,5 @@ sib: tree and shifts 5 hits, 996 words read, the same
   copyword at 0580 (copyword): stp-64-pre add-addsub-imm-64 ldr-64-uimm str-64-uimm ldp-64-post ret, the pattern's instructions
   zero at 0880 (zero): stp-64-pre add-addsub-imm-64 movz-32 ldp-64-post ret, the pattern's instructions
   adrpcall at 0B80 (adrpcall): stp-64-pre add-addsub-imm-64 adrp bl ldp-64-post ret, the pattern's instructions
-  tls at 0E80 (tls): stp-64-pre add-addsub-imm-64 mrs ldp-64-post ret, the pattern's instructions
+  tls at 0E80 (tls): stp-64-pre add-addsub-imm-64 mrs-tpidrro-el0 ldp-64-post ret, the pattern's instructions
 [exit 0]

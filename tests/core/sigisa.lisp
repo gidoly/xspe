@@ -24,8 +24,8 @@
       ;; cbz x2, 2f; 1: strb w1, [x0], #1; subs x2, x2, #1; b.ne 1b; 2: ret
       ((cbz-64 :rt %n :imm19 4) (strb-post :imm9 1) (subs-addsub-imm-64 :rd %n :rn %n :sh 0 :imm12 1)
        (b-cond :cond 1 :imm19 -2) (ret :rn 30))
-      ;; mrs x0, tpidrro_el0 (op0 3: o0 1, op1 3, CRn 13, CRm 0, op2 3); ret
-      ((mrs :o0 1 :op1 3 :crn 13 :crm 0 :op2 3 :rt 0) (ret :rn 30))))
+      ;; mrs x0, tpidrro_el0 (split EL0 sysreg encoding); ret
+      ((mrs-tpidrro-el0 :rt 0) (ret :rn 30))))
 
   ;; stp x29, x30, [sp, #-16]!; mov x29, sp (add x29, sp, #0); ... ldp x29, x30, [sp], #16; ret
   (defparameter *sib-names* '("callonly" "copyword" "zero" "adrpcall" "tls"))
@@ -37,7 +37,7 @@
                 ((ldr-64-uimm :rt %v :rn 0) (str-64-uimm :rt %v :rn 1 :imm12 0)) ; ldr x8, [x0, #8]; str x8, [x1]
                 ((movz-32 :rd 0 :hw 0 :imm16 0))                                ; mov w0, #0
                 ((adrp :rd 0) (bl))                                             ; adrp x0, p; bl f
-                ((mrs :o0 1 :op1 3 :crn 13 :crm 0 :op2 3 :rt 0))))))            ; mrs x0, tpidrro_el0
+                ((mrs-tpidrro-el0 :rt 0))))))                                    ; mrs x0, tpidrro_el0
 
   ;; (label words): llvm-mc's, each planted once; a near miss differs from its pattern in one place
   (defparameter *sia-code*

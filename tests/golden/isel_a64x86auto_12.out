@@ -1,10 +1,5 @@
-a64 -> x86-64, part 13 of 16: 52 of 53 instructions (835 in all) with a proved plan (132 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 1 refused; 7 proved given a case that is sampled, not proved: sign-bit spelling (4), exact integer conversion (2), finite results by the operands' facts (2), a single's comparison by its bits (2), underflow before rounding as an inexact directed result under the least normal (2), a mode that is a value, as a choice of modes (1)
-  2 warning: proved given exact integer conversion; sign-bit spelling; finite results by the operands' facts: scvtf-float-int-32 ucvtf-float-fix-32
-  1 warning: proved given underflow before rounding as an inexact directed result under the least normal: fmulx-advsimd-elt
-  1 warning: proved given underflow before rounding as an inexact directed result under the least normal; sign-bit spelling: faddp-advsimd-pair
-  1 warning: proved given a single's comparison by its bits: fcmle-advsimd-bulk-simd
-  1 warning: proved given a single's comparison by its bits; sign-bit spelling: facge-advsimd
-  1 warning: proved given a mode that is a value, as a choice of modes: fcvtas-float-64
+a64 -> x86-64, part 13 of 16: 52 of 53 instructions (841 in all) with a proved plan (146 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 1 refused; 2 proved given a case that is sampled, not proved: underflow before rounding as an inexact directed result under the least normal (2)
+  2 warning: proved given underflow before rounding as an inexact directed result under the least normal: faddp-advsimd-pair fmulx-advsimd-elt
   1 no case: a write it cannot take: (:EFFECT RAISE): udf-perm-undef
 with a plan: adds-addsub-shift-32 sub-addsub-shift-32 eor-log-shift-64 rorv-32 adcs-32 movk-32 ccmn-reg-64 smulh ret ldr-32-uimm str-32-unscaled ldrsh-64-post ldrsh-32-pre ldrsw-unpriv ldrsw-reg stp-32-pre stp-64-post stlxrh fcvtnu-float-32 fcvtas-float-64 scvtf-float-int-32 ucvtf-float-fix-32 str-v-bhsd-reg str-v-q-uimm ld3-advsimd-mult ld3-advsimd-mult-post-inc ld1-sngl-h ld2-sngl-h-post ld3-sngl-b st3-sngl-b-post sub-advsimd cmeq-advsimd-zero-bulk-simd cmlt-advsimd uabd-advsimd abs-advsimd-int-simd sqneg-advsimd orr-advsimd-reg ssubw-advsimd mla-advsimd-elt urshr-advsimd sli-advsimd-insert-simd xtn-advsimd ins-advsimd-elt bic-advsimd-imm facge-advsimd fcmle-advsimd-bulk-simd fneg-advsimd scvtf-advsimd-int ucvtf-advsimd-int-int-simd faddp-advsimd-pair fmulx-advsimd-elt sha1c-advsimd
 [exit 0]
