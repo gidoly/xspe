@@ -111,6 +111,8 @@
 #define DX12P_UPLOAD_MIN (1u * 1024u * 1024u)
 #define DX12P_TEX_STAGE_SLOT_SIZE (P.limits.tex_stage / DX12P_IN_FLIGHT)
 #define DX12P_FLAG_NO_POOL       16u
+#define DX12P_QUERY_CAP          8192u /* occlusion queries per frame-in-flight slot */
+#define DX12P_QUERY_MARK_CAP     256u  /* batched occlusion query marks */
 
 struct dx12p_pool_entry {
 	ID3D12Resource *res;
@@ -314,6 +316,22 @@ static struct {
 	/* Per-frame GPU-resident constant-buffer staging ring for compute/graphics CBs overlapping u1 writebacks */
 	ID3D12Resource *cs_cb_buf[PRESENT_DX_SLOTS];
 	D3D12_RESOURCE_STATES cs_cb_state[PRESENT_DX_SLOTS];
+	/* Per-slot occlusion query heap + readback buffer + mark tracking */
+	ID3D12QueryHeap *qheap[PRESENT_DX_SLOTS];
+	ID3D12Resource *qrb[PRESENT_DX_SLOTS];
+	uint32_t q_used[PRESENT_DX_SLOTS];
+	uint32_t q_base[PRESENT_DX_SLOTS];
+	uint32_t q_resolved[PRESENT_DX_SLOTS];
+	uint64_t q_slot_gen[PRESENT_DX_SLOTS];
+	uint64_t q_gen;
+	uint64_t q_accum;
+	int q_active;
+	struct {
+		uint64_t accum;
+		uint32_t begin[PRESENT_DX_SLOTS];
+		uint32_t end[PRESENT_DX_SLOTS];
+	} q_marks[DX12P_QUERY_MARK_CAP];
+	uint32_t q_mark_n;
 	int wb_pending;
 	uint64_t wb_fence_val;
 	struct {
@@ -813,10 +831,79 @@ static void dx12p_defer_free_cb(void *ctx, const struct gpu_defer_entry *e)
 		ID3D12Resource_Release((ID3D12Resource *)e->p0);
 }
 
+static void dx12p_query_drain_slot_locked(uint32_t s)
+{
+	uint32_t j;
+	if (P.q_used[s] == 0u)
+		return;
+	if (P.q_resolved[s] > 0u && P.qrb[s]) {
+		uint32_t n = P.q_resolved[s];
+		uint32_t min_off = n;
+		int need_accum = (P.q_slot_gen[s] == P.q_gen && P.q_base[s] < n);
+		if (need_accum && P.q_base[s] < min_off)
+			min_off = P.q_base[s];
+		for (j = 0; j < P.q_mark_n; j++) {
+			if (P.q_marks[j].begin[s] < P.q_marks[j].end[s] && P.q_marks[j].begin[s] < min_off)
+				min_off = P.q_marks[j].begin[s];
+		}
+		if (min_off < n) {
+			D3D12_RANGE rr, wr;
+			void *mapped = NULL;
+			rr.Begin = (SIZE_T)min_off * sizeof(uint64_t);
+			rr.End = (SIZE_T)n * sizeof(uint64_t);
+			wr.Begin = 0;
+			wr.End = 0;
+			if (SUCCEEDED(ID3D12Resource_Map(P.qrb[s], 0, &rr, &mapped)) && mapped) {
+				const uint64_t *vals = (const uint64_t *)mapped;
+				uint32_t k;
+				if (need_accum) {
+					for (k = P.q_base[s]; k < n; k++)
+						P.q_accum += vals[k];
+				}
+				for (j = 0; j < P.q_mark_n; j++) {
+					uint32_t mb = P.q_marks[j].begin[s];
+					uint32_t me = P.q_marks[j].end[s];
+					if (me > n)
+						me = n;
+					for (k = mb; k < me; k++)
+						P.q_marks[j].accum += vals[k];
+				}
+				ID3D12Resource_Unmap(P.qrb[s], 0, &wr);
+			}
+		}
+	}
+	for (j = 0; j < P.q_mark_n; j++) {
+		P.q_marks[j].begin[s] = 0u;
+		P.q_marks[j].end[s] = 0u;
+	}
+	P.q_used[s] = 0u;
+	P.q_base[s] = 0u;
+	P.q_resolved[s] = 0u;
+}
+
+static void dx12p_query_finish_cl_locked(uint32_t s)
+{
+	if (!P.cl || !P.qheap[s])
+		return;
+	if (P.q_active) {
+		ID3D12GraphicsCommandList_EndQuery(P.cl, P.qheap[s], D3D12_QUERY_TYPE_OCCLUSION, P.q_used[s]);
+		P.q_used[s]++;
+		P.q_active = 0;
+	}
+	if (P.q_used[s] > 0u && P.qrb[s]) {
+		CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
+		ID3D12GraphicsCommandList_ResolveQueryData(
+			P.cl, P.qheap[s], D3D12_QUERY_TYPE_OCCLUSION,
+			0u, P.q_used[s], P.qrb[s], 0ull);
+		P.q_resolved[s] = P.q_used[s];
+	}
+}
+
 static void drain_retire(uint32_t s)
 {
 	uint32_t i;
 	CTIL_N(dx12_cmd_lock)();
+	dx12p_query_drain_slot_locked(s);
 	for (i = 0; i < P.nretire[s]; i++)
 		res_pool_put_locked(&P.retire[s][i]);
 	P.nretire[s] = 0;
@@ -2169,6 +2256,22 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 			return -1;
 		}
 		ID3D12GraphicsCommandList_Close(P.cl_slot[i]);
+		{
+			D3D12_QUERY_HEAP_DESC qhd;
+			memset(&qhd, 0, sizeof qhd);
+			qhd.Type = D3D12_QUERY_HEAP_TYPE_OCCLUSION;
+			qhd.Count = DX12P_QUERY_CAP;
+			qhd.NodeMask = 0;
+			hr = ID3D12Device_CreateQueryHeap(P.dev, &qhd, &IID_ID3D12QueryHeap, (void **)&P.qheap[i]);
+			if (SUCCEEDED(hr) && P.qheap[i]) {
+				if (create_committed_buf((uint64_t)DX12P_QUERY_CAP * sizeof(uint64_t),
+							 D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST,
+							 &P.qrb[i]) != 0) {
+					ID3D12QueryHeap_Release(P.qheap[i]);
+					P.qheap[i] = NULL;
+				}
+			}
+		}
 	}
 	P.cl = P.cl_slot[0];
 	P.mesh_shader = 0;
@@ -2475,7 +2578,23 @@ void CTIL_N(host_dx12p_close)(void)
 			P.cs_cb_buf[i] = NULL;
 		}
 		P.cs_cb_state[i] = D3D12_RESOURCE_STATE_COMMON;
+		if (P.qrb[i]) {
+			ID3D12Resource_Release(P.qrb[i]);
+			P.qrb[i] = NULL;
+		}
+		if (P.qheap[i]) {
+			ID3D12QueryHeap_Release(P.qheap[i]);
+			P.qheap[i] = NULL;
+		}
+		P.q_used[i] = 0u;
+		P.q_base[i] = 0u;
+		P.q_resolved[i] = 0u;
+		P.q_slot_gen[i] = 0ull;
 	}
+	P.q_gen = 0ull;
+	P.q_accum = 0ull;
+	P.q_active = 0;
+	P.q_mark_n = 0u;
 	free(P.wb_ptr);
 	P.wb_ptr = NULL;
 	P.wb_ptr_cap = 0;
@@ -3419,6 +3538,7 @@ static void materialize_headless_readback(void)
 	ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dst_loc, 0, 0, 0, &src_loc, NULL);
 	transition_target(src, prev_state);
 	flush_pending_barriers();
+	dx12p_query_finish_cl_locked(s);
 
 	hr = ID3D12GraphicsCommandList_Close(P.cl);
 	P.recording = 0;
@@ -6544,6 +6664,7 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 		}
 
 		flush_pending_barriers();
+		dx12p_query_finish_cl_locked(s);
 		CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
 		hr = ID3D12GraphicsCommandList_Close(P.cl);
 		P.recording = 0;
@@ -6580,6 +6701,7 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 			}
 			s = P.slot;
 			flush_pending_barriers();
+			dx12p_query_finish_cl_locked(s);
 			hr = ID3D12GraphicsCommandList_Close(P.cl);
 			P.recording = 0;
 			CTIL_N(dx12_cmd_state_reset)(0);
@@ -6635,6 +6757,7 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 	}
 
 	flush_pending_barriers();
+	dx12p_query_finish_cl_locked(s);
 	hr = ID3D12GraphicsCommandList_Close(P.cl);
 	P.recording = 0;
 	CTIL_N(dx12_cmd_state_reset)(0);
@@ -6829,6 +6952,7 @@ void CTIL_N(host_dx12p_flush)(void)
 		P.pred_active = 0u;
 	}
 	flush_pending_barriers();
+	dx12p_query_finish_cl_locked(s);
 	hr = ID3D12GraphicsCommandList_Close(P.cl);
 	P.recording = 0;
 	CTIL_N(dx12_cmd_state_reset)(0);
@@ -6839,6 +6963,129 @@ void CTIL_N(host_dx12p_flush)(void)
 	(void)lists;
 	(void)val;
 	(void)dx12_submit_closed_cl(s, P.wb_pending != 0);
+	CTIL_N(dx12_cmd_unlock)();
+}
+
+uint32_t CTIL_N(host_dx12p_query_begin)(void)
+{
+	uint32_t s;
+	if (!P.open)
+		return 0u;
+	CTIL_N(dx12_cmd_lock)();
+	s = P.slot;
+	if (!P.recording || !P.cl || !P.qheap[s] || !P.qrb[s] || P.q_active || P.q_used[s] >= DX12P_QUERY_CAP) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	if (P.q_used[s] == 0u || P.q_slot_gen[s] != P.q_gen) {
+		P.q_slot_gen[s] = P.q_gen;
+		P.q_base[s] = P.q_used[s];
+	}
+	ID3D12GraphicsCommandList_BeginQuery(P.cl, P.qheap[s], D3D12_QUERY_TYPE_OCCLUSION, P.q_used[s]);
+	P.q_active = 1;
+	CTIL_N(dx12_cmd_unlock)();
+	return 1u;
+}
+
+void CTIL_N(host_dx12p_query_end)(void)
+{
+	uint32_t s;
+	if (!P.open)
+		return;
+	CTIL_N(dx12_cmd_lock)();
+	s = P.slot;
+	if (P.q_active && P.cl && P.qheap[s]) {
+		ID3D12GraphicsCommandList_EndQuery(P.cl, P.qheap[s], D3D12_QUERY_TYPE_OCCLUSION, P.q_used[s]);
+		P.q_used[s]++;
+		P.q_active = 0;
+	}
+	CTIL_N(dx12_cmd_unlock)();
+}
+
+uint32_t CTIL_N(host_dx12p_query_room)(void)
+{
+	uint32_t s, room;
+	if (!P.open)
+		return 0u;
+	CTIL_N(dx12_cmd_lock)();
+	s = P.slot;
+	room = (P.qheap[s] && P.qrb[s] && P.q_used[s] < DX12P_QUERY_CAP) ? (DX12P_QUERY_CAP - P.q_used[s]) : 0u;
+	CTIL_N(dx12_cmd_unlock)();
+	return room;
+}
+
+void CTIL_N(host_dx12p_query_clear)(void)
+{
+	if (!P.open)
+		return;
+	CTIL_N(dx12_cmd_lock)();
+	P.q_accum = 0ull;
+	P.q_gen++;
+	if (P.recording) {
+		P.q_slot_gen[P.slot] = P.q_gen;
+		P.q_base[P.slot] = P.q_used[P.slot];
+	}
+	CTIL_N(dx12_cmd_unlock)();
+}
+
+uint64_t CTIL_N(host_dx12p_query_read)(void)
+{
+	uint64_t v;
+	if (!P.open)
+		return 0ull;
+	CTIL_N(dx12_cmd_lock)();
+	v = P.q_accum;
+	CTIL_N(dx12_cmd_unlock)();
+	return v;
+}
+
+uint32_t CTIL_N(host_dx12p_query_mark)(void)
+{
+	uint32_t id, k;
+	if (!P.open)
+		return 0u;
+	CTIL_N(dx12_cmd_lock)();
+	if (!P.qheap[P.slot] || !P.qrb[P.slot] || P.q_mark_n >= DX12P_QUERY_MARK_CAP) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	id = P.q_mark_n++;
+	P.q_marks[id].accum = P.q_accum;
+	for (k = 0; k < DX12P_IN_FLIGHT; k++) {
+		if (P.q_slot_gen[k] == P.q_gen && P.q_base[k] < P.q_used[k]) {
+			P.q_marks[id].begin[k] = P.q_base[k];
+			P.q_marks[id].end[k] = P.q_used[k];
+		} else {
+			P.q_marks[id].begin[k] = 0u;
+			P.q_marks[id].end[k] = 0u;
+		}
+	}
+	CTIL_N(dx12_cmd_unlock)();
+	return id + 1u;
+}
+
+uint64_t CTIL_N(host_dx12p_query_mark_read)(uint32_t id)
+{
+	uint64_t v;
+	if (!P.open)
+		return 0ull;
+	CTIL_N(dx12_cmd_lock)();
+	if (id == 0u)
+		v = P.q_accum;
+	else if (id > P.q_mark_n)
+		v = 0ull;
+	else
+		v = P.q_marks[id - 1u].accum;
+	CTIL_N(dx12_cmd_unlock)();
+	return v;
+}
+
+void CTIL_N(host_dx12p_query_marks_reset)(void)
+{
+	if (!P.open)
+		return;
+	CTIL_N(dx12_cmd_lock)();
+	P.q_mark_n = 0u;
 	CTIL_N(dx12_cmd_unlock)();
 }
 

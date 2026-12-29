@@ -2314,3 +2314,86 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
            (present:present-wpg-mark-range dbase dspan)
            (present:present-rt-tmemo-invalidate)
            1)))))
+
+;;; ---- Shared Maxwell ZPASS_PIXEL_CNT occlusion query hooks (Vulkan & Direct3D 12) -----------------------
+;;; Backed by the neutral :present query surface (present-query-count/clear/room/mark/mark-read/marks-reset).
+;;; No draw is counted before the guest's first clear or report of the count: SET_ZPASS_PIXEL_COUNT is often
+;;; left enabled by guests that never read it, avoiding query overhead until first use.
+
+(declaim (type (unsigned-byte 8) *mx-zpass-used*) (type (unsigned-byte 64) *mx-zpass-missed*))
+(defparameter *mx-zpass-used* 0)
+(defparameter *mx-zpass-missed* 0)
+
+(defun mx-query-zpass-p ()
+  "1 when the presenter is open and supports ZPASS_PIXEL_CNT occlusion queries"
+  (if (= (present:pr-open present:*present*) 1) 1 0))
+
+(defun mx-zpass-state (ch)
+  "a draw's place in the sample count of channel CH: 0 off, 1 counted with a query, 2 missed before first use"
+  (declare (type (unsigned-byte 32) ch))
+  (cond ((/= (mxf :3d set-zpass-pixel-count enable (reg-3d ch set-zpass-pixel-count)) 1) 0)
+        ((= *mx-zpass-used* 1) 1)
+        (t 2)))
+
+(defun mx-zpass-ensure-room (p zpass)
+  "When ZPASS is 1 and the presenter's query pool is full, drain pending marks or flush/wait and reopen the frame."
+  (declare (type present:present p) (type (unsigned-byte 8) zpass))
+  (when (and (= zpass 1) (= (present:present-query-room) 0))
+    (if (> *mx-zpass-n* 0)
+        (mx-zpass-flush)
+        (progn
+          (present:present-flush p)
+          (present:present-gpu-wait)))
+    (present:present-frame p))
+  nil)
+
+(defun mx-query-zpass ()
+  "flush pending draws, wait for GPU completion, and return the accumulated ZPASS_PIXEL_CNT sample count"
+  (let ((p present:*present*))
+    (when (= (present:pr-open p) 0)
+      (return-from mx-query-zpass 0))
+    (when (and (= *mx-zpass-used* 0) (/= *mx-zpass-missed* 0))
+      (setq *mx-reports-uncounted* (+ *mx-reports-uncounted* 1))
+      (say 0 "maxwell: the first report of the sample count, with no clear before it, leaves out " (udec *mx-zpass-missed*)
+           " draws: they are counted from the first clear or report on"))
+    (setq *mx-zpass-used* 1)
+    (present:present-flush p)
+    (present:present-gpu-wait)
+    (present:present-query-count)))
+
+(defun mx-query-zpass-clear ()
+  "reset the accumulated ZPASS_PIXEL_CNT sample count"
+  (when (= (present:pr-open present:*present*) 1)
+    (setq *mx-zpass-used* 1)
+    (present:present-query-clear))
+  nil)
+
+(defun mx-query-zpass-mark ()
+  "snapshot the current ZPASS_PIXEL_CNT occlusion query range without stalling the GPU -> 1-based mark ID, or 0"
+  (let ((p present:*present*))
+    (when (= (present:pr-open p) 0)
+      (return-from mx-query-zpass-mark 0))
+    (when (and (= *mx-zpass-used* 0) (/= *mx-zpass-missed* 0))
+      (setq *mx-reports-uncounted* (+ *mx-reports-uncounted* 1))
+      (say 0 "maxwell: the first report of the sample count, with no clear before it, leaves out " (udec *mx-zpass-missed*)
+           " draws: they are counted from the first clear or report on"))
+    (setq *mx-zpass-used* 1)
+    (present:present-query-mark)))
+
+(defun mx-query-zpass-resolve ()
+  "submit and wait once for all batched ZPASS_PIXEL_CNT query marks"
+  (let ((p present:*present*))
+    (when (/= (present:pr-open p) 0)
+      (present:present-flush p)
+      (present:present-gpu-wait)))
+  nil)
+
+(defun mx-query-zpass-mark-read (id)
+  "read the resolved 64-bit sample count for 1-based mark ID"
+  (declare (type (unsigned-byte 32) id))
+  (present:present-query-mark-read id))
+
+(defun mx-query-zpass-marks-reset ()
+  "release all batched occlusion query marks"
+  (present:present-query-marks-reset)
+  nil)

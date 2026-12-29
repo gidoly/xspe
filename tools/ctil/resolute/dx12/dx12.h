@@ -861,6 +861,14 @@ int32_t CTIL_N(host_dx12p_frame_present)(void);
 int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image);
 void CTIL_N(host_dx12p_wait)(void);
 void CTIL_N(host_dx12p_flush)(void);
+uint32_t CTIL_N(host_dx12p_query_begin)(void);
+void CTIL_N(host_dx12p_query_end)(void);
+uint32_t CTIL_N(host_dx12p_query_room)(void);
+void CTIL_N(host_dx12p_query_clear)(void);
+uint64_t CTIL_N(host_dx12p_query_read)(void);
+uint32_t CTIL_N(host_dx12p_query_mark)(void);
+uint64_t CTIL_N(host_dx12p_query_mark_read)(uint32_t id);
+void CTIL_N(host_dx12p_query_marks_reset)(void);
 int32_t CTIL_N(host_dx12p_read_image)(uint32_t image, uint32_t width, uint32_t height, uint32_t offset,
 	uint32_t texel_bytes);
 int32_t CTIL_N(host_dx12p_read_image_rect)(uint32_t image, uint32_t x, uint32_t y, uint32_t width, uint32_t height,

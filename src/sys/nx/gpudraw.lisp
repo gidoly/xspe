@@ -651,75 +651,6 @@
       (mx-vk-sync-targets p 0 0 1)))
   nil)
 
-(defun mx-query-zpass-p ()
-  "1 when the presenter is open and supports ZPASS_PIXEL_CNT occlusion queries"
-  (if (= (present:pr-open present:*present*) 1) 1 0))
-
-;; No draw is counted before the guest's first clear or report of the count: SET_ZPASS_PIXEL_COUNT is often on for good in
-;; a guest that never reads it, which then pays for no query. A first report with no clear before it leaves the draws until
-;; then out, and is said and counted as one that the kit does not count: a query for each of them is what this saves
-(declaim (type (unsigned-byte 8) *mx-zpass-used*) (type (unsigned-byte 64) *mx-zpass-missed*))
-(defparameter *mx-zpass-used* 0)
-(defparameter *mx-zpass-missed* 0)      ; draws whose samples the guest enabled the count of before that
-
-(defun mx-vk-zpass (ch)
-  "a draw's place in the sample count of channel CH: 0 the guest does not count it, 1 it has a query, 2 it is missed"
-  (declare (type (unsigned-byte 32) ch))
-  (cond ((/= (mxf :3d set-zpass-pixel-count enable (reg-3d ch set-zpass-pixel-count)) 1) 0)
-        ((= *mx-zpass-used* 1) 1)
-        (t 2)))
-
-(defun mx-query-zpass ()
-  "flush pending draws, wait for GPU completion, and return the accumulated ZPASS_PIXEL_CNT sample count"
-  (let ((p present:*present*))
-    (when (= (present:pr-open p) 0)
-      (return-from mx-query-zpass 0))
-    (when (and (= *mx-zpass-used* 0) (/= *mx-zpass-missed* 0))
-      (setq *mx-reports-uncounted* (+ *mx-reports-uncounted* 1))
-      (say 0 "maxwell: the first report of the sample count, with no clear before it, leaves out " (udec *mx-zpass-missed*)
-           " draws: they are counted from the first clear or report on"))
-    (setq *mx-zpass-used* 1)
-    (present:present-flush p)
-    (present:present-gpu-wait)
-    (present:present-query-count)))
-
-(defun mx-query-zpass-clear ()
-  "reset the accumulated ZPASS_PIXEL_CNT sample count"
-  (when (= (present:pr-open present:*present*) 1)
-    (setq *mx-zpass-used* 1)
-    (present:present-query-clear))
-  nil)
-
-(defun mx-query-zpass-mark ()
-  "snapshot the current ZPASS_PIXEL_CNT occlusion query range without stalling the GPU -> 1-based mark ID, or 0"
-  (let ((p present:*present*))
-    (when (= (present:pr-open p) 0)
-      (return-from mx-query-zpass-mark 0))
-    (when (and (= *mx-zpass-used* 0) (/= *mx-zpass-missed* 0))
-      (setq *mx-reports-uncounted* (+ *mx-reports-uncounted* 1))
-      (say 0 "maxwell: the first report of the sample count, with no clear before it, leaves out " (udec *mx-zpass-missed*)
-           " draws: they are counted from the first clear or report on"))
-    (setq *mx-zpass-used* 1)
-    (present:present-query-mark)))
-
-(defun mx-query-zpass-resolve ()
-  "submit and wait once for all batched ZPASS_PIXEL_CNT query marks on Vulkan"
-  (let ((p present:*present*))
-    (when (/= (present:pr-open p) 0)
-      (present:present-flush p)
-      (present:present-gpu-wait)))
-  nil)
-
-(defun mx-query-zpass-mark-read (id)
-  "read the resolved 64-bit sample count for 1-based mark ID"
-  (declare (type (unsigned-byte 32) id))
-  (present:present-query-mark-read id))
-
-(defun mx-query-zpass-marks-reset ()
-  "release all batched Vulkan occlusion query marks"
-  (present:present-query-marks-reset)
-  nil)
-
 (declaim (type (unsigned-byte 64) *mx-vk-cond-up-stamp*))
 (defparameter *mx-vk-cond-up-stamp* 0 "1-based (pr-uploads p) generation when the active GPU condition was evaluated")
 
@@ -2095,15 +2026,9 @@
                           mx-vk-sync-rt-before-read)
     (present:present-frame p)
     (mx-stage-look)
-    (let ((zpass (mx-vk-zpass ch)))
+    (let ((zpass (mx-zpass-state ch)))
       (declare (type (unsigned-byte 8) zpass))
-      (when (and (= zpass 1) (= (present:present-query-room) 0))
-        (if (> *mx-zpass-n* 0)
-            (mx-zpass-flush)
-            (progn
-              (present:present-flush p)
-              (present:present-gpu-wait)))
-        (present:present-frame p))
+      (mx-zpass-ensure-room p zpass)
       (when (= (mx-vk-refresh-gpu-condition p ch) 0)
         (return-from mx-vk-draw nil))
       (setf (aref *mx-vk-mask* 0) 0 (aref *mx-vk-mask* 1) 0
@@ -2463,9 +2388,9 @@
                     p gfx x0 y0 w h sx0 sy0 du dv
                     (max 1 (gs texture 0 width)) (max 1 (gs texture 0 height))
                     (if (= (gs texture 0 unnormalized) 1) 1 0) (if lower-left 1 0)
-                    (if (= (mx-vk-zpass ch) 1) 1 0))
+                    (if (= (mx-zpass-state ch) 1) 1 0))
                    1)
-            (when (= (mx-vk-zpass ch) 2) (setq *mx-zpass-missed* (+ *mx-zpass-missed* 1)))
+            (when (= (mx-zpass-state ch) 2) (setq *mx-zpass-missed* (+ *mx-zpass-missed* 1)))
             (present:present-texpart-invalidate)
             (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))
             (mx-vk-note-target-writes p 0))))))

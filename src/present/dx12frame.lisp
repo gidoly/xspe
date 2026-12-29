@@ -692,13 +692,24 @@
 (defmacro present-gpu-wait ()
   "drain all in-flight presenter queue work"
   `(present-wait 1))
-(defmacro present-query-clear () nil)
-(defmacro present-query-room () 0)
-(defmacro present-query-mark () 0)
+(defmacro present-query-count ()
+  "the samples the occlusion queries counted since their clear"
+  `(host-dx12p-query-read))
+(defmacro present-query-clear ()
+  "the occlusion queries' count back to 0"
+  `(host-dx12p-query-clear))
+(defmacro present-query-room ()
+  "the occlusion queries the frame can still begin, 0 for none"
+  `(host-dx12p-query-room))
+(defmacro present-query-mark ()
+  "snapshot the occlusion queries since the last clear -> 1-based mark ID, 0 if unavailable or full"
+  `(host-dx12p-query-mark))
 (defmacro present-query-mark-read (id)
-  (declare (ignore id))
-  0)
-(defmacro present-query-marks-reset () nil)
+  "the samples accumulated for mark ID after flush + wait, or the drained total for ID 0"
+  `(host-dx12p-query-mark-read ,id))
+(defmacro present-query-marks-reset ()
+  "release all batched occlusion query marks"
+  `(host-dx12p-query-marks-reset))
 
 (defun present-wait (&optional (site 1))
   "Drain all in-flight presenter queue work (including swapchain creation and present) while preserving any active recording slot."
@@ -5056,8 +5067,9 @@
                                                      (gfx-ref g condition offset)
                                                      (gfx-ref g condition invert))
                          0))
+            (occ (if (= (pr-zpass-count p) 1) (host-dx12p-query-begin) 0))
             (ok 1))
-        (declare (type u32 pred-on ok))
+        (declare (type u32 pred-on occ ok))
         (if indirect-p
             (setq ok (host-dx12p-execute-indirect
                       (if (= indexed 0) 0 1)
@@ -5067,6 +5079,8 @@
             (if (= indexed 0)
                 (dx12-emit-draw cmd (gfx-primitive-topology g) first-vertex vertex-count instance-count base-instance pp)
                 (dx12-emit-draw-indexed cmd (gfx-primitive-topology g) index-count instance-count first-index base-vertex base-instance pp)))
+        (when (/= occ 0)
+          (host-dx12p-query-end))
         (when (/= pred-on 0)
           (host-dx12p-set-predication 0 0 0))
         (when (= ok 0)

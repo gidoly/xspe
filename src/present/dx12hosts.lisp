@@ -375,6 +375,36 @@
   (dx12p-trace "set-predication" src (wrap 32 offset) invert)
   1)
 
+(defhost host-dx12p-query-begin () u32
+  (dx12p-trace "query-begin")
+  1)
+
+(defhost host-dx12p-query-end () nil
+  (dx12p-trace "query-end")
+  nil)
+
+(defhost host-dx12p-query-room () u32
+  8192)
+
+(defhost host-dx12p-query-clear () nil
+  (dx12p-trace "query-clear")
+  nil)
+
+(defhost host-dx12p-query-read () u64
+  0)
+
+(defhost host-dx12p-query-mark () u32
+  (dx12p-trace "query-mark")
+  1)
+
+(defhost host-dx12p-query-mark-read ((id u32)) u64
+  (declare (ignore id))
+  0)
+
+(defhost host-dx12p-query-marks-reset () nil
+  (dx12p-trace "query-marks-reset")
+  nil)
+
 (defhost host-dx12p-srv-make ((image u32) (format u32) (view-type u32) (mapping u32) (levels u32)) u32
   (let ((id *present-dx12-next-srv*))
     (incf *present-dx12-next-srv*)
