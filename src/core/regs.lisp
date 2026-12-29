@@ -722,6 +722,25 @@
           ((eq (car x) 'quote) nil)
           (t (some (lambda (y) (mentions-slot-p y slot)) x))))
 
+  (defun regs-zero-pair-assumptions (isa base specials)
+    "Assumptions setting pairs of distinct register fields in BASE to any shared special
+     constant (e.g. 31 for A64 XZR/SP, 0 for MIPS/RV64/PPC) tested by both fields in SPECIALS."
+    (declare (ignore isa))
+    (let ((out nil))
+      (loop for tail on base
+            for a = (car tail)
+            for aks = (cdr (assoc (car a) specials))
+            when aks do
+              (dolist (b (cdr tail))
+                (let ((bks (cdr (assoc (car b) specials))))
+                  (dolist (z aks)
+                    (when (member z bks)
+                      (push (cons (cons (car a) z)
+                                  (cons (cons (car b) z)
+                                        (remove a (remove b base))))
+                            out))))))
+      (nreverse out)))
+
   (defun seed-fold (x seeds)
     "X with each read of a seed's field, (bit-field (:slot SLOT) POS WIDTH), or
      (bit-at (:slot SLOT) POS) of a field of one bit, its value"

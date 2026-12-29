@@ -263,7 +263,7 @@
                       (unless (or (member cand singles :test #'equal)
                                   (member cand splits :test #'equal))
                         (push cand splits))))))))))
-      (append singles (nreverse splits))))
+      (append singles (nreverse splits) (core::regs-zero-pair-assumptions (insn-isa insn) base specials))))
 
   (defvar *state-fields* (make-hash-table :test 'eq) "an ISA -> its STATE-FIELDS")
 

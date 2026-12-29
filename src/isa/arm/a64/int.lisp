@@ -25,11 +25,18 @@
 ;; ExtendReg(m, option, shift): the low 8, 16, 32 or 64 bits of X[m] (option
 ;; 0-3 unsigned, 4-7 signed), at most W - shift of them, then shifted left
 (defmacro extend-reg (w m option shift)
-  (let ((v (gensym "V")) (len (gensym "LEN")) (x (gensym "X")))
-    `(let* ((,v (xreg ,m ,w))
-            (,len (min (case (wrap 2 ,option) (0 8) (1 16) (2 32) (t 64)) (- ,w ,shift)))
-            (,x (bit-field ,v 0 ,len)))
-       (wrap ,w (ash (if (= (bit-at ,option 2) 1) (- ,x (ash (bit-at ,x (- ,len 1)) ,len)) ,x) ,shift)))))
+  (let ((v (gensym "V")))
+    `(let ((,v (xreg ,m ,w)))
+       (wrap ,w (ash (case ,option
+                       (0 (wrap 8 ,v))
+                       (1 (wrap 16 ,v))
+                       (2 (wrap 32 ,v))
+                       (3 ,v)
+                       (4 (wrap ,w (sext 8 (wrap 8 ,v))))
+                       (5 (wrap ,w (sext 16 (wrap 16 ,v))))
+                       (6 (wrap ,w (sext 32 (wrap 32 ,v))))
+                       (t ,v))
+                     ,shift)))))
 
 ;; the bits of a field of WIDTH bits from the low one, repeated through W bits (a candidate)
 (defmacro replicate (w x width)

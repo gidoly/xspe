@@ -117,6 +117,36 @@
 
 ;;; ---- Program 3: Self-loop fast back-edge (ALU, budget truncation, memory) ----
 
+(defmacro define-zr-sext-words ()
+  (flet ((w (name &rest fields) (apply #'isa-encode 'isa.a64::a64 name fields)))
+    (let ((words
+            (list (w 'isa.a64::orr-log-shift-32 :rd 1 :rn 31 :rm 31 :shift 0 :imm6 0)
+                  (w 'isa.a64::orr-log-shift-64 :rd 2 :rn 31 :rm 31 :shift 0 :imm6 0)
+                  (w 'isa.a64::subs-addsub-imm-64 :rd 31 :rn 3 :imm12 5 :sh 0)
+                  (w 'isa.a64::csinc-32 :rd 4 :rn 31 :rm 31 :cond 1)
+                  (w 'isa.a64::csinc-32 :rd 5 :rn 31 :rm 31 :cond 0)
+                  (w 'isa.a64::csinc-64 :rd 6 :rn 31 :rm 31 :cond 1)
+                  (w 'isa.a64::csinc-64 :rd 7 :rn 31 :rm 31 :cond 0)
+                  (w 'isa.a64::add-addsub-ext-64 :rd 8 :rn 10 :rm 11 :option 4 :imm3 0)
+                  (w 'isa.a64::add-addsub-ext-64 :rd 9 :rn 10 :rm 11 :option 4 :imm3 4)
+                  (w 'isa.a64::add-addsub-ext-64 :rd 12 :rn 10 :rm 11 :option 5 :imm3 2)
+                  (w 'isa.a64::add-addsub-ext-64 :rd 13 :rn 10 :rm 11 :option 5 :imm3 4)
+                  (w 'isa.a64::add-addsub-ext-64 :rd 14 :rn 10 :rm 11 :option 6 :imm3 0)
+                  (w 'isa.a64::add-addsub-ext-64 :rd 15 :rn 10 :rm 11 :option 6 :imm3 2)
+                  (w 'isa.a64::add-addsub-ext-64 :rd 16 :rn 10 :rm 11 :option 6 :imm3 4)
+                  (w 'isa.a64::add-addsub-ext-64 :rd 17 :rn 10 :rm 11 :option 7 :imm3 3)
+                  (w 'isa.a64::subs-addsub-ext-64 :rd 18 :rn 10 :rm 11 :option 6 :imm3 2)
+                  (w 'isa.a64::subs-addsub-ext-64 :rd 19 :rn 10 :rm 11 :option 4 :imm3 4)
+                  (w 'isa.a64::subs-addsub-ext-64 :rd 20 :rn 10 :rm 11 :option 5 :imm3 1)
+                  (w 'isa.a64::subs-addsub-ext-64 :rd 21 :rn 10 :rm 11 :option 7 :imm3 4)
+                  (w 'isa.a64::brk :imm16 0))))
+      `(progn
+         (defconstant +zr-sext-nwords+ ,(length words))
+         (declaim (type (simple-array u32 (,(length words))) *zr-sext-words*))
+         (defparameter *zr-sext-words*
+           (make-array ,(length words) :element-type '(unsigned-byte 32) :initial-contents ',words))))))
+(define-zr-sext-words)
+
 (defmacro define-selfloop-words ()
   (flet ((w (name &rest fields) (apply #'isa-encode 'isa.a64::a64 name fields))
          (rel (from to bits) (ldb (byte bits 0) (- to from))))
@@ -1775,6 +1805,34 @@
   (rec-reset)
   (run-selfloop-mem "selfloop mem cold" 10000)
   (run-selfloop-mem "selfloop mem budget 9" 9)
+  ;; 7. Zero-register pairs (ORR W/X ZR,ZR; CSINC W/X ZR,ZR) and signed extend-reg (SXTB/SXTH/SXTW/SXTX #0..4):
+  ;;    must compile 100% natively (0 fallbacks) and match interpreter bit-for-bit (GPRs + NZCV).
+  (rec-reset)
+  (let ((fb0 *rec-fallback*))
+    (declare (type u64 fb0))
+    (dotimes (i +zr-sext-nwords+)
+      (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *zr-sext-words* i)))
+    (hot-zero-cpu *ha* +hot-org+)
+    (hot-zero-cpu *hb* +hot-org+)
+    (setf (aref (a64-x *ha*) 1) #xDEADBEEF12345678
+          (aref (a64-x *ha*) 2) #xCAFEBABE87654321
+          (aref (a64-x *ha*) 3) 5
+          (aref (a64-x *ha*) 10) #x0000100000000100
+          (aref (a64-x *ha*) 11) #x7FFFFFFF80008080
+          (aref (a64-x *hb*) 1) #xDEADBEEF12345678
+          (aref (a64-x *hb*) 2) #xCAFEBABE87654321
+          (aref (a64-x *hb*) 3) 5
+          (aref (a64-x *hb*) 10) #x0000100000000100
+          (aref (a64-x *hb*) 11) #x7FFFFFFF80008080)
+    (let ((na (a64-run *ha* +hot-none+ 1000))
+          (nb (rec-run *hb* +hot-none+ 1000)))
+      (declare (type u32 na nb))
+      (when (or (/= na nb) (not (hot-same-p *ha* *hb*)) (/= *rec-fallback* fb0))
+        (host-write-string "FAIL zr-sext parity/native: na=") (host-write-udec na)
+        (host-write-string " nb=") (host-write-udec nb)
+        (host-write-string " fb=") (host-write-udec (- *rec-fallback* fb0))
+        (host-newline)
+        (return-from main 1))))
   0)
 
 #-ctil (main)
