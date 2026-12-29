@@ -83,3 +83,45 @@
                     (present::texcache-probe #x30000 #x18116 32 32 1 1 10 2 128 4096)
                     (present::texcache-probe #x50000 #x18116 32 32 1 1 10 2 128 4096))))
       (setf (symbol-function 'present::present-tmemo-invalidate) orig-inv))))
+
+;;; 192-layer x 7-mip RT overlay plan (verifies >8 layers and >128 non-RT subresources without overflow)
+(present::texcache-reset)
+(setq present::*texcache-all-due* 0)
+(present:rtcache-reset)
+(let* ((base #x8000000)
+       (layers 192)
+       (levels 7)
+       (stride #x8000)
+       (total (* layers stride))
+       (mip-offs (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+       (gfx (core:make-gfx))
+       (iv (present::texcache-find base #x18154 64 64 layers levels 10 2 256 total)))
+  (setf (aref mip-offs 0) #x0000
+        (aref mip-offs 1) #x4000
+        (aref mip-offs 2) #x5000
+        (aref mip-offs 3) #x5400
+        (aref mip-offs 4) #x5500
+        (aref mip-offs 5) #x5600
+        (aref mip-offs 6) #x5700)
+  (present::texcache-set-image iv 777)
+  (present::texcache-uploaded iv)
+  ;; Register 4 active mip RTs on high layer 191 (64x64, 32x32, 16x16, 8x8)
+  (let ((lbase (+ base (* 191 stride))))
+    (present::rtcache-record 0 501 1 (+ lbase #x0000) 64 64 122 #x1801E 10 256 0 #x4000 0)
+    (present::rtcache-record 1 502 1 (+ lbase #x4000) 32 32 122 #x1801E 10 128 0 #x1000 0)
+    (present::rtcache-record 2 503 1 (+ lbase #x5000) 16 16 122 #x1801E 10  64 0 #x0400 0)
+    (present::rtcache-record 3 504 1 (+ lbase #x5400)  8  8 122 #x1801E 10  32 0 #x0100 0))
+  (let ((orig-hash (symbol-function 'present:present-guest-bytes-hash)))
+    (unwind-protect
+        (progn
+          (setf (symbol-function 'present:present-guest-bytes-hash)
+                (lambda (addr len) (logxor #x9E3779B97F4A7C15 addr len)))
+          (let ((seeded (present:texcache-seed-nonrt-hash iv base 122 64 64 layers levels stride total mip-offs levels)))
+            (multiple-value-bind (n gh att)
+                (present:texcache-rt-overlay-plan iv gfx base 122 64 64 layers levels stride total mip-offs levels 1 0)
+              (format t "overlay-192 seeded=~D matched=~D att=~D sub0=#x~X sub3=#x~X gh-nz=~D~%"
+                      (if (/= seeded 0) 1 0) n att
+                      (aref present::*texcache-rt-ov-sub* 0)
+                      (aref present::*texcache-rt-ov-sub* 3)
+                      (if (/= gh 0) 1 0)))))
+      (setf (symbol-function 'present:present-guest-bytes-hash) orig-hash))))

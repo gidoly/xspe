@@ -16,4 +16,5 @@ find 60000 32x32: entry 3 fresh 1 evicted 0
 evict-lru skip 0: slot 1 img 101 probe0 0 probe1 2048 probe3 3 tmemo 1
 evict-lru pinned 103: slot 2048 img 0
 evict-lru unpinned: slot 3 img 103 probe0 0 probe2 2
+overlay-192 seeded=1 matched=4 att=0 sub0=#xBF00 sub3=#xBF03 gh-nz=1
 [exit 0]
