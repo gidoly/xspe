@@ -10,7 +10,7 @@
     (setq *td-fail* (+ *td-fail* 1))
     (format t "FAIL ~A: got ~S want ~S~%" name got want)))
 
-(define-dx12-detile test-mx-bl-detile dev.gpu.nvgpu:mx-bl-offset 4)
+(define-dx12-detile test-mx-bl-detile dev.gpu.nvgpu:mx-bl-offset 4 t)
 
 (defun run-dx12-detile-grv-test ()
   (assert (= (present-open 64 64 2) 0))
@@ -57,10 +57,25 @@
       (td-check "3 gpu detile dispatches" *dx12-detile-dispatches* 3)
       ;; 3. Oversized (> 16 MiB scratch) MUST return 0 (clean CPU fallback).
       (td-check "oversized fallback=0"
-                (test-mx-bl-detile p 0 (* 12 1024 1024) 8192 2048 1 img1 0 0 0 0 0 2048 2048 1 1 8192 2048 4 0) 0))
+                (test-mx-bl-detile p 0 (* 12 1024 1024) 8192 2048 1 img1 0 0 0 0 0 2048 2048 1 1 8192 2048 4 0) 0)
+      ;; 4. Verify bidirectional SSBO detile (mode=1) and retile (mode=2) dispatch + unaligned fallback.
+      (let ((pso (test-mx-bl-detile-pso))
+            (bl-sz (dev.gpu.nvgpu:mx-bl-size 256 32 1 2 0))
+            (lin-sz (* 256 32)))
+        (td-check "ssbo detile(mode=1)=1"
+                  (dx12-detile-dispatch-ssbo p pso 0 bl-sz 65536 lin-sz 256 32 256 1 0 256 32 2 0) 1)
+        (td-check "ssbo retile(mode=2)=1"
+                  (dx12-detile-dispatch-ssbo p pso 65536 lin-sz 0 bl-sz 256 32 256 2 1 256 32 2 0) 1)
+        (td-check "ssbo unaligned row fallback=0"
+                  (dx12-detile-dispatch-ssbo p pso 65536 lin-sz 0 bl-sz 254 32 256 2 1 256 32 2 0) 0)
+        (td-check "ssbo invalid mode fallback=0"
+                  (dx12-detile-dispatch-ssbo p pso 65536 lin-sz 0 bl-sz 256 32 256 0 1 256 32 2 0) 0)
+        (td-check "ssbo linear span overflow fallback=0"
+                  (dx12-detile-dispatch-ssbo p pso 0 bl-sz 65536 (- lin-sz 4) 256 32 256 1 0 256 32 2 0) 0)
+        (td-check "5 gpu detile dispatches" *dx12-detile-dispatches* 5)))
     (present-close))
   (if (= *td-fail* 0)
-      (format t "PASS: dx12_detile_grv (3 dispatches + oversized fallback, 0 failures)~%")
+      (format t "PASS: dx12_detile_grv (5 dispatches + fallbacks, 0 failures)~%")
       (error "dx12_detile_grv failed with ~D errors" *td-fail*)))
 
 (run-dx12-detile-grv-test)

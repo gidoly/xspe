@@ -12,7 +12,8 @@
             present-dx12-ensure-present-blit
             present-dx12-grv-why present-dx12-grv-bytes
             +dx12-detile-window+ +dx12-texdec-buf-bytes+ detile-begin detile-compile-dxil
-            dx12-detile-dispatch define-dx12-detile *dx12-detile-dispatches* present-dx12-detile-reset
+            dx12-detile-dispatch dx12-detile-dispatch-ssbo define-dx12-detile
+            *dx12-detile-dispatches* present-dx12-detile-reset
             dx12-texdec-ensure-pool dx12-texdec-pso-of dx12-texdec-dispatch *dx12-texdec-dispatches*)))
 
 (defconstant +dx12-gx-cache+ 64 "cached DXIL pixel shaders for GX TEV configurations")
@@ -260,7 +261,82 @@
           (setq *dx12-detile-dispatches* (+ *dx12-detile-dispatches* 1)))
         ok))))
 
-(defmacro define-dx12-detile (name lane n)
+(defun dx12-detile-dispatch-ssbo (p pso src-goff src-bytes dst-goff dst-bytes row-bytes rows pitch mode preserve-dst
+                                  w8 w9 w10 w11)
+  "Dispatch detile/retile PSO between GPU-resident DX12 SSBO offsets SRC-GOFF and DST-GOFF -> 1 on GPU, 0 fallback.
+   MODE 1 = tiled->linear word path, MODE 2 = linear->tiled word path (requires 4B-aligned row-bytes & pitch)."
+  (declare (type present p) (type u64 pso)
+           (type u32 src-goff src-bytes dst-goff dst-bytes row-bytes rows pitch mode preserve-dst w8 w9 w10 w11))
+  (when (or (= pso 0) (= (pr-open p) 0) (= src-bytes 0) (= dst-bytes 0) (= row-bytes 0) (= rows 0)
+            (< pitch row-bytes) (/= (logand row-bytes 3) 0) (/= (logand pitch 3) 0)
+            (and (/= mode 1) (/= mode 2)))
+    (return-from dx12-detile-dispatch-ssbo 0))
+  (let* ((lin-bytes64 (* (the u64 pitch) (the u64 rows)))
+         (src-total64 (+ 64 (ash (ash (+ (the u64 src-bytes) 3) -2) 2)))
+         (dst-off64 (ash (ash (+ src-total64 15) -4) 4))
+         (end64 (+ dst-off64 (the u64 dst-bytes))))
+    (declare (type u64 lin-bytes64 src-total64 dst-off64 end64))
+    (when (or (= lin-bytes64 0)
+              (> lin-bytes64 (if (= mode 1) (the u64 dst-bytes) (the u64 src-bytes)))
+              (> end64 (the u64 +dx12-detile-window+)))
+      (return-from dx12-detile-dispatch-ssbo 0))
+    (let* ((lin-words (wrap 32 (ash lin-bytes64 -2)))
+           (dst-byte-off (wrap 32 dst-off64))
+           (dst-word (ash dst-byte-off -2))
+           (src-words (ash (+ src-bytes 3) -2))
+           (dst-words (ash (+ dst-bytes 3) -2))
+           (max-word (if (= mode 2)
+                         dst-words
+                         (max 16 (+ 15 src-words))))
+           (groups (floor (+ (max 1 lin-words) 63) 64))
+           (gx (min groups 32768))
+           (gy (floor (+ groups gx -1) gx))
+           (inv-row (* 64 gx)))
+      (declare (type u32 lin-words dst-byte-off dst-word src-words dst-words max-word
+                     groups gx gy inv-row))
+      (when (= lin-words 0)
+        (return-from dx12-detile-dispatch-ssbo 0))
+      (let ((up-off (present-reserve-upload p 512 256 1)))
+        (declare (type u32 up-off))
+        (when (= up-off #xFFFFFFFF)
+          (return-from dx12-detile-dispatch-ssbo 0))
+        (let ((cbv-off up-off)
+              (hdr-off (+ up-off 256)))
+          (declare (type u32 cbv-off hdr-off))
+          (present-put32 hdr-off lin-words)
+          (present-put32 (+ hdr-off 4) 16)
+          (present-put32 (+ hdr-off 8) dst-word)
+          (present-put32 (+ hdr-off 12) row-bytes)
+          (present-put32 (+ hdr-off 16) rows)
+          (present-put32 (+ hdr-off 20) max-word)
+          (present-put32 (+ hdr-off 24) inv-row)
+          (present-put32 (+ hdr-off 28) mode)
+          (present-put32 (+ hdr-off 32) w8)
+          (present-put32 (+ hdr-off 36) w9)
+          (present-put32 (+ hdr-off 40) w10)
+          (present-put32 (+ hdr-off 44) w11)
+          (present-put32 (+ hdr-off 48) 0)
+          (present-put32 (+ hdr-off 52) 0)
+          (present-put32 (+ hdr-off 56) pitch)
+          (present-put32 (+ hdr-off 60) 0)
+          ;; CBV b0 (8 words: param 0 = base byte offset 0, params 1..7 = header words 0..6)
+          (present-put32 cbv-off 0)
+          (present-put32 (+ cbv-off 4) lin-words)
+          (present-put32 (+ cbv-off 8) 16)
+          (present-put32 (+ cbv-off 12) dst-word)
+          (present-put32 (+ cbv-off 16) row-bytes)
+          (present-put32 (+ cbv-off 20) rows)
+          (present-put32 (+ cbv-off 24) max-word)
+          (present-put32 (+ cbv-off 28) inv-row)
+          (let ((ok (host-dx12p-detile-dispatch-ssbo pso hdr-off src-goff src-bytes dst-goff dst-bytes
+                                                     cbv-off dst-byte-off gx gy preserve-dst)))
+            (declare (type u32 ok))
+            (setf (pr-pipeline p) 0)
+            (when (/= ok 0)
+              (setq *dx12-detile-dispatches* (+ *dx12-detile-dispatches* 1)))
+            ok))))))
+
+(defmacro define-dx12-detile (name lane n &optional retile)
   "Define a DX12 grvdxil GPU detile compute pipeline NAME from DEFLANE LANE (taking x y z and N layout words)."
   (let ((pipe (intern (format nil "*~A-PIPE*" (symbol-name name)) (symbol-package name)))
         (gen  (intern (format nil "*~A-GEN*" (symbol-name name)) (symbol-package name)))
@@ -271,7 +347,7 @@
        (declaim (type u64 ,pipe) (type u32 ,gen))
        (defparameter ,pipe 0)
        (defparameter ,gen 0)
-       (define-detile-body ,name ,lane ,n)
+       (define-detile-body ,name ,lane ,n ,retile)
        (defun ,pso-fn ()
          "Return (compiling once per presenter lifetime) the DX12 detile compute PSO handle for NAME -> u64 or 0."
          (when (or (= ,pipe 0) (/= ,gen *dx12-detile-gen*))

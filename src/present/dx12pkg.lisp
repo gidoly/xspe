@@ -241,6 +241,7 @@
     #:present-copy-image-rect
     #:host-dx12p-copy-image-slice #:host-dx12p-copy-image-mip #:host-dx12p-tex-stage-used
     #:host-dx12p-tex-cpu-begin #:host-dx12p-tex-cpu-end #:host-dx12p-detile-pso #:host-dx12p-detile-dispatch-to-tex
+    #:host-dx12p-detile-dispatch-ssbo
     #:host-dx12p-texdec-init-pool #:host-dx12p-texdec-dispatch-to-tex
     #:present-texture-gpu-detile #:present-dx12-detile-reset #:present-reserve-upload
     #:+texdec-astc+ #:+texdec-etc2-rgb+ #:+texdec-etc2-rgba+ #:+texdec-etc2-punch+

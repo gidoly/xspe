@@ -3925,6 +3925,76 @@ uint32_t CTIL_N(host_dx12p_detile_dispatch_to_tex)(uint64_t pso, uint32_t upload
 	return 1;
 }
 
+uint32_t CTIL_N(host_dx12p_detile_dispatch_ssbo)(uint64_t pso, uint32_t hdr_up_off, uint32_t src_ssbo_off,
+	uint32_t src_bytes, uint32_t dst_ssbo_off, uint32_t dst_bytes, uint32_t cbv_off, uint32_t dst_byte_off,
+	uint32_t gx, uint32_t gy, uint32_t preserve_dst)
+{
+	D3D12_RESOURCE_BARRIER uav_b;
+	uint64_t src_total;
+	if (!P.open || !pso || !P.detile_buf || !P.detile_rs || !P.upload_buf || !P.ssbo_buf ||
+	    src_bytes == 0u || dst_bytes == 0u || gx == 0u || gy == 0u || (dst_byte_off & 15u) != 0u ||
+	    (cbv_off & 255u) != 0u || (uint64_t)hdr_up_off + 64u > P.upload_size ||
+	    (uint64_t)cbv_off + 256u > P.upload_size ||
+	    (uint64_t)src_ssbo_off + src_bytes > P.limits.ssbo ||
+	    (uint64_t)dst_ssbo_off + dst_bytes > P.limits.ssbo)
+		return 0;
+	src_total = (64ull + (uint64_t)src_bytes + 3ull) & ~3ull;
+	if (src_total > (uint64_t)dst_byte_off || (uint64_t)dst_byte_off + (uint64_t)dst_bytes > DX12P_DETILE_BYTES)
+		return 0;
+
+	CTIL_N(dx12_cmd_lock)();
+	if (!P.open || !P.detile_buf || !P.ssbo_buf) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0;
+	}
+	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0;
+	}
+	if (!P.cl) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0;
+	}
+	/* Stage 64B header from upload ring and source (plus optional preserved dst) from persistent SSBO into detile scratch */
+	transition_detile_buf(D3D12_RESOURCE_STATE_COPY_DEST);
+	if (P.ssbo_state != D3D12_RESOURCE_STATE_COPY_SOURCE) {
+		queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+		P.ssbo_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
+	}
+	flush_pending_barriers();
+	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.detile_buf, 0, P.upload_buf, hdr_up_off, 64u);
+	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.detile_buf, 64u, P.ssbo_buf, src_ssbo_off, src_bytes);
+	if (preserve_dst)
+		ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.detile_buf, dst_byte_off, P.ssbo_buf, dst_ssbo_off,
+			dst_bytes);
+	/* Dispatch grvdxil detile/retile compute shader on detile scratch */
+	transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	ID3D12GraphicsCommandList_SetComputeRootSignature(P.cl, P.detile_rs);
+	CTIL_N(dx12_cmd_set_pso_locked)(P.cl, pso);
+	ID3D12GraphicsCommandList_SetComputeRootConstantBufferView(P.cl, 0, P.upload_gpu_va + cbv_off);
+	ID3D12GraphicsCommandList_SetComputeRootUnorderedAccessView(P.cl, 1, P.detile_gpu_va);
+	ID3D12GraphicsCommandList_Dispatch(P.cl, gx, gy, 1);
+	memset(&uav_b, 0, sizeof uav_b);
+	uav_b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+	uav_b.UAV.pResource = P.detile_buf;
+	ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &uav_b);
+	/* Copy transformed output back into persistent SSBO destination */
+	transition_detile_buf(D3D12_RESOURCE_STATE_COPY_SOURCE);
+	if (P.ssbo_state != D3D12_RESOURCE_STATE_COPY_DEST) {
+		queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_COPY_DEST);
+		P.ssbo_state = D3D12_RESOURCE_STATE_COPY_DEST;
+	}
+	flush_pending_barriers();
+	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.ssbo_buf, dst_ssbo_off, P.detile_buf, dst_byte_off,
+		dst_bytes);
+	transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	P.ssbo_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+	flush_pending_barriers();
+	CTIL_N(dx12_cmd_unlock)();
+	return 1;
+}
+
 static int ensure_texdec_buf(void)
 {
 	if (!ensure_detile_resources())
