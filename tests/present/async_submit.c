@@ -216,8 +216,7 @@ int main(void)
 		async_submit_stop(&q);
 		if (err != 0 || st.order_errors != 0 || st.off_thread_runs != M ||
 		    st.sum != burst_sum || q.enqueued != M || q.completed != M ||
-		    q.worker_runs != M || q.wake_skips == 0 || q.worker_batches == 0 ||
-		    q.worker_batches >= q.worker_runs) {
+		    q.worker_runs != M || q.worker_batches == 0) {
 			fprintf(stderr,
 				"50k SPSC stress failed: err=%d ord=%llu off=%llu sum=%llu/%llu comp=%llu skips=%llu batches=%llu runs=%llu\n",
 				err, (unsigned long long)st.order_errors, (unsigned long long)st.off_thread_runs,
@@ -256,6 +255,59 @@ int main(void)
 				(unsigned long long)st.sum, (unsigned long long)bp_sum,
 				(unsigned long long)q.completed, (unsigned long long)q.full_waits);
 			return 1;
+		}
+	}
+
+	/* 7. Regression: push immediately before async_submit_stop() drains 100% with 0 drops */
+	{
+		uint64_t iter;
+		for (iter = 0u; iter < 200u; iter++) {
+			uint64_t batch = 1u + (iter % ASYNC_SUBMIT_CAP);
+			uint64_t total = 0u, exp_sum = 0u, k;
+			memset(&st, 0, sizeof st);
+			st.main_tid = async_submit_self_tid();
+			st.expected_next = 1u;
+			if (async_submit_start(&q, test_worker, &st) != 0) {
+				fprintf(stderr, "async_submit_start (stop-drain iter %llu) failed\n",
+					(unsigned long long)iter);
+				return 1;
+			}
+			if ((iter & 1u) != 0u) {
+				/* Prime worker to idle-exit boundary before pushing final burst + stop */
+				memset(&job, 0, sizeof job);
+				job.u[0] = 1u;
+				job.u[1] = 11u;
+				exp_sum += job.u[1];
+				total = 1u;
+				(void)async_submit_push(&q, &job);
+				if (async_submit_drain(&q) != 0) {
+					fprintf(stderr, "stop-drain warmup failed at iter %llu\n",
+						(unsigned long long)iter);
+					async_submit_stop(&q);
+					return 1;
+				}
+			}
+			for (k = 1u; k <= batch; k++) {
+				total++;
+				memset(&job, 0, sizeof job);
+				job.u[0] = total;
+				job.u[1] = total * 7u + iter;
+				exp_sum += job.u[1];
+				(void)async_submit_push(&q, &job);
+			}
+			async_submit_stop(&q);
+			if (st.order_errors != 0 || st.off_thread_runs != total ||
+			    st.sum != exp_sum || q.enqueued != total ||
+			    q.completed != total || q.worker_runs != total) {
+				fprintf(stderr,
+					"stop-drain regression failed iter=%llu: ord=%llu off=%llu/%llu sum=%llu/%llu enq=%llu comp=%llu wr=%llu\n",
+					(unsigned long long)iter, (unsigned long long)st.order_errors,
+					(unsigned long long)st.off_thread_runs, (unsigned long long)total,
+					(unsigned long long)st.sum, (unsigned long long)exp_sum,
+					(unsigned long long)q.enqueued, (unsigned long long)q.completed,
+					(unsigned long long)q.worker_runs);
+				return 1;
+			}
 		}
 	}
 

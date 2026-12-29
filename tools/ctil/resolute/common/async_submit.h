@@ -7,7 +7,7 @@
  * off the guest/GPU thread while preserving strict FIFO command order and deterministic
  * drain barriers for fence waits, readbacks, resizes, and teardown.
  *
- * Design: cache-line-separated lock-free SPSC ring (64 slots) using GCC/Clang __atomic_*
+ * Design: cache-line-separated lock-free SPSC ring (8 slots) using GCC/Clang __atomic_*
  * built-ins (strict C99, no <stdatomic.h>), consumer cached-head batch draining, and a
  * SEQ_CST sleep-flag handshake so mutexes/CVs are touched only when a side parks.
  */
@@ -28,9 +28,8 @@
 #include <pthread.h>
 #endif
 
-#define ASYNC_SUBMIT_CAP 64u
+#define ASYNC_SUBMIT_CAP 8u
 #define ASYNC_SUBMIT_MASK (ASYNC_SUBMIT_CAP - 1u)
-#define ASYNC_SUBMIT_SPIN_ITERS 64u
 #define ASYNC_SUBMIT_MODE_DETERMINISTIC 32u
 #define ASYNC_SUBMIT_MODE_DISABLE       64u
 
@@ -114,17 +113,6 @@ ASYNC_SUBMIT_FN int async_submit_mode_allows(uint32_t mode)
 }
 
 #ifndef CTIL_ONE_THREAD
-static inline void async_submit_cpu_relax(void)
-{
-#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
-	__asm__ __volatile__("pause");
-#elif defined(__aarch64__) || defined(_M_ARM64)
-	__asm__ __volatile__("yield");
-#else
-	__asm__ __volatile__("" ::: "memory");
-#endif
-}
-
 static inline void async_submit_lock(struct async_submit *q)
 {
 #ifdef _WIN32
@@ -218,25 +206,12 @@ static void async_submit_loop(struct async_submit *q)
 			}
 			continue;
 		}
-		if (__atomic_load_n(&q->stop, __ATOMIC_ACQUIRE) != 0)
-			break;
-
-		/* Short bounded spin before parking to absorb bursty submits without syscalls */
-		{
-			uint32_t spins = 0u;
-			while (spins < ASYNC_SUBMIT_SPIN_ITERS) {
-				async_submit_cpu_relax();
-				enq = __atomic_load_n(&q->enqueued, __ATOMIC_ACQUIRE);
-				if (enq > comp || __atomic_load_n(&q->stop, __ATOMIC_ACQUIRE) != 0) {
-					q->cached_enqueued = enq;
-					break;
-				}
-				spins++;
-			}
-			if (q->cached_enqueued > comp)
-				continue;
-			if (__atomic_load_n(&q->stop, __ATOMIC_ACQUIRE) != 0)
+		if (__atomic_load_n(&q->stop, __ATOMIC_ACQUIRE) != 0) {
+			enq = __atomic_load_n(&q->enqueued, __ATOMIC_ACQUIRE);
+			q->cached_enqueued = enq;
+			if (comp == enq)
 				break;
+			continue;
 		}
 
 		async_submit_lock(q);
@@ -335,15 +310,8 @@ ASYNC_SUBMIT_FN uint64_t async_submit_push(struct async_submit *q, const struct 
 	if ((enq - q->cached_completed) >= ASYNC_SUBMIT_CAP) {
 		q->cached_completed = __atomic_load_n(&q->completed, __ATOMIC_ACQUIRE);
 		if ((enq - q->cached_completed) >= ASYNC_SUBMIT_CAP) {
-			uint32_t spins = 0u;
 			q->full_waits++;
 			while ((enq - q->cached_completed) >= ASYNC_SUBMIT_CAP) {
-				if (spins < ASYNC_SUBMIT_SPIN_ITERS) {
-					async_submit_cpu_relax();
-					spins++;
-					q->cached_completed = __atomic_load_n(&q->completed, __ATOMIC_ACQUIRE);
-					continue;
-				}
 				async_submit_lock(q);
 				__atomic_store_n(&q->putter_sleeps, 1u, __ATOMIC_SEQ_CST);
 				q->cached_completed = __atomic_load_n(&q->completed, __ATOMIC_SEQ_CST);
@@ -352,7 +320,6 @@ ASYNC_SUBMIT_FN uint64_t async_submit_push(struct async_submit *q, const struct 
 				__atomic_store_n(&q->putter_sleeps, 0u, __ATOMIC_RELAXED);
 				async_submit_unlock(q);
 				q->cached_completed = __atomic_load_n(&q->completed, __ATOMIC_ACQUIRE);
-				spins = 0u;
 			}
 		}
 	}
@@ -398,7 +365,6 @@ ASYNC_SUBMIT_FN int async_submit_wait_seq(struct async_submit *q, uint64_t seq)
 	(void)seq;
 	return q->last_err;
 #else
-	uint32_t spins = 0u;
 	if (seq == 0)
 		return async_submit_err(q);
 	if (!q->running)
@@ -407,18 +373,12 @@ ASYNC_SUBMIT_FN int async_submit_wait_seq(struct async_submit *q, uint64_t seq)
 		return __atomic_load_n(&q->last_err, __ATOMIC_ACQUIRE);
 	q->drain_waits++;
 	while (__atomic_load_n(&q->completed, __ATOMIC_ACQUIRE) < seq) {
-		if (spins < ASYNC_SUBMIT_SPIN_ITERS) {
-			async_submit_cpu_relax();
-			spins++;
-			continue;
-		}
 		async_submit_lock(q);
 		__atomic_store_n(&q->putter_sleeps, 1u, __ATOMIC_SEQ_CST);
 		if (__atomic_load_n(&q->completed, __ATOMIC_SEQ_CST) < seq)
 			async_submit_wait_done(q);
 		__atomic_store_n(&q->putter_sleeps, 0u, __ATOMIC_RELAXED);
 		async_submit_unlock(q);
-		spins = 0u;
 	}
 	return __atomic_load_n(&q->last_err, __ATOMIC_ACQUIRE);
 #endif
@@ -431,7 +391,7 @@ ASYNC_SUBMIT_FN int async_submit_drain(struct async_submit *q)
 #else
 	if (!q->running)
 		return q->last_err;
-	return async_submit_wait_seq(q, q->enqueued);
+	return async_submit_wait_seq(q, __atomic_load_n(&q->enqueued, __ATOMIC_ACQUIRE));
 #endif
 }
 
