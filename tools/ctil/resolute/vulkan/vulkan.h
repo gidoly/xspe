@@ -231,6 +231,7 @@ void CTIL_N(host_vkp_recs_put_span)(uint32_t offset, const uint32_t *words, uint
 uint32_t CTIL_N(host_vkp_shader_int64)(void);
 uint32_t CTIL_N(host_vkp_image_cube_array)(void);
 uint32_t CTIL_N(host_vkp_tess_ok)(void);
+uint32_t CTIL_N(host_vkp_geom_ok)(void);
 uint32_t CTIL_N(host_vkp_shader_float64)(void);
 uint32_t CTIL_N(host_vkp_raster_data_range)(void);
 uint64_t CTIL_N(host_vkp_raster_pipeline)(uint64_t module);

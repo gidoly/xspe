@@ -147,6 +147,17 @@ iface gs: ow[0] (0x60)                   00000019
 iface gs: ow[4] (0x64)                   0000001A
 iface gs: ow[8] (0x68)                   0000001B
 iface ps as a geometry program: the type 00004000
+iface gs passthrough refused: type       00004000
+iface gs bad output-topology refused: type 00004000
+mx-gs-in-prim point-list                 00000000
+mx-gs-in-prim line-strip -> line-list    00000001
+mx-gs-in-prim line-loop -> line-list     00000001
+mx-gs-in-prim tri-strip -> tri-list      00000003
+mx-gs-in-prim line-adj                   00000006
+mx-gs-in-prim tri-adj                    00000008
+mx-gs-in-prim tess isoline               00000001
+mx-gs-in-prim tess point-mode            00000000
+mx-gs-in-prim tess tri                   00000003
 iface tcs: taken                         00000001
 iface tcs: patch-verts                   00000004
 iface tcs: patch-attrs                   00000003

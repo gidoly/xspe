@@ -287,6 +287,28 @@
     (dotimes (c nwords) (mx-sph-in in-map in-scale (+ a (* 4 c)) ins c 0))
     (+ ins 1)))
 
+(defun mx-gs-in-prim (top tess-on tess-params)
+  "Canonical GS input topology class from draw topology TOP (or tessellation output when TESS-ON /= 0)."
+  (declare (type (unsigned-byte 8) top tess-on) (type (unsigned-byte 32) tess-params))
+  (if (/= tess-on 0)
+      (let ((dom (logand tess-params 3))
+            (out (logand (ash tess-params -8) 3)))
+        (declare (type (unsigned-byte 32) dom out))
+        (cond ((= out 0) (gfx-code topology point-list))
+              ((= dom 0) (gfx-code topology line-list))
+              (t (gfx-code topology triangle-list))))
+      (cond ((= top (gfx-code topology point-list)) (gfx-code topology point-list))
+            ((or (= top (gfx-code topology line-list)) (= top (gfx-code topology line-strip))
+                 (= top (gfx-code topology line-loop)))
+             (gfx-code topology line-list))
+            ((or (= top (gfx-code topology line-list-with-adjacency))
+                 (= top (gfx-code topology line-strip-with-adjacency)))
+             (gfx-code topology line-list-with-adjacency))
+            ((or (= top (gfx-code topology triangle-list-with-adjacency))
+                 (= top (gfx-code topology triangle-strip-with-adjacency)))
+             (gfx-code topology triangle-list-with-adjacency))
+            (t (gfx-code topology triangle-list)))))
+
 (defun mx-sph-tess-params (f params)
   "Decode Maxwell SET_TESSELLATION_PARAMETERS word PARAMS into shade-iface F's tessellation domain, spacing,
    winding, and point-mode fields."
@@ -655,10 +677,13 @@
          (setq outs next))
        1)
       ((= stage (gfx-code shade-stage geometry))
-       (when ps (mx-sph-refuse +sph-refused-type+ 0))
+       (when (or ps (/= (logand (aref words 0) #x1000000) 0))
+         (mx-sph-refuse +sph-refused-type+ 0))
        (let ((out-topo (mxs :vtg words output-topology))
              (inv (mxs :vtg words threads-per-input-primitive)))
          (declare (type (unsigned-byte 32) out-topo inv))
+         (unless (or (= out-topo 1) (= out-topo 6) (= out-topo 7))
+           (mx-sph-refuse +sph-refused-type+ 0))
          (setf (sif-gs-out-prim f)
                (case out-topo
                  (1 (gfx-code topology point-list))

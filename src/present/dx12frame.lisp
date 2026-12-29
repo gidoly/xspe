@@ -58,13 +58,14 @@
 
 (defconstant +present-failed-pso-cap+ 64)
 (declaim (type (simple-array u64 (64)) *present-failed-pso-key* *present-failed-pso-vs* *present-failed-pso-ps*
-               *present-failed-pso-hs* *present-failed-pso-ds*)
+               *present-failed-pso-hs* *present-failed-pso-ds* *present-failed-pso-gs*)
          (type u32 *present-failed-pso-next*))
 (defparameter *present-failed-pso-key* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
 (defparameter *present-failed-pso-vs* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
 (defparameter *present-failed-pso-ps* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
 (defparameter *present-failed-pso-hs* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
 (defparameter *present-failed-pso-ds* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
+(defparameter *present-failed-pso-gs* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
 (defparameter *present-failed-pso-next* 0)
 (defparameter *present-so-active* 0)
 (defparameter *present-so-param-off* 0)
@@ -81,9 +82,9 @@
     (when (= (aref *present-failed-pso-key* i) key)
       (return t))))
 
-(defun present-failed-pso-add (key vs ps &optional (hs 0) (ds 0))
-  "Record a failed PSO creation KEY referencing shaders VS, PS, HS, and DS."
-  (declare (type u64 key vs ps hs ds))
+(defun present-failed-pso-add (key vs ps &optional (hs 0) (ds 0) (gs 0))
+  "Record a failed PSO creation KEY referencing shaders VS, PS, HS, DS, and GS."
+  (declare (type u64 key vs ps hs ds gs))
   (when (= key 0)
     (return-from present-failed-pso-add nil))
   (dotimes (i +present-failed-pso-cap+)
@@ -91,7 +92,8 @@
       (setf (aref *present-failed-pso-vs* i) vs
             (aref *present-failed-pso-ps* i) ps
             (aref *present-failed-pso-hs* i) hs
-            (aref *present-failed-pso-ds* i) ds)
+            (aref *present-failed-pso-ds* i) ds
+            (aref *present-failed-pso-gs* i) gs)
       (return-from present-failed-pso-add nil)))
   (let ((slot *present-failed-pso-next*))
     (declare (type u32 slot))
@@ -100,6 +102,7 @@
           (aref *present-failed-pso-ps* slot) ps
           (aref *present-failed-pso-hs* slot) hs
           (aref *present-failed-pso-ds* slot) ds
+          (aref *present-failed-pso-gs* slot) gs
           *present-failed-pso-next* (logand (+ slot 1) (1- +present-failed-pso-cap+))))
   nil)
 
@@ -110,7 +113,8 @@
           (aref *present-failed-pso-vs* i) 0
           (aref *present-failed-pso-ps* i) 0
           (aref *present-failed-pso-hs* i) 0
-          (aref *present-failed-pso-ds* i) 0))
+          (aref *present-failed-pso-ds* i) 0
+          (aref *present-failed-pso-gs* i) 0))
   (setq *present-failed-pso-next* 0)
   nil)
 
@@ -123,12 +127,14 @@
     (when (or (= (aref *present-failed-pso-vs* i) sh)
               (= (aref *present-failed-pso-ps* i) sh)
               (= (aref *present-failed-pso-hs* i) sh)
-              (= (aref *present-failed-pso-ds* i) sh))
+              (= (aref *present-failed-pso-ds* i) sh)
+              (= (aref *present-failed-pso-gs* i) sh))
       (setf (aref *present-failed-pso-key* i) 0
             (aref *present-failed-pso-vs* i) 0
             (aref *present-failed-pso-ps* i) 0
             (aref *present-failed-pso-hs* i) 0
-            (aref *present-failed-pso-ds* i) 0)))
+            (aref *present-failed-pso-ds* i) 0
+            (aref *present-failed-pso-gs* i) 0)))
   nil)
 
 (defun present-retire-shader (p mod)
@@ -1435,6 +1441,39 @@
                     (setf (aref offs k) zoff
                           (aref szs k) 256))))))
         (host-dx12p-bind-cbv-table (+ (* 2 inline) 3 stage) stage extra offs szs)))
+    1))
+
+(defun present-bind-gs-constants (p g first count mask root-slot)
+  "Stage active GS constant buffers FIRST + b (b < COUNT in MASK) and bind as CBV descriptor table at ROOT-SLOT -> 1 or 0."
+  (declare (type present p) (type gfx g) (type u32 first count root-slot) (type u64 mask))
+  (when (= (logand mask #x3FFFF) 0)
+    (return-from present-bind-gs-constants 1))
+  (let ((n (min 18 count))
+        (offs *present-cbv-tbl-off*)
+        (szs *present-cbv-tbl-sz*))
+    (declare (type u32 n))
+    (dotimes (k n)
+      (let* ((e (+ first k))
+             (active (logbitp k mask))
+             (addr (if active (gfx-ref g constant-buffer e address) 0))
+             (csz (if active (min #x10000 (gfx-ref g constant-buffer e size)) 0)))
+        (declare (type u32 e csz) (type u64 addr))
+        (when (and active (/= addr 0) (/= csz 0) (/= (gfx-win-wb-overlaps-p addr csz) 0))
+          (return-from present-bind-gs-constants 0))
+        (let ((off (if (or (not active) (= addr 0) (= csz 0)) #xFFFFFFFE (present-cbuf-stage p addr csz))))
+          (declare (type u32 off))
+          (when (= off #xFFFFFFFF)
+            (return-from present-bind-gs-constants 0))
+          (if (/= off #xFFFFFFFE)
+              (setf (aref offs k) off
+                    (aref szs k) (logand (+ (max csz 256) 255) #xFFFFFF00))
+              (let ((zoff (present-zero-cbv p)))
+                (declare (type u32 zoff))
+                (when (= zoff #xFFFFFFFF)
+                  (return-from present-bind-gs-constants 0))
+                (setf (aref offs k) zoff
+                      (aref szs k) 256))))))
+    (host-dx12p-bind-cbv-table root-slot 3 n offs szs)
     1))
 
 (defun present-max-vertex (g)
@@ -2752,8 +2791,9 @@
          (saved (pr-root-sig p))
          (inline (if (> cb-banks 15) 14 cb-banks))
          (extra (if (> cb-banks 15) (min 18 (- cb-banks 14)) 0))
-         (nparams (+ (* 2 inline) (if (> extra 0) 5 3))))
-    (declare (type u64 saved) (type u32 inline extra nparams))
+         (gs-banks (min 18 cb-banks))
+         (nparams (+ (* 2 inline) (if (> extra 0) 6 4))))
+    (declare (type u64 saved) (type u32 inline extra gs-banks nparams))
     (dx12a-reset ar)
     (let ((params (dx12-alloc ar "Dx12RootParamDesc" nparams))
           (srv-range (dx12-alloc ar "Dx12DescriptorRangeDesc"))
@@ -2761,8 +2801,9 @@
           (uav-range (dx12-alloc ar "Dx12DescriptorRangeDesc"))
           (vs-cbv-range (if (> extra 0) (dx12-alloc ar "Dx12DescriptorRangeDesc") 0))
           (ps-cbv-range (if (> extra 0) (dx12-alloc ar "Dx12DescriptorRangeDesc") 0))
+          (gs-cbv-range (dx12-alloc ar "Dx12DescriptorRangeDesc"))
           (desc (dx12-alloc ar "Dx12RootSignatureDesc")))
-      (declare (type u64 params srv-range smp-range uav-range vs-cbv-range ps-cbv-range desc))
+      (declare (type u64 params srv-range smp-range uav-range vs-cbv-range ps-cbv-range gs-cbv-range desc))
       (when (/= (dx12a-overflow ar) 0)
         (dx12a-reset ar)
         (return-from present-dx12-build-gfx-root-sig (values 0 saved)))
@@ -2795,6 +2836,13 @@
             (dx12-set ar "Dx12RootParamDesc" (dx12-elt "Dx12RootParamDesc" params (+ (* 2 inline) 3 stage))
                       :parameter-type 0 :shader-visibility vis
                       :ranges rng :num-ranges 1 :shader-register 0 :register-space 0 :num-32bit-values 0))))
+      ;; Geometry shader CBV descriptor table (b0..b17, D3D12_SHADER_VISIBILITY_GEOMETRY = 4): 1 DWORD (total 62/64 for 18 banks)
+      (dx12-set ar "Dx12DescriptorRangeDesc" gs-cbv-range
+                :range-type 2 :num-descriptors gs-banks
+                :base-shader-register 0 :register-space 0 :offset-from-table-start 0)
+      (dx12-set ar "Dx12RootParamDesc" (dx12-elt "Dx12RootParamDesc" params (- nparams 1))
+                :parameter-type 0 :shader-visibility 4
+                :ranges gs-cbv-range :num-ranges 1 :shader-register 0 :register-space 0 :num-32bit-values 0)
       (dx12-set ar "Dx12RootSignatureDesc" desc
                 :parameters params :num-parameters nparams :static-samplers 0 :num-static-samplers 0 :flags 1)
       (let ((rs (host-dx12-create-root-signature (pr-device p) desc)))
@@ -4487,14 +4535,16 @@
                                   (gfx-ref g program 0 identity)
                                   (gfx-ref g program 1 identity)
                                   (gfx-ref g program (gfx-code shade-stage tess-control) identity)
-                                  (gfx-ref g program (gfx-code shade-stage tess-eval) identity))
+                                  (gfx-ref g program (gfx-code shade-stage tess-eval) identity)
+                                  (gfx-ref g program (gfx-code shade-stage geometry) identity))
           (present-skip p 4)
           (return-from present-pipeline 0))
         (present-pipeline-store p key pso
                                 (gfx-ref g program 0 identity)
                                 (gfx-ref g program 1 identity)
                                 (gfx-ref g program (gfx-code shade-stage tess-control) identity)
-                                (gfx-ref g program (gfx-code shade-stage tess-eval) identity)))
+                                (gfx-ref g program (gfx-code shade-stage tess-eval) identity)
+                                (gfx-ref g program (gfx-code shade-stage geometry) identity)))
       (unless (= pso (pr-pipeline p))
         (setf (pr-pipeline p) pso
               (pr-dyn-dbias-valid p) 0

@@ -521,7 +521,8 @@
   (dotimes (i (pr-pipe-count p))
     (when (and (/= (aref (pr-pipe-handle p) i) 0)
                (or (= (aref (pr-pipe-vs p) i) mod) (= (aref (pr-pipe-fs p) i) mod)
-                   (= (aref (pr-pipe-tcs p) i) mod) (= (aref (pr-pipe-tes p) i) mod)))
+                   (= (aref (pr-pipe-tcs p) i) mod) (= (aref (pr-pipe-tes p) i) mod)
+                   (= (aref (pr-pipe-gs p) i) mod)))
       (when (>= (pr-pipe-retired-count p) (present-pipelines))
         (present-flush p)
         (maybe-prof-wait +pconc-wait-site-teardown+ (host-vkp-wait))
@@ -533,7 +534,7 @@
             (pr-pipe-retired-count p) (+ (pr-pipe-retired-count p) 1)
             (aref (pr-pipe-key p) i) 0 (aref (pr-pipe-handle p) i) 0
             (aref (pr-pipe-vs p) i) 0 (aref (pr-pipe-fs p) i) 0
-            (aref (pr-pipe-tcs p) i) 0 (aref (pr-pipe-tes p) i) 0)))
+            (aref (pr-pipe-tcs p) i) 0 (aref (pr-pipe-tes p) i) 0 (aref (pr-pipe-gs p) i) 0)))
   (when (>= (pr-mod-retired-count p) 512)
     (present-flush p)
     (maybe-prof-wait +pconc-wait-site-teardown+ (host-vkp-wait))
@@ -1807,6 +1808,9 @@
     ;; ones may still be in the frame's commands
     (unless (present-pipeline-room-p p)
       (return-from present-pipeline 0))
+    (when (and (/= (gfx-ref gfx program (gfx-code shade-stage geometry) identity) 0)
+               (= (host-vkp-geom-ok) 0))
+      (return-from present-pipeline 0))
     (present-note-depth-clip-control gfx)
     (let ((handle (vk-emit-graphics-pipeline *present-arena* (pr-device p) (pr-layout p) gfx (present-dynamic))))
       (vka-reset *present-arena*)
@@ -1815,7 +1819,8 @@
                                 (gfx-ref gfx program (gfx-code shade-stage vertex) identity)
                                 (gfx-ref gfx program (gfx-code shade-stage fragment) identity)
                                 (gfx-ref gfx program (gfx-code shade-stage tess-control) identity)
-                                (gfx-ref gfx program (gfx-code shade-stage tess-eval) identity)))
+                                (gfx-ref gfx program (gfx-code shade-stage tess-eval) identity)
+                                (gfx-ref gfx program (gfx-code shade-stage geometry) identity)))
       handle)))
 
 (defun present-use-pipeline (p a cb pg)

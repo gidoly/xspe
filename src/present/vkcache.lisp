@@ -765,25 +765,25 @@
   (bank-pbm-all 0 :type (unsigned-byte 8))
   (bank-pbm (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (64)))
-  (bank-e (make-array 72 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (72)))
-  (bank-addr (make-array 72 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (72)))
-  (bank-size (make-array 72 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (72)))
+  (bank-e (make-array 90 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (90)))
+  (bank-addr (make-array 90 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (90)))
+  (bank-size (make-array 90 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (90)))
   (win-used 0 :type (unsigned-byte 32))
   (win-count 0 :type (unsigned-byte 32))
   (win-addr (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (32)))
   (win-size (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (32)))
-  ;; intra-draw deduplication scratch (at most 72 active banks across 4 stages x 18 banks)
-  (seen-addr (make-array 72 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (72)))
-  (seen-size (make-array 72 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (72)))
-  (seen-word (make-array 72 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (72)))
+  ;; intra-draw deduplication scratch (at most 90 active banks across 5 stages x 18 banks)
+  (seen-addr (make-array 90 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (90)))
+  (seen-size (make-array 90 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (90)))
+  (seen-word (make-array 90 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (90)))
   (hits 0 :type (unsigned-byte 64))
   (misses 0 :type (unsigned-byte 64))
   (dedups 0 :type (unsigned-byte 64))
@@ -992,22 +992,22 @@
   (present-vk-merge-wb-overlaps p dst-off address bytes))
 
 (defun present-stage-cbufs (p gfx va-limit max-cbuf-bytes mask0 mask1 fixed-data corner-mask win-used
-                            mask2 mask3)
-  "stage active constant banks of GFX (90 entries across 5 groups of 18: VS=0, TCS=1, TES=2, FS=4 masked by
-   MASK0/MASK2/MASK3/MASK1) and optional global-memory windows (*PRESENT-WIN-ADDR*/*PRESENT-WIN-SIZE* when WIN-USED /= 0)
+                            mask2 mask3 mask4)
+  "stage active constant banks of GFX (90 entries across 5 groups of 18: VS=0, TCS=1, TES=2, GS=3, FS=4 masked by
+   MASK0/MASK2/MASK3/MASK4/MASK1) and optional global-memory windows (*PRESENT-WIN-ADDR*/*PRESENT-WIN-SIZE* when WIN-USED /= 0)
    into a 16 MiB storage-buffer-aligned upload window, optionally writing fixed point-size/alpha-ref words (308..309) and
    global-memory descriptors (count at 310, entries {base_lo, base_hi, size_bytes, first_word} at 312 + 4*k), and bind
    via HOST-VKP-BIND-GCN -> (values ok data-at).
    Deduplicates identical banks shared across groups within a draw and reuses unchanged blocks across draws."
   (declare (type present p) (type gfx gfx)
-           (type u64 va-limit max-cbuf-bytes mask0 mask1 mask2 mask3)
+           (type u64 va-limit max-cbuf-bytes mask0 mask1 mask2 mask3 mask4)
            (type u32 fixed-data corner-mask win-used))
   (let* ((cc *present-cbufcache*)
          (ps (if (/= fixed-data 0) (gfx-ref gfx raster point-size) 1.0))
          (ps-bits (if (/= fixed-data 0) (f32-bits (if (> ps 0.0) ps 1.0)) 0))
          (aref-bits (if (/= fixed-data 0) (f32-bits (gfx-ref gfx alpha-test reference)) 0)))
     (declare (type single-float ps) (type u32 ps-bits aref-bits))
-    (when (and (= *present-stage-record-wb* 0) (= mask2 0) (= mask3 0)
+    (when (and (= *present-stage-record-wb* 0) (= mask2 0) (= mask3 0) (= mask4 0)
                (= (present-cbuf-match-p cc p gfx va-limit max-cbuf-bytes mask0 mask1
                                         fixed-data corner-mask ps-bits aref-bits win-used)
                   1))
@@ -1118,9 +1118,9 @@
           (host-vkp-put32 (+ at (* 4 309)) aref-bits))
         ;; zero the full 90-entry header table in one call; only active non-empty banks write entries
         (host-vkp-zero at (* 8 90))
-        (dotimes (g 4)
-          (let ((base (case g (0 0) (1 18) (2 36) (otherwise 72)))
-                (mask (case g (0 mask0) (1 mask2) (2 mask3) (otherwise mask1))))
+        (dotimes (g 5)
+          (let ((base (case g (0 0) (1 18) (2 36) (3 54) (otherwise 72)))
+                (mask (case g (0 mask0) (1 mask2) (2 mask3) (3 mask4) (otherwise mask1))))
             (declare (type u32 base) (type u64 mask))
             (dotimes (bank 18)
               (when (/= (logand (ash mask (- bank)) 1) 0)
@@ -1197,7 +1197,7 @@
                                       (setq arm-ok 0))))))
                           (when (/= toff #xFFFFFFFF)
                             (setq found-word (logior #x80000000 (ash toff -2)))
-                            (when (< seen-n 72)
+                            (when (< seen-n 90)
                               (setf (aref (pcb-seen-addr cc) seen-n) address
                                     (aref (pcb-seen-size cc) seen-n) sz32
                                     (aref (pcb-seen-word cc) seen-n) found-word
@@ -1206,7 +1206,7 @@
                         ((/= found-word #xFFFFFFFF)
                          (host-vkp-put32 (+ at (* 8 e)) found-word)
                          (host-vkp-put32 (+ at (* 8 e) 4) (ash sz32 -2))
-                         (when (< bank-n 72)
+                         (when (< bank-n 90)
                            (setf (aref (pcb-bank-e cc) bank-n) e
                                  (aref (pcb-bank-addr cc) bank-n) address
                                  (aref (pcb-bank-size cc) bank-n) sz32
@@ -1223,7 +1223,7 @@
                                 (when (= (gfx-win-wb-count) 0)
                                   (return-from present-stage-cbufs
                                     (present-stage-cbufs p gfx va-limit max-cbuf-bytes mask0 mask1
-                                                         fixed-data corner-mask win-used mask2 mask3)))
+                                                         fixed-data corner-mask win-used mask2 mask3 mask4)))
                                 (return-from present-stage-cbufs (values 0 0)))
                               (gfx-win-wb-note-direct-bind sz32)
                               (setq arm-ok 0))
@@ -1236,7 +1236,7 @@
                                 (when (= (gfx-win-wb-count) 0)
                                   (return-from present-stage-cbufs
                                     (present-stage-cbufs p gfx va-limit max-cbuf-bytes mask0 mask1
-                                                         fixed-data corner-mask win-used mask2 mask3)))
+                                                         fixed-data corner-mask win-used mask2 mask3 mask4)))
                                 (return-from present-stage-cbufs (values 0 0)))
                               (gfx-win-wb-note-direct-bind sz32)
                               (setq arm-ok 0))
@@ -1247,12 +1247,12 @@
                               (present-guest-put dst-off address sz32))))
                          (host-vkp-put32 (+ at (* 8 e)) next)
                          (host-vkp-put32 (+ at (* 8 e) 4) (ash sz32 -2))
-                         (when (< seen-n 72)
+                         (when (< seen-n 90)
                            (setf (aref (pcb-seen-addr cc) seen-n) address
                                  (aref (pcb-seen-size cc) seen-n) sz32
                                  (aref (pcb-seen-word cc) seen-n) next
                                  seen-n (+ seen-n 1)))
-                         (when (< bank-n 72)
+                         (when (< bank-n 90)
                            (setf (aref (pcb-bank-e cc) bank-n) e
                                  (aref (pcb-bank-addr cc) bank-n) address
                                  (aref (pcb-bank-size cc) bank-n) sz32
@@ -1291,7 +1291,7 @@
                          (when (= (gfx-win-wb-count) 0)
                            (return-from present-stage-cbufs
                              (present-stage-cbufs p gfx va-limit max-cbuf-bytes mask0 mask1
-                                                  fixed-data corner-mask win-used mask2 mask3)))
+                                                  fixed-data corner-mask win-used mask2 mask3 mask4)))
                          (return-from present-stage-cbufs (values 0 0)))
                        (gfx-win-wb-note-direct-bind sz32)
                        (setq arm-ok 0)
@@ -1304,7 +1304,7 @@
                          (when (= (gfx-win-wb-count) 0)
                            (return-from present-stage-cbufs
                              (present-stage-cbufs p gfx va-limit max-cbuf-bytes mask0 mask1
-                                                  fixed-data corner-mask win-used mask2 mask3)))
+                                                  fixed-data corner-mask win-used mask2 mask3 mask4)))
                          (return-from present-stage-cbufs (values 0 0)))
                        (gfx-win-wb-note-direct-bind sz32)
                        (setq arm-ok 0)
@@ -1381,7 +1381,7 @@
               (multiple-value-bind (cur-off free-slot) (present-ro-ssbo-lookup p ra rs 1)
                 (declare (type u32 cur-off free-slot) (ignore cur-off))
                 (present-ro-ssbo-store p ra rs ro free-slot 1 rw)))))
-        (if (and (= arm-ok 1) (/= stage-wseen 0) (= *present-stage-record-wb* 0) (= mask2 0) (= mask3 0) (/= (pr-cb p) 0))
+        (if (and (= arm-ok 1) (/= stage-wseen 0) (= *present-stage-record-wb* 0) (= mask2 0) (= mask3 0) (= mask4 0) (/= (pr-cb p) 0))
             (progn
               (setf (pcb-valid cc) 1
                     (pcb-cb cc) (pr-cb p)

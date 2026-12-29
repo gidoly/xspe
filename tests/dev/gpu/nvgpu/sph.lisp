@@ -323,6 +323,29 @@
   (want "iface gs: ow[8] (0x68)" (aref ow 8) (+ 1 (ash #x68 -2))))
 (want "iface ps as a geometry program: the type" (iface *ps* (gfx-code shade-stage geometry)) #x4000)
 
+;; passthrough GS (word 0 bit 24 = 1) and invalid output-topology are refused cleanly
+(defparameter *gs-pass*
+  (sph 0 (logior #x10020061 (ash 4 10) #x1000000)
+       3 (ash 7 24)
+       4 4))
+(want "iface gs passthrough refused: type" (iface *gs-pass* (gfx-code shade-stage geometry)) #x4000)
+(defparameter *gs-bad-topo*
+  (sph 0 (logior #x10020061 (ash 4 10))
+       3 (ash 2 24)
+       4 4))
+(want "iface gs bad output-topology refused: type" (iface *gs-bad-topo* (gfx-code shade-stage geometry)) #x4000)
+
+;; canonical GS input topology mapping (direct + tessellation)
+(want "mx-gs-in-prim point-list" (dev.gpu.nvgpu::mx-gs-in-prim (gfx-code topology point-list) 0 0) (gfx-code topology point-list))
+(want "mx-gs-in-prim line-strip -> line-list" (dev.gpu.nvgpu::mx-gs-in-prim (gfx-code topology line-strip) 0 0) (gfx-code topology line-list))
+(want "mx-gs-in-prim line-loop -> line-list" (dev.gpu.nvgpu::mx-gs-in-prim (gfx-code topology line-loop) 0 0) (gfx-code topology line-list))
+(want "mx-gs-in-prim tri-strip -> tri-list" (dev.gpu.nvgpu::mx-gs-in-prim (gfx-code topology triangle-strip) 0 0) (gfx-code topology triangle-list))
+(want "mx-gs-in-prim line-adj" (dev.gpu.nvgpu::mx-gs-in-prim (gfx-code topology line-strip-with-adjacency) 0 0) (gfx-code topology line-list-with-adjacency))
+(want "mx-gs-in-prim tri-adj" (dev.gpu.nvgpu::mx-gs-in-prim (gfx-code topology triangle-strip-with-adjacency) 0 0) (gfx-code topology triangle-list-with-adjacency))
+(want "mx-gs-in-prim tess isoline" (dev.gpu.nvgpu::mx-gs-in-prim (gfx-code topology patch-list) 1 #x100) (gfx-code topology line-list))
+(want "mx-gs-in-prim tess point-mode" (dev.gpu.nvgpu::mx-gs-in-prim (gfx-code topology patch-list) 1 #x001) (gfx-code topology point-list))
+(want "mx-gs-in-prim tess tri" (dev.gpu.nvgpu::mx-gs-in-prim (gfx-code topology patch-list) 1 #x201) (gfx-code topology triangle-list))
+
 ;; a tessellation control program: type 1, version 3, shader-type 2 (tessellation-init),
 ;; per-patch-attribute-count 3 (word 1 bits 24-31), threads-per-input-primitive 4 (word 2 bits 24-31);
 ;; reads primitive-id (0x60: word 5 bit 24), position (0x70-0x7c: word 5 bits 28-31), generic 0 (0x80-0x8c: word 6 bits 0-3);

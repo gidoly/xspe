@@ -74,6 +74,8 @@
           (declare (type (unsigned-byte 8) tess-bad))
           (when (= stage (gfx-code shade-stage fragment))
             (setf (sif-early-z (isel::mxdxil-iface x)) (if (/= (gfx-ref *mx-gfx* depth early-z) 0) 1 0)))
+          (when (= stage (gfx-code shade-stage geometry))
+            (setf (sif-gs-in-prim (isel::mxdxil-iface x)) (ldb (byte 8 0) base-key)))
           (when (or (= stage (gfx-code shade-stage tess-control))
                     (= stage (gfx-code shade-stage tess-eval)))
             (let ((iface (isel::mxdxil-iface x))

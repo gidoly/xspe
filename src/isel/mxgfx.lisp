@@ -1262,14 +1262,14 @@
 (defun mxgfx-stage-unit-range (stage)
   "Texture unit window (values base count) for Maxwell shader STAGE."
   (declare (type (unsigned-byte 8) stage))
-  (if (or (= stage (gfx-code shade-stage vertex)) (= stage (gfx-code shade-stage tess-control)) (= stage (gfx-code shade-stage tess-eval))) (values 28 4) (values 0 28)))
+  (if (or (= stage (gfx-code shade-stage fragment)) (= stage (gfx-code shade-stage compute))) (values 0 28) (values 28 4)))
 
 (defun mxgfx-prog-key (stage base-key tex-types)
   "Pack program translation cache key from STAGE, vertex/RT BASE-KEY, and per-unit TEX-TYPES."
   (declare (type (unsigned-byte 8) stage)
            (type (unsigned-byte 32) base-key)
            (type (unsigned-byte 64) tex-types))
-  (let ((ts (if (or (= stage (gfx-code shade-stage vertex)) (= stage (gfx-code shade-stage tess-control)) (= stage (gfx-code shade-stage tess-eval))) (ldb (byte 8 56) tex-types) (ldb (byte 56 0) tex-types))))
+  (let ((ts (if (or (= stage (gfx-code shade-stage fragment)) (= stage (gfx-code shade-stage compute))) (ldb (byte 56 0) tex-types) (ldb (byte 8 56) tex-types))))
     (declare (type (unsigned-byte 64) ts))
     (wrap 64 (* (logxor (wrap 64 (* (logxor #xCBF29CE484222325 base-key) #x100000001B3)) ts) #x100000001B3))))
 

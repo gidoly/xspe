@@ -644,6 +644,10 @@
 (defhost host-vkp-tess-ok () u32
   1)
 
+;; 1 when the device was created with geometryShader, else 0
+(defhost host-vkp-geom-ok () u32
+  1)
+
 ;; a compute pipeline of shader MODULE in the raster layout -> its handle, 0 on failure; it
 ;; destroys MODULE, and the pipeline lives until the presenter closes
 (defhost host-vkp-raster-pipeline ((module u64)) u64

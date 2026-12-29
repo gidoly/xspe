@@ -577,10 +577,9 @@
               (mx-program-address ch 0)
               0))
     (let ((tcs-en (mxf :3d set-pipeline-shader enable (reg-3d ch set-pipeline-shader 2)))
-          (tes-en (mxf :3d set-pipeline-shader enable (reg-3d ch set-pipeline-shader 3)))
-          (gs-en (mxf :3d set-pipeline-shader enable (reg-3d ch set-pipeline-shader 4))))
-      (declare (type (unsigned-byte 32) tcs-en tes-en gs-en))
-      (setq other (if (or (= gs-en 1) (/= tcs-en tes-en)) 1 0)))
+          (tes-en (mxf :3d set-pipeline-shader enable (reg-3d ch set-pipeline-shader 3))))
+      (declare (type (unsigned-byte 32) tcs-en tes-en))
+      (setq other (if (/= tcs-en tes-en) 1 0)))
     (when (= other 1) (mx-undrawn 0))
     ;; the streams
     (dotimes (s 16)

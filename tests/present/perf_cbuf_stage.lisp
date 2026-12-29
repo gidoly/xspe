@@ -73,7 +73,7 @@
     (let ((ok-draws 0) (at0 0) (same-at 0) (up0 0))
       (dotimes (d 200)
         (multiple-value-bind (ok at)
-            (present-stage-cbufs p g #x10000000000 #x10000 3 3 0 0 0 0 0)
+            (present-stage-cbufs p g #x10000000000 #x10000 3 3 0 0 0 0 0 0)
           (when (= ok 1) (incf ok-draws))
           (when (= d 0) (setq at0 at up0 (pr-upload p)))
           (when (= at at0) (incf same-at))))
@@ -93,13 +93,13 @@
           (present-cbuf-invalidate-range addr 256)
           (present-stage-invalidate-range addr 256)))
       (pcb-check "500 non-overlapping writes: 0 cbuf invalidations" (pcb-invalidated *present-cbufcache*) 0)
-      (present-stage-cbufs p g #x10000000000 #x10000 3 3 0 0 0 0 0)
+      (present-stage-cbufs p g #x10000000000 #x10000 3 3 0 0 0 0 0 0)
       (pcb-check "after 500 non-overlapping writes: 0 re-puts" *pcb-put-calls* puts-before)
       ;; 1 overlapping write to #x500080 (inside bank 0): invalidates continuation + bank 0 TCB entry;
       ;; clean bank 1 (#x501000) stays resident in the frame-persistent TCB so only 1 dirty bank re-stages.
       (present-cbuf-invalidate-range #x500080 64)
       (pcb-check "1 overlapping write: 1 cbuf invalidation" (pcb-invalidated *present-cbufcache*) 1)
-      (present-stage-cbufs p g #x10000000000 #x10000 3 3 0 0 0 0 0)
+      (present-stage-cbufs p g #x10000000000 #x10000 3 3 0 0 0 0 0 0)
       (pcb-check "after overlapping write: re-staged 1 dirty bank" *pcb-put-calls* (+ puts-before 1))
       (pcb-check "after overlapping write: 1 clean bank TCB hit" (pcb-tcb-hits *present-cbufcache*) 1))
 

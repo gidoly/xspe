@@ -503,15 +503,18 @@
 (defun mx-stage-unit-range (stage)
   "Texture unit window (values base count) for Maxwell shader STAGE."
   (declare (type (unsigned-byte 8) stage))
-  (if (or (= stage (gfx-code shade-stage vertex)) (= stage (gfx-code shade-stage tess-control)) (= stage (gfx-code shade-stage tess-eval))) (values 28 4) (values 0 28)))
+  (if (or (= stage (gfx-code shade-stage vertex)) (= stage (gfx-code shade-stage tess-control))
+          (= stage (gfx-code shade-stage tess-eval)) (= stage (gfx-code shade-stage geometry)))
+      (values 28 4) (values 0 28)))
 
 (defun mx-vk-stage-unit-range (stage)
   "Texture unit window (values base count) for Maxwell shader STAGE on the Vulkan presenter.
-   Units 28..31 are shared by non-fragment graphics stages (vertex, tess-control, tess-eval)."
+   Units 28..31 are shared by non-fragment graphics stages (vertex, tess-control, tess-eval, geometry)."
   (declare (type (unsigned-byte 8) stage))
   (if (or (= stage (gfx-code shade-stage vertex))
           (= stage (gfx-code shade-stage tess-control))
-          (= stage (gfx-code shade-stage tess-eval)))
+          (= stage (gfx-code shade-stage tess-eval))
+          (= stage (gfx-code shade-stage geometry)))
       (values 28 4)
       (values 0 28)))
 

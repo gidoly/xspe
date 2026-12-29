@@ -419,6 +419,7 @@ static struct {
 	int image_cube_array;             /* imageCubeArray on: SampledCubeArray / VK_IMAGE_VIEW_TYPE_CUBE_ARRAY */
 	int float64;                      /* shaderFloat64 on: 64-bit floats in them (the GS's HLE depth) */
 	int tess_shader;                  /* tessellationShader enabled on P.dev */
+	int geom_shader;                  /* geometryShader enabled on P.dev */
 	int mesh_shader;                  /* VK_EXT_mesh_shader (meshShader + taskShader) enabled on P.dev */
 #ifdef VK_EXT_mesh_shader
 	PFN_vkCmdDrawMeshTasksEXT cmd_draw_mesh_tasks;
@@ -2635,6 +2636,7 @@ static int make_device(void)
 	f2.features.tessellationShader = has.tessellationShader;
 	P.tess_shader = has.tessellationShader == VK_TRUE;
 	f2.features.geometryShader = has.geometryShader;
+	P.geom_shader = has.geometryShader == VK_TRUE;
 	f2.features.fragmentStoresAndAtomics = has.fragmentStoresAndAtomics;
 	P.frag_sto_ok = has.fragmentStoresAndAtomics == VK_TRUE;
 	f2.features.imageCubeArray = has.imageCubeArray;
@@ -3026,7 +3028,7 @@ static int make_texture_set_layout(void)
 		b[n].binding = i;
 		b[n].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 		b[n].descriptorCount = 1;
-		b[n].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
+		b[n].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT | VK_SHADER_STAGE_GEOMETRY_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
 #ifdef VK_EXT_mesh_shader
 			| (P.mesh_shader ? (VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT) : 0)
 #endif
@@ -3222,7 +3224,7 @@ static int make_program_set(void)
 					    : (i == 2 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC
 						      : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
 		b[i].descriptorCount = 1;
-		b[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT
+		b[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT | VK_SHADER_STAGE_GEOMETRY_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT
 #ifdef VK_EXT_mesh_shader
 			| (P.mesh_shader ? (VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT) : 0)
 #endif
@@ -7913,6 +7915,12 @@ uint32_t CTIL_N(host_vkp_image_cube_array)(void)
 uint32_t CTIL_N(host_vkp_tess_ok)(void)
 {
 	return P.open && P.tess_shader ? 1u : 0u;
+}
+
+/* 1 when the device was made with geometryShader */
+uint32_t CTIL_N(host_vkp_geom_ok)(void)
+{
+	return P.open && P.geom_shader ? 1u : 0u;
 }
 
 /* a compute pipeline of shader MODULE (entry "main") in the raster layout -> its handle, 0 on failure.

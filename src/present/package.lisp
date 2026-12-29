@@ -245,7 +245,7 @@
     #:*present-so-active* #:*present-so-param-off* #:*present-so-buf*
     #:host-vkp-raster-open #:host-vkp-recs-open #:host-vkp-recs-put32 #:host-vkp-recs-put-span #:host-vkp-raster-pipeline
     #:host-vkp-raster-barrier #:host-vkp-raster-dispatch #:host-vkp-raster-dispatch-recs #:host-vkp-raster-upload #:host-vkp-raster-read #:host-vkp-raster-read-runs #:host-vkp-raster-output
-    #:host-vkp-shader-int64 #:host-vkp-shader-float64 #:host-vkp-image-cube-array #:host-vkp-tess-ok #:host-vkp-raster-data-range
+    #:host-vkp-shader-int64 #:host-vkp-shader-float64 #:host-vkp-image-cube-array #:host-vkp-tess-ok #:host-vkp-geom-ok #:host-vkp-raster-data-range
     #:host-vkp-compute-pipeline #:host-vkp-compute-dispatch
     #:host-vkp-has-draw-indirect-count #:host-vkp-has-draw-indirect-first-instance
     #:host-vk-cmd-draw-indirect #:host-vk-cmd-draw-indexed-indirect

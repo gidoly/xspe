@@ -216,11 +216,11 @@ static struct {
 	uint32_t smp_last_hash[PRESENT_DX_SLOTS];
 	int smp_last_valid[PRESENT_DX_SLOTS];
 	uint32_t cbv_desc_used[PRESENT_DX_SLOTS];
-	uint32_t cbv_last_count[PRESENT_DX_SLOTS][3];
-	uint32_t cbv_last_off[PRESENT_DX_SLOTS][3][DX12P_MAX_CBV_EXTRA_BANKS];
-	uint32_t cbv_last_sz[PRESENT_DX_SLOTS][3][DX12P_MAX_CBV_EXTRA_BANKS];
-	uint64_t cbv_last_gpu[PRESENT_DX_SLOTS][3];
-	int cbv_last_valid[PRESENT_DX_SLOTS][3];
+	uint32_t cbv_last_count[PRESENT_DX_SLOTS][4];
+	uint32_t cbv_last_off[PRESENT_DX_SLOTS][4][DX12P_MAX_CBV_EXTRA_BANKS];
+	uint32_t cbv_last_sz[PRESENT_DX_SLOTS][4][DX12P_MAX_CBV_EXTRA_BANKS];
+	uint64_t cbv_last_gpu[PRESENT_DX_SLOTS][4];
+	int cbv_last_valid[PRESENT_DX_SLOTS][4];
 	int heaps_bound;
 	uint32_t srv_root_slot;
 	uint32_t smp_root_slot;
@@ -4533,7 +4533,7 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 	D3D12_GPU_DESCRIPTOR_HANDLE gpu;
 
 	if (!P.open || !P.dev || !P.cl || !P.srv_heap || !offsets || !sizes || count == 0 ||
-	    count > DX12P_MAX_CBV_EXTRA_BANKS || stage >= 3u)
+	    count > DX12P_MAX_CBV_EXTRA_BANKS || stage >= 4u)
 		return;
 	CTIL_N(dx12_cmd_lock)();
 	if (!P.recording) {
@@ -4558,7 +4558,7 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 		region_base = P.limits.images + P.limits.extra_srv + 16u + s * slot_cap;
 		if (P.cbv_desc_used[s] + count > slot_cap) {
 			P.cbv_desc_used[s] = 0;
-			P.cbv_last_valid[s][0] = P.cbv_last_valid[s][1] = P.cbv_last_valid[s][2] = 0;
+			P.cbv_last_valid[s][0] = P.cbv_last_valid[s][1] = P.cbv_last_valid[s][2] = P.cbv_last_valid[s][3] = 0;
 		}
 		desc_base = region_base + P.cbv_desc_used[s];
 		for (i = 0; i < count; i++) {
@@ -5708,6 +5708,7 @@ uint64_t CTIL_N(host_dx12p_frame_begin)(void)
 	P.cbv_last_valid[P.slot][0] = 0;
 	P.cbv_last_valid[P.slot][1] = 0;
 	P.cbv_last_valid[P.slot][2] = 0;
+	P.cbv_last_valid[P.slot][3] = 0;
 	P.so_uav_used[P.slot] = 0;
 	P.so_last_valid[P.slot] = 0;
 	P.cs_uav_used[P.slot] = 0;

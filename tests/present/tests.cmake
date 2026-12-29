@@ -1061,6 +1061,10 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     _present_vk_gpu_test(present_tess_vk_gpu "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} xspe_vk_resolute_pinned
         "${present_tess_vk_lisp}" ${XSPE_GOLDEN_DIR}/present_tess_vk_gpu.out
         ${CMAKE_CURRENT_BINARY_DIR}/present_tess_vk_gpu)
+    set(present_gs_vk_lisp ${XSPE_CORE} ${present_t}/clearintfmt.lisp ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK} ${present_t}/gs_vk_gpu.lisp)
+    _present_vk_gpu_test(present_gs_vk_gpu "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} xspe_vk_resolute_pinned
+        "${present_gs_vk_lisp}" ${XSPE_GOLDEN_DIR}/present_gs_vk_gpu.out
+        ${CMAKE_CURRENT_BINARY_DIR}/present_gs_vk_gpu)
 endif()
 # Shared SM53 -> SPIR-V plan search (src/sys/nx/gpuvk-sm53.lisp, MX-DEFINE-SPV) warmed once for all present_mx_lisp tests
 xspe_search_fixture(present_nx_search TESTS ${present_nx_search_tests} INPUT ${present_mx_lisp})

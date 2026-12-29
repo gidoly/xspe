@@ -343,7 +343,7 @@
                 (,h (progs-handle ,j))
                 (,ss ,surf-shift))
            (declare (type u32 ,i ,j ,ss) (type u64 ,h))
-           (when (< ,stage 4)
+           (when (< ,stage 5)
              (setf (aref ,mask-arr ,stage) (progs-mask ,j)
                    (aref ,entry-arr ,stage) ,j))
            (when (and (= ,h 0) (or (= ,ss 0) (= (logand (ash (progs-mask ,j) (- ,ss)) #xFF) 0)))
