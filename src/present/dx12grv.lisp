@@ -42,14 +42,14 @@
     (when (= ptr (aref *dx12-gx-ps-ptr* i))
       (return (aref *dx12-gx-ps-len* i)))))
 
-(defun dx12-grv-finish-shader (len &optional (owned t))
+(defun dx12-grv-finish-shader (len &optional (owned t) (register t))
   "Persist LEN bytes of DXBC/DXIL from ISEL:*GD-M* via host_dx12p_shader_make -> ptr or 0."
   (declare (type u32 len))
   (if (= len 0)
       0
       (let ((ptr (host-dx12p-shader-make (dxm-out isel:*gd-m*) len)))
         (declare (type u64 ptr))
-        (when (/= ptr 0)
+        (when (and (/= ptr 0) register)
           (present-register-shader ptr len owned))
         ptr)))
 
@@ -623,17 +623,22 @@
   "Compile the core:grv presentation blit VS (normal + flip-v) and PS to DXIL and install in dx12/present.c -> 1/0."
   (let ((vs0 0) (vs0-len 0) (vs1 0) (vs1-len 0) (ps 0) (ps-len 0) (ok 0))
     (declare (type u64 vs0 vs1 ps) (type u32 vs0-len vs1-len ps-len ok))
+    ;; Do not register these transient handles in pr-shader-ptr: host-dx12p-set-present-blit
+    ;; copies their bytecode and we free them immediately below.
     (when (/= (dx12-present-blit-vs-graph 0) 0)
       (dx12-present-blit-vs-iface *dx12-gx-iface*)
-      (setq vs0 (present-dx12-compile-grv-iface +dxil-stage-vs+ *dx12-gx-iface* 0 0 0 0 256 0 0 0 nil)
+      (setq vs0 (dx12-grv-finish-shader
+                 (isel:grvdxil-compile-iface +dxil-stage-vs+ *dx12-gx-iface* 0 0 0 0 256 0 0 0) nil nil)
             vs0-len isel:*gd-bytes*))
     (when (and (/= vs0 0) (/= (dx12-present-blit-vs-graph 1) 0))
       (dx12-present-blit-vs-iface *dx12-gx-iface*)
-      (setq vs1 (present-dx12-compile-grv-iface +dxil-stage-vs+ *dx12-gx-iface* 0 0 0 0 256 0 0 0 nil)
+      (setq vs1 (dx12-grv-finish-shader
+                 (isel:grvdxil-compile-iface +dxil-stage-vs+ *dx12-gx-iface* 0 0 0 0 256 0 0 0) nil nil)
             vs1-len isel:*gd-bytes*))
     (when (and (/= vs1 0) (/= (dx12-present-blit-ps-graph) 0))
       (dx12-present-blit-ps-iface *dx12-gx-iface*)
-      (setq ps (present-dx12-compile-grv-iface +dxil-stage-ps+ *dx12-gx-iface* 0 0 0 0 256 0 0 0 nil)
+      (setq ps (dx12-grv-finish-shader
+                (isel:grvdxil-compile-iface +dxil-stage-ps+ *dx12-gx-iface* 0 0 0 0 256 0 0 0) nil nil)
             ps-len isel:*gd-bytes*))
     (when (and (/= vs0 0) (/= vs1 0) (/= ps 0))
       (when (= (host-dx12p-set-present-blit vs0 vs0-len vs1 vs1-len ps ps-len) 0)

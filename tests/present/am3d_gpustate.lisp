@@ -1150,11 +1150,11 @@
               (NV4097_SET_SHADER_PROGRAM #x20401)
               (NV4097_SET_VERTEX_DATA_ARRAY_OFFSET #x80100000 0 0 #x80101000)
               (NV4097_SET_VERTEX_DATA_ARRAY_FORMAT #x1042 0 0 #x0444)
-              ;; Unit 0: 4x4 linear A8R8G8B8 cubemap (bit 2 = 1, dim = 2, 1 level, linear filter) at #x1D000
-              (#x1A00 #x1D000 #x0001A525 #x00030303 #x80000000 #x0000AAE4 #x02020000 ,(logior (ash 4 16) 4) 0)
+              ;; Unit 0: 4x4 borderless linear A8R8G8B8 cubemap (bit 2 = cube, bit 3 = borderless, dim = 2, 1 level, linear filter) at #x1D000
+              (#x1A00 #x1D000 #x0001A52D #x00030303 #x80000000 #x0000AAE4 #x02020000 ,(logior (ash 4 16) 4) 0)
               (#x1840 ,(* 4 4))
-              ;; Unit 1: 4x4x4 linear A8R8G8B8 3D volume (dim = 3, depth = 4 in CONTROL3[31:20], trilinear) at #x1D400
-              (#x1A20 #x1D400 #x0001A531 #x00030303 #x80000000 #x0000AAE4 #x02020000 ,(logior (ash 4 16) 4) 0)
+              ;; Unit 1: 4x4x4 borderless linear A8R8G8B8 3D volume (bit 3 = borderless, dim = 3, depth = 4 in CONTROL3[31:20], trilinear) at #x1D400
+              (#x1A20 #x1D400 #x0001A539 #x00030303 #x80000000 #x0000AAE4 #x02020000 ,(logior (ash 4 16) 4) 0)
               (#x1844 ,(logior (ash 4 20) (* 4 4)))
               ,@(draw 0 24)
               (GCM_FLIP_COMMAND 0)

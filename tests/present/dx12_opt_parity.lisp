@@ -665,11 +665,11 @@
       (check "dx12 rt-snapshot separates different dxf" (/= s3 s1) t)
       ;; Wrap to the first slot, then select its image before a miss on another unit.
       (dotimes (i 14) (present-dx12gfx-rt-snapshot (+ i 20) 64 64 28))
-      (setf (dgx-snap-used *dx12gfx*) 0)
+      (setf (pu-snap-used *present-units*) 0)
       (present-dx12gfx-rt-snapshot 7 64 64 28)
       (check "dx12 snapshot miss can replace an unused slot" (/= (present-dx12gfx-rt-snapshot 40 64 64 28) 0) t)
-      (check "dx12 snapshot keeps earlier unit on wrap" (aref (dgx-snap-dst *dx12gfx*) 0) s1)
-      (check "dx12 snapshot skips the selected slot" (aref (dgx-snap-src *dx12gfx*) 1) 40))
+      (check "dx12 snapshot keeps earlier unit on wrap" (aref (pu-snap-dst *present-units*) 0) s1)
+      (check "dx12 snapshot skips the selected slot" (aref (pu-snap-src *present-units*) 1) 40))
 
     ;; 12. graphics read-only SSBO staging (win-written=0) does not pollute compute writeback list
     (gfx-win-reset)
