@@ -58,9 +58,9 @@
       (gds-assert (= (ash (gds-u32-le buf (+ psv 36)) -16) want-max-verts) (format nil "~A PSV0 MaxVertexCount" name))
       ;; DXIL program header version: gs_6_0 = #x00020060
       (gds-assert (= (gds-u32-le buf (+ dxil 8)) #x00020060) (format nil "~A DXIL gs_6_0 version" name)))
-    (gds-assert (/= (logand (isa.dxil::dxm-fn-used *gd-m*) (ash 1 isa.dxil::+dfn-emit-stream+)) 0)
+    (gds-assert (/= (aref (isa.dxil::dxm-fn-used *gd-m*) isa.dxil::+dfn-emit-stream+) 0)
                 (format nil "~A uses dx.op.emitStream" name))
-    (gds-assert (/= (logand (isa.dxil::dxm-fn-used *gd-m*) (ash 1 isa.dxil::+dfn-cut-stream+)) 0)
+    (gds-assert (/= (aref (isa.dxil::dxm-fn-used *gd-m*) isa.dxil::+dfn-cut-stream+) 0)
                 (format nil "~A uses dx.op.cutStream" name))
     (gds-write-dxo name n)))
 
@@ -126,9 +126,9 @@
     (grv-root s))
   (let ((n (grvdxil-compile-iface isa.dxil:+dxil-stage-gs+ f 0 0 0 0 65536)))
     (gds-check-container "gs_pt_quad" n 1 5 4)
-    (gds-assert (/= (logand (isa.dxil::dxm-fn-used *gd-m*) (ash 1 isa.dxil::+dfn-primitive-id+)) 0)
+    (gds-assert (/= (aref (isa.dxil::dxm-fn-used *gd-m*) isa.dxil::+dfn-primitive-id+) 0)
                 "gs_pt_quad uses dx.op.primitiveID")
-    (gds-assert (/= (logand (isa.dxil::dxm-fn-used *gd-m*) (ash 1 isa.dxil::+dfn-gs-instance-id+)) 0)
+    (gds-assert (/= (aref (isa.dxil::dxm-fn-used *gd-m*) isa.dxil::+dfn-gs-instance-id+) 0)
                 "gs_pt_quad uses dx.op.gsInstanceID")))
 
 ;; 3. GS with UAV (must set UAVsAtEveryStage in SFI0 and dx.entryPoints shader flags)
