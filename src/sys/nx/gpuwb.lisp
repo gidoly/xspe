@@ -22,18 +22,21 @@
 (defconstant +mx-gpuown-cwb-base+ #x10000)
 (defconstant +mx-gpuown-cwb-cap+ 256)
 
+(defconstant +mx-gpuown-evict-cap+ 1024)
 (declaim (type (simple-array (unsigned-byte 64) (512))
                *mx-gpuown-gva* *mx-gpuown-span* *mx-gpuown-pa*
                *mx-gpuown-snap-gva* *mx-gpuown-snap-span*
                *mx-gpuown-snap-base* *mx-gpuown-snap-size*
                *mx-gpuown-rel-base* *mx-gpuown-rel-size*
                *mx-gpuown-prep-pa* *mx-gpuown-prep-span*
-               *mx-gpuown-prep-sib-gva* *mx-gpuown-prep-sib-span*
+               *mx-gpuown-prep-sib-gva* *mx-gpuown-prep-sib-span*)
+         (type (simple-array (unsigned-byte 64) (1024))
                *mx-gpuown-evict-gva* *mx-gpuown-evict-span*)
          (type (simple-array (unsigned-byte 64) (256))
                *mx-gpuown-cwb-gva* *mx-gpuown-cwb-span* *mx-gpuown-cwb-pa*)
          (type (simple-array (unsigned-byte 32) (512))
                *mx-gpuown-prep-slots* *mx-gpuown-prep-sib-slot*)
+         (type (unsigned-byte 32) *mx-gpuown-evict-top*)
          (type (unsigned-byte 64) *mx-gpuown-gen* *mx-gpuown-unguard-fails*)
          (type (unsigned-byte 8) *mx-gpuown-trap-enabled* *mx-gpuown-cwb-enabled* *mx-gpuown-page-inited*))
 (defparameter *mx-gpuown-gva*           (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -52,17 +55,17 @@
 (defparameter *mx-gpuown-prep-span*     (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-gpuown-prep-sib-gva*  (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-gpuown-prep-sib-span* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mx-gpuown-evict-gva*     (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mx-gpuown-evict-span*    (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-gpuown-evict-gva*     (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-gpuown-evict-span*    (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-gpuown-evict-top* 0)
 (defparameter *mx-gpuown-prep-slots*    (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-gpuown-prep-sib-slot* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-gpuown-gen* 0)
 (defparameter *mx-gpuown-unguard-fails* 0)
-;; RT trapping enabled by default at runtime via nx-apply-gpuwb (disable with --no-gpuwb);
-;; compute-WB lazy ownership is enabled by default (host-wmem-guard protects CWB pages until
-;; a CPU thread reads/writes them, falling back cleanly to sync flush when host-wmem-guard < 0).
+;; Both RT trapping and compute-WB lazy ownership are gated at runtime by nx-apply-gpuwb
+;; (default ON only in safe configs; OFF in LLE, MLE, 1-core HLE, and --no-gpuwb).
 (defparameter *mx-gpuown-trap-enabled* 0)
-(defparameter *mx-gpuown-cwb-enabled* 1)
+(defparameter *mx-gpuown-cwb-enabled* 0)
 (defparameter *mx-gpuown-page-inited* 0)
 
 (defun mx-gpuown-init-page-size ()
@@ -353,14 +356,20 @@ sibling owners (slot, gva, span) into *MX-GPUOWN-PREP-SIB-* starting at NSIB -> 
   "Standalone non-fault writeback preparation (e.g. DX12 eviction): release RT SLOT, transitively land
 and unguard all overlapping owners across every host page of SLOT's span, then flush landed siblings."
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) gva-hint span-hint))
-  (let ((nsib (mx-gpuown-prepare-slot slot gva-hint span-hint 0)))
-    (declare (type (unsigned-byte 32) nsib))
+  (let* ((nsib (mx-gpuown-prepare-slot slot gva-hint span-hint 0))
+         (base *mx-gpuown-evict-top*)
+         (pushed 0))
+    (declare (type (unsigned-byte 32) nsib base pushed))
     (dotimes (i nsib)
-      (setf (aref *mx-gpuown-evict-gva* i) (aref *mx-gpuown-prep-sib-gva* i)
-            (aref *mx-gpuown-evict-span* i) (aref *mx-gpuown-prep-sib-span* i)))
-    (dotimes (i nsib)
-      (mx-before-read (aref *mx-gpuown-evict-gva* i)
-                      (aref *mx-gpuown-evict-span* i))))
+      (when (< (+ base pushed) +mx-gpuown-evict-cap+)
+        (setf (aref *mx-gpuown-evict-gva* (+ base pushed)) (aref *mx-gpuown-prep-sib-gva* i)
+              (aref *mx-gpuown-evict-span* (+ base pushed)) (aref *mx-gpuown-prep-sib-span* i))
+        (setq pushed (+ pushed 1))))
+    (setq *mx-gpuown-evict-top* (+ base pushed))
+    (dotimes (i pushed)
+      (mx-before-read (aref *mx-gpuown-evict-gva* (+ base i))
+                      (aref *mx-gpuown-evict-span* (+ base i))))
+    (setq *mx-gpuown-evict-top* base))
   nil)
 
 (defun mx-gpuown-on-gmmu-reset ()
@@ -997,6 +1006,7 @@ Returns the number of targets synchronized."
         (nbatch (gensym "NBATCH")) (nsync (gensym "NSYNC")) (cap (gensym "CAP"))
         (pos (gensym "POS")) (rem (gensym "REM")) (packed (gensym "PACKED"))
         (queued (gensym "QUEUED")) (nprep (gensym "NPREP")) (nsib (gensym "NSIB"))
+        (cbase (gensym "CBASE")) (ncwb (gensym "NCWB")) (cidx (gensym "CIDX"))
         (pidx (gensym "PIDX")) (psl (gensym "PSL")) (sidx (gensym "SIDX")) (sib (gensym "SIB")))
     `(block ,blk
        (let* ((,pv ,p)
@@ -1026,11 +1036,14 @@ Returns the number of targets synchronized."
                (when (= (mx-gpu-resident-p ,gva-sym) 0)
                  (mx-gpuown-try-arm ,slot-sym ,gva-sym ,span-sym)))))
          ;; Pass 1 (non-reentrant): release & unguard full spans of all slots about to be written back
-         ;; (and flush any dirty landed sibling owners directly via single-wb-fn, never recursively).
+         ;; (and flush any dirty landed RT sibling owners directly via single-wb-fn, plus any landed
+         ;; co-page CWB siblings via mx-before-read, mirroring mx-gpuown-prepare-writeback).
          (when (> (core:go-owners-active core:*gpuown*) 0)
            (let ((,nprep 0)
-                 (,nsib 0))
-             (declare (type (unsigned-byte 32) ,nprep ,nsib))
+                 (,nsib 0)
+                 (,cbase *mx-gpuown-evict-top*)
+                 (,ncwb 0))
+             (declare (type (unsigned-byte 32) ,nprep ,nsib ,cbase ,ncwb))
              (present:do-rtcache-overlapping (,slot-sym ,gva ,bytes :dirty-only t)
                (when (and (< ,nprep core:+gpuown-max+)
                           (or (= ,force 1)
@@ -1048,10 +1061,25 @@ Returns the number of targets synchronized."
              (dotimes (,sidx ,nsib)
                (let ((,sib (aref *mx-gpuown-prep-sib-slot* ,sidx)))
                  (declare (type (unsigned-byte 32) ,sib))
+                 (when (and (>= ,sib +mx-gpuown-cwb-base+) (< (+ ,cbase ,ncwb) +mx-gpuown-evict-cap+))
+                   (setf (aref *mx-gpuown-evict-gva* (+ ,cbase ,ncwb)) (aref *mx-gpuown-prep-sib-gva* ,sidx)
+                         (aref *mx-gpuown-evict-span* (+ ,cbase ,ncwb)) (aref *mx-gpuown-prep-sib-span* ,sidx))
+                   (setq ,ncwb (+ ,ncwb 1)))))
+             (setq *mx-gpuown-evict-top* (+ ,cbase ,ncwb))
+             (dotimes (,sidx ,nsib)
+               (let ((,sib (aref *mx-gpuown-prep-sib-slot* ,sidx)))
+                 (declare (type (unsigned-byte 32) ,sib))
                  (when (and (< ,sib (present:+rtcache-entries+))
                             (/= (aref (present:rtc-dirty ,rc-sym) ,sib) 0))
                    (,single-wb-fn ,pv ,sib)
-                   (setq ,nsync (1+ ,nsync)))))))
+                   (setq ,nsync (1+ ,nsync)))))
+             (dotimes (,cidx ,ncwb)
+               (let ((,gva-sym (aref *mx-gpuown-evict-gva* (+ ,cbase ,cidx)))
+                     (,span-sym (aref *mx-gpuown-evict-span* (+ ,cbase ,cidx))))
+                 (declare (type (unsigned-byte 64) ,gva-sym ,span-sym))
+                 (when (and (> ,gva-sym 0) (> ,span-sym 0))
+                   (mx-before-read ,gva-sym ,span-sym))))
+             (setq *mx-gpuown-evict-top* ,cbase)))
          (present:do-rtcache-overlapping (,slot-sym ,gva ,bytes :dirty-only t)
            (when (or (= ,force 1)
                      (and (= (mx-gpu-resident-p (aref (present:rtc-address ,rc-sym) ,slot-sym)) 0)
@@ -1569,6 +1597,9 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
 (defun present::present-wpg-hw-reset ()
   (core:host-wmem-watch-reset))
 
+(defconstant +present-wpg-max-pages+ 4096
+  "Max 4 KiB pages watched per guest span (matches common.lisp +present-wpg-max-pages+ and WMEM_WATCH_MAX_PAGES = 4096).")
+
 (defun present::present-wpg-hw-note-write (gva bytes)
   (declare (type (unsigned-byte 64) gva bytes))
   (when (= bytes 0)
@@ -1578,7 +1609,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
          (p1 (ash end -12))
          (np (+ (- p1 p0) 1)))
     (declare (type (unsigned-byte 64) p0 end p1 np))
-    (when (> np 256)
+    (when (> np +present-wpg-max-pages+)
       (core:host-wmem-watch-reset)
       (return-from present::present-wpg-hw-note-write nil))
     (let ((run-pa 0)
@@ -1625,7 +1656,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
          (p1 (ash end -12))
          (np (+ (- p1 p0) 1)))
     (declare (type (unsigned-byte 64) p0 end p1 np))
-    (when (> np 256)
+    (when (> np +present-wpg-max-pages+)
       (return-from present::present-wpg-arm-guest 0))
     (let ((run-pa 0)
           (run-len 0))
@@ -1662,7 +1693,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
          (p1 (ash end -12))
          (np (+ (- p1 p0) 1)))
     (declare (type (unsigned-byte 64) p0 end p1 np))
-    (when (> np 256)
+    (when (> np +present-wpg-max-pages+)
       (return-from present::present-wpg-guest-written-since-p 1))
     (dotimes (k (wrap 32 np) 0)
       (let ((pa (gmmu-translate (ash (+ p0 (the (unsigned-byte 64) k)) 12))))
@@ -1688,7 +1719,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
          (p1 (ash last -12))
          (np (+ (- p1 p0) 1)))
     (declare (type (unsigned-byte 64) p0 end last p1 np))
-    (when (or (= np 0) (> np 1024))
+    (when (or (= np 0) (> np +present-wpg-max-pages+))
       (return-from present::present-wpg-guest-dirty-span (values 0 #xFFFFFFFFFFFFFFFF 0 0)))
     (let ((dlo #xFFFFFFFFFFFFFFFF)
           (dhi 0)
@@ -1705,7 +1736,9 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
             (declare (type (unsigned-byte 64) pa-pg))
             (when (/= (core:host-wmem-watch-written-since-p pa-pg #x1000 wseen) 0)
               (let ((clo (if (> gva pg-gva) gva pg-gva))
-                    (chi (let ((pg-end (wrap 64 (+ pg-gva #x1000))))
+                    (chi (let ((pg-end (if (> #x1000 (- #xFFFFFFFFFFFFFFFF pg-gva))
+                                           #xFFFFFFFFFFFFFFFF
+                                           (+ pg-gva #x1000))))
                            (if (< end pg-end) end pg-end))))
                 (declare (type (unsigned-byte 64) clo chi))
                 (when (< clo dlo) (setq dlo clo))

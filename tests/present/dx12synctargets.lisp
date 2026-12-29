@@ -138,6 +138,44 @@
       (assert (= (present:gfx-win-wb-count) 1))
       (core:gpuown-reset core:*gpuown*)
       (dev.gpu.nvgpu::mx-gpuown-cwb-release-all)
+      ;; Verify co-page CWB siblings landed during mx-sync-targets-batched flush via stack-indexed
+      ;; *mx-gpuown-evict-* without re-entrancy clobber when an inner RT sync also lands a CWB sibling
+      (test-clear-targets)
+      (present:gfx-win-wb-reset)
+      (core:gpuown-reset core:*gpuown*)
+      (dev.gpu.nvgpu::mx-gpuown-cwb-release-all)
+      (let ((cwb0-addr (+ nonres-addr #x400))
+            (cwb1-addr (+ nonres-addr #x800))
+            (cwb2-addr (+ nonres-addr #x1800)))
+        ;; Outer RT slot 2 at #x20000000 shares page 0 with CWB0 (#x20000400) and CWB1 (#x20000800).
+        ;; Inner RT slot 3 at #x20001000 overlaps CWB0's span (#x1000) and shares page 1 with CWB2 (#x20001800),
+        ;; so flushing CWB0 re-enters mx-sync-targets-batched while CWB1 is still live on the outer frame!
+        (test-put-dirty-target 2 nonres-addr #x200)
+        (test-put-dirty-target 3 (+ nonres-addr #x1000) #x200)
+        (core:gpuown-begin core:*gpuown* (+ #x100020000 #x400) #xE00 dev.gpu.nvgpu::+mx-gpuown-cwb-base+ 0 2)
+        (setf (aref dev.gpu.nvgpu::*mx-gpuown-cwb-gva* 0) cwb0-addr
+              (aref dev.gpu.nvgpu::*mx-gpuown-cwb-span* 0) #xE00
+              (aref dev.gpu.nvgpu::*mx-gpuown-cwb-pa* 0) (+ #x100020000 #x400))
+        (core:gpuown-begin core:*gpuown* (+ #x100020000 #x800) #x200 (+ dev.gpu.nvgpu::+mx-gpuown-cwb-base+ 1) 0 3)
+        (setf (aref dev.gpu.nvgpu::*mx-gpuown-cwb-gva* 1) cwb1-addr
+              (aref dev.gpu.nvgpu::*mx-gpuown-cwb-span* 1) #x200
+              (aref dev.gpu.nvgpu::*mx-gpuown-cwb-pa* 1) (+ #x100020000 #x800))
+        (core:gpuown-begin core:*gpuown* (+ #x100020000 #x1800) #x200 (+ dev.gpu.nvgpu::+mx-gpuown-cwb-base+ 2) 0 4)
+        (setf (aref dev.gpu.nvgpu::*mx-gpuown-cwb-gva* 2) cwb2-addr
+              (aref dev.gpu.nvgpu::*mx-gpuown-cwb-span* 2) #x200
+              (aref dev.gpu.nvgpu::*mx-gpuown-cwb-pa* 2) (+ #x100020000 #x1800))
+        (present:gfx-win-wb-record cwb0-addr #x200 8192)
+        (present:gfx-win-wb-record cwb1-addr #x200 8704)
+        (present:gfx-win-wb-record cwb2-addr #x200 9216)
+        (mxdx12::mx-dx12-sync-targets p nonres-addr #x200 1)
+        (assert (= (aref dev.gpu.nvgpu::*mx-gpuown-cwb-pa* 0) 0))
+        (assert (= (aref dev.gpu.nvgpu::*mx-gpuown-cwb-pa* 1) 0))
+        (assert (= (aref dev.gpu.nvgpu::*mx-gpuown-cwb-pa* 2) 0))
+        (assert (= (present:gfx-win-wb-count) 0))
+        (assert (= dev.gpu.nvgpu::*mx-gpuown-evict-top* 0)))
+      (test-clear-targets)
+      (core:gpuown-reset core:*gpuown*)
+      (dev.gpu.nvgpu::mx-gpuown-cwb-release-all)
       ;; Verify eager non-resident flush behavior when CWB gpuown is disabled.
       (setq dev.gpu.nvgpu::*mx-gpuown-cwb-enabled* 0)
       (present:gfx-win-wb-reset)

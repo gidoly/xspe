@@ -654,15 +654,112 @@
   (setf (aref (tcx-watch-seen *texcache*) i) tok)
   nil)
 
-(defun texcache-wmem-arm-range (gva sz)
-  "Arm hardware wmem-watch on [GVA, GVA + SZ) (<= 4 MiB) before reading guest RAM -> watch token or 0.
-   Caller must invoke this BEFORE reading guest memory and record the returned token on completion
-   so any concurrent CPU write during upload faults and is detected on the next recheck."
-  (declare (type (unsigned-byte 64) gva sz))
-  (if (and (/= (pwpg-hw *present-wpg*) 0)
-           (/= gva 0) (> sz 0) (<= sz (* 4 1024 1024)))
-      (present-wpg-arm-and-now gva sz)
-      0))
+(defmacro define-texcache-wmem-ops ()
+  "Define hardware wmem-watch texcache helpers when common.lisp is loaded, or 0-returning stubs for presenters
+   that load texcache.lisp without common.lisp (e.g. XSPE_PRESENT_VD / XSPE_PRESENT_PC)."
+  (if (and (boundp '*present-wpg*)
+           (fboundp 'present-wpg-arm-and-now)
+           (fboundp 'present-wpg-hw-clock)
+           (fboundp 'present-wpg-guest-dirty-span))
+      `(progn
+         (defun texcache-wmem-arm-range (gva sz)
+           "Arm hardware wmem-watch on [GVA, GVA + SZ) (<= 4 MiB) before reading guest RAM -> watch token or 0.
+            Caller must invoke this BEFORE reading guest memory and record the returned token on completion
+            so any concurrent CPU write during upload faults and is detected on the next recheck."
+           (declare (type (unsigned-byte 64) gva sz))
+           (if (and (/= (pwpg-hw *present-wpg*) 0)
+                    (/= gva 0) (> sz 0) (<= sz (* 4 1024 1024)))
+               (present-wpg-arm-and-now gva sz)
+               0))
+
+         (defun texcache-wmem-recheck (i gva total-bytes gen)
+           "Check hardware wmem-watch dirty pages for texcache entry I since its recorded token:
+            0 = not watched / unsupported (caller falls back to content hash),
+            1 = clean (0 dirty pages; note-clean updated, skip hash and upload),
+            2 = partial dirty (<= 50% pages dirty; tight [dlo, dhi) marked, invalidated),
+            3 = full dirty (> 50% pages dirty; full range marked, invalidated)."
+           (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gva total-bytes gen))
+           (when (= (pwpg-hw *present-wpg*) 0)
+             (setf (aref (tcx-watch-seen *texcache*) i) 0)
+             (return-from texcache-wmem-recheck 0))
+           (let ((wseen (aref (tcx-watch-seen *texcache*) i)))
+             (declare (type (unsigned-byte 64) wseen))
+             (when (or (= wseen 0) (= total-bytes 0) (> total-bytes (* 4 1024 1024)))
+               (return-from texcache-wmem-recheck 0))
+             (let ((scan-tok (present-wpg-hw-clock)))
+               (declare (type (unsigned-byte 64) scan-tok))
+               (multiple-value-bind (dlo dhi dpages tpages)
+                   (present-wpg-guest-dirty-span gva total-bytes wseen)
+                 (declare (type (unsigned-byte 64) dlo dhi) (type (unsigned-byte 32) dpages tpages))
+                 (when (= tpages 0)
+                   (setf (aref (tcx-watch-seen *texcache*) i) 0)
+                   (return-from texcache-wmem-recheck 0))
+                 (cond
+                   ((= dpages 0)
+                    (when (/= scan-tok 0)
+                      (setf (aref (tcx-watch-seen *texcache*) i) scan-tok))
+                    (texcache-note-clean i gen)
+                    1)
+                   ((and (>= tpages 2) (<= dpages (ash tpages -1)) (< dlo dhi))
+                    (texcache-mark-dirty i dlo dhi)
+                    (texcache-invalidate i)
+                    (texcache-reset-clean i gen)
+                    2)
+                   (t
+                    (texcache-mark-dirty i 0 #xFFFFFFFFFFFFFFFF)
+                    (texcache-invalidate i)
+                    (texcache-reset-clean i gen)
+                    3))))))
+
+         (defun texcache-wmem-prepare-upload (i gva total-bytes partial-p)
+           "Prepare hardware wmem-watch state BEFORE reading guest RAM for texcache entry I -> watch token to store on completion.
+            On full upload (PARTIAL-P nil), arms [GVA, GVA + TOTAL-BYTES) and returns the pre-read token.
+            On partial upload (PARTIAL-P non-nil), scans present-wpg-guest-dirty-span even when *texcache-fresh* = 1
+            to union any CPU-dirty pages into [dlo, dhi) (promoting to full upload if unsupported or > 50% dirty),
+            re-arms before reading, and returns min(scan-tok, pre-wseen) (or wseen if scan-tok = 0, or 0 if unwatched/arm failed)."
+           (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gva total-bytes))
+           (when (or (= (pwpg-hw *present-wpg*) 0) (= gva 0) (= total-bytes 0) (> total-bytes (* 4 1024 1024)))
+             (return-from texcache-wmem-prepare-upload 0))
+           (unless partial-p
+             (return-from texcache-wmem-prepare-upload (texcache-wmem-arm-range gva total-bytes)))
+           (let ((wseen (aref (tcx-watch-seen *texcache*) i)))
+             (declare (type (unsigned-byte 64) wseen))
+             (when (or (= *texcache-all-due* 1) (= wseen 0))
+               (texcache-mark-dirty i 0 #xFFFFFFFFFFFFFFFF)
+               (return-from texcache-wmem-prepare-upload (texcache-wmem-arm-range gva total-bytes)))
+             (let ((scan-tok (present-wpg-hw-clock)))
+               (declare (type (unsigned-byte 64) scan-tok))
+               (multiple-value-bind (cdlo cdhi dpages tpages)
+                   (present-wpg-guest-dirty-span gva total-bytes wseen)
+                 (declare (type (unsigned-byte 64) cdlo cdhi) (type (unsigned-byte 32) dpages tpages))
+                 (cond
+                   ((or (= tpages 0)
+                        (and (> dpages 0)
+                             (not (and (>= tpages 2) (<= dpages (ash tpages -1)) (< cdlo cdhi)))))
+                    (texcache-mark-dirty i 0 #xFFFFFFFFFFFFFFFF)
+                    (texcache-wmem-arm-range gva total-bytes))
+                   (t
+                    (when (> dpages 0)
+                      (texcache-mark-dirty i cdlo cdhi))
+                    (let ((pre-wseen (texcache-wmem-arm-range gva total-bytes)))
+                      (declare (type (unsigned-byte 64) pre-wseen))
+                      (cond
+                        ((= pre-wseen 0) 0)
+                        ((= scan-tok 0) wseen)
+                        (t (min scan-tok pre-wseen)))))))))))
+      `(progn
+         (defun texcache-wmem-arm-range (gva sz)
+           (declare (type (unsigned-byte 64) gva sz) (ignorable gva sz))
+           0)
+         (defun texcache-wmem-recheck (i gva total-bytes gen)
+           (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gva total-bytes gen)
+                    (ignorable i gva total-bytes gen))
+           0)
+         (defun texcache-wmem-prepare-upload (i gva total-bytes partial-p)
+           (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gva total-bytes)
+                    (ignorable i gva total-bytes partial-p))
+           0))))
+(define-texcache-wmem-ops)
 
 (defun texcache-wmem-arm (i)
   "Arm hardware wmem-watch on texcache entry I (<= 4 MiB) when active -> watch token or 0."
@@ -672,45 +769,6 @@
     (declare (type (unsigned-byte 64) tok))
     (setf (aref (tcx-watch-seen c) i) tok)
     tok))
-
-(defun texcache-wmem-recheck (i gva total-bytes gen)
-  "Check hardware wmem-watch dirty pages for texcache entry I since its recorded token:
-   0 = not watched / unsupported (caller falls back to content hash),
-   1 = clean (0 dirty pages; note-clean updated, skip hash and upload),
-   2 = partial dirty (<= 50% pages dirty; tight [dlo, dhi) marked, invalidated),
-   3 = full dirty (> 50% pages dirty; full range marked, invalidated)."
-  (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gva total-bytes gen))
-  (when (= (pwpg-hw *present-wpg*) 0)
-    (setf (aref (tcx-watch-seen *texcache*) i) 0)
-    (return-from texcache-wmem-recheck 0))
-  (let ((wseen (aref (tcx-watch-seen *texcache*) i)))
-    (declare (type (unsigned-byte 64) wseen))
-    (when (or (= wseen 0) (= total-bytes 0) (> total-bytes (* 4 1024 1024)))
-      (return-from texcache-wmem-recheck 0))
-    (let ((scan-tok (present-wpg-hw-clock)))
-      (declare (type (unsigned-byte 64) scan-tok))
-      (multiple-value-bind (dlo dhi dpages tpages)
-          (present-wpg-guest-dirty-span gva total-bytes wseen)
-        (declare (type (unsigned-byte 64) dlo dhi) (type (unsigned-byte 32) dpages tpages))
-        (when (= tpages 0)
-          (setf (aref (tcx-watch-seen *texcache*) i) 0)
-          (return-from texcache-wmem-recheck 0))
-        (cond
-          ((= dpages 0)
-           (when (/= scan-tok 0)
-             (setf (aref (tcx-watch-seen *texcache*) i) scan-tok))
-           (texcache-note-clean i gen)
-           1)
-          ((and (>= tpages 2) (<= (* dpages 2) tpages) (< dlo dhi))
-           (texcache-mark-dirty i dlo dhi)
-           (texcache-invalidate i)
-           (texcache-reset-clean i gen)
-           2)
-          (t
-           (texcache-mark-dirty i 0 #xFFFFFFFFFFFFFFFF)
-           (texcache-invalidate i)
-           (texcache-reset-clean i gen)
-           3))))))
 
 (defun texcache-image (i)
   "the host's handle of entry I's copy, 0 for none"

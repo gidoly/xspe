@@ -685,6 +685,7 @@
             (declare (type u32 off sz))
             (when (= (logand off #x80000000) 0)
               (when (= (host-vkp-copy-up-to-ssbo ptr off sz) 0)
+                (setq *present-vk-ssbo-ptr* ptr)
                 (return-from present-vk-persist-win-wb 0))
               (gfx-win-wb-set-off i (logior #x80000000 ptr))
               (setq ptr (wrap 32 (+ ptr (gfx-align-up-u32 sz 16)))))))

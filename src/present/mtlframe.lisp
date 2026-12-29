@@ -816,11 +816,13 @@
           (pr-dyn-skipped p) (+ (pr-dyn-skipped p) (- 6 emitted)))
     dirty))
 
-(defun present-texture-upload-band (i level-gva level-bytes lrows bl lwb bh lpitch fmt-bh w h texel-bytes offset)
+(defun present-texture-upload-band (i level-gva level-bytes lrows bl lwb bh lpitch fmt-bh w h texel-bytes offset watch-seen)
   "Upload only the dirty Y-row band of texcache entry I's 2D texture via TEXCACHE-DIRTY-ROW-BAND and
-   HOST-MTLP-UPLOAD-TEXTURE -> (values y0 band-h). Returns (values 0 0) when the dirty range does not overlap."
+   HOST-MTLP-UPLOAD-TEXTURE -> (values y0 band-h). Returns (values 0 0) when the dirty range does not overlap.
+   Callers must invoke TEXCACHE-WMEM-PREPARE-UPLOAD BEFORE reading/staging guest RAM into OFFSET and pass the
+   returned pre-read WATCH-SEEN token here so wmem-watch remains linearizable and OFFSET matches [dlo, dhi)."
   (declare (type u32 i lrows lwb bh lpitch fmt-bh w h texel-bytes offset)
-           (type u64 level-gva level-bytes)
+           (type u64 level-gva level-bytes watch-seen)
            (type u8 bl))
   (let* ((image (texcache-image i))
          (dlo (texcache-dirty-lo i))
@@ -836,6 +838,7 @@
       (when (>= row0 row1)
         (texcache-uploaded i)
         (texcache-clear-dirty i)
+        (texcache-set-watch-seen i watch-seen)
         (return-from present-texture-upload-band (values 0 0)))
       (let* ((y0 (* row0 fmt-bh))
              (band-h (min (- h y0) (* (- row1 row0) fmt-bh))))
@@ -845,6 +848,7 @@
           (maybe-prof-upload (wrap 64 (* (the u64 w) band-h texel-bytes))))
         (texcache-uploaded i)
         (texcache-clear-dirty i)
+        (texcache-set-watch-seen i watch-seen)
         (values y0 band-h)))))
 
 (defun present-clear-typed-fs (p att kind)

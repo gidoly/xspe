@@ -177,17 +177,21 @@
    (t
     (let ((sym (and (find-package "DEV.GPU.NVGPU")
                     (find-symbol "*MX-GPUOWN-TRAP-ENABLED*" "DEV.GPU.NVGPU")))
+          (cwb-sym (and (find-package "DEV.GPU.NVGPU")
+                        (find-symbol "*MX-GPUOWN-CWB-ENABLED*" "DEV.GPU.NVGPU")))
           (cu-sym (and (find-package "SCHED")
                        (find-symbol "SCHED-CONC-UNITS-DEFAULT-P" "SCHED"))))
       (if sym
-          `(setq ,sym
-                 (cond
-                   ((= *opt-no-gpuwb* 1) 0)
-                   ((= *opt-gpuwb* 1) 1)
-                   ((machine-deterministic-p) 1)
-                   ,(if (and (build-has :gpu-thread) cu-sym)
-                        `(t (if (/= (,cu-sym) 0) 1 0))
-                        '(t 0))))
+          `(let ((on (cond
+                       ((= *opt-no-gpuwb* 1) 0)
+                       ((= *opt-gpuwb* 1) 1)
+                       ((machine-deterministic-p) 1)
+                       ,(if (and (build-has :gpu-thread) cu-sym)
+                            `(t (if (/= (,cu-sym) 0) 1 0))
+                            '(t 0)))))
+             (declare (type (unsigned-byte 8) on))
+             (setq ,sym on)
+             ,@(when cwb-sym `((setq ,cwb-sym on))))
           '(when (= *opt-gpuwb* 1)
              (say 0 "nx: --gpuwb: this build has no GPU writeback trap layer (requires Vulkan or DX12 presenter)")))))))
 

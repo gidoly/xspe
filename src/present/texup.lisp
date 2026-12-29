@@ -870,13 +870,15 @@
                    (texcache-seed-nonrt-hash i ,gva ,host-vkf ,w ,h ,layers ,eff-levels ,layer-stride ,total-bytes
                                              *gfx-rt-mip-offs* (gfx-rt-mip-offs-count))))
                (progn
-                 (let ((pre-wseen (texcache-wmem-arm-range ,gva ,total-bytes)))
+                 (let* ((is-partial (and partial-p (not (and (= dlo 0) (= dhi #xFFFFFFFFFFFFFFFF)))))
+                        (pre-wseen (texcache-wmem-prepare-upload i ,gva ,total-bytes is-partial)))
                    (declare (type u64 pre-wseen))
+                   (when is-partial
+                     (setq dlo (texcache-dirty-lo i) dhi (texcache-dirty-hi i))
+                     (when (and (= dlo 0) (= dhi #xFFFFFFFFFFFFFFFF))
+                       (setq partial-p nil)))
                    (present-end-pass ,p)
-                   (when (and check-hash-p (= tex-hash 0)
-                              (or (= pre-wseen 0)
-                                  (not partial-p)
-                                  (and (= dlo 0) (= dhi #xFFFFFFFFFFFFFFFF))))
+                   (when (and check-hash-p (= tex-hash 0))
                      (setq tex-hash (,hash-fn ,gva (wrap 32 ,total-bytes))))
                    (let* ((res 0)
                         (multi-flush (if (or (> ,layers 1) (> ,eff-levels 1) (not ,full-fits0)) 1 0))

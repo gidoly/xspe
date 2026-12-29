@@ -929,6 +929,42 @@
                               (= (gfx-win-wb-live-bytes) 4096))
                    (error "present_pdraw: vk marked extract failed (cnt=~D rem=~D live=~D)"
                           cnt (gfx-win-wb-count) (gfx-win-wb-live-bytes))))
+               ;; (f) SSBO bump-cursor reset when empty & mid-loop copy-failure commit in present-vk-persist-win-wb
+               (let ((saved-sz *present-vk-ssbo-size*)
+                     (saved-ptr *present-vk-ssbo-ptr*)
+                     (orig-copy (symbol-function 'host-vkp-copy-up-to-ssbo))
+                     (copy-n 0))
+                 (unwind-protect
+                      (progn
+                        (setq *present-vk-ssbo-size* 4096
+                              *present-vk-ssbo-ptr* 1024)
+                        (gfx-win-wb-reset)
+                        (gfx-win-wb-record #xC00000 64 #x100) ; upload-ring entry (high bit 0), 0 persistent entries
+                        (present-vk-ssbo-reset-if-empty)
+                        (unless (= *present-vk-ssbo-ptr* 0)
+                          (error "present_pdraw: ssbo-reset-if-empty did not reset ptr (~D)" *present-vk-ssbo-ptr*))
+                        ;; Mid-loop failure: first copy succeeds (64B at 0 -> ptr=64), second copy fails -> ptr committed to 64
+                        (present-frame p)
+                        (setq *present-vk-ssbo-ptr* 256)
+                        (gfx-win-wb-reset)
+                        (gfx-win-wb-record #xC10000 64 #x100)
+                        (gfx-win-wb-record #xC20000 64 #x200)
+                        (setf (symbol-function 'host-vkp-copy-up-to-ssbo)
+                              (lambda (dst src sz)
+                                (declare (ignore dst src sz))
+                                (setq copy-n (+ copy-n 1))
+                                (if (= copy-n 1) 1 0)))
+                        (let ((ok (present-vk-persist-win-wb p)))
+                          (unless (and (= ok 0)
+                                       (= *present-vk-ssbo-ptr* 64)
+                                       (= (gfx-win-wb-off 0) #x80000000)
+                                       (= (gfx-win-wb-off 1) #x200))
+                            (error "present_pdraw: persist-win-wb mid-loop fail state wrong (ok=~D ptr=~D off0=~X off1=~X)"
+                                   ok *present-vk-ssbo-ptr* (gfx-win-wb-off 0) (gfx-win-wb-off 1)))))
+                   (setf (symbol-function 'host-vkp-copy-up-to-ssbo) orig-copy
+                         *present-vk-ssbo-size* saved-sz
+                         *present-vk-ssbo-ptr* saved-ptr)
+                   (gfx-win-wb-reset)))
                (setf (pr-in-flight p) 1)
                (gfx-win-wb-mark-clear)
                ;; (f) Multi-chunk Vulkan CB table sizing (all 3 regimes), 16 MiB binding-2, and pcb-tcb freshness on 8x32 MiB

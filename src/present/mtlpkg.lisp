@@ -80,7 +80,8 @@
     #:present-guest-bytes-hash #:texcache-probe #:texcache-rt-overlay-plan #:*texcache-rt-ov-attached* #:*texcache-rt-ov-alias*
     #:texcache-dirty-lo #:texcache-dirty-hi #:texcache-clear-dirty #:texcache-mark-dirty
     #:texcache-mark-dirty-range #:texcache-dirty-row-band #:texcache-watch-seen
-    #:texcache-set-watch-seen #:texcache-wmem-arm-range #:texcache-wmem-arm #:texcache-wmem-recheck #:present-wpg-guest-dirty-span
+    #:texcache-set-watch-seen #:texcache-wmem-arm-range #:texcache-wmem-arm
+    #:texcache-wmem-recheck #:texcache-wmem-prepare-upload #:present-wpg-guest-dirty-span
     #:texcache-needs-recheck-p #:texcache-note-clean #:texcache-reset-clean
     #:texcache-signal #:texcache-look-gen #:texcache-look-epoch #:texcache-submit-epoch
     #:present-tmemo-invalidate #:present-tmemo-lookup #:present-tmemo-store

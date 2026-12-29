@@ -733,8 +733,13 @@
                              (/= ,has-st 0)
                              (>= ,dlo ,dhi)
                              (and (= ,dlo 0) (= ,dhi #xFFFFFFFFFFFFFFFF))))
-                  (,ws (present:texcache-wmem-arm-range ,gva ,sz)))
+                  (,ws (present:texcache-wmem-prepare-upload ,iv ,gva ,sz (not ,full))))
              (declare (type (unsigned-byte 64) ,dlo ,dhi ,ws))
+             (unless ,full
+               (setq ,dlo (present:texcache-dirty-lo ,iv)
+                     ,dhi (present:texcache-dirty-hi ,iv))
+               (when (and (= ,dlo 0) (= ,dhi #xFFFFFFFFFFFFFFFF))
+                 (setq ,full t)))
              ,prep-form
              (multiple-value-bind (ok why)
                  (present:present-texture-upload ,p ,iv ,w ,h ,upload-d ,layers ,levels ,host-dxf ,dim-kind ,has-st)
@@ -744,10 +749,7 @@
                    (progn (present:texcache-clear-dirty ,iv)
                           (present:texcache-set-watch-seen ,iv ,ws)
                           (present:texcache-reset-clean ,iv ,sg)
-                          (present:texcache-set-hash ,iv
-                            (if (and (<= ,sz (* 4 1024 1024))
-                                     (or ,full (= ,ws 0)))
-                                ,hash-form 0))
+                          (present:texcache-set-hash ,iv (if (<= ,sz (* 4 1024 1024)) ,hash-form 0))
                           (when (and ,full (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,levels 1))
                                      (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
                             (present:texcache-seed-nonrt-hash ,iv ,gva ,host-dxf ,w ,h ,layers ,levels ,ls ,sz

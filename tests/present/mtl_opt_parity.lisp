@@ -147,12 +147,12 @@
       (texcache-clear-dirty slot)
       (texcache-mark-dirty-range (+ base (* 4 strip) #x1000) #x1000)
       (multiple-value-bind (y0 bh)
-          (present-texture-upload-band slot base size 4096 1 2048 4 0 1 2048 4096 1 0)
+          (present-texture-upload-band slot base size 4096 1 2048 4 0 1 2048 4096 1 0 0)
         (check "mtl bl strip-4 dirty band" (list y0 bh) '(512 128)))
       ;; Padding-only write on 200-row texture yields empty (0 0)
       (texcache-mark-dirty-range (+ base (* 2 strip)) 4096)
       (multiple-value-bind (y0 bh)
-          (present-texture-upload-band slot base (* 3 strip) 200 1 2048 4 0 1 2048 200 1 0)
+          (present-texture-upload-band slot base (* 3 strip) 200 1 2048 4 0 1 2048 200 1 0 0)
         (check "mtl bl padding-only dirty band" (list y0 bh) '(0 0))))
 
     (texcache-reset)
@@ -164,7 +164,7 @@
       (texcache-clear-dirty slot)
       (texcache-mark-dirty-range (+ base (* 10 4096) 4095) (+ 4096 2))
       (multiple-value-bind (y0 bh)
-          (present-texture-upload-band slot base size 512 0 4096 0 4096 1 1024 512 4 0)
+          (present-texture-upload-band slot base size 512 0 4096 0 4096 1 1024 512 4 0 0)
         (check "mtl pitch rows 10..12 dirty band" (list y0 bh) '(10 3))))
 
     ;; 4. Covered zombie dirty RT eviction on full clear (Metal parity)
@@ -203,6 +203,43 @@
     (present-wpg-set-hw 0)
     (unless (= (present-wpg-tracked-p) 0)
       (error "mtl_opt_parity: (5) present-wpg-set-hw 0 did not clear tracked"))
+
+    ;; 5b. Metal wmem-watch partial-band upload parity (silent on pass, UNVERIFIED on Apple Silicon HW)
+    (let ((orig-span (symbol-function 'present-wpg-guest-dirty-span))
+          (orig-clk (symbol-function 'present-wpg-hw-clock))
+          (orig-arm (symbol-function 'present-wpg-arm-and-now))
+          (orig-hw (pwpg-hw *present-wpg*)))
+      (unwind-protect
+           (progn
+             (texcache-reset)
+             (let* ((base #x21000000)
+                    (size (* 16 4096)) ; 16 rows x 4096B pitch (16 pages)
+                    (slot (texcache-find base #x18117 1024 16 1 1 0 0 4096 size)))
+               (texcache-set-image slot 13)
+               (texcache-uploaded slot)
+               (texcache-clear-dirty slot)
+               (texcache-set-watch-seen slot 5)
+               (setf (pwpg-hw *present-wpg*) 1
+                     (symbol-function 'present-wpg-hw-clock) (lambda () 9)
+                     (symbol-function 'present-wpg-arm-and-now)
+                     (lambda (addr bytes) (declare (ignore addr bytes)) 14)
+                     (symbol-function 'present-wpg-guest-dirty-span)
+                     (lambda (addr bytes wseen)
+                       (declare (ignore addr bytes wseen))
+                       (values (+ base (* 4 4096)) (+ base (* 5 4096)) 1 16)))
+               ;; Pre-read contract: caller invokes texcache-wmem-prepare-upload BEFORE staging guest RAM,
+               ;; unioning partial RT band [row 1..2) + CPU-dirty page [row 4..5) -> [row 1..5), then passes ws=min(9,14)=9
+               (texcache-mark-dirty-range (+ base 4096) 4096)
+               (let ((ws (texcache-wmem-prepare-upload slot base size t)))
+                 (multiple-value-bind (y0 bh)
+                     (present-texture-upload-band slot base size 16 0 4096 0 4096 1 1024 16 4 0 ws)
+                   (unless (and (= y0 1) (= bh 4) (= (texcache-watch-seen slot) 9))
+                     (error "mtl_opt_parity: (5b) wmem partial union failed (y0=~D bh=~D ws=~D)"
+                            y0 bh (texcache-watch-seen slot)))))))
+        (setf (pwpg-hw *present-wpg*) orig-hw
+              (symbol-function 'present-wpg-guest-dirty-span) orig-span
+              (symbol-function 'present-wpg-hw-clock) orig-clk
+              (symbol-function 'present-wpg-arm-and-now) orig-arm)))
 
     (present-close)
 
