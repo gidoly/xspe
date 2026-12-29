@@ -14,12 +14,12 @@
                        tx-mode host-bpp bpp w h base-w base-h base-d layers levels tex-flags
                        level layer d-slice y-base z-base reg-size lin-bytes dec-bytes repack-bytes
                        wb rows full-rows bl bh bd pitch srgb-astc st-off
-                       has-ds-stencil can-flush gather-slice gather-band band-gy0 band-ngobs)
+                       has-ds-stencil can-flush gather-slice gather-band band-gy0 band-ngobs slot)
   (declare (ignorable p code host-vkf dec-kind out-bpp tx-mode host-bpp bpp
                       base-w base-h base-d layers levels tex-flags level layer d-slice
                       z-base reg-size lin-bytes dec-bytes repack-bytes wb full-rows bl bh bd
                       pitch srgb-astc st-off has-ds-stencil can-flush gather-slice gather-band
-                      band-gy0 band-ngobs))
+                      band-gy0 band-ngobs slot))
   (push (list bgva y-base w h rows) *vk-band-uploads*)
   (if (= image 0) 77 image))
 
