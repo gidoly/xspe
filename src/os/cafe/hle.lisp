@@ -201,7 +201,7 @@
 (defconstant +cafe-base-mem2-heap+  (+ +hle-data-base+ #x1460))      ; 32 B ExpHeap header for MEM_BASE_HEAP_MEM2
 (defconstant +cafe-base-fg-heap+    (+ +hle-data-base+ #x1480))      ; 32 B ExpHeap header for MEM_BASE_HEAP_FG
 (defconstant +cafe-data-alloc-base+ (+ +hle-data-base+ #x1500))      ; .dimport_* dynamic slots
-(defconstant +cafe-data-end+        (+ +hle-data-base+ #x6000))      ; 0x6000..0x6BFF AX voices, 0x7000..0x7FFF fs.lisp scratch
+(defconstant +cafe-data-end+        (+ +hle-data-base+ #x4000))      ; 0x4000..0x6FFF AX voices (96*0x80), 0x7000..0x7FFF fs.lisp scratch
 (defconstant +cafe-data-max+        256)
 (defconstant +cafe-unk-name-stride+ 48)
 
@@ -1780,8 +1780,8 @@
 (defcafe ax-set-voice-state (cafe-ax-set-voice-state voice state) nil)
 (defcafe ax-is-voice-running (cafe-ax-is-voice-running voice))
 (defcafe ax-get-max-voices +ax-max-voices+)
-(defcafe ax-set-voice-offsets (cafe-ax-set-voice-offsets voice offs 0) nil)
-(defcafe ax-set-voice-offsets-ex (cafe-ax-set-voice-offsets voice offs samples) nil)
+(defcafe ax-set-voice-offsets (cafe-ax-set-voice-offsets voice offs 0 0) nil)
+(defcafe ax-set-voice-offsets-ex (cafe-ax-set-voice-offsets voice offs samples 1) nil)
 (defcafe ax-get-voice-offsets (cafe-ax-get-voice-offsets voice offs) nil)
 (defcafe ax-set-voice-cur-off (cafe-ax-set-voice-cur-off voice off) nil)
 (defcafe ax-set-voice-loop-off (cafe-ax-set-voice-loop-off voice off) nil)

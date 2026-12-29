@@ -1146,6 +1146,111 @@
     (setf (aref (ppu-gpr (cur-cpu)) 3) v)
     (cafe-dispatch (cur-cpu) +cafe-ax-is-voice-running+)
     (chk "ax-src2x-stopped" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0)
+    ;; Regression 1: AXVoice stride is 0x80 (>= sizeof(AXVoice) == 0x58) so adjacent voices never overlap
+    (let ((v2 0))
+      (setf (aref (ppu-gpr (cur-cpu)) 3) 10
+            (aref (ppu-gpr (cur-cpu)) 4) 0
+            (aref (ppu-gpr (cur-cpu)) 5) 0)
+      (cafe-dispatch (cur-cpu) +cafe-ax-acquire-voice+)
+      (setq v2 (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)))
+      (chk "ax-voice-stride" (wrap 32 (- v2 v)) #x80)
+      (setf (aref (ppu-gpr (cur-cpu)) 3) v2)
+      (cafe-dispatch (cur-cpu) +cafe-ax-free-voice+))
+    ;; Regression 2: AXSetVoiceOffsetsEx replaces non-zero offsets->data with samples (no double-add)
+    (wiiu-write32 offs-ea #x000A0000)
+    (wiiu-write32 (+ offs-ea 4) 0)
+    (wiiu-write32 (+ offs-ea 8) 1)
+    (wiiu-write32 (+ offs-ea 12) 0)
+    (wiiu-write32 (+ offs-ea 16) #x10309999) ; non-zero stale data pointer
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) offs-ea
+          (aref (ppu-gpr (cur-cpu)) 5) pcm-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-offsets-ex+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) offs-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-get-voice-offsets+)
+    (chk "ax-offsex-override" (wiiu-read32 (+ offs-ea 16)) pcm-ea)
+    ;; Regression 3: data == 0 with loop == 1 stops voice and outputs silence without reading guest addr 0
+    (let ((unmap0 *wiiu-unmapped*))
+      (wiiu-write32 offs-ea #x000A0001) ; PCM16, loop=1
+      (wiiu-write32 (+ offs-ea 4) 0)
+      (wiiu-write32 (+ offs-ea 8) 3)
+      (wiiu-write32 (+ offs-ea 12) 0)
+      (wiiu-write32 (+ offs-ea 16) 0)  ; data == 0
+      (setf (aref (ppu-gpr (cur-cpu)) 3) v
+            (aref (ppu-gpr (cur-cpu)) 4) offs-ea)
+      (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-offsets+)
+      (setf (aref (ppu-gpr (cur-cpu)) 3) v
+            (aref (ppu-gpr (cur-cpu)) 4) 1)
+      (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-state+)
+      (setq lib:*ref-aout-kept* nil)
+      (cafe-ax-mix-samples 256)
+      (setq samples (nreverse lib:*ref-aout-kept*))
+      (chk "ax-null-loop-silent" (nth 0 samples) 0)
+      (chk "ax-null-loop-no-unmap" *wiiu-unmapped* unmap0)
+      (setf (aref (ppu-gpr (cur-cpu)) 3) v)
+      (cafe-dispatch (cur-cpu) +cafe-ax-is-voice-running+)
+      (chk "ax-null-loop-stopped" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0))
+    ;; Regression 4: ADPCM max-magnitude coefficients (c0=c1=yn1=yn2=-32768) clamp to +32767 without s32 overflow
+    ;; and ADPCM header-skip when cur=0, end=1 stops cleanly without decoding past end
+    (wiiu-write32 adbuf-ea #x00000000) ; ps=0 (pred 0, scale 0), nib2=0
+    (wiiu-write32 (+ adbuf-ea 4) 0)
+    (dotimes (k 10) (wiiu-write32 (+ adpcm-ea (* k 4)) 0))
+    (wiiu-write32 adpcm-ea #x80008000)        ; c0=-32768, c1=-32768
+    (wiiu-write32 (+ adpcm-ea #x24) #x80008000) ; yn1=-32768, yn2=-32768
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) adpcm-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-adpcm+)
+    (wiiu-write32 offs-ea #x00000000) ; ADPCM, loop=0
+    (wiiu-write32 (+ offs-ea 4) 2)
+    (wiiu-write32 (+ offs-ea 8) 2)
+    (wiiu-write32 (+ offs-ea 12) 2)
+    (wiiu-write32 (+ offs-ea 16) adbuf-ea)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) offs-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-offsets+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-fpr (cur-cpu)) 1) #x3FF0000000000000) ; 1.0
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-src-ratio+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) 1)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-state+)
+    (setq lib:*ref-aout-kept* nil)
+    (cafe-ax-mix-samples 256)
+    (setq samples (nreverse lib:*ref-aout-kept*))
+    (chk "ax-adpcm-maxmag-clamp" (if (>= (nth 0 samples) 32765) 1 0) 1)
+    ;; ADPCM header-skip past end (cur=0, end=1 -> stops cleanly)
+    (wiiu-write32 (+ offs-ea 8) 1)
+    (wiiu-write32 (+ offs-ea 12) 0)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) offs-ea)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-offsets+)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) 1)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-state+)
+    (setq lib:*ref-aout-kept* nil)
+    (cafe-ax-mix-samples 256)
+    (setq samples (nreverse lib:*ref-aout-kept*))
+    (chk "ax-adpcm-hdr-end-silent" (nth 0 samples) 0)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v)
+    (cafe-dispatch (cur-cpu) +cafe-ax-is-voice-running+)
+    (chk "ax-adpcm-hdr-end-stopped" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0)
+    ;; Regression 5: AXSetVoiceSrcRatio negative returns -1 (#xFFFFFFFF), 0.0 stores 0, AXSetVoiceSrc clamps #x400000
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-fpr (cur-cpu)) 1) #xBFF0000000000000) ; -1.0 (IEEE-754 f64)
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-src-ratio+)
+    (chk "ax-src-neg-ret" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) #xFFFFFFFF)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-fpr (cur-cpu)) 1) 0) ; +0.0
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-src-ratio+)
+    (chk "ax-src-zero-ret" (wrap 32 (aref (ppu-gpr (cur-cpu)) 3)) 0)
+    (chk "ax-src-zero-val" (aref os.cafe::*ax-v-src-ratio* 0) 0)
+    (wiiu-write32 (+ ax-base #x180) #xFFFFFFFF) ; corrupt huge ratio
+    (wiiu-write32 (+ ax-base #x184) 0)
+    (setf (aref (ppu-gpr (cur-cpu)) 3) v
+          (aref (ppu-gpr (cur-cpu)) 4) (+ ax-base #x180))
+    (cafe-dispatch (cur-cpu) +cafe-ax-set-voice-src+)
+    (chk "ax-src-clamped" (aref os.cafe::*ax-v-src-ratio* 0) #x400000)
     (setf (aref (ppu-gpr (cur-cpu)) 3) v)
     (cafe-dispatch (cur-cpu) +cafe-ax-free-voice+)
     (setq lib:*ref-aout-keep* nil lib:*ref-aout-kept* nil))
