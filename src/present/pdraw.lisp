@@ -129,10 +129,13 @@
   (maybe-prof-dispatch-skip why)
   0)
 
-(defun present-draw-line-poly-p (gfx)
-  "1 when GFX draws polygons as wireframes (polygon-mode-front = line)"
-  (declare (type gfx gfx))
-  (if (= (gfx-ref gfx raster polygon-mode-front) (gfx-code polygon-mode line)) 1 0))
+(defun present-draw-line-poly-p (gfx &optional (gs 0))
+  "1 when GFX draws polygons as wireframes (polygon-mode-front = line) without an active geometry shader"
+  (declare (type gfx gfx) (type u64 gs))
+  (if (and (= gs 0)
+           (= (gfx-ref gfx program (gfx-code shade-stage geometry) identity) 0)
+           (= (gfx-ref gfx raster polygon-mode-front) (gfx-code polygon-mode line)))
+      1 0))
 
 (defun present-draw-topology (topology &optional (line-poly 0))
   "Vulkan canonical topology for TOPOLOGY (with LINE-POLY=1 for line polygon mode), or #xFF when unsupported"
@@ -409,10 +412,10 @@
           *present-draw-idx-used* 1)
     at))
 
-(defun present-draw-indices (p gfx indexed)
+(defun present-draw-indices (p gfx indexed &optional (gs 0))
   "prepare/stage indices for draw GFX (rewriting quad-list, quad-strip, line-loop, and widening u8) ->
    upload offset, #xFFFFFFFE when draw has 0 primitives, or #xFFFFFFFF when refused"
-  (declare (type present p) (type gfx gfx) (type u8 indexed))
+  (declare (type present p) (type gfx gfx) (type u8 indexed) (type u64 gs))
   (let* ((topo (gfx-ref gfx primitive topology))
          (count (gfx-ref gfx draw count))
          (first (gfx-ref gfx draw first))
@@ -435,7 +438,7 @@
                 (> (+ from in-bytes) (- #xFFFFFFFFFFFFFFFF addr))
                 (> (+ from in-bytes) (gfx-ref gfx index size)) (> in-bytes (present-vb-cap p)))
         (return-from present-draw-indices #xFFFFFFFF)))
-    (let ((line-poly (present-draw-line-poly-p gfx)))
+    (let ((line-poly (present-draw-line-poly-p gfx gs)))
       (declare (type u8 line-poly))
       (cond
         ((or (= topo (gfx-code topology quad-list))
@@ -510,7 +513,7 @@
   "the pipeline's state PG from GFX with the modules VS, FS, and optional TCS/TES/GS -> 0, or the reason the draw is refused"
   (declare (type present p) (type gfx pg gfx) (type u64 vs fs tcs tes gs))
   (present-copy-gfx pg gfx)
-  (setf (gfx-ref pg primitive topology) (present-draw-topology (gfx-ref gfx primitive topology) (present-draw-line-poly-p gfx))
+  (setf (gfx-ref pg primitive topology) (present-draw-topology (gfx-ref gfx primitive topology) (present-draw-line-poly-p gfx gs))
         (gfx-ref pg primitive restart)
         (present-draw-restart (gfx-ref gfx primitive topology) (gfx-ref gfx primitive restart)))
   (dotimes (s 6) (setf (gfx-ref pg program s identity) 0 (gfx-ref pg program s prefix) 0))
@@ -572,7 +575,7 @@
                            (t 0)))
                    ((and (string= g "PROGRAM") (string= n "PREFIX")) 0)
                    ((and (string= g "PRIMITIVE") (string= n "TOPOLOGY"))
-                    `(present-draw-topology (gfx-ref gfx primitive topology) (present-draw-line-poly-p gfx)))
+                    `(present-draw-topology (gfx-ref gfx primitive topology) (present-draw-line-poly-p gfx gs)))
                    ((and (string= g "PRIMITIVE") (string= n "RESTART"))
                     `(present-draw-restart (gfx-ref gfx primitive topology) (gfx-ref gfx primitive restart)))
                    ((and (string= g "VERTEX-ATTRIBUTE") (string= n "FORMAT"))
@@ -1054,7 +1057,7 @@
                    (> (abs vw) 0.5) (> (abs vh) 0.5) (< (abs vw) 32768.0) (< (abs vh) 32768.0)
                    (> (gfx-ref gfx scissor 0 width) 0) (> (gfx-ref gfx scissor 0 height) 0))
         (return-from present-draw (present-draw-skip p 1))))
-    (when (= (present-draw-topology (gfx-ref gfx primitive topology) (present-draw-line-poly-p gfx)) #xFF)
+    (when (= (present-draw-topology (gfx-ref gfx primitive topology) (present-draw-line-poly-p gfx gs)) #xFF)
       (return-from present-draw (present-draw-skip p 4)))
     (when (and (or (/= tcs 0) (/= tes 0) (= (gfx-ref gfx primitive topology) (gfx-code topology patch-list)))
                (= (host-vkp-tess-ok) 0))
@@ -1095,7 +1098,7 @@
           (when (= indexed 0)
             (setq at 0 *present-draw-idx-used* 0)))
         (progn
-          (setq at (present-draw-indices p gfx indexed))
+          (setq at (present-draw-indices p gfx indexed gs))
           (when (= at #xFFFFFFFF) (return-from present-draw (present-draw-skip p 2)))))
     (when (> (gfx-ref gfx vertex-binding count) 16)
       (setf (gfx-ref gfx vertex-binding count) 16))

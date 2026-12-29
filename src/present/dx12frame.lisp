@@ -2792,7 +2792,7 @@
          (inline (if (> cb-banks 15) 14 cb-banks))
          (extra (if (> cb-banks 15) (min 18 (- cb-banks 14)) 0))
          (gs-banks (min 18 cb-banks))
-         (nparams (+ (* 2 inline) (if (> extra 0) 6 4))))
+         (nparams (+ (* 2 inline) (if (> extra 0) 5 3) (if (> gs-banks 0) 1 0))))
     (declare (type u64 saved) (type u32 inline extra gs-banks nparams))
     (dx12a-reset ar)
     (let ((params (dx12-alloc ar "Dx12RootParamDesc" nparams))
@@ -2801,7 +2801,7 @@
           (uav-range (dx12-alloc ar "Dx12DescriptorRangeDesc"))
           (vs-cbv-range (if (> extra 0) (dx12-alloc ar "Dx12DescriptorRangeDesc") 0))
           (ps-cbv-range (if (> extra 0) (dx12-alloc ar "Dx12DescriptorRangeDesc") 0))
-          (gs-cbv-range (dx12-alloc ar "Dx12DescriptorRangeDesc"))
+          (gs-cbv-range (if (> gs-banks 0) (dx12-alloc ar "Dx12DescriptorRangeDesc") 0))
           (desc (dx12-alloc ar "Dx12RootSignatureDesc")))
       (declare (type u64 params srv-range smp-range uav-range vs-cbv-range ps-cbv-range gs-cbv-range desc))
       (when (/= (dx12a-overflow ar) 0)
@@ -2837,12 +2837,13 @@
                       :parameter-type 0 :shader-visibility vis
                       :ranges rng :num-ranges 1 :shader-register 0 :register-space 0 :num-32bit-values 0))))
       ;; Geometry shader CBV descriptor table (b0..b17, D3D12_SHADER_VISIBILITY_GEOMETRY = 4): 1 DWORD (total 62/64 for 18 banks)
-      (dx12-set ar "Dx12DescriptorRangeDesc" gs-cbv-range
-                :range-type 2 :num-descriptors gs-banks
-                :base-shader-register 0 :register-space 0 :offset-from-table-start 0)
-      (dx12-set ar "Dx12RootParamDesc" (dx12-elt "Dx12RootParamDesc" params (- nparams 1))
-                :parameter-type 0 :shader-visibility 4
-                :ranges gs-cbv-range :num-ranges 1 :shader-register 0 :register-space 0 :num-32bit-values 0)
+      (when (> gs-banks 0)
+        (dx12-set ar "Dx12DescriptorRangeDesc" gs-cbv-range
+                  :range-type 2 :num-descriptors gs-banks
+                  :base-shader-register 0 :register-space 0 :offset-from-table-start 0)
+        (dx12-set ar "Dx12RootParamDesc" (dx12-elt "Dx12RootParamDesc" params (- nparams 1))
+                  :parameter-type 0 :shader-visibility 4
+                  :ranges gs-cbv-range :num-ranges 1 :shader-register 0 :register-space 0 :num-32bit-values 0))
       (dx12-set ar "Dx12RootSignatureDesc" desc
                 :parameters params :num-parameters nparams :static-samplers 0 :num-static-samplers 0 :flags 1)
       (let ((rs (host-dx12-create-root-signature (pr-device p) desc)))

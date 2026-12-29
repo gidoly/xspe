@@ -1188,7 +1188,8 @@
   (mx-pack-stage-tex-key (stage u word (present::progs-unit entry u)
                            (if (or (= stage (gfx-code shade-stage vertex))
                                    (= stage (gfx-code shade-stage tess-control))
-                                   (= stage (gfx-code shade-stage tess-eval)))
+                                   (= stage (gfx-code shade-stage tess-eval))
+                                   (= stage (gfx-code shade-stage geometry)))
                                56 0))
     (mx-dx12-unit-numeric-kind ch stage entry u word)))
 
@@ -1483,6 +1484,7 @@
       (mx-dx12-unshaded 2) (return-from mx-dx12-draw nil))
     (setf (aref *mx-dx12-mask* 0) 0 (aref *mx-dx12-mask* 1) 0
           (aref *mx-dx12-mask* 2) 0 (aref *mx-dx12-mask* 3) 0 (aref *mx-dx12-mask* 4) 0
+          (aref *mx-dx12-entry* 1) (present::+progs-entries+)
           (aref *mx-dx12-entry* 2) (present::+progs-entries+)
           (aref *mx-dx12-entry* 3) (present::+progs-entries+)
           (aref *mx-dx12-entry* 4) (present::+progs-entries+))
