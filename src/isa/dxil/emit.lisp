@@ -232,8 +232,7 @@
 (defconstant +ty-rwtex3d-su32-ptr+        139)
 (defconstant +ty-fouri32+                 140) ; dx.types.fouri32 = { i32, i32, i32, i32 }
 (defconstant +ty-fn-ballot+               141) ; waveActiveBallot : fouri32 (i32, i1)
-(defconstant +ty-fn-calc-lod+             142) ; calculateLOD.f32 : f32 (i32, Handle, Handle, f32, f32, f32, i1)
-(defconstant +ty-gfx-ext-count+           143)
+(defconstant +ty-gfx-ext-count+           142)
 (defconstant +ty-fn-stream+               +ty-gfx-ext-count+) ; emitStream / cutStream : void (i32, i8) (GS only)
 (defconstant +ty-gfx-gs-count+            (+ +ty-gfx-ext-count+ 1))
 (defconstant +ty-fn-setmesh+              +ty-gfx-ext-count+)       ; setMeshOutputCounts : void (i32, i32, i32) (AS/MS)
@@ -1892,7 +1891,7 @@
          (sc2 (if (< dim 2) uf c2))
          (c-cl (dxil-const-i1 m (if (/= clamped 0) 1 0))))
     (declare (type (unsigned-byte 32) c-op uf sc1 sc2 c-cl))
-    (dxil-push-ins m +ins-call+ +dfn-calc-lod+ +ty-fn-calc-lod+ 1 7
+    (dxil-push-ins m +ins-call+ +dfn-calc-lod+ 0 1 7
                    c-op srv smp c0 sc1 sc2 c-cl 0 0)))
 
 (defun dxil-emit-texture-gather (m srv smp c0 c1 c2 c3 comp)
@@ -2078,6 +2077,16 @@
   "Base type index for the 12 conditional Texture2DMS/Texture2DMSArray types."
   (declare (type dxil-module m))
   (+ (dxil-f64-ty-base m) (if (= (dxm-uses-f64 m) 1) 5 0)))
+
+(defun dxil-uses-calc-lod-p (m)
+  "T when M calls dx.op.calculateLOD.f32."
+  (declare (type dxil-module m))
+  (/= (aref (dxm-fn-used m) +dfn-calc-lod+) 0))
+
+(defun dxil-calc-lod-ty (m)
+  "Type index for the conditional calculateLOD.f32 function type."
+  (declare (type dxil-module m))
+  (+ (dxil-ms-ty-base m) (if (dxil-uses-ms-tex-p m) 12 0)))
 
 (defun dxil-emit-i64-to-f64 (m val)
   "Reinterpret i64 VAL as DXIL double via dx.op.makeDouble (opcode 101)."
@@ -2758,7 +2767,8 @@
          (lds (and (= (dxm-stage m) +dxil-stage-cs+) (> (dxm-lds-dwords m) 0)))
          (f64 (= (dxm-uses-f64 m) 1))
          (ms-tex (dxil-uses-ms-tex-p m))
-         (ext (or (= (dxm-has-ext m) 1) lds gs-p mesh-p ts-p f64 ms-tex)))
+         (calc-lod (dxil-uses-calc-lod-p m))
+         (ext (or (= (dxm-has-ext m) 1) lds gs-p mesh-p ts-p f64 ms-tex calc-lod)))
     (dxil-enter-block m +bc-type+ (if (or gfx ext) 6 5))
     (dxil-rec1 m +type-numentry+
                (+ (cond (lds +ty-gfx-lds-count+)
@@ -2769,7 +2779,8 @@
                         (gfx +ty-gfx-count+)
                         (t +ty-count+))
                   (if f64 5 0)
-                  (if ms-tex 12 0)))
+                  (if ms-tex 12 0)
+                  (if calc-lod 1 0)))
   (dxil-rec0 m +type-void+)
   (dxil-rec1 m +type-integer+ 1)
   (dxil-rec1 m +type-integer+ 8)
@@ -3085,11 +3096,6 @@
       (dxil-rec-str m +type-struct-name+ "dx.types.fouri32")
       (dxil-rec5 m +type-struct-named+ 0 +ty-i32+ +ty-i32+ +ty-i32+ +ty-i32+)
       (dxil-rec4 m +type-function+ 0 +ty-fouri32+ +ty-i32+ +ty-i1+)
-      ;; 142: calculateLOD.f32 : f32 (i32, Handle, Handle, f32, f32, f32, i1)
-      (dxil-rec-hdr m +type-function+ 9)
-      (dxil-rec-op m 0) (dxil-rec-op m +ty-f32+)
-      (dxil-rec-op m +ty-i32+) (dxil-rec-op m +ty-handle+) (dxil-rec-op m +ty-handle+)
-      (dxil-rec-op m +ty-f32+) (dxil-rec-op m +ty-f32+) (dxil-rec-op m +ty-f32+) (dxil-rec-op m +ty-i1+)
       (when gs-p
         ;; +ty-fn-stream+: emitStream / cutStream : void (i32, i8)
         (dxil-rec4 m +type-function+ 0 +ty-void+ +ty-i32+ +ty-i8+))
@@ -3161,7 +3167,13 @@
           (dxil-rec2 m +type-pointer+ (+ mb 8) 0)
           (dxil-rec-str m +type-struct-name+ "class.Texture2DMSArray<vector<unsigned int, 4> >")
           (dxil-rec5 m +type-struct-named+ 0 +ty-i32+ +ty-i32+ +ty-i32+ +ty-i32+)
-          (dxil-rec2 m +type-pointer+ (+ mb 10) 0)))))
+          (dxil-rec2 m +type-pointer+ (+ mb 10) 0)))
+      (when calc-lod
+        ;; calculateLOD.f32 : f32 (i32, Handle, Handle, f32, f32, f32, i1)
+        (dxil-rec-hdr m +type-function+ 9)
+        (dxil-rec-op m 0) (dxil-rec-op m +ty-f32+)
+        (dxil-rec-op m +ty-i32+) (dxil-rec-op m +ty-handle+) (dxil-rec-op m +ty-handle+)
+        (dxil-rec-op m +ty-f32+) (dxil-rec-op m +ty-f32+) (dxil-rec-op m +ty-f32+) (dxil-rec-op m +ty-i1+))))
     (dxil-exit-block m)))
 
 (defun dxil-emit-fn-decl (m fn-ty is-proto paramattr)
@@ -3225,7 +3237,7 @@
     (62 +ty-fn-domloc+)
     (63 +ty-fn-stout+)
     (64 +ty-fn-u0i+)
-    (65 +ty-fn-calc-lod+)
+    (65 (dxil-calc-lod-ty m))
     (t +ty-fn-u1i+)))
 
 (defun dxil-fn-attr-of (slot)
@@ -4040,7 +4052,7 @@
            (dxil-rec-hdr m +func-inst-call+ (+ 4 nargs))
            (dxil-rec-op m 0)
            (dxil-rec-op m #x8000)
-           (dxil-rec-op m ty)
+           (dxil-rec-op m (if (= op +dfn-calc-lod+) (dxil-calc-lod-ty m) ty))
            (dxil-rec-op m (- cur fvid))
            (dotimes (k nargs)
              (let ((av (dxil-resolve-vref m (aref (dxm-ins-args m) (+ base k)) cst-base)))
@@ -4550,8 +4562,7 @@
         (sz (dxil-sig-chunk-sz count sems))
         (ext (= (dxm-has-ext m) 1)))
     (declare (type (unsigned-byte 32) seen str-off raw sz))
-    (dotimes (i 96) (setf (aref (dxm-fn-used m) i) 0))
-  (dotimes (i 32) (setf (aref offs i) 0))
+    (dotimes (i 32) (setf (aref offs i) 0))
     (dotimes (i count)
       (let ((c (aref sems i)))
         (when (= (logand seen (ash 1 c)) 0)
@@ -4648,8 +4659,7 @@
     (let ((str-off (+ 8 (* 32 exp-n)))
           (sz (+ 8 (* 32 exp-n) (dxil-sig-str-bytes count sems))))
       (declare (type (unsigned-byte 32) str-off sz))
-      (dotimes (i 96) (setf (aref (dxm-fn-used m) i) 0))
-  (dotimes (i 32) (setf (aref offs i) 0))
+      (dotimes (i 32) (setf (aref offs i) 0))
       (dotimes (i count)
         (let ((c (aref sems i)))
           (when (= (logand seen (ash 1 c)) 0)
