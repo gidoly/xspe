@@ -919,12 +919,19 @@
             (present-wpg-reset)))))
   nil)
 
+(defmacro +present-wseen-intrajob+ () #x8000000000000000)
+(defmacro +present-wseen-clock-mask+ () #x7FFFFFFFFFFFFFFF)
+(defmacro present-wseen-intrajob-p (tok)
+  `(/= (logand ,tok (+present-wseen-intrajob+)) 0))
+(defmacro present-wseen-clock (tok)
+  `(logand ,tok (+present-wseen-clock-mask+)))
+
 (defun present-wpg-now ()
   "Current monotonic written-page token: hardware clock when PWPG-HW /= 0, else (epoch << 32) | clock."
   (let ((w *present-wpg*))
     (if (/= (pwpg-hw w) 0)
-        (present-wpg-hw-clock)
-        (logior (ash (the u64 (pwpg-epoch w)) 32)
+        (present-wseen-clock (present-wpg-hw-clock))
+        (logior (ash (the u64 (logand (pwpg-epoch w) #x7FFFFFFF)) 32)
                 (the u64 (pwpg-clock w))))))
 
 (defun present-wpg-arm-and-now (address bytes)
@@ -935,12 +942,33 @@
         (tok (present-wpg-now)))
     (declare (type u64 tok))
     (when (/= (pwpg-hw w) 0)
+      (when (= tok 0)
+        (return-from present-wpg-arm-and-now 0))
       (let ((found (present-wpg-arm-guest address bytes)))
         (declare (type u64 found))
-        (when (or (= tok 0) (= found 0))
+        (when (= found 0)
           (return-from present-wpg-arm-and-now 0))
-        (setq tok (max tok found))))
-    tok))
+        (setq tok (max tok (present-wseen-clock found)))))
+    (present-wseen-clock tok)))
+
+(defun present-wpg-arm-or-intrajob (address bytes)
+  "Capture clock BEFORE arming hardware write-watch on [ADDRESS, ADDRESS + BYTES) for buffer/cbuf caches.
+Returns 0 when a CPU write fault is in flight (callers must NOT cache),
+clock | +PRESENT-WSEEN-INTRAJOB+ when arm failed (intra-job only, still WPG-checked and dropped on signal),
+or clock (bit 63 = 0) when HW-watched across signals."
+  (declare (type u64 address bytes))
+  (let ((w *present-wpg*)
+        (tok (present-wpg-now)))
+    (declare (type u64 tok))
+    (when (/= (pwpg-hw w) 0)
+      (when (= tok 0)
+        (return-from present-wpg-arm-or-intrajob 0))
+      (let ((found (present-wpg-arm-guest address bytes)))
+        (declare (type u64 found))
+        (when (= found 0)
+          (return-from present-wpg-arm-or-intrajob (logior (+present-wseen-intrajob+) (present-wseen-clock tok))))
+        (setq tok (max tok (present-wseen-clock found)))))
+    (present-wseen-clock tok)))
 
 (defun present-wpg-bump-clock (w)
   "Advance W's monotonic write clock -> new clock (resets table and bumps epoch on u32 wrap)."
@@ -1051,13 +1079,15 @@
 (defun present-wpg-written-since-p (address bytes wseen)
   "1 when any 4 KiB guest page overlapping [ADDRESS, ADDRESS + BYTES) was written since WSEEN, else 0."
   (declare (type u64 address bytes wseen))
-  (let ((w *present-wpg*))
+  (let ((w *present-wpg*)
+        (seen (present-wseen-clock wseen)))
+    (declare (type u64 seen))
     (when (/= (pwpg-hw w) 0)
-      (return-from present-wpg-written-since-p (present-wpg-guest-written-since-p address bytes wseen)))
-    (let ((seen-epoch (wrap 32 (ash wseen -32)))
-          (seen-clock (wrap 32 (logand wseen #xFFFFFFFF))))
+      (return-from present-wpg-written-since-p (present-wpg-guest-written-since-p address bytes seen)))
+    (let ((seen-epoch (wrap 32 (ash seen -32)))
+          (seen-clock (wrap 32 (logand seen #xFFFFFFFF))))
       (declare (type u32 seen-epoch seen-clock))
-      (when (/= seen-epoch (pwpg-epoch w))
+      (when (/= seen-epoch (logand (pwpg-epoch w) #x7FFFFFFF))
         (return-from present-wpg-written-since-p 1))
       (when (= (pwpg-clock w) seen-clock)
         (return-from present-wpg-written-since-p 0))
@@ -1206,9 +1236,28 @@
   nil)
 
 (defun present-stage-signal ()
-  "Signal/job-end invalidation for staged vertex/index buffers: dropped when written-page tracking is inactive."
-  (when (= (present-wpg-tracked-p) 0)
-    (present-stage-invalidate))
+  "Signal/job-end invalidation for staged vertex/index/SSBO/repack/ibmax caches:
+   when written-page tracking is inactive, drop everything; when active, drop only
+   intra-job entries (+PRESENT-WSEEN-INTRAJOB+ or 0) while preserving HW-watched entries."
+  (if (= (present-wpg-tracked-p) 0)
+      (present-stage-invalidate)
+      (progn
+        (let ((bc *present-bufcache*))
+          (when (> (pbc-active bc) 0)
+            (dotimes (i (+present-bufcache-cap+))
+              (when (and (= (aref (pbc-valid bc) i) 1)
+                         (let ((ew (aref (pbc-wseen bc) i)))
+                           (declare (type u64 ew))
+                           (or (= ew 0) (present-wseen-intrajob-p ew))))
+                (setf (aref (pbc-valid bc) i) 0
+                      (pbc-active bc) (- (pbc-active bc) 1)
+                      (pbc-invalidated bc) (+ (pbc-invalidated bc) 1))))
+            (when (= (pbc-active bc) 0)
+              (present-pbm-clear (pbc-pbm bc))
+              (setf (pbc-pbm-all bc) 0))))
+        (present-ro-ssbo-signal)
+        (present-vrepack-signal)
+        (present-ibmax-signal)))
   nil)
 
 (defun present-stage-invalidate-range (address bytes)
@@ -1267,20 +1316,22 @@
             (if (= (aref (pbc-valid bc) s) 1)
                 (when (and (= (aref (pbc-address bc) s) address)
                            (< (aref (pbc-offset bc) s) cur-up))
-                  (if (or (/= (present-wpg-written-since-p address (the u64 (aref (pbc-bytes bc) s)) (aref (pbc-wseen bc) s)) 0)
-                          (/= (gfx-win-wb-overlaps-p address (aref (pbc-bytes bc) s)) 0))
-                      (progn
-                        (setf (aref (pbc-valid bc) s) 0
-                              (pbc-active bc) (- (pbc-active bc) 1)
-                              (pbc-invalidated bc) (+ (pbc-invalidated bc) 1))
-                        (when (= free #xFFFFFFFF) (setq free s)))
-                      (if (>= (aref (pbc-bytes bc) s) bytes)
-                          (progn
-                            (setf (pbc-hits bc) (+ (pbc-hits bc) 1)
-                                  *present-input-hits* (+ *present-input-hits* 1))
-                            (return-from present-bufcache-lookup (values (aref (pbc-offset bc) s) s)))
-                          (when (= grow #xFFFFFFFF)
-                            (setq grow s)))))
+                  (let ((ew (aref (pbc-wseen bc) s)))
+                    (declare (type u64 ew))
+                    (if (or (/= (present-wpg-written-since-p address (the u64 (aref (pbc-bytes bc) s)) ew) 0)
+                            (/= (gfx-win-wb-overlaps-p address (aref (pbc-bytes bc) s)) 0))
+                        (progn
+                          (setf (aref (pbc-valid bc) s) 0
+                                (pbc-active bc) (- (pbc-active bc) 1)
+                                (pbc-invalidated bc) (+ (pbc-invalidated bc) 1))
+                          (when (= free #xFFFFFFFF) (setq free s)))
+                        (if (>= (aref (pbc-bytes bc) s) bytes)
+                            (progn
+                              (setf (pbc-hits bc) (+ (pbc-hits bc) 1)
+                                    *present-input-hits* (+ *present-input-hits* 1))
+                              (return-from present-bufcache-lookup (values (aref (pbc-offset bc) s) s)))
+                            (when (= grow #xFFFFFFFF)
+                              (setq grow s))))))
                 (when (= free #xFFFFFFFF)
                   (setq free s))))))
       (setf (pbc-misses bc) (+ (pbc-misses bc) 1))
@@ -1294,11 +1345,11 @@
   (let* ((bc *present-bufcache*)
          (up-gen (pr-uploads p))
          (cur-up (pr-upload p))
-         (tok (if (= wseen #xFFFFFFFFFFFFFFFF) (present-wpg-arm-and-now address (the u64 bytes)) wseen)))
+         (tok (if (= wseen #xFFFFFFFFFFFFFFFF) (present-wpg-arm-or-intrajob address (the u64 bytes)) wseen)))
     (declare (type u32 up-gen cur-up) (type u64 tok))
+    (present-sync-upload-epoch bc pbc-uploads pbc-last-upload present-bufcache-reset-ring up-gen cur-up)
     (when (= tok 0)
       (return-from present-bufcache-store at))
-    (present-sync-upload-epoch bc pbc-uploads pbc-last-upload present-bufcache-reset-ring up-gen cur-up)
     (if (= (aref (pbc-valid bc) slot) 0)
         (setf (pbc-active bc) (+ (pbc-active bc) 1))
         (setf (pbc-evicts bc) (+ (pbc-evicts bc) 1)))
@@ -1333,6 +1384,23 @@
   "Clear all cached read-only compute SSBO entries in *PRESENT-RO-SSBO*."
   (let ((c *present-ro-ssbo*))
     (present-clear-ring-cache c (+present-ro-ssbo-cap+) pros-valid pros-active pros-pbm pros-pbm-all))
+  nil)
+
+(defun present-ro-ssbo-signal ()
+  "Drop intra-job read-only SSBO entries on signal/wait while preserving HW-watched entries."
+  (let ((c *present-ro-ssbo*))
+    (when (> (pros-active c) 0)
+      (dotimes (i (+present-ro-ssbo-cap+))
+        (when (and (= (aref (pros-valid c) i) 1)
+                   (let ((ew (aref (pros-wseen c) i)))
+                     (declare (type u64 ew))
+                     (or (= ew 0) (present-wseen-intrajob-p ew))))
+          (setf (aref (pros-valid c) i) 0
+                (pros-active c) (- (pros-active c) 1)
+                (pros-invalidated c) (+ (pros-invalidated c) 1))))
+      (when (= (pros-active c) 0)
+        (present-pbm-clear (pros-pbm c))
+        (setf (pros-pbm-all c) 0))))
   nil)
 
 (defun present-ro-ssbo-invalidate-range (address bytes)
@@ -1384,19 +1452,21 @@
                                (<= (+ (the u64 (aref (pros-offset c) s))
                                       (the u64 (aref (pros-bytes c) s)))
                                    (the u64 cur-up))))
-                  (if (or (/= (present-wpg-written-since-p address (the u64 (aref (pros-bytes c) s)) (aref (pros-wseen c) s)) 0)
-                          (/= (gfx-win-wb-overlaps-p address (aref (pros-bytes c) s)) 0))
-                      (progn
-                        (setf (aref (pros-valid c) s) 0
-                              (pros-active c) (- (pros-active c) 1)
-                              (pros-invalidated c) (+ (pros-invalidated c) 1))
-                        (when (= free #xFFFFFFFF) (setq free s)))
-                      (if (>= (aref (pros-bytes c) s) bytes)
-                          (progn
-                            (setf (pros-hits c) (+ (pros-hits c) 1))
-                            (return-from present-ro-ssbo-lookup (values (aref (pros-offset c) s) s)))
-                          (when (= grow #xFFFFFFFF)
-                            (setq grow s)))))
+                  (let ((ew (aref (pros-wseen c) s)))
+                    (declare (type u64 ew))
+                    (if (or (/= (present-wpg-written-since-p address (the u64 (aref (pros-bytes c) s)) ew) 0)
+                            (/= (gfx-win-wb-overlaps-p address (aref (pros-bytes c) s)) 0))
+                        (progn
+                          (setf (aref (pros-valid c) s) 0
+                                (pros-active c) (- (pros-active c) 1)
+                                (pros-invalidated c) (+ (pros-invalidated c) 1))
+                          (when (= free #xFFFFFFFF) (setq free s)))
+                        (if (>= (aref (pros-bytes c) s) bytes)
+                            (progn
+                              (setf (pros-hits c) (+ (pros-hits c) 1))
+                              (return-from present-ro-ssbo-lookup (values (aref (pros-offset c) s) s)))
+                            (when (= grow #xFFFFFFFF)
+                              (setq grow s))))))
                 (when (= free #xFFFFFFFF)
                   (setq free s))))))
       (setf (pros-misses c) (+ (pros-misses c) 1))
@@ -1407,7 +1477,7 @@
 (defun present-ro-ssbo-store (p address bytes offset slot check-cur-up &optional (wseen #xFFFFFFFFFFFFFFFF))
   "Store staged read-only compute SSBO (ADDRESS, BYTES) -> OFFSET in *PRESENT-RO-SSBO* at SLOT."
   (declare (type present p) (type u64 address wseen) (type u32 bytes offset slot check-cur-up))
-  (let ((tok (if (= wseen #xFFFFFFFFFFFFFFFF) (present-wpg-arm-and-now address (the u64 bytes)) wseen)))
+  (let ((tok (if (= wseen #xFFFFFFFFFFFFFFFF) (present-wpg-arm-or-intrajob address (the u64 bytes)) wseen)))
     (declare (type u64 tok))
     (when (= tok 0)
       (return-from present-ro-ssbo-store nil))
@@ -1481,6 +1551,22 @@
     (present-clear-ring-cache vr (+present-vrepack-cap+) pvr-valid pvr-active pvr-pbm pvr-pbm-all))
   nil)
 
+(defun present-vrepack-signal ()
+  "Drop intra-job repacked vertex entries on signal/wait while preserving HW-watched entries."
+  (let ((vr *present-vrepack*))
+    (when (> (pvr-active vr) 0)
+      (dotimes (i (+present-vrepack-cap+))
+        (when (and (= (aref (pvr-valid vr) i) 1)
+                   (let ((ew (aref (pvr-wseen vr) i)))
+                     (declare (type u64 ew))
+                     (or (= ew 0) (present-wseen-intrajob-p ew))))
+          (setf (aref (pvr-valid vr) i) 0
+                (pvr-active vr) (- (pvr-active vr) 1))))
+      (when (= (pvr-active vr) 0)
+        (present-pbm-clear (pvr-pbm vr))
+        (setf (pvr-pbm-all vr) 0))))
+  nil)
+
 (defun present-vrepack-invalidate-range (address bytes)
   "Invalidate cached repacked vertex buffers whose guest span overlaps [ADDRESS, ADDRESS + BYTES)."
   (declare (type u64 address bytes))
@@ -1532,18 +1618,20 @@
                            (= (aref (pvr-stride vr) s) stride)
                            (= (aref (pvr-code vr) s) code)
                            (< (aref (pvr-offset vr) s) cur-up))
-                  (if (or (/= (present-wpg-written-since-p gbase (the u64 (aref (pvr-gbytes vr) s)) (aref (pvr-wseen vr) s)) 0)
-                          (/= (gfx-win-wb-overlaps-p gbase (aref (pvr-gbytes vr) s)) 0))
-                      (progn
-                        (setf (aref (pvr-valid vr) s) 0
-                              (pvr-active vr) (- (pvr-active vr) 1))
-                        (when (= free #xFFFFFFFF) (setq free s)))
-                      (if (>= (aref (pvr-elems vr) s) elems)
-                          (progn
-                            (setf (pvr-hits vr) (+ (pvr-hits vr) 1))
-                            (return-from present-vrepack-lookup (values (aref (pvr-offset vr) s) s)))
-                          (when (= same #xFFFFFFFF)
-                            (setq same s)))))
+                  (let ((ew (aref (pvr-wseen vr) s)))
+                    (declare (type u64 ew))
+                    (if (or (/= (present-wpg-written-since-p gbase (the u64 (aref (pvr-gbytes vr) s)) ew) 0)
+                            (/= (gfx-win-wb-overlaps-p gbase (aref (pvr-gbytes vr) s)) 0))
+                        (progn
+                          (setf (aref (pvr-valid vr) s) 0
+                                (pvr-active vr) (- (pvr-active vr) 1))
+                          (when (= free #xFFFFFFFF) (setq free s)))
+                        (if (>= (aref (pvr-elems vr) s) elems)
+                            (progn
+                              (setf (pvr-hits vr) (+ (pvr-hits vr) 1))
+                              (return-from present-vrepack-lookup (values (aref (pvr-offset vr) s) s)))
+                            (when (= same #xFFFFFFFF)
+                              (setq same s))))))
                 (when (= free #xFFFFFFFF)
                   (setq free s))))))
       (setf (pvr-misses vr) (+ (pvr-misses vr) 1))
@@ -1554,7 +1642,7 @@
 (defun present-vrepack-store (p gbase gbytes stride code elems at slot &optional (wseen #xFFFFFFFFFFFFFFFF))
   "Store repacked vertex stream (GBASE, GBYTES, STRIDE, CODE, ELEMS) -> upload offset AT at SLOT."
   (declare (type present p) (type u64 gbase wseen) (type u32 gbytes stride code elems at slot))
-  (let ((tok (if (= wseen #xFFFFFFFFFFFFFFFF) (present-wpg-arm-and-now gbase (the u64 gbytes)) wseen)))
+  (let ((tok (if (= wseen #xFFFFFFFFFFFFFFFF) (present-wpg-arm-or-intrajob gbase (the u64 gbytes)) wseen)))
     (declare (type u64 tok))
     (when (= tok 0)
       (return-from present-vrepack-store at))
@@ -1608,6 +1696,19 @@
     (present-pbm-clear (ibmx-pbm c)))
   nil)
 
+(defun present-ibmax-signal ()
+  "Drop intra-job index-buffer max-vertex entries on signal/wait while preserving HW-watched entries."
+  (let* ((ib *present-ibmax*)
+         (ep (ibmx-epoch ib)))
+    (declare (type u32 ep))
+    (dotimes (i (+present-ibmax-cap+))
+      (when (and (= (aref (ibmx-gen ib) i) ep)
+                 (let ((ew (aref (ibmx-wseen ib) i)))
+                   (declare (type u64 ew))
+                   (or (= ew 0) (present-wseen-intrajob-p ew))))
+        (setf (aref (ibmx-gen ib) i) 0))))
+  nil)
+
 (defun present-ibmax-invalidate-range (address bytes)
   "Invalidate cached index-buffer max-vertex entries overlapping [ADDRESS, ADDRESS + BYTES)."
   (declare (type u64 address bytes))
@@ -1645,10 +1746,11 @@
              (= (aref (ibmx-addr c) s) addr)
              (= (aref (ibmx-icnt c) s) icnt)
              (= (aref (ibmx-elem c) s) elem))
-        (let ((span (* (the u64 icnt) elem)))
-          (declare (type u64 span))
+        (let ((span (* (the u64 icnt) elem))
+              (ew (aref (ibmx-wseen c) s)))
+          (declare (type u64 span ew))
           (if (or (/= (gfx-win-wb-overlaps-p addr span) 0)
-                  (/= (present-wpg-written-since-p addr span (aref (ibmx-wseen c) s)) 0))
+                  (/= (present-wpg-written-since-p addr span ew) 0))
               (progn (setf (aref (ibmx-gen c) s) 0) #xFFFFFFFF)
               (aref (ibmx-maxv c) s)))
         #xFFFFFFFF)))
@@ -1656,7 +1758,7 @@
 (defun present-ibmax-store (addr icnt elem maxv &optional (wseen #xFFFFFFFFFFFFFFFF))
   "Store cached max index MAXV for (ADDR, ICNT, ELEM) -> MAXV."
   (declare (type u64 addr wseen) (type u32 icnt elem maxv))
-  (let ((tok (if (= wseen #xFFFFFFFFFFFFFFFF) (present-wpg-arm-and-now addr (* (the u64 icnt) elem)) wseen)))
+  (let ((tok (if (= wseen #xFFFFFFFFFFFFFFFF) (present-wpg-arm-or-intrajob addr (* (the u64 icnt) elem)) wseen)))
     (declare (type u64 tok))
     (when (= tok 0)
       (return-from present-ibmax-store maxv))

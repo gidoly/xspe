@@ -83,7 +83,7 @@
          (type (unsigned-byte 32) *mx-njobs* *mx-nent* *mx-pb-used* *mx-nsaid*)
          (type (unsigned-byte 64) *mx-said*)
          (type (unsigned-byte 8) *mx-running* *mx-again*)
-         (type (unsigned-byte 64) *maxwell-ticks* *mx-methods* *mx-unrun* *mx-jobs* *mx-unmapped* *mx-timeouts*
+         (type (unsigned-byte 64) *maxwell-ticks* *mx-methods* *mx-unrun* *mx-jobs* *mx-wait-gen* *mx-unmapped* *mx-timeouts*
                *mx-skipped* *mx-words* *mx-now*))
 (defparameter *mx-pb-mode* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *mx-pb-sub* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -124,6 +124,7 @@
 (defparameter *mx-methods* 0)           ; method calls decoded
 (defparameter *mx-unrun* 0)             ; of them, methods that act but are not described yet (defmx.lisp)
 (defparameter *mx-jobs* 0)              ; jobs that ended
+(defparameter *mx-wait-gen* 0)          ; mid-job semaphore/syncpoint/fence wait barriers crossed
 (defparameter *mx-unmapped* 0)          ; words read or written at a GPU page not mapped
 (defparameter *mx-timeouts* 0)          ; waits that nothing ended
 (defparameter *mx-skipped* 0)           ; semaphore operations not done, old-mode headers
@@ -546,7 +547,7 @@
   (mx-syncpt-reset)
   (gmmu-reset)
   (setq *mx-njobs* 0 *mx-nent* 0 *mx-pb-used* 0 *mx-nsaid* 0 *mx-said* 0 *mx-running* 0 *mx-again* 0 *mx-methods* 0
-        *mx-unrun* 0 *mx-jobs* 0 *mx-unmapped* 0 *mx-timeouts* 0 *mx-skipped* 0 *mx-words* 0 *mx-now* 0)
+        *mx-unrun* 0 *mx-jobs* 0 *mx-wait-gen* 0 *mx-unmapped* 0 *mx-timeouts* 0 *mx-skipped* 0 *mx-words* 0 *mx-now* 0)
   (mx-counts-reset)
   (mx-draw-reset)
   (mx-report-reset)
@@ -581,6 +582,7 @@
       (progn
         (setf (aref *mx-park* ch) kind (aref *mx-park-addr* ch) addr (aref *mx-park-val* ch) val
               (aref *mx-park-geq* ch) geq)
+        (setq *mx-wait-gen* (wrap 64 (+ *mx-wait-gen* 1)))
         (mx-tex-units-forget 0)
         (if (mx-park-met ch)
             (setf (aref *mx-park* ch) 0)
@@ -590,13 +592,18 @@
 (defun mx-park-over (ch now)
   "T when channel CH's wait is over: met, or timed out (said once, counted)"
   (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) now))
-  (cond ((mx-park-met ch) (setf (aref *mx-park* ch) 0) (mx-tex-units-forget 0) t)
+  (cond ((mx-park-met ch)
+         (setf (aref *mx-park* ch) 0)
+         (setq *mx-wait-gen* (wrap 64 (+ *mx-wait-gen* 1)))
+         (mx-tex-units-forget 0)
+         t)
         ((>= now (aref *mx-park-end* ch))
          (setq *mx-timeouts* (+ *mx-timeouts* 1))
          (when (mx-say-once 3)
            (say 0 "maxwell: channel " (udec ch) " waited 2 s for a value that did not come ("
                 (udec (aref *mx-park-val* ch)) "), and goes on"))
          (setf (aref *mx-park* ch) 0)
+         (setq *mx-wait-gen* (wrap 64 (+ *mx-wait-gen* 1)))
          (mx-tex-units-forget 0)
          t)
         (t nil)))

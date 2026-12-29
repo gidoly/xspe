@@ -2481,6 +2481,7 @@
           (when (> arg-bytes64 #xFFFFFFFF)
             (return-from mx-try-gpu-indirect nil))
           (present:present-frame p)
+          (mx-stage-look)
           (let* ((generation (present:pr-uploads p))
                  (arg-bytes (wrap 32 arg-bytes64))
                  (arg-goff (present:gfx-win-wb-locate ind arg-bytes))

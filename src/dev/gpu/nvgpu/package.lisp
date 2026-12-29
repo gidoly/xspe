@@ -45,7 +45,7 @@
     #:mx-vertex-bits #:mx-vertex-bytes #:mx-vertex-bw #:mx-vertex-bh
     ;; channels, pushbuffer puller, and engine forward hooks (puller.lisp)
     #:+jobs+ #:+job-entries+ #:+park-semaphore+ #:+park-syncpoint+ #:+park-fence+
-    #:*maxwell-ticks* #:*mx-methods* #:*mx-unrun* #:*mx-jobs* #:*mx-unmapped* #:*mx-timeouts*
+    #:*maxwell-ticks* #:*mx-methods* #:*mx-unrun* #:*mx-jobs* #:*mx-wait-gen* #:*mx-unmapped* #:*mx-timeouts*
     #:*mx-skipped* #:*mx-words* #:*mx-njobs* #:*mx-now* #:*mx-nsaid* #:*mx-said* #:*mx-said-class*
     #:maxwell-reset #:maxwell-submit-room-p #:maxwell-submit-begin #:maxwell-submit-entry #:maxwell-run #:mx-channel-held-p #:maxwell-channel-close
     #:maxwell-method #:mx-channel-reset #:mx-park #:mx-parked #:mx-sub-class #:mx-puller #:mx-puller-method

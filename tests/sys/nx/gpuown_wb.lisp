@@ -552,6 +552,81 @@
       (setf (symbol-function 'core:host-wmem-watch-clock) orig-clk
             (symbol-function 'core:host-wmem-watch-written-since-p) orig-ws
             (symbol-function 'core:host-wmem-watch-arm) orig-arm)))
+  ;; 22. Silent assertions: CWB displacing owned dirty RT clears rtc-owned; try-arm fast-path restores rtc-owned;
+  ;;     4096-page WPG cap; mx-park wait-gen advances.
+  (let ((orig-guard (symbol-function 'core:host-wmem-guard))
+        (orig-arm   (symbol-function 'core:host-wmem-watch-arm))
+        (rc present:*rtcache*))
+    (unwind-protect
+        (progn
+          (setf (symbol-function 'core:host-wmem-guard) (lambda (a s on) (declare (ignore a s on)) 0)
+                (symbol-function 'core:host-wmem-watch-arm) (lambda (pa sz) (declare (ignore pa sz)) 0))
+          (gmmu-reset)
+          (gmmu-map #x10000000 #x100010000 #x10000 0)
+          (core:gpuown-reset core:*gpuown*)
+          (core:rtcache-reset-of rc)
+          (mx-gpuown-cwb-release-all)
+          (setq *mx-gpuown-trap-enabled* 1)
+          ;; Dirty RT slot 3 owned at [#x10000000, +0x4000)
+          (core:rtcache-record-of rc 3 301 1 #x10000000 64 64 37 0 0 256 0 #x4000 0)
+          (core:rtcache-mark-dirty 301)
+          (unless (= (mx-gpuown-arm 3 #x10000000 #x4000) 1)
+            (error "gpuown_wb: (22) mx-gpuown-arm failed"))
+          (unless (= (core:rtc-unowned-dirty rc) 0)
+            (error "gpuown_wb: (22) rtc-unowned-dirty expected 0 after arm"))
+          ;; Fast-path hit in mx-gpuown-try-arm MUST restore rtc-owned=1
+          (core:rtcache-set-owned rc 3 0)
+          (unless (and (= (mx-gpuown-try-arm 3 #x10000000 #x4000) 1)
+                       (= (core:rtc-unowned-dirty rc) 0))
+            (error "gpuown_wb: (22) mx-gpuown-try-arm fast-path did not restore rtc-owned=1"))
+          ;; CWB displacing RT slot 3 MUST clear rtc-owned[3]=0 and restore rtc-unowned-dirty=1
+          (unless (= (mx-gpuown-cwb-try-arm #x10000000 #x2000) 1)
+            (error "gpuown_wb: (22) mx-gpuown-cwb-try-arm fresh failed"))
+          (unless (= (core:rtc-unowned-dirty rc) 1)
+            (error "gpuown_wb: (22) CWB displacement did not clear RT rtc-owned (unowned=~D)"
+                   (core:rtc-unowned-dirty rc)))
+          ;; 4096-page WPG cap: 4096 pages (16 MiB) allowed, 4097 pages refused (0)
+          (gmmu-reset)
+          (gmmu-map #x20000000 #x100000000 (* 4097 #x1000) 0)
+          (unless (= (present::present-wpg-arm-guest #x20000000 (* 4096 #x1000)) 1)
+            (error "gpuown_wb: (22) 4096-page WPG arm unexpectedly failed"))
+          (unless (= (present::present-wpg-arm-guest #x20000000 (* 4097 #x1000)) 0)
+            (error "gpuown_wb: (22) 4097-page WPG arm unexpectedly succeeded"))
+          ;; mx-park and mx-park-over both advance *mx-wait-gen*
+          (let ((wg0 *mx-wait-gen*))
+            (mx-park 0 +park-syncpoint+ 0 0 1 0)
+            (unless (> *mx-wait-gen* wg0)
+              (error "gpuown_wb: (22) mx-park did not advance *mx-wait-gen*"))
+            (let ((wg1 *mx-wait-gen*))
+              (setf (aref *mx-park* 0) +park-syncpoint+
+                    (aref *mx-park-addr* 0) 0
+                    (aref *mx-park-val* 0) 0
+                    (aref *mx-park-geq* 0) 1)
+              (unless (and (mx-park-over 0 0) (> *mx-wait-gen* wg1))
+                (error "gpuown_wb: (22) mx-park-over did not advance *mx-wait-gen*"))))
+          ;; Full 512-owner table: failed core:gpuown-begin in mx-gpuown-arm MUST preserve rtc-owned=1 on overlapping RT
+          (gmmu-reset)
+          (gmmu-map #x10000000 #x100010000 #x10000 0)
+          (core:gpuown-reset core:*gpuown*)
+          (core:rtcache-reset-of rc)
+          (core:rtcache-record-of rc 3 301 1 #x10000000 64 64 37 0 0 256 0 #x4000 0)
+          (core:rtcache-mark-dirty 301)
+          (unless (and (= (mx-gpuown-arm 3 #x10000000 #x4000) 1)
+                       (= (core:rtc-unowned-dirty rc) 0))
+            (error "gpuown_wb: (22) pre-fill arm failed"))
+          ;; Fill remaining 511 owner slots with disjoint PAs so gpuown-begin fails on full table
+          (dotimes (k 511)
+            (let ((pa (+ #x200000000 (* (the (unsigned-byte 64) (+ k 1)) #x1000))))
+              (core:gpuown-begin core:*gpuown* pa #x1000 (+ 1000 k) 0 (+ 200 k))))
+          (unless (and (= (mx-gpuown-arm 4 #x10000000 #x2000) 0)
+                       (= (core:rtc-unowned-dirty rc) 0))
+            (error "gpuown_wb: (22) failed mx-gpuown-arm clobbered overlapping RT rtc-owned (unowned=~D)"
+                   (core:rtc-unowned-dirty rc))))
+      (setf (symbol-function 'core:host-wmem-guard) orig-guard
+            (symbol-function 'core:host-wmem-watch-arm) orig-arm)
+      (setq *mx-gpuown-trap-enabled* 0)
+      (mx-gpuown-cwb-release-all)
+      (core:rtcache-reset-of rc)))
   (mx-gpuown-release-all)))
 
 (test-gpuown-wb)

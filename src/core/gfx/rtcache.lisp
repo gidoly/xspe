@@ -46,11 +46,14 @@
         :type (simple-array (unsigned-byte 8) (,n)))
        (dirty (make-array ,n :element-type '(unsigned-byte 8) :initial-element 0)
         :type (simple-array (unsigned-byte 8) (,n)))
+       (owned (make-array ,n :element-type '(unsigned-byte 8) :initial-element 0)
+        :type (simple-array (unsigned-byte 8) (,n)))
        (dirty-list (make-array ,n :element-type '(unsigned-byte 32) :initial-element 0)
         :type (simple-array (unsigned-byte 32) (,n)))
        (dirty-pos (make-array ,n :element-type '(unsigned-byte 32) :initial-element ,n)
         :type (simple-array (unsigned-byte 32) (,n)))
        (dirty-count 0 :type (unsigned-byte 32))
+       (unowned-dirty 0 :type (unsigned-byte 32))
        (probe-steps 0 :type (unsigned-byte 64))
        (write-gen (make-array ,n :element-type '(unsigned-byte 64) :initial-element 0)
         :type (simple-array (unsigned-byte 64) (,n)))
@@ -316,7 +319,9 @@
         (declare (type (unsigned-byte 32) pos))
         (setf (aref (rtc-dirty-list rc) pos) slot
               (aref dp slot) pos
-              (rtc-dirty-count rc) (+ pos 1)))))
+              (rtc-dirty-count rc) (+ pos 1))
+        (when (= (aref (rtc-owned rc) slot) 0)
+          (setf (rtc-unowned-dirty rc) (+ (rtc-unowned-dirty rc) 1))))))
   nil)
 
 (defun rtcache-dirty-remove (rc slot)
@@ -335,8 +340,37 @@
             (setf (aref dl pos) moved
                   (aref dp moved) pos)))
         (setf (aref dp slot) (+rtcache-entries+)
-              (rtc-dirty-count rc) last))))
+              (rtc-dirty-count rc) last)
+        (when (and (= (aref (rtc-owned rc) slot) 0) (> (rtc-unowned-dirty rc) 0))
+          (setf (rtc-unowned-dirty rc) (- (rtc-unowned-dirty rc) 1))))))
   nil)
+
+(defun rtcache-set-owned (rc slot owned)
+  "Update GPU-resident ownership flag (0 or 1) for SLOT in RC, maintaining RTC-UNOWNED-DIRTY in O(1)."
+  (declare (type rtcache rc) (type (unsigned-byte 32) slot) (type (unsigned-byte 8) owned))
+  (when (< slot (+rtcache-entries+))
+    (let ((v (if (/= owned 0) 1 0))
+          (old (aref (rtc-owned rc) slot)))
+      (declare (type (unsigned-byte 8) v old))
+      (when (/= v old)
+        (setf (aref (rtc-owned rc) slot) v)
+        (when (< (aref (rtc-dirty-pos rc) slot) (+rtcache-entries+))
+          (if (/= v 0)
+              (when (> (rtc-unowned-dirty rc) 0)
+                (setf (rtc-unowned-dirty rc) (- (rtc-unowned-dirty rc) 1)))
+              (setf (rtc-unowned-dirty rc) (+ (rtc-unowned-dirty rc) 1)))))))
+  nil)
+
+(defun rtcache-clear-all-owned (rc)
+  "Clear GPU-resident ownership on all slots in RC, restoring RTC-UNOWNED-DIRTY = RTC-DIRTY-COUNT."
+  (declare (type rtcache rc))
+  (dotimes (i (+rtcache-entries+))
+    (setf (aref (rtc-owned rc) i) 0))
+  (setf (rtc-unowned-dirty rc) (rtc-dirty-count rc))
+  nil)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(rtc-unowned-dirty rtcache-set-owned rtcache-clear-all-owned)))
 
 (defun rtcache-clear-slot (rc slot)
   "Clear all metadata in render-target cache SLOT."
@@ -351,6 +385,7 @@
           (aref (rtc-host-fmt rc) slot) 0 (aref (rtc-guest-fmt rc) slot) 0 (aref (rtc-image rc) slot) 0
           (aref (rtc-layout rc) slot) 0 (aref (rtc-pitch rc) slot) 0 (aref (rtc-tile-mode rc) slot) 0
           (aref (rtc-span-bytes rc) slot) 0 (aref (rtc-depth-p rc) slot) 0 (aref (rtc-dirty rc) slot) 0
+          (aref (rtc-owned rc) slot) 0
           (aref (rtc-write-gen rc) slot) 0 (aref (rtc-epoch rc) slot) 0)
     (when (and (/= was 0) (> (rtc-occupied rc) 0))
       (setf (rtc-occupied rc) (- (rtc-occupied rc) 1))))
@@ -374,6 +409,7 @@
     (dotimes (i (+rtcache-entries+))
       (setf (aref dp i) (+rtcache-entries+))))
   (setf (rtc-dirty-count rc) 0
+        (rtc-unowned-dirty rc) 0
         (rtc-probe-steps rc) 0
         (rtc-fb-epoch rc) 1
         (rtc-next rc) 0
@@ -529,6 +565,8 @@
            (type (unsigned-byte 32) slot image width height host-fmt guest-fmt pitch)
            (type (unsigned-byte 8) reset-p layout tile-mode depth-p)
            (type (unsigned-byte 64) address span-bytes))
+  (when (and (= reset-p 0) (/= span-bytes (aref (rtc-span-bytes rc) slot)))
+    (rtcache-set-owned rc slot 0))
   (setf (aref (rtc-guest-fmt rc) slot) guest-fmt
         (aref (rtc-layout rc) slot) layout
         (aref (rtc-pitch rc) slot) pitch
@@ -542,6 +580,7 @@
       (unless (= old-addr 0) (rtcache-ht-remove-addr rc slot old-addr))
       (unless (= was 0) (rtcache-ht-remove-img rc slot was))
       (rtcache-dirty-remove rc slot)
+      (setf (aref (rtc-owned rc) slot) 0)
       (let ((ep (wrap 64 (+ (rtc-next-epoch rc) 1))))
         (declare (type (unsigned-byte 64) ep))
         (when (= ep 0) (setq ep 1))
