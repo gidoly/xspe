@@ -820,6 +820,7 @@
     (declare (type (unsigned-byte 32) k))
     (cond
       ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-str+)
+           (= k +ca-rawinit+)
            (= k +ca-sizeof-e+) (= k +ca-sizeof-t+) (= k +ca-break+) (= k +ca-continue+)
            (= k +ca-empty+) (= k +ca-typedef+) (= k +ca-asm+)
            (= k +ca-labaddr+) (= k +ca-desig+))
@@ -1001,6 +1002,7 @@
     (declare (type (unsigned-byte 32) k))
     (cond
       ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-str+)
+           (= k +ca-rawinit+)
            (= k +ca-sizeof-e+) (= k +ca-sizeof-t+) (= k +ca-empty+) (= k +ca-typedef+)
            (= k +ca-asm+) (= k +ca-labaddr+) (= k +ca-desig+))
        0)
@@ -1032,6 +1034,7 @@
     (declare (type (unsigned-byte 32) kind))
     (cond
       ((or (= kind +ca-num+) (= kind +ca-fnum+) (= kind +ca-charlit+) (= kind +ca-str+)
+           (= kind +ca-rawinit+)
            (= kind +ca-id+) (= kind +ca-sizeof-e+) (= kind +ca-sizeof-t+)
            (= kind +ca-break+) (= kind +ca-continue+) (= kind +ca-goto+)
            (= kind +ca-empty+) (= kind +ca-typedef+) (= kind +ca-asm+)
@@ -1083,6 +1086,7 @@
     (declare (type (unsigned-byte 32) k))
     (cond
       ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-str+)
+           (= k +ca-rawinit+)
            (= k +ca-sizeof-e+) (= k +ca-sizeof-t+) (= k +ca-break+) (= k +ca-continue+)
            (= k +ca-empty+) (= k +ca-typedef+) (= k +ca-asm+)
            (= k +ca-labaddr+) (= k +ca-desig+))
@@ -1170,6 +1174,7 @@
     (declare (type (unsigned-byte 32) k))
     (cond
       ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-str+)
+           (= k +ca-rawinit+)
            (= k +ca-sizeof-e+) (= k +ca-sizeof-t+) (= k +ca-break+) (= k +ca-continue+)
            (= k +ca-goto+) (= k +ca-empty+) (= k +ca-typedef+) (= k +ca-asm+))
        0)
@@ -1273,6 +1278,7 @@
     (declare (type (unsigned-byte 32) k))
     (cond
       ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-str+)
+           (= k +ca-rawinit+)
            (= k +ca-sizeof-e+) (= k +ca-sizeof-t+) (= k +ca-break+) (= k +ca-continue+)
            (= k +ca-goto+) (= k +ca-empty+) (= k +ca-typedef+) (= k +ca-asm+))
        0)

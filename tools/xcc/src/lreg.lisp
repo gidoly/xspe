@@ -96,7 +96,7 @@
       ;; a cast is no work of its own; a call that never comes back (a check's trap) costs no clobber
       ((= k +ca-cast+) (an-leaf-node-p (ca a n) cnt-limit))
       ((noreturn-call-p n) rem)
-      ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-sizeof-t+)
+      ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-rawinit+) (= k +ca-sizeof-t+)
            (= k +ca-break+) (= k +ca-continue+) (= k +ca-empty+) (= k +ca-typedef+) (= k +ca-asm+))
        rem)
       ((= k +ca-id+)
@@ -193,7 +193,7 @@
     (declare (type (unsigned-byte 32) pos k))
     (setf (lw npos n) pos)
     (cond
-      ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-str+) (= k +ca-sizeof-t+)
+      ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-str+) (= k +ca-rawinit+) (= k +ca-sizeof-t+)
            (= k +ca-break+) (= k +ca-continue+) (= k +ca-empty+) (= k +ca-typedef+) (= k +ca-asm+))
        0)
       ((= k +ca-label+)

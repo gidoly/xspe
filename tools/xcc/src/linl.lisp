@@ -55,7 +55,7 @@
       (setq *sc-cycle* 1))
     (setq *sc-nodes* (+ *sc-nodes* 1))
     (cond
-      ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-str+) (= k +ca-sizeof-t+) (= k +ca-id+)
+      ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-str+) (= k +ca-rawinit+) (= k +ca-sizeof-t+) (= k +ca-id+)
            (= k +ca-break+) (= k +ca-continue+) (= k +ca-typedef+) (= k +ca-goto+))
        (when (or (= k +ca-str+) (= k +ca-goto+)) (setq *sc-xbad* 1))
        (when (and (= k +ca-id+) (= (sy kind (ca iv n)) +cs-global+)) (setq *sc-xbad* 1))
