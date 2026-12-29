@@ -244,7 +244,7 @@
 (os.horizon.service::ard-host-begin)
 (os.horizon.service::ard-host-add 0)
 (setq os.horizon.service::*audio-volume* #x3F000000)
-(os.horizon.service::ard-host-end)
+(os.horizon.service::ard-host-end (os.horizon.service::bits-f32 os.horizon.service::*audio-volume*))
 (check "32kHz 160 frames resampled to 240 stereo frames (480 samples)"
        (list os.horizon.service::*ard-host-n*
              (zerop (aref os.horizon.service::*ard-host* 0))

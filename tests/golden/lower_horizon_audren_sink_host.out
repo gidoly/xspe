@@ -1,0 +1,8 @@
+nx: the process exited
+off-thread audren-unit-run with active device sink: ok
+audio-volume gain snapshotted for unlocked ard-host-end: ok
+concurrent audout-tick and stage-top safety: ok
+unlocked audren-tick active and idle paths: ok
+unlocked ExecuteAudioRendererRendering path: ok
+audren-reset restores ar-unit-gain to 1.0: ok
+full-ring state load syncs played and preserves unpaced: ok

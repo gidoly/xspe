@@ -185,11 +185,14 @@
 ;; real card) is waited for (HOST-AUDIO-WAIT) until it gives the period back; with any other, that period's frames
 ;; are dropped, counted, and said once. So the mixer is at most the ring's frames ahead of the device: the latency,
 ;; in frames, is the ring's (HOST-AUDIO-INFO 1) plus the device's own buffer.
-(declaim (type u32 *aout-ea* *aout-frames* *aout-period* *aout-rate* *aout-at* *aout-fill* *aout-skip*)
-         (type u8 *aout-state* *aout-interp* *aout-format* *aout-width* *aout-pace* *aout-chans*)
+(declaim (type u32 *aout-ea* *aout-frames* *aout-period* *aout-rate* *aout-at* *aout-fill* *aout-skip*
+               *aout-stage-ea* *aout-stage-frames*)
+         (type u8 *aout-state* *aout-interp* *aout-format* *aout-width* *aout-pace* *aout-chans* *aout-unpaced*)
          (type u64 *aout-committed* *aout-played* *aout-dropped*))
 (defparameter *aout-state* 0)           ; 0 not opened, 1 open, 2 no output
 (defparameter *aout-ea* 0)              ; the ring
+(defparameter *aout-stage-ea* 0)        ; pre-reserved staging page for the ring (under machine lock / boot)
+(defparameter *aout-stage-frames* 0)    ; frames reserved at *aout-stage-ea*
 (defparameter *aout-frames* 0)
 (defparameter *aout-period* 0)
 (defparameter *aout-rate* 0)            ; the ring's rate
@@ -198,12 +201,47 @@
 (defparameter *aout-width* 2)           ; its bytes a sample
 (defparameter *aout-chans* 2)           ; its samples a frame: 2, or 1 (a mono card)
 (defparameter *aout-pace* 0)            ; 1: the host paces the machine
+(defparameter *aout-unpaced* 0)         ; 1: --unpaced / --deterministic disables host audio pacing
 (defparameter *aout-at* 0)              ; the current period's first frame in the ring
 (defparameter *aout-fill* 0)            ; frames written into it
 (defparameter *aout-skip* 0)            ; frames still to drop: the ring was full when the period started
 (defparameter *aout-committed* 0)       ; frames given to the host
 (defparameter *aout-played* 0)          ; frames the host gave back
 (defparameter *aout-dropped* 0)         ; frames dropped with the ring full
+
+(defun aout-set-unpaced (v)
+  "Set whether host audio pacing is disabled (1 for --unpaced / --deterministic, 0 for paced)."
+  (declare (type u8 v))
+  (setq *aout-unpaced* (if (/= v 0) 1 0))
+  (if (/= *aout-unpaced* 0)
+      (setq *aout-pace* 0)
+      (when (= *aout-state* 1)
+        (setq *aout-pace* (if (= (host-audio-info 6) 1) 1 0))))
+  nil)
+
+(defun aout-state-loaded (unpaced)
+  "Reconcile audio ring state after HOST-STATE-LOAD: sync *AOUT-PLAYED* to *AOUT-COMMITTED* so a
+   saved full ring never hangs paced mode or permanently mutes unpaced mode before the next commit,
+   and re-apply the current run's --unpaced/--deterministic flag UNPACED."
+  (declare (type u8 unpaced))
+  (setq *aout-played* *aout-committed*)
+  (aout-set-unpaced unpaced)
+  nil)
+
+(defun aout-reserve-stage ()
+  "Reserve the audio ring's staging page under machine lock (or at boot) so an unlocked AOUT-START
+   never mutates *STAGE-TOP* concurrently with locked scratch allocations."
+  (build-case (:audio-store nil)
+              (t (when (= *aout-state* 0)
+                   (let* ((frames (host-audio-info 1)) (period (host-audio-info 2)))
+                     (declare (type u32 frames period))
+                     (when (and (> period 0) (>= frames period) (= (mod frames period) 0)
+                                (or (= *aout-stage-ea* 0)
+                                    (< *aout-stage-frames* frames)
+                                    (< *stage-top* (+ *aout-stage-ea* (* 4 frames)))))
+                       (setq *aout-stage-ea* (stage-alloc-page (* 4 frames))
+                             *aout-stage-frames* frames))))))
+  nil)
 
 (defun aout-start (rate)
   "the output opened, once, for a mixer whose own rate is RATE (0: none) -> 1 open, 0 no output"
@@ -215,7 +253,11 @@
            ;; a host that keeps the ring (audio-store) is offered none: 1 is its answer for output
            (ea (cond ((not ok) 0)
                      (t (build-case (:audio-store (if (= (host-audio-open 0 rate) 0) 0 1))
-                                    (t (host-audio-open (stage-alloc-page (* 4 frames)) rate)))))))
+                                    (t (host-audio-open
+                                        (if (and (/= *aout-stage-ea* 0) (>= *aout-stage-frames* frames))
+                                            *aout-stage-ea*
+                                            (stage-alloc-page (* 4 frames)))
+                                        rate)))))))
       (declare (type u32 frames period ea))
       (if (= ea 0)
           (setq *aout-state* 2)
@@ -228,7 +270,7 @@
                   *aout-rate* (host-audio-info 0) *aout-interp* (host-audio-info 4) *aout-at* 0 *aout-fill* 0
                   *aout-format* fmt *aout-width* (if (>= fmt (aud-code aud-format s8)) 1 2)
                   *aout-chans* (build-case (:audio-store 2) (t (if (= (host-audio-info 3) 1) 1 2)))
-                  *aout-pace* (if (= (host-audio-info 6) 1) 1 0))
+                  *aout-pace* (if (and (= *aout-unpaced* 0) (= (host-audio-info 6) 1)) 1 0))
             (build-case (:audio-store (setq *aout-ea* 0)))
             ;; a synth build: the chip it is for, else no output
             (build-case
@@ -280,7 +322,7 @@
       ;; a period starts: a host that paces is waited for, unless the build has no wait (audio-free); a ring still
       ;; full drops the period; else a host that keeps the ring takes the period's buffer
       (build-case (:audio-free nil)
-                  (t (when (and (= *aout-pace* 1) (= (aout-free) 0)) (aout-wait))))
+                  (t (when (and (= *aout-pace* 1) (= *aout-unpaced* 0) (= (aout-free) 0)) (aout-wait))))
       (if (= (aout-free) 0)
           (progn
             (when (= *aout-dropped* 0)

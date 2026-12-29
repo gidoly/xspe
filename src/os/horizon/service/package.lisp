@@ -23,6 +23,7 @@
     #:gsv-native-image-cpu #:gsv-native-image-size
     ;; audio renderer backend for native nn::audio hooks (audio.lisp)
     #:audren-revision #:audren-work-size #:audren-open #:audren-close #:audren-update #:audren-wake-if-threaded
+    #:audren-wait-dsp #:*ar-dsp-busy*
     #:audren-started #:audren-stopped #:*ar-made* #:*ar-open* #:*ar-state* #:*ar-manual*
     #:*ar-rate* #:*ar-samples* #:*ar-mix-buffers* #:*ar-limit* #:*ar-drop* #:*ar-ev*
     #:rc-audio-invalid-revision #:rc-audio-operation-failed #:rc-audio-invalid-update-info

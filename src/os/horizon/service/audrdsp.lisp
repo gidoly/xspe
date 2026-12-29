@@ -3330,7 +3330,7 @@
         (ipc-say 1 "audren: the mixes send to each other in a cycle: splitters are not followed"))))
   nil)
 
-(defun ard-host-end (&optional (gain (bits-f32 *audio-volume*)))
+(defun ard-host-end (gain)
   (declare (type single-float gain))
   (dotimes (i (floor *ard-host-n* 2))
     (let ((l (* gain (aref *ard-host* (* i 2))))

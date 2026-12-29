@@ -131,7 +131,7 @@
     #:lib-sound-out-stream-reset #:*lib-sound-out-thread* #:*lib-sound-out-submitted*
     #:*lib-sound-out-completed* #:*lib-sound-out-syncs* #:*lib-sound-out-in-flight*
     ;; the audio state's output: the host's ring, AUDIO-PUT's stream (audout.lisp)
-    #:host-audio-info #:host-audio-open #:host-audio-commit #:host-audio-played #:host-audio-wait #:aout-start #:aout-pos #:aout-synth-chip #:aout-synth-notes #:syn-release #:*ref-synth-chip* #:*ref-synth-log* #:host-synth-open #:host-synth-write #:host-synth-pending #:aout-dropped #:aout-rate #:aout-interp #:aout-rule #:aout-frame
+    #:host-audio-info #:host-audio-open #:host-audio-commit #:host-audio-played #:host-audio-wait #:aout-start #:aout-reserve-stage #:aout-set-unpaced #:aout-state-loaded #:aout-pos #:aout-synth-chip #:aout-synth-notes #:syn-release #:*ref-synth-chip* #:*ref-synth-log* #:host-synth-open #:host-synth-write #:host-synth-pending #:aout-dropped #:aout-rate #:aout-interp #:aout-rule #:aout-frame
     #:*ref-aout-rate* #:*ref-aout-interp* #:*ref-aout-native* #:*ref-aout-frames* #:*ref-aout-commits*
     #:*ref-aout-hash* #:*ref-aout-opened* #:*ref-aout-keep* #:*ref-aout-kept*
     #:*ref-aout-format* #:*ref-aout-card* #:*ref-aout-played* #:*ref-aout-waits*

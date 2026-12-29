@@ -554,19 +554,13 @@ uint64_t wasapi_played(struct wasapi_out *o)
 uint64_t wasapi_wait(struct wasapi_out *o, uint64_t want_frames, uint32_t timeout_ms)
 {
 	ULONGLONG start, now;
-	uint64_t cur;
+	uint64_t cur, last;
 	if (!o || !o->client)
 		return 0;
 	cur = wasapi_played(o);
-	if (o->stalled) {
-		if (cur < want_frames) {
-			o->dropped += want_frames - cur;
-			cur = want_frames;
-		}
+	if (o->stalled || cur >= want_frames || timeout_ms == 0u)
 		return cur;
-	}
-	if (cur >= want_frames)
-		return cur;
+	last = cur;
 	start = GetTickCount64();
 	for (;;) {
 		uint32_t rem;
@@ -578,6 +572,10 @@ uint64_t wasapi_wait(struct wasapi_out *o, uint64_t want_frames, uint32_t timeou
 		cur = wasapi_played(o);
 		if (cur >= want_frames || o->stalled)
 			break;
+		if (cur > last) {
+			last = cur;
+			start = GetTickCount64();
+		}
 	}
 	if (cur < want_frames) {
 		if (!o->stalled) {
@@ -586,10 +584,6 @@ uint64_t wasapi_wait(struct wasapi_out *o, uint64_t want_frames, uint32_t timeou
 		}
 		o->played = o->written;
 		cur = o->played + o->dropped;
-		if (cur < want_frames) {
-			o->dropped += want_frames - cur;
-			cur = want_frames;
-		}
 	}
 	return cur;
 }

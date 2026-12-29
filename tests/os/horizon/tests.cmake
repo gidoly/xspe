@@ -520,6 +520,10 @@ xspe_lower_run(lower_horizon_sched_unlock_host horizon_sched_unlock_host ${XSPE_
 xspe_lower_run(lower_horizon_audren_thread_host horizon_audren_thread_host ${XSPE_CORE}
     ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc}
     ${hz_kernel_ipc} ${hz_t}/audrenthreadhost.lisp NO_ECL)
+# compiled :threads-host test for active device sink unlocked ard-host-end, *audio-volume* gain, ExecuteAudioRendererRendering, and concurrent audout-tick
+xspe_lower_run(lower_horizon_audren_sink_host horizon_audren_sink_host ${XSPE_CORE}
+    ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc}
+    ${hz_kernel_ipc} ${hz_t}/audrensinkhost.lisp NO_ECL)
 # user-supplied firmware archives (src/os/horizon/loader/firmware.lisp): registered .nca, system/archives/<id>.romfs,
 # fonts/*.{bfttf,ttf}, SystemVersion, library applets, and fallback behavior via fsp-srv, pl:u, and set:sys
 xspe_eval_test(horizon_firmware ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
