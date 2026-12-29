@@ -5,5 +5,5 @@ clears 6
 draws 1
 skipped 2
 layer 0 (16,16) 00000000
-model: clears 3 draws 4, stencil mask #xF, layer 2
+model: clears 4 draws 4, stencil mask #xF, layer 2
 [exit 0]
