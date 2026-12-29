@@ -1,7 +1,10 @@
+vkp query-marks-reset
+vkp query-marks-reset
 vkp open 64 32 2
 vkp format-features 129
 vkp format-features 130
 present: depth attachments: VK_FORMAT_D24_UNORM_S8_UINT, the first the device has of the spec's "one of" (VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT)
+vkp format-features 70
 vkp format-features 133
 vkp format-features 135
 vkp format-features 137
@@ -34,6 +37,7 @@ vkp format-features 179
 vkp format-features 181
 vkp format-features 183
 vkp query-clear
+vkp query-marks-reset
 vkp frame-begin
 vkp put-wmem 64 68719738880 16384
 vkp compute-pipeline
@@ -71,10 +75,10 @@ vkp flush
 vkp frame-begin
 again: same image 1
 made 2
-vkp put-wmem 64 68719738880 8192
-vkp compute-dispatch 0 0 32 1 1
+vkp put-wmem 64 68719738880 16384
+vkp compute-dispatch 0 0 40 1 1
 vkp image-use 1 3
-vkp texture-copy 1 0 0 64 32 1 8256
+vkp texture-copy 1 0 0 64 40 1 16448
 vkp image-use 1 1
 written: same image 1
 made 3
@@ -87,5 +91,6 @@ inputs staged 0
 textures refused 0
 present: textures 2 of 2048, uploads 3, hits 1, written over 1, taken over 0
 vkp frame-end 0
+vkp query-marks-reset
 vkp close
 [exit 0]
