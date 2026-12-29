@@ -1510,12 +1510,16 @@
           (orig-gp  (symbol-function 'present-guest-put))
           (mock-clk 10)
           (arm-rc 1)
+          (orig-nw (symbol-function 'present-wpg-hw-note-write))
           (rst-n 0)
+          (nw-n 0)
           (gp-n 0))
       (unwind-protect
           (progn
             (setf (symbol-function 'present-wpg-hw-clock) (lambda () mock-clk)
                   (symbol-function 'present-wpg-hw-reset) (lambda () (incf rst-n) nil)
+                  (symbol-function 'present-wpg-hw-note-write)
+                  (lambda (a b) (declare (ignore a b)) (incf nw-n) nil)
                   (symbol-function 'present-wpg-guest-written-since-p)
                   (lambda (a b s) (declare (ignore a b)) (if (= s mock-clk) 0 1))
                   (symbol-function 'present-wpg-arm-guest)
@@ -1525,6 +1529,12 @@
             (present-wpg-set-hw 1)
             (unless (= rst-n 1)
               (error "dx12_opt_parity: (25) set-hw 1 did not reset hw watch (rst=~D)" rst-n))
+            ;; present-wpg-mark-range HW short-circuit: notifies hw-note-write without bumping SW pwpg-clock
+            (let ((sw-clk (present::pwpg-clock present::*present-wpg*)))
+              (present-wpg-mark-range #x890000 256)
+              (unless (and (= nw-n 1) (= (present::pwpg-clock present::*present-wpg*) sw-clk))
+                (error "dx12_opt_parity: (25) mark-range HW short-circuit failed (nw=~D sw=~D/~D)"
+                       nw-n sw-clk (present::pwpg-clock present::*present-wpg*))))
             ;; Clock MUST be captured BEFORE present-wpg-arm-guest runs (10, not 11)
             (setq mock-clk 10 arm-rc 1)
             (let ((tok (present-wpg-arm-and-now #x890000 256)))
@@ -1566,6 +1576,7 @@
         (setf (symbol-function 'present-wpg-arm-guest) orig-arm
               (symbol-function 'present-wpg-hw-clock) orig-clk
               (symbol-function 'present-wpg-hw-reset) orig-rst
+              (symbol-function 'present-wpg-hw-note-write) orig-nw
               (symbol-function 'present-wpg-guest-written-since-p) orig-ws
               (symbol-function 'present-guest-put) orig-gp)
         (present-wpg-set-hw 0)

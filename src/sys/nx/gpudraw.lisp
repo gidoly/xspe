@@ -494,7 +494,7 @@
              (= *mx-vk-flushing-comp-wb* 0)
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
     (mx-vk-flush-comp-wb-range present:*present* gva bytes))
-  (present:present-paged-put-wmem at gva bytes gmmu-translate mx-unmapped 39))
+  (present:present-paged-put-wmem at gva bytes gmmu-translate mx-unmapped 39 gmmu-translate-run))
 
 ;; *PRESENT-IDX-SCRATCH* at 0 := BYTES from GPU address GVA, coalesced by physical page (zeroed where no page is)
 (defun present::present-guest-get (gva bytes)
@@ -504,7 +504,7 @@
   (when (and (= *mx-vk-flushing-comp-wb* 0)
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
     (mx-vk-flush-comp-wb-range present:*present* gva bytes))
-  (present:present-paged-get-wmem gva bytes gmmu-translate mx-unmapped 39))
+  (present:present-paged-get-wmem gva bytes gmmu-translate mx-unmapped 39 gmmu-translate-run))
 
 ;; the block linear layout's detile shader: (x y z) and the layout's words WB H BH BD
 (present::define-detile mx-bl-detile mx-bl-offset 4)

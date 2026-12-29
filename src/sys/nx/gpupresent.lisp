@@ -915,7 +915,7 @@
                (if (= lpitch lwb)
                    (present:present-paged-put-wmem at (wrap 64 (+ band-gva (* (the (unsigned-byte 64) z) lpitch lrows)))
                                                    (wrap 32 (* count lwb band-rows))
-                                                   dev.gpu.nvgpu:gmmu-translate no-unmap 39)
+                                                   dev.gpu.nvgpu:gmmu-translate no-unmap 39 dev.gpu.nvgpu:gmmu-translate-run)
                    (dotimes (zi count)
                      (let ((sz (+ z zi)))
                        (declare (type (unsigned-byte 32) sz))
@@ -923,7 +923,7 @@
                          (present:present-paged-put-wmem
                           (wrap 32 (+ at (* (+ (* zi band-rows) y) lwb)))
                           (wrap 64 (+ band-gva (* (+ (* sz lrows) y) lpitch)))
-                          lwb dev.gpu.nvgpu:gmmu-translate no-unmap 39)))))))))
+                          lwb dev.gpu.nvgpu:gmmu-translate no-unmap 39 dev.gpu.nvgpu:gmmu-translate-run)))))))))
     nil))
 
 (present:define-dx12-detile mx-dx12-bl-detile dev.gpu.nvgpu:mx-bl-offset 4)
@@ -957,11 +957,11 @@
           (flet ((no-unmap (va) (declare (type (unsigned-byte 64) va) (ignore va)) nil))
             (if (or bl (= lpitch lwb))
                 (present:present-paged-put-wmem (wrap 32 (+ at 64)) (mxt-level-gva x) src-bytes
-                                                dev.gpu.nvgpu:gmmu-translate no-unmap 39)
+                                                dev.gpu.nvgpu:gmmu-translate no-unmap 39 dev.gpu.nvgpu:gmmu-translate-run)
                 (dotimes (y lrows)
                   (present:present-paged-put-wmem (wrap 32 (+ at 64 (* y lwb)))
                                                   (wrap 64 (+ (mxt-level-gva x) (* (the (unsigned-byte 64) y) lpitch)))
-                                                  lwb dev.gpu.nvgpu:gmmu-translate no-unmap 39))))
+                                                  lwb dev.gpu.nvgpu:gmmu-translate no-unmap 39 dev.gpu.nvgpu:gmmu-translate-run))))
           (return-from present::present-texture-gpu-detile
             (present:dx12-texdec-dispatch p det-pso kind at src-bytes lwb lrows lbh lbd
                                           lw lh bw bh out-bpp flags image level layer 0)))))
@@ -987,7 +987,7 @@
           (return-from present::present-texture-gpu-detile 0))
         (flet ((no-unmap (va) (declare (type (unsigned-byte 64) va) (ignore va)) nil))
           (present:present-paged-put-wmem (wrap 32 (+ at 64)) (mxt-level-gva x) src-bytes
-                                          dev.gpu.nvgpu:gmmu-translate no-unmap 39))
+                                          dev.gpu.nvgpu:gmmu-translate no-unmap 39 dev.gpu.nvgpu:gmmu-translate-run))
         (mx-dx12-bl-detile p at src-bytes lwb lrows ld image level layer 0 0 0 lw lh ld
                            (if (= (logand lwb 3) 0) 1 0) lwb lrows lbh lbd)))))
 
@@ -1292,7 +1292,8 @@
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p address bytes) 1))
     (mx-dx12-flush-comp-wb-range present:*present* address bytes 15))
   (if (mx-dx12-valid-va-p address)
-      (present:present-paged-put-wmem at address bytes dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39)
+      (present:present-paged-put-wmem at address bytes dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
+                                      dev.gpu.nvgpu:gmmu-translate-run)
       0))
 (defun present::present-guest-get (address bytes)
   (declare (type (unsigned-byte 64) address) (type (unsigned-byte 32) bytes))
@@ -1303,7 +1304,8 @@
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p address bytes) 1))
     (mx-dx12-flush-comp-wb-range present:*present* address bytes 16))
   (if (mx-dx12-valid-va-p address)
-      (present:present-paged-get-wmem address bytes dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39)
+      (present:present-paged-get-wmem address bytes dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
+                                      dev.gpu.nvgpu:gmmu-translate-run)
       0))
 (defun present::present-guest-bytes-hash (address bytes)
   (declare (type (unsigned-byte 64) address bytes))

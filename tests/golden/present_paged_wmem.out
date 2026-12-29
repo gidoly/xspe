@@ -7,4 +7,13 @@ vkp put-wmem 6656 2097152 4096
 vkp zero 10752 4096
 vkp put-wmem 14848 3145728 5120
 unmapped=(20480)
+=== run-fn contiguous 3 pages ===
+vkp put-wmem 256 1048576 12288
+unmapped=NIL evals=3
+=== run-fn mixed runs ===
+vkp put-wmem 512 1054720 6144
+vkp put-wmem 6656 2097152 4096
+vkp zero 10752 4096
+vkp put-wmem 14848 3145728 5120
+unmapped=(20480)
 [exit 0]
