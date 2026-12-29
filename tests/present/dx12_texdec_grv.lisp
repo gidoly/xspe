@@ -28,7 +28,7 @@
 (defun tx-compile-and-check (name kind dump-dir)
   (setq isel::*grv-group-log2* 6 *sxg-group-y-log2* 0 *sx-image-io* 0
         *sxg-cd-priv-binding* 2 *sxg-cd-priv-shift* 6)
-  (let ((ok (texdecg-body kind 0)))
+  (let ((ok (texdecg-body kind 0 1)))
     (tx-check (format nil "~A body=1" name) ok 1)
     (setq isel:*gd-local-x* 64 isel:*gd-local-y* 1 isel:*gd-local-z* 1)
     (let ((len (isel:grvdxil-compile-stage +dxil-stage-cs+)))

@@ -347,7 +347,7 @@
        (declaim (type u64 ,pipe) (type u32 ,gen))
        (defparameter ,pipe 0)
        (defparameter ,gen 0)
-       (define-detile-body ,name ,lane ,n ,retile)
+       (define-detile-body ,name ,lane ,n ,retile :padded t)
        (defun ,pso-fn ()
          "Return (compiling once per presenter lifetime) the DX12 detile compute PSO handle for NAME -> u64 or 0."
          (when (or (= ,pipe 0) (/= ,gen *dx12-detile-gen*))
@@ -400,7 +400,7 @@
               (/= (aref *dx12-texdec-pso-gen* slot) *dx12-detile-gen*))
       (setq isel::*grv-group-log2* 6 *sxg-group-y-log2* 0 *sx-image-io* 0
             *sxg-cd-priv-binding* 2 *sxg-cd-priv-shift* 6)
-      (if (= (texdecg-body kind fl) 0)
+      (if (= (texdecg-body kind fl 1) 0)
           (setf (aref *dx12-texdec-psos* slot) 0
                 (aref *dx12-texdec-pso-gen* slot) *dx12-detile-gen*)
           (progn
