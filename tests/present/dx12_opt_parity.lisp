@@ -1863,6 +1863,64 @@
               (symbol-function 'present-upload-gpu-va) orig-va)
         (present-stage-invalidate)))
 
+    ;; (28) Per-draw VB cap budget: 6 active VBs fit cleanly inside a single upload slice without reason 4 refusal,
+    ;;      and present-vb-cap guards budget=0 and aligns multi-VB shares to 256 bytes.
+    (let ((saved-lim (present::pr-upload-limit p))
+          (saved-up (present::pr-upload p))
+          (saved-sz (present::pr-upload-size p))
+          (saved-sl (present::pr-slot p))
+          (orig-gp (symbol-function 'present-guest-put))
+          (orig-va (symbol-function 'present-upload-gpu-va))
+          (orig-us (symbol-function 'present-upload-slice)))
+      (unwind-protect
+          (progn
+            (setf (symbol-function 'present-guest-put) (lambda (at addr bytes) (declare (ignore at addr bytes)) 1)
+                  (symbol-function 'present-upload-gpu-va) (lambda (at) (+ #xE0000000 at))
+                  (symbol-function 'present-upload-slice) (lambda () #x1000000))
+            ;; budget=0 guard
+            (setf (symbol-function 'present-upload-slice) (lambda () 0)
+                  (present::pr-upload-limit p) 0)
+            (unless (= (present::present-vb-cap p 6) #x100000)
+              (error "dx12_opt_parity: (28) budget=0 guard failed: ~X" (present::present-vb-cap p 6)))
+            ;; 16 MiB slice with 6 VBs: denom=7 -> 256-byte aligned cap < slice/6 so all 6 fit with room for IB/CB
+            (setf (symbol-function 'present-upload-slice) (lambda () #x1000000)
+                  (present::pr-slot p) 0
+                  (present::pr-upload p) 0
+                  (present::pr-upload-size p) #x1000000
+                  (present::pr-upload-limit p) #x1000000)
+            (let ((cap6 (present::present-vb-cap p 6)))
+              (unless (and (= (logand cap6 255) 0)
+                           (> cap6 #x200000)
+                           (< (* 6 cap6) #x1000000))
+                (error "dx12_opt_parity: (28) 6-VB cap mismatch: ~X" cap6)))
+            ;; End-to-end 6-VB draw (4 huge 16 MiB VBs + 2 small 16B VBs) must stage cleanly without upload exhaustion
+            (present-stage-invalidate)
+            (let ((bg (core:make-gfx)))
+              (setf *dx12-vpad-mask* 0 *dx12-vrepack-count* 0 *dx12-vrepack-dst-mask* 0
+                    (core:gfx-ref bg draw kind) (core:gfx-code draw-kind direct)
+                    (core:gfx-ref bg draw count) 500000
+                    (core:gfx-ref bg draw first) 0
+                    (core:gfx-ref bg draw instances) 1
+                    (core:gfx-ref bg vertex-binding count) 6)
+              (dotimes (b 6)
+                (setf (core:gfx-ref bg vertex-binding b stride) 32
+                      (core:gfx-ref bg vertex-binding b input-rate) (core:gfx-code input-rate vertex)
+                      (core:gfx-ref bg vertex-buffer b address) (+ #xC000000 (* b #x1000000))
+                      (core:gfx-ref bg vertex-buffer b size) (if (< b 4) #x1000000 16)))
+              (unless (and (= (present-stage-input-buffers p bg #x3F) 1)
+                           (= *dx12-upload-full* 0)
+                           (< (present::pr-upload p) #x1000000))
+                (error "dx12_opt_parity: (28) 6-VB draw exhausted slice up=~X full=~D"
+                       (present::pr-upload p) *dx12-upload-full*))))
+        (setf (symbol-function 'present-guest-put) orig-gp
+              (symbol-function 'present-upload-gpu-va) orig-va
+              (symbol-function 'present-upload-slice) orig-us
+              (present::pr-upload-limit p) saved-lim
+              (present::pr-upload p) saved-up
+              (present::pr-upload-size p) saved-sz
+              (present::pr-slot p) saved-sl)
+        (present-stage-invalidate)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 
