@@ -282,6 +282,50 @@
         (setf (pwpg-hw *present-wpg*) orig-hw
               (symbol-function 'present-wpg-guest-dirty-span) orig-span
               (symbol-function 'present-wpg-hw-clock) orig-clk
-              (symbol-function 'present-wpg-arm-and-now) orig-arm)))))
+              (symbol-function 'present-wpg-arm-and-now) orig-arm))))
+
+  ;; 9. texcache-recheck-hash covers 8 MiB textures (<= +texcache-recheck-max-bytes+) and skips > 16 MiB
+  (texcache-reset)
+  (let* ((base #x70000000)
+         (sz8 (* 8 1024 1024))
+         (slot (texcache-find base #x18105 2048 4096 1 1 0 0 2048 sz8)))
+    (texcache-set-image slot 51)
+    (texcache-set-hash slot #xAAAA)
+    (texcache-set-check-serial slot 1)
+    (texcache-uploaded slot)
+    (texcache-clear-dirty slot)
+    (texcache-find base #x18105 2048 4096 1 1 0 0 2048 sz8)
+    (texcache-recheck-hash slot sz8 2 #xBBBB)
+    (check "8 MiB recheck-hash mismatch invalidates and marks full dirty"
+           (list *texcache-fresh* (texcache-dirty-lo slot) (texcache-dirty-hi slot))
+           '(1 0 #xFFFFFFFFFFFFFFFF)))
+  (let* ((base2 #x72000000)
+         (sz20 (* 20 1024 1024))
+         (slot2 (texcache-find base2 #x18105 4096 5120 1 1 0 0 4096 sz20)))
+    (texcache-set-image slot2 52)
+    (texcache-set-hash slot2 #xCCCC)
+    (texcache-set-check-serial slot2 1)
+    (texcache-uploaded slot2)
+    (texcache-clear-dirty slot2)
+    (texcache-find base2 #x18105 4096 5120 1 1 0 0 4096 sz20)
+    (texcache-recheck-hash slot2 sz20 2 #xDDDD)
+    (check "20 MiB (> +texcache-recheck-max-bytes+) skips whole-texture hash recheck"
+           *texcache-fresh* 0))
+
+  ;; 10. pitch-band hash slot alloc, seed, lookup, and 4-slot round-robin eviction
+  (texcache-reset)
+  (let ((ps0 (texcache-pitch-alloc 10 16)))
+    (texcache-set-pitch-hash ps0 0 #x1111)
+    (texcache-set-pitch-hash ps0 15 #x2222)
+    (check "pitch slot lookup and seeded band hashes"
+           (list (texcache-pitch-find 10) (texcache-pitch-nbands ps0)
+                 (texcache-pitch-hash ps0 0) (texcache-pitch-hash ps0 15))
+           (list ps0 16 #x1111 #x2222))
+    (texcache-pitch-alloc 11 16)
+    (texcache-pitch-alloc 12 16)
+    (texcache-pitch-alloc 13 16)
+    (texcache-pitch-alloc 14 16)
+    (check "5th pitch-band texture evicts oldest slot cleanly"
+           (texcache-pitch-find 10) 4)))
 
 (dirty-band-main)

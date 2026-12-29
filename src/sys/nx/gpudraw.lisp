@@ -828,7 +828,9 @@
            (slice-fits0 (and (not full-fits0)
                              (gfx-detile-region-slice-fits-p (present::present-detile-window) bl (/= vkf 0) dec-kind tx-mode d slice-size0 slice-lin-bytes0
                                                              slice-dec-bytes0 slice-repack-bytes0)))
-           (band-plan0 (if (and (not full-fits0) (= d 1))
+           (band-plan0 (if (and (= d 1)
+                                (or (not full-fits0)
+                                    (and (not bl) (= eff-levels 1) (= layers 1) (> size0 (* 4 1024 1024)))))
                            (mx-band-step (present::present-detile-window) bl (/= vkf 0) dec-kind tx-mode w h wb rows bh0 fmt-bh out-bpp host-bpp)
                            0))
            (band-fits0 (/= band-plan0 0))

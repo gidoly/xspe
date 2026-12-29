@@ -160,7 +160,7 @@
     #:present-dx12-ensure-shaders
     #:present-dx12-ensure-clear-shaders #:present-dx12-ensure-tex-vs #:present-dx12-texture-ps
     ;; generic texture cache (texcache.lisp), render-target cache (rtcache.lisp), and program cache (progs.lisp)
-    #:+texcache-entries+ #:*texcache* #:*texcache-fresh* #:*texcache-evicted*
+    #:+texcache-entries+ #:+texcache-recheck-max-bytes+ #:*texcache* #:*texcache-fresh* #:*texcache-evicted*
     #:texcache-reset #:texcache-wrote #:texcache-range-valid #:texcache-now #:texcache-range-now #:texcache-valid
     #:texcache-find #:texcache-evict-lru #:texcache-pin-reset #:texcache-pin-image #:texcache-pinned-p #:texcache-uploaded #:texcache-image #:texcache-set-image #:texcache-say
     #:texcache-hash #:texcache-set-hash #:texcache-check-serial #:texcache-set-check-serial

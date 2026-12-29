@@ -44,7 +44,7 @@
     #:present-target-at #:present-color-target-at #:present-color-target-image #:present-has-target-image-p
     #:present-refresh-crop #:present-copy-image-rect #:host-vkp-blit-image-rect #:present-show-target
     #:present-invalidate-targets #:present-note-target-writes
-    #:+texcache-entries+ #:texcache-evict-lru #:texcache-pin-reset #:texcache-pin-image #:texcache-pinned-p #:texcache-hash #:texcache-set-hash #:texcache-check-serial
+    #:+texcache-entries+ #:+texcache-recheck-max-bytes+ #:texcache-evict-lru #:texcache-pin-reset #:texcache-pin-image #:texcache-pinned-p #:texcache-hash #:texcache-set-hash #:texcache-check-serial
     #:texcache-set-check-serial #:texcache-invalidate #:texcache-rt-gen #:texcache-set-rt-gen
     #:texcache-nonrt-hash #:texcache-set-nonrt-hash #:texcache-seed-nonrt-hash #:present-guest-bytes-hash
     #:texcache-probe #:texcache-rt-overlay-plan #:*texcache-rt-ov-attached* #:*texcache-rt-ov-alias*

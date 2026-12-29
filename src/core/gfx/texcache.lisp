@@ -1332,7 +1332,10 @@
     (when (= gh 0) (setq gh 1))
     (values matched gh any-attached)))
 
-(defmacro texcache-recheck-hash (slot size sync-gen hash-expr &optional (max-bytes (* 4 1024 1024)) on-clean)
+(defconstant +texcache-recheck-max-bytes+ (* 16 1024 1024)
+  "Maximum texture size (bytes) revalidated via whole-texture CPU-write hash recheck when pitch-banded hashing is not active.")
+
+(defmacro texcache-recheck-hash (slot size sync-gen hash-expr &optional (max-bytes '+texcache-recheck-max-bytes+) on-clean)
   "When cached texture SLOT is up to MAX-BYTES and due for recheck at SYNC-GEN, query wmem-watch dirty pages
    first (narrowing <= 50% CPU writes to [dlo, dhi) partial-band uploads), falling back to HASH-EXPR."
   `(when (and (= *texcache-fresh* 0) (<= ,size ,max-bytes)

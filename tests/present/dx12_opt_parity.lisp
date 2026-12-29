@@ -1921,6 +1921,46 @@
               (present::pr-slot p) saved-sl)
         (present-stage-invalidate)))
 
+    ;; (29) present-dx12gfx-tex-cache-upload re-hashes and re-uploads 8 MiB dynamic textures
+    ;; (<= +texcache-recheck-max-bytes+) when CPU writes mutate guest memory without explicit flush.
+    (let ((orig-up (symbol-function 'present-texture-upload))
+          (cur-hash #x11112222)
+          (uploads 0))
+      (unwind-protect
+          (progn
+            (texcache-reset)
+            (setf (symbol-function 'present-texture-upload)
+                  (lambda (pr iv w h ud lay lv dxf dk st)
+                    (declare (ignore pr w h ud lay lv dxf dk st))
+                    (incf uploads)
+                    (texcache-set-image iv 88)
+                    (texcache-uploaded iv)
+                    (values 1 0)))
+            (let ((sz8 (* 8 1024 1024)))
+              ;; Initial upload stores cur-hash
+              (multiple-value-bind (img made)
+                  (present-dx12gfx-tex-cache-upload p #x90000000 #x18105 2048 4096 1 1 1 0 0 2048 sz8
+                                                    1 61 0 0 cur-hash nil (lambda (w) (declare (ignore w)) 0)
+                                                    *dx12gfx* 1 0)
+                (unless (and (= img 88) (= made 1) (= uploads 1))
+                  (error "dx12_opt_parity: (29a) initial 8 MiB upload failed img=~D made=~D up=~D" img made uploads)))
+              ;; Clean recheck with unchanged hash -> cache hit, no re-upload
+              (multiple-value-bind (img made)
+                  (present-dx12gfx-tex-cache-upload p #x90000000 #x18105 2048 4096 1 1 1 0 0 2048 sz8
+                                                    1 61 0 0 cur-hash nil (lambda (w) (declare (ignore w)) 0)
+                                                    *dx12gfx* 2 0)
+                (unless (and (= img 88) (= made 0) (= uploads 1))
+                  (error "dx12_opt_parity: (29b) clean 8 MiB hit should not re-upload img=~D made=~D up=~D" img made uploads)))
+              ;; Mutate guest bytes (hash changes) -> recheck triggers re-upload
+              (setq cur-hash #x33334444)
+              (multiple-value-bind (img made)
+                  (present-dx12gfx-tex-cache-upload p #x90000000 #x18105 2048 4096 1 1 1 0 0 2048 sz8
+                                                    1 61 0 0 cur-hash nil (lambda (w) (declare (ignore w)) 0)
+                                                    *dx12gfx* 3 0)
+                (unless (and (= img 88) (= made 1) (= uploads 2))
+                  (error "dx12_opt_parity: (29c) dirty 8 MiB texture must re-upload img=~D made=~D up=~D" img made uploads)))))
+        (setf (symbol-function 'present-texture-upload) orig-up)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

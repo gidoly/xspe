@@ -702,7 +702,7 @@
        (declare (type (unsigned-byte 32) ,iv) (type (unsigned-byte 64) ,sg ,sz ,ls))
        (unless (= present:*texcache-evicted* 0)
          (present:present-dx12-image-free present:*texcache-evicted*))
-       (present:texcache-recheck-hash ,iv ,sz ,sg ,hash-form (* 4 1024 1024)
+       (present:texcache-recheck-hash ,iv ,sz ,sg ,hash-form present:+texcache-recheck-max-bytes+
          (when (and (= (present:texcache-nonrt-hash ,iv) 0)
                     (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,levels 1))
                     (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
@@ -711,7 +711,7 @@
        (when (and (= present:*texcache-fresh* 1)
                   (/= (present:texcache-image ,iv) 0)
                   (>= (present:texcache-dirty-lo ,iv) (present:texcache-dirty-hi ,iv)))
-         (if (<= ,sz (* 4 1024 1024))
+         (if (<= ,sz present:+texcache-recheck-max-bytes+)
              (if (= ,hash-form (present:texcache-hash ,iv))
                  (progn
                    (present:texcache-uploaded ,iv)
@@ -749,7 +749,7 @@
                    (progn (present:texcache-clear-dirty ,iv)
                           (present:texcache-set-watch-seen ,iv ,ws)
                           (present:texcache-reset-clean ,iv ,sg)
-                          (present:texcache-set-hash ,iv (if (<= ,sz (* 4 1024 1024)) ,hash-form 0))
+                          (present:texcache-set-hash ,iv (if (<= ,sz present:+texcache-recheck-max-bytes+) ,hash-form 0))
                           (when (and ,full (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,levels 1))
                                      (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
                             (present:texcache-seed-nonrt-hash ,iv ,gva ,host-dxf ,w ,h ,layers ,levels ,ls ,sz

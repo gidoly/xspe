@@ -23,4 +23,8 @@ ok wmem clean returns 1 and skips upload
 ok wmem <=50% dirty narrows to [dlo, dhi)
 ok wmem >50% dirty falls back to full sentinel
 ok wmem unsupported clears watch-seen and returns 0
+ok 8 MiB recheck-hash mismatch invalidates and marks full dirty
+ok 20 MiB (> +texcache-recheck-max-bytes+) skips whole-texture hash recheck
+ok pitch slot lookup and seeded band hashes
+ok 5th pitch-band texture evicts oldest slot cleanly
 [exit 0]
