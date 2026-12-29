@@ -306,10 +306,23 @@
   (declare (type pair-cache c) (type present p) (type u32 image vk vtype layers))
   (let ((lin (if (= vk (vk-value VK_FORMAT_R8G8B8A8_SRGB)) (vk-value VK_FORMAT_R8G8B8A8_UNORM) vk)))
     (declare (type u32 lin))
-    (if (or (= image 0) (= (present-vk-storage-format lin) 0) (not (logbitp 5 (host-vkp-format-features lin))))
-        0
-        (pair-view-of c p image lin vtype #x06050403
-                      (vk-value VK_IMAGE_ASPECT_COLOR_BIT) 1 (max 1 layers)))))
+    (when (or (= image 0) (= (present-vk-storage-format lin) 0) (not (logbitp 5 (host-vkp-format-features lin))))
+      (return-from pair-storage-image-view 0))
+    ;; Ensure the underlying image itself was created with VK_IMAGE_USAGE_STORAGE_BIT
+    ;; (non-cube, non-depth, and its creation format's linear sibling supports STORAGE_IMAGE_BIT).
+    (let ((g *present-vk-geom-buf*))
+      (when (= (host-vkp-image-geom image g) 0)
+        (return-from pair-storage-image-view 0))
+      (let* ((ifmt (aref g 5))
+             (iflags (aref g 6))
+             (ilin (if (= ifmt (vk-value VK_FORMAT_R8G8B8A8_SRGB)) (vk-value VK_FORMAT_R8G8B8A8_UNORM) ifmt)))
+        (declare (type u32 ifmt iflags ilin))
+        (when (or (/= (logand iflags 1) 0)
+                  (vk-depth-format-p ilin)
+                  (not (logbitp 5 (host-vkp-format-features ilin))))
+          (return-from pair-storage-image-view 0))))
+    (pair-view-of c p image lin vtype #x06050403
+                  (vk-value VK_IMAGE_ASPECT_COLOR_BIT) 1 (max 1 layers) 1)))
 
 (defmacro pair-stage-compute-data (p nbuf buf-addr buf-bytes buf-slot table tn buf-off base-words)
   "Stage a compute stage's uniform/descriptor TABLE (TN words) and NBUF guest buffers into P's upload buffer

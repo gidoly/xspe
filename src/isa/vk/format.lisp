@@ -684,6 +684,31 @@
       t)
      (otherwise nil)))
 
+(defmacro vk-color-compat-class (vkformat)
+  "Vulkan format compatibility class id (1..N) for uncompressed single-plane color formats, derived from [VKXML], or 0."
+  (let ((by-class (make-hash-table :test 'equal))
+        (order nil))
+    (dolist (f *vk-formats*)
+      (let* ((name (car f)) (plist (cdr f))
+             (code (vk-find-value name nil))
+             (cls (getf plist :class))
+             (comps (getf plist :components)))
+        (when (and code (/= code 0) cls
+                   (not (getf plist :compressed))
+                   (not (getf plist :chroma))
+                   (= (or (getf plist :texels) 1) 1)
+                   (not (find-if (lambda (c)
+                                   (or (member (first c) '("D" "S") :test #'string=)
+                                       (member :plane (nthcdr 3 c))))
+                                 comps)))
+          (unless (gethash cls by-class) (push cls order))
+          (pushnew code (gethash cls by-class)))))
+    `(case ,vkformat
+       ,@(loop for cls in (nreverse order)
+               for id from 1
+               collect `(,(sort (copy-list (gethash cls by-class)) #'<) ,id))
+       (otherwise 0))))
+
 (defmacro vk-format-numeric-kind (vkformat)
   "numeric kind of a colour VKFORMAT: 0 float/norm, 1 UINT, 2 SINT"
   `(case ,vkformat

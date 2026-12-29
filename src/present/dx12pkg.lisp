@@ -74,7 +74,7 @@
     #:present-read-rect-enqueue #:present-read-rect-enqueue-active #:present-read-flush-wait
     #:present-dx12gfx-show #:present-dx12gfx-repack-texel #:present-dx12gfx-rt-snapshot
     #:present-dx12gfx-snap-invalidate-rt
-    #:present-dx12gfx-rt-lookup #:present-dx12gfx-fmt-alias-p #:present-dx12gfx-tex-cache-upload
+    #:present-dx12gfx-rt-lookup #:present-dx12gfx-typeless-family #:present-dx12gfx-fmt-alias-p #:present-dx12gfx-tex-cache-upload
     #:present-dx12gfx-bind-units #:present-dx12gfx-sync-targets
     #:present-dx12gfx-evict-target #:present-dx12gfx-clear-gfx
     #:present-dx12gfx-bind-constants #:present-dx12gfx-finish-draw

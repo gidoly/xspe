@@ -348,6 +348,22 @@
         (when (= (aref (vkc-crop-used c) cand) 0)
           (return cand))))))
 
+(defun present-vk-color-compat-class (vkf)
+  "Vulkan uncompressed single-plane color format compatibility class id (derived from [VKXML]), or 0."
+  (declare (type (unsigned-byte 32) vkf))
+  (vk-color-compat-class vkf))
+
+(defun present-vk-rt-fmt-alias-p (tvkf alias-vkf)
+  "True when ALIAS-VKF can alias Vulkan render target format TVKF (exact, sRGB sibling, or same Vulkan color compatibility class)."
+  (declare (type (unsigned-byte 32) tvkf alias-vkf))
+  (and (/= tvkf 0) (/= alias-vkf 0)
+       (or (= tvkf alias-vkf)
+           (= tvkf (vk-srgb-format alias-vkf))
+           (= (vk-srgb-format tvkf) alias-vkf)
+           (let ((cls (present-vk-color-compat-class tvkf)))
+             (declare (type (unsigned-byte 32) cls))
+             (and (> cls 0) (= cls (present-vk-color-compat-class alias-vkf)))))))
+
 (defun present-target-crop (p rt-image w h vkf tex-bytes &optional attached-p)
   "cached W x H crop/feedback-snapshot image of render target RT-IMAGE (refreshed per write-gen or feedback barrier epoch) -> image, or 0"
   (declare (type present p) (type (unsigned-byte 32) rt-image w h vkf tex-bytes))
@@ -379,7 +395,7 @@
       (let ((slot (vkc-crop-pick-slot c)))
         (declare (type (unsigned-byte 32) slot))
         (when (= slot (+vkcache-crops+)) (return-from present-target-crop 0))
-        (let ((img (host-vkp-texture w h 1 1 1 vkf (if (/= (vk-srgb-format vkf) 0) 4 0))))
+        (let ((img (host-vkp-texture w h 1 1 1 vkf (if (/= (present-vk-color-compat-class vkf) 0) 4 0))))
           (declare (type (unsigned-byte 32) img))
           (when (= img 0) (return-from present-target-crop 0))
           (let ((ref (present-refresh-crop p rt-image img w h tex-bytes)))
@@ -421,7 +437,7 @@
       (declare (type (unsigned-byte 32) slot))
       (when (= slot (+vkcache-crops+)) (return-from present-target-array-get (values 0 0)))
       (let* ((old (aref (vkc-crop-image c) slot))
-             (img (host-vkp-texture w h 1 layers 1 vkf (if (/= (vk-srgb-format vkf) 0) 4 0))))
+             (img (host-vkp-texture w h 1 layers 1 vkf (if (/= (present-vk-color-compat-class vkf) 0) 4 0))))
         (declare (type (unsigned-byte 32) old img))
         (when (= img 0) (return-from present-target-array-get (values 0 0)))
         (unless (= old 0)
@@ -457,7 +473,7 @@
       (declare (type (unsigned-byte 32) slot))
       (when (= slot (+vkcache-crops+)) (return-from present-target-mipchain-get (values 0 0)))
       (let* ((old (aref (vkc-crop-image c) slot))
-             (img (host-vkp-texture w h 1 layers levels vkf (logior flags (if (/= (vk-srgb-format vkf) 0) 4 0)))))
+             (img (host-vkp-texture w h 1 layers levels vkf (logior flags (if (/= (present-vk-color-compat-class vkf) 0) 4 0)))))
         (declare (type (unsigned-byte 32) old img))
         (when (= img 0) (return-from present-target-mipchain-get (values 0 0)))
         (unless (= old 0)
@@ -515,7 +531,7 @@
           (when (= nslot (+vkcache-crops+)) (return-from present-vkcache-uav-snapshot 0))
           (let* ((old (aref (vkc-crop-image c) nslot))
                  (nimg (host-vkp-texture w h d layers levels vkf
-                                         (logior flags (if (/= (vk-srgb-format vkf) 0) 4 0)))))
+                                         (logior flags (if (/= (present-vk-color-compat-class vkf) 0) 4 0)))))
             (declare (type (unsigned-byte 32) old nimg))
             (when (= nimg 0) (return-from present-vkcache-uav-snapshot 0))
             (unless (= old 0)

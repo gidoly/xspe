@@ -259,12 +259,14 @@
       (setf (aref (pc-view-image c) i) 0 (aref (pc-view-key c) i) 0 (aref (pc-view-handle c) i) 0)))
   nil)
 
-(defun pair-view-of (c p image format view-type swizzle aspect levels layers)
-  "a view of IMAGE with FORMAT, VIEW-TYPE, SWIZZLE, ASPECT, LEVELS, LAYERS, from cache C or made -> its
-   handle, 0 on failure. The key holds the generation of IMAGE's number: a view of an image that was freed is not
-   found for the image that has its number now"
-  (declare (type pair-cache c) (type present p) (type u32 image format view-type swizzle aspect levels layers))
-  (let ((key (present-mix (present-mix (logior format (ash view-type 32) (ash aspect 40) (ash levels 48))
+(defun pair-view-of (c p image format view-type swizzle aspect levels layers &optional (storage 0))
+  "a view of IMAGE with FORMAT, VIEW-TYPE, SWIZZLE, ASPECT, LEVELS, LAYERS (STORAGE 1: storage-image view),
+   from cache C or made -> its handle, 0 on failure. The key holds the generation of IMAGE's number: a view
+   of an image that was freed is not found for the image that has its number now"
+  (declare (type pair-cache c) (type present p) (type u32 image format view-type swizzle aspect levels layers)
+           (type u8 storage))
+  (let ((key (present-mix (present-mix (logior format (ash view-type 32) (ash aspect 40) (ash levels 48)
+                                               (ash storage 56))
                                        swizzle)
                           (logior layers (ash (rh-image-gen image) 32)))))
     (declare (type u64 key))
@@ -296,7 +298,7 @@
         (pair-view-ht-remove c slot (aref (pc-view-image c) slot) (aref (pc-view-key c) slot))
         (rh-view-free p (aref (pc-view-handle c) slot))
         (setf (aref (pc-view-handle c) slot) 0 (aref (pc-view-image c) slot) 0 (aref (pc-view-key c) slot) 0))
-      (let ((v (rh-view-make p image format view-type swizzle aspect levels layers)))
+      (let ((v (rh-view-make p image format view-type swizzle aspect levels layers storage)))
         (unless (= v 0)
           (if (< (pc-view-count c) limit)
               (setf (pc-view-count c) (+ (pc-view-count c) 1))

@@ -237,8 +237,8 @@
 (defmacro rh-view-cap ()
   "Max live SRVs held by pair-cache so pair-cache + *present-units* stay within DX12P_MAX_SRV_VIEWS (2048)."
   (max 64 (- 2048 (build-value :present-views 64))))
-(defmacro rh-view-make (p image format view-type swizzle aspect levels layers)
-  (declare (ignore p))
+(defmacro rh-view-make (p image format view-type swizzle aspect levels layers &optional (storage 0))
+  (declare (ignore p storage))
   `(present-dx12-view-make ,image ,format ,view-type ,swizzle ,aspect ,levels ,layers))
 (defmacro rh-view-free (p view)
   (declare (ignore p))

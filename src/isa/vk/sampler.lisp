@@ -142,23 +142,22 @@
         (vk-read a VkSampler out)
         0)))
 
-(defun vk-emit-image-view (a device image format view-type swizzle aspect levels layers)
+(defun vk-emit-image-view (a device image format view-type swizzle aspect levels layers
+                           &optional (usage (vk-value VK_IMAGE_USAGE_SAMPLED_BIT)))
   "a VkImageView of IMAGE (a VkImage): FORMAT, VIEW-TYPE (a VkImageViewType), SWIZZLE four
    canonical component-swizzle codes for R G B A (R in the low byte), ASPECT (VkImageAspectFlags),
-   every level and LAYERS layers -> its handle, 0 on failure"
+   every level and LAYERS layers, with explicit VkImageViewUsageCreateInfo USAGE (default SAMPLED_BIT)
+   -> its handle, 0 on failure"
   (declare (type vk-arena a) (type (unsigned-byte 64) device image) (type u32 format view-type swizzle aspect)
-           (type u32 levels layers))
+           (type u32 levels layers usage))
   (let ((info (vk-alloc a VkImageViewCreateInfo))
-        (vu (if (vk-srgb-format-p format) (vk-alloc a VkImageViewUsageCreateInfo) 0))
+        (vu (if (/= usage 0) (vk-alloc a VkImageViewUsageCreateInfo) 0))
         (out (vk-alloc a VkImageView)))
     (declare (type (unsigned-byte 64) info vu out))
     (when (= (vka-overflow a) 1)
       (return-from vk-emit-image-view 0))
     (unless (= vu 0)
-      (vk-set a VkImageViewUsageCreateInfo vu
-              :usage (logior (vk-value VK_IMAGE_USAGE_SAMPLED_BIT)
-                             (vk-value VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
-                             (vk-value VK_IMAGE_USAGE_TRANSFER_DST_BIT))))
+      (vk-set a VkImageViewUsageCreateInfo vu :usage usage))
     (vk-set a VkImageViewCreateInfo info
             :p-next vu
             :image image :view-type view-type :format format
