@@ -15,6 +15,7 @@
 #include "dx12_priv.h"
 #include "../common/async_submit.h"
 #include "../common/gpu_slab.h"
+#include "../common/gpu_timeline.h"
 #include "../common/pso_save.h"
 #include "../common/present_limits.h"
 #include "../common/present_row.h"
@@ -176,6 +177,8 @@ static struct {
 	ID3D12Fence *fence;
 	HANDLE fence_event;
 	uint64_t next_fence_val;
+	struct gpu_timeline tl;
+	struct gpu_defer_ring defer_ring;
 	uint64_t slot_fence_val[PRESENT_DX_SLOTS];
 	uint64_t slot_submit_seq[PRESENT_DX_SLOTS];
 	struct async_submit submit_q;
@@ -718,6 +721,15 @@ do_placed:
 	return hr;
 }
 
+static void dx12p_defer_free_cb(void *ctx, const struct gpu_defer_entry *e)
+{
+	(void)ctx;
+	if (!e || !e->p0)
+		return;
+	if (e->kind == 1u)
+		ID3D12Resource_Release((ID3D12Resource *)e->p0);
+}
+
 static void drain_retire(uint32_t s)
 {
 	uint32_t i;
@@ -725,6 +737,7 @@ static void drain_retire(uint32_t s)
 	for (i = 0; i < P.nretire[s]; i++)
 		res_pool_put_locked(&P.retire[s][i]);
 	P.nretire[s] = 0;
+	gpu_defer_reclaim(&P.defer_ring, gpu_timeline_completed(&P.tl), dx12p_defer_free_cb, NULL);
 	CTIL_N(dx12_cmd_unlock)();
 }
 
@@ -760,7 +773,8 @@ static uint64_t dx12_enqueue_cl(ID3D12GraphicsCommandList *cl, uint64_t fence_va
 
 static uint64_t dx12_submit_closed_cl(uint32_t s, int sync_direct)
 {
-	uint64_t val = ++P.next_fence_val;
+	uint64_t val = gpu_timeline_next(&P.tl);
+	P.next_fence_val = val;
 	P.slot_fence_val[s] = val;
 	if (P.wb_pending && P.wb_fence_val == 0)
 		P.wb_fence_val = val;
@@ -786,16 +800,25 @@ static uint64_t dx12_submit_closed_cl(uint32_t s, int sync_direct)
 
 static void wait_fence_value(uint64_t val)
 {
+	uint64_t completed;
 	if (!P.fence || val == 0)
 		return;
-	if (ID3D12Fence_GetCompletedValue(P.fence) < val) {
+	if (gpu_timeline_is_done(&P.tl, val))
+		return;
+	completed = ID3D12Fence_GetCompletedValue(P.fence);
+	gpu_timeline_note_completed(&P.tl, completed);
+	if (completed < val) {
 		if (async_submit_drain(&P.submit_q) != 0) {
 			CTIL_N(dx12_poll_debug_messages)("CommandQueue::Signal");
 			return;
 		}
-		if (ID3D12Fence_GetCompletedValue(P.fence) < val) {
-			if (SUCCEEDED(ID3D12Fence_SetEventOnCompletion(P.fence, val, P.fence_event)))
+		completed = ID3D12Fence_GetCompletedValue(P.fence);
+		gpu_timeline_note_completed(&P.tl, completed);
+		if (completed < val) {
+			if (SUCCEEDED(ID3D12Fence_SetEventOnCompletion(P.fence, val, P.fence_event))) {
 				WaitForSingleObject(P.fence_event, INFINITE);
+				gpu_timeline_note_wait(&P.tl, val);
+			}
 		}
 	}
 }
@@ -1420,7 +1443,8 @@ static void dx12p_drain_queue(void)
 {
 	CTIL_N(host_dx12p_wait)();
 	if (P.queue && P.fence) {
-		uint64_t sig = ++P.next_fence_val;
+		uint64_t sig = gpu_timeline_next(&P.tl);
+		P.next_fence_val = sig;
 		if (SUCCEEDED(ID3D12CommandQueue_Signal(P.queue, P.fence, sig)))
 			wait_fence_value(sig);
 	}
@@ -1939,7 +1963,7 @@ static void probe_d24_wb_format(void)
 
 	lists[0] = (ID3D12CommandList *)P.cl;
 	ID3D12CommandQueue_ExecuteCommandLists(P.queue, 1, lists);
-	P.next_fence_val++;
+	P.next_fence_val = gpu_timeline_next(&P.tl);
 	if (SUCCEEDED(ID3D12CommandQueue_Signal(P.queue, P.fence, P.next_fence_val)))
 		wait_fence_value(P.next_fence_val);
 
@@ -2097,6 +2121,8 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 		CTIL_N(host_dx12p_close)();
 		return -1;
 	}
+	gpu_timeline_init(&P.tl);
+	gpu_defer_init(&P.defer_ring);
 	P.fence_event = CreateEventA(NULL, FALSE, FALSE, NULL);
 	if (!P.fence_event) {
 		CTIL_N(host_dx12p_close)();
@@ -2300,6 +2326,11 @@ void CTIL_N(host_dx12p_close)(void)
 		P.retire[i] = NULL;
 		P.capretire[i] = 0;
 	}
+	if (CTIL_N(setting)("DX12P_TIMELINE_STATS"))
+		fprintf(stderr, "dx12p: timeline tickets=%llu waits=%llu wait_skips=%llu defer_reclaimed=%llu\n",
+			(unsigned long long)P.tl.next_ticket, (unsigned long long)P.tl.waits,
+			(unsigned long long)P.tl.wait_skips, (unsigned long long)P.defer_ring.reclaimed_total);
+	gpu_defer_destroy(&P.defer_ring, dx12p_defer_free_cb, NULL);
 	drain_res_pool();
 	for (i = 0; i < P.nimg; i++) {
 		if (P.img[i].res) {
@@ -6078,7 +6109,8 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 				s = P.slot;
 				if (P.slot_submit_seq[s] == 0 && P.slot_fence_val[s] > 0 && P.fence) {
 					uint64_t completed = ID3D12Fence_GetCompletedValue(P.fence);
-					if (completed != UINT64_MAX && completed >= P.slot_fence_val[s]) {
+					if (gpu_timeline_note_completed(&P.tl, completed) &&
+					    completed >= P.slot_fence_val[s]) {
 						P.slot_fence_val[s] = 0;
 						drain_retire(s);
 					}
@@ -6215,7 +6247,8 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 			return -1;
 		}
 		(void)lists;
-		val = ++P.next_fence_val;
+		val = gpu_timeline_next(&P.tl);
+		P.next_fence_val = val;
 		P.slot_submit_seq[s] = dx12_enqueue_cl(P.cl, val);
 		P.slot_fence_val[s] = val;
 		if (P.wb_pending && P.wb_fence_val == 0)
@@ -6249,7 +6282,8 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 				return -1;
 			}
 			(void)lists;
-			val = ++P.next_fence_val;
+			val = gpu_timeline_next(&P.tl);
+			P.next_fence_val = val;
 			P.slot_submit_seq[s] = dx12_enqueue_cl(P.cl, val);
 			P.slot_fence_val[s] = val;
 			if (P.wb_pending && P.wb_fence_val == 0)
@@ -6304,7 +6338,8 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 	}
 
 	(void)lists;
-	val = ++P.next_fence_val;
+	val = gpu_timeline_next(&P.tl);
+	P.next_fence_val = val;
 	P.slot_submit_seq[s] = dx12_enqueue_cl(P.cl, val);
 	P.slot_fence_val[s] = val;
 	if (P.wb_pending && P.wb_fence_val == 0)

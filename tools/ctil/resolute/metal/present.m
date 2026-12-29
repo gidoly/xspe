@@ -17,6 +17,7 @@
 
 #import "metal_priv.h"
 #include "../common/present_limits.h"
+#include "../common/gpu_timeline.h"
 #include "../common/present_row.h"
 #include "../common/async_submit.h"
 #include "../common/setting.h" /* --mtl-capture: the platform's store */
@@ -94,6 +95,8 @@ static struct {
 	struct async_submit submit_q;
 	id<MTLSharedEvent> shared_event;
 	uint64_t next_fence_val;
+	struct gpu_timeline tl;
+	struct gpu_defer_ring defer_ring;
 	dispatch_semaphore_t frame_sem;
 	uint32_t slot;
 	int frame_recording;
@@ -396,6 +399,8 @@ int32_t CTIL_N(host_mtlp_open)(uint32_t width, uint32_t height, uint32_t mode)
 		CTIL_N(host_mtlp_close)();
 		return -1;
 	}
+	gpu_timeline_init(&P.tl);
+	gpu_defer_init(&P.defer_ring);
 	if (make_upload_ring() != 0) {
 		[pool drain];
 		CTIL_N(host_mtlp_close)();
@@ -430,6 +435,8 @@ int32_t CTIL_N(host_mtlp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	return 0;
 }
 
+static void mtlp_defer_free_cb(void *ctx, const struct gpu_defer_entry *e);
+
 void CTIL_N(host_mtlp_close)(void)
 {
 	uint32_t i;
@@ -446,6 +453,9 @@ void CTIL_N(host_mtlp_close)(void)
 		[P.binary_archive release];
 		P.binary_archive = nil;
 	}
+	if (P.open && P.shared_event && P.next_fence_val > 0)
+		CTIL_N(host_mtlp_wait)();
+	gpu_defer_destroy(&P.defer_ring, mtlp_defer_free_cb, NULL);
 	for (i = 0; i < P.nimg; i++) {
 		if (P.img[i].tex) {
 			if (!P.img[i].memoryless)
@@ -696,12 +706,50 @@ uint64_t CTIL_N(host_mtlp_image_handle)(uint32_t image)
 	return (uint64_t)(uintptr_t)P.img[image - 1].tex;
 }
 
+static void mtlp_defer_free_cb(void *ctx, const struct gpu_defer_entry *e)
+{
+	(void)ctx;
+	if (!e || !e->p0)
+		return;
+	if (e->kind == 1u) {
+		id<MTLTexture> tex = (id<MTLTexture>)e->p0;
+		if (!e->flags)
+			residency_remove(tex);
+		[tex release];
+	}
+}
+
+static void mtlp_reclaim_deferred(void)
+{
+	if (P.shared_event)
+		gpu_timeline_note_completed(&P.tl, P.shared_event.signaledValue);
+	gpu_defer_reclaim(&P.defer_ring, gpu_timeline_completed(&P.tl), mtlp_defer_free_cb, NULL);
+}
+
 void CTIL_N(host_mtlp_image_free)(uint32_t image)
 {
+	uint64_t ticket;
 	if (image == 0 || image > P.nimg || !P.img[image - 1].tex)
 		return;
 	struct mtlp_target *t = &P.img[image - 1];
-	CTIL_N(host_mtlp_wait)();
+	mtlp_reclaim_deferred();
+	ticket = gpu_timeline_defer_ticket(&P.tl, P.frame_recording);
+	if (gpu_timeline_is_done(&P.tl, ticket)) {
+		if (!t->memoryless)
+			residency_remove(t->tex);
+		[t->tex release];
+		memset(t, 0, sizeof *t);
+		return;
+	}
+	if (gpu_defer_push(&P.defer_ring, ticket, 1u, (uint32_t)(t->memoryless ? 1u : 0u),
+			   0u, 0u, (void *)t->tex) == 0) {
+		memset(t, 0, sizeof *t);
+		return;
+	}
+	if (P.frame_recording)
+		CTIL_N(host_mtlp_flush)();
+	else
+		CTIL_N(host_mtlp_wait)();
 	if (!t->memoryless)
 		residency_remove(t->tex);
 	[t->tex release];
@@ -873,8 +921,15 @@ uint64_t CTIL_N(host_mtlp_frame_begin)(void)
 		P.slot_submit_seq[P.slot] = 0;
 	}
 	dispatch_semaphore_wait(P.frame_sem, DISPATCH_TIME_FOREVER);
-	if (P.slot_fence_val[P.slot] > 0)
-		[P.shared_event waitUntilSignaledValue:P.slot_fence_val[P.slot] timeoutMS:UINT64_MAX];
+	if (P.slot_fence_val[P.slot] > 0) {
+		uint64_t val = P.slot_fence_val[P.slot];
+		if (!gpu_timeline_is_done(&P.tl, val)) {
+			[P.shared_event waitUntilSignaledValue:val timeoutMS:UINT64_MAX];
+			gpu_timeline_note_wait(&P.tl, val);
+		}
+		P.slot_fence_val[P.slot] = 0;
+	}
+	mtlp_reclaim_deferred();
 	[P.alloc[P.slot] reset];
 	[P.cb[P.slot] beginCommandBufferWithAllocator:P.alloc[P.slot]];
 	/* MTL4CommandBuffer resets residency bindings on beginCommandBufferWithAllocator: [MTLSDK]. */
@@ -1008,7 +1063,8 @@ int32_t CTIL_N(host_mtlp_frame_end)(uint32_t image)
 	}
 
 	[cb endCommandBuffer];
-	uint64_t val = ++P.next_fence_val;
+	uint64_t val = gpu_timeline_next(&P.tl);
+	P.next_fence_val = val;
 	struct async_submit_job job;
 	memset(&job, 0, sizeof job);
 	job.u[0] = val;
@@ -1034,7 +1090,14 @@ void CTIL_N(host_mtlp_wait)(void)
 	async_submit_drain(&P.submit_q);
 	if (P.next_fence_val == 0)
 		return;
-	[P.shared_event waitUntilSignaledValue:P.next_fence_val timeoutMS:UINT64_MAX];
+	if (!gpu_timeline_is_done(&P.tl, P.next_fence_val)) {
+		[P.shared_event waitUntilSignaledValue:P.next_fence_val timeoutMS:UINT64_MAX];
+		gpu_timeline_note_wait(&P.tl, P.next_fence_val);
+	}
+	if (!P.frame_recording)
+		gpu_defer_drain_all(&P.defer_ring, mtlp_defer_free_cb, NULL);
+	else
+		mtlp_reclaim_deferred();
 }
 
 void CTIL_N(host_mtlp_flush)(void)

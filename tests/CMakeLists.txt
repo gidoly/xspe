@@ -2329,6 +2329,10 @@ add_test(NAME gpu_slab
     COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
         -DTESTS=${xspe_tests} -P ${xspe_tests}/core/gpu_slab.cmake)
+add_test(NAME gpu_timeline
+    COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+        -DTESTS=${xspe_tests} -P ${xspe_tests}/core/gpu_timeline.cmake)
 xspe_lower_test(accesscost ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${xspe_tests}/core/accesscost.lisp)
 # Data-Oriented cons pools (#5939) and zero-cost lowerable Lisp idioms (#5940): behaviour and emitted C99 check
 xspe_lower_test(dod_idioms ${XSPE_CORE} ${XSPE_CORE_DOD} ${CMAKE_CURRENT_SOURCE_DIR}/lower/dod_idioms.lisp)

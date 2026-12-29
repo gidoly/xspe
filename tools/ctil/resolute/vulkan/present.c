@@ -99,6 +99,7 @@
 #include "capacity.h"
 #include "../common/present_limits.h"
 #include "../common/gpu_slab.h"
+#include "../common/gpu_timeline.h"
 
 /* The paths of optional extensions compiled in: in a baked build those vklimits.h's constants allow (the build's
    device or profile has them), in a dynamic build (KIT_VK_DYNAMIC: vklimits.h's names read the run's device,
@@ -289,6 +290,10 @@ static struct {
 	VkCommandBuffer cb[FRAMES_IN_FLIGHT];
 	VkFence fence[FRAMES_IN_FLIGHT];
 	VkFence one_shot_fence;
+	VkSemaphore timeline_sem;
+	int has_timeline;
+	struct gpu_timeline tl;
+	uint64_t slot_ticket[FRAMES_IN_FLIGHT];
 	int recording, submitted[FRAMES_IN_FLIGHT];
 	uint64_t slot_submit_seq[FRAMES_IN_FLIGHT];
 	int slot_submit_ok[FRAMES_IN_FLIGHT];
@@ -395,13 +400,8 @@ static struct {
 	uint32_t rt_pool_n;
 	uint64_t rt_pool_bytes;
 	struct gpu_slab_pool img_slabs;
-	/* image views and samplers freed while a frame is recording or in flight */
-	VkImageView *retire_views[FRAMES_IN_FLIGHT];
-	uint32_t nretire_views[FRAMES_IN_FLIGHT], cap_retire_views[FRAMES_IN_FLIGHT];
-	VkSampler *retire_samplers[FRAMES_IN_FLIGHT];
-	uint32_t nretire_samplers[FRAMES_IN_FLIGHT], cap_retire_samplers[FRAMES_IN_FLIGHT];
-	struct { VkBuffer buf; VkDeviceMemory mem; } *retire_so[FRAMES_IN_FLIGHT];
-	uint32_t nretire_so[FRAMES_IN_FLIGHT], cap_retire_so[FRAMES_IN_FLIGHT];
+	/* timeline-gated deferred destruction ring (image views, samplers, stream-out buffers) */
+	struct gpu_defer_ring defer_ring;
 	/* textures: the write-back buffer, the texture set layout */
 	VkBuffer wb_buf;
 	VkDeviceMemory wb_mem;
@@ -1326,27 +1326,48 @@ static void rt_pool_put(struct target *rt)
 	memset(rt, 0, sizeof *rt);
 }
 
+enum {
+	VKP_DEFER_VIEW = 1u,
+	VKP_DEFER_SAMPLER = 2u,
+	VKP_DEFER_SO_BUF = 3u
+};
+
+static void vkp_defer_free_cb(void *ctx, const struct gpu_defer_entry *e)
+{
+	(void)ctx;
+	if (!P.dev || !e)
+		return;
+	if (e->kind == VKP_DEFER_VIEW) {
+		if (e->u0)
+			vkDestroyImageView(P.dev, (VkImageView)(uintptr_t)e->u0, NULL);
+	} else if (e->kind == VKP_DEFER_SAMPLER) {
+		if (e->u0)
+			vkDestroySampler(P.dev, (VkSampler)(uintptr_t)e->u0, NULL);
+	} else if (e->kind == VKP_DEFER_SO_BUF) {
+		if (e->u0)
+			vkDestroyBuffer(P.dev, (VkBuffer)(uintptr_t)e->u0, NULL);
+		if (e->u1)
+			vkFreeMemory(P.dev, (VkDeviceMemory)(uintptr_t)e->u1, NULL);
+	}
+}
+
+static void vkp_reclaim_deferred(void)
+{
+	if (P.has_timeline && P.timeline_sem) {
+		uint64_t done = 0;
+		if (vkGetSemaphoreCounterValue(P.dev, P.timeline_sem, &done) == VK_SUCCESS)
+			gpu_timeline_note_completed(&P.tl, done);
+	}
+	gpu_defer_reclaim(&P.defer_ring, gpu_timeline_completed(&P.tl), vkp_defer_free_cb, NULL);
+}
+
 static void drain_retire(uint32_t s)
 {
 	uint32_t i;
 	for (i = 0; i < P.nretire[s]; i++)
 		rt_pool_put(&P.retire[s][i]);
 	P.nretire[s] = 0;
-	for (i = 0; i < P.nretire_views[s]; i++)
-		if (P.retire_views[s][i])
-			vkDestroyImageView(P.dev, P.retire_views[s][i], NULL);
-	P.nretire_views[s] = 0;
-	for (i = 0; i < P.nretire_samplers[s]; i++)
-		if (P.retire_samplers[s][i])
-			vkDestroySampler(P.dev, P.retire_samplers[s][i], NULL);
-	P.nretire_samplers[s] = 0;
-	for (i = 0; i < P.nretire_so[s]; i++) {
-		if (P.retire_so[s][i].buf)
-			vkDestroyBuffer(P.dev, P.retire_so[s][i].buf, NULL);
-		if (P.retire_so[s][i].mem)
-			vkFreeMemory(P.dev, P.retire_so[s][i].mem, NULL);
-	}
-	P.nretire_so[s] = 0;
+	vkp_reclaim_deferred();
 }
 
 static uint32_t active_retire_slot(void)
@@ -1362,54 +1383,50 @@ static uint32_t active_retire_slot(void)
 
 static void retire_or_destroy_image_view(VkDevice dev, VkImageView v, const VkAllocationCallbacks *alloc)
 {
-	uint32_t s;
+	uint64_t ticket;
 	if (!v)
 		return;
 	if (!P.open || dev != P.dev || alloc || (!P.recording && !P.submitted[0] && !P.submitted[1])) {
 		vkDestroyImageView(dev, v, alloc);
 		return;
 	}
-	s = active_retire_slot();
-	if (P.nretire_views[s] == P.cap_retire_views[s]) {
-		uint32_t ncap = P.cap_retire_views[s] ? P.cap_retire_views[s] * 2u : 64u;
-		VkImageView *np = (VkImageView *)realloc(P.retire_views[s], (size_t)ncap * sizeof *np);
-		if (!np) {
+	ticket = gpu_timeline_defer_ticket(&P.tl, P.recording);
+	if (gpu_defer_push(&P.defer_ring, ticket, VKP_DEFER_VIEW, 0u, (uint64_t)(uintptr_t)v, 0u, NULL) != 0) {
+		vkp_reclaim_deferred();
+		if (gpu_defer_push(&P.defer_ring, ticket, VKP_DEFER_VIEW, 0u, (uint64_t)(uintptr_t)v, 0u, NULL) != 0) {
+			if (P.recording)
+				CTIL_N(host_vkp_flush)();
 			device_wait_idle();
 			drain_retire(0);
 			drain_retire(1);
+			gpu_defer_drain_all(&P.defer_ring, vkp_defer_free_cb, NULL);
 			vkDestroyImageView(dev, v, alloc);
-			return;
 		}
-		P.retire_views[s] = np;
-		P.cap_retire_views[s] = ncap;
 	}
-	P.retire_views[s][P.nretire_views[s]++] = v;
 }
 
 static void retire_or_destroy_sampler(VkDevice dev, VkSampler smp, const VkAllocationCallbacks *alloc)
 {
-	uint32_t s;
+	uint64_t ticket;
 	if (!smp)
 		return;
 	if (!P.open || dev != P.dev || alloc || (!P.recording && !P.submitted[0] && !P.submitted[1])) {
 		vkDestroySampler(dev, smp, alloc);
 		return;
 	}
-	s = active_retire_slot();
-	if (P.nretire_samplers[s] == P.cap_retire_samplers[s]) {
-		uint32_t ncap = P.cap_retire_samplers[s] ? P.cap_retire_samplers[s] * 2u : 64u;
-		VkSampler *np = (VkSampler *)realloc(P.retire_samplers[s], (size_t)ncap * sizeof *np);
-		if (!np) {
+	ticket = gpu_timeline_defer_ticket(&P.tl, P.recording);
+	if (gpu_defer_push(&P.defer_ring, ticket, VKP_DEFER_SAMPLER, 0u, (uint64_t)(uintptr_t)smp, 0u, NULL) != 0) {
+		vkp_reclaim_deferred();
+		if (gpu_defer_push(&P.defer_ring, ticket, VKP_DEFER_SAMPLER, 0u, (uint64_t)(uintptr_t)smp, 0u, NULL) != 0) {
+			if (P.recording)
+				CTIL_N(host_vkp_flush)();
 			device_wait_idle();
 			drain_retire(0);
 			drain_retire(1);
+			gpu_defer_drain_all(&P.defer_ring, vkp_defer_free_cb, NULL);
 			vkDestroySampler(dev, smp, alloc);
-			return;
 		}
-		P.retire_samplers[s] = np;
-		P.cap_retire_samplers[s] = ncap;
 	}
-	P.retire_samplers[s][P.nretire_samplers[s]++] = smp;
 }
 
 static uint64_t hash_rgb(const uint8_t *p, uint32_t pixels);
@@ -1541,11 +1558,83 @@ static VkResult queue_submit(const VkSubmitInfo *si, VkFence fence)
 	return r;
 }
 
+static VkResult vkp_submit_slot(uint32_t s, const VkSubmitInfo *base_si, uint64_t ticket)
+{
+	VkSubmitInfo si;
+	VkTimelineSemaphoreSubmitInfo tsi;
+	VkSemaphore sig_sems[CTIL_WIN_N + 1];
+	uint64_t sig_vals[CTIL_WIN_N + 1];
+	uint32_t i, nsig;
+	if (!P.has_timeline || !P.timeline_sem || ticket == 0)
+		return queue_submit(base_si, P.fence[s]);
+	si = *base_si;
+	nsig = si.signalSemaphoreCount;
+	if (nsig > CTIL_WIN_N)
+		nsig = CTIL_WIN_N;
+	for (i = 0; i < nsig; i++) {
+		sig_sems[i] = si.pSignalSemaphores[i];
+		sig_vals[i] = 0; /* binary signal semaphores use dummy 0 value per Vulkan spec */
+	}
+	sig_sems[nsig] = P.timeline_sem;
+	sig_vals[nsig] = ticket;
+	nsig++;
+	memset(&tsi, 0, sizeof tsi);
+	tsi.sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO;
+	tsi.pNext = si.pNext;
+	tsi.waitSemaphoreValueCount = 0;
+	tsi.pWaitSemaphoreValues = NULL;
+	tsi.signalSemaphoreValueCount = nsig;
+	tsi.pSignalSemaphoreValues = sig_vals;
+	si.pNext = &tsi;
+	si.signalSemaphoreCount = nsig;
+	si.pSignalSemaphores = sig_sems;
+	return queue_submit(&si, VK_NULL_HANDLE);
+}
+
+static int vkp_wait_slot_done(uint32_t s)
+{
+	uint64_t ticket = P.slot_ticket[s];
+	if (!P.has_timeline || !P.timeline_sem) {
+		int ok = (vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX) == VK_SUCCESS);
+		if (ok) {
+			vkResetFences(P.dev, 1, &P.fence[s]);
+			gpu_timeline_note_wait(&P.tl, ticket);
+		}
+		P.slot_ticket[s] = 0;
+		return ok;
+	}
+	if (ticket == 0)
+		return 1;
+	if (!gpu_timeline_is_done(&P.tl, ticket)) {
+		uint64_t done = 0;
+		if (vkGetSemaphoreCounterValue(P.dev, P.timeline_sem, &done) == VK_SUCCESS)
+			gpu_timeline_note_completed(&P.tl, done);
+		if (!gpu_timeline_is_done(&P.tl, ticket)) {
+			VkSemaphoreWaitInfo wi;
+			VkResult wr;
+			memset(&wi, 0, sizeof wi);
+			wi.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
+			wi.semaphoreCount = 1;
+			wi.pSemaphores = &P.timeline_sem;
+			wi.pValues = &ticket;
+			wr = vkWaitSemaphores(P.dev, &wi, UINT64_MAX);
+			if (wr != VK_SUCCESS) {
+				P.slot_ticket[s] = 0;
+				return 0;
+			}
+			gpu_timeline_note_wait(&P.tl, ticket);
+		}
+	}
+	P.slot_ticket[s] = 0;
+	return 1;
+}
+
 static int vkp_submit_worker(void *ctx, const struct async_submit_job *job)
 {
 	uint32_t s = (uint32_t)job->u[0];
 	int notify_shower = (int)job->u[1];
 	uint64_t t_end = job->u[2];
+	uint64_t ticket = job->u[3];
 	VkSubmitInfo si;
 	VkResult r;
 	(void)ctx;
@@ -1553,7 +1642,7 @@ static int vkp_submit_worker(void *ctx, const struct async_submit_job *job)
 	si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 	si.commandBufferCount = 1;
 	si.pCommandBuffers = &P.cb[s];
-	r = queue_submit(&si, P.fence[s]);
+	r = vkp_submit_slot(s, &si, ticket);
 	if (s < FRAMES_IN_FLIGHT)
 		P.slot_submit_ok[s] = (r == VK_SUCCESS) ? 1 : 0;
 	if (r != VK_SUCCESS) {
@@ -1575,10 +1664,13 @@ static int vkp_submit_worker(void *ctx, const struct async_submit_job *job)
 static int vkp_enqueue_slot(uint32_t s, int notify_shower, uint64_t t_end)
 {
 	struct async_submit_job job;
+	uint64_t ticket = gpu_timeline_next(&P.tl);
 	memset(&job, 0, sizeof job);
 	job.u[0] = s;
 	job.u[1] = (uint64_t)(notify_shower ? 1u : 0u);
 	job.u[2] = t_end;
+	job.u[3] = ticket;
+	P.slot_ticket[s] = ticket;
 	P.slot_submit_ok[s] = 0;
 	P.slot_submit_seq[s] = async_submit_push(&P.submit_q, &job);
 	if (!P.submit_q.running)
@@ -1599,11 +1691,10 @@ static int vkp_wait_slot_submit(uint32_t s)
 static void vkp_retire_submitted_slot(uint32_t s)
 {
 	int submit_ok = vkp_wait_slot_submit(s);
-	if (submit_ok) {
-		submit_ok = (vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX) == VK_SUCCESS);
-		if (submit_ok)
-			vkResetFences(P.dev, 1, &P.fence[s]);
-	}
+	if (submit_ok)
+		submit_ok = vkp_wait_slot_done(s);
+	else
+		P.slot_ticket[s] = 0;
 	P.submitted[s] = 0;
 	slot_done(s, submit_ok);
 }
@@ -1613,12 +1704,10 @@ static void vkp_retire_failed_enqueue(uint32_t s)
 	int submit_ok = 0;
 	if (P.slot_submit_seq[s] > 0) {
 		submit_ok = vkp_wait_slot_submit(s);
-		if (submit_ok) {
-			submit_ok = (vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX) == VK_SUCCESS);
-			if (submit_ok)
-				vkResetFences(P.dev, 1, &P.fence[s]);
-		}
+		if (submit_ok)
+			submit_ok = vkp_wait_slot_done(s);
 	}
+	P.slot_ticket[s] = 0;
 	P.submitted[s] = 0;
 	slot_done(s, submit_ok);
 }
@@ -2597,6 +2686,8 @@ static int make_device(void)
 	f12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
 	f12.pNext = &f13;
 	f12.separateDepthStencilLayouts = VK_TRUE;
+	f12.timelineSemaphore = has12.timelineSemaphore;
+	P.has_timeline = (has12.timelineSemaphore == VK_TRUE) ? 1 : 0;
 	memset(&f2, 0, sizeof f2);
 	f2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
 	f2.pNext = &f12;
@@ -3504,6 +3595,8 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
 	ai.commandBufferCount = FRAMES_IN_FLIGHT;
 	vkAllocateCommandBuffers(P.dev, &ai, P.cb);
+	gpu_timeline_init(&P.tl);
+	gpu_defer_init(&P.defer_ring);
 	memset(&fi, 0, sizeof fi);
 	fi.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
 	{
@@ -3517,10 +3610,26 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 			vkCreateFence(P.dev, &fi, NULL, &P.fence[s]);
 			P.slot_submit_seq[s] = 0;
 			P.slot_submit_ok[s] = 0;
+			P.slot_ticket[s] = 0;
 			if (vkCreateQueryPool(P.dev, &qi, NULL, &P.qpool[s]) == VK_SUCCESS)
 				P.q_dirty[s] = 1;
 		}
 		vkCreateFence(P.dev, &fi, NULL, &P.one_shot_fence);
+		if (P.has_timeline) {
+			VkSemaphoreTypeCreateInfo stci;
+			VkSemaphoreCreateInfo sci;
+			memset(&stci, 0, sizeof stci);
+			stci.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
+			stci.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+			stci.initialValue = 0;
+			memset(&sci, 0, sizeof sci);
+			sci.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+			sci.pNext = &stci;
+			if (vkCreateSemaphore(P.dev, &sci, NULL, &P.timeline_sem) != VK_SUCCESS) {
+				P.timeline_sem = VK_NULL_HANDLE;
+				P.has_timeline = 0;
+			}
+		}
 	}
 	gpu_slab_pool_init(&P.img_slabs, GPU_SLAB_DEFAULT_SIZE, GPU_SLAB_MAX_ALLOC);
 	if (make_upload())
@@ -3741,13 +3850,13 @@ void CTIL_N(host_vkp_close)(void)
 		free(P.retire[i]);
 		P.retire[i] = NULL;
 		P.capretire[i] = 0;
-		free(P.retire_views[i]);
-		free(P.retire_samplers[i]);
-		P.retire_views[i] = NULL;
-		P.retire_samplers[i] = NULL;
-		P.cap_retire_views[i] = 0;
-		P.cap_retire_samplers[i] = 0;
 	}
+	gpu_defer_drain_all(&P.defer_ring, vkp_defer_free_cb, NULL);
+	if (CTIL_N(setting)("VKP_TIMELINE_STATS"))
+		fprintf(stderr, "vkp: timeline=%d tickets=%llu waits=%llu wait_skips=%llu defer_reclaimed=%llu\n",
+			P.has_timeline, (unsigned long long)P.tl.next_ticket, (unsigned long long)P.tl.waits,
+			(unsigned long long)P.tl.wait_skips, (unsigned long long)P.defer_ring.reclaimed_total);
+	gpu_defer_destroy(&P.defer_ring, vkp_defer_free_cb, NULL);
 	for (i = 0; i < P.rt_pool_n; i++)
 		destroy_image(&P.rt_pool[i]);
 	P.rt_pool_n = 0;
@@ -3822,12 +3931,6 @@ void CTIL_N(host_vkp_close)(void)
 		vkDestroyDescriptorSetLayout(P.dev, P.raster_set_layout, NULL);
 	}
 	vkDestroyPipelineLayout(P.dev, P.layout, NULL);
-	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
-		drain_retire(i);
-		free(P.retire_so[i]);
-		P.retire_so[i] = NULL;
-		P.cap_retire_so[i] = 0;
-	}
 	for (i = 0; i < PRESENT_SO_BUFS; i++)
 		if (P.so_bufs[i].buf) {
 			vkDestroyBuffer(P.dev, P.so_bufs[i].buf, NULL);
@@ -3866,6 +3969,11 @@ void CTIL_N(host_vkp_close)(void)
 	}
 	if (P.one_shot_fence)
 		vkDestroyFence(P.dev, P.one_shot_fence, NULL);
+	if (P.timeline_sem) {
+		vkDestroySemaphore(P.dev, P.timeline_sem, NULL);
+		P.timeline_sem = VK_NULL_HANDLE;
+	}
+	P.has_timeline = 0;
 	vkDestroyCommandPool(P.dev, P.pool, NULL);
 #if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
 	if (P.window) {
@@ -5630,8 +5738,12 @@ static VkResult frame_present_direct(VkCommandBuffer cb, struct target *src, uin
 	si->pSignalSemaphores = sigs;
 	{
 		uint64_t t0 = hf_ns();
+		uint64_t ticket = gpu_timeline_next(&P.tl);
 		async_submit_drain(&P.submit_q);
-		r = queue_submit(si, P.fence[s]);
+		P.slot_ticket[s] = ticket;
+		r = vkp_submit_slot(s, si, ticket);
+		if (r != VK_SUCCESS)
+			P.slot_ticket[s] = 0;
 		cs_add(CS_SUBMIT, t0);
 	}
 	if (r != VK_SUCCESS || n == 0)
@@ -5986,7 +6098,13 @@ static VkResult frame_present_dmabuf(VkCommandBuffer cb, struct target *src, uin
 	si->signalSemaphoreCount = nshow;
 	si->pSignalSemaphores = nshow ? sigs : NULL;
 	async_submit_drain(&P.submit_q);
-	r = queue_submit(si, P.fence[s]);
+	{
+		uint64_t ticket = gpu_timeline_next(&P.tl);
+		P.slot_ticket[s] = ticket;
+		r = vkp_submit_slot(s, si, ticket);
+		if (r != VK_SUCCESS)
+			P.slot_ticket[s] = 0;
+	}
 	if (r != VK_SUCCESS)
 		return r;
 	for (w = 0; w < nshow; w++) {
@@ -6001,7 +6119,10 @@ static VkResult frame_present_dmabuf(VkCommandBuffer cb, struct target *src, uin
 		}
 	}
 	if (any_pic) {
-		vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX);
+		if (P.has_timeline)
+			vkp_wait_slot_done(s);
+		else
+			vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX);
 		for (w = 0; w < CTIL_WIN_N; w++) {
 			struct swin *sw = &P.win[w];
 			uint32_t *dst;
@@ -6152,8 +6273,12 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 					r = (vkp_enqueue_slot(s, 1, t_end) == 0) ? VK_SUCCESS
 										 : VK_ERROR_DEVICE_LOST;
 				} else {
+					uint64_t ticket = gpu_timeline_next(&P.tl);
 					async_submit_drain(&P.submit_q);
-					r = queue_submit(&si, P.fence[s]);
+					P.slot_ticket[s] = ticket;
+					r = vkp_submit_slot(s, &si, ticket);
+					if (r != VK_SUCCESS)
+						P.slot_ticket[s] = 0;
 					if (r == VK_SUCCESS && P.sched) {
 						/* the frame's table: shown now if an image is free, else at the deadline wait's wakes */
 						P.pending = 1;
@@ -7247,6 +7372,7 @@ void CTIL_N(host_vkp_wait)(void)
 	if (!P.recording) {
 		drain_retire(0);
 		drain_retire(1);
+		gpu_defer_drain_all(&P.defer_ring, vkp_defer_free_cb, NULL);
 	}
 }
 
@@ -8709,24 +8835,24 @@ void CTIL_N(host_vkp_so_buf_free)(uint64_t buf_h)
 			P.so_bufs[i].sz = 0;
 			P.so_last_valid = 0;
 			if (P.recording || P.submitted[0] || P.submitted[1]) {
-				uint32_t s = active_retire_slot();
-				if (P.nretire_so[s] == P.cap_retire_so[s]) {
-					uint32_t ncap = P.cap_retire_so[s] ? P.cap_retire_so[s] * 2u : 16u;
-					void *np = realloc(P.retire_so[s], (size_t)ncap * sizeof *P.retire_so[s]);
-					if (!np) {
+				uint64_t ticket = gpu_timeline_defer_ticket(&P.tl, P.recording);
+				if (gpu_defer_push(&P.defer_ring, ticket, VKP_DEFER_SO_BUF, 0u,
+						   (uint64_t)(uintptr_t)old_buf,
+						   (uint64_t)(uintptr_t)old_mem, NULL) != 0) {
+					vkp_reclaim_deferred();
+					if (gpu_defer_push(&P.defer_ring, ticket, VKP_DEFER_SO_BUF, 0u,
+							   (uint64_t)(uintptr_t)old_buf,
+							   (uint64_t)(uintptr_t)old_mem, NULL) != 0) {
+						if (P.recording)
+							CTIL_N(host_vkp_flush)();
 						device_wait_idle();
 						drain_retire(0);
 						drain_retire(1);
+						gpu_defer_drain_all(&P.defer_ring, vkp_defer_free_cb, NULL);
 						vkDestroyBuffer(P.dev, old_buf, NULL);
 						vkFreeMemory(P.dev, old_mem, NULL);
-						return;
 					}
-					P.retire_so[s] = np;
-					P.cap_retire_so[s] = ncap;
 				}
-				P.retire_so[s][P.nretire_so[s]].buf = old_buf;
-				P.retire_so[s][P.nretire_so[s]].mem = old_mem;
-				P.nretire_so[s]++;
 			} else {
 				vkDestroyBuffer(P.dev, old_buf, NULL);
 				vkFreeMemory(P.dev, old_mem, NULL);

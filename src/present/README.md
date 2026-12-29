@@ -671,3 +671,25 @@ synchronous readback invariants across backends:
    preserve strict FIFO order and monotonic fence values, then submits
    and signals directly on the calling thread, clearing fence tracking
    on submit/signal failure so subsequent waits never hang.
+
+## Monotonic Timeline & Deferred-Free Contract (`gpu_timeline.h`)
+
+Host presenters (`vulkan/present.c`, `dx12/present.c`, `metal/present.m`)
+share a platform-neutral monotonic 64-bit timeline and FIFO deferred-free
+ring (`tools/ctil/resolute/common/gpu_timeline.h`, tested by `gpu_timeline`):
+
+1. **Monotonic submission tickets with cached completion:** Every frame
+   submission issues a monotonic 64-bit ticket (`gpu_timeline_next`) signaled
+   on the backend's native timeline primitive (`VK_SEMAPHORE_TYPE_TIMELINE`
+   with binary-fence fallback on Vulkan, `ID3D12Fence` on DX12,
+   `MTLSharedEvent` on Metal). A monotonic lower-bound completion watermark
+   (`completed_cache`) elides redundant driver waits when a ticket is already
+   known completed, while rejecting corrupt lost-device values (`> next_ticket`).
+2. **Timeline-gated deferred destruction:** Destroyed views, samplers,
+   stream-out buffers, and textures are pushed onto `struct gpu_defer_ring`
+   tagged with `gpu_timeline_defer_ticket(&P.tl, recording)` and reclaimed
+   non-blockingly in FIFO order (`gpu_defer_reclaim`) as completed tickets
+   advance, avoiding `vkDeviceWaitIdle` / `host_mtlp_wait` stalls during
+   rendering. On presenter teardown (`close`), `gpu_defer_destroy` drains all
+   remaining entries after waiting for the GPU to go idle and before
+   destroying the timeline primitive or device.
