@@ -38,3 +38,42 @@
   "Standalone test stub: no-op."
   (declare (type (unsigned-byte 64) address bytes) (ignore address bytes))
   nil)
+
+(defun present-query-room ()
+  "Standalone test stub: query pool always has room."
+  1)
+
+(defun present-query-clear ()
+  "Standalone test stub: no-op."
+  nil)
+
+(defun present-query-count ()
+  "Standalone test stub: zero passing samples."
+  0)
+
+(defun present-query-mark ()
+  "Standalone test stub: no mark allocated."
+  0)
+
+(defun present-query-mark-read (id)
+  "Standalone test stub: zero passing samples."
+  (declare (type (unsigned-byte 32) id) (ignore id))
+  0)
+
+(defun present-query-marks-reset ()
+  "Standalone test stub: no-op."
+  nil)
+
+(defun present-flush (p)
+  "Standalone test stub: no-op."
+  (declare (ignore p))
+  nil)
+
+(defun present-gpu-wait ()
+  "Standalone test stub: no-op."
+  nil)
+
+(defun present-frame (p)
+  "Standalone test stub: no-op."
+  (declare (ignore p))
+  nil)
