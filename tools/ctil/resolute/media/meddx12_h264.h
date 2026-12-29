@@ -95,6 +95,8 @@ struct meddx12_h264_slot {
 	uint32_t crop_x, crop_y;   /* top-left crop offset in pixels */
 	uint8_t color_range;       /* 0 unknown, 1 limited, 2 full */
 	uint8_t color_matrix;      /* VUI matrix_coefficients */
+	uint8_t chroma_loc_present;
+	uint8_t chroma_loc_top;
 };
 
 struct meddx12_h264_pic_work {
@@ -352,12 +354,14 @@ static inline void meddx12_h264_qlists(const uint32_t *present, const int64_t *u
 	for (i = 0; i < n; i++) {
 		int len = i < 6 ? 16 : 64;
 		if (!present[i]) {
-			if (fallback)
-				memcpy(out[i], fallback[i], (size_t)len);
-			else if (i == 0 || i == 3 || i >= 6)
-				meddx12_h264_default_list(i, out[i]);
-			else
+			if (i == 0 || i == 3 || i >= 6) {
+				if (fallback)
+					memcpy(out[i], fallback[i], (size_t)len);
+				else
+					meddx12_h264_default_list(i, out[i]);
+			} else {
 				memcpy(out[i], out[i - 1], (size_t)len);
+			}
 		} else if (use_default[i]) {
 			meddx12_h264_default_list(i, out[i]);
 		} else {
@@ -470,7 +474,9 @@ static inline int meddx12_h264_finish_pic(struct meddx12_h264_ctx *c)
 	pp->bit_depth_luma_minus8 = (uint8_t)sps->bit_depth_luma_minus8;
 	pp->bit_depth_chroma_minus8 = (uint8_t)sps->bit_depth_chroma_minus8;
 	pp->Reserved16Bits = 3;
-	pp->StatusReportFeedbackNumber = ++c->status_num;
+	if (++c->status_num == 0)
+		c->status_num = 1;
+	pp->StatusReportFeedbackNumber = c->status_num;
 
 	for (i = 0; i < 16; i++) {
 		pp->RefFrameList[i] = 0xFFu;
@@ -541,6 +547,8 @@ static inline int meddx12_h264_finish_pic(struct meddx12_h264_ctx *c)
 			c->prev_lsb = cur->top;
 			c->prev_fn_offset = 0;
 		}
+	} else {
+		c->prev_frame_num = sh->frame_num;
 	}
 	cur->out = 1;
 	c->in_pic = 0;
@@ -658,6 +666,20 @@ static inline int meddx12_h264_parse_au(struct meddx12_h264_ctx *c, const uint8_
 
 			if (!c->in_pic) {
 				int sl = -1, i;
+				uint32_t coded_w = w_mbs * 16u;
+				uint32_t coded_h = h_mbs * 16u;
+				uint32_t crop_x = 0u, crop_y = 0u;
+				if (sps->frame_cropping_flag) {
+					if (sps->frame_crop_left_offset > coded_w / 2u ||
+					    sps->frame_crop_top_offset > coded_h / 2u)
+						return -1;
+					crop_x = sps->frame_crop_left_offset * 2u;
+					crop_y = sps->frame_crop_top_offset * 2u;
+				}
+				if (sps->width <= 0 || sps->height <= 0 ||
+				    (uint32_t)sps->width > coded_w - crop_x ||
+				    (uint32_t)sps->height > coded_h - crop_y)
+					return -1;
 				if (c->width_mbs && (c->width_mbs != w_mbs || c->height_mbs != h_mbs)) {
 					for (i = 0; i < MEDDX12_H264_SLOTS; i++)
 						if (c->slot[i].out || c->slot[i].ref)
@@ -688,12 +710,14 @@ static inline int meddx12_h264_parse_au(struct meddx12_h264_ctx *c, const uint8_
 				c->slot[sl].pts = c->next_pts++;
 				c->slot[sl].width = (uint32_t)sps->width;
 				c->slot[sl].height = (uint32_t)sps->height;
-				c->slot[sl].crop_x = sps->frame_cropping_flag ? sps->frame_crop_left_offset * 2u : 0u;
-				c->slot[sl].crop_y = sps->frame_cropping_flag ? sps->frame_crop_top_offset * 2u : 0u;
+				c->slot[sl].crop_x = crop_x;
+				c->slot[sl].crop_y = crop_y;
 				c->slot[sl].color_range = sps->video_signal_type_present_flag
 					? (sps->video_full_range_flag ? 2u : 1u) : 1u;
 				c->slot[sl].color_matrix = sps->colour_description_present_flag
 					? (uint8_t)sps->matrix_coefficients : 2u;
+				c->slot[sl].chroma_loc_present = (uint8_t)(sps->chroma_loc_info_present_flag != 0);
+				c->slot[sl].chroma_loc_top = (uint8_t)sps->chroma_sample_loc_type_top_field;
 				meddx12_h264_poc(c, &sh, nu.nal_ref_idc, &c->slot[sl]);
 			}
 

@@ -93,35 +93,47 @@ static struct meddx12_device_state meddx12_g;
 /* Optional hook for the DX12 presenter to share its active ID3D12Device for zero-copy VIC handoff. */
 void CTIL_N(meddx12_set_device)(void *d3d12_device)
 {
-	if (!meddx12_g.ready && d3d12_device) {
+	if (!meddx12_g.ready) {
 		meddx12_g.dev = (ID3D12Device *)d3d12_device;
 		meddx12_g.owns_dev = 0;
 	}
 }
 
-static void meddx12_wait_fence_obj(ID3D12Fence *f, HANDLE ev, uint64_t target)
+static int meddx12_wait_fence_obj(ID3D12Fence *f, HANDLE ev, uint64_t target)
 {
 	uint64_t cur;
+	HRESULT hr;
+	DWORD wr;
 	if (!f || target == 0)
-		return;
+		return 0;
 	cur = ID3D12Fence_GetCompletedValue(f);
-	if (cur == UINT64_MAX || cur >= target)
-		return;
-	if (SUCCEEDED(ID3D12Fence_SetEventOnCompletion(f, target, ev)))
-		WaitForSingleObject(ev, 5000);
+	if (cur == UINT64_MAX)
+		return -1;
+	if (cur >= target)
+		return 0;
+	hr = ID3D12Fence_SetEventOnCompletion(f, target, ev);
+	if (FAILED(hr))
+		return -1;
+	wr = WaitForSingleObject(ev, 5000);
+	if (wr != WAIT_OBJECT_0)
+		return -1;
+	cur = ID3D12Fence_GetCompletedValue(f);
+	if (cur == UINT64_MAX || cur < target)
+		return -1;
+	return 0;
 }
 
-static void meddx12_wait_fence(uint64_t target)
+static int meddx12_wait_fence(uint64_t target)
 {
-	meddx12_wait_fence_obj(meddx12_g.fence, meddx12_g.fence_ev, target);
+	return meddx12_wait_fence_obj(meddx12_g.fence, meddx12_g.fence_ev, target);
 }
 
 static void meddx12_device_teardown(void)
 {
 	if (meddx12_g.fence && meddx12_g.fence_val)
-		meddx12_wait_fence(meddx12_g.fence_val);
+		(void)meddx12_wait_fence(meddx12_g.fence_val);
 	if (meddx12_g.cp_fence && meddx12_g.cp_fence_val)
-		meddx12_wait_fence_obj(meddx12_g.cp_fence, meddx12_g.cp_fence_ev, meddx12_g.cp_fence_val);
+		(void)meddx12_wait_fence_obj(meddx12_g.cp_fence, meddx12_g.cp_fence_ev, meddx12_g.cp_fence_val);
 	if (meddx12_g.cp_fence_ev) {
 		CloseHandle(meddx12_g.cp_fence_ev);
 		meddx12_g.cp_fence_ev = NULL;
@@ -232,6 +244,21 @@ static int meddx12_device_init(void)
 	return 0;
 }
 
+/* Validate D3D12 Video decode capabilities for Slice 1:
+ * - Tier 2+ is required for independent Texture2D DPB allocations (Tier 1 requires a single Texture2D array).
+ * - REFERENCE_ONLY_ALLOCATIONS_REQUIRED is refused in Slice 1 because VIDEO_DECODE_REFERENCE_ONLY resources
+ *   cannot be used for direct CopyTextureRegion readback or SRV sampling without separate output textures. */
+int CTIL_N(meddx12_support_ok)(uint32_t support_flags, uint32_t decode_tier, uint32_t cfg_flags)
+{
+	if (!(support_flags & D3D12_VIDEO_DECODE_SUPPORT_FLAG_SUPPORTED))
+		return 0;
+	if (decode_tier < (uint32_t)D3D12_VIDEO_DECODE_TIER_2)
+		return 0;
+	if (cfg_flags & (uint32_t)D3D12_VIDEO_DECODE_CONFIGURATION_FLAG_REFERENCE_ONLY_ALLOCATIONS_REQUIRED)
+		return 0;
+	return 1;
+}
+
 static int meddx12_check_profile(const GUID *profile, uint32_t w, uint32_t h,
 				 D3D12_VIDEO_DECODE_CONFIGURATION_FLAGS *cfg_flags)
 {
@@ -248,7 +275,8 @@ static int meddx12_check_profile(const GUID *profile, uint32_t w, uint32_t h,
 	sup.FrameRate.Denominator = 1;
 	hr = ID3D12VideoDevice_CheckFeatureSupport(meddx12_g.vdev, D3D12_FEATURE_VIDEO_DECODE_SUPPORT,
 						   &sup, sizeof sup);
-	if (FAILED(hr) || !(sup.SupportFlags & D3D12_VIDEO_DECODE_SUPPORT_FLAG_SUPPORTED))
+	if (FAILED(hr) || !CTIL_N(meddx12_support_ok)((uint32_t)sup.SupportFlags, (uint32_t)sup.DecodeTier,
+						      (uint32_t)sup.ConfigurationFlags))
 		return -1;
 	if (cfg_flags)
 		*cfg_flags = sup.ConfigurationFlags;
@@ -312,7 +340,7 @@ static void meddx12_free_surfaces(struct meddx12_stream *s)
 {
 	int i;
 	if (meddx12_g.fence && meddx12_g.fence_val)
-		meddx12_wait_fence(meddx12_g.fence_val);
+		(void)meddx12_wait_fence(meddx12_g.fence_val);
 	for (i = 0; i < MEDDX12_H264_SLOTS; i++) {
 		if (s->slot_tex[i]) {
 			ID3D12Resource_Release(s->slot_tex[i]);
@@ -350,8 +378,10 @@ static int meddx12_ensure_bitstream_buf(struct meddx12_stream *s, uint64_t need)
 	HRESULT hr;
 	if (s->bs_buf && s->bs_cap >= need)
 		return 0;
-	if (meddx12_g.fence && meddx12_g.fence_val)
-		meddx12_wait_fence(meddx12_g.fence_val);
+	if (meddx12_g.fence && meddx12_g.fence_val) {
+		if (meddx12_wait_fence(meddx12_g.fence_val) < 0)
+			return -1;
+	}
 	if (s->bs_buf) {
 		ID3D12Resource_Unmap(s->bs_buf, 0, NULL);
 		ID3D12Resource_Release(s->bs_buf);
@@ -390,9 +420,9 @@ static int meddx12_ensure_bitstream_buf(struct meddx12_stream *s, uint64_t need)
 
 static int meddx12_ensure_surfaces(struct meddx12_stream *s, const GUID *profile, uint32_t coded_w, uint32_t coded_h)
 {
+	D3D12_VIDEO_DECODE_CONFIGURATION_FLAGS cfg_flags = D3D12_VIDEO_DECODE_CONFIGURATION_FLAG_NONE;
 	uint32_t tw = coded_w;
-	uint32_t th = (s->cfg_flags & D3D12_VIDEO_DECODE_CONFIGURATION_FLAG_HEIGHT_ALIGNMENT_MULTIPLE_32_REQUIRED)
-		? ((coded_h + 31u) & ~31u) : coded_h;
+	uint32_t th;
 	D3D12_VIDEO_DECODER_DESC dd;
 	D3D12_VIDEO_DECODER_HEAP_DESC hd;
 	D3D12_HEAP_PROPERTIES hp;
@@ -400,14 +430,19 @@ static int meddx12_ensure_surfaces(struct meddx12_stream *s, const GUID *profile
 	HRESULT hr;
 	int i;
 
-	if (s->decoder && s->tex_w == tw && s->tex_h == th)
-		return 0;
-	meddx12_free_surfaces(s);
-
-	if (meddx12_check_profile(profile, tw, th, &s->cfg_flags) < 0) {
-		fprintf(stderr, "meddx12: check_profile(%ux%u) failed\n", tw, th);
+	if (meddx12_check_profile(profile, coded_w, coded_h, &cfg_flags) < 0) {
+		fprintf(stderr, "meddx12: check_profile(%ux%u) failed\n", coded_w, coded_h);
 		return -1;
 	}
+	s->cfg_flags = cfg_flags;
+	th = (cfg_flags & D3D12_VIDEO_DECODE_CONFIGURATION_FLAG_HEIGHT_ALIGNMENT_MULTIPLE_32_REQUIRED)
+		? ((coded_h + 31u) & ~31u) : coded_h;
+
+	if (s->decoder && s->tex_w == tw && s->tex_h == th)
+		return 0;
+	if (meddx12_g.fence && meddx12_g.fence_val && meddx12_wait_fence(meddx12_g.fence_val) < 0)
+		return -1;
+	meddx12_free_surfaces(s);
 
 	memset(&dd, 0, sizeof dd);
 	dd.Configuration.DecodeProfile = *profile;
@@ -447,8 +482,7 @@ static int meddx12_ensure_surfaces(struct meddx12_stream *s, const GUID *profile
 	rd.MipLevels = 1;
 	rd.Format = DXGI_FORMAT_NV12;
 	rd.SampleDesc.Count = 1;
-	rd.Flags = (s->cfg_flags & D3D12_VIDEO_DECODE_CONFIGURATION_FLAG_REFERENCE_ONLY_ALLOCATIONS_REQUIRED)
-		? D3D12_RESOURCE_FLAG_VIDEO_DECODE_REFERENCE_ONLY : D3D12_RESOURCE_FLAG_NONE;
+	rd.Flags = D3D12_RESOURCE_FLAG_NONE;
 
 	for (i = 0; i < MEDDX12_H264_SLOTS; i++) {
 		hr = ID3D12Device_CreateCommittedResource(meddx12_g.dev, &hp, D3D12_HEAP_FLAG_NONE, &rd,
@@ -483,24 +517,31 @@ static void meddx12_publish_gpu_slot(uint32_t h, struct meddx12_stream *s, int s
 	s->rb_valid = 0;
 	sl->out = 0;
 
-	ms->layout[h] = CTIL_ML_NV12;
-	ms->width[h] = sl->width;
-	ms->height[h] = sl->height;
-	ms->components[h] = 3;
-	ms->color[h] = 2; /* MEDIA-COLOR-YCBCR */
-	ms->siting[h] = CTIL_MEDIA_SITING_LEFT;
-	ms->range[h] = sl->color_range == 2 ? CTIL_MEDIA_RANGE_FULL : CTIL_MEDIA_RANGE_LIMITED;
-	ms->matrix[h] = mat;
-	ms->pts[h] = sl->pts;
+	{
+		int p;
+		ms->layout[h] = CTIL_ML_NV12;
+		ms->width[h] = sl->width;
+		ms->height[h] = sl->height;
+		ms->components[h] = 3;
+		ms->color[h] = 2; /* MEDIA-COLOR-YCBCR */
+		ms->siting[h] = !sl->chroma_loc_present ? CTIL_MEDIA_SITING_LEFT
+			      : sl->chroma_loc_top == 0 ? CTIL_MEDIA_SITING_LEFT
+			      : sl->chroma_loc_top == 1 ? CTIL_MEDIA_SITING_CENTER
+			      : sl->chroma_loc_top == 2 ? CTIL_MEDIA_SITING_TOPLEFT : CTIL_MEDIA_SITING_UNKNOWN;
+		ms->range[h] = sl->color_range == 2 ? CTIL_MEDIA_RANGE_FULL : CTIL_MEDIA_RANGE_LIMITED;
+		ms->matrix[h] = mat;
+		ms->pts[h] = sl->pts;
 
-	/* Zero-copy GPU-resident NV12 handoff: CPU planes stay NULL until explicitly requested. */
-	ms->gpu_tex[h] = s->slot_tex[sl_idx];
-	ms->gpu_subres[h] = 0;
-	ms->gpu_fence_val[h] = s->slot_fence[sl_idx];
-	ms->plane[0][h] = NULL;
-	ms->plane[1][h] = NULL;
-	ms->pitch[0][h] = 0;
-	ms->pitch[1][h] = 0;
+		/* Zero-copy GPU-resident NV12 handoff: CPU planes stay NULL until explicitly requested. */
+		ms->gpu_tex[h] = s->slot_tex[sl_idx];
+		ms->gpu_subres[h] = 0;
+		ms->gpu_fence_val[h] = s->slot_fence[sl_idx];
+		for (p = 0; p < CTIL_MEDIA_PLANES; p++) {
+			ms->plane[p][h] = NULL;
+			ms->pitch[p][h] = 0;
+			ms->out_ea[p][h] = 0;
+		}
+	}
 }
 
 /* On-demand CPU staging readback of stream H's currently published GPU-resident NV12 texture.
@@ -524,16 +565,28 @@ int32_t CTIL_N(meddx12_readback)(uint32_t h)
 	if (s->rb_valid)
 		return 0;
 
-	if (!s->cp_alloc) {
-		hr = ID3D12Device_CreateCommandAllocator(meddx12_g.dev, D3D12_COMMAND_LIST_TYPE_COPY,
-							 &meddx12_IID_ID3D12CommandAllocator, (void **)&s->cp_alloc);
-		if (FAILED(hr))
-			return CTIL_MEDIA_INVALID;
+	if (!s->cp_alloc || !s->cp_list) {
+		if (!s->cp_alloc) {
+			hr = ID3D12Device_CreateCommandAllocator(meddx12_g.dev, D3D12_COMMAND_LIST_TYPE_COPY,
+								 &meddx12_IID_ID3D12CommandAllocator, (void **)&s->cp_alloc);
+			if (FAILED(hr))
+				return CTIL_MEDIA_INVALID;
+		}
 		hr = ID3D12Device_CreateCommandList(meddx12_g.dev, 0, D3D12_COMMAND_LIST_TYPE_COPY, s->cp_alloc, NULL,
 						    &meddx12_IID_ID3D12GraphicsCommandList, (void **)&s->cp_list);
-		if (FAILED(hr))
+		if (FAILED(hr)) {
+			ID3D12CommandAllocator_Release(s->cp_alloc);
+			s->cp_alloc = NULL;
 			return CTIL_MEDIA_INVALID;
-		ID3D12GraphicsCommandList_Close(s->cp_list);
+		}
+		hr = ID3D12GraphicsCommandList_Close(s->cp_list);
+		if (FAILED(hr)) {
+			ID3D12GraphicsCommandList_Release(s->cp_list);
+			s->cp_list = NULL;
+			ID3D12CommandAllocator_Release(s->cp_alloc);
+			s->cp_alloc = NULL;
+			return CTIL_MEDIA_INVALID;
+		}
 	}
 
 	memset(&td, 0, sizeof td);
@@ -582,11 +635,15 @@ int32_t CTIL_N(meddx12_readback)(uint32_t h)
 	}
 
 	/* Ensure GPU decode of out_slot is complete before COPY queue reads it. */
-	if (s->slot_fence[s->out_slot])
-		meddx12_wait_fence(s->slot_fence[s->out_slot]);
+	if (s->slot_fence[s->out_slot] && meddx12_wait_fence(s->slot_fence[s->out_slot]) < 0)
+		return CTIL_MEDIA_INVALID;
 
-	ID3D12CommandAllocator_Reset(s->cp_alloc);
-	ID3D12GraphicsCommandList_Reset(s->cp_list, s->cp_alloc, NULL);
+	hr = ID3D12CommandAllocator_Reset(s->cp_alloc);
+	if (FAILED(hr))
+		return CTIL_MEDIA_INVALID;
+	hr = ID3D12GraphicsCommandList_Reset(s->cp_list, s->cp_alloc, NULL);
+	if (FAILED(hr))
+		return CTIL_MEDIA_INVALID;
 
 	/* Plane 0 (Y) */
 	memset(&dst_loc, 0, sizeof dst_loc);
@@ -609,9 +666,15 @@ int32_t CTIL_N(meddx12_readback)(uint32_t h)
 		return CTIL_MEDIA_INVALID;
 	cl = (ID3D12CommandList *)s->cp_list;
 	ID3D12CommandQueue_ExecuteCommandLists(meddx12_g.cp_queue, 1, &cl);
-	meddx12_g.cp_fence_val++;
-	ID3D12CommandQueue_Signal(meddx12_g.cp_queue, meddx12_g.cp_fence, meddx12_g.cp_fence_val);
-	meddx12_wait_fence_obj(meddx12_g.cp_fence, meddx12_g.cp_fence_ev, meddx12_g.cp_fence_val);
+	{
+		uint64_t next_val = meddx12_g.cp_fence_val + 1;
+		hr = ID3D12CommandQueue_Signal(meddx12_g.cp_queue, meddx12_g.cp_fence, next_val);
+		if (FAILED(hr))
+			return CTIL_MEDIA_INVALID;
+		meddx12_g.cp_fence_val = next_val;
+	}
+	if (meddx12_wait_fence_obj(meddx12_g.cp_fence, meddx12_g.cp_fence_ev, meddx12_g.cp_fence_val) < 0)
+		return CTIL_MEDIA_INVALID;
 
 	sl = &s->h264.slot[s->out_slot];
 	ms->plane[0][h] = s->rb_map + s->rb_fp[0].Offset +
@@ -642,7 +705,9 @@ static int meddx12_h264_open(struct meddx12_stream *s)
 					    &meddx12_IID_ID3D12VideoDecodeCommandList, (void **)&s->vd_list);
 	if (FAILED(hr))
 		return CTIL_MEDIA_UNBUILT;
-	ID3D12VideoDecodeCommandList_Close(s->vd_list);
+	hr = ID3D12VideoDecodeCommandList_Close(s->vd_list);
+	if (FAILED(hr))
+		return CTIL_MEDIA_UNBUILT;
 	return 0;
 }
 
@@ -669,8 +734,8 @@ static int meddx12_h264_submit(struct meddx12_stream *s, const uint8_t *au_data)
 		return -1;
 
 	/* Wait for previous decode using this upload buffer before overwriting it. */
-	if (meddx12_g.fence_val)
-		meddx12_wait_fence(meddx12_g.fence_val);
+	if (meddx12_g.fence_val && meddx12_wait_fence(meddx12_g.fence_val) < 0)
+		return -1;
 
 	/* Pack Annex-B slices (each prefixed by 3-byte 00 00 01 start code) into upload buffer. */
 	{
@@ -704,8 +769,12 @@ static int meddx12_h264_submit(struct meddx12_stream *s, const uint8_t *au_data)
 		}
 	}
 
-	ID3D12CommandAllocator_Reset(s->vd_alloc);
-	ID3D12VideoDecodeCommandList_Reset(s->vd_list, s->vd_alloc);
+	hr = ID3D12CommandAllocator_Reset(s->vd_alloc);
+	if (FAILED(hr))
+		return -1;
+	hr = ID3D12VideoDecodeCommandList_Reset(s->vd_list, s->vd_alloc);
+	if (FAILED(hr))
+		return -1;
 
 	/* Transition current output slot -> VIDEO_DECODE_WRITE, referenced slots -> VIDEO_DECODE_READ. */
 	if (s->slot_state[w->cur_slot] != D3D12_RESOURCE_STATE_VIDEO_DECODE_WRITE) {
@@ -792,8 +861,13 @@ static int meddx12_h264_submit(struct meddx12_stream *s, const uint8_t *au_data)
 		return -1;
 	cl = (ID3D12CommandList *)s->vd_list;
 	ID3D12CommandQueue_ExecuteCommandLists(meddx12_g.vd_queue, 1, &cl);
-	meddx12_g.fence_val++;
-	ID3D12CommandQueue_Signal(meddx12_g.vd_queue, meddx12_g.fence, meddx12_g.fence_val);
+	{
+		uint64_t next_val = meddx12_g.fence_val + 1;
+		hr = ID3D12CommandQueue_Signal(meddx12_g.vd_queue, meddx12_g.fence, next_val);
+		if (FAILED(hr))
+			return -1;
+		meddx12_g.fence_val = next_val;
+	}
 	s->slot_fence[w->cur_slot] = meddx12_g.fence_val;
 	return 0;
 }
@@ -801,10 +875,6 @@ static int meddx12_h264_submit(struct meddx12_stream *s, const uint8_t *au_data)
 static int32_t meddx12_h264_decode(uint32_t h, struct meddx12_stream *s, uint32_t n)
 {
 	int pr, out_i;
-	/* Protect currently published GPU output slot while DPB picks a free slot. */
-	if (s->out_slot >= 0) {
-		/* Keep out_slot's texture untouched until replaced by a newer output. */
-	}
 	pr = meddx12_h264_parse_au(&s->h264, s->in, n);
 	if (pr < 0)
 		return CTIL_MEDIA_INVALID;
@@ -829,6 +899,8 @@ static int32_t meddx12_h264_flush(uint32_t h, struct meddx12_stream *s)
 	}
 	/* Reset DPB state so the stream can take a new sequence after drain. */
 	meddx12_h264_init(&s->h264);
+	s->out_slot = -1;
+	s->rb_valid = 0;
 	return 0;
 }
 
@@ -1000,11 +1072,11 @@ int32_t CTIL_N(mediab_convert)(uint32_t h, uint8_t *dst, uint32_t pitch, uint32_
 			if (full) {
 				if (bt709) {
 					r = yv + ((403 * cr + 128) >> 8);
-					g = yv - ((48 * cb + 120 * cr - 128) >> 8);
+					g = yv - ((48 * cb + 120 * cr + 128) >> 8);
 					b = yv + ((475 * cb + 128) >> 8);
 				} else {
 					r = yv + ((359 * cr + 128) >> 8);
-					g = yv - ((88 * cb + 183 * cr - 128) >> 8);
+					g = yv - ((88 * cb + 183 * cr + 128) >> 8);
 					b = yv + ((454 * cb + 128) >> 8);
 				}
 			} else {

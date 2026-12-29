@@ -15,12 +15,33 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define COBJMACROS
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <d3d12.h>
+#include <d3d12sdklayers.h>
+#include <d3d12video.h>
+
 #include "h264lisp.h"
 #include "mfmt.h"
 #include "unix.h"
 #include "../media/media.h"
 
 int32_t CTIL_N(meddx12_readback)(uint32_t h);
+void CTIL_N(meddx12_set_device)(void *d3d12_device);
+int CTIL_N(meddx12_support_ok)(uint32_t support_flags, uint32_t decode_tier, uint32_t cfg_flags);
+
+static const GUID test_IID_ID3D12Debug =
+	{0x344488b7, 0x6846, 0x474b, {0xb9, 0x89, 0xf0, 0x27, 0x44, 0x82, 0x45, 0xe0}};
+static const GUID test_IID_ID3D12Device =
+	{0x189819f1, 0x1db6, 0x4b57, {0xbe, 0x54, 0x18, 0x21, 0x33, 0x9b, 0x85, 0xf7}};
+static const GUID test_IID_ID3D12InfoQueue =
+	{0x0742a90b, 0xc387, 0x483f, {0xb9, 0x46, 0x30, 0xa7, 0xe4, 0xe6, 0x14, 0x58}};
+
+typedef HRESULT (WINAPI *test_d3d12_get_dbg_fn)(REFIID, void **);
+typedef HRESULT (WINAPI *test_d3d12_create_dev_fn)(IUnknown *, D3D_FEATURE_LEVEL, REFIID, void **);
 
 static const char *const streams[] = {
 	"i_cavlc.h264", "i_cabac.h264", "p_cavlc.h264", "p_cabac.h264", "b_cabac.h264", "b_tempo.h264",
@@ -241,9 +262,83 @@ static int stage_and_decode(uint32_t h, const uint8_t *au, uint32_t len)
 int main(int argc, char **argv)
 {
 	const char *dir = argc > 1 ? argv[1] : ".";
+	const char *dbg_env = getenv("XSPE_D3D12_DEBUG");
+	HMODULE dbg_dll = NULL;
+	ID3D12Device *dbg_dev = NULL;
+	ID3D12InfoQueue *dbg_iq = NULL;
 	int32_t probe;
 	size_t si;
 	int total_frames = 0;
+
+	/* 0. Optional D3D12 Debug Layer (set XSPE_D3D12_DEBUG=1 to verify 0 errors/warnings). */
+	if (dbg_env && dbg_env[0] == '1') {
+		test_d3d12_get_dbg_fn get_dbg;
+		test_d3d12_create_dev_fn create_dev;
+		ID3D12Debug *dbg = NULL;
+		dbg_dll = LoadLibraryA("d3d12.dll");
+		if (dbg_dll) {
+			get_dbg = (test_d3d12_get_dbg_fn)(void *)GetProcAddress(dbg_dll, "D3D12GetDebugInterface");
+			create_dev = (test_d3d12_create_dev_fn)(void *)GetProcAddress(dbg_dll, "D3D12CreateDevice");
+			if (get_dbg && SUCCEEDED(get_dbg(&test_IID_ID3D12Debug, (void **)&dbg)) && dbg) {
+				ID3D12Debug_EnableDebugLayer(dbg);
+				ID3D12Debug_Release(dbg);
+			}
+			if (create_dev && SUCCEEDED(create_dev(NULL, D3D_FEATURE_LEVEL_11_0,
+							       &test_IID_ID3D12Device, (void **)&dbg_dev)) && dbg_dev) {
+				(void)ID3D12Device_QueryInterface(dbg_dev, &test_IID_ID3D12InfoQueue, (void **)&dbg_iq);
+				CTIL_N(meddx12_set_device)(dbg_dev);
+			}
+		}
+		printf("  D3D12 Debug Layer enabled (info_queue=%s)\n", dbg_iq ? "active" : "unavailable");
+	}
+
+	/* 0b. Deterministic capability gate checks (Tier 1 & REFERENCE_ONLY_ALLOCATIONS_REQUIRED). */
+	if (CTIL_N(meddx12_support_ok)(D3D12_VIDEO_DECODE_SUPPORT_FLAG_SUPPORTED,
+				       D3D12_VIDEO_DECODE_TIER_1,
+				       D3D12_VIDEO_DECODE_CONFIGURATION_FLAG_NONE) != 0 ||
+	    CTIL_N(meddx12_support_ok)(D3D12_VIDEO_DECODE_SUPPORT_FLAG_SUPPORTED,
+				       D3D12_VIDEO_DECODE_TIER_2,
+				       D3D12_VIDEO_DECODE_CONFIGURATION_FLAG_REFERENCE_ONLY_ALLOCATIONS_REQUIRED) != 0 ||
+	    CTIL_N(meddx12_support_ok)(D3D12_VIDEO_DECODE_SUPPORT_FLAG_NONE,
+				       D3D12_VIDEO_DECODE_TIER_3,
+				       D3D12_VIDEO_DECODE_CONFIGURATION_FLAG_NONE) != 0 ||
+	    CTIL_N(meddx12_support_ok)(D3D12_VIDEO_DECODE_SUPPORT_FLAG_SUPPORTED,
+				       D3D12_VIDEO_DECODE_TIER_2,
+				       D3D12_VIDEO_DECODE_CONFIGURATION_FLAG_NONE) != 1 ||
+	    CTIL_N(meddx12_support_ok)(D3D12_VIDEO_DECODE_SUPPORT_FLAG_SUPPORTED,
+				       D3D12_VIDEO_DECODE_TIER_3,
+				       D3D12_VIDEO_DECODE_CONFIGURATION_FLAG_HEIGHT_ALIGNMENT_MULTIPLE_32_REQUIRED) != 1) {
+		fprintf(stderr, "dx12video: meddx12_support_ok Tier 1 / REFERENCE_ONLY gate failed\n");
+		return 1;
+	}
+
+	/* 0c. Full-range NV12->RGB green channel neutral grey rounding check (BT.709 and BT.601). */
+	{
+		uint8_t ny[4] = {128, 128, 128, 128};
+		uint8_t nuv[2] = {128, 128};
+		uint8_t rgb[12];
+		uint32_t h = CTIL_MEDIA_MAX - 1;
+		int m;
+		for (m = 0; m < 2; m++) {
+			CTIL_N(media).width[h] = 2;
+			CTIL_N(media).height[h] = 2;
+			CTIL_N(media).range[h] = CTIL_MEDIA_RANGE_FULL;
+			CTIL_N(media).matrix[h] = m ? CTIL_MEDIA_MATRIX_BT709 : CTIL_MEDIA_MATRIX_BT601;
+			CTIL_N(media).plane[0][h] = ny;
+			CTIL_N(media).plane[1][h] = nuv;
+			CTIL_N(media).pitch[0][h] = 2;
+			CTIL_N(media).pitch[1][h] = 2;
+			memset(rgb, 0, sizeof rgb);
+			if (CTIL_N(mediab_convert)(h, rgb, 6, 3) != 0 ||
+			    rgb[0] != 128 || rgb[1] != 128 || rgb[2] != 128) {
+				fprintf(stderr, "dx12video: full-range grey convert (%s) got RGB=(%u,%u,%u) want (128,128,128)\n",
+					m ? "BT.709" : "BT.601", rgb[0], rgb[1], rgb[2]);
+				return 1;
+			}
+		}
+		CTIL_N(media).plane[0][h] = NULL;
+		CTIL_N(media).plane[1][h] = NULL;
+	}
 
 	/* 1. Probe hardware D3D12 Video H.264 support (exit 77 if unavailable). */
 	probe = CTIL_N(host_media_open)(CTIL_MEDIA_H264);
@@ -320,9 +415,102 @@ int main(int argc, char **argv)
 			free(buf);
 			return 1;
 		}
-		printf("  zero-copy GPU-resident mode (hd720.h264): %d frames, readbacks=%u OK\n",
+		/* After flush drain (r == 0), GPU/CPU output state must be cleared cleanly. */
+		if (CTIL_N(media).gpu_tex[h] != NULL || CTIL_N(media).gpu_subres[h] != 0 ||
+		    CTIL_N(media).gpu_fence_val[h] != 0 || CTIL_N(media).plane[0][h] != NULL ||
+		    CTIL_N(media).pitch[0][h] != 0 ||
+		    CTIL_N(meddx12_readback)((uint32_t)h) != CTIL_MEDIA_INVALID) {
+			fprintf(stderr, "dx12video: stale output state remained after host_media_flush drain\n");
+			CTIL_N(host_media_close)((uint32_t)h);
+			free(buf);
+			return 1;
+		}
+		printf("  zero-copy GPU-resident mode (hd720.h264): %d frames, readbacks=%u, drain-clear OK\n",
 		       nout, CTIL_N(media).copies[CTIL_MEDIA_COPY_READBACK][h]);
 		CTIL_N(host_media_close)((uint32_t)h);
+		free(buf);
+	}
+
+	/* 3b. Verify host_media_target path (triggers lazy readback + copies NV12 into guest target). */
+	{
+		uint32_t fsz = 0;
+		uint8_t *buf = read_all(dir, "b_cabac.h264", &fsz);
+		uint8_t *guest = (uint8_t *)calloc(1, 4u << 20);
+		uint8_t *saved_mem = CTIL_N(mem);
+		int32_t h;
+		int i, nout = 0;
+		if (!buf || !guest) {
+			free(buf);
+			free(guest);
+			return 1;
+		}
+		CTIL_N(mem) = guest;
+		g_nau = split_aus(buf, fsz);
+		h = CTIL_N(host_media_open)(CTIL_MEDIA_H264);
+		if (h < 0 || CTIL_N(host_media_target)((uint32_t)h, 0x10000u, 0x100000u) != 0) {
+			fprintf(stderr, "dx12video: host_media_target setup failed\n");
+			CTIL_N(mem) = saved_mem;
+			free(guest);
+			free(buf);
+			return 1;
+		}
+		for (i = 0; i < g_nau; i++) {
+			int32_t r = stage_and_decode((uint32_t)h, buf + g_au_off[i], g_au_len[i]);
+			if (r < 0) {
+				fprintf(stderr, "dx12video: host_media_target decode failed on AU %d (r=%d)\n", i, r);
+				CTIL_N(host_media_close)((uint32_t)h);
+				CTIL_N(mem) = saved_mem;
+				free(guest);
+				free(buf);
+				return 1;
+			}
+			if (r > 0) {
+				if (CTIL_N(media).out_ea[0][h] == 0 || CTIL_N(media).out_ea[1][h] == 0) {
+					fprintf(stderr, "dx12video: host_media_target out_ea not populated\n");
+					CTIL_N(host_media_close)((uint32_t)h);
+					CTIL_N(mem) = saved_mem;
+					free(guest);
+					free(buf);
+					return 1;
+				}
+				nout++;
+			}
+		}
+		while (1) {
+			int32_t r = CTIL_N(host_media_flush)((uint32_t)h);
+			if (r < 0) {
+				fprintf(stderr, "dx12video: host_media_target flush failed (r=%d)\n", r);
+				CTIL_N(host_media_close)((uint32_t)h);
+				CTIL_N(mem) = saved_mem;
+				free(guest);
+				free(buf);
+				return 1;
+			}
+			if (r == 0)
+				break;
+			if (CTIL_N(media).out_ea[0][h] == 0 || CTIL_N(media).out_ea[1][h] == 0) {
+				fprintf(stderr, "dx12video: host_media_target flush out_ea not populated\n");
+				CTIL_N(host_media_close)((uint32_t)h);
+				CTIL_N(mem) = saved_mem;
+				free(guest);
+				free(buf);
+				return 1;
+			}
+			nout++;
+		}
+		if (nout == 0 || CTIL_N(media).copies[CTIL_MEDIA_COPY_PLANES][h] != (uint32_t)nout) {
+			fprintf(stderr, "dx12video: host_media_target copy count mismatch (nout=%d planes=%u)\n",
+				nout, CTIL_N(media).copies[CTIL_MEDIA_COPY_PLANES][h]);
+			CTIL_N(host_media_close)((uint32_t)h);
+			CTIL_N(mem) = saved_mem;
+			free(guest);
+			free(buf);
+			return 1;
+		}
+		printf("  host_media_target (b_cabac.h264): %d frames copied to guest target OK\n", nout);
+		CTIL_N(host_media_close)((uint32_t)h);
+		CTIL_N(mem) = saved_mem;
+		free(guest);
 		free(buf);
 	}
 
@@ -405,6 +593,47 @@ int main(int argc, char **argv)
 		total_frames += fidx;
 		free_refs();
 		free(g_stream);
+	}
+
+	if (dbg_iq) {
+		UINT64 nmsg = ID3D12InfoQueue_GetNumStoredMessagesAllowedByRetrievalFilter(dbg_iq);
+		UINT64 mi, bad = 0;
+		for (mi = 0; mi < nmsg; mi++) {
+			SIZE_T mlen = 0;
+			D3D12_MESSAGE *msg;
+			ID3D12InfoQueue_GetMessage(dbg_iq, mi, NULL, &mlen);
+			if (!mlen)
+				continue;
+			msg = (D3D12_MESSAGE *)malloc(mlen);
+			if (!msg)
+				continue;
+			if (SUCCEEDED(ID3D12InfoQueue_GetMessage(dbg_iq, mi, msg, &mlen))) {
+				if (msg->Severity <= D3D12_MESSAGE_SEVERITY_WARNING) {
+					fprintf(stderr, "D3D12 DEBUG [sev=%d id=%d]: %s\n",
+						(int)msg->Severity, (int)msg->ID, msg->pDescription);
+					bad++;
+				}
+			}
+			free(msg);
+		}
+		ID3D12InfoQueue_Release(dbg_iq);
+		CTIL_N(meddx12_set_device)(NULL);
+		if (dbg_dev)
+			ID3D12Device_Release(dbg_dev);
+		if (dbg_dll)
+			FreeLibrary(dbg_dll);
+		if (bad > 0) {
+			fprintf(stderr, "dx12video: D3D12 Debug Layer reported %llu error(s)/warning(s)\n",
+				(unsigned long long)bad);
+			return 1;
+		}
+		printf("  D3D12 Debug Layer: 0 errors, 0 warnings OK\n");
+	} else {
+		CTIL_N(meddx12_set_device)(NULL);
+		if (dbg_dev)
+			ID3D12Device_Release(dbg_dev);
+		if (dbg_dll)
+			FreeLibrary(dbg_dll);
 	}
 
 	printf("dx12video: PASS (12 streams, %d frames, 0 byte diffs vs XSPE_MEDIA_HOST=lisp)\n", total_frames);

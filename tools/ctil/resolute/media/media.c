@@ -201,6 +201,12 @@ static int32_t media_to_target(uint32_t h)
 	uint32_t p, y;
 	if (s->layout[h] == CTIL_ML_OTHER || !l->planes)
 		return -1;
+#ifdef CTIL_MEDIA_D3D12VIDEO
+	if (!s->plane[0][h] && s->gpu_tex[h]) {
+		if (CTIL_N(meddx12_readback)(h) < 0)
+			return -1;
+	}
+#endif
 	for (p = 0; p < l->planes; p++) {
 		uint32_t rows = p == 0 || p == 3 ? s->height[h] : (s->height[h] + (1u << l->log2_sy) - 1) >> l->log2_sy;
 		uint32_t row_bytes = p == 0 || p == 3 ? s->width[h] * l->bytes
@@ -260,8 +266,12 @@ int32_t CTIL_N(host_media_flush)(uint32_t h)
 	s->draining[h] = r != 0;
 	if (r == 0) {
 		s->width[h] = s->height[h] = s->samples[h] = 0;
+		s->gpu_tex[h] = NULL;
+		s->gpu_subres[h] = 0;
+		s->gpu_fence_val[h] = 0;
 		for (p = 0; p < CTIL_MEDIA_PLANES; p++) {
 			s->plane[p][h] = NULL;
+			s->pitch[p][h] = 0;
 			s->out_ea[p][h] = 0;
 		}
 	}

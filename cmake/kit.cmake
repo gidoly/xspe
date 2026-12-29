@@ -951,7 +951,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         add_dependencies(${XSPE_PREFIX} kit_mfmtgen)
         target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_MEDIA_D3D12VIDEO)
         target_include_directories(${XSPE_PREFIX} PRIVATE ${XSPE_GEN_DIR}/mfmt)
-        target_link_libraries(${XSPE_PREFIX} PRIVATE d3d12 dxgi)
+        target_link_libraries(${XSPE_PREFIX} PRIVATE d3d12)
     endif()
     set(xspe_want_sdl3 ${XSPE_WITH_SDL3})
     if(NOT XSPE_WINDOW_HOST_IS STREQUAL "sdl3" AND NOT XSPE_INPUT_HOST_IS STREQUAL "sdl3" AND NOT XSPE_AUDIO_HOST_IS STREQUAL "sdl3")

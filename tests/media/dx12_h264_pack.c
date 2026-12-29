@@ -89,6 +89,132 @@ static uint8_t *read_all(const char *dir, const char *name, uint32_t *out_n)
 	return buf;
 }
 
+static int test_h264_spec_regressions(const char *dir)
+{
+	/* 1. ITU-T H.264 Table 7-2 Fall-back Rule B: PPS overrides i=0/3 and omits i=1,2/4,5. */
+	{
+		static struct mfmt_h264_sps sps;
+		static struct mfmt_h264_pps pps;
+		struct meddx12_h264_qmatrix qm;
+		int i, k;
+		memset(&sps, 0, sizeof sps);
+		memset(&pps, 0, sizeof pps);
+		sps.seq_scaling_matrix_present_flag = 1;
+		for (i = 0; i < 8; i++) {
+			sps.seq_scaling_list_present_flag[i] = 1;
+			for (k = 0; k < 64; k++)
+				sps.sl_scaling_list[i][k] = 10 + i * 10;
+		}
+		pps.pic_scaling_matrix_present_flag = 1;
+		pps.transform_8x8_mode_flag = 1;
+		pps.pic_scaling_list_present_flag[0] = 1;
+		pps.pic_scaling_list_present_flag[3] = 1;
+		for (k = 0; k < 16; k++) {
+			pps.sl_scaling_list[0][k] = 77;
+			pps.sl_scaling_list[3][k] = 88;
+		}
+		meddx12_h264_scaling(&sps, &pps, &qm);
+		if (qm.bScalingLists4x4[0][0] != 77 || qm.bScalingLists4x4[1][0] != 77 ||
+		    qm.bScalingLists4x4[2][0] != 77 || qm.bScalingLists4x4[3][0] != 88 ||
+		    qm.bScalingLists4x4[4][0] != 88 || qm.bScalingLists4x4[5][0] != 88 ||
+		    qm.bScalingLists8x8[0][0] != 70 || qm.bScalingLists8x8[1][0] != 80) {
+			fprintf(stderr, "dx12_h264_pack: Table 7-2 Fall-back Rule B failed "
+				"(4x4=%u,%u,%u,%u,%u,%u 8x8=%u,%u)\n",
+				qm.bScalingLists4x4[0][0], qm.bScalingLists4x4[1][0],
+				qm.bScalingLists4x4[2][0], qm.bScalingLists4x4[3][0],
+				qm.bScalingLists4x4[4][0], qm.bScalingLists4x4[5][0],
+				qm.bScalingLists8x8[0][0], qm.bScalingLists8x8[1][0]);
+			return -1;
+		}
+	}
+
+	/* 2. POC type 2: prev_frame_num must update on non-reference pictures (8.2.1.2/3) +
+	 *    StatusReportFeedbackNumber must never wrap to 0. */
+	{
+		static struct meddx12_h264_ctx ctx;
+		struct mfmt_h264_slice_header sh;
+		meddx12_h264_init(&ctx);
+		ctx.have_sps[0] = 1;
+		ctx.have_pps[0] = 1;
+		ctx.sps[0].pic_order_cnt_type = 2;
+		ctx.sps[0].log2_max_frame_num_minus4 = 0; /* max_fn = 16 */
+		ctx.sps[0].frame_mbs_only_flag = 1;
+		ctx.sps[0].width = 16;
+		ctx.sps[0].height = 16;
+		ctx.as = &ctx.sps[0];
+		ctx.ap = &ctx.pps[0];
+		ctx.width_mbs = 1;
+		ctx.height_mbs = 1;
+		ctx.cur = 0;
+		ctx.cur_nal_ref_idc = 0; /* non-reference picture */
+		ctx.in_pic = 1;
+		ctx.work.nslices = 1;
+		ctx.first_sh.frame_num = 15;
+		ctx.status_num = UINT32_MAX;
+		if (meddx12_h264_finish_pic(&ctx) != 1) {
+			fprintf(stderr, "dx12_h264_pack: POC type 2 finish_pic failed\n");
+			return -1;
+		}
+		if (ctx.prev_frame_num != 15) {
+			fprintf(stderr, "dx12_h264_pack: prev_frame_num not updated for non-ref pic (got %u)\n",
+				ctx.prev_frame_num);
+			return -1;
+		}
+		if (ctx.work.pp.StatusReportFeedbackNumber == 0) {
+			fprintf(stderr, "dx12_h264_pack: StatusReportFeedbackNumber wrapped to 0\n");
+			return -1;
+		}
+		memset(&sh, 0, sizeof sh);
+		sh.frame_num = 0; /* wrapped past 15 -> fn_offset must advance by 16 */
+		meddx12_h264_poc(&ctx, &sh, 1, &ctx.slot[1]);
+		if (ctx.fn_offset != 16 || ctx.slot[1].poc != 32) {
+			fprintf(stderr, "dx12_h264_pack: POC type 2 wrap failed (fn_offset=%d poc=%d)\n",
+				ctx.fn_offset, ctx.slot[1].poc);
+			return -1;
+		}
+	}
+
+	/* 3. Unvalidated / out-of-bounds crop dimensions must be rejected cleanly. */
+	{
+		uint32_t fsz = 0;
+		uint8_t *buf = read_all(dir, "p_cavlc.h264", &fsz);
+		struct pkt aus[16];
+		static struct meddx12_h264_ctx ctx;
+		int nau;
+		if (!buf)
+			return -1;
+		nau = split_h264_aus(buf, fsz, aus, 16);
+		if (nau < 2) {
+			free(buf);
+			return -1;
+		}
+		meddx12_h264_init(&ctx);
+		if (meddx12_h264_parse_au(&ctx, buf + aus[0].at, aus[0].n) != 1) {
+			free(buf);
+			return -1;
+		}
+		/* Clear slot 0 so second AU has room, then corrupt SPS crop bounds. */
+		ctx.slot[0].out = 0;
+		ctx.slot[0].ref = 0;
+		ctx.sps[0].frame_cropping_flag = 1;
+		ctx.sps[0].frame_crop_left_offset = 10000;
+		if (meddx12_h264_parse_au(&ctx, buf + aus[1].at, aus[1].n) != -1) {
+			fprintf(stderr, "dx12_h264_pack: expected -1 for OOB crop_x\n");
+			free(buf);
+			return -1;
+		}
+		ctx.sps[0].frame_crop_left_offset = 0;
+		ctx.sps[0].width = 0;
+		if (meddx12_h264_parse_au(&ctx, buf + aus[1].at, aus[1].n) != -1) {
+			fprintf(stderr, "dx12_h264_pack: expected -1 for zero width\n");
+			free(buf);
+			return -1;
+		}
+		free(buf);
+	}
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *dir = argc > 1 ? argv[1] : ".";
@@ -235,7 +361,9 @@ int main(int argc, char **argv)
 		total_pics += pics;
 		free(buf);
 	}
-	printf("dx12_h264_pack: PASS (12 streams, %d pics, PicParams=%zu Qmatrix=%zu SliceShort=%zu)\n",
+	if (test_h264_spec_regressions(dir) < 0)
+		return 1;
+	printf("dx12_h264_pack: PASS (12 streams, %d pics, spec regressions OK, PicParams=%zu Qmatrix=%zu SliceShort=%zu)\n",
 	       total_pics, sizeof(struct meddx12_h264_pic_params), sizeof(struct meddx12_h264_qmatrix),
 	       sizeof(struct meddx12_h264_slice_short));
 	return 0;

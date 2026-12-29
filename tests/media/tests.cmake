@@ -164,8 +164,18 @@ if(WIN32)
             -P ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp -R unix ${media_dx12_lisp_in}
         DEPENDS ctil ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp ${media_dx12_lisp_in}
         COMMENT "tests/media: lowering pure-Lisp H.264 reference for media_dx12video" VERBATIM)
+    add_library(media_dx12video_rt OBJECT ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/media.c)
+    add_dependencies(media_dx12video_rt media_mfmt)
+    target_compile_definitions(media_dx12video_rt PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_NO_MAIN
+        CTIL_MEDIA_D3D12VIDEO "CTIL_ENV_PREFIX=\"KIT_\"")
+    target_include_directories(media_dx12video_rt PRIVATE ${media_gen_dir} ${CMAKE_CURRENT_LIST_DIR}
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32)
+    if(NOT MSVC)
+        target_compile_options(media_dx12video_rt PRIVATE -std=c99 -Wall -Wextra -Werror)
+    endif()
     add_executable(media_dx12video ${CMAKE_CURRENT_LIST_DIR}/dx12video.c ${media_dx12_lisp_c}
-        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/media.c
+        $<TARGET_OBJECTS:media_dx12video_rt>
         ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32/win32.c)
     add_dependencies(media_dx12video media_mfmt)
     target_compile_definitions(media_dx12video PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_NO_MAIN
@@ -177,10 +187,9 @@ if(WIN32)
         "-include;${CMAKE_CURRENT_LIST_DIR}/h264lisp.h")
     if(NOT MSVC)
         set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/dx12video.c
-            ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/media.c
             PROPERTIES COMPILE_OPTIONS "-std=c99;-Wall;-Wextra;-Werror")
     endif()
-    target_link_libraries(media_dx12video PRIVATE d3d12 dxgi)
+    target_link_libraries(media_dx12video PRIVATE d3d12)
     add_test(NAME media_dx12video COMMAND media_dx12video ${CMAKE_CURRENT_LIST_DIR}/data/mfx)
     set_tests_properties(media_dx12video PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 RUN_SERIAL ON)
 endif()
