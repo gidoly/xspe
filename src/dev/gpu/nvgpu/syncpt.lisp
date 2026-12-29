@@ -100,7 +100,12 @@
 
 (defun maxwell-syncpt-max (id)
   (declare (type (unsigned-byte 32) id))
-  (if (< id +syncpt-ids+) (aref *sp-max* id) 0))
+  (if (>= id +syncpt-ids+)
+      0
+      (let ((max (aref *sp-max* id))
+            (val (aref *sp-val* id)))
+        (declare (type (unsigned-byte 32) max val))
+        (if (> (sext 32 (wrap 32 (- val max))) 0) val max))))
 
 (defun maxwell-syncpt-reached-p (id value)
   (declare (type (unsigned-byte 32) id value))
@@ -115,15 +120,14 @@
   nil)
 
 (defun maxwell-syncpt-incr (id)
-  "syncpoint ID moves by one -> T, or NIL for an id past the table"
+  "syncpoint ID moves by one -> T, or NIL for an id past the table.
+   Writes only *SP-VAL* so *SP-MAX* remains single-writer under sched_lock."
   (declare (type (unsigned-byte 32) id))
   (if (>= id +syncpt-ids+)
       nil
       (let ((v (wrap 32 (+ (aref *sp-val* id) 1))))
         (declare (type (unsigned-byte 32) v))
         (setf (aref *sp-val* id) v)
-        (when (logbitp 31 (wrap 32 (- (aref *sp-max* id) v)))         ; the CPU promises nothing first
-          (setf (aref *sp-max* id) v))
         (mx-syncpt-moved id)
         t)))
 
@@ -132,9 +136,9 @@
   (declare (type (unsigned-byte 32) id n))
   (if (>= id +syncpt-ids+)
       0
-      (progn (when (logbitp 31 (wrap 32 (- (aref *sp-max* id) (aref *sp-val* id))))
-               (setf (aref *sp-max* id) (aref *sp-val* id)))
-             (setf (aref *sp-max* id) (wrap 32 (+ (aref *sp-max* id) n))))))
+      (let ((m (maxwell-syncpt-max id)))
+        (declare (type (unsigned-byte 32) m))
+        (setf (aref *sp-max* id) (wrap 32 (+ m n))))))
 
 (defun maxwell-syncpt-alloc ()
   "allocate the lowest free syncpoint id from +SYNCPT-FIRST+ to +CHANNELS+ - 1, its maximum its value -> the

@@ -9,3 +9,7 @@ nv-gpu-wait-idle reentrancy (10 jobs + 1 staged): ok
 nv-gpu-wait-idle reentrancy (256 jobs + 1 staged): ok
 nv-gpu-due-p full-queue no-spin and syncpt drain: ok
 concurrent two-thread nv-gpu-wait-idle always waits for GPU: ok
+staged (incs, wait-id, wait-val) preserved on drain: ok
+0-entry staged job with fence/wait queued; no-op skipped: ok
+non-blocking gpu-submit stages while GPU busy: ok
+single-writer *sp-max* wraparound maxwell-syncpt-max/promise: ok
