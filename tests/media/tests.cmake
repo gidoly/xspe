@@ -142,3 +142,45 @@ xspe_eval_test(isel_hostisa_media ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/pa
 # picture apart from the engine's, and the submit's event the wait takes
 xspe_eval_test(isel_hostisa_mfx ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${XSPE_ISEL_HOSTISA} ${PROJECT_SOURCE_DIR}/src/hostisa/media/i915.lisp ${PROJECT_SOURCE_DIR}/tests/hostisa/mfx.lisp)
+# the Direct3D 12 Video back end's command table (src/hostisa/media/d3d12video.lisp) read back and priced
+xspe_eval_test(isel_hostisa_d3d12video ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${XSPE_ISEL_HOSTISA} ${PROJECT_SOURCE_DIR}/src/hostisa/media/d3d12video.lisp ${PROJECT_SOURCE_DIR}/tests/hostisa/d3d12video.lisp)
+# media_dx12_h264_pack: headless DXVA2/D3D12Video H.264 parameter/DPB/POC/slice packing unit test (zero GPU, zero FFmpeg)
+add_executable(media_dx12_h264_pack ${CMAKE_CURRENT_LIST_DIR}/dx12_h264_pack.c)
+add_dependencies(media_dx12_h264_pack media_mfmt)
+target_include_directories(media_dx12_h264_pack PRIVATE ${media_gen_dir}
+    ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/media)
+if(NOT MSVC)
+    target_compile_options(media_dx12_h264_pack PRIVATE -std=c99 -Wall -Wextra -Werror)
+endif()
+add_test(NAME media_dx12_h264_pack COMMAND media_dx12_h264_pack ${CMAKE_CURRENT_LIST_DIR}/data/mfx)
+if(WIN32)
+    # media_dx12video: live Direct3D 12 Video H.264 decode bit-exact against lowered pure-Lisp H.264 (zero FFmpeg)
+    set(media_dx12_lisp_in ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/h264lisp.lisp)
+    set(media_dx12_lisp_c ${media_gen_dir}/dx12_h264lisp_gen.c)
+    add_custom_command(OUTPUT ${media_dx12_lisp_c}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${media_gen_dir}
+        COMMAND $<TARGET_FILE:ctil> --emit ${media_dx12_lisp_c} ${xspe_ctil_cache_args}
+            -P ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp -R unix ${media_dx12_lisp_in}
+        DEPENDS ctil ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp ${media_dx12_lisp_in}
+        COMMENT "tests/media: lowering pure-Lisp H.264 reference for media_dx12video" VERBATIM)
+    add_executable(media_dx12video ${CMAKE_CURRENT_LIST_DIR}/dx12video.c ${media_dx12_lisp_c}
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/media.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32/win32.c)
+    add_dependencies(media_dx12video media_mfmt)
+    target_compile_definitions(media_dx12video PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_NO_MAIN
+        CTIL_MEDIA_D3D12VIDEO "CTIL_ENV_PREFIX=\"KIT_\"")
+    target_include_directories(media_dx12video PRIVATE ${media_gen_dir} ${CMAKE_CURRENT_LIST_DIR}
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32)
+    set_source_files_properties(${media_dx12_lisp_c} PROPERTIES COMPILE_OPTIONS
+        "-include;${CMAKE_CURRENT_LIST_DIR}/h264lisp.h")
+    if(NOT MSVC)
+        set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/dx12video.c
+            ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/media.c
+            PROPERTIES COMPILE_OPTIONS "-std=c99;-Wall;-Wextra;-Werror")
+    endif()
+    target_link_libraries(media_dx12video PRIVATE d3d12 dxgi)
+    add_test(NAME media_dx12video COMMAND media_dx12video ${CMAKE_CURRENT_LIST_DIR}/data/mfx)
+    set_tests_properties(media_dx12video PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 RUN_SERIAL ON)
+endif()

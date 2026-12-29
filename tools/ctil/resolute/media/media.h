@@ -99,6 +99,7 @@ enum {
 	CTIL_MEDIA_COPY_DIRECT,    /* a picture decoded straight into the guest's target: not a copy (0 bytes) */
 	CTIL_MEDIA_COPY_DETILE,    /* a picture out of the video engine's tiled surface into linear planes (the i915
 	                            * back end, medmfx.c) */
+	CTIL_MEDIA_COPY_READBACK,  /* a GPU-resident picture copied back to CPU staging on demand (meddx12.c) */
 	CTIL_MEDIA_PATHS
 };
 
@@ -121,6 +122,10 @@ struct ctil_media_state {
 	const uint8_t *plane[CTIL_MEDIA_PLANES][CTIL_MEDIA_MAX]; /* by plane, then stream */
 	int32_t pitch[CTIL_MEDIA_PLANES][CTIL_MEDIA_MAX];
 	uint32_t out_ea[CTIL_MEDIA_PLANES][CTIL_MEDIA_MAX];     /* a plane's guest address, 0 when not in guest memory */
+	/* GPU-resident decoded picture handle (zero-copy handoff to abstract gfx/VIC shaders), NULL when CPU-only */
+	void *gpu_tex[CTIL_MEDIA_MAX];
+	uint32_t gpu_subres[CTIL_MEDIA_MAX];
+	uint64_t gpu_fence_val[CTIL_MEDIA_MAX];
 	/* the guest's target for pictures (host_media_target): planar Y'CbCr where the guest wants it, 0 for none */
 	uint32_t target_ea[CTIL_MEDIA_MAX];
 	uint32_t target_bytes[CTIL_MEDIA_MAX];

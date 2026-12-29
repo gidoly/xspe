@@ -943,6 +943,16 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_MEDIA_I915)
         target_include_directories(${XSPE_PREFIX} PRIVATE ${XSPE_GEN_DIR}/mfx)
     endif()
+    if(XSPE_MEDIA_HOST_IS STREQUAL "d3d12video")
+        # the media state's Direct3D 12 Video back end (tools/ctil/resolute/media/meddx12.c, through unix/media.c):
+        # GPU-native hardware decode with derived mfmt.h bitstream parsers (zero FFmpeg required)
+        include(${PROJECT_SOURCE_DIR}/tools/isagen/mfmtgen.cmake)
+        xspe_mfmtgen(${XSPE_GEN_DIR}/mfmt kit_mfmtgen)
+        add_dependencies(${XSPE_PREFIX} kit_mfmtgen)
+        target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_MEDIA_D3D12VIDEO)
+        target_include_directories(${XSPE_PREFIX} PRIVATE ${XSPE_GEN_DIR}/mfmt)
+        target_link_libraries(${XSPE_PREFIX} PRIVATE d3d12 dxgi)
+    endif()
     set(xspe_want_sdl3 ${XSPE_WITH_SDL3})
     if(NOT XSPE_WINDOW_HOST_IS STREQUAL "sdl3" AND NOT XSPE_INPUT_HOST_IS STREQUAL "sdl3" AND NOT XSPE_AUDIO_HOST_IS STREQUAL "sdl3")
         # native/raw window, input and audio hosts need no SDL 3: never compile sdl3.c or link libSDL3

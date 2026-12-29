@@ -871,6 +871,7 @@ xspe_host_option(XSPE_MEDIA_HOST auto
     "lisp|unix,dos,android,win32,lv2,horizon|pure static Lisp decoders (JPEG/MJPEG, MP3, YUV->RGB), no external library (src/lib/media/, docs/media.md)"
     "ffmpeg|unix|FFmpeg's libavcodec decoders and libswscale's conversions, built from cpmfile.json's release (media/medffm.c, cmake/ffmpeg.cmake, explicit opt-in for oracle/benchmarking)"
     "i915|unix|H.264 and JPEG on the Intel GPU's video engine (MFX), command streams of our own, no library, every other codec answering HOST-MEDIA-UNBUILT (media/medmfx.c, docs/media.md)"
+    "d3d12video|unix:Windows|H.264 hardware decode on Direct3D 12 Video (ID3D12VideoDevice / ID3D12VideoDecoder) with GPU-resident NV12 output and zero FFmpeg required, unsupported codecs answering HOST-MEDIA-UNBUILT (media/meddx12.c)"
     "none|unix,dos,android,win32,lv2,horizon|no decoder: every open answers HOST-MEDIA-UNBUILT (media/media.c's own, or the dos resolute's)")
 foreach(xspe_mh ${XSPE_MEDIA_HOST_NAMES})
     string(TOUPPER ${xspe_mh} xspe_mh_u)
@@ -882,6 +883,8 @@ foreach(xspe_mh ${XSPE_MEDIA_HOST_NAMES})
 endforeach()
 xspe_switch(media-lisp VAR XSPE_MEDIA_LISP
     DOC "the media host is the pure-Lisp codec back end (XSPE_MEDIA_HOST=lisp, src/lib/media/)")
+xspe_switch(media-d3d12video VAR XSPE_MEDIA_D3D12VIDEO
+    DOC "the media host is the Direct3D 12 Video hardware decode back end (XSPE_MEDIA_HOST=d3d12video, Windows)")
 # pictures decoded straight into the guest's memory for every codec, references included (docs/media.md, "Decoding
 # into guest memory"): what an hle build trades for a copy; mle and lle keep intra codecs only. The default follows
 # XSPE_MODE when the cache is made

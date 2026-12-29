@@ -1,0 +1,6 @@
+qvga: GPU-resident CPU stage 90 + pack 10000 + submit 18000 = 28090 ns; engine 400000 ns; optional readback 13824 ns
+hd720: GPU-resident CPU stage 1066 + pack 15000 + submit 25000 = 41066 ns; engine 800000 ns; optional readback 165888 ns
+submit issue gives decoded; wait wait takes decoded
+decode splits: (stage pack submit)
+flush splits: (wait)
+[exit 0]

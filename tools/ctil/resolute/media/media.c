@@ -33,9 +33,12 @@ static void media_clear_output(uint32_t h)
 		s->pitch[p][h] = 0;
 		s->out_ea[p][h] = 0;
 	}
+	s->gpu_tex[h] = NULL;
+	s->gpu_subres[h] = 0;
+	s->gpu_fence_val[h] = 0;
 }
 
-#if !defined(CTIL_MEDIA_FFMPEG) && !defined(CTIL_MEDIA_I915)
+#if !defined(CTIL_MEDIA_FFMPEG) && !defined(CTIL_MEDIA_I915) && !defined(CTIL_MEDIA_D3D12VIDEO)
 /* ---- the none back end: no decoder is built (XSPE_MEDIA_HOST=none) */
 int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, uint32_t n, uint32_t align,
 			    uint32_t channels, uint32_t rate)
@@ -321,6 +324,12 @@ int32_t CTIL_N(host_media_sample)(uint32_t h, uint32_t ch, uint32_t i)
 	if (s->kind[h] == CTIL_MEDIA_KIND_PICTURE) {
 		if (!s->width[h] || !s->height[h])
 			return 0;
+#ifdef CTIL_MEDIA_D3D12VIDEO
+		if (!s->plane[0][h] && s->gpu_tex[h]) {
+			if (CTIL_N(meddx12_readback)(h) < 0)
+				return 0;
+		}
+#endif
 		if (ch <= 2)
 			return (int32_t)media_picture_byte(s, h, ch, i);
 		if ((ch >= 4 && ch <= 6) || ch == 8) {
