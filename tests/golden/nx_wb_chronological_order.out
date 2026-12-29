@@ -1,0 +1,5 @@
+epoch-monotonic T T
+batched n=2 order=(5 1) winner=#xAAAAAAAA
+mixed n=2 order=(5 1) winner=#xBBBBBBBB
+three n=3 order=(7 3 1) winner=#xCCCCCCCC
+[exit 0]

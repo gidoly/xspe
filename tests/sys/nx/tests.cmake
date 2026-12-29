@@ -485,3 +485,14 @@ xspe_eval_test(nx_bl_ds_stencil_upload ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} 
     ${CMAKE_CURRENT_LIST_DIR}/gpuwb_present_stub.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bl_ds_stencil_upload.lisp)
+# Switch gpuwb.lisp + rtcache.lisp chronological rtc-epoch writeback ordering for overlapping dirty RTs
+xspe_eval_test(nx_wb_chronological_order ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B}
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/mxgfx.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/vk/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/rtcache.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gpuwb_present_stub.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/wb_chronological_order.lisp)

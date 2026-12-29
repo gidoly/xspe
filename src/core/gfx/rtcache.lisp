@@ -445,14 +445,19 @@
     (if (< slot (+rtcache-entries+)) (aref (rtc-host-fmt *rtcache*) slot) 0)))
 
 (defun rtcache-mark-dirty (image)
-  "Mark cached render target IMAGE as GPU-written and increment its write generation."
+  "Mark cached render target IMAGE as GPU-written, increment its write generation, and stamp its monotonic write epoch."
   (declare (type (unsigned-byte 32) image))
   (let ((slot (rtcache-slot-of image))
         (rc *rtcache*))
     (declare (type (unsigned-byte 32) slot))
     (when (< slot (+rtcache-entries+))
-      (setf (aref (rtc-dirty rc) slot) 1
-            (aref (rtc-write-gen rc) slot) (+ (aref (rtc-write-gen rc) slot) 1))
+      (let ((ep (wrap 64 (+ (rtc-next-epoch rc) 1))))
+        (declare (type (unsigned-byte 64) ep))
+        (when (= ep 0) (setq ep 1))
+        (setf (rtc-next-epoch rc) ep
+              (aref (rtc-dirty rc) slot) 1
+              (aref (rtc-write-gen rc) slot) (+ (aref (rtc-write-gen rc) slot) 1)
+              (aref (rtc-epoch rc) slot) ep))
       (rtcache-dirty-add rc slot)))
   nil)
 
@@ -607,19 +612,23 @@
   (rtbox-set (rtc-load-box rc) (* 4 slot) x0 y0 x1 y1))
 
 (defun rtcache-mark-dirty-box (rc slot x0 y0 x1 y1)
-  "Expand SLOT's dirty box in RC to hold [X0, X1) x [Y0, Y1), mark dirty, and bump write-gen."
+  "Expand SLOT's dirty box in RC to hold [X0, X1) x [Y0, Y1), mark dirty, bump write-gen, and stamp monotonic write epoch."
   (declare (type rtcache rc) (type (unsigned-byte 32) slot) (type (signed-byte 32) x0 y0 x1 y1))
   (when (and (< x0 x1) (< y0 y1))
     (let ((off (* 4 slot))
-          (db (rtc-dirty-box rc)))
-      (declare (type (unsigned-byte 16) off))
+          (db (rtc-dirty-box rc))
+          (ep (wrap 64 (+ (rtc-next-epoch rc) 1))))
+      (declare (type (unsigned-byte 16) off) (type (unsigned-byte 64) ep))
+      (when (= ep 0) (setq ep 1))
       (if (/= (rtbox-empty-p db off) 0)
           (rtbox-set db off x0 y0 x1 y1)
           (rtbox-set db off
                      (min (rtbox-x0 db off) x0) (min (rtbox-y0 db off) y0)
                      (max (rtbox-x1 db off) x1) (max (rtbox-y1 db off) y1)))
-      (setf (aref (rtc-dirty rc) slot) 1
-            (aref (rtc-write-gen rc) slot) (+ (aref (rtc-write-gen rc) slot) 1))
+      (setf (rtc-next-epoch rc) ep
+            (aref (rtc-dirty rc) slot) 1
+            (aref (rtc-write-gen rc) slot) (+ (aref (rtc-write-gen rc) slot) 1)
+            (aref (rtc-epoch rc) slot) ep)
       (rtcache-dirty-add rc slot)))
   nil)
 
