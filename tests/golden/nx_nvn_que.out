@@ -20,5 +20,12 @@ ok post-init DeviceSetDepthMode synced on submit: T
 ok post-init LOWER_LEFT sets mode=upper-left flip-y=true: T
 ok unchanged device modes emit no redundant methods: (0 0)
 ok queue memory usage counters track and reset: (T T 0 0)
+ok partial stencil clear emits MME passthrough/replay/track: (2 3 0)
+ok partial stencil clear sets stencil-mask #x0F then replays: (15 0)
+ok partial stencil clear enables respect-stencil-mask then replays: (257 0)
+ok partial stencil clear sets depth+stencil clear bits: 3
+ok full stencil clear emits no MME shadow control: 0
+ok full stencil clear leaves respect-stencil-mask false: T
+ok low-8-zero stencil mask clears neither depth nor stencil: 0
 ok cmdbuf null guards emit nothing: 0
 [exit 0]

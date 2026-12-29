@@ -126,6 +126,52 @@
                (list (> cmd-u 0) (> ctl-u 0) (nvn-q-stat-get q 0) (nvn-q-stat-get q 1))
                '(t t 0 0))))
 
+  ;; ClearDepthStencil: partial stencil-mask uses MME passthrough/replay + respect-stencil-mask;
+  ;; full (#xFF) and low-8-zero (#x100) masks take the fast path without MME passthrough
+  (let ((h-part 0) (h-full 0) (h-zero 0))
+    (nvn-cmd-begin-recording cb)
+    (nvn-cmd-clear-depth-stencil cb #x3F800000 1 #x5A #x0F)
+    (setq h-part (nvn-cmd-end-recording cb))
+    (nvn-cmd-begin-recording cb)
+    (nvn-cmd-clear-depth-stencil cb #x3F800000 1 #x5A #xFF)
+    (setq h-full (nvn-cmd-end-recording cb))
+    (nvn-cmd-begin-recording cb)
+    (nvn-cmd-clear-depth-stencil cb #x3F800000 0 #x5A #x100)
+    (setq h-zero (nvn-cmd-end-recording cb))
+    ;; Partial mask (#x0F)
+    (nw64 handles h-part)
+    (setq *t-calls* nil)
+    (nvn-queue-submit-commands q 1 handles)
+    (let* ((mme-modes (mapcar #'fourth (remove-if-not (lambda (c) (= (third c) (mxr :3d set-mme-shadow-ram-control))) *t-calls*)))
+           (smasks (mapcar #'fourth (remove-if-not (lambda (c) (= (third c) (mxr :3d set-stencil-mask))) *t-calls*)))
+           (ctls (mapcar #'fourth (remove-if-not (lambda (c) (= (third c) (mxr :3d set-clear-surface-control))) *t-calls*)))
+           (cs (find (mxr :3d clear-surface) *t-calls* :key #'third)))
+      (t-check "partial stencil clear emits MME passthrough/replay/track"
+               mme-modes
+               (list (mxv :3d set-mme-shadow-ram-control mode method-passthrough)
+                     (mxv :3d set-mme-shadow-ram-control mode method-replay)
+                     (mxv :3d set-mme-shadow-ram-control mode method-track)))
+      (t-check "partial stencil clear sets stencil-mask #x0F then replays" smasks '(#x0F 0))
+      (t-check "partial stencil clear enables respect-stencil-mask then replays"
+               ctls
+               (list (mxw :3d set-clear-surface-control (use-scissor0 true) (respect-stencil-mask true)) 0))
+      (t-check "partial stencil clear sets depth+stencil clear bits" (and cs (fourth cs)) 3))
+    ;; Full mask (#xFF) takes fast path (no MME passthrough, respect-stencil-mask false)
+    (nw64 handles h-full)
+    (setq *t-calls* nil)
+    (nvn-queue-submit-commands q 1 handles)
+    (t-check "full stencil clear emits no MME shadow control"
+             (count (mxr :3d set-mme-shadow-ram-control) *t-calls* :key #'third) 0)
+    (let ((ctl (find (mxr :3d set-clear-surface-control) *t-calls* :key #'third)))
+      (t-check "full stencil clear leaves respect-stencil-mask false"
+               (and ctl (= (fourth ctl) (mxw :3d set-clear-surface-control (use-scissor0 true)))) t))
+    ;; Low-8-zero mask (#x100) does not set stencil clear bit
+    (nw64 handles h-zero)
+    (setq *t-calls* nil)
+    (nvn-queue-submit-commands q 1 handles)
+    (let ((cs (find (mxr :3d clear-surface) *t-calls* :key #'third)))
+      (t-check "low-8-zero stencil mask clears neither depth nor stencil" (and cs (fourth cs)) 0)))
+
   ;; Null cb/pool guards on cmdbuf lifecycle and barrier helpers emit nothing
   (let ((w0 *nvn-words-written*))
     (nvn-cmd-add-command-memory 0 mp 0 #x1000)

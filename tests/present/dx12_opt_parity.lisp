@@ -1558,6 +1558,146 @@
         (present-wpg-set-hw 0)
         (present-cbuf-invalidate)))
 
+    ;; (26) Partial stencil-mask clear exercises real present-dx12-clear-stencil end-to-end:
+    ;;      translated DXGI DSVFormat, StencilWriteMask=smask, OMSetStencilRef=#x5A, slot-0 CBV,
+    ;;      DrawInstanced(3,1,0,0), depth-bounds reset, plus stencil-only / full / low-8-zero cases
+    (let ((dsv-calls nil) (cbv-calls nil) (sref-calls nil) (draw-calls nil) (db-calls nil)
+          (pso-seen nil)
+          (orig-ci (symbol-function 'present-clear-images))
+          (orig-to (symbol-function 'present-target-of))
+          (orig-ens (symbol-function 'present-dx12-ensure-clear-shaders))
+          (orig-fmt (symbol-function 'host-dx12p-image-format))
+          (orig-sz (symbol-function 'host-dx12p-image-size))
+          (orig-vw (symbol-function 'host-dx12p-image-view))
+          (orig-use (symbol-function 'host-dx12p-image-use))
+          (orig-zcbv (symbol-function 'present-zero-cbv))
+          (orig-pv (symbol-function 'present-pass-views))
+          (orig-pl (symbol-function 'present-pipeline))
+          (orig-cbv (symbol-function 'present-bind-cbv))
+          (orig-sr (symbol-function 'isa.dx12:dx12-emit-stencil-ref))
+          (orig-sr2 (symbol-function 'isa.dx12:dx12-emit-front-and-back-stencil-ref))
+          (orig-db (symbol-function 'isa.dx12:dx12-emit-depth-bounds))
+          (orig-dr (symbol-function 'isa.dx12:dx12-emit-draw))
+          (saved-vs (present::pr-clear-vs-ptr p))
+          (saved-pipe (present::pr-pipeline p)))
+      (unwind-protect
+          (progn
+            (setf (present::pr-clear-vs-ptr p) #xBEEF0001
+                  (present::pr-pipeline p) #xCAFE0001)
+            (setf (symbol-function 'present-target-of)
+                  (lambda (pr addr w h fmt depth layout pitch tile mark)
+                    (declare (ignore pr addr w h fmt depth layout pitch tile mark))
+                    7))
+            (setf (symbol-function 'present-clear-images)
+                  (lambda (cimg dimg r g b a d st x y w h asp)
+                    (declare (ignore cimg r g b a d))
+                    (push (list dimg st x y w h asp) dsv-calls)
+                    0))
+            (setf (symbol-function 'present-dx12-ensure-clear-shaders) (lambda (pr) (declare (ignore pr)) 1))
+            ;; Guest depth-stencil texfmt #x12345 translates to host DXGI_FORMAT_D24_UNORM_S8_UINT (45)
+            (setf (symbol-function 'host-dx12p-image-format) (lambda (img) (if (= img 7) 45 0)))
+            (setf (symbol-function 'host-dx12p-image-size) (lambda (img) (declare (ignore img)) (logior 1280 (ash 720 16))))
+            (setf (symbol-function 'host-dx12p-image-view) (lambda (img) (declare (ignore img)) #xD5000007))
+            (setf (symbol-function 'host-dx12p-image-use) (lambda (img u) (declare (ignore img u)) 0))
+            (setf (symbol-function 'present-zero-cbv) (lambda (pr) (declare (ignore pr)) 512))
+            (setf (symbol-function 'present-pass-views) (lambda (g) (declare (ignore g)) 0))
+            (setf (symbol-function 'present-pipeline)
+                  (lambda (g)
+                    (setq pso-seen (list (core:gfx-ref g depth-target format)
+                                         (core:gfx-ref g stencil test)
+                                         (core:gfx-ref g stencil-face 0 write-mask)
+                                         (core:gfx-ref g stencil-face 1 write-mask)
+                                         (core:gfx-ref g stencil-face 0 reference)
+                                         (core:gfx-ref g color-target count)
+                                         (core:gfx-ref g depth test)
+                                         (core:gfx-ref g depth write)))
+                    #xCAFE0001))
+            (setf (symbol-function 'present-bind-cbv)
+                  (lambda (slot off) (push (list slot off) cbv-calls) 0))
+            (setf (symbol-function 'isa.dx12:dx12-emit-stencil-ref)
+                  (lambda (cmd ref) (declare (ignore cmd)) (push (list :single ref) sref-calls) 0))
+            (setf (symbol-function 'isa.dx12:dx12-emit-front-and-back-stencil-ref)
+                  (lambda (cmd r0 r1) (declare (ignore cmd)) (push (list :dual r0 r1) sref-calls) 0))
+            (setf (symbol-function 'isa.dx12:dx12-emit-depth-bounds)
+                  (lambda (cmd dmin dmax) (declare (ignore cmd)) (push (list dmin dmax) db-calls) 0))
+            (setf (symbol-function 'isa.dx12:dx12-emit-draw)
+                  (lambda (cmd top idx cnt inst base)
+                    (declare (ignore cmd top idx))
+                    (push (list cnt inst base) draw-calls) 0))
+            (let ((cg (core:make-gfx)))
+              ;; (26a) Depth+stencil partial clear (smask=#x0F, guest texfmt=#x12345 -> host DXGI 45)
+              (setf (core:gfx-ref cg pass width) 1280 (core:gfx-ref cg pass height) 720
+                    (core:gfx-ref cg pass layers) 1
+                    (core:gfx-ref cg color-target count) 0
+                    (core:gfx-ref cg depth-target format) #x12345
+                    (core:gfx-ref cg depth-target stencil-format) #x12345
+                    (core:gfx-ref cg depth-attachment address) #x900000
+                    (core:gfx-ref cg clear aspects) 6
+                    (core:gfx-ref cg clear depth) 1.0
+                    (core:gfx-ref cg clear stencil) #x5A
+                    (core:gfx-ref cg clear stencil-mask) #x0F
+                    (core:gfx-ref cg clear x) 10 (core:gfx-ref cg clear y) 20
+                    (core:gfx-ref cg clear width) 100 (core:gfx-ref cg clear height) 200)
+              (present-clear p cg)
+              (unless (and (= (length dsv-calls) 1)
+                           (equal (first dsv-calls) '(7 0 10 20 100 200 2))
+                           (equal pso-seen '(45 1 #x0F #x0F #x5A 0 0 0))
+                           (equal cbv-calls '((0 512)))
+                           (= (length sref-calls) 1)
+                           (or (equal (first sref-calls) '(:single #x5A))
+                               (equal (first sref-calls) '(:dual #x5A #x5A)))
+                           (equal draw-calls '((3 1 0))))
+                (error "dx12_opt_parity: (26a) partial stencil clear failed dsv=~S pso=~S cbv=~S sref=~S draw=~S"
+                       dsv-calls pso-seen cbv-calls sref-calls draw-calls))
+              ;; (26b) Stencil-only partial clear (aspects=4, smask=#x3C): 0 DSV clears, 1 stencil quad
+              (setq dsv-calls nil cbv-calls nil sref-calls nil draw-calls nil pso-seen nil)
+              (setf (core:gfx-ref cg clear aspects) 4
+                    (core:gfx-ref cg clear stencil) #xA5
+                    (core:gfx-ref cg clear stencil-mask) #x3C)
+              (present-clear p cg)
+              (unless (and (null dsv-calls)
+                           (equal pso-seen '(45 1 #x3C #x3C #xA5 0 0 0))
+                           (equal cbv-calls '((0 512)))
+                           (equal draw-calls '((3 1 0))))
+                (error "dx12_opt_parity: (26b) stencil-only partial clear failed dsv=~S pso=~S draw=~S"
+                       dsv-calls pso-seen draw-calls))
+              ;; (26c) Zero stencil mask (0) with aspects=4 skips clear completely
+              (setq dsv-calls nil cbv-calls nil sref-calls nil draw-calls nil pso-seen nil)
+              (setf (core:gfx-ref cg clear aspects) 4
+                    (core:gfx-ref cg clear stencil-mask) 0)
+              (present-clear p cg)
+              (unless (and (null dsv-calls) (null draw-calls))
+                (error "dx12_opt_parity: (26c) zero-mask stencil clear should no-op dsv=~S draw=~S"
+                       dsv-calls draw-calls))
+              ;; (26d) Full stencil mask (#xFF) uses fast ClearDepthStencilView (aspects=6, 0 quads)
+              (setq dsv-calls nil cbv-calls nil sref-calls nil draw-calls nil pso-seen nil)
+              (setf (core:gfx-ref cg clear aspects) 6
+                    (core:gfx-ref cg clear stencil) #x5A
+                    (core:gfx-ref cg clear stencil-mask) #xFF)
+              (present-clear p cg)
+              (unless (and (= (length dsv-calls) 1)
+                           (equal (first dsv-calls) '(7 #x5A 10 20 100 200 6))
+                           (null draw-calls))
+                (error "dx12_opt_parity: (26d) full stencil clear mismatch dsv=~S draw=~S"
+                       dsv-calls draw-calls))))
+        (setf (present::pr-clear-vs-ptr p) saved-vs
+              (present::pr-pipeline p) saved-pipe)
+        (setf (symbol-function 'present-clear-images) orig-ci
+              (symbol-function 'present-target-of) orig-to
+              (symbol-function 'present-dx12-ensure-clear-shaders) orig-ens
+              (symbol-function 'host-dx12p-image-format) orig-fmt
+              (symbol-function 'host-dx12p-image-size) orig-sz
+              (symbol-function 'host-dx12p-image-view) orig-vw
+              (symbol-function 'host-dx12p-image-use) orig-use
+              (symbol-function 'present-zero-cbv) orig-zcbv
+              (symbol-function 'present-pass-views) orig-pv
+              (symbol-function 'present-pipeline) orig-pl
+              (symbol-function 'present-bind-cbv) orig-cbv
+              (symbol-function 'isa.dx12:dx12-emit-stencil-ref) orig-sr
+              (symbol-function 'isa.dx12:dx12-emit-front-and-back-stencil-ref) orig-sr2
+              (symbol-function 'isa.dx12:dx12-emit-depth-bounds) orig-db
+              (symbol-function 'isa.dx12:dx12-emit-draw) orig-dr)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 
