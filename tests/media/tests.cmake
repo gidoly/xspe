@@ -201,3 +201,60 @@ if(WIN32)
     add_test(NAME media_dx12video COMMAND media_dx12video ${CMAKE_CURRENT_LIST_DIR}/data/mfx)
     set_tests_properties(media_dx12video PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 RUN_SERIAL ON)
 endif()
+# the Vulkan Video back end's command table (src/hostisa/media/vkvideo.lisp) read back and priced
+xspe_eval_test(isel_hostisa_vkvideo ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${XSPE_ISEL_HOSTISA} ${PROJECT_SOURCE_DIR}/src/hostisa/media/vkvideo.lisp ${PROJECT_SOURCE_DIR}/tests/hostisa/vkvideo.lisp)
+# Vulkan Video H.264 back end tests (tools/ctil/resolute/media/medvk.c): zero FFmpeg.
+# media_vkvideo_cs: headless parameter/DPB/POC packing on all 12 mfx streams (no GPU).
+# media_vkvideo: live GPU VK_KHR_video_decode_h264 vs lowered pure-Lisp H.264 oracle (skips 77 without GPU).
+set(_vk_inc "")
+if(DEFINED ENV{VULKAN_SDK} AND EXISTS "$ENV{VULKAN_SDK}/Include/vk_video/vulkan_video_codec_h264std_decode.h")
+    set(_vk_inc "$ENV{VULKAN_SDK}/Include")
+elseif(EXISTS "/usr/include/vk_video/vulkan_video_codec_h264std_decode.h")
+    set(_vk_inc "/usr/include")
+endif()
+if(_vk_inc)
+    set(_vk_plat_c ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/unix.c)
+    set(_vk_plat_r unix)
+    if(WIN32)
+        set(_vk_plat_c ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32/win32.c)
+        set(_vk_plat_r win32)
+    endif()
+    add_executable(media_vkvideo_cs ${CMAKE_CURRENT_LIST_DIR}/vkvideo_cs.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/media.c)
+    add_dependencies(media_vkvideo_cs media_mfmt)
+    target_compile_definitions(media_vkvideo_cs PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_MEDIA_VKVIDEO
+        "CTIL_ENV_PREFIX=\"KIT_\"")
+    target_include_directories(media_vkvideo_cs PRIVATE ${media_gen_dir} "${_vk_inc}"
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix)
+    if(NOT WIN32)
+        target_link_libraries(media_vkvideo_cs PRIVATE dl)
+    endif()
+    add_test(NAME media_vkvideo_cs COMMAND media_vkvideo_cs ${CMAKE_CURRENT_LIST_DIR}/data/mfx)
+
+    set(vk_h264_in ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/h264lisp.lisp)
+    set(vk_h264_c ${media_gen_dir}/vk_h264lisp_gen.c)
+    add_custom_command(OUTPUT ${vk_h264_c}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${media_gen_dir}
+        COMMAND $<TARGET_FILE:ctil> --emit ${vk_h264_c} ${xspe_ctil_cache_args}
+            -P ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp -R ${_vk_plat_r} ${vk_h264_in}
+        DEPENDS ctil ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp ${vk_h264_in}
+        COMMENT "tests/media: lowering pure-Lisp H.264 oracle for media_vkvideo (vk_h264lisp_gen.c)" VERBATIM)
+    add_executable(media_vkvideo ${CMAKE_CURRENT_LIST_DIR}/vkvideo.c ${vk_h264_c} ${_vk_plat_c}
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/media.c)
+    add_dependencies(media_vkvideo media_mfmt)
+    target_compile_definitions(media_vkvideo PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_MEDIA_VKVIDEO
+        CTIL_NO_MAIN "CTIL_ENV_PREFIX=\"KIT_\"")
+    target_include_directories(media_vkvideo PRIVATE ${media_gen_dir} "${_vk_inc}"
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32)
+    set_source_files_properties(${vk_h264_c} PROPERTIES COMPILE_OPTIONS
+        "-include;${CMAKE_CURRENT_LIST_DIR}/h264lisp.h")
+    if(WIN32)
+        target_link_libraries(media_vkvideo PRIVATE ws2_32 iphlpapi)
+    else()
+        target_link_libraries(media_vkvideo PRIVATE dl m pthread)
+    endif()
+    add_test(NAME media_vkvideo COMMAND media_vkvideo ${CMAKE_CURRENT_LIST_DIR}/data/mfx)
+    set_tests_properties(media_vkvideo PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 RUN_SERIAL ON)
+endif()

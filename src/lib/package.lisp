@@ -76,7 +76,7 @@
     #:media-mp3 #:media-atrac3 #:media-atrac3plus #:host-media-unbuilt #:host-media-unknown #:host-media-full
     #:host-media-invalid #:host-media-open #:host-media-open-config #:host-media-close #:host-media-put #:host-media-decode
     #:host-media-flush
-    #:host-media-channels #:host-media-sample #:media-jpeg #:media-atrac9 #:media-aac #:media-h264 #:media-pixel-argb #:media-pixel-rgba
+    #:host-media-channels #:host-media-sample #:media-jpeg #:media-atrac9 #:media-aac #:media-h264 #:media-vp8 #:media-vp9 #:media-h265 #:media-av1 #:media-pixel-argb #:media-pixel-rgba
     #:host-media-input #:host-media-width #:host-media-height #:host-media-image
     #:media-pixel-rgb #:media-pixel-grey #:media-pixel-bgra #:media-pixel-rgb565
     #:host-media-components #:host-media-color #:media-close-all #:media-color-other

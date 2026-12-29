@@ -947,6 +947,18 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         target_include_directories(${XSPE_PREFIX} PRIVATE ${XSPE_GEN_DIR}/mfmt)
         target_link_libraries(${XSPE_PREFIX} PRIVATE d3d12)
     endif()
+    if(XSPE_MEDIA_HOST_IS STREQUAL "vkvideo")
+        # the media state's Vulkan Video back end (tools/ctil/resolute/media/medvk.c, through unix/media.c):
+        # VK_KHR_video_decode_h264 (structured for H.265/VP9/AV1), zero FFmpeg, dynamically loads Vulkan
+        include(${PROJECT_SOURCE_DIR}/tools/isagen/mfmtgen.cmake)
+        xspe_mfmtgen(${XSPE_GEN_DIR}/mfmt kit_mfmtgen)
+        add_dependencies(${XSPE_PREFIX} kit_mfmtgen)
+        target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_MEDIA_VKVIDEO)
+        target_include_directories(${XSPE_PREFIX} PRIVATE ${XSPE_GEN_DIR}/mfmt)
+        if(DEFINED ENV{VULKAN_SDK} AND EXISTS "$ENV{VULKAN_SDK}/Include")
+            target_include_directories(${XSPE_PREFIX} PRIVATE "$ENV{VULKAN_SDK}/Include")
+        endif()
+    endif()
     set(xspe_want_sdl3 ${XSPE_WITH_SDL3})
     if(NOT XSPE_WINDOW_HOST_IS STREQUAL "sdl3" AND NOT XSPE_INPUT_HOST_IS STREQUAL "sdl3" AND NOT XSPE_AUDIO_HOST_IS STREQUAL "sdl3")
         # native/raw window, input and audio hosts need no SDL 3: never compile sdl3.c or link libSDL3

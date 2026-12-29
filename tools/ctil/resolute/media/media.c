@@ -36,9 +36,11 @@ static void media_clear_output(uint32_t h)
 	s->gpu_tex[h] = NULL;
 	s->gpu_subres[h] = 0;
 	s->gpu_fence_val[h] = 0;
+	s->gpu_image[h] = s->gpu_view_y[h] = s->gpu_view_uv[h] = s->gpu_fence[h] = 0;
+	s->gpu_resident[h] = 0;
 }
 
-#if !defined(CTIL_MEDIA_FFMPEG) && !defined(CTIL_MEDIA_I915) && !defined(CTIL_MEDIA_D3D12VIDEO)
+#if !defined(CTIL_MEDIA_FFMPEG) && !defined(CTIL_MEDIA_I915) && !defined(CTIL_MEDIA_D3D12VIDEO) && !defined(CTIL_MEDIA_VKVIDEO)
 /* ---- the none back end: no decoder is built (XSPE_MEDIA_HOST=none) */
 int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, uint32_t n, uint32_t align,
 			    uint32_t channels, uint32_t rate)

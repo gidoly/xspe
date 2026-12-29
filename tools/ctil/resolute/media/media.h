@@ -42,7 +42,7 @@ enum { CTIL_MEDIA_UNBUILT = -1, CTIL_MEDIA_UNKNOWN = -2, CTIL_MEDIA_FULL = -3, C
 /* codecs, media.lisp's MEDIA- */
 enum {
 	CTIL_MEDIA_MP3 = 1, CTIL_MEDIA_ATRAC3, CTIL_MEDIA_ATRAC3PLUS, CTIL_MEDIA_JPEG, CTIL_MEDIA_ATRAC9, CTIL_MEDIA_AAC,
-	CTIL_MEDIA_H264, CTIL_MEDIA_VP8, CTIL_MEDIA_VP9, CTIL_MEDIA_CODECS
+	CTIL_MEDIA_H264, CTIL_MEDIA_VP8, CTIL_MEDIA_VP9, CTIL_MEDIA_H265, CTIL_MEDIA_AV1, CTIL_MEDIA_CODECS
 };
 
 /* NVDEC VP9 per-frame context header prepended to VP9 packets (magic "SNXV", prev_invisible, 0xEA0 entropy probs) */
@@ -140,6 +140,13 @@ struct ctil_media_state {
 	/* the copies made, by path then stream */
 	uint32_t copies[CTIL_MEDIA_PATHS][CTIL_MEDIA_MAX];
 	uint64_t copied[CTIL_MEDIA_PATHS][CTIL_MEDIA_MAX];
+	/* GPU-resident decoded picture surface (VK_KHR_video_decode_queue / future D3D12Video / VT):
+	 * 0 when CPU-only; presenter/VIC compute (vicgrv) can bind directly without CPU readback. */
+	uint64_t gpu_image[CTIL_MEDIA_MAX];
+	uint64_t gpu_view_y[CTIL_MEDIA_MAX];
+	uint64_t gpu_view_uv[CTIL_MEDIA_MAX];
+	uint64_t gpu_fence[CTIL_MEDIA_MAX];
+	uint8_t gpu_resident[CTIL_MEDIA_MAX];
 };
 extern struct ctil_media_state CTIL_N(media);
 

@@ -1814,3 +1814,39 @@ xspe_eval_test(i9_raster_ring ${XSPE_CORE} ${XSPE_I915_CFL}
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
     ${PROJECT_SOURCE_DIR}/src/present/i9frame.lisp ${PROJECT_SOURCE_DIR}/src/present/i9raster.lisp
     ${present_t}/i9ring.lisp)
+# Shared grv compute VIC NV12/NV21 -> RGBA8/BGRA8 shader (src/present/vicgrv.lisp):
+# lowers through BOTH grvspv (SPIR-V -> spirv-val) and grvdxil (DXIL cs_6_0 -> dxc + dxil.dll)
+# and verifies exact Q16 BT.601/BT.709 + Tegra GOB parity against src/lib/media/yuv.lisp.
+set(_vicgrv_dxil_dll "")
+if(WIN32)
+    file(GLOB _vicgrv_dxil_dlls "C:/Program Files (x86)/Windows Kits/10/bin/*/x64/dxil.dll")
+    list(SORT _vicgrv_dxil_dlls ORDER DESCENDING)
+    if(_vicgrv_dxil_dlls)
+        list(GET _vicgrv_dxil_dlls 0 _vicgrv_dxil_dll)
+    endif()
+endif()
+find_program(_vicgrv_dxc dxc)
+set(_vicgrv_in ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_DXIL}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_DXIL} ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp ${PROJECT_SOURCE_DIR}/src/core/grvcbfold.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp
+    ${CMAKE_BINARY_DIR}/gen/grvspvpl.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp
+    ${CMAKE_CURRENT_BINARY_DIR}/grvdxilpl_exact.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/swpkg.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/vicgrv.lisp
+    ${present_t}/vicgrv.lisp)
+list(REMOVE_DUPLICATES _vicgrv_in)
+set(_vicgrv_dxilval "")
+if(TARGET dxilval)
+    set(_vicgrv_dxilval $<TARGET_FILE:dxilval>)
+endif()
+add_test(NAME present_vicgrv
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+        -DSPIRV_VAL=${XSPE_SPIRV_VAL} -DDXC=${_vicgrv_dxc}
+        -DDXILVAL=${_vicgrv_dxilval} -DDXIL_DLL=${_vicgrv_dxil_dll}
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_vicgrv
+        "-DINPUT=${_vicgrv_in}" -P ${present_t}/vicgrv.cmake)
+set_tests_properties(present_vicgrv PROPERTIES LABELS "build:grvdxil_plans"
+    PASS_REGULAR_EXPRESSION "PASS: present_vicgrv")

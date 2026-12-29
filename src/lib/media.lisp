@@ -40,6 +40,8 @@
 (defconstant media-h264 7)
 (defconstant media-vp8 8)
 (defconstant media-vp9 9)              ; Annex B access units
+(defconstant media-h265 10)
+(defconstant media-av1 11)
 
 ;; the pixel formats of HOST-MEDIA-IMAGE, in this byte order in memory: 4 bytes a pixel, then RGB in 3 and grey in 1
 (defconstant media-pixel-argb 1)

@@ -78,7 +78,7 @@ static struct {
 /* libavcodec's decoder of each MEDIA- codec (the fixed-point MP3 decoder: the 16-bit samples the consoles'
  * codecs give) */
 static const char *const medffm_names[CTIL_MEDIA_CODECS] = {
-	NULL, "mp3", "atrac3", "atrac3plus", "mjpeg", "atrac9", "aac", "h264", "vp8", "vp9"};
+	NULL, "mp3", "atrac3", "atrac3plus", "mjpeg", "atrac9", "aac", "h264", "vp8", "vp9", "hevc", "av1"};
 
 static void medffm_slot_free(void *opaque, uint8_t *data)
 {

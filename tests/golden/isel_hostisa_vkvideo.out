@@ -1,0 +1,6 @@
+qvga: CPU stage 88 + parse 12000 + submit 25000 + readback 13824 = 50912 ns; engine 250000 ns; blocked 212912 ns
+hd720: CPU stage 1040 + parse 18000 + submit 35000 + readback 165888 = 219928 ns; engine 450000 ns; blocked 395960 ns
+submit issue gives decoded; wait wait takes decoded
+decode splits: (stage parse submit wait readback)
+flush splits: (wait readback), 165888 ns a 720p picture's CPU
+[exit 0]
