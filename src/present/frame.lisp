@@ -1450,7 +1450,7 @@
                 (declare (type u32 rw rh))
                 (when (= (rtcache-full-color-clear-p g 0 0 w h rw rh) 1)
                   (present-vk-evict-covered p g cimg)))))
-          (when (/= depth 0)
+          (when (and (/= (logand aspects 6) 0) (/= depth 0))
             (multiple-value-bind (rw rh) (rtcache-dims depth)
               (declare (type u32 rw rh))
               (when (= (rtcache-full-depth-clear-p g aspects (if (/= (pr-pclear-sfmt p) 0) 1 0) 0 0 w h rw rh) 1)

@@ -3,4 +3,7 @@ min: ok=1 pnext=1 red=1 cred=-1 unnorm=0 min=0 mag=0 mip=0 u=0 v=0 minlod=0 maxl
 max: ok=1 pnext=1 red=2 cred=-1 unnorm=0 min=0 mag=0 mip=0 u=0 v=0 minlod=0 maxlod=1148846080 aniso=0 cmp=0
 min+border: ok=1 pnext=1 red=-1 cred=1 unnorm=0 min=0 mag=0 mip=0 u=3 v=0 minlod=0 maxlod=1148846080 aniso=0 cmp=0
 unnormalized: ok=1 pnext=1 red=-1 cred=-1 unnorm=1 min=1 mag=1 mip=0 u=2 v=3 minlod=0 maxlod=0 aniso=0 cmp=0
+min+cmp: ok=1 pnext=0 red=-1 cred=-1 unnorm=0 min=0 mag=0 mip=0 u=0 v=0 minlod=0 maxlod=1148846080 aniso=0 cmp=1
+min+force-cmp: ok=1 pnext=0 red=-1 cred=-1 unnorm=0 min=0 mag=0 mip=0 u=0 v=0 minlod=0 maxlod=1148846080 aniso=0 cmp=1
+max+force-cmp: ok=1 pnext=0 red=-1 cred=-1 unnorm=0 min=0 mag=0 mip=0 u=0 v=0 minlod=0 maxlod=1148846080 aniso=0 cmp=1
 [exit 0]

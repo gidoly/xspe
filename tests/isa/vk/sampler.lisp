@@ -8,7 +8,7 @@
 (vka-init *a*)
 (setq *vk-reference-model* *m*)
 
-(defun emit-case (name fn)
+(defun emit-case (name fn &optional (force-cmp 0))
   (let ((g (make-gfx)))
     (funcall fn g)
     (vka-reset *a*)
@@ -16,7 +16,7 @@
       (declare (ignore pinfo))
       (vka-reset *a*)
       (let* ((base (vk-alloc *a* VkSamplerCreateInfo))
-             (handle (progn (vka-reset *a*) (vk-emit-sampler *a* 1 g 0)))
+             (handle (progn (vka-reset *a*) (vk-emit-sampler *a* 1 g 0 force-cmp)))
              (pnext (vk-read *a* VkSamplerCreateInfo base :p-next))
              (stype (if (/= pnext 0) (vk-read *a* VkSamplerReductionModeCreateInfo pnext :s-type) 0))
              (red (if (= stype (vk-value VK_STRUCTURE_TYPE_SAMPLER_REDUCTION_MODE_CREATE_INFO))
@@ -65,3 +65,18 @@
                    (gs sampler 0 max-lod) 4.0
                    (gs sampler 0 anisotropy) 8.0
                    (gs sampler 0 compare-enable) 1)))
+
+(emit-case "min+cmp"
+           (lambda (gfx)
+             (setf (gs sampler 0 reduction) (gfx-code reduction-mode min)
+                   (gs sampler 0 compare-enable) 1)))
+
+(emit-case "min+force-cmp"
+           (lambda (gfx)
+             (setf (gs sampler 0 reduction) (gfx-code reduction-mode min)))
+           1)
+
+(emit-case "max+force-cmp"
+           (lambda (gfx)
+             (setf (gs sampler 0 reduction) (gfx-code reduction-mode max)))
+           1)

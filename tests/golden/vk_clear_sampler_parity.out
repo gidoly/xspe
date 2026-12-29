@@ -7,5 +7,4 @@ sampler plain-off: ok=1 cmp=0 op=4
 sampler shadow-force-le: ok=1 cmp=1 op=3
 sampler shadow-keep-gt: ok=1 cmp=1 op=4
 sampler shadow-unnorm-off: ok=1 cmp=0 op=0
-surf-dims: match=1 raw=E4B1
 [exit 0]

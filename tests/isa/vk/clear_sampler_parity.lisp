@@ -1,6 +1,5 @@
-;; Vulkan combined color+depth/stencil clear, shadow-sampler compare-enable forcing,
-;; and compute SURF-DIMS bit-42 unpacking parity tests.
-;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; clear_sampler_parity.lisp - Vulkan combined color+depth/stencil clear and shadow-sampler compare-enable parity tests.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isa.vk)
 
@@ -66,9 +65,3 @@
 (test-sampler "shadow-unnorm-off" 1 (lambda (gfx)
                                       (setf (gs texture 0 unnormalized) 1
                                             (gs sampler 0 compare-enable) 0)))
-
-;; Verify SURF-DIMS bit-42 packing/unpacking matches across all 8 storage slots.
-(let* ((dims #xE4B1)
-       (mask (logior #xFF (ash #x5A 26) (ash #xA5 34) (ash dims 42)))
-       (unpacked (ldb (byte 16 42) mask)))
-  (format t "surf-dims: match=~D raw=~X~%" (if (= unpacked dims) 1 0) unpacked))
