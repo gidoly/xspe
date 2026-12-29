@@ -3552,7 +3552,7 @@
         (dotimes (i 64) (setf (aref *am3d-sp-in* i) (am3d-c 0)))
         (let* ((pos-x (isel::grv "fadd" (isel::grv "u2f" px) (am3d-fc 0.5)))
                (pos-y (isel::grv "fadd" (isel::grv "u2f" py) (am3d-fc 0.5)))
-               (face-f (isel::grv "select" (isel::grv "ne" tfront (am3d-c 0)) (am3d-fc 1.0) (am3d-fc -1.0))))
+               (face-f (isel::grv "select" (isel::grv "ne" tfront (am3d-c 0)) (am3d-c #xFFFFFFFF) (am3d-c 0))))
           (declare (type u32 pos-x pos-y face-f))
           (am3d-place-fixed-inputs pos-x pos-y z-frag iw face-f))
         ;; Interpolate each active input attribute s = 0 .. *am3d-fp-nv* - 1
@@ -5873,11 +5873,11 @@
             (aref *am3d-sp-out* (+ (* 4 m) 2)) (am3d-fc 0.0)
             (aref *am3d-sp-out* (+ (* 4 m) 3)) (am3d-fc 1.0)))
     (setf (aref *am3d-sp-out* 16) isel::+grv-none+)
-    ;; the window position (grv inputs 64..67) and the facing (input 68 -> 1.0 / -1.0), where the pair reads them
+    ;; the window position (grv inputs 64..67) and the facing (input 68 -> 0xFFFFFFFF / 0), where the pair reads them
     (let* ((pos-x (isel::grv "input" :imm 64)) (pos-y (isel::grv "input" :imm 65))
            (pos-z (isel::grv "input" :imm 66)) (pos-w (isel::grv "input" :imm 67))
            (face-f (isel::grv "select" (isel::grv "ne" (isel::grv "input" :imm 68) (am3d-c 0))
-                              (am3d-fc 1.0) (am3d-fc -1.0))))
+                              (am3d-c #xFFFFFFFF) (am3d-c 0))))
       (declare (type u32 pos-x pos-y pos-z pos-w face-f))
       (am3d-place-fixed-inputs pos-x pos-y pos-z pos-w face-f))
     ;; Active interpolated varyings s = 0 .. *am3d-fp-nv* - 1 -> PARAM0..PARAM(nv-1)

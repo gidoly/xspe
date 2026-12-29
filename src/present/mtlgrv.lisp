@@ -188,11 +188,11 @@
          (declare (type u32 imm slot comp in-h))
          (cond ((= in-h 0) (mg-refuse 2 k))
                ((= (aref (sif-in-kind f) slot) (gfx-code shade-slot front-facing))
-                ;; GRV represents the facing flag as the bits of +1.0 or -1.0.
+                ;; GRV represents the facing flag as 0xFFFFFFFF (front) or 0 (back), matching DXIL SV_IsFrontFace.
                 (setf (aref *mtl-grv-val* x)
                       (isa.air::ais-select sh isa.air::+aty-i32+ in-h
-                                           (isa.air::ais-const-i32 sh #x3f800000)
-                                           (isa.air::ais-const-i32 sh #xbf800000))))
+                                           (isa.air::ais-const-i32 sh #xFFFFFFFF)
+                                           (isa.air::ais-const-i32 sh 0))))
                ((and (= (aref (sif-in-kind f) slot) (gfx-code shade-slot point-coord)) (>= comp 2))
                 (setf (aref *mtl-grv-val* x) (isa.air::ais-const-i32 sh (if (= comp 2) 0 #x3f800000))))
                (t (let ((fv (isa.air::ais-extractelt sh isa.air::+aty-f32+ in-h (isa.air::ais-const-i32 sh comp))))

@@ -59,7 +59,7 @@
   point-size                            ; vertex output: x
   clip-distance                         ; vertex output: one distance (index = plane)
   frag-coord                            ; fragment input: window x y z, 1/w
-  front-facing                          ; fragment input: the primitive faces the viewer
+  front-facing                          ; fragment input: 0xFFFFFFFF (-1) front-facing, 0 back-facing
   color                                 ; fragment output: colour target (index = target)
   depth                                 ; fragment output: depth
   vertex-id                             ; vertex input: VertexIndex (uint bits in every component)

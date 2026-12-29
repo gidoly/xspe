@@ -811,7 +811,7 @@
         (setf (aref *gs-id* x)
               (cond ((= kind (gfx-code shade-slot front-facing))
                      (isa.spirv:spv-op m isa.spirv::OpSelect *gs-t-u32* :new (isa.spirv:spv-op m isa.spirv::OpLoad *gs-t-bool* :new var)
-                                       (gs-u32 #x3F800000) (gs-u32 #xBF800000)))
+                                       (gs-u32 #xFFFFFFFF) (gs-u32 0)))
                     ((or (= kind (gfx-code shade-slot vertex-id)) (= kind (gfx-code shade-slot instance-id))
                          (= kind (gfx-code shade-slot sample-id)) (= kind (gfx-code shade-slot primitive-id))
                          (= kind (gfx-code shade-slot invocation-id)) (= kind (gfx-code shade-slot patch-vertices-in)))

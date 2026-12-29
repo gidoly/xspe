@@ -258,7 +258,7 @@
             (cond ((= src +grv-in-position+)
                    (dotimes (c 4) (setf (aref f (+ (* 8 (+ (* 4 a) c)) l)) (f32-bits (sw-q-pos w l c)))))
                   ((= src +grv-in-facing+)
-                   (dotimes (c 4) (setf (aref f (+ (* 8 (+ (* 4 a) c)) l)) (if (= back 1) #xBF800000 #x3F800000))))
+                   (dotimes (c 4) (setf (aref f (+ (* 8 (+ (* 4 a) c)) l)) (if (= back 1) 0 #xFFFFFFFF))))
                   ((< src 16)
                    (dotimes (c 4) (setf (aref f (+ (* 8 (+ (* 4 a) c)) l)) (f32-bits (sw-q-in w l src c))))))))))
     (setf (aref f isel::+gf-ctl+) run (aref f (+ isel::+gf-ctl+ 1)) covered)

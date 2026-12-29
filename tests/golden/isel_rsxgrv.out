@@ -83,10 +83,10 @@ random 12: 186 nodes live, 786 match, 0 differ
 random 13: 272 nodes live, 770 match, 0 differ
 random 14: 322 nodes live, 786 match, 0 differ
 random 15: 214 nodes live, 786 match, 0 differ
-random 16: 391 nodes live, 770 match, 0 differ
+random 16: 393 nodes live, 770 match, 0 differ
 random 17: 151 nodes live, 786 match, 0 differ
 random 18: 330 nodes live, 770 match, 0 differ
-random 19: 271 nodes live, 786 match, 0 differ
+random 19: 265 nodes live, 786 match, 0 differ
 random 20: 443 nodes live, 786 match, 0 differ
 random 21: 120 nodes live, 786 match, 0 differ
 random 22: 349 nodes live, 770 match, 0 differ
@@ -106,22 +106,22 @@ random 35: 471 nodes live, 786 match, 0 differ
 random 36: 295 nodes live, 770 match, 0 differ
 random 37: 183 nodes live, 786 match, 0 differ
 random 38: 223 nodes live, 770 match, 0 differ
-random 39: 123 nodes live, 786 match, 0 differ
+random 39: 119 nodes live, 786 match, 0 differ
 random 40: 90 nodes live, 786 match, 0 differ
 random 41: 326 nodes live, 770 match, 0 differ
 random 42: 228 nodes live, 786 match, 0 differ
 random 43: 294 nodes live, 770 match, 0 differ
-random 44: 321 nodes live, 786 match, 0 differ
+random 44: 316 nodes live, 786 match, 0 differ
 random 45: 172 nodes live, 770 match, 0 differ
-random 46: 455 nodes live, 786 match, 0 differ
+random 46: 453 nodes live, 786 match, 0 differ
 random 47: 163 nodes live, 770 match, 0 differ
 random 48: 227 nodes live, 786 match, 0 differ
 random 49: 259 nodes live, 770 match, 0 differ
 random 50: 158 nodes live, 770 match, 0 differ
 random 51: 231 nodes live, 770 match, 0 differ
-random 52: 125 nodes live, 770 match, 0 differ
+random 52: 129 nodes live, 770 match, 0 differ
 random 53: 290 nodes live, 770 match, 0 differ
-random 54: 233 nodes live, 786 match, 0 differ
+random 54: 215 nodes live, 786 match, 0 differ
 random 55: 186 nodes live, 770 match, 0 differ
 random 56: 93 nodes live, 770 match, 0 differ
 random 57: 315 nodes live, 770 match, 0 differ
@@ -129,8 +129,8 @@ random 58: 204 nodes live, 786 match, 0 differ
 random 59: 156 nodes live, 770 match, 0 differ
 ife nested: 163 nodes live, 3080 match, 0 differ
 ife half: 280 nodes live, 3080 match, 0 differ
-loop al brk: 160 nodes live, 2310 match, 0 differ
-loop al nested: 247 nodes live, 2310 match, 0 differ
+loop al brk: 164 nodes live, 2310 match, 0 differ
+loop al nested: 248 nodes live, 2310 match, 0 differ
 brk in ife, inner loop again: 180 nodes live, 2310 match, 0 differ
 rep kil ret: 148 nodes live, 3080 match, 0 differ
 kil depth: 102 nodes live, 1037 match, 0 differ

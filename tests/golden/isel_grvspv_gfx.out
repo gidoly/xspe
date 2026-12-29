@@ -4,7 +4,7 @@ vs_xform: 541 words, hash AB658281
 vs_builtins: 451 words, hash D73F3CAA
 fs_tex_kill_depth: 792 words, hash 749D15A2
 fs_demote_deriv: 247 words, hash DB13E224
-fs_dims_mrt: 936 words, hash 6866505C
+fs_dims_mrt: 932 words, hash 5E39D7AF
 refuse_input_in_compute: refused why 2 (ok)
 refuse_kill_in_vs: refused why 2 (ok)
 refuse_ddx_in_vs: refused why 2 (ok)

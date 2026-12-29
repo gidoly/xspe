@@ -71,8 +71,10 @@
         (setq s (core:grv "output" s (core:grv "input" :imm (if (= i 0) 0 (+ i 4))) :imm i)))
       (core:grv-root s)
       (check (and (> (present-mtl-compile-grv-stage (gfx-code shade-stage fragment) f) 0)
-                  (= (aref (isa.air::ash-inst-op sh) 0) isa.air::+ai-select+))
-             "facing flag selects a signed unit before the point coordinates"))
+                  (= (aref (isa.air::ash-inst-op sh) 0) isa.air::+ai-select+)
+                  (= (aref (isa.air::ash-const-w0 sh) (- (aref (isa.air::ash-inst-a1 sh) 0) 100)) #xFFFFFFFF)
+                  (= (aref (isa.air::ash-const-w0 sh) (- (aref (isa.air::ash-inst-a2 sh) 0) 100)) 0))
+             "facing flag selects 0xFFFFFFFF / 0 before the point coordinates"))
     ;; Bypass GRV constant folding to inspect the AIR predicate for NaN != 0.
     (core:grv-reset)
     (core:gx-tev-fp-iface f)

@@ -167,7 +167,7 @@
     (declare (type u32 src back c))
     (cond ((= src +grv-in-position+)
            (f32-bits (case c (0 (sw-fs-x w)) (1 (sw-fs-y w)) (2 (sw-fs-z w)) (otherwise (sw-fs-w w)))))
-          ((= src +grv-in-facing+) (if (= back 1) #xBF800000 #x3F800000))
+          ((= src +grv-in-facing+) (if (= back 1) 0 #xFFFFFFFF))
           ((< src +sw-varyings+) (f32-bits (sw-fs-in w src c)))
           (t 0))))
 

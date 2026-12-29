@@ -260,7 +260,7 @@
 ;; (a8raster.lisp); none by default, every draw on the pair's interpreter
 
 (defconstant +grv-in-position+ 254 "a fragment input that is the window position (x y z 1/w), not a varying")
-(defconstant +grv-in-facing+ 253 "a fragment input that is the facing: 1.0 on a front face, -1.0 on a back one")
+(defconstant +grv-in-facing+ 253 "a fragment input that is the facing: 0xFFFFFFFF on a front face, 0 on a back one")
 (declaim (type u32 *grv-fp-position-w*))
 (defparameter *grv-fp-position-w* 0
   "0, or the input a host gives the window position's w at while PRESENT-GRV-FP-GRAPH builds the graph: the
