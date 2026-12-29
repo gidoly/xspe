@@ -422,6 +422,16 @@ xspe_validation_test(NAME isel_grvdxil_gfx TOOLS DXC DXILVAL DXIL_DLL
         -DDXC=${XSPE_DXC_GRV} -DDXILVAL=${grvdxil_dxilval_target} -DDXIL_DLL=${grvdxil_dxil_dll}
         "-DINPUT=${grvdxil_gfx_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvdxil_gfx
         -P ${CMAKE_CURRENT_LIST_DIR}/grvdxilgfx.cmake)
+set(grv_msaashade_in ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_DXIL}
+    ${grvspv_grv_exact} ${PROJECT_SOURCE_DIR}/src/core/gfx/msaashade.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${grvspv_plans_exact}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${grvdxil_plans_exact}
+    ${CMAKE_CURRENT_LIST_DIR}/msaashade_val.lisp)
+xspe_validation_test(NAME isel_grv_msaashade TOOLS VAL DXC DXILVAL DXIL_DLL
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvdxil_gfx.rsp
+        -DVAL=${XSPE_SPIRV_VAL} -DDXC=${XSPE_DXC_GRV} -DDXILVAL=${grvdxil_dxilval_target} -DDXIL_DLL=${grvdxil_dxil_dll}
+        "-DINPUT=${grv_msaashade_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grv_msaashade
+        -P ${CMAKE_CURRENT_LIST_DIR}/msaashadeval.cmake)
 set(grvdxil_gs_in ${XSPE_CORE} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${grvspv_grv_exact}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${grvdxil_plans_exact}
     ${CMAKE_CURRENT_LIST_DIR}/grvdxil_gs.lisp)
