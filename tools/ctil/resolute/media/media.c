@@ -208,14 +208,16 @@ static int32_t media_to_target(uint32_t h)
 	}
 #endif
 #ifdef CTIL_MEDIA_GPU_MAP
-	if (!s->plane[0][h])
-		CTIL_N(mediab_map)(h);
+	if (!s->plane[0][h]) {
+		if (CTIL_N(mediab_map)(h) < 0)
+			return -1;
+	}
 #endif
 	for (p = 0; p < l->planes; p++) {
 		uint32_t rows = p == 0 || p == 3 ? s->height[h] : (s->height[h] + (1u << l->log2_sy) - 1) >> l->log2_sy;
 		uint32_t row_bytes = p == 0 || p == 3 ? s->width[h] * l->bytes
 				   : ((s->width[h] + (1u << l->log2_sx) - 1) >> l->log2_sx) * l->bytes * (s->layout[h] == CTIL_ML_NV12 ? 2u : 1u);
-		if (s->pitch[p][h] < 0 || (uint32_t)s->pitch[p][h] < row_bytes)
+		if (!s->plane[p][h] || s->pitch[p][h] < 0 || (uint32_t)s->pitch[p][h] < row_bytes)
 			return -1;
 		at = (at + 63) & ~(uint64_t)63;
 		if (at + (uint64_t)s->pitch[p][h] * rows > s->target_bytes[h])
@@ -345,8 +347,10 @@ int32_t CTIL_N(host_media_sample)(uint32_t h, uint32_t ch, uint32_t i)
 		}
 #endif
 #ifdef CTIL_MEDIA_GPU_MAP
-		if (!s->plane[0][h])
-			CTIL_N(mediab_map)(h);
+		if (!s->plane[0][h]) {
+			if (CTIL_N(mediab_map)(h) < 0)
+				return 0;
+		}
 #endif
 		if (ch <= 2)
 			return (int32_t)media_picture_byte(s, h, ch, i);
@@ -424,8 +428,10 @@ static int media_plain(uint32_t h, uint8_t *dst, uint32_t pitch, uint32_t format
 	const uint8_t *src;
 	uint8_t l = s->layout[h];
 #ifdef CTIL_MEDIA_GPU_MAP
-	if (!s->plane[0][h])
-		CTIL_N(mediab_map)(h);
+	if (!s->plane[0][h]) {
+		if (CTIL_N(mediab_map)(h) < 0)
+			return 0;
+	}
 #endif
 	src = s->plane[0][h];
 	if (format != 4 || s->range[h] != CTIL_MEDIA_RANGE_FULL || !src ||

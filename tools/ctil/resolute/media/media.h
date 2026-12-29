@@ -182,8 +182,9 @@ int32_t CTIL_N(mediab_flush)(uint32_t h);
 int32_t CTIL_N(mediab_convert)(uint32_t h, uint8_t *dst, uint32_t pitch, uint32_t format);
 #ifdef CTIL_MEDIA_GPU_MAP
 /* Optional on-demand CPU readback for GPU-resident back ends (e.g. XSPE_MEDIA_HOST=vt): populates plane[]/pitch[]
- * lazily only when host-media-sample, media_plain, or media_to_target requests CPU bytes. */
-void CTIL_N(mediab_map)(uint32_t h);
+ * lazily only when host-media-sample, media_plain, or media_to_target requests CPU bytes. Returns 0 on success,
+ * < 0 on failure. */
+int32_t CTIL_N(mediab_map)(uint32_t h);
 #endif
 
 /* A picture as a presenter samples it (docs/media.md, "Presenting video"): Vulkan's sampler Y'CbCr conversion

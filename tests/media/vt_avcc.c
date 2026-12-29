@@ -102,6 +102,59 @@ static int test_synthetic(void)
 		fprintf(stderr, "FAIL: expected -1 on forbidden_zero_bit=1\n");
 		return 1;
 	}
+
+	/* SPS/PPS-only packet (vcl == 0) followed by a VCL-only packet: session_dirty must remain latched across
+	 * the VCL packet even though param_changed resets to 0, until caller clears session_dirty. */
+	{
+		static const uint8_t ps_only[] = {
+			0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xC0, 0x1E, 0xF4, 0xF2,
+			0x00, 0x00, 0x01, 0x68, 0xCE, 0x3C, 0x80
+		};
+		static const uint8_t vcl_only[] = {
+			0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x11, 0x22
+		};
+		medvt_h264_reset(&st);
+		if (medvt_h264_annexb_to_avcc(&st, ps_only, (uint32_t)sizeof(ps_only), out, (uint32_t)sizeof(out),
+					      &out_len, &vcl) != 0 ||
+		    vcl != 0 || out_len != 0 || !st.param_changed || !st.session_dirty) {
+			fprintf(stderr, "FAIL: ps_only packet state mismatch (vcl=%u len=%u chg=%u dirty=%u)\n",
+				vcl, out_len, st.param_changed, st.session_dirty);
+			return 1;
+		}
+		if (medvt_h264_annexb_to_avcc(&st, vcl_only, (uint32_t)sizeof(vcl_only), out, (uint32_t)sizeof(out),
+					      &out_len, &vcl) != 0 ||
+		    vcl != 1u || st.param_changed != 0 || st.session_dirty != 1u) {
+			fprintf(stderr, "FAIL: vcl_only after ps_only lost session_dirty (vcl=%u chg=%u dirty=%u)\n",
+				vcl, st.param_changed, st.session_dirty);
+			return 1;
+		}
+		st.session_dirty = 0;
+		if (medvt_h264_annexb_to_avcc(&st, vcl_only, (uint32_t)sizeof(vcl_only), out, (uint32_t)sizeof(out),
+					      &out_len, &vcl) != 0 ||
+		    st.session_dirty != 0) {
+			fprintf(stderr, "FAIL: session_dirty unexpectedly re-set on unchanged VCL\n");
+			return 1;
+		}
+	}
+
+	/* out == NULL with leading SEI + SPS + PPS + IDR: must skip writes (not return -2), extract SPS/PPS,
+	 * set session_dirty, and count VCL NALs cleanly. */
+	{
+		static const uint8_t sei_and_ps[] = {
+			0x00, 0x00, 0x01, 0x06, 0x05, 0x01, 0xAA, 0x80, /* leading SEI */
+			0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xC0, 0x1E, 0xF4, 0xF2,
+			0x00, 0x00, 0x01, 0x68, 0xCE, 0x3C, 0x80,
+			0x00, 0x00, 0x01, 0x65, 0x88, 0x84
+		};
+		medvt_h264_reset(&st);
+		if (medvt_h264_annexb_to_avcc(&st, sei_and_ps, (uint32_t)sizeof(sei_and_ps), NULL, 0,
+					      &out_len, &vcl) != 0 ||
+		    !st.has_sps || !st.has_pps || !st.session_dirty || out_len != 0 || vcl != 1u) {
+			fprintf(stderr, "FAIL: out==NULL with leading SEI failed (sps=%u pps=%u dirty=%u len=%u vcl=%u)\n",
+				st.has_sps, st.has_pps, st.session_dirty, out_len, vcl);
+			return 1;
+		}
+	}
 	return 0;
 }
 

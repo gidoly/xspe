@@ -268,5 +268,5 @@ if(_vk_inc)
     set_tests_properties(media_vkvideo PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 RUN_SERIAL ON)
 endif()
 # the Apple VideoToolbox + Metal back end's command table (src/hostisa/media/vt.lisp) read back and priced
-xspe_eval_test(hostisa_vt ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+xspe_eval_test(isel_hostisa_vt ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${XSPE_ISEL_HOSTISA} ${PROJECT_SOURCE_DIR}/src/hostisa/media/vt.lisp ${PROJECT_SOURCE_DIR}/tests/hostisa/vt.lisp)

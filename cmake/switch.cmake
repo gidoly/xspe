@@ -881,7 +881,7 @@ xspe_host_option(XSPE_MEDIA_HOST auto
     "i915|unix|H.264 and JPEG on the Intel GPU's video engine (MFX), command streams of our own, no library, every other codec answering HOST-MEDIA-UNBUILT (media/medmfx.c, docs/media.md)"
     "d3d12video|unix:Windows|H.264 hardware decode on Direct3D 12 Video (ID3D12VideoDevice / ID3D12VideoDecoder) with GPU-resident NV12 output and zero FFmpeg required, unsupported codecs answering HOST-MEDIA-UNBUILT (media/meddx12.c)"
     "vkvideo|unix,win32|H.264 on the host GPU's Vulkan Video decode engine (VK_KHR_video_decode_h264), no FFmpeg, every other codec answering HOST-MEDIA-UNBUILT (media/medvk.c, docs/media.md)"
-    "vt|unix|Apple VideoToolbox HW decode (H.264/HEVC/VP9/AV1) -> Metal CVMetalTextureCache NV12, zero FFmpeg, explicit opt-in on Apple (media/medvt.m, UNVERIFIED on Apple Silicon HW)"
+    "vt|unix|Apple VideoToolbox HW decode (H.264) -> Metal CVMetalTextureCache NV12, zero FFmpeg, explicit opt-in on Apple (media/medvt.m, UNVERIFIED on Apple Silicon HW)"
     "none|unix,dos,android,win32,lv2,horizon|no decoder: every open answers HOST-MEDIA-UNBUILT (media/media.c's own, or the dos resolute's)")
 foreach(xspe_mh ${XSPE_MEDIA_HOST_NAMES})
     string(TOUPPER ${xspe_mh} xspe_mh_u)

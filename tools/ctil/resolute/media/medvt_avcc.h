@@ -41,6 +41,7 @@ struct medvt_h264_state {
 	uint32_t pps_len;
 	uint8_t has_pps;
 	uint8_t param_changed;        /* 1 when SPS or PPS changed on the last call */
+	uint8_t session_dirty;        /* latched to 1 on SPS/PPS change; cleared by caller after session rebuild */
 	uint8_t chroma_format_idc;
 	uint32_t width;               /* cropped picture width from SPS */
 	uint32_t height;              /* cropped picture height from SPS */
@@ -148,6 +149,7 @@ static inline int medvt_h264_annexb_to_avcc(struct medvt_h264_state *st, const u
 				st->sps_len = ulen;
 				st->has_sps = 1;
 				st->param_changed = 1;
+				st->session_dirty = 1;
 			}
 		} else if (nal.nal_unit_type == MEDVT_NAL_PPS) {
 			struct mfmt_bits pb;
@@ -169,18 +171,21 @@ static inline int medvt_h264_annexb_to_avcc(struct medvt_h264_state *st, const u
 				st->pps_len = ulen;
 				st->has_pps = 1;
 				st->param_changed = 1;
+				st->session_dirty = 1;
 			}
 		} else if (nal.nal_unit_type == MEDVT_NAL_AUD || nal.nal_unit_type == MEDVT_NAL_FILLER) {
 			continue;
 		} else {
-			if (!out || pos > out_cap || out_cap - pos < 4u || out_cap - pos - 4u < ulen)
-				return -2;
-			out[pos + 0] = (uint8_t)(ulen >> 24);
-			out[pos + 1] = (uint8_t)(ulen >> 16);
-			out[pos + 2] = (uint8_t)(ulen >> 8);
-			out[pos + 3] = (uint8_t)(ulen);
-			memcpy(out + pos + 4u, in + uoff, ulen);
-			pos += 4u + ulen;
+			if (out) {
+				if (pos > out_cap || out_cap - pos < 4u || out_cap - pos - 4u < ulen)
+					return -2;
+				out[pos + 0] = (uint8_t)(ulen >> 24);
+				out[pos + 1] = (uint8_t)(ulen >> 16);
+				out[pos + 2] = (uint8_t)(ulen >> 8);
+				out[pos + 3] = (uint8_t)(ulen);
+				memcpy(out + pos + 4u, in + uoff, ulen);
+				pos += 4u + ulen;
+			}
 			if (nal.nal_unit_type >= MEDVT_NAL_NON_IDR && nal.nal_unit_type <= MEDVT_NAL_IDR)
 				vcl++;
 		}

@@ -65,25 +65,18 @@ struct vt_stream {
 static struct vt_stream vt_streams[CTIL_MEDIA_MAX];
 #ifdef CTIL_MEDIA_VT_METAL
 static CVMetalTextureCacheRef vt_mtl_cache;
+static uint64_t vt_mtl_dev_u;
 #endif
 
-/* Codec dispatch table: H.264 active in Slice 1; HEVC/VP9/AV1 structured for Slice 2. */
+/* Codec dispatch table: H.264 active in Slice 1; HEVC/VP9/AV1 planned for Slice 2. */
 static CMVideoCodecType vt_codec_type(uint32_t codec)
 {
 	switch (codec) {
 	case CTIL_MEDIA_H264:
 		return kCMVideoCodecType_H264;
-#ifdef CTIL_MEDIA_HEVC
-	case CTIL_MEDIA_HEVC:
-		return kCMVideoCodecType_HEVC;
-#endif
 	case CTIL_MEDIA_VP9:
 		/* Slice 2: strip CTIL_MEDIA_NVDEC_VP9_HDR ("SNXV") + VP9 CMFormatDescription */
 		return 0;
-#ifdef CTIL_MEDIA_AV1
-	case CTIL_MEDIA_AV1:
-		return kCMVideoCodecType_AV1;
-#endif
 	default:
 		return 0;
 	}
@@ -109,6 +102,10 @@ static void vt_release_cur(uint32_t h)
 		CVPixelBufferRelease(v->cur_pb);
 		v->cur_pb = NULL;
 	}
+#ifdef CTIL_MEDIA_VT_METAL
+	if (vt_mtl_cache)
+		CVMetalTextureCacheFlush(vt_mtl_cache, 0);
+#endif
 	s->plane[0][h] = NULL;
 	s->plane[1][h] = NULL;
 	s->pitch[0][h] = 0;
@@ -118,6 +115,7 @@ static void vt_release_cur(uint32_t h)
 static void vt_destroy_session(struct vt_stream *v)
 {
 	if (v->session) {
+		VTDecompressionSessionWaitForAsynchronousFrames(v->session);
 		VTDecompressionSessionInvalidate(v->session);
 		CFRelease(v->session);
 		v->session = NULL;
@@ -160,15 +158,13 @@ static void vt_output_cb(void *refcon, void *src_refcon, OSStatus status, VTDeco
 
 static int vt_ensure_session(struct vt_stream *v)
 {
-	if (v->session && !v->h264.param_changed)
+	if (v->session && !v->h264.session_dirty)
 		return 0;
 	if (!v->h264.has_sps || !v->h264.has_pps)
 		return -1;
 
-	if (v->session) {
-		VTDecompressionSessionWaitForAsynchronousFrames(v->session);
+	if (v->session)
 		vt_destroy_session(v);
-	}
 
 	const uint8_t *ps_ptrs[2] = {v->h264.sps, v->h264.pps};
 	size_t ps_sizes[2] = {v->h264.sps_len, v->h264.pps_len};
@@ -180,21 +176,62 @@ static int vt_ensure_session(struct vt_stream *v)
 	OSType pixfmt = v->h264.range == MEDVT_RANGE_FULL
 				? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
 				: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
-	NSDictionary *dst_attrs = @{
-		(id)kCVPixelBufferPixelFormatTypeKey : @(pixfmt),
-		(id)kCVPixelBufferIOSurfacePropertiesKey : @{},
-		(id)kCVPixelBufferMetalCompatibilityKey : @YES,
+	int32_t pixfmt_i32 = (int32_t)pixfmt;
+	CFNumberRef cf_pixfmt = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &pixfmt_i32);
+	CFDictionaryRef empty_iosurf = CFDictionaryCreate(kCFAllocatorDefault, NULL, NULL, 0,
+							  &kCFTypeDictionaryKeyCallBacks,
+							  &kCFTypeDictionaryValueCallBacks);
+	if (!cf_pixfmt || !empty_iosurf) {
+		if (cf_pixfmt)
+			CFRelease(cf_pixfmt);
+		if (empty_iosurf)
+			CFRelease(empty_iosurf);
+		vt_destroy_session(v);
+		return -1;
+	}
+	const void *dst_keys[3] = {
+		kCVPixelBufferPixelFormatTypeKey,
+		kCVPixelBufferIOSurfacePropertiesKey,
+		kCVPixelBufferMetalCompatibilityKey,
 	};
-	NSDictionary *dec_spec = @{
-		(id)kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder : @YES,
+	const void *dst_vals[3] = {
+		cf_pixfmt,
+		empty_iosurf,
+		kCFBooleanTrue,
 	};
+	CFDictionaryRef dst_attrs = CFDictionaryCreate(kCFAllocatorDefault, dst_keys, dst_vals, 3,
+						       &kCFTypeDictionaryKeyCallBacks,
+						       &kCFTypeDictionaryValueCallBacks);
+	CFRelease(cf_pixfmt);
+	CFRelease(empty_iosurf);
+
+	const void *dec_keys[1] = {
+		kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder,
+	};
+	const void *dec_vals[1] = {
+		kCFBooleanTrue,
+	};
+	CFDictionaryRef dec_spec = CFDictionaryCreate(kCFAllocatorDefault, dec_keys, dec_vals, 1,
+						      &kCFTypeDictionaryKeyCallBacks,
+						      &kCFTypeDictionaryValueCallBacks);
+	if (!dst_attrs || !dec_spec) {
+		if (dst_attrs)
+			CFRelease(dst_attrs);
+		if (dec_spec)
+			CFRelease(dec_spec);
+		vt_destroy_session(v);
+		return -1;
+	}
+
 	VTDecompressionOutputCallbackRecord cb = {vt_output_cb, v};
-	st = VTDecompressionSessionCreate(kCFAllocatorDefault, v->fmt, (__bridge CFDictionaryRef)dec_spec,
-					  (__bridge CFDictionaryRef)dst_attrs, &cb, &v->session);
+	st = VTDecompressionSessionCreate(kCFAllocatorDefault, v->fmt, dec_spec, dst_attrs, &cb, &v->session);
+	CFRelease(dec_spec);
+	CFRelease(dst_attrs);
 	if (st != noErr || !v->session) {
 		vt_destroy_session(v);
 		return -1;
 	}
+	v->h264.session_dirty = 0;
 	return 0;
 }
 
@@ -204,22 +241,41 @@ static void vt_bind_metal(uint32_t h)
 	struct vt_stream *v = &vt_streams[h];
 	if (!v->cur_pb)
 		return;
+	uint64_t dev_u = CTIL_N(host_mtlp_device)();
+	if (!dev_u)
+		return;
+	if (vt_mtl_cache && vt_mtl_dev_u != dev_u) {
+		CVMetalTextureCacheFlush(vt_mtl_cache, 0);
+		CFRelease(vt_mtl_cache);
+		vt_mtl_cache = NULL;
+		vt_mtl_dev_u = 0;
+	}
 	if (!vt_mtl_cache) {
-		uint64_t dev_u = CTIL_N(host_mtlp_device)();
-		if (!dev_u)
-			return;
 		id<MTLDevice> dev = (id<MTLDevice>)(uintptr_t)dev_u;
-		if (CVMetalTextureCacheCreate(kCFAllocatorDefault, NULL, dev, NULL, &vt_mtl_cache) != kCVReturnSuccess)
+		if (CVMetalTextureCacheCreate(kCFAllocatorDefault, NULL, dev, NULL, &vt_mtl_cache) != kCVReturnSuccess) {
+			vt_mtl_cache = NULL;
 			return;
+		}
+		vt_mtl_dev_u = dev_u;
 	}
 	size_t yw = CVPixelBufferGetWidthOfPlane(v->cur_pb, 0);
 	size_t yh = CVPixelBufferGetHeightOfPlane(v->cur_pb, 0);
 	size_t cw = CVPixelBufferGetWidthOfPlane(v->cur_pb, 1);
 	size_t ch = CVPixelBufferGetHeightOfPlane(v->cur_pb, 1);
-	CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, vt_mtl_cache, v->cur_pb, NULL,
-						  MTLPixelFormatR8Unorm, yw, yh, 0, &v->mtl_plane[0]);
-	CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, vt_mtl_cache, v->cur_pb, NULL,
-						  MTLPixelFormatRG8Unorm, cw, ch, 1, &v->mtl_plane[1]);
+	CVReturn cr = CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, vt_mtl_cache, v->cur_pb, NULL,
+								MTLPixelFormatR8Unorm, yw, yh, 0, &v->mtl_plane[0]);
+	if (cr != kCVReturnSuccess || !v->mtl_plane[0]) {
+		v->mtl_plane[0] = NULL;
+		return;
+	}
+	cr = CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, vt_mtl_cache, v->cur_pb, NULL,
+						       MTLPixelFormatRG8Unorm, cw, ch, 1, &v->mtl_plane[1]);
+	if (cr != kCVReturnSuccess || !v->mtl_plane[1]) {
+		CFRelease(v->mtl_plane[0]);
+		v->mtl_plane[0] = NULL;
+		v->mtl_plane[1] = NULL;
+		return;
+	}
 }
 
 /* Return the GPU-resident id<MTLTexture> (plane 0 = R8Unorm Y, plane 1 = RG8Unorm UV) for the shared grv
@@ -265,20 +321,29 @@ static void vt_present_front(uint32_t h)
 }
 
 /* On-demand CPU readback: called by media.c only when host-media-sample, media_plain, or media_to_target needs
- * CPU plane pointers. Never called on the GPU-native Metal VIC path. */
-void CTIL_N(mediab_map)(uint32_t h)
+ * CPU plane pointers. Never called on the GPU-native Metal VIC path. Returns 0 on success, < 0 on failure. */
+int32_t CTIL_N(mediab_map)(uint32_t h)
 {
 	struct vt_stream *v = &vt_streams[h];
 	struct ctil_media_state *s = &CTIL_N(media);
-	if (h >= CTIL_MEDIA_MAX || !v->cur_pb || v->mapped)
-		return;
+	if (h >= CTIL_MEDIA_MAX || !v->cur_pb)
+		return -1;
+	if (v->mapped)
+		return (s->plane[0][h] && s->plane[1][h]) ? 0 : -1;
 	if (CVPixelBufferLockBaseAddress(v->cur_pb, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
-		return;
+		return -1;
+	const uint8_t *p0 = (const uint8_t *)CVPixelBufferGetBaseAddressOfPlane(v->cur_pb, 0);
+	const uint8_t *p1 = (const uint8_t *)CVPixelBufferGetBaseAddressOfPlane(v->cur_pb, 1);
+	if (!p0 || !p1) {
+		CVPixelBufferUnlockBaseAddress(v->cur_pb, kCVPixelBufferLock_ReadOnly);
+		return -1;
+	}
 	v->mapped = 1;
-	s->plane[0][h] = (const uint8_t *)CVPixelBufferGetBaseAddressOfPlane(v->cur_pb, 0);
-	s->plane[1][h] = (const uint8_t *)CVPixelBufferGetBaseAddressOfPlane(v->cur_pb, 1);
+	s->plane[0][h] = p0;
+	s->plane[1][h] = p1;
 	s->pitch[0][h] = (int32_t)CVPixelBufferGetBytesPerRowOfPlane(v->cur_pb, 0);
 	s->pitch[1][h] = (int32_t)CVPixelBufferGetBytesPerRowOfPlane(v->cur_pb, 1);
+	return 0;
 }
 
 int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, uint32_t n, uint32_t align,
@@ -311,11 +376,16 @@ int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, ui
 void CTIL_N(mediab_close)(uint32_t h)
 {
 	struct vt_stream *v = &vt_streams[h];
-	vt_release_cur(h);
+	/* Wait + invalidate + release session BEFORE draining v->q and releasing cur_pb. */
+	vt_destroy_session(v);
 	for (uint32_t i = 0; i < v->q_len; i++)
 		CVPixelBufferRelease(v->q[i].pb);
 	v->q_len = 0;
-	vt_destroy_session(v);
+	vt_release_cur(h);
+#ifdef CTIL_MEDIA_VT_METAL
+	if (vt_mtl_cache)
+		CVMetalTextureCacheFlush(vt_mtl_cache, 0);
+#endif
 	free(v->in_buf);
 	free(v->avcc_buf);
 	memset(v, 0, sizeof(*v));
@@ -348,7 +418,7 @@ int32_t CTIL_N(mediab_decode)(uint32_t h, uint32_t n)
 {
 	struct vt_stream *v = &vt_streams[h];
 	struct ctil_media_state *s = &CTIL_N(media);
-	uint32_t avcc_need = n + 256u;
+	uint32_t avcc_need = n + (n / 3u) + 256u;
 	uint32_t avcc_len = 0, vcl_nals = 0;
 
 	if (v->codec != CTIL_MEDIA_H264)
@@ -393,14 +463,13 @@ int32_t CTIL_N(mediab_decode)(uint32_t h, uint32_t n)
 		return CTIL_MEDIA_INVALID;
 
 	v->last_err = 0;
-	VTDecodeFrameFlags flags = kVTDecodeFrame_EnableAsynchronousDecompression;
+	/* Synchronous decode (no EnableAsynchronousDecompression) with temporal processing enabled so VT
+	 * invokes vt_output_cb on the calling thread and handles B-frame POC reordering cleanly. */
+	VTDecodeFrameFlags flags = kVTDecodeFrame_EnableTemporalProcessing;
 	VTDecodeInfoFlags out_flags = 0;
 	st = VTDecompressionSessionDecodeFrame(v->session, sample, flags, NULL, &out_flags);
 	CFRelease(sample);
-	if (st != noErr)
-		return CTIL_MEDIA_INVALID;
-	VTDecompressionSessionWaitForAsynchronousFrames(v->session);
-	if (v->last_err != 0)
+	if (st != noErr || v->last_err != 0)
 		return CTIL_MEDIA_INVALID;
 
 	if (v->q_len > 0) {
@@ -436,15 +505,30 @@ static inline uint8_t vt_clamp8(int v)
 int32_t CTIL_N(mediab_convert)(uint32_t h, uint8_t *dst, uint32_t pitch, uint32_t format)
 {
 	struct ctil_media_state *s = &CTIL_N(media);
-	CTIL_N(mediab_map)(h);
-	if (!s->plane[0][h] || !s->plane[1][h])
+	if (CTIL_N(mediab_map)(h) < 0 || !s->plane[0][h] || !s->plane[1][h])
 		return CTIL_MEDIA_INVALID;
 
 	uint32_t w = s->width[h], hgt = s->height[h];
 	const uint8_t *yp = s->plane[0][h], *uvp = s->plane[1][h];
 	int32_t ypitch = s->pitch[0][h], uvpitch = s->pitch[1][h];
 	int full = (s->range[h] == CTIL_MEDIA_RANGE_FULL);
-	int bt709 = (s->matrix[h] == CTIL_MEDIA_MATRIX_BT709);
+	int rv, gu, gv, bu;
+	if (s->matrix[h] == CTIL_MEDIA_MATRIX_BT709) {
+		rv = full ? 403 : 459;
+		gu = full ? 48 : 55;
+		gv = full ? 120 : 136;
+		bu = full ? 475 : 541;
+	} else if (s->matrix[h] == CTIL_MEDIA_MATRIX_BT2020) {
+		rv = full ? 378 : 430;
+		gu = full ? 42 : 48;
+		gv = full ? 146 : 167;
+		bu = full ? 482 : 548;
+	} else { /* BT.601 default */
+		rv = full ? 359 : 409;
+		gu = full ? 88 : 100;
+		gv = full ? 183 : 208;
+		bu = full ? 454 : 516;
+	}
 
 	for (uint32_t y = 0; y < hgt; y++) {
 		uint8_t *row = dst + (size_t)y * pitch;
@@ -459,16 +543,9 @@ int32_t CTIL_N(mediab_convert)(uint32_t h, uint8_t *dst, uint32_t pitch, uint32_
 			int U = (int)uvr[(x & ~1u) + 0] - 128;
 			int V = (int)uvr[(x & ~1u) + 1] - 128;
 			int C = full ? (Y << 8) : ((Y - 16) * 298);
-			int R, G, B;
-			if (bt709) {
-				R = vt_clamp8((C + 459 * V + 128) >> 8);
-				G = vt_clamp8((C - 55 * U - 136 * V + 128) >> 8);
-				B = vt_clamp8((C + 541 * U + 128) >> 8);
-			} else {
-				R = vt_clamp8((C + 409 * V + 128) >> 8);
-				G = vt_clamp8((C - 100 * U - 208 * V + 128) >> 8);
-				B = vt_clamp8((C + 516 * U + 128) >> 8);
-			}
+			int R = vt_clamp8((C + rv * V + 128) >> 8);
+			int G = vt_clamp8((C - gu * U - gv * V + 128) >> 8);
+			int B = vt_clamp8((C + bu * U + 128) >> 8);
 			if (format == 1) { /* ARGB */
 				row[x * 4 + 0] = 255;
 				row[x * 4 + 1] = (uint8_t)R;
