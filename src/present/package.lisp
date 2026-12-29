@@ -271,6 +271,7 @@
     #:+texdec-etc2-rgb+ #:+texdec-etc2-rgb-a1+ #:+texdec-etc2-rgba+
     #:+texdec-eac-unorm+ #:+texdec-eac-snorm+ #:+texdec-eacx2-unorm+ #:+texdec-eacx2-snorm+
     #:texdec-kind-of-codec #:texdec-format-kind #:texdec-format-block-w #:texdec-format-block-h
+    #:*present-astc-bc7* #:present-set-astc-bc7 #:present-astc-bc7-enabled-p
     #:texdec-build-module #:texdec-dispatch #:texdec-dispatch-block #:texdec-close
     #:detile-begin #:detile-div #:detile-rem #:detile-store #:detile-pipeline-of #:detile-run #:detile-dispatch-to-image
     #:detile-block-room-p #:detile-place #:detile-reserve #:*detile-out* #:*detile-dst*

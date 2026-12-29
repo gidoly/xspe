@@ -1188,9 +1188,9 @@
   (vk-format-transform code :texture))
 
 (defun present-vk-astc-bc7-p (dec-kind)
-  "non-nil when DEC-KIND is ASTC and host Vulkan supports BC7 transcoding"
+  "non-nil when DEC-KIND is ASTC, opt-in --astc-bc7 is enabled, and host Vulkan supports BC7 transcoding"
   (declare (type u32 dec-kind))
-  (and (= dec-kind +texdec-astc+) (vk-bc7-supported-p)))
+  (and (= dec-kind +texdec-astc+) (present-astc-bc7-enabled-p) (vk-bc7-supported-p)))
 
 (defun present-tex-dec-slice-bytes (dec-kind out-bpp w h)
   "decoded output bytes for one W x H slice (BC7 16B/4x4 block when ASTC->BC7 active, else W*H*OUT-BPP)"

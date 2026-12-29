@@ -101,7 +101,18 @@
                 (dx12-texdec-dispatch p 0 +texdec-eac-unorm+ 0 1024 128 8 0 0 63 32 4 4 2 0 img-r16 0 0 0) 0)
       ;; Oversized (> 16 MiB scratch) MUST fall back cleanly to CPU (= 0).
       (tx-check "oversized ASTC fallback=0"
-                (dx12-texdec-dispatch p 0 +texdec-astc+ 0 (* 4 1024 1024) 16384 256 0 0 4096 1024 4 4 4 0 img-a 0 0 0) 0))
+                (dx12-texdec-dispatch p 0 +texdec-astc+ 0 (* 4 1024 1024) 16384 256 0 0 4096 1024 4 4 4 0 img-a 0 0 0) 0)
+      ;; Opt-in ASTC->BC7 dispatch (flags=4) on 256x256 BC7 texture + oversized scratch-buffer fallback.
+      (let ((img-bc7 (host-dx12p-texture 256 256 1 1 1 98 0)))
+        (tx-check "prepare pitch ASTC->BC7 256x256=1"
+                  (dx12-texdec-prepare p 0 +texdec-astc+ 65536 1024 64 256 256 4 4 4 4) 1)
+        (let ((at4 (present-reserve-upload p (+ 64 65536) 256 1)))
+          (tx-check "pitch ASTC->BC7 256x256 dispatch=1"
+                    (dx12-texdec-dispatch p 0 +texdec-astc+ at4 65536 1024 64 0 0 256 256 4 4 4 4 img-bc7 0 0 0) 1))
+        (tx-check "prepare oversized ASTC->BC7 scratch fallback=0"
+                  (dx12-texdec-prepare p 0 +texdec-astc+ (* 4 1024 1024) 16384 256 4096 1024 4 4 4 4) 0)
+        (tx-check "oversized ASTC->BC7 scratch fallback=0"
+                  (dx12-texdec-dispatch p 0 +texdec-astc+ 0 (* 4 1024 1024) 16384 256 0 0 4096 1024 4 4 4 4 img-bc7 0 0 0) 0)))
     (present-close))
   (if (= *tx-fail* 0)
       (format t "PASS: dx12_texdec_grv (ASTC/ETC2/EAC grvdxil + fused BL + edge + fallbacks, 0 failures)~%")

@@ -72,7 +72,7 @@
 (declaim (type u32 *opt-image*)
          (type u64 *opt-headless* *opt-no-gpu* *opt-frames* *opt-insns* *opt-deterministic* *opt-unpaced* *opt-log*
                *opt-control* *opt-peek* *opt-width* *opt-height* *opt-help* *opt-shot* *opt-watchdog*
-               *opt-video-out* *opt-fullscreen* *opt-video-aspect* *opt-net* *opt-touch-overlay*))
+               *opt-video-out* *opt-fullscreen* *opt-video-aspect* *opt-net* *opt-touch-overlay* *opt-astc-bc7*))
 (defparameter *opt-image* arg-none)
 (defparameter *opt-headless* 0)
 (defparameter *opt-no-gpu* 0)
@@ -92,6 +92,7 @@
 (defparameter *opt-net* 0)             ; the index of --net's word: 0 loop, 1 off, 2 lan, 3 host
 (defparameter *opt-fullscreen* 0)
 (defparameter *opt-touch-overlay* 0)
+(defparameter *opt-astc-bc7* 0)
 (defparameter *opt-video-aspect* 0)    ; the index of --video-aspect's word, in the machine's words (its first: the default)
 (declaim (type u64 *opt-interp*))
 (defparameter *opt-exact* 0)           ; --exact NAME: 1 + the weakening's place in EXACT-NAMES, 0 none
@@ -104,6 +105,7 @@
     '((:flag "--headless" *opt-headless* "render offscreen, no window (default: a window when a display is there)")
       (:flag "--touch-overlay" *opt-touch-overlay* "draw the raw touch controller overlay and map touches to pad 0")
       (:flag "--no-gpu" *opt-no-gpu* "no presenter: the GPU draws in the machine, nothing is shown")
+      (:flag "--astc-bc7" *opt-astc-bc7* "transcode ASTC textures to BC7 on GPUs without native hardware ASTC (default: off, decode to RGBA8)")
       (:number "--frames" *opt-frames* "N" "stop after N frames (default 0: no limit)")
       (:number "--insns" *opt-insns* "N" "stop after N guest instructions (default 0: no limit)")
       (:setting "--dump-frames" "PRESENT_DUMP" "DIR" "headless: write each frame shown as DIR/frame-NNNNN.ppm (default: none written)")
@@ -1273,6 +1275,12 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
         `(,fn ,mode)
         mode)))
 
+(defmacro maybe-present-set-astc-bc7 (v)
+  (let ((fn (and (find-package :present) (find-symbol "PRESENT-SET-ASTC-BC7" :present))))
+    (if (and fn (fboundp fn))
+        `(,fn (wrap 32 ,v))
+        nil)))
+
 (defmacro maybe-say-units-plan ()
   (let ((fn (and (find-package :sched) (find-symbol "SCHED-UNITS-SAY-PLAN" :sched))))
     (if (and fn (fboundp fn))
@@ -1352,6 +1360,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
       (say-boot-error r)
       (return-from run-main 1)))
   (unless (= *opt-no-gpu* 1)
+    (maybe-present-set-astc-bc7 *opt-astc-bc7*)
     (let* ((size (machine-size))
            (base-mode
              ;; a window full screen (4), or of the user's size (8), not the mode's;

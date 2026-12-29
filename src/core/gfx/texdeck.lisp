@@ -107,3 +107,17 @@
      ,@(loop for row in *texdecs* for k from 1
              when (texdec-split row) collect `(,k ,(nth part (texdec-split row))))
      (t 0)))
+
+(declaim (type u8 *present-astc-bc7*))
+(defparameter *present-astc-bc7* 0
+  "1 when opt-in ASTC->BC7 GPU compute transcoding is enabled (--astc-bc7); 0 (default) decodes ASTC to RGBA8.")
+
+(defun present-set-astc-bc7 (v)
+  "Enable (V /= 0) or disable (V = 0) opt-in ASTC->BC7 transcoding."
+  (declare (type u32 v))
+  (setq *present-astc-bc7* (if (/= v 0) 1 0))
+  nil)
+
+(defun present-astc-bc7-enabled-p ()
+  "Non-nil when opt-in ASTC->BC7 transcoding is enabled (--astc-bc7)."
+  (/= *present-astc-bc7* 0))

@@ -565,7 +565,7 @@
                  (otherwise (let ((nat (dx12-format-of code :texture)))
                               (declare (type u32 nat))
                               (cond ((/= nat 0) nat)
-                                    ((= (present-dx12gfx-tex-decode-kind code) +texdec-astc+)
+                                    ((present-dx12-astc-bc7-p (present-dx12gfx-tex-decode-kind code))
                                      (dx12-value "DXGI_FORMAT_BC7_UNORM"))
                                     (t (dx12-decode-format-of code :texture)))))))
          (sdxf (if (/= srgb 0) (dx12-srgb-format dxf0) 0)))
@@ -605,6 +605,11 @@
      ,@(loop for f in (dx12-guest-formats :texture)
              when (dx12-decode-plan f :texture) collect `(,(tf-code f) ,(third (tf-block f))))
      (otherwise 0)))
+
+(defun present-dx12-astc-bc7-p (dec-kind)
+  "Non-nil when DEC-KIND is ASTC and opt-in --astc-bc7 transcoding is enabled."
+  (declare (type u32 dec-kind))
+  (and (= dec-kind +texdec-astc+) (present-astc-bc7-enabled-p)))
 
 (defun present-dx12gfx-transcode-astc-bc7-block (uoff)
   "Encode the 16 RGBA8 texels in CORE::*BC7-PX*[0..15] into a 16-byte BC7 Mode 6 block at upload offset UOFF."
