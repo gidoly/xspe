@@ -1,5 +1,5 @@
 texture rsx-tex-dxt1 -> VK_FORMAT_BC1_RGBA_UNORM_BLOCK :copy cost 4
 texture rsx-tex-dxt23 -> VK_FORMAT_BC2_UNORM_BLOCK :copy cost 8
 texture rsx-tex-dxt45 -> VK_FORMAT_BC3_UNORM_BLOCK :copy cost 8
-depth rsx-surf-z24s8 -> VK_FORMAT_D24_UNORM_S8_UINT :repack cost 96
+depth rsx-surf-z24s8 -> VK_FORMAT_D24_UNORM_S8_UINT :repack cost 98
 [exit 0]

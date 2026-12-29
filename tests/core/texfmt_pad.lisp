@@ -83,3 +83,44 @@
     (unless (and (= got-f want) (= got-fn want) (= got-bool want-bool))
       (error "texfmt-num-kind mismatch for ~A: direct=~D fn=~D bool=~D, want ~D"
              (car pair) got-f got-fn got-bool want))))
+
+;; Swizzle tie-break: identity-channel host formats must beat earlier swizzled siblings
+(deftexfmt test-host-a2r10g10b10 (:code #x1FF40 :host t :props (:endian :little))
+  (32 (a 2 unorm) (r 10 unorm) (g 10 unorm) (b 10 unorm)))
+(deftexfmt test-host-a2b10g10r10 (:code #x1FF41 :host t :props (:endian :little))
+  (32 (a 2 unorm) (b 10 unorm) (g 10 unorm) (r 10 unorm)))
+(deftexfmt test-guest-a2b10g10r10 (:code #x1FF42 :usage (:color :texture) :props (:endian :little))
+  (32 (a 2 unorm) (b 10 unorm) (g 10 unorm) (r 10 unorm)))
+(deftexfmt test-host-rgba8 (:code #x1FF43 :host t :props (:endian :little))
+  (8 (r 8 unorm)) (8 (g 8 unorm)) (8 (b 8 unorm)) (8 (a 8 unorm)))
+(deftexfmt test-host-bgra8 (:code #x1FF44 :host t :props (:endian :little))
+  (8 (b 8 unorm)) (8 (g 8 unorm)) (8 (r 8 unorm)) (8 (a 8 unorm)))
+(deftexfmt test-guest-x8r8g8b8 (:code #x1FF45 :usage (:texture) :channels (r g b 1) :props (:endian :little))
+  (32 (x 8 unorm) (r 8 unorm) (g 8 unorm) (b 8 unorm)))
+
+(let* ((h-a2r (texfmt-find 'test-host-a2r10g10b10))
+       (h-a2b (texfmt-find 'test-host-a2b10g10r10))
+       (g-a2b (texfmt-find 'test-guest-a2b10g10r10))
+       ;; List swizzled sibling FIRST (as in vk.xml: A2R10G10B10=58 before A2B10G10R10=64)
+       (p-a2b (texfmt-select g-a2b (list h-a2r h-a2b) :swizzle t))
+       (h-rgba (texfmt-find 'test-host-rgba8))
+       (h-bgra (texfmt-find 'test-host-bgra8))
+       (g-xrgb (texfmt-find 'test-guest-x8r8g8b8))
+       ;; List swizzled sibling FIRST (RGBA8 before BGRA8 across VK/DX12/Metal)
+       (p-xrgb (texfmt-select g-xrgb (list h-rgba h-bgra) :swizzle t)))
+  (unless (and p-a2b
+               (eq (getf p-a2b :host) h-a2b)
+               (= (getf p-a2b :swizzle-cost) 0)
+               (equal (texfmt-swizzle g-a2b p-a2b) '(:r :g :b :a)))
+    (error "a2b10g10r10 tie-break failed: got host=~A swiz=~S cost=~S"
+           (and p-a2b (tf-name (getf p-a2b :host)))
+           (and p-a2b (texfmt-swizzle g-a2b p-a2b))
+           (and p-a2b (getf p-a2b :swizzle-cost))))
+  (unless (and p-xrgb
+               (eq (getf p-xrgb :host) h-bgra)
+               (= (getf p-xrgb :swizzle-cost) 1)
+               (equal (texfmt-swizzle g-xrgb p-xrgb) '(:r :g :b :one)))
+    (error "x8r8g8b8 tie-break failed: got host=~A swiz=~S cost=~S"
+           (and p-xrgb (tf-name (getf p-xrgb :host)))
+           (and p-xrgb (texfmt-swizzle g-xrgb p-xrgb))
+           (and p-xrgb (getf p-xrgb :swizzle-cost)))))

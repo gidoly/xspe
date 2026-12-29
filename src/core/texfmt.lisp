@@ -58,8 +58,9 @@
 ;;;;
 ;;;; The cost (TEXFMT-COST) is per texel, in sixteenths: the transform
 ;;;; (copy 0, swap 16, repack 48 plus 16 per field), the host's bytes
-;;;; (memory and bandwidth, 8 per byte), and 64 for each field that is
-;;;; widened inexactly. Among the
+;;;; (memory and bandwidth, 8 per byte), 64 for each field that is
+;;;; widened inexactly, and a swizzle tie-breaker (0 full identity,
+;;;; 1 constant-only view swizzle, 2 permuted symbol channels). Among the
 ;;;; host formats that have the feature a use needs, TEXFMT-SELECT returns
 ;;;; the cheapest plan, the first in the host's order on a tie.
 ;;;;
@@ -214,6 +215,19 @@
                         (= ch (if (string= hname "A") 1 0)))))
              (tf-channels guest) '("R" "G" "B" "A"))))
 
+  (defun texfmt-swizzle-cost (guest host assignment)
+    "0 when ASSIGNMENT is full identity (TEXFMT-IDENTITY-OK); 1 when every symbol channel
+     of GUEST lands on its own host channel name (only constant 0/1 channels swizzled);
+     2 when any symbol channel is permuted/swapped."
+    (cond ((texfmt-identity-ok guest host assignment) 0)
+          ((every (lambda (ch hname)
+                    (or (not (symbolp ch))
+                        (let ((a (assoc (symbol-name ch) assignment :key #'symbol-name :test #'string=)))
+                          (and a (string= (symbol-name (cdr a)) hname)))))
+                  (tf-channels guest) '("R" "G" "B" "A"))
+           1)
+          (t 2)))
+
   (defun texfmt-assignments (candidates)
     "every injective choice of one host field per guest field: CANDIDATES is ((g (h . inexact) ...) ...);
      -> (((g . h) ...) . inexact-count) ..."
@@ -243,13 +257,18 @@
     "the plan of GUEST on HOST with TRANSFORM (:copy, (:swap n) or :repack), or nil"
     (let ((candidates (mapcar (lambda (g) (cons g (texfmt-candidates guest host g transform)))
                               (texfmt-used-fields guest)))
-          (best nil))
+          (best nil)
+          (best-swiz 0))
       (unless (some (lambda (c) (null (cdr c))) candidates)
         (dolist (a (texfmt-assignments candidates))
-          (when (and (or swizzle (texfmt-identity-ok guest host (car a)))
-                     (or (null best) (< (cdr a) (cdr best))))
-            (setq best a))))
-      (and best (list :host host :transform transform :assignment (reverse (car best)) :inexact (cdr best)))))
+          (let ((sw (texfmt-swizzle-cost guest host (car a))))
+            (when (and (or swizzle (= sw 0))
+                       (or (null best)
+                           (< (cdr a) (cdr best))
+                           (and (= (cdr a) (cdr best)) (< sw best-swiz))))
+              (setq best a best-swiz sw)))))
+      (and best (list :host host :transform transform :assignment (reverse (car best))
+                      :inexact (cdr best) :swizzle-cost best-swiz))))
 
   (defun texfmt-codec-compatible-p (guest-codec host-codec)
     "can HOST-CODEC sample GUEST-CODEC's blocks directly? (ETC1 data is valid ETC2 RGB8)"
@@ -282,7 +301,8 @@
                ((consp tr) 16)
                (t (* 16 (+ 3 (length (getf plan :assignment))))))
          (floor (* 8 (texfmt-block-bytes host)) texels)
-         (* 64 (getf plan :inexact)))))
+         (* 64 (getf plan :inexact))
+         (getf plan :swizzle-cost 0))))
 
   (defun texfmt-select (guest hosts &key (swizzle t))
     "the cheapest plan of GUEST over the formats HOSTS, or nil"

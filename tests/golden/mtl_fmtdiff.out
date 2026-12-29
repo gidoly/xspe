@@ -69,5 +69,5 @@ write-back depth rsx-surf-z16-float -> MTLPixelFormatDepth32Float :repack: 32 te
 write-back depth rsx-surf-z24s8-float -> MTLPixelFormatDepth32Float_Stencil8 :repack: 32 texels agree
 d24s8 -> MTLPixelFormatDepth32Float_Stencil8
 vtx3 -> 30
-(:OP TEXEL :FORMAT 65665 :USE :TEXTURE :HOST "MTLPixelFormatA8Unorm" :TRANSFORM :COPY :COST 8)
+(:OP TEXEL :FORMAT 65665 :USE :TEXTURE :HOST "MTLPixelFormatA8Unorm" :TRANSFORM :COPY :COST 10)
 [exit 0]

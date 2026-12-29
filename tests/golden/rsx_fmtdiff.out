@@ -66,5 +66,5 @@ write-back color rsx-surf-x8b8g8r8-o -> VK_FORMAT_R8G8B8A8_UNORM (:swap 4): 32 t
 write-back color rsx-surf-a8b8g8r8 -> VK_FORMAT_R8G8B8A8_UNORM (:swap 4): 32 texels agree
 write-back depth rsx-surf-z16 -> VK_FORMAT_D16_UNORM (:swap 2): 32 texels agree
 write-back depth rsx-surf-z24s8 -> VK_FORMAT_D24_UNORM_S8_UINT :repack: 32 texels agree
-(:OP TEXEL :FORMAT 65665 :USE :TEXTURE :HOST "VK_FORMAT_R8_UNORM" :TRANSFORM :COPY :COST 8)
+(:OP TEXEL :FORMAT 65665 :USE :TEXTURE :HOST "VK_FORMAT_R8_UNORM" :TRANSFORM :COPY :COST 10)
 [exit 0]

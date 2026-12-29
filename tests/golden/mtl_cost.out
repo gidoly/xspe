@@ -22,8 +22,8 @@ MTL4CommandQueue.addResidencySet: :BIND 2
 draw direct -> (:OP DRAW :COMMAND ("MTL4RenderCommandEncoder" "drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:") :COST 4 :FIXES (:KIND 0 :VERTEX-OFFSET 0))
 draw indexed -> (:OP DRAW :COMMAND ("MTL4RenderCommandEncoder" "drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferLength:instanceCount:baseVertex:baseInstance:") :COST 4 :FIXES (:KIND 1 :FIRST 0))
 residency plans -> (2 2)
-texel #x10085 -> (:OP TEXEL :FORMAT 65669 :USE :TEXTURE :HOST "MTLPixelFormatRGBA8Unorm" :TRANSFORM :COPY :COST 32)
-write-back z24s8 #x12102 -> (:OP WRITE-BACK :FORMAT 73986 :USE :DEPTH :HOST "MTLPixelFormatDepth32Float_Stencil8" :TRANSFORM :REPACK :COST 96)
+texel #x10085 -> (:OP TEXEL :FORMAT 65669 :USE :TEXTURE :HOST "MTLPixelFormatRGBA8Unorm" :TRANSFORM :COPY :COST 34)
+write-back z24s8 #x12102 -> (:OP WRITE-BACK :FORMAT 73986 :USE :DEPTH :HOST "MTLPixelFormatDepth32Float_Stencil8" :TRANSFORM :REPACK :COST 98)
 (COND ((= (MTL-ON "MTL4RenderCommandEncoder.drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:") 1) :DIRECT) (T :NONE))
 apple-m5-metal: arch applegpu_g17g fadd-lat 2 hadd 0.51 barrier 6.97 draw-ns 11000.0 switch-ns 182.4
 [exit 0]
