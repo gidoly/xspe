@@ -38,7 +38,7 @@ static void media_clear_output(uint32_t h)
 	s->gpu_fence_val[h] = 0;
 }
 
-#if !defined(CTIL_MEDIA_FFMPEG) && !defined(CTIL_MEDIA_I915) && !defined(CTIL_MEDIA_D3D12VIDEO) && !defined(CTIL_MEDIA_VKVIDEO)
+#if !defined(CTIL_MEDIA_FFMPEG) && !defined(CTIL_MEDIA_I915) && !defined(CTIL_MEDIA_D3D12VIDEO) && !defined(CTIL_MEDIA_VKVIDEO) && !defined(CTIL_MEDIA_VT)
 /* ---- the none back end: no decoder is built (XSPE_MEDIA_HOST=none) */
 int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, uint32_t n, uint32_t align,
 			    uint32_t channels, uint32_t rate)
@@ -207,6 +207,10 @@ static int32_t media_to_target(uint32_t h)
 			return -1;
 	}
 #endif
+#ifdef CTIL_MEDIA_GPU_MAP
+	if (!s->plane[0][h])
+		CTIL_N(mediab_map)(h);
+#endif
 	for (p = 0; p < l->planes; p++) {
 		uint32_t rows = p == 0 || p == 3 ? s->height[h] : (s->height[h] + (1u << l->log2_sy) - 1) >> l->log2_sy;
 		uint32_t row_bytes = p == 0 || p == 3 ? s->width[h] * l->bytes
@@ -340,6 +344,10 @@ int32_t CTIL_N(host_media_sample)(uint32_t h, uint32_t ch, uint32_t i)
 				return 0;
 		}
 #endif
+#ifdef CTIL_MEDIA_GPU_MAP
+		if (!s->plane[0][h])
+			CTIL_N(mediab_map)(h);
+#endif
 		if (ch <= 2)
 			return (int32_t)media_picture_byte(s, h, ch, i);
 		if ((ch >= 4 && ch <= 6) || ch == 8) {
@@ -413,8 +421,13 @@ static int media_plain(uint32_t h, uint8_t *dst, uint32_t pitch, uint32_t format
 {
 	const struct ctil_media_state *s = &CTIL_N(media);
 	uint32_t y, w = s->width[h];
-	const uint8_t *src = s->plane[0][h];
+	const uint8_t *src;
 	uint8_t l = s->layout[h];
+#ifdef CTIL_MEDIA_GPU_MAP
+	if (!s->plane[0][h])
+		CTIL_N(mediab_map)(h);
+#endif
+	src = s->plane[0][h];
 	if (format != 4 || s->range[h] != CTIL_MEDIA_RANGE_FULL || !src ||
 	    !(l == CTIL_ML_GRAY8 || (l >= CTIL_ML_YUV420P && l <= CTIL_ML_YUV411P) || l == CTIL_ML_NV12))
 		return 0;

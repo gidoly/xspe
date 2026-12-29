@@ -22,6 +22,15 @@ if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(media_av1_fmt PRIVATE -std=c99 -Wall -Wextra -Werror)
 endif()
 add_test(NAME media_av1_fmt COMMAND media_av1_fmt)
+# media_vt_avcc: pure-C99 H.264 Annex-B -> AVCC framing and SPS/PPS extractor (medvt_avcc.h + derived mfmt.h),
+# runs on Windows, Linux, and macOS CI with zero Apple SDK and zero FFmpeg required
+add_executable(media_vt_avcc ${CMAKE_CURRENT_LIST_DIR}/vt_avcc.c)
+add_dependencies(media_vt_avcc media_mfmt)
+target_include_directories(media_vt_avcc PRIVATE ${media_gen_dir} ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/media)
+if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(media_vt_avcc PRIVATE -std=c99 -Wall -Wextra -Werror)
+endif()
+add_test(NAME media_vt_avcc COMMAND media_vt_avcc ${CMAKE_CURRENT_LIST_DIR}/data/mfx)
 # the i915 MFX back end's tables (tools/isagen/mfxgen.cmake -> gen/mfxcmd.h; its mfmt.h is media_mfmt's own)
 # medmfx.c uses POSIX/DRM headers (<sys/ioctl.h>, <sys/mman.h>): not Windows
 if(NOT WIN32)
@@ -258,3 +267,6 @@ if(_vk_inc)
     add_test(NAME media_vkvideo COMMAND media_vkvideo ${CMAKE_CURRENT_LIST_DIR}/data/mfx)
     set_tests_properties(media_vkvideo PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 RUN_SERIAL ON)
 endif()
+# the Apple VideoToolbox + Metal back end's command table (src/hostisa/media/vt.lisp) read back and priced
+xspe_eval_test(hostisa_vt ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${XSPE_ISEL_HOSTISA} ${PROJECT_SOURCE_DIR}/src/hostisa/media/vt.lisp ${PROJECT_SOURCE_DIR}/tests/hostisa/vt.lisp)

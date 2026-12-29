@@ -855,8 +855,16 @@ elseif(NOT XSPE_FFMPEG_SH OR NOT XSPE_FFMPEG_MAKE)
     set(XSPE_HOST_AVAIL_XSPE_MEDIA_HOST_ffmpeg OFF)
     set(XSPE_HOST_WHY_XSPE_MEDIA_HOST_ffmpeg "a POSIX shell (sh) and GNU make (gmake/make)")
 endif()
+# Apple VideoToolbox HW decode -> Metal CVMetalTextureCache NV12 (strictly opt-in on APPLE; UNVERIFIED on Apple Silicon HW)
+if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
+    set(XSPE_HOST_AVAIL_XSPE_MEDIA_HOST_vt OFF)
+    set(XSPE_HOST_WHY_XSPE_MEDIA_HOST_vt "Objective-C and Apple VideoToolbox (not available with xcc)")
+elseif(NOT APPLE OR NOT XSPE_PLATFORM STREQUAL "unix")
+    set(XSPE_HOST_AVAIL_XSPE_MEDIA_HOST_vt OFF)
+    set(XSPE_HOST_WHY_XSPE_MEDIA_HOST_vt "an Apple macOS/iOS unix build")
+endif()
 # auto: native HW MGFX (i915 when building for an i915 GPU) -> pure-Lisp lisp (none on MS-DOS) -> none;
-# ffmpeg is kept strictly as explicit opt-in (-DXSPE_MEDIA_HOST=ffmpeg) for performance/oracle comparisons.
+# ffmpeg and vt are kept strictly as explicit opt-in (-DXSPE_MEDIA_HOST=ffmpeg or vt).
 if(XSPE_PLATFORM STREQUAL "dos")
     set(xspe_media_auto =none)
 elseif(XSPE_GPU STREQUAL "i915" AND XSPE_PLATFORM STREQUAL "unix")
@@ -865,7 +873,7 @@ else()
     set(xspe_media_auto =lisp,none)
 endif()
 xspe_host_option(XSPE_MEDIA_HOST auto
-    "the media host (the default: auto, i915 on Intel GPU else pure-Lisp lisp, ffmpeg is explicit opt-in)"
+    "the media host (the default: auto, i915 on Intel GPU else pure-Lisp lisp, ffmpeg and vt are explicit opt-in)"
     ROWS
     "auto|${xspe_media_auto}|the platform's default media host (i915 when building for an i915 GPU, else pure-Lisp lisp, none on DOS, never ffmpeg)"
     "lisp|unix,dos,android,win32,lv2,horizon|pure static Lisp decoders (JPEG/MJPEG, MP3, YUV->RGB), no external library (src/lib/media/, docs/media.md)"
@@ -873,6 +881,7 @@ xspe_host_option(XSPE_MEDIA_HOST auto
     "i915|unix|H.264 and JPEG on the Intel GPU's video engine (MFX), command streams of our own, no library, every other codec answering HOST-MEDIA-UNBUILT (media/medmfx.c, docs/media.md)"
     "d3d12video|unix:Windows|H.264 hardware decode on Direct3D 12 Video (ID3D12VideoDevice / ID3D12VideoDecoder) with GPU-resident NV12 output and zero FFmpeg required, unsupported codecs answering HOST-MEDIA-UNBUILT (media/meddx12.c)"
     "vkvideo|unix,win32|H.264 on the host GPU's Vulkan Video decode engine (VK_KHR_video_decode_h264), no FFmpeg, every other codec answering HOST-MEDIA-UNBUILT (media/medvk.c, docs/media.md)"
+    "vt|unix|Apple VideoToolbox HW decode (H.264/HEVC/VP9/AV1) -> Metal CVMetalTextureCache NV12, zero FFmpeg, explicit opt-in on Apple (media/medvt.m, UNVERIFIED on Apple Silicon HW)"
     "none|unix,dos,android,win32,lv2,horizon|no decoder: every open answers HOST-MEDIA-UNBUILT (media/media.c's own, or the dos resolute's)")
 foreach(xspe_mh ${XSPE_MEDIA_HOST_NAMES})
     string(TOUPPER ${xspe_mh} xspe_mh_u)

@@ -992,6 +992,22 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
             target_include_directories(${XSPE_PREFIX} PRIVATE "$ENV{VULKAN_SDK}/Include")
         endif()
     endif()
+    if(XSPE_MEDIA_HOST_IS STREQUAL "vt")
+        # the media state's Apple VideoToolbox -> Metal back end (tools/ctil/resolute/media/medvt.m, Objective-C
+        # MRC, zero FFmpeg; UNVERIFIED on Apple Silicon HW), using standalone gen/mfmt.h (tools/isagen/mfmtgen.cmake)
+        include(${PROJECT_SOURCE_DIR}/tools/isagen/mfmtgen.cmake)
+        xspe_mfmtgen(${XSPE_GEN_DIR}/mfmt kit_mfmtgen)
+        add_dependencies(${XSPE_PREFIX} kit_mfmtgen)
+        target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/media/medvt.m)
+        set_source_files_properties(${xspe_rt}/media/medvt.m PROPERTIES COMPILE_OPTIONS "-fno-objc-arc")
+        target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_MEDIA_VT CTIL_MEDIA_GPU_MAP)
+        if(XSPE_GPU STREQUAL "mtl" AND XSPE_WITH_METAL)
+            target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_MEDIA_VT_METAL)
+        endif()
+        target_include_directories(${XSPE_PREFIX} PRIVATE ${XSPE_GEN_DIR}/mfmt ${xspe_rt_inc}/media)
+        target_link_libraries(${XSPE_PREFIX} PRIVATE "-framework VideoToolbox" "-framework CoreMedia"
+            "-framework CoreVideo" "-framework CoreFoundation" "-framework IOSurface")
+    endif()
     set(xspe_want_sdl3 ${XSPE_WITH_SDL3})
     if(NOT XSPE_WINDOW_HOST_IS STREQUAL "sdl3" AND NOT XSPE_INPUT_HOST_IS STREQUAL "sdl3" AND NOT XSPE_AUDIO_HOST_IS STREQUAL "sdl3")
         # native/raw window, input and audio hosts need no SDL 3: never compile sdl3.c or link libSDL3

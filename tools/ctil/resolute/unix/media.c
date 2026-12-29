@@ -15,7 +15,7 @@
 
 #include "../media/media.h"
 
-#if (defined(CTIL_MEDIA_FFMPEG) + defined(CTIL_MEDIA_I915) + defined(CTIL_MEDIA_LISP) + defined(CTIL_MEDIA_D3D12VIDEO) + defined(CTIL_MEDIA_VKVIDEO)) > 1
+#if (defined(CTIL_MEDIA_FFMPEG) + defined(CTIL_MEDIA_I915) + defined(CTIL_MEDIA_LISP) + defined(CTIL_MEDIA_D3D12VIDEO) + defined(CTIL_MEDIA_VKVIDEO) + defined(CTIL_MEDIA_VT)) > 1
 #error one media back end a build (XSPE_MEDIA_HOST)
 #endif
 #ifdef CTIL_MEDIA_FFMPEG
