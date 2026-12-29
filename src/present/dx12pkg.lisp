@@ -150,7 +150,7 @@
     #:present-dx12-build-gfx-root-sig #:present-dx12-gpu-teardown #:present-dx12-dispatch-uav
     #:present-compute-dispatch #:present-dx12-compact-ssbo #:present-dx12-stage-ssbos #:present-dx12-flush-win-wb
     #:present-dx12-flush-win-wb-single #:present-ssbo-staging-p
-    #:present-uav-bind #:present-uavs-unbind #:present-dx12-storage-format #:*present-gfx-uav-mask* #:host-dx12p-gfx-bind-uavs
+    #:present-uav-bind #:present-uavs-unbind #:present-dx12-storage-format #:*present-gfx-uav-mask* #:*present-dx12-ssbo-active* #:host-dx12p-gfx-bind-uavs
     #:present-uav-srv-resolve #:present-dx12-uav-snapshot #:present-dx12-snap-used-reset
     #:present-mesh-supported #:present-mesh-pipeline #:present-mesh-pipeline-free #:present-draw-mesh-tasks
     #:present-dx12-expand-topology-p

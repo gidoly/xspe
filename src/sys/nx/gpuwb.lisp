@@ -3418,3 +3418,130 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
       (when (/= ok 0)
         (setq *mx-vic-gpu-jobs* (+ *mx-vic-gpu-jobs* 1)))
       ok)))
+
+;;; ---- shared GMMU VA-to-PA gfx-win-wb alias detection (Vulkan + DX12) ----
+
+(defmacro define-mx-wb-pa-table ()
+  (let ((wcap (build-value :gfx-wins 32)))
+    `(progn
+       (declaim (type (simple-array (unsigned-byte 64) (,wcap)) *mx-wb-pa*))
+       (defvar *mx-wb-pa* (make-array ,wcap :element-type '(unsigned-byte 64) :initial-element 0)))))
+(define-mx-wb-pa-table)
+
+(declaim (type (unsigned-byte 64) *mx-wb-pa-wb-gen* *mx-wb-pa-gmmu-gen* *mx-wb-pa-min* *mx-wb-pa-max*
+               *mx-vb-alias-wb-gen* *mx-vb-alias-gmmu-gen* *mx-vb-alias-tag-cur*)
+         (type (unsigned-byte 32) *mx-wb-pa-n*)
+         (type (unsigned-byte 8) *mx-wb-pa-any-zero*)
+         (type (simple-array (unsigned-byte 64) (64)) *mx-vb-alias-gva* *mx-vb-alias-tag*)
+         (type (simple-array (unsigned-byte 32) (64)) *mx-vb-alias-bytes*))
+(defparameter *mx-wb-pa-wb-gen* 0)
+(defparameter *mx-wb-pa-gmmu-gen* 0)
+(defparameter *mx-wb-pa-n* 0)
+(defparameter *mx-wb-pa-min* #xFFFFFFFFFFFFFFFF)
+(defparameter *mx-wb-pa-max* 0)
+(defparameter *mx-wb-pa-any-zero* 0)
+(defparameter *mx-vb-alias-wb-gen* 0)
+(defparameter *mx-vb-alias-gmmu-gen* 0)
+(defparameter *mx-vb-alias-tag-cur* 1)
+(defvar *mx-vb-alias-gva* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defvar *mx-vb-alias-bytes* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *mx-vb-alias-tag* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+
+(defun mx-vb-wb-alias-reset ()
+  "Invalidate cached GFX-WIN-WB physical spans and the 64-entry non-aliasing VB memo."
+  (setq *mx-wb-pa-wb-gen* 0 *mx-wb-pa-gmmu-gen* 0 *mx-wb-pa-n* 0
+        *mx-wb-pa-min* #xFFFFFFFFFFFFFFFF *mx-wb-pa-max* 0 *mx-wb-pa-any-zero* 0
+        *mx-vb-alias-wb-gen* 0 *mx-vb-alias-gmmu-gen* 0)
+  (dotimes (i 64)
+    (setf (aref *mx-vb-alias-tag* i) 0))
+  nil)
+
+(defun mx-vb-wb-alias-sync (wb-gen g-gen)
+  "Refresh cached GFX-WIN-WB physical spans and [min, max) envelope once per (WB-GEN, G-GEN)."
+  (declare (type (unsigned-byte 64) wb-gen g-gen))
+  (when (and (= wb-gen *mx-wb-pa-wb-gen*) (= g-gen *mx-wb-pa-gmmu-gen*))
+    (return-from mx-vb-wb-alias-sync nil))
+  (let ((n (present:gfx-win-wb-count))
+        (pmin #xFFFFFFFFFFFFFFFF)
+        (pmax 0)
+        (any0 0))
+    (declare (type (unsigned-byte 32) n) (type (unsigned-byte 64) pmin pmax) (type (unsigned-byte 8) any0))
+    (dotimes (i n)
+      (let* ((wa (present:gfx-win-wb-addr i))
+             (ws (present:gfx-win-wb-size i))
+             (wp (mx-gpuown-contiguous-pa wa (the (unsigned-byte 64) ws))))
+        (declare (type (unsigned-byte 64) wa wp) (type (unsigned-byte 32) ws))
+        (setf (aref *mx-wb-pa* i) wp)
+        (if (= wp 0)
+            (setq any0 1)
+            (let ((we (if (> (the (unsigned-byte 64) ws) (- #xFFFFFFFFFFFFFFFF wp))
+                          #xFFFFFFFFFFFFFFFF
+                          (+ wp (the (unsigned-byte 64) ws)))))
+              (declare (type (unsigned-byte 64) we))
+              (when (< wp pmin) (setq pmin wp))
+              (when (> we pmax) (setq pmax we))))))
+    (setq *mx-wb-pa-wb-gen* wb-gen
+          *mx-wb-pa-gmmu-gen* g-gen
+          *mx-wb-pa-n* n
+          *mx-wb-pa-min* pmin
+          *mx-wb-pa-max* pmax
+          *mx-wb-pa-any-zero* any0))
+  nil)
+
+(defun mx-vb-wb-alias-p (gva pa lo hi)
+  "A pending window may touch these physical pages outside the VA-based staging path."
+  (declare (type (unsigned-byte 64) gva pa lo hi))
+  (when (= (present:gfx-win-wb-count) 0) (return-from mx-vb-wb-alias-p 0))
+  (when (= pa 0) (return-from mx-vb-wb-alias-p 1))
+  (mx-vb-wb-alias-sync (present:gfx-win-wb-gen) *gmmu-gen*)
+  (let ((n *mx-wb-pa-n*))
+    (declare (type (unsigned-byte 32) n))
+    (when (= n 0) (return-from mx-vb-wb-alias-p 0))
+    (when (/= *mx-wb-pa-any-zero* 0) (return-from mx-vb-wb-alias-p 1))
+    (when (or (>= lo *mx-wb-pa-max*) (<= hi *mx-wb-pa-min*))
+      (return-from mx-vb-wb-alias-p 0))
+    (dotimes (i n 0)
+      (let ((wa (present:gfx-win-wb-addr i))
+            (ws (present:gfx-win-wb-size i))
+            (wp (aref *mx-wb-pa* i)))
+        (declare (type (unsigned-byte 64) wa wp) (type (unsigned-byte 32) ws))
+        ;; Equal translations preserve VA overlap, including partial writeback merges.
+        (when (and (< wp hi) (< lo (+ wp ws)) (/= (+ wp gva) (+ pa wa)))
+          (return 1))))))
+
+(defun mx-vb-wb-alias-check-p (gva bytes)
+  "Memoized GMMU VA-to-PA alias check for [GVA, GVA + BYTES) against pending GFX-WIN-WB -> 1 if aliased, 0 otherwise."
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) bytes))
+  (let ((wb-n (present:gfx-win-wb-count)))
+    (declare (type (unsigned-byte 32) wb-n))
+    (when (or (= bytes 0) (= gva 0) (= wb-n 0))
+      (return-from mx-vb-wb-alias-check-p 0))
+    (let ((wb-gen (present:gfx-win-wb-gen))
+          (g-gen *gmmu-gen*)
+          (mslot (logand (logxor (wrap 32 (ash gva -6)) (wrap 32 (ash gva -14))) 63)))
+      (declare (type (unsigned-byte 64) wb-gen g-gen) (type (unsigned-byte 32) mslot))
+      (when (or (/= wb-gen *mx-vb-alias-wb-gen*) (/= g-gen *mx-vb-alias-gmmu-gen*))
+        (let ((nt (wrap 64 (+ *mx-vb-alias-tag-cur* 1))))
+          (declare (type (unsigned-byte 64) nt))
+          (when (= nt 0)
+            (dotimes (i 64) (setf (aref *mx-vb-alias-tag* i) 0))
+            (setq nt 1))
+          (setq *mx-vb-alias-tag-cur* nt
+                *mx-vb-alias-wb-gen* wb-gen
+                *mx-vb-alias-gmmu-gen* g-gen)))
+      (when (and (= (aref *mx-vb-alias-tag* mslot) *mx-vb-alias-tag-cur*)
+                 (= (aref *mx-vb-alias-gva* mslot) gva)
+                 (>= (aref *mx-vb-alias-bytes* mslot) bytes))
+        (return-from mx-vb-wb-alias-check-p 0))
+      (let* ((pa (mx-gpuown-contiguous-pa gva (the (unsigned-byte 64) bytes)))
+             (mask #xFFF)
+             (lo (logand pa (lognot mask)))
+             (hi (logand (wrap 64 (+ pa (the (unsigned-byte 64) bytes) mask)) (lognot mask))))
+        (declare (type (unsigned-byte 64) pa mask lo hi))
+        (when (= (mx-vb-wb-alias-p gva pa lo hi) 1)
+          (return-from mx-vb-wb-alias-check-p 1))
+        (when (> pa 0)
+          (setf (aref *mx-vb-alias-tag* mslot) *mx-vb-alias-tag-cur*
+                (aref *mx-vb-alias-gva* mslot) gva
+                (aref *mx-vb-alias-bytes* mslot) bytes))
+        0))))

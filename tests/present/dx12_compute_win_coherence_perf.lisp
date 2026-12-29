@@ -1063,6 +1063,145 @@
               (setf (symbol-function 'host-dx12p-copy-ssbo-to-tex) orig-copy)
               (rtcache-reset)
               (texcache-reset)))
+          ;; 19. DX12 VB/IB + gfx-win-wb coherency: flush-before-reserve + *dx12-restage* + ssbo-active guard
+          (let ((orig-bfr (symbol-function 'present-before-flush-range))
+                            (orig-gg (symbol-function 'present-guest-get))
+                            (orig-ssbo-va (symbol-function 'host-dx12p-ssbo-gpu-va))
+                            (fmt4 (loop for f in *texfmts*
+                                        when (and (not (tf-host f)) (member :vertex (tf-usage f))
+                                                  (/= (dx12-format-of (tf-code f) :vertex) 0)
+                                                  (= (dx12-format-transform (tf-code f) :vertex) 0)
+                                                  (= (dx12-vertex-format-align (dx12-format-of (tf-code f) :vertex)) 4))
+                                        return (tf-code f)))
+                            (bfr-calls 0)
+                            (ssbo-va-calls 0))
+                        (unless fmt4 (error "dx12_compute_win: (17) no 4-byte-aligned dx12 vertex format"))
+                        (unwind-protect
+                             (progn
+                               (setf (symbol-function 'present-before-flush-range)
+                                     (lambda (pp addr bytes)
+                                       (declare (ignore addr bytes))
+                                       (incf bfr-calls)
+                                       (present-flush pp)
+                                       (gfx-win-wb-reset)
+                                       nil)
+                                     (symbol-function 'present-guest-get)
+                                     (lambda (addr bytes)
+                                       (declare (ignore addr bytes))
+                                       1)
+                                     (symbol-function 'host-dx12p-ssbo-gpu-va)
+                                     (lambda (off)
+                                       (incf ssbo-va-calls)
+                                       (funcall orig-ssbo-va off)))
+                               ;; (17a) vpad VB (stride 6) overlapping gfx-win-wb triggers pre-flush + *dx12-restage*
+                               (present-frame p)
+                               (gfx-win-wb-reset)
+                               (gfx-win-wb-record #xF00000 1024 4096)
+                               (let ((g (make-gfx)))
+                                 (setf (gfx-ref g draw kind) (gfx-code draw-kind direct)
+                                       (gfx-ref g draw count) 4
+                                       (gfx-ref g draw instances) 1
+                                       (gfx-ref g vertex-binding count) 1
+                                       (gfx-ref g vertex-binding 0 stride) 6
+                                       (gfx-ref g vertex-buffer 0 address) #xF00000
+                                       (gfx-ref g vertex-buffer 0 size) 24
+                                       (gfx-ref g vertex-attribute 0 enable) 1
+                                       (gfx-ref g vertex-attribute 0 binding) 0
+                                       (gfx-ref g vertex-attribute 0 format) fmt4
+                                       (gfx-ref g vertex-attribute 0 offset) 0)
+                                 (let ((vm (present-translate-vertex-formats g)))
+                                   (unless (/= *dx12-vpad-mask* 0)
+                                     (error "dx12_compute_win: (17a) expected *dx12-vpad-mask* /= 0"))
+                                   (setq bfr-calls 0)
+                                   (unless (and (= (present-stage-input-buffers p g vm) 0)
+                                                (= bfr-calls 1)
+                                                (= *dx12-restage* 1))
+                                     (error "dx12_compute_win: (17a) vpad did not pre-flush + restage (bfr=~D restage=~D)"
+                                            bfr-calls *dx12-restage*))
+                                   (present-frame p)
+                                   (unless (= (present-stage-input-buffers p g vm) 1)
+                                     (error "dx12_compute_win: (17a) vpad retry failed"))))
+                               ;; (17b) vrepack VB (misaligned offset 2 on 4B-aligned fmt) overlapping gfx-win-wb triggers pre-flush + restage
+                               (present-frame p)
+                               (gfx-win-wb-reset)
+                               (gfx-win-wb-record #xF10000 1024 4096)
+                               (let ((g (make-gfx)))
+                                 (setf (gfx-ref g draw kind) (gfx-code draw-kind direct)
+                                       (gfx-ref g draw count) 4
+                                       (gfx-ref g draw instances) 1
+                                       (gfx-ref g vertex-binding count) 1
+                                       (gfx-ref g vertex-binding 0 stride) 12
+                                       (gfx-ref g vertex-buffer 0 address) #xF10000
+                                       (gfx-ref g vertex-buffer 0 size) 48
+                                       (gfx-ref g vertex-attribute 0 enable) 1
+                                       (gfx-ref g vertex-attribute 0 binding) 0
+                                       (gfx-ref g vertex-attribute 0 format) fmt4
+                                       (gfx-ref g vertex-attribute 0 offset) 2)
+                                 (let ((vm (present-translate-vertex-formats g)))
+                                   (unless (> *dx12-vrepack-count* 0)
+                                     (error "dx12_compute_win: (17b) expected *dx12-vrepack-count* > 0"))
+                                   (setq bfr-calls 0)
+                                   (unless (and (= (present-stage-input-buffers p g vm) 0)
+                                                (= bfr-calls 1)
+                                                (= *dx12-restage* 1))
+                                     (error "dx12_compute_win: (17b) vrepack did not pre-flush + restage (bfr=~D restage=~D)"
+                                            bfr-calls *dx12-restage*))
+                                   (present-frame p)
+                                   (unless (= (present-stage-input-buffers p g vm) 1)
+                                     (error "dx12_compute_win: (17b) vrepack retry failed"))))
+                               ;; (17c) partial-overlap VB > cs_cb_size triggers pre-flush + restage instead of stale CPU RAM
+                               (present-frame p)
+                               (gfx-win-wb-reset)
+                               (let* ((big-sz (+ (host-dx12p-cs-cb-size) 4096))
+                                      (g (make-gfx)))
+                                 (gfx-win-wb-record #xF20000 4096 4096)
+                                 (setf (gfx-ref g draw kind) (gfx-code draw-kind direct)
+                                       (gfx-ref g draw count) (floor big-sz 16)
+                                       (gfx-ref g draw instances) 1
+                                       (gfx-ref g vertex-binding count) 1
+                                       (gfx-ref g vertex-binding 0 stride) 16
+                                       (gfx-ref g vertex-buffer 0 address) #xF20000
+                                       (gfx-ref g vertex-buffer 0 size) big-sz
+                                       (gfx-ref g vertex-attribute 0 enable) 1
+                                       (gfx-ref g vertex-attribute 0 binding) 0
+                                       (gfx-ref g vertex-attribute 0 format) fmt4
+                                       (gfx-ref g vertex-attribute 0 offset) 0)
+                                 (let ((vm (present-translate-vertex-formats g)))
+                                   (setq bfr-calls 0)
+                                   (unless (and (= (present-stage-input-buffers p g vm) 0)
+                                                (= bfr-calls 1)
+                                                (= *dx12-restage* 1))
+                                     (error "dx12_compute_win: (17c) big partial-overlap VB did not pre-flush + restage (bfr=~D restage=~D)"
+                                            bfr-calls *dx12-restage*))
+                                   (present-frame p)
+                                   (unless (= (present-stage-input-buffers p g vm) 1)
+                                     (error "dx12_compute_win: (17c) big partial-overlap VB retry failed"))))
+                               ;; (17d) *present-dx12-ssbo-active* = 1 blocks host-dx12p-ssbo-gpu-va direct-bind on VB
+                               (present-frame p)
+                               (gfx-win-wb-reset)
+                               (gfx-win-wb-record #xF40000 1024 4096)
+                               (let ((g (make-gfx)))
+                                 (setf (gfx-ref g draw kind) (gfx-code draw-kind direct)
+                                       (gfx-ref g draw count) 4
+                                       (gfx-ref g draw instances) 1
+                                       (gfx-ref g vertex-binding count) 1
+                                       (gfx-ref g vertex-binding 0 stride) 16
+                                       (gfx-ref g vertex-buffer 0 address) #xF40000
+                                       (gfx-ref g vertex-buffer 0 size) 64
+                                       (gfx-ref g vertex-attribute 0 enable) 1
+                                       (gfx-ref g vertex-attribute 0 binding) 0
+                                       (gfx-ref g vertex-attribute 0 format) fmt4
+                                       (gfx-ref g vertex-attribute 0 offset) 0)
+                                 (let ((vm (present-translate-vertex-formats g)))
+                                   (setq ssbo-va-calls 0 *present-dx12-ssbo-active* 1)
+                                   (unless (and (= (present-stage-input-buffers p g vm) 1)
+                                                (= ssbo-va-calls 0))
+                                     (error "dx12_compute_win: (17d) ssbo-active VB called ssbo-gpu-va (~D)" ssbo-va-calls))
+                                   (setq *present-dx12-ssbo-active* 0))))
+                          (setq *present-dx12-ssbo-active* 0 *dx12-restage* 0)
+                          (setf (symbol-function 'present-before-flush-range) orig-bfr
+                                (symbol-function 'present-guest-get) orig-gg
+                                (symbol-function 'host-dx12p-ssbo-gpu-va) orig-ssbo-va)))
           (setf (symbol-function 'present-guest-put) orig-gp)
           (gfx-win-wb-reset)
           (present-stage-invalidate)
