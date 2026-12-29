@@ -415,12 +415,27 @@
     (setf (aref (vkc-views c) u) view (aref (vkc-samplers c) u) sampler (aref (vkc-layouts c) u) layout))
   nil)
 
+(defun present-target-depth-image-p (p image)
+  "Non-nil when presenter P tracks IMAGE as a depth render target (matching host_vkp_image_use case 1)."
+  (declare (type present p) (type u32 image))
+  (unless (= image 0)
+    (do-present-ht-probe (i (pr-target-img-ht p) (present-target-hash-bucket image)
+                          (present-target-ht-cap) (present-target-ht-mask) (present-targets)
+                          :on-step (setf (pr-target-probe-steps p) (+ (pr-target-probe-steps p) 1)))
+      (when (= (aref (pr-target-image p) i) image)
+        (return-from present-target-depth-image-p
+          (vk-depth-format-p (present-surface-vk-format (aref (pr-target-format p) i)))))))
+  nil)
+
 (defun present-tex-set-unit (u view sampler &optional (image 0))
   "texture unit U of the next draw: VIEW and SAMPLER (PRESENT-TEX-VIEW's, PRESENT-TEX-SAMPLER-MAKE's), sampled by
-   a shader, optionally recording its host IMAGE for held-stage pinning"
+   a shader, optionally recording its host IMAGE for held-stage pinning and depth-RT layout selection"
   (declare (type (unsigned-byte 32) u image) (type (unsigned-byte 64) view sampler))
   (setf (aref (vkc-unit-images *present-vkcache*) u) image)
-  (present-vkcache-set-unit u view sampler (vk-value VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)))
+  (present-vkcache-set-unit u view sampler
+    (if (present-target-depth-image-p *present* image)
+        (vk-value VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL)
+        (vk-value VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL))))
 
 (defun present-vkcache-pin-stage (mask)
   "Pin all active unit host images in bitmask MASK so a peer stage cannot evict them mid-draw."

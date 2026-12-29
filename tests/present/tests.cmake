@@ -125,6 +125,7 @@ xspe_eval_test(present_vk_cost_hook ${XSPE_CORE} ${XSPE_SPIRV}
 xspe_eval_test(present_vk_desc_dedup ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_desc_dedup.lisp)
 # Vulkan 1x1 null texture fallback pool and present-close cleanup (vkcache.lisp)
 xspe_eval_test(present_vk_null_unit ${XSPE_CORE} ${present_t}/pdrawfmt.lisp ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT} ${present_t}/vknull.lisp)
+xspe_eval_test(present_vk_depth_layout ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_depth_layout.lisp)
 # O(1) presenter pipeline HT, target MRU, and paircache view/texture HT lookup, eviction, and retirement parity
 xspe_eval_test(present_o1_caches ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/o1_caches.lisp)
 # deterministic perf-regression benchmarks (fast standalone CTest targets under label 'perf', zero GPU required)
