@@ -425,9 +425,8 @@
              (fmt-ok (present-vk-rt-fmt-alias-p tvkf alias-vkf)))
         (declare (type u32 rt-image rw rh rlayers tvkf alias-vkf))
         (when (and (not (gfx-texture-3d-p kind))
-                   (not (gfx-texture-cube-array-p kind))
                    (= d 1) fmt-ok)
-          (let ((is-cube (gfx-texture-cube-p kind)))
+          (let ((is-cube (or (gfx-texture-cube-p kind) (gfx-texture-cube-array-p kind))))
             (cond
               ((and (not is-cube) (= eff-levels 1) (= layers 1) (<= w rw) (<= h rh))
                (let ((attached (rtcache-attached-p gfx rt-image nil)))
@@ -439,6 +438,7 @@
                     (<= layers rlayers) (not (rtcache-attached-p gfx rt-image nil)))
                (return-from present-tex-rt-lookup (values 1 rt-image)))
               ((and (or (> eff-levels 1) (> layers 1)) (<= eff-levels 15) (<= layers 8)
+                    (or (not is-cube) (and (> layers 1) (= (mod layers 6) 0)))
                     (<= w rw) (<= h rh)
                     (or (= layers 1) (> layer-stride 0))
                     (or (= eff-levels 1) (>= (gfx-rt-mip-offs-count) eff-levels)))

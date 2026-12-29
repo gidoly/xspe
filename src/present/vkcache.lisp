@@ -336,6 +336,23 @@
       (setf (aref (vkc-crop-used c) i) 0)))
   nil)
 
+(defun present-vkcache-invalidate-rt (p rt-image)
+  "Drop and free any cached crop/array/mipchain entries keyed by RT-IMAGE when RT-IMAGE is freed or replaced."
+  (declare (type present p) (type (unsigned-byte 32) rt-image))
+  (when (and (/= rt-image 0) *present-vkcache*)
+    (let ((c *present-vkcache*))
+      (dotimes (i (+vkcache-crops+))
+        (let ((crop (aref (vkc-crop-image c) i)))
+          (declare (type (unsigned-byte 32) crop))
+          (when (and (/= crop 0) (= (aref (vkc-crop-rt c) i) rt-image))
+            (present-tex-views-drop p crop)
+            (host-vkp-image-free crop)
+            (setf (aref (vkc-crop-image c) i) 0
+                  (aref (vkc-crop-rt c) i) 0
+                  (aref (vkc-crop-rt-gen c) i) 0
+                  (aref (vkc-crop-used c) i) 0))))))
+  nil)
+
 (defun vkc-crop-pick-slot (c)
   "Pick the next unpinned crop/snapshot slot starting from VKC-CROP-NEXT -> slot index, or (+vkcache-crops+) if all are pinned."
   (declare (type present-vkcache c))
