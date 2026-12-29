@@ -301,11 +301,12 @@
       (vkc-smp-ht-insert c slot key)))
   handle)
 
-(defun present-tex-sampler-make (p key gfx u)
+(defun present-tex-sampler-make (p key gfx u &optional (force-cmp 0))
   "the sampler of texture unit U of the abstract state GFX, made (vk-emit-sampler) and kept under KEY, the front
    end's key of its guest words (PRESENT-TEX-SAMPLER-FIND finds it again) -> its handle, 0 when it is not made"
-  (declare (type present p) (type (unsigned-byte 64) key) (type gfx gfx) (type (unsigned-byte 32) u))
-  (let ((s (vk-emit-sampler *present-arena* (pr-device p) gfx u)))
+  (declare (type present p) (type (unsigned-byte 64) key) (type gfx gfx)
+           (type (unsigned-byte 32) u) (type (unsigned-byte 8) force-cmp))
+  (let ((s (vk-emit-sampler *present-arena* (pr-device p) gfx u force-cmp)))
     (declare (type (unsigned-byte 64) s))
     (vka-reset *present-arena*)
     (present-vkcache-sampler-store p key s)))

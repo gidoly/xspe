@@ -956,19 +956,23 @@
   (declare (type present:present p) (type (unsigned-byte 32) image format view-type swizzle aspect levels layers))
   (present:present-tex-view p image format view-type swizzle aspect levels layers))
 
-(defun mx-vk-sampler (p u &optional (int-p 0))
+(defun mx-vk-sampler (p u &optional (int-p 0) (force-cmp 0))
   "the sampler of unit U of *MX-GFX* (derived from *MX-TSC*), kept by its TSC words or made -> its handle;
-   when INT-P is 1, forces nearest filtering, no anisotropy/compare, and non-float-border addressing for integer views"
-  (declare (type present:present p) (type (unsigned-byte 32) u) (type (unsigned-byte 8) int-p))
+   when INT-P is 1, forces nearest filtering, no anisotropy/compare, and non-float-border addressing for integer views;
+   when FORCE-CMP is 1 (and INT-P is 0), forces compare-enable on (LESS_OR_EQUAL if TSC has compare off);
+   when FORCE-CMP is 0, clears compare-enable"
+  (declare (type present:present p) (type (unsigned-byte 32) u) (type (unsigned-byte 8) int-p force-cmp))
   (let* ((gfx *mx-gfx*)
-         (key (isel:mxgfx-tsc-sampler-key (gs texture u unnormalized) int-p *mx-tsc*))
+         (unnorm (if (/= (gs texture u unnormalized) 0) 2 0))
+         (fc (if (and (= int-p 0) (/= force-cmp 0)) 1 0))
+         (key (isel:mxgfx-tsc-sampler-key (logior unnorm fc) int-p *mx-tsc*))
          (found (present:present-tex-sampler-find key)))
-    (declare (type (unsigned-byte 64) key found))
+    (declare (type (unsigned-byte 8) unnorm fc) (type (unsigned-byte 64) key found))
     (unless (= found 0) (return-from mx-vk-sampler found))
     (let ((s 0))
       (declare (type (unsigned-byte 64) s))
-      (isel:mxgfx-with-clamped-sampler gfx u 1 int-p
-        (setq s (present:present-tex-sampler-make p key gfx u)))
+      (isel:mxgfx-with-clamped-sampler gfx u fc int-p
+        (setq s (present:present-tex-sampler-make p key gfx u fc)))
       s)))
 
 (defun mx-vk-swizzle (code u)
@@ -1301,9 +1305,9 @@
            (type (unsigned-byte 64) taddr) (type (unsigned-byte 8) srgb-flag))
   (present:present-resolve-tex-format p code taddr image srgb-flag (if (or (= comps #x0D) (= comps #x0E)) 1 0)))
 
-(defun mx-vk-unit-bind (p u image arrayed)
+(defun mx-vk-unit-bind (p u image arrayed &optional (shadow 0))
   "make the view and sampler of unit U and give them to the presenter's units (PRESENT-TEX-SET-UNIT) -> T on success"
-  (declare (type present:present p) (type (unsigned-byte 32) u image) (type (unsigned-byte 8) arrayed))
+  (declare (type present:present p) (type (unsigned-byte 32) u image) (type (unsigned-byte 8) arrayed shadow))
   (let* ((gfx *mx-gfx*)
          (code (gs texture u format))
          (comps (logand (mx-texfmt-gpu code) #x7F)))
@@ -1332,7 +1336,7 @@
                             kind))
              (view-type (present:present-tex-view-type view-kind))
              (view (mx-vk-view p image vkf view-type swizzle aspect eff-levels layers))
-             (sampler (mx-vk-sampler p u int-p)))
+             (sampler (mx-vk-sampler p u int-p shadow)))
         (declare (type (unsigned-byte 8) int-p kind view-kind)
                  (type (unsigned-byte 32) code comps vkf aspect swizzle eff-levels layers view-type)
                  (type (unsigned-byte 64) view sampler))
@@ -1466,7 +1470,7 @@
                                        (not (mx-vk-target-attached-p p rt-image)))
                               (let ((why (mx-vk-corner-refusal p u target)))
                                 (setf (aref *mx-vk-corner-why* why) (+ (aref *mx-vk-corner-why* why) 1)))))))))
-                   (if (mx-vk-unit-bind p u image (if arrayed 1 0))
+                   (if (mx-vk-unit-bind p u image (if arrayed 1 0) (if shadow 1 0))
                        (progn
                          (let ((vkc present::*present-vkcache*))
                            (if (and (= target 0) (= *mx-tex-apart* 1)

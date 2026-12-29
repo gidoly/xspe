@@ -189,23 +189,36 @@
 
 (defun vk-emit-clear (a cb gfx)
   "the last clear of state GFX, (gs clear ...), inside the rendering: colour
-   attachment (gs clear attachment), or depth and stencil, within its rectangle"
+   attachment (gs clear attachment), depth/stencil, or both, within its rectangle"
   (declare (type vk-arena a) (type (unsigned-byte 64) cb) (type gfx gfx))
-  (let ((att (vk-alloc a VkClearAttachment)) (rect (vk-alloc a VkClearRect)))
-    (if (logbitp 0 (gs clear aspects))
-        (vk-set a VkClearAttachment att
+  (let* ((aspects (gs clear aspects))
+         (has-color (logbitp 0 aspects))
+         (ds-mask (logand aspects 6))
+         (has-ds (/= ds-mask 0))
+         (count (+ (if has-color 1 0) (if has-ds 1 0))))
+    (declare (type (unsigned-byte 32) aspects ds-mask count))
+    (when (= count 0)
+      (return-from vk-emit-clear nil))
+    (let ((atts (vk-alloc a VkClearAttachment count))
+          (rect (vk-alloc a VkClearRect))
+          (idx 0))
+      (declare (type (unsigned-byte 32) idx))
+      (when has-color
+        (vk-set a VkClearAttachment (vk-elt VkClearAttachment atts idx)
                 :aspect-mask (vk-value VK_IMAGE_ASPECT_COLOR_BIT) :color-attachment (gs clear attachment)
                 :clear-value.color.float32.0 (gs clear r) :clear-value.color.float32.1 (gs clear g)
                 :clear-value.color.float32.2 (gs clear b) :clear-value.color.float32.3 (gs clear a))
-        (vk-set a VkClearAttachment att
-                :aspect-mask (gs clear aspects)       ; DEPTH_BIT 2, STENCIL_BIT 4, as the state's
+        (setq idx (+ idx 1)))
+      (when has-ds
+        (vk-set a VkClearAttachment (vk-elt VkClearAttachment atts idx)
+                :aspect-mask ds-mask                  ; DEPTH_BIT 2, STENCIL_BIT 4, as the state's
                 :clear-value.depth-stencil.depth (gs clear depth)
                 :clear-value.depth-stencil.stencil (gs clear stencil)))
-    (vk-set a VkClearRect rect
-            :rect.offset.x (gs clear x) :rect.offset.y (gs clear y)
-            :rect.extent.width (gs clear width) :rect.extent.height (gs clear height)
-            :base-array-layer (gs clear layer) :layer-count 1)
-    (host-vk-cmd-clear-attachments cb 1 att 1 rect)))
+      (vk-set a VkClearRect rect
+              :rect.offset.x (gs clear x) :rect.offset.y (gs clear y)
+              :rect.extent.width (gs clear width) :rect.extent.height (gs clear height)
+              :base-array-layer (gs clear layer) :layer-count 1)
+      (host-vk-cmd-clear-attachments cb count atts 1 rect))))
 
 (defun vk-emit-shader-module (a device code bytes)
   "a shader module of the SPIR-V at CODE (an arena address), BYTES long -> its handle, 0 on failure"

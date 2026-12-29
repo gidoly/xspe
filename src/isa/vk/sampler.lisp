@@ -78,9 +78,11 @@
       (= (gs sampler i address-v) (gfx-code address-mode clamp-to-border))
       (= (gs sampler i address-w) (gfx-code address-mode clamp-to-border))))
 
-(defun vk-emit-sampler (a device gfx i)
-  "a VkSampler made from element I of the SAMPLER group of GFX -> its handle, 0 on failure"
-  (declare (type vk-arena a) (type (unsigned-byte 64) device) (type gfx gfx) (type u8 i))
+(defun vk-emit-sampler (a device gfx i &optional (force-cmp 0))
+  "a VkSampler made from element I of the SAMPLER group of GFX -> its handle, 0 on failure;
+   when FORCE-CMP is non-zero (and coordinates are normalized), forces compare-enable on
+   with VK_COMPARE_OP_LESS_OR_EQUAL if the guest sampler did not enable compare"
+  (declare (type vk-arena a) (type (unsigned-byte 64) device) (type gfx gfx) (type u8 i force-cmp))
   (let* ((info (vk-alloc a VkSamplerCreateInfo))
          (custom (vk-alloc a VkSamplerCustomBorderColorCreateInfoEXT))
          (red-info (vk-alloc a VkSamplerReductionModeCreateInfo))
@@ -126,8 +128,10 @@
             :mip-lod-bias (if unnorm 0.0 (gs sampler i lod-bias))
             :anisotropy-enable (if aniso 1 0)
             :max-anisotropy (if aniso (min (gs sampler i anisotropy) (vk-limit-rt max-sampler-anisotropy)) 1.0)
-            :compare-enable (if unnorm 0 (gs sampler i compare-enable))
-            :compare-op (gfx->vk compare-op (gs sampler i compare))
+            :compare-enable (if unnorm 0 (if (/= force-cmp 0) 1 (gs sampler i compare-enable)))
+            :compare-op (if (and (not unnorm) (/= force-cmp 0) (= (gs sampler i compare-enable) 0))
+                            (vk-value VK_COMPARE_OP_LESS_OR_EQUAL)
+                            (gfx->vk compare-op (gs sampler i compare)))
             :min-lod (if (or unnorm none) 0.0 (gs sampler i min-lod))
             :max-lod (if unnorm 0.0 (if none 0.25 (max (gs sampler i min-lod) (gs sampler i max-lod))))
             :border-color (if border (vk-border-color gfx i) (vk-value VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK))

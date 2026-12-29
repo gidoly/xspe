@@ -1,0 +1,11 @@
+clear color: n=1 m0=1 m1=0 att0=2 d=0 s=0
+clear depth: n=1 m0=2 m1=0 att0=0 d=3F800000 s=42
+clear ds: n=1 m0=6 m1=0 att0=0 d=3F800000 s=42
+clear color+depth: n=2 m0=1 m1=2 att0=2 d=3F800000 s=42
+clear color+ds: n=2 m0=1 m1=6 att0=2 d=3F800000 s=42
+sampler plain-off: ok=1 cmp=0 op=4
+sampler shadow-force-le: ok=1 cmp=1 op=3
+sampler shadow-keep-gt: ok=1 cmp=1 op=4
+sampler shadow-unnorm-off: ok=1 cmp=0 op=0
+surf-dims: match=1 raw=E4B1
+[exit 0]

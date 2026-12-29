@@ -421,7 +421,7 @@
                                  (progn (setq tex-ok 0) (return)))))))
                      (when (and (= tex-ok 1) (/= surf-used 0))
                        (let ((pc (if present::*vkgfx* (present::vgx-pc present::*vkgfx*) present::*present-vk-cs-pc*))
-                             (sdims (ldb (byte 16 40) mask)))
+                             (sdims (ldb (byte 16 42) mask)))
                          (declare (type (unsigned-byte 32) sdims))
                          (dotimes (s 8)
                            (when (logbitp s surf-used)
@@ -482,6 +482,6 @@
     (declare (type (unsigned-byte 64) b a eff-key))
     (macrolet ((unshaded (r) `(mx-vk-unshaded p ,r)))
       (present::progs-resolve b a stage eff-key mx-program-hash
-                              (mx-vk-translate p stage a b eff-key surf-formats)
+                              (mx-vk-translate p stage a b key surf-formats)
                               *mx-vk-mask* *mx-vk-entry* (mx-sm86vk-why-form) unshaded
                               (if (and (= stage (gfx-code shade-stage fragment)) (= surf-formats 0)) 26 0)))))
