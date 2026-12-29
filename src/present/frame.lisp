@@ -918,11 +918,19 @@
        nil)))
 (define-present-format-pick)
 
-(declaim (notinline present-rtcache-evicted))
+(declaim (notinline present-rtcache-evicted present-target-evicted))
 
 (defun present-rtcache-evicted (slot)
   "Called before *RTCACHE* slot SLOT is cleared or evicted. A machine may define it again."
   (declare (type (unsigned-byte 32) slot) (ignore slot))
+  nil)
+
+(defun present-target-evicted (p slot address)
+  "Called before an LRU-evicted *RTCACHE* slot SLOT (being displaced by ADDRESS) is cleared and freed.
+   A machine may define it again to write back dirty GPU render targets to guest RAM."
+  (declare (type present p) (type (unsigned-byte 32) slot) (type (unsigned-byte 64) address)
+           (ignore p address))
+  (present-rtcache-evicted slot)
   nil)
 
 (defun present-target-layers (p address width height format layers)
@@ -982,11 +990,50 @@
               (let ((rs (rtcache-slot-of evicted)))
                 (declare (type u32 rs))
                 (when (< rs (+rtcache-entries+))
-                  (present-rtcache-evicted rs)
+                  (present-target-evicted p rs address)
                   (rtcache-clear-slot *rtcache* rs)))
               (setf (pr-pass-cached p) 0)
               (host-vkp-image-free evicted))))
       image)))
+
+(defun present-prepare-targets (p g)
+  "Pre-resolve active color and depth render targets of G before draw uniform/descriptor staging so
+   any LRU eviction writeback and flush completes before mx-vk-data / mx-vk-units."
+  (declare (type present p) (type gfx g))
+  (let* ((n (min (present-max-color-targets) (gfx-ref g color-target count)))
+         (w (gfx-ref g pass width))
+         (h (gfx-ref g pass height))
+         (layers (max 1 (gfx-ref g pass layers)))
+         (raw-daddr (gfx-ref g depth-attachment address))
+         (d-aliased (present-depth-aliased-p g n raw-daddr))
+         (daddr (if (= d-aliased 1) 0 raw-daddr))
+         (dfmt (if (= d-aliased 1) 0 (gfx-ref g depth-target format))))
+    (declare (type u32 n w h layers dfmt) (type u64 raw-daddr daddr) (type u1 d-aliased))
+    (when (or (= w 0) (= h 0))
+      (return-from present-prepare-targets nil))
+    ;; Fast path: already open on the exact same cached target set -> nothing to allocate/evict.
+    (when (and (= (pr-pass-open p) 1) (= (pr-pass-cached p) 1)
+               (= n (pr-pass-count p)) (= w (pr-pass-width p)) (= h (pr-pass-height p))
+               (= layers (pr-pass-layers p))
+               (= (pr-pass-daddr p) daddr)
+               (= (pr-pass-dfmt p) dfmt))
+      (let ((ok 1))
+        (declare (type u1 ok))
+        (dotimes (i n)
+          (unless (and (= (aref (pr-pass-caddr p) i) (gfx-ref g attachment i address))
+                       (= (aref (pr-pass-cfmt p) i) (gfx-ref g color-target i format)))
+            (setq ok 0)))
+        (when (= ok 1)
+          (return-from present-prepare-targets nil))))
+    (dotimes (i n)
+      (let ((address (gfx-ref g attachment i address))
+            (format (gfx-ref g color-target i format)))
+        (declare (type u64 address) (type u32 format))
+        (unless (or (= address 0) (= format 0))
+          (present-target-layers p address w h format layers))))
+    (unless (or (= daddr 0) (= dfmt 0))
+      (present-target-layers p daddr w h dfmt layers)))
+  nil)
 
 (defun present-target (p address width height format)
   "the image of the surface at ADDRESS, of surface format FORMAT (a guest format code) -> its

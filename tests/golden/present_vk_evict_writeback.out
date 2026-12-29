@@ -1,0 +1,4 @@
+dirty-evict: ((:EVICT 1 1) (:FREE 1))
+clean-evict: ((:EVICT 2 0) (:FREE 2))
+same-addr: ((:EVICT 999 0))
+[exit 0]

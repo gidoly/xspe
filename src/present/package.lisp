@@ -11,7 +11,7 @@
     #:present-note-depth-clip-control #:*present-depth-clip-control-dropped* #:*present-depth-clip-control-said*
     #:texrefusal-count #:texrefusal-said
     #:present-sampler-key #:present-surface-vk-format
-    #:present-image-attach #:present-max-images #:present-gpu-open #:present-gpu-close #:present-pair-reset #:present-target-forget
+    #:present-image-attach #:present-max-images #:present-gpu-open #:present-gpu-close #:present-pair-reset #:present-target-forget #:present-prepare-targets
     #:present-retire-shader #:present-texture-fs #:present-read-tile-w #:present-read-tile-h
     #:present-read-rect #:present-read-rect-enqueue #:present-read-rect-enqueue-active #:present-read-flush-wait
     #:present-read-depth-stencil-rect #:present-read-image-wait

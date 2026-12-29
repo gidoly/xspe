@@ -127,6 +127,8 @@ xspe_eval_test(present_vk_cost_hook ${XSPE_CORE} ${XSPE_SPIRV}
     ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_cost_hook.lisp)
 # Vk descriptor bind deduplication in vkcache.lisp
 xspe_eval_test(present_vk_desc_dedup ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_desc_dedup.lisp)
+# Vk dirty render-target LRU eviction writeback ordering
+xspe_eval_test(present_vk_evict_writeback ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_evict_writeback.lisp)
 # Vulkan 1x1 null texture fallback pool and present-close cleanup (vkcache.lisp)
 xspe_eval_test(present_vk_null_unit ${XSPE_CORE} ${present_t}/pdrawfmt.lisp ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT} ${present_t}/vknull.lisp)
 xspe_eval_test(present_vk_depth_layout ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_depth_layout.lisp)

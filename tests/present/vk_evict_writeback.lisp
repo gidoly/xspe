@@ -1,0 +1,56 @@
+;; Vulkan dirty render-target LRU eviction writeback ordering test.
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :present)
+
+(defparameter *evwb-log* nil)
+
+(setf (symbol-function 'present-surface-vk-format)
+      (lambda (format)
+        (if (= format 0) 0 (+ 36 format))))
+
+(setf (symbol-function 'host-vkp-image-free)
+      (lambda (img)
+        (push (list :free img) *evwb-log*)
+        nil))
+
+(setf (symbol-function 'present-target-evicted)
+      (lambda (p slot address)
+        (declare (ignore p))
+        (let* ((rc *rtcache*)
+               (dirty (if (< slot (+rtcache-entries+)) (aref (rtc-dirty rc) slot) 0))
+               (raddr (if (< slot (+rtcache-entries+)) (aref (rtc-address rc) slot) 0))
+               (rimg  (if (< slot (+rtcache-entries+)) (aref (rtc-image rc) slot) 0))
+               (do-wb (and (/= dirty 0) (/= raddr address))))
+          (push (list :evict rimg (if do-wb 1 0)) *evwb-log*)
+          nil)))
+
+(let ((p (make-present))
+      (n (present-targets)))
+  (rtcache-reset)
+  (setf (pr-open p) 1)
+  ;; Fill all N RT slots; mark slot 0 dirty and slot 1 clean in *rtcache*.
+  (let ((img0 (present-target-layers p #x10000000 64 64 1 1))
+        (img1 (present-target-layers p #x10010000 64 64 1 1)))
+    (rtcache-record 0 img0 1 #x10000000 64 64 37 1 0 256 0 16384 0)
+    (rtcache-mark-dirty img0)
+    (rtcache-record 1 img1 1 #x10010000 64 64 37 1 0 256 0 16384 0)
+    ;; Leave img1 clean (rtc-dirty = 0)
+    (loop for i from 2 below n
+          do (present-target-layers p (+ #x10000000 (* i #x10000)) 64 64 1 1))
+    ;; Trigger eviction of img0 (dirty, different address -> writeback BEFORE free)
+    (setq *evwb-log* nil)
+    (present-target-layers p #x20000000 64 64 1 1)
+    (let ((ev0 (reverse *evwb-log*)))
+      (format t "dirty-evict: ~S~%" ev0))
+    ;; Trigger eviction of img1 (clean, different address -> no writeback, still freed)
+    (setq *evwb-log* nil)
+    (present-target-layers p #x20010000 64 64 1 1)
+    (let ((ev1 (reverse *evwb-log*)))
+      (format t "clean-evict: ~S~%" ev1))
+    ;; Direct same-address check (dirty, same address -> no writeback)
+    (rtcache-record 2 999 1 #x30000000 64 64 37 1 0 256 0 16384 0)
+    (rtcache-mark-dirty 999)
+    (setq *evwb-log* nil)
+    (present-target-evicted p 2 #x30000000)
+    (format t "same-addr: ~S~%" (reverse *evwb-log*))))

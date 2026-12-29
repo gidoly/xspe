@@ -1940,6 +1940,9 @@
             (when (mx-say-once 60)
               (say 0 "maxwell: a draw is not drawn: its fragment program needs a texture unit of 16 to 27 that it cannot have"))
             (return-from mx-vk-draw (mx-vk-unshaded p 7)))
+          ;; Pre-resolve pass targets before uniform/descriptor staging so any LRU eviction writeback
+          ;; flush completes before mx-vk-data / mx-vk-units populate the active frame.
+          (present:present-prepare-targets p *mx-gfx*)
           (let ((why (mx-vk-data-and-units p ch)))
             (declare (type (unsigned-byte 32) why))
             (unless (= why 0) (return-from mx-vk-draw (mx-vk-unshaded p why))))
@@ -2090,6 +2093,22 @@
 (defun present::present-rtcache-evicted (slot)
   (declare (type (unsigned-byte 32) slot))
   (mx-gpuown-release-slot slot)
+  nil)
+
+(defun present::present-target-evicted (p slot address)
+  "Write back a dirty LRU-evicted render target to guest RAM before its host image is freed (matching DX12)."
+  (declare (type present:present p) (type (unsigned-byte 32) slot) (type (unsigned-byte 64) address))
+  (let ((rc present:*rtcache*))
+    (if (and (< slot (present:+rtcache-entries+))
+             (/= (aref (present:rtc-dirty rc) slot) 0)
+             (/= (aref (present:rtc-address rc) slot) address))
+        (progn
+          (mx-gpuown-prepare-writeback slot
+                                       (aref (present:rtc-address rc) slot)
+                                       (aref (present:rtc-span-bytes rc) slot))
+          (mx-vk-writeback-slot p slot)
+          (mx-gpuown-release-slot slot))
+        (mx-gpuown-release-slot slot)))
   nil)
 
 (defun present::present-gpu-close (p)
