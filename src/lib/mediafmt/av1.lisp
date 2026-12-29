@@ -265,10 +265,14 @@
       (:set start-sb (+ start-sb size-sb)))
     (:set tile-cols nonu-cols)
     (:set tile-cols-log2 (:ceil-log2 tile-cols))
-    (:let max-tile-height-sb
+    (:let nonu-max-tile-area-sb
       (if (> min-log2-tiles 0)
-          (if (> (floor max-tile-area-sb widest-tile-sb) 1) (floor max-tile-area-sb widest-tile-sb) 1)
-          sb-rows))
+          (ash (* sb-rows sb-cols) (- (+ min-log2-tiles 1)))
+          (* sb-rows sb-cols)))
+    (:let max-tile-height-sb
+      (if (> (floor nonu-max-tile-area-sb widest-tile-sb) 1)
+          (floor nonu-max-tile-area-sb widest-tile-sb)
+          1))
     (:let start-r 0)
     (:while (< start-r sb-rows) :index r :max 64 :count nonu-rows
       (:let max-h (if (< (- sb-rows start-r) max-tile-height-sb) (- sb-rows start-r) max-tile-height-sb))
@@ -343,11 +347,16 @@
   :spec "[AV1] 5.9.14" :dims (8)
   :values (1 1 1 1 1 0 0 0))
 
-(defmediasyntax av1-segmentation (:spec "[AV1] 5.9.14" :params (primary-ref-frame) :inline seg)
+(defmediatable av1-seg-feature-max
+  :spec "[AV1] 5.9.14" :dims (8)
+  :values (255 63 63 63 63 7 0 0))
+
+(defmediasyntax av1-segmentation (:spec "[AV1] 5.9.14" :params (primary-ref-frame base-q-idx) :inline seg)
   (enabled (u 1))
   (:let update-map 0 :keep t)
   (:let temporal-update 0 :keep t)
   (:let update-data 0 :keep t)
+  (:let all-segs-q0 (if (= base-q-idx 0) 1 0) :keep t)
   (:when enabled
     (:when (= primary-ref-frame 7)
       (:set update-map 1)
@@ -361,7 +370,10 @@
         (:set temporal-update tu))
       (ud (u 1) :local t)
       (:set update-data ud))
+    (:when (not update-data)
+      (:set all-segs-q0 0))
     (:when update-data
+      (:set all-segs-q0 1)
       (:repeat (i 8 :max 8)
         (:repeat (j 8 :max 8)
           (feature-enabled (u 1))
@@ -369,13 +381,20 @@
           (:when feature-enabled
             (:let bits (:table av1-seg-feature-bits j))
             (:let is-signed (:table av1-seg-feature-signed j))
+            (:let max-val (:table av1-seg-feature-max j))
             (:when (> bits 0)
               (:when is-signed
                 (sv (su (+ bits 1)) :local t)
-                (:set feature-value sv))
+                (:let clamped (if (< sv (- max-val)) (- max-val) (if (> sv max-val) max-val sv)))
+                (:set feature-value clamped))
               (:when (not is-signed)
                 (uv (u bits) :local t)
-                (:set feature-value uv)))))))))
+                (:set feature-value (if (> uv max-val) max-val uv)))))
+          (:when (= j 0)
+            (:let seg-q (+ base-q-idx (if feature-enabled feature-value 0)))
+            (:let seg-q-clamped (if (< seg-q 0) 0 (if (> seg-q 255) 255 seg-q)))
+            (:when (/= seg-q-clamped 0)
+              (:set all-segs-q0 0))))))))
 
 (defmediasyntax av1-loop-filter (:spec "[AV1] 5.9.11" :params (coded-lossless allow-intrabc num-planes) :inline lf)
   (:let level-0 0 :keep t)
@@ -427,7 +446,10 @@
         (uv-pri-strength (u 4))
         (uv-sec-strength (u 2))))))
 
-(defmediasyntax av1-lr (:spec "[AV1] 5.9.20" :params (all-lossless allow-intrabc enable-restoration num-planes subsampling-x subsampling-y) :inline lr)
+(defmediasyntax av1-lr
+    (:spec "[AV1] 5.9.20"
+     :params (all-lossless allow-intrabc enable-restoration num-planes subsampling-x subsampling-y use-128x128-superblock)
+     :inline lr)
   (:let uses-lr 0 :keep t)
   (:let uses-chroma-lr 0 :keep t)
   (:let unit-shift 0 :keep t)
@@ -440,38 +462,30 @@
         (:when (> i 0) (:set uses-chroma-lr 1))))
     (:when uses-lr
       (lr-us (u 1) :local t)
-      (:set unit-shift lr-us)
-      (:when lr-us
-        (lr-us-extra (u 1) :local t)
-        (:set unit-shift (+ unit-shift lr-us-extra)))
+      (:when use-128x128-superblock
+        (:set unit-shift (+ lr-us 1)))
+      (:when (not use-128x128-superblock)
+        (:set unit-shift lr-us)
+        (:when lr-us
+          (lr-us-extra (u 1) :local t)
+          (:set unit-shift (+ unit-shift lr-us-extra))))
       (:when (and subsampling-x subsampling-y uses-chroma-lr)
         (lr-uvs (u 1) :local t)
         (:set uv-shift lr-uvs)))))
 
-(defmediasyntax av1-global-motion (:spec "[AV1] 5.9.24" :params (frame-is-intra allow-high-precision-mv) :inline gm)
+(defmediasyntax av1-global-motion (:spec "[AV1] 5.9.24" :params (frame-is-intra) :inline gm)
   (:when (not frame-is-intra)
     (:repeat (ref 7 :max 7)
       (is-global (u 1))
       (:let gm-type 0 :keep t)
-      (:when is-global
-        (is-rot-zoom (u 1))
-        (:when is-rot-zoom
-          (:set gm-type 2))
-        (:when (not is-rot-zoom)
-          (is-translation (u 1))
-          (:set gm-type (if is-translation 1 3))))
-      (:when (>= gm-type 2)
-        ;; 2x2 matrix params (rotzoom/affine): read_global_param calls decode_signed_subexp_with_ref
-        ;; Only simple translation (gm-type == 1) uses bit-exact fixed read; full subexp params handled if present
-        (:check (= gm-type 2) "affine/rotzoom global motion subexp"))
-      (:when (= gm-type 1)
-        (:let prec-bits (if allow-high-precision-mv 3 2))
-        (:let abs-bits (- 12 prec-bits))
-        (tr-x-dummy (u 1) :local t)
-        (:check (>= abs-bits 0))))))
+      ;; Non-identity global motion requires decode_signed_subexp_with_ref ([AV1] 5.9.25-5.9.29)
+      ;; and cross-frame prev_gm_params state; fail closed so film_grain_params / header_bits never desync.
+      (:check (= is-global 0)))))
 
 (defmediasyntax av1-film-grain
-    (:spec "[AV1] 5.9.30" :params (film-grain-params-present show-frame showable-frame frame-type mono-chrome) :inline fg)
+    (:spec "[AV1] 5.9.30"
+     :params (film-grain-params-present show-frame showable-frame frame-type mono-chrome subsampling-x subsampling-y)
+     :inline fg)
   (:let apply-grain 0 :keep t)
   (:let grain-seed 0 :keep t)
   (:let update-grain 0 :keep t)
@@ -515,10 +529,13 @@
         (:when (not mono-chrome)
           (csfl (u 1) :local t)
           (:set chroma-scaling-from-luma csfl))
-        (:when (or mono-chrome chroma-scaling-from-luma)
+        (:let skip-chroma-points
+          (or mono-chrome chroma-scaling-from-luma
+              (and (= subsampling-x 1) (= subsampling-y 1) (= num-y-points 0))))
+        (:when skip-chroma-points
           (:set num-cb-points 0)
           (:set num-cr-points 0))
-        (:when (and (not mono-chrome) (not chroma-scaling-from-luma))
+        (:when (not skip-chroma-points)
           (ncbp (u 4) :max 10 :local t)
           (:set num-cb-points ncbp)
           (:repeat (i num-cb-points :max 10)
@@ -569,12 +586,15 @@
 
 (defmediasyntax av1-frame-header
     (:spec "[AV1] 5.9.2" :root t :layer :bytes
-     :params (reduced-still-picture-header frame-id-numbers-present-flag id-len delta-frame-id-len
+     :params (reduced-still-picture-header decoder-model-info-present-flag
+              frame-id-numbers-present-flag id-len delta-frame-id-len
               frame-width-bits frame-height-bits max-frame-width max-frame-height use-128x128-superblock
               enable-order-hint order-hint-bits enable-superres enable-cdef enable-restoration
               enable-warped-motion enable-ref-frame-mvs seq-force-screen-content-tools
               seq-force-integer-mv mono-chrome separate-uv-delta-q subsampling-x subsampling-y
               film-grain-params-present skip-mode-allowed))
+  ;; temporal_point_info() and buffer_removal_time[] depend on per-operating-point sequence state; fail closed.
+  (:check (= decoder-model-info-present-flag 0))
   (:let num-planes (if mono-chrome 1 3))
   (:let show-existing-frame 0 :keep t)
   (:let frame-to-show-map-idx 0 :keep t)
@@ -620,10 +640,11 @@
     (sef (u 1) :local t)
     (:set show-existing-frame sef)
     (:when show-existing-frame
+      (:set refresh-frame-flags 0)
       (ftsmi (u 3) :local t)
       (:set frame-to-show-map-idx ftsmi)
       (:when frame-id-numbers-present-flag
-        (display-frame-id (u id-len) :local t))))
+        (display-frame-id (u id-len)))))
   (:when (= show-existing-frame 0)
     (:when (not reduced-still-picture-header)
       (ft (u 2) :local t)
@@ -632,7 +653,7 @@
       (:set show-frame sf)
       (:set frame-is-intra (or (= frame-type 0) (= frame-type 2)))
       (:when show-frame
-        (:set showable-frame (if (= frame-type 0) 1 0)))
+        (:set showable-frame (if (/= frame-type 0) 1 0)))
       (:when (not show-frame)
         (sbf (u 1) :local t)
         (:set showable-frame sbf))
@@ -739,6 +760,8 @@
       (:when (and (not error-resilient-mode) enable-ref-frame-mvs)
         (urfm (u 1) :local t)
         (:set use-ref-frame-mvs urfm)))
+    (:when (or reduced-still-picture-header disable-cdf-update)
+      (:set disable-frame-end-update-cdf 1))
     (:when (and (not reduced-still-picture-header) (not disable-cdf-update))
       (dfeuc (u 1) :local t)
       (:set disable-frame-end-update-cdf dfeuc))
@@ -748,7 +771,7 @@
     (:let sb-rows (if use-128x128-superblock (ash (+ mi-rows 31) -5) (ash (+ mi-rows 15) -4)))
     (:sub av1-tile-info sb-cols sb-rows use-128x128-superblock)
     (:sub av1-quantization num-planes separate-uv-delta-q)
-    (:sub av1-segmentation primary-ref-frame)
+    (:sub av1-segmentation primary-ref-frame q-base-q-idx)
     (:when (> q-base-q-idx 0)
       (dqp (u 1) :local t)
       (:set delta-q-present dqp))
@@ -763,13 +786,12 @@
         (dlfm (u 1) :local t)
         (:set delta-lf-res dlfr)
         (:set delta-lf-multi dlfm)))
-    (:let coded-lossless (and (= q-base-q-idx 0) (= q-delta-q-y-dc 0) (= q-delta-q-u-dc 0)
-                              (= q-delta-q-u-ac 0) (= q-delta-q-v-dc 0) (= q-delta-q-v-ac 0)
-                              (= seg-enabled 0)))
+    (:let coded-lossless (and seg-all-segs-q0 (= q-delta-q-y-dc 0) (= q-delta-q-u-dc 0)
+                              (= q-delta-q-u-ac 0) (= q-delta-q-v-dc 0) (= q-delta-q-v-ac 0)))
     (:let all-lossless (and coded-lossless (= frame-width upscaled-width)))
     (:sub av1-loop-filter coded-lossless allow-intrabc num-planes)
     (:sub av1-cdef coded-lossless allow-intrabc enable-cdef num-planes)
-    (:sub av1-lr all-lossless allow-intrabc enable-restoration num-planes subsampling-x subsampling-y)
+    (:sub av1-lr all-lossless allow-intrabc enable-restoration num-planes subsampling-x subsampling-y use-128x128-superblock)
     (:when (not coded-lossless)
       (txms (u 1) :local t)
       (:set tx-mode (if txms 2 1)))
@@ -784,6 +806,6 @@
       (:set allow-warped-motion awm))
     (rts (u 1) :local t)
     (:set reduced-tx-set rts)
-    (:sub av1-global-motion frame-is-intra allow-high-precision-mv)
-    (:sub av1-film-grain film-grain-params-present show-frame showable-frame frame-type mono-chrome))
+    (:sub av1-global-motion frame-is-intra)
+    (:sub av1-film-grain film-grain-params-present show-frame showable-frame frame-type mono-chrome subsampling-x subsampling-y))
   (:let header-bits (:bit-pos) :keep t))

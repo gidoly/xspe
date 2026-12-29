@@ -56,6 +56,25 @@ static void bw_su(struct bw *w, int32_t v, uint32_t n)
 	bw_u(w, (uint32_t)v & mask, n);
 }
 
+static void bw_ns(struct bw *w, uint32_t v, uint32_t n)
+{
+	uint32_t bits = 0, x = n, m;
+	if (n <= 1u)
+		return;
+	while (x > 0u) {
+		x >>= 1;
+		bits++;
+	}
+	m = (1u << bits) - n;
+	if (v < m) {
+		bw_u(w, v, bits - 1u);
+	} else {
+		uint32_t adj = v + m;
+		bw_u(w, adj >> 1, bits - 1u);
+		bw_u(w, adj & 1u, 1u);
+	}
+}
+
 static void bw_align(struct bw *w)
 {
 	while (w->bits & 7u)
@@ -89,14 +108,14 @@ static int parse_fh(const uint8_t *pay, uint32_t plen, const struct mfmt_av1_seq
 {
 	struct mfmt_bits b = {pay, plen * 8u, 0, 0, 0, NULL};
 	return mfmt_av1_frame_header(
-		&b, sh->reduced_still_picture_header, sh->frame_id_numbers_present_flag, sh->id_len,
-		(int64_t)sh->delta_frame_id_length_minus_2 + 2, (int64_t)sh->frame_width_bits_minus_1 + 1,
-		(int64_t)sh->frame_height_bits_minus_1 + 1, sh->max_frame_width, sh->max_frame_height,
-		sh->use_128x128_superblock, sh->enable_order_hint, sh->order_hint_bits, sh->enable_superres,
-		sh->enable_cdef, sh->enable_restoration, sh->enable_warped_motion, sh->enable_ref_frame_mvs,
-		sh->seq_force_screen_content_tools, sh->seq_force_integer_mv, sh->cc_mono_chrome,
-		sh->cc_separate_uv_delta_q, sh->cc_subsampling_x, sh->cc_subsampling_y, sh->film_grain_params_present,
-		skip_allowed, fh);
+		&b, sh->reduced_still_picture_header, sh->decoder_model_info_present_flag,
+		sh->frame_id_numbers_present_flag, sh->id_len, (int64_t)sh->delta_frame_id_length_minus_2 + 2,
+		(int64_t)sh->frame_width_bits_minus_1 + 1, (int64_t)sh->frame_height_bits_minus_1 + 1,
+		sh->max_frame_width, sh->max_frame_height, sh->use_128x128_superblock, sh->enable_order_hint,
+		sh->order_hint_bits, sh->enable_superres, sh->enable_cdef, sh->enable_restoration,
+		sh->enable_warped_motion, sh->enable_ref_frame_mvs, sh->seq_force_screen_content_tools,
+		sh->seq_force_integer_mv, sh->cc_mono_chrome, sh->cc_separate_uv_delta_q, sh->cc_subsampling_x,
+		sh->cc_subsampling_y, sh->film_grain_params_present, skip_allowed, fh);
 }
 
 /* ---- 1. Bit-reader primitives ---- */
@@ -147,6 +166,37 @@ static void test_primitives(void)
 		CHECK(mfmt_uvlc(&b) == 1 && !b.err, "uvlc(1)");
 		CHECK(mfmt_uvlc(&b) == 2 && !b.err, "uvlc(2)");
 		CHECK(mfmt_uvlc(&b) == 3 && !b.err, "uvlc(3)");
+
+		/* z == 32 -> UINT32_MAX without reading trailing value bits ([AV1] 4.10.3) */
+		bw_init(&w);
+		bw_u(&w, 0, 32);
+		bw_u(&w, 1, 1);
+		b = (struct mfmt_bits){w.buf, w.bits, 0, 0, 0, NULL};
+		CHECK(mfmt_uvlc(&b) == (int64_t)UINT32_MAX && !b.err && b.pos == 33u, "uvlc(z==32)->UINT32_MAX");
+
+		/* z > 32 -> error */
+		bw_init(&w);
+		bw_u(&w, 0, 32);
+		bw_u(&w, 0, 1);
+		bw_u(&w, 1, 1);
+		b = (struct mfmt_bits){w.buf, w.bits, 0, 0, 0, NULL};
+		(void)mfmt_uvlc(&b);
+		CHECK(b.err != 0, "uvlc(z>32) must err");
+
+		/* truncated uvlc (missing value bits / missing stop bit) -> error */
+		bw_init(&w);
+		bw_u(&w, 0, 2);
+		bw_u(&w, 1, 1);
+		bw_u(&w, 0, 1); /* needs 2 value bits, only 1 present */
+		b = (struct mfmt_bits){w.buf, w.bits, 0, 0, 0, NULL};
+		(void)mfmt_uvlc(&b);
+		CHECK(b.err != 0, "uvlc(truncated value) must err");
+
+		bw_init(&w);
+		bw_u(&w, 0, 4); /* no stop bit */
+		b = (struct mfmt_bits){w.buf, w.bits, 0, 0, 0, NULL};
+		(void)mfmt_uvlc(&b);
+		CHECK(b.err != 0, "uvlc(truncated zeros) must err");
 	}
 	/* ns(n) */
 	{
@@ -366,6 +416,7 @@ static void test_case_66x66(void)
 	CHECK(fh.frame_width == 66 && fh.frame_height == 66 && fh.render_width == 66 && fh.render_height == 66,
 	      "66x66 frame dims");
 	CHECK(fh.ti_tile_cols == 1 && fh.ti_tile_rows == 1, "66x66 tiles");
+	CHECK(fh.showable_frame == 0 && fh.disable_frame_end_update_cdf == 0, "66x66 keyframe showable/cdf");
 	CHECK(fh.q_base_q_idx == 40 && fh.lf_level_0 == 10 && fh.cdef_y_pri_strength[0] == 3, "66x66 params");
 	CHECK(fh.header_bits == (int64_t)expect_bits, "66x66 exact header_bits");
 
@@ -475,7 +526,8 @@ static void test_case_inter_mv(void)
 	bw_u(&sefw, 3, 3); /* frame_to_show_map_idx = 3 */
 	bw_align(&sefw);
 	CHECK(parse_fh(sefw.buf, bw_bytes(&sefw), &sh, 0, &fh) == 0, "show_existing_frame parse");
-	CHECK(fh.show_existing_frame == 1 && fh.frame_to_show_map_idx == 3, "show_existing_frame idx");
+	CHECK(fh.show_existing_frame == 1 && fh.frame_to_show_map_idx == 3 && fh.refresh_frame_flags == 0,
+	      "show_existing_frame idx/refresh");
 }
 
 /* ---- 3C. Film Grain Synthesis (av1-1-b8-23-film_grain-50) ---- */
@@ -644,6 +696,228 @@ static void test_case_monochrome_and_10bit(void)
 	      "10-bit Profile 0 seq");
 }
 
+/* ---- 4. Regression tests for AV1 §5.9 spec edge cases ---- */
+static void test_case_spec_regressions(void)
+{
+	struct bw sw, fw;
+	struct mfmt_av1_seq_header sh;
+	struct mfmt_av1_frame_header fh;
+	struct mfmt_bits b;
+	uint32_t i, s, j, expect_bits;
+
+	/* 4A. 128x128 SB + LR (no lr_unit_extra_shift) + non-uniform tiles with min_log2_tiles > 0 */
+	build_seq_header(&sw, 4096, 2560, 0, 0, 0, 0, 0, 0);
+	b = (struct mfmt_bits){sw.buf, bw_bytes(&sw) * 8u, 0, 0, 0, NULL};
+	CHECK(mfmt_av1_seq_header(&b, &sh) == 0, "128sb seq parse");
+	sh.use_128x128_superblock = 1; /* 4096x2560 -> 32x20 SBs, area=640 > 576 -> min_log2_tiles=1 */
+
+	bw_init(&fw);
+	bw_u(&fw, 0, 1); /* show_existing_frame = 0 */
+	bw_u(&fw, 0, 2); /* KEY_FRAME */
+	bw_u(&fw, 1, 1); /* show_frame = 1 -> showable_frame = 0 */
+	bw_u(&fw, 1, 1); /* disable_cdf_update = 1 -> disable_frame_end_update_cdf = 1 (absent) */
+	bw_u(&fw, 0, 1); /* allow_screen_content_tools = 0 */
+	bw_u(&fw, 0, 1); /* frame_size_override_flag = 0 */
+	bw_u(&fw, 0, 1); /* render_and_frame_size_different = 0 */
+	/* disable_frame_end_update_cdf omitted because disable_cdf_update == 1 */
+	/* tile_info: non-uniform, min_log2_tiles=1 -> nonu_max_tile_area_sb = (20*32)>>2 = 160 */
+	bw_u(&fw, 0, 1);      /* uniform_tile_spacing_flag = 0 */
+	bw_ns(&fw, 31u, 32u); /* 1 col of width 32 SBs -> widest_tile_sb = 32, max_tile_height_sb = 160/32 = 5 */
+	bw_ns(&fw, 4u, 5u);   /* row 0: height 5 */
+	bw_ns(&fw, 4u, 5u);   /* row 1: height 5 */
+	bw_ns(&fw, 4u, 5u);   /* row 2: height 5 */
+	bw_ns(&fw, 4u, 5u);   /* row 3: height 5 (4 rows total, tile_rows_log2=2) */
+	bw_u(&fw, 1, 2);      /* context_update_tile_id (2 bits) */
+	bw_u(&fw, 0, 2);      /* tile_size_bytes_minus_1 = 0 */
+	/* quantization */
+	bw_u(&fw, 32, 8);
+	bw_u(&fw, 0, 1);
+	bw_u(&fw, 0, 1);
+	bw_u(&fw, 0, 1);
+	bw_u(&fw, 0, 1);
+	/* seg = 0, delta_q = 0 */
+	bw_u(&fw, 0, 1);
+	bw_u(&fw, 0, 1);
+	/* loop_filter */
+	bw_u(&fw, 0, 6);
+	bw_u(&fw, 0, 6);
+	bw_u(&fw, 0, 3);
+	bw_u(&fw, 0, 1);
+	/* cdef */
+	bw_u(&fw, 0, 2);
+	bw_u(&fw, 0, 2);
+	bw_u(&fw, 0, 4);
+	bw_u(&fw, 0, 2);
+	bw_u(&fw, 0, 4);
+	bw_u(&fw, 0, 2);
+	/* lr: Y=WIENER(1), U=WIENER(1), V=NONE(0); use_128x128_superblock=1 -> lr_us=1, NO extra bit, lr_uvs=1 */
+	bw_u(&fw, 1, 2);
+	bw_u(&fw, 1, 2);
+	bw_u(&fw, 0, 2);
+	bw_u(&fw, 1, 1); /* lr_unit_shift = 1 -> unit_shift = 2 (no extra bit!) */
+	bw_u(&fw, 1, 1); /* lr_uv_shift = 1 */
+	/* tx_mode, reduced_tx_set */
+	bw_u(&fw, 0, 1);
+	bw_u(&fw, 0, 1);
+	expect_bits = fw.bits;
+	bw_align(&fw);
+
+	CHECK(parse_fh(fw.buf, bw_bytes(&fw), &sh, 0, &fh) == 0, "128sb+nonu+lr fh parse");
+	CHECK(fh.showable_frame == 0 && fh.disable_frame_end_update_cdf == 1, "disable_cdf_update -> dfeuc=1");
+	CHECK(fh.ti_tile_cols == 1 && fh.ti_tile_rows == 4 && fh.ti_context_update_tile_id == 1,
+	      "non-uniform min_log2_tiles>0 tiles");
+	CHECK(fh.lr_uses_lr == 1 && fh.lr_unit_shift == 2 && fh.lr_uv_shift == 1, "128sb lr unit_shift");
+	CHECK(fh.header_bits == (int64_t)expect_bits, "128sb+nonu+lr exact header_bits");
+
+	/* 4B. decoder_model_info_present_flag == 1 must fail closed */
+	sh.decoder_model_info_present_flag = 1;
+	CHECK(parse_fh(fw.buf, bw_bytes(&fw), &sh, 0, &fh) < 0, "decoder_model_info_present_flag=1 refused");
+	sh.decoder_model_info_present_flag = 0;
+
+	/* 4C. seg_enabled=1 lossless (base_q_idx=10, all 8 segs ALT_Q=-10 or -256->clamped -255 -> qindex=0) */
+	build_seq_header(&sw, 64, 64, 0, 0, 0, 0, 0, 0);
+	b = (struct mfmt_bits){sw.buf, bw_bytes(&sw) * 8u, 0, 0, 0, NULL};
+	CHECK(mfmt_av1_seq_header(&b, &sh) == 0, "seg lossless seq parse");
+
+	bw_init(&fw);
+	bw_u(&fw, 0, 1); /* show_existing_frame = 0 */
+	bw_u(&fw, 0, 2); /* KEY_FRAME */
+	bw_u(&fw, 1, 1); /* show_frame = 1 */
+	bw_u(&fw, 0, 1); /* disable_cdf_update = 0 */
+	bw_u(&fw, 0, 1); /* allow_screen_content_tools = 0 */
+	bw_u(&fw, 0, 1); /* frame_size_override = 0 */
+	bw_u(&fw, 0, 1); /* render_and_frame_size_different = 0 */
+	bw_u(&fw, 0, 1); /* disable_frame_end_update_cdf = 0 */
+	bw_u(&fw, 1, 1); /* tile_info: 64x64 1x1 uniform */
+	/* quant: base_q_idx=10, all deltas 0 */
+	bw_u(&fw, 10, 8);
+	bw_u(&fw, 0, 1);
+	bw_u(&fw, 0, 1);
+	bw_u(&fw, 0, 1);
+	bw_u(&fw, 0, 1);
+	/* segmentation: enabled=1, primary_ref_frame=7 -> update_data=1 */
+	bw_u(&fw, 1, 1);
+	for (s = 0; s < 8; s++) {
+		bw_u(&fw, 1, 1); /* feature_enabled[s][0] = 1 (ALT_Q) */
+		bw_su(&fw, (s == 0) ? -256 : -10, 9);
+		for (j = 1; j < 8; j++)
+			bw_u(&fw, 0, 1);
+	}
+	/* delta_q_present = 0 (base_q_idx > 0) */
+	bw_u(&fw, 0, 1);
+	/* coded_lossless == 1 -> loop_filter, cdef, lr, tx_mode all SKIPPED! Only reduced_tx_set remains */
+	bw_u(&fw, 1, 1); /* reduced_tx_set = 1 */
+	expect_bits = fw.bits;
+	bw_align(&fw);
+
+	CHECK(parse_fh(fw.buf, bw_bytes(&fw), &sh, 0, &fh) == 0, "seg lossless fh parse");
+	CHECK(fh.seg_enabled == 1 && fh.seg_all_segs_q0 == 1 && fh.seg_feature_value[0][0] == -255,
+	      "seg lossless + clamp(-256 -> -255)");
+	CHECK(fh.reduced_tx_set == 1 && fh.header_bits == (int64_t)expect_bits, "seg lossless exact header_bits");
+
+	/* 4D. 4:2:0 film grain with num_y_points == 0 skips num_cb_points / num_cr_points + reduced_still_picture */
+	build_seq_header(&sw, 64, 64, 0, 0, 0, 0, 0, 1);
+	b = (struct mfmt_bits){sw.buf, bw_bytes(&sw) * 8u, 0, 0, 0, NULL};
+	CHECK(mfmt_av1_seq_header(&b, &sh) == 0, "fg y0 seq parse");
+	sh.reduced_still_picture_header = 1;
+
+	bw_init(&fw);
+	/* reduced_still_picture_header=1: starts directly at disable_cdf_update */
+	bw_u(&fw, 0, 1); /* disable_cdf_update = 0 -> disable_frame_end_update_cdf still 1 (reduced)! */
+	bw_u(&fw, 0, 1); /* allow_screen_content_tools = 0 */
+	bw_u(&fw, 0, 1); /* render_and_frame_size_different = 0 */
+	bw_u(&fw, 1, 1); /* tile_info: uniform 1x1 */
+	/* quant: base_q_idx=0 -> coded_lossless=1 (skips delta_q, lf, cdef, lr, tx_mode) */
+	bw_u(&fw, 0, 8);
+	bw_u(&fw, 0, 1);
+	bw_u(&fw, 0, 1);
+	bw_u(&fw, 0, 1);
+	bw_u(&fw, 0, 1);
+	bw_u(&fw, 0, 1); /* seg_enabled = 0 */
+	bw_u(&fw, 0, 1); /* reduced_tx_set = 0 */
+	/* film_grain: apply_grain=1, seed, num_y_points=0, chroma_scaling_from_luma=0 -> cb/cr points SKIPPED */
+	bw_u(&fw, 1, 1);      /* apply_grain = 1 */
+	bw_u(&fw, 0x1234, 16); /* grain_seed */
+	bw_u(&fw, 0, 4);      /* num_y_points = 0 */
+	bw_u(&fw, 0, 1);      /* chroma_scaling_from_luma = 0 */
+	bw_u(&fw, 1, 2);      /* grain_scaling_minus_8 = 1 */
+	bw_u(&fw, 0, 2);      /* ar_coeff_lag = 0 */
+	bw_u(&fw, 0, 2);      /* ar_coeff_shift_minus_6 = 0 */
+	bw_u(&fw, 0, 2);      /* grain_scale_shift = 0 */
+	bw_u(&fw, 1, 1);      /* overlap_flag = 1 */
+	bw_u(&fw, 0, 1);      /* clip_to_restricted_range = 0 */
+	expect_bits = fw.bits;
+	bw_align(&fw);
+
+	CHECK(parse_fh(fw.buf, bw_bytes(&fw), &sh, 0, &fh) == 0, "fg 420 y0 fh parse");
+	CHECK(fh.disable_frame_end_update_cdf == 1, "reduced_still -> dfeuc=1");
+	CHECK(fh.fg_apply_grain == 1 && fh.fg_num_y_points == 0 && fh.fg_num_cb_points == 0 &&
+		      fh.fg_num_cr_points == 0 && fh.fg_overlap_flag == 1,
+	      "fg 420 y0 skips cb/cr points");
+	CHECK(fh.header_bits == (int64_t)expect_bits, "fg 420 y0 exact header_bits");
+
+	/* 4E. INTER_FRAME with show_frame=1 -> showable_frame=1, plus global_motion is_global=1 fail-closed */
+	build_seq_header(&sw, 64, 64, 0, 0, 0, 0, 0, 0);
+	b = (struct mfmt_bits){sw.buf, bw_bytes(&sw) * 8u, 0, 0, 0, NULL};
+	CHECK(mfmt_av1_seq_header(&b, &sh) == 0, "inter gm seq parse");
+
+	for (int gm_fail = 0; gm_fail < 2; gm_fail++) {
+		bw_init(&fw);
+		bw_u(&fw, 0, 1); /* show_existing_frame = 0 */
+		bw_u(&fw, 1, 2); /* INTER_FRAME */
+		bw_u(&fw, 1, 1); /* show_frame = 1 -> showable_frame = 1 */
+		bw_u(&fw, 1, 1); /* error_resilient_mode = 1 */
+		bw_u(&fw, 0, 1); /* disable_cdf_update = 0 */
+		bw_u(&fw, 0, 1); /* allow_screen_content_tools = 0 */
+		bw_u(&fw, 0, 1); /* frame_size_override_flag = 0 */
+		bw_u(&fw, 0, 8); /* refresh_frame_flags = 0 */
+		for (i = 0; i < 7; i++)
+			bw_u(&fw, 0, 3); /* ref_frame_idx[i] */
+		bw_u(&fw, 0, 1); /* render_and_frame_size_different = 0 */
+		bw_u(&fw, 0, 1); /* allow_high_precision_mv = 0 */
+		bw_u(&fw, 1, 1); /* is_filter_switchable = 1 */
+		bw_u(&fw, 0, 1); /* is_motion_mode_switchable = 0 */
+		bw_u(&fw, 0, 1); /* disable_frame_end_update_cdf = 0 */
+		bw_u(&fw, 1, 1); /* tile_info: 1x1 */
+		/* quant: base_q_idx=0 -> lossless */
+		bw_u(&fw, 0, 8);
+		bw_u(&fw, 0, 1);
+		bw_u(&fw, 0, 1);
+		bw_u(&fw, 0, 1);
+		bw_u(&fw, 0, 1);
+		bw_u(&fw, 0, 1); /* seg_enabled = 0 */
+		bw_u(&fw, 0, 1); /* reference_select = 0 */
+		bw_u(&fw, 0, 1); /* reduced_tx_set = 0 */
+		/* global_motion: 7 refs */
+		for (i = 0; i < 7; i++)
+			bw_u(&fw, (gm_fail && i == 2) ? 1u : 0u, 1);
+		expect_bits = fw.bits;
+		bw_align(&fw);
+
+		if (!gm_fail) {
+			CHECK(parse_fh(fw.buf, bw_bytes(&fw), &sh, 0, &fh) == 0, "inter show_frame=1 parse");
+			CHECK(fh.showable_frame == 1 && fh.header_bits == (int64_t)expect_bits,
+			      "inter show_frame=1 -> showable_frame=1");
+		} else {
+			CHECK(parse_fh(fw.buf, bw_bytes(&fw), &sh, 0, &fh) < 0, "global_motion is_global=1 refused");
+		}
+	}
+
+	/* 4F. show_existing_frame=1 with frame_id_numbers_present_flag=1 exposes display_frame_id & refresh=0 */
+	sh.frame_id_numbers_present_flag = 1;
+	sh.id_len = 15;
+	bw_init(&fw);
+	bw_u(&fw, 1, 1);      /* show_existing_frame = 1 */
+	bw_u(&fw, 5, 3);      /* frame_to_show_map_idx = 5 */
+	bw_u(&fw, 0x2A5A, 15); /* display_frame_id */
+	expect_bits = fw.bits;
+	bw_align(&fw);
+	CHECK(parse_fh(fw.buf, bw_bytes(&fw), &sh, 0, &fh) == 0, "show_existing display_frame_id parse");
+	CHECK(fh.refresh_frame_flags == 0 && fh.frame_to_show_map_idx == 5 && fh.display_frame_id == 0x2A5A &&
+		      fh.header_bits == (int64_t)expect_bits,
+	      "show_existing display_frame_id & refresh=0");
+}
+
 int main(void)
 {
 	test_primitives();
@@ -652,6 +926,7 @@ int main(void)
 	test_case_inter_mv();
 	test_case_film_grain();
 	test_case_monochrome_and_10bit();
+	test_case_spec_regressions();
 	if (g_fail) {
 		fprintf(stderr, "media_av1_fmt: %d failure(s)\n", g_fail);
 		return 1;
