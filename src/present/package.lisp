@@ -255,7 +255,7 @@
     #:host-vkp-upload-to-guest
     #:host-vkp-read-upload #:host-vkp-read-upload-at #:host-vkp-copy-ssbo
     #:host-vkp-copy-up-to-ssbo #:host-vkp-ssbo-size
-    #:present-vk-persist-win-wb #:present-vk-ssbo-reset-if-empty
+    #:present-vk-persist-win-wb #:present-vk-compact-ssbo #:present-vk-ssbo-reset-if-empty
     #:*present-vk-ssbo-size* #:*present-vk-ssbo-ptr*
     ;; block-compressed texture decode compute shaders (texdec.lisp)
     #:+texdec-bc1+ #:+texdec-bc2+ #:+texdec-bc3+ #:+texdec-bc4-unorm+ #:+texdec-bc4-snorm+

@@ -7633,31 +7633,47 @@ int32_t CTIL_N(host_vkp_copy_up_to_ssbo)(uint32_t ssbo_off, uint32_t up_off, uin
 	return 1;
 }
 
-/* Copy BYTES between non-overlapping regions of the Vulkan upload/SSBO buffer on GPU -> 1 on success, 0 on failure.
-   SRC_OFF with bit 31 set reads from persistent P.ssbo_buf at (SRC_OFF & 0x7FFFFFFF). */
+/* Copy BYTES between non-overlapping regions of the Vulkan upload/SSBO buffers on GPU -> 1 on success, 0 on failure.
+   Bit 31 set on SRC_OFF or DST_OFF selects persistent P.ssbo_buf at (off & 0x7FFFFFFF). */
 int32_t CTIL_N(host_vkp_copy_ssbo)(uint32_t dst_off, uint32_t src_off, uint32_t bytes)
 {
 	VkBufferCopy reg;
-	VkBuffer src_buf;
-	uint32_t dk, dloc, sloc;
-	if (!P.open || !P.recording || bytes == 0u || P.up_n == 0 || P.up_chunk == 0 ||
-	    (dst_off & 0x80000000u) != 0u)
+	VkBuffer src_buf, dst_buf;
+	uint32_t dk = 0u, dloc, sloc;
+	int dst_ssbo = ((dst_off & 0x80000000u) != 0u);
+	int src_ssbo = ((src_off & 0x80000000u) != 0u);
+	if (!P.open || !P.recording || bytes == 0u)
 		return 0;
-	dk = dst_off / P.up_chunk;
-	dloc = dst_off % P.up_chunk;
-	if (dk >= P.up_n || !P.up_buf[dk] || (uint64_t)dloc + bytes > P.up_chunk)
-		return 0;
-	if ((src_off & 0x80000000u) != 0u) {
+	if (dst_ssbo) {
+		dloc = dst_off & 0x7FFFFFFFu;
+		if (!P.ssbo_buf || (uint64_t)dloc + bytes > P.ssbo_size)
+			return 0;
+		dst_buf = P.ssbo_buf;
+	} else {
+		if (P.up_n == 0 || P.up_chunk == 0)
+			return 0;
+		dk = dst_off / P.up_chunk;
+		dloc = dst_off % P.up_chunk;
+		if (dk >= P.up_n || !P.up_buf[dk] || (uint64_t)dloc + bytes > P.up_chunk)
+			return 0;
+		dst_buf = P.up_buf[dk];
+	}
+	if (src_ssbo) {
 		sloc = src_off & 0x7FFFFFFFu;
 		if (!P.ssbo_buf || (uint64_t)sloc + bytes > P.ssbo_size)
 			return 0;
+		if (dst_ssbo && (uint64_t)dloc < (uint64_t)sloc + bytes && (uint64_t)sloc < (uint64_t)dloc + bytes)
+			return 0;
 		src_buf = P.ssbo_buf;
 	} else {
-		uint32_t sk = src_off / P.up_chunk;
+		uint32_t sk;
+		if (P.up_n == 0 || P.up_chunk == 0)
+			return 0;
+		sk = src_off / P.up_chunk;
 		sloc = src_off % P.up_chunk;
 		if (sk >= P.up_n || !P.up_buf[sk] || (uint64_t)sloc + bytes > P.up_chunk)
 			return 0;
-		if (dk == sk && dloc < sloc + bytes && sloc < dloc + bytes)
+		if (!dst_ssbo && dk == sk && (uint64_t)dloc < (uint64_t)sloc + bytes && (uint64_t)sloc < (uint64_t)dloc + bytes)
 			return 0;
 		src_buf = P.up_buf[sk];
 	}
@@ -7675,8 +7691,8 @@ int32_t CTIL_N(host_vkp_copy_ssbo)(uint32_t dst_off, uint32_t src_off, uint32_t 
 			VK_PIPELINE_STAGE_TRANSFER_BIT,
 			0, 1, &pre, 0, NULL, 0, NULL);
 	}
-	vkCmdCopyBuffer(P.cb[P.slot], src_buf, P.up_buf[dk], 1, &reg);
-	if (dst_off + bytes > P.up_gpu_end)
+	vkCmdCopyBuffer(P.cb[P.slot], src_buf, dst_buf, 1, &reg);
+	if (!dst_ssbo && dst_off + bytes > P.up_gpu_end)
 		P.up_gpu_end = dst_off + bytes;
 	{
 		VkMemoryBarrier mb;
