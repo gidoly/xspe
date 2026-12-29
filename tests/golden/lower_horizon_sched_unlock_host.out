@@ -11,5 +11,6 @@ nv-gpu-due-p full-queue no-spin and syncpt drain: ok
 concurrent two-thread nv-gpu-wait-idle always waits for GPU: ok
 staged (incs, wait-id, wait-val) preserved on drain: ok
 0-entry staged job with fence/wait queued; no-op skipped: ok
-non-blocking gpu-submit stages while GPU busy: ok
+non-blocking nv-ioctl SUBMIT_GPFIFO stages while GPU busy: ok
 single-writer *sp-max* wraparound maxwell-syncpt-max/promise: ok
+0-entry fence behind staged job preserves channel FIFO & full-ring refuses cleanly: ok

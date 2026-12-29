@@ -573,6 +573,7 @@
             (prev-mx-njobs *mx-njobs*)
             (prev-mx-words *mx-words*))
         (declare (type u32 drained prev-mx-njobs) (type u64 prev-mx-words))
+        (setq *nv-gpu-kick* 0)
         (if (sched-host-mode-p)
             (let ((me (host-sched-self))
                   (saved-cur *thr-current*)
@@ -603,51 +604,13 @@
               (sched-wmask-wake-all *nv-gpu-wait-mask*))
             (without-lock (machine)
               (maxwell-run now)))
-        (when (or (= *nv-stage-njobs* 0)
-                  (and (= drained 0)
-                       (= *mx-njobs* prev-mx-njobs)
-                       (= *mx-words* prev-mx-words)))
+        (when (and (= *nv-gpu-kick* 0)
+                   (or (= *nv-stage-njobs* 0)
+                       (and (= drained 0)
+                            (= *mx-njobs* prev-mx-njobs)
+                            (= *mx-words* prev-mx-words))))
           (return)))))
   nil)
-
-(defun nv-gpu-try-indirect-unlocked (ch kind prim idx-type ind ib count-gva max-count stride)
-  "Invoke MX-TRY-GPU-INDIRECT without holding the MACHINE lock (matching NV-GPU-RUN-UNLOCKED)."
-  (declare (type u32 ch kind prim idx-type max-count stride)
-           (type u64 ind ib count-gva))
-  (when (sched-host-mode-p) (nv-gpu-ensure-mbox-armed))
-  (nv-gpu-wait-busy)
-  (let ((ok nil))
-    (if (sched-host-mode-p)
-        (let ((me (host-sched-self))
-              (saved-cur *thr-current*)
-              (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
-          (declare (type u32 me saved-cur) (type u8 kp kt ks))
-          (when (< me thread-max)
-            (hook-suspend-save me)
-            (ipc-suspend-save me))
-          (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
-                *nv-gpu-busy* 1)
-          (core:host-gpuown-mbox-enter-gpu)
-          (sched-host-unlock-step)
-          (without-lock (machine)
-            (mx-gpuown-mbox-drain)
-            (setq ok (dev.gpu.nvgpu:mx-try-gpu-indirect ch kind prim idx-type ind ib count-gva max-count stride))
-            (loop
-              (mx-gpuown-mbox-drain)
-              (when (= (core:host-gpuown-mbox-leave-gpu) 0) (return))))
-          (sched-host-relock-step saved-cur)
-          (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
-                do (sched-lock-wait me 0 +sched-lc-step+))
-          (setq *thr-current* saved-cur
-                *k-parked* kp *k-todo* kt *k-svc-switched* ks
-                *nv-gpu-busy* 0)
-          (when (< me thread-max)
-            (ipc-suspend-restore me)
-            (hook-suspend-restore me))
-          (sched-wmask-wake-all *nv-gpu-wait-mask*))
-        (without-lock (machine)
-          (setq ok (dev.gpu.nvgpu:mx-try-gpu-indirect ch kind prim idx-type ind ib count-gva max-count stride))))
-    ok))
 
 (defun nv-gpu-wait-idle ()
   "Under sched_lock: wait until any in-flight unlocked maxwell-run completes AND drain all staged GPFIFO batches."
@@ -686,8 +649,9 @@
 (defconstant +nv-gpu-unit+ 0)           ; the GPU thread: unit 0 of the thread machinery
 (defconstant +nv-gpu-poll+ 1000)        ; microseconds between two looks at jobs still queued
 
-(declaim (type u8 *nv-gpu-kick*) (type u64 *nv-gpu-look* *nv-gpu-turns*))
+(declaim (type u8 *nv-gpu-kick* *nv-kick-pending*) (type u64 *nv-gpu-look* *nv-gpu-turns*))
 (defparameter *nv-gpu-kick* 0)          ; 1: the GPU thread has new work
+(defparameter *nv-kick-pending* 0)      ; 1: nv-ioctl deferred nv-gpu-kick until after *nv-d* copy-out
 (defparameter *nv-gpu-look* 0)          ; when the GPU thread looks again at jobs still queued
 (defparameter *nv-gpu-turns* 0)         ; the GPU thread's turns
 
@@ -706,6 +670,47 @@
   "T when at least one staged batch can immediately enter the Maxwell queue."
   (and (/= *nv-stage-njobs* 0)
        (maxwell-submit-room-p (aref *nv-stage-cnt* 0))))
+
+(defun nv-gpu-try-indirect-unlocked (ch kind prim idx-type ind ib count-gva max-count stride)
+  "Invoke MX-TRY-GPU-INDIRECT without holding the MACHINE lock (matching NV-GPU-RUN-UNLOCKED)."
+  (declare (type u32 ch kind prim idx-type max-count stride)
+           (type u64 ind ib count-gva))
+  (when (sched-host-mode-p) (nv-gpu-ensure-mbox-armed))
+  (nv-gpu-wait-busy)
+  (let ((ok nil))
+    (if (sched-host-mode-p)
+        (let ((me (host-sched-self))
+              (saved-cur *thr-current*)
+              (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
+          (declare (type u32 me saved-cur) (type u8 kp kt ks))
+          (when (< me thread-max)
+            (hook-suspend-save me)
+            (ipc-suspend-save me))
+          (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
+                *nv-gpu-busy* 1)
+          (core:host-gpuown-mbox-enter-gpu)
+          (sched-host-unlock-step)
+          (without-lock (machine)
+            (mx-gpuown-mbox-drain)
+            (setq ok (dev.gpu.nvgpu:mx-try-gpu-indirect ch kind prim idx-type ind ib count-gva max-count stride))
+            (loop
+              (mx-gpuown-mbox-drain)
+              (when (= (core:host-gpuown-mbox-leave-gpu) 0) (return))))
+          (sched-host-relock-step saved-cur)
+          (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
+                do (sched-lock-wait me 0 +sched-lc-step+))
+          (setq *thr-current* saved-cur
+                *k-parked* kp *k-todo* kt *k-svc-switched* ks
+                *nv-gpu-busy* 0)
+          (when (< me thread-max)
+            (ipc-suspend-restore me)
+            (hook-suspend-restore me))
+          (sched-wmask-wake-all *nv-gpu-wait-mask*)
+          (when (or (/= *nv-gpu-kick* 0) (nv-gpu-stage-drainable-p))
+            (nv-gpu-kick)))
+        (without-lock (machine)
+          (setq ok (dev.gpu.nvgpu:mx-try-gpu-indirect ch kind prim idx-type ind ib count-gva max-count stride))))
+    ok))
 
 (defun nv-gpu-due-p ()
   "T when the GPU thread has a turn to take now: new work, drainable staged jobs, or queued/staged jobs whose look is due"
@@ -743,7 +748,9 @@
           (when (= (core:host-gpuown-mbox-leave-gpu) 0) (return))))
       (sched-lock-enter sched::+sched-lc-unit+)
       (setq *nv-gpu-busy* 0)
-      (sched-wmask-wake-all *nv-gpu-wait-mask*))
+      (sched-wmask-wake-all *nv-gpu-wait-mask*)
+      (when (or (/= *nv-gpu-kick* 0) (nv-gpu-stage-drainable-p))
+        (nv-gpu-kick)))
     nil)
   ;; the deterministic mode: the turn before each pick; with no thread ready, new work keeps the run going and
   ;; jobs still queued give a deadline
@@ -984,16 +991,16 @@
   "the fd's channel, opened on first use -> its number, which is its syncpoint's id, or 0 when none is free"
   (declare (type u32 fd))
   (when (= (aref *nvf-chan* fd) 0)
-    (nv-gpu-wait-idle)
+    (nv-gpu-wait-busy)
     (let ((sp (maxwell-channel-open)))
       (declare (type u32 sp))
       (setf (aref *nvf-chan* fd) sp)
       (when (/= sp 0) (nv-tsg-share fd sp))))
   (aref *nvf-chan* fd))
 
-(defun gpu-submit (fd cmd n extra extra-size)
+(defun gpu-submit (fd cmd n extra extra-size &optional (from-ioctl 0))
   "SUBMIT_GPFIFO (the entries after the 24-byte header) or SUBMIT_GPFIFO_EX (in EXTRA, guest memory)"
-  (declare (type u32 fd cmd n) (type u64 extra extra-size))
+  (declare (type u32 fd cmd n) (type u64 extra extra-size) (type u8 from-ioctl))
   (let* ((num (d32 8)) (flags (d32 12)) (fid (d32 16)) (fval (d32 20)) (ex (= (nv-ioctl-cmd cmd) #x1B))
          (room (if ex (if (= extra 0) 0 (floor extra-size 8)) (if (> n 24) (floor (- n 24) 8) 0)))
          (sp (gpu-channel fd))
@@ -1006,31 +1013,48 @@
       (setq num room))
     (if (= sp 0)
         nv-insufficient-memory
-        (let ((promised (maxwell-syncpt-promise sp incs)))
-          (declare (type u32 promised))
+        (let ((mode 0)) ; 0: none, 1: direct, 2: staged
+          (declare (type u8 mode))
           (cond
             ((and (= *nv-gpu-busy* 0)
                   (= *nv-stage-njobs* 0)
                   (= (maxwell-submit-begin sp num host wait-id fval) 1))
-             (dotimes (i num) (maxwell-submit-entry (if ex (wr64 (+ extra (* 8 i))) (d64 (+ 24 (* 8 i))))))
-             (nv-gpu-kick))
+             (setq mode 1))
             ((= (nv-gpu-stage-begin sp num host wait-id fval) 1)
-             (dotimes (i num) (nv-gpu-stage-entry (if ex (wr64 (+ extra (* 8 i))) (d64 (+ 24 (* 8 i))))))
-             (nv-gpu-kick))
-            (t
+             (setq mode 2))
+            ((= from-ioctl 0)
              (nv-gpu-wait-idle)
-             (when (= (maxwell-submit-begin sp num host wait-id fval) 1)
-               (dotimes (i num) (maxwell-submit-entry (if ex (wr64 (+ extra (* 8 i))) (d64 (+ 24 (* 8 i))))))
-               (nv-gpu-kick))))
-          (sd32 16 sp)
-          (sd32 20 promised)
-          nv-ok))))
+             (if (or (>= fd nv-fds) (/= (aref *nvf-dev* fd) dev-gpu))
+                 (return-from gpu-submit nv-invalid-state)
+                 (progn
+                   (setq sp (aref *nvf-chan* fd))
+                   (when (= sp 0) (return-from gpu-submit nv-insufficient-memory))
+                   (cond
+                     ((and (= *nv-gpu-busy* 0)
+                           (= *nv-stage-njobs* 0)
+                           (= (maxwell-submit-begin sp num host wait-id fval) 1))
+                      (setq mode 1))
+                     ((= (nv-gpu-stage-begin sp num host wait-id fval) 1)
+                      (setq mode 2)))))))
+          (if (= mode 0)
+              nv-insufficient-memory
+              (let ((promised (maxwell-syncpt-promise sp incs)))
+                (declare (type u32 promised))
+                (if (= mode 1)
+                    (dotimes (i num) (maxwell-submit-entry (if ex (wr64 (+ extra (* 8 i))) (d64 (+ 24 (* 8 i))))))
+                    (dotimes (i num) (nv-gpu-stage-entry (if ex (wr64 (+ extra (* 8 i))) (d64 (+ 24 (* 8 i)))))))
+                (if (/= from-ioctl 0)
+                    (setq *nv-kick-pending* 1)
+                    (nv-gpu-kick))
+                (sd32 16 sp)
+                (sd32 20 promised)
+                nv-ok))))))
 
 (defun ioctl-gpu (fd cmd n extra extra-size)
   (declare (type u32 fd cmd n) (type u64 extra extra-size))
   (case (nv-ioctl-cmd cmd)
     ((1 3 #xA #xB #xC #xD #x17 #x1D) nv-ok)                                ; channel set-up nothing here reads
-    ((8 #x1B) (gpu-submit fd cmd n extra extra-size))
+    ((8 #x1B) (gpu-submit fd cmd n extra extra-size 1))
     (9 (sd64 8 (d32 0)) nv-ok)                                              ; ALLOC_OBJ_CTX: the class names the object
     (#x14 (setf (aref *nvf-user* fd) (d64 0)) nv-ok)                        ; SET_USER_DATA
     (#x15 (sd64 0 (aref *nvf-user* fd)) nv-ok)                              ; GET_USER_DATA
@@ -2803,10 +2827,39 @@
         (aref *nvf-tsg* fd) 0 (aref *nvf-subctx* fd) 0)
   nil)
 
+(defun nv-ioctl-needs-wait-idle-p (fd cmd in in-size out-size extra extra-size extra-out)
+  "Under sched_lock: T when NV-IOCTL must drain via nv-gpu-wait-idle before populating *nv-d*.
+   GPFIFO submit ioctls on an already-open channel skip the wait whenever direct or stage room is ready."
+  (declare (type u32 fd cmd) (type u64 in in-size out-size extra extra-size) (type u8 extra-out))
+  (cond
+    ((or (>= fd nv-fds) (/= (aref *nvf-dev* fd) dev-gpu)) t)
+    ((and (/= (nv-ioctl-cmd cmd) 8) (/= (nv-ioctl-cmd cmd) #x1B)) t)
+    ((= (aref *nvf-chan* fd) 0) t)
+    (t
+     (let* ((ex (= (nv-ioctl-cmd cmd) #x1B))
+            (nin (min in-size nv-scratch))
+            (n (nv-ioctl-length cmd))
+            (ex-ptr (if (= extra-out 0) extra 0))
+            (ex-sz (if (= extra-out 0) extra-size 0)))
+       (declare (type u64 nin ex-ptr ex-sz) (type u32 n))
+       (when (= n 0) (setq n (min (max in-size out-size) nv-scratch)))
+       (setq n (min (max n in-size) nv-scratch))
+       (let ((room (if ex (if (= ex-ptr 0) 0 (floor ex-sz 8)) (if (> n 24) (floor (- n 24) 8) 0)))
+             (num 0))
+         (declare (type u32 room num))
+         (when (/= in 0)
+           (dotimes (i 4)
+             (when (< (+ 8 i) nin)
+               (setq num (logior num (ash (the u32 (wr8 (+ in 8 i))) (* 8 i)))))))
+         (when (> num room) (setq num room))
+         (not (or (and (= *nv-gpu-busy* 0) (= *nv-stage-njobs* 0) (maxwell-submit-room-p num))
+                  (and (<= num +job-entries+) (nv-gpu-stage-room-p num)))))))))
+
 (defun nv-ioctl (fd cmd in in-size out out-size extra extra-size extra-out)
   "an ioctl on FD -> its NvResult"
   (declare (type u32 fd cmd) (type u64 in in-size out out-size extra extra-size) (type u8 extra-out))
-  (nv-gpu-wait-idle)
+  (when (nv-ioctl-needs-wait-idle-p fd cmd in in-size out-size extra extra-size extra-out)
+    (nv-gpu-wait-idle))
   (if (or (>= fd nv-fds) (= (aref *nvf-dev* fd) dev-none))
       nv-invalid-state
       (let* ((dev (aref *nvf-dev* fd))
@@ -2818,7 +2871,7 @@
         ;; the scratch zeroed as far as a handler reads or writes it (ScarletNX zeroes the whole of it)
         (dotimes (i (min (max n nout #x200) nv-scratch)) (setf (aref *nv-d* i) 0))
         (when (/= in 0) (dotimes (i nin) (setf (aref *nv-d* i) (wr8 (+ in i)))))
-        (setq *nv-x-off* 0 *nv-x-len* 0)
+        (setq *nv-x-off* 0 *nv-x-len* 0 *nv-kick-pending* 0)
         (setq r (cond ((= dev dev-nvmap) (ioctl-nvmap cmd))
                       ((= dev dev-as) (ioctl-as fd cmd n))
                       ((= dev dev-ctrl) (ioctl-ctrl fd cmd n))
@@ -2841,6 +2894,9 @@
         (when (and (= extra-out 1) (= *k-parked* 0) (/= extra 0)
                    (or (= dev dev-as) (= dev dev-ctrlgpu) (= dev dev-gpu)))
           (dotimes (i (min extra-size *nv-x-len*)) (ww8 (+ extra i) (d8 (+ *nv-x-off* i)))))
+        (when (/= *nv-kick-pending* 0)
+          (setq *nv-kick-pending* 0)
+          (nv-gpu-kick))
         r)))
 
 (defipc-command "nns::nvdrv::INvDrvServices" 0 "Open"
@@ -2977,7 +3033,7 @@
   (dotimes (i 4096) (setf (aref *nvf-h1x-sp* i) 0))
   (dotimes (i obj-max) (setf (aref *nv-sess-init* i) 0 (aref *nv-sess-aruid* i) 0))
   (setq *nv-said* 0 *nv-short-waits* 0 *nv-parked-waits* 0 *nv-late-waits* 0
-        *nv-gpu-kick* 0 *nv-gpu-look* 0 *nv-gpu-turns* 0 *nv-gpu-busy* 0 *nv-gpu-wait-idle-owner* 0 *nv-gpu-waiters* 0
+        *nv-gpu-kick* 0 *nv-kick-pending* 0 *nv-gpu-look* 0 *nv-gpu-turns* 0 *nv-gpu-busy* 0 *nv-gpu-wait-idle-owner* 0 *nv-gpu-waiters* 0
         *nv-stage-njobs* 0 *nv-stage-nent* 0
         *h1x-vic-jobs* 0 *h1x-nvdec-jobs* 0 *h1x-nvjpg-jobs* 0)
   (maxwell-reset)
