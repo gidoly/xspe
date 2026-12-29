@@ -163,7 +163,7 @@
     (declare (type (unsigned-byte 32) hv))
     (when (= hv #xCAFE0005)
       (setq *mb-held-ok* 1)))
-  ;; Test sched_lock-held + GPU-busy fault (C4: must drop sched_lock across done_cv & re-acquire).
+  ;; Test sched_lock-held + GPU-busy fault (C4: waits holding sched_lock on gpu_idle_cv, then lands inline).
   (setq *mb-busy-req* 1)
   (host-sched-signal 0)
   (loop while (= *mb-busy-ready* 0) do

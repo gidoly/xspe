@@ -1533,7 +1533,7 @@
     (declare (type u32 ret tail) (ignore tail))
     (unless (= ret #xFFFFFFFF)
       (present-flush p)
-      (maybe-prof-wait 11 (host-vkp-wait-last))
+      (maybe-prof-wait +pconc-wait-site-comp-wb-sel+ (host-vkp-wait-last))
       (setq *present-vk-flushing-wb* 0))
     ret))
 

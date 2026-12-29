@@ -520,9 +520,35 @@
           (when (= *nv-gpu-waiters* 0) (sched-wmask-wake-all *nv-gpu-wait-mask*))))))
   nil)
 
+(defun nv-gpu-ensure-mbox-armed ()
+  "Under sched_lock: ensure the dedicated GPU worker host thread is started and arm host-gpuown-mbox
+   strictly when its host worker is running (prevents direct-submit / NVN HLE mailbox deadlocks)."
+  (build-case
+   (:gpu-thread
+    (when (/= (sched-conc-units-default-p) 0)
+      (let ((w (aref sched::*unit-worker* +nv-gpu-unit+)))
+        (declare (type u32 w))
+        (when (and (= (aref sched::*unit-host* w) 0)
+                   (= sched::*sched-stop* sched::sched-stop-running))
+          (let ((saved-cur *thr-current*))
+            (declare (type u32 saved-cur))
+            (setf (aref sched::*unit-host* w) 1)
+            (sched-lock-leave)
+            (let ((rc (sched::host-sched-start (unit-who w))))
+              (declare (type (signed-byte 32) rc))
+              (sched-lock-enter sched::+sched-lc-unit+)
+              (setq *thr-current* saved-cur)
+              (when (< rc 0)
+                (setf (aref sched::*unit-host* w) 0)))))
+        (when (= (aref sched::*unit-host* w) 1)
+          (core:host-gpuown-mbox-arm (unit-who w) 1)))))
+   (t nil))
+  nil)
+
 (defun nv-gpu-run-unlocked (now)
   "Drain staged GPFIFO batches and run Maxwell channels at NOW, releasing sched_lock in host-thread mode."
   (declare (type u64 now))
+  (when (sched-host-mode-p) (nv-gpu-ensure-mbox-armed))
   (loop
     (nv-gpu-wait-busy)
     (let ((prev-stage *nv-stage-njobs*))
@@ -542,10 +568,6 @@
                 (ipc-suspend-save me))
               (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
                     *nv-gpu-busy* 1)
-              (build-case (:gpu-thread
-                           (when (/= (sched-conc-units-default-p) 0)
-                             (core:host-gpuown-mbox-arm (unit-who +nv-gpu-unit+) 1)))
-                          (t nil))
               (core:host-gpuown-mbox-enter-gpu)
               (sched-host-unlock-step)
               (without-lock (machine)
@@ -577,6 +599,7 @@
   "Invoke MX-TRY-GPU-INDIRECT without holding the MACHINE lock (matching NV-GPU-RUN-UNLOCKED)."
   (declare (type u32 ch kind prim idx-type max-count stride)
            (type u64 ind ib count-gva))
+  (when (sched-host-mode-p) (nv-gpu-ensure-mbox-armed))
   (nv-gpu-wait-busy)
   (let ((ok nil))
     (if (sched-host-mode-p)
