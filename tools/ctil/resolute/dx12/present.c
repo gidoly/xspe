@@ -2242,33 +2242,44 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 		return -1;
 	}
 
-	for (i = 0; i < DX12P_IN_FLIGHT; i++) {
-		hr = ID3D12Device_CreateCommandAllocator(P.dev, D3D12_COMMAND_LIST_TYPE_DIRECT,
-							 &IID_ID3D12CommandAllocator, (void **)&P.alloc[i]);
-		if (FAILED(hr) || !P.alloc[i]) {
-			CTIL_N(host_dx12p_close)();
-			return -1;
-		}
-		hr = ID3D12Device_CreateCommandList(P.dev, 0, D3D12_COMMAND_LIST_TYPE_DIRECT, P.alloc[i], NULL,
-						    &IID_ID3D12GraphicsCommandList, (void **)&P.cl_slot[i]);
-		if (FAILED(hr) || !P.cl_slot[i]) {
-			CTIL_N(host_dx12p_close)();
-			return -1;
-		}
-		ID3D12GraphicsCommandList_Close(P.cl_slot[i]);
-		{
-			D3D12_QUERY_HEAP_DESC qhd;
-			memset(&qhd, 0, sizeof qhd);
-			qhd.Type = D3D12_QUERY_HEAP_TYPE_OCCLUSION;
-			qhd.Count = DX12P_QUERY_CAP;
-			qhd.NodeMask = 0;
-			hr = ID3D12Device_CreateQueryHeap(P.dev, &qhd, &IID_ID3D12QueryHeap, (void **)&P.qheap[i]);
-			if (SUCCEEDED(hr) && P.qheap[i]) {
-				if (create_committed_buf((uint64_t)DX12P_QUERY_CAP * sizeof(uint64_t),
-							 D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST,
-							 &P.qrb[i]) != 0) {
-					ID3D12QueryHeap_Release(P.qheap[i]);
-					P.qheap[i] = NULL;
+	{
+		int q_warned = 0;
+		for (i = 0; i < DX12P_IN_FLIGHT; i++) {
+			hr = ID3D12Device_CreateCommandAllocator(P.dev, D3D12_COMMAND_LIST_TYPE_DIRECT,
+								 &IID_ID3D12CommandAllocator, (void **)&P.alloc[i]);
+			if (FAILED(hr) || !P.alloc[i]) {
+				CTIL_N(host_dx12p_close)();
+				return -1;
+			}
+			hr = ID3D12Device_CreateCommandList(P.dev, 0, D3D12_COMMAND_LIST_TYPE_DIRECT, P.alloc[i], NULL,
+							    &IID_ID3D12GraphicsCommandList, (void **)&P.cl_slot[i]);
+			if (FAILED(hr) || !P.cl_slot[i]) {
+				CTIL_N(host_dx12p_close)();
+				return -1;
+			}
+			ID3D12GraphicsCommandList_Close(P.cl_slot[i]);
+			{
+				D3D12_QUERY_HEAP_DESC qhd;
+				memset(&qhd, 0, sizeof qhd);
+				qhd.Type = D3D12_QUERY_HEAP_TYPE_OCCLUSION;
+				qhd.Count = DX12P_QUERY_CAP;
+				qhd.NodeMask = 0;
+				hr = ID3D12Device_CreateQueryHeap(P.dev, &qhd, &IID_ID3D12QueryHeap, (void **)&P.qheap[i]);
+				if (SUCCEEDED(hr) && P.qheap[i]) {
+					if (create_committed_buf((uint64_t)DX12P_QUERY_CAP * sizeof(uint64_t),
+								 D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST,
+								 &P.qrb[i]) != 0) {
+						ID3D12QueryHeap_Release(P.qheap[i]);
+						P.qheap[i] = NULL;
+						if (!q_warned) {
+							fprintf(stderr, "dx12: occlusion query readback allocation failed (slot %u); queries disabled\n", i);
+							q_warned = 1;
+						}
+					}
+				} else if (!q_warned) {
+					fprintf(stderr, "dx12: CreateQueryHeap(OCCLUSION) failed (slot %u, hr=0x%08lx); queries disabled\n",
+						i, (unsigned long)hr);
+					q_warned = 1;
 				}
 			}
 		}
@@ -6670,6 +6681,9 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 		P.recording = 0;
 		CTIL_N(dx12_cmd_state_reset)(0);
 		if (FAILED(hr)) {
+			P.q_resolved[s] = 0u;
+			P.q_used[s] = 0u;
+			P.q_base[s] = 0u;
 			CTIL_N(dx12_cmd_unlock)();
 			CTIL_N(dx12_poll_debug_messages)("CommandList::Close");
 			return -1;
@@ -6706,6 +6720,9 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 			P.recording = 0;
 			CTIL_N(dx12_cmd_state_reset)(0);
 			if (FAILED(hr)) {
+				P.q_resolved[s] = 0u;
+				P.q_used[s] = 0u;
+				P.q_base[s] = 0u;
 				CTIL_N(dx12_cmd_unlock)();
 				CTIL_N(dx12_poll_debug_messages)("CommandList::Close");
 				return -1;
@@ -6762,6 +6779,9 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 	P.recording = 0;
 	CTIL_N(dx12_cmd_state_reset)(0);
 	if (FAILED(hr)) {
+		P.q_resolved[s] = 0u;
+		P.q_used[s] = 0u;
+		P.q_base[s] = 0u;
 		CTIL_N(dx12_cmd_unlock)();
 		CTIL_N(dx12_poll_debug_messages)("CommandList::Close");
 		return -1;
@@ -6957,6 +6977,9 @@ void CTIL_N(host_dx12p_flush)(void)
 	P.recording = 0;
 	CTIL_N(dx12_cmd_state_reset)(0);
 	if (FAILED(hr)) {
+		P.q_resolved[s] = 0u;
+		P.q_used[s] = 0u;
+		P.q_base[s] = 0u;
 		CTIL_N(dx12_cmd_unlock)();
 		return;
 	}

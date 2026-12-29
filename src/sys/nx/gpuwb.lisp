@@ -2320,13 +2320,14 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
 ;;; No draw is counted before the guest's first clear or report of the count: SET_ZPASS_PIXEL_COUNT is often
 ;;; left enabled by guests that never read it, avoiding query overhead until first use.
 
-(declaim (type (unsigned-byte 8) *mx-zpass-used*) (type (unsigned-byte 64) *mx-zpass-missed*))
+(declaim (type (unsigned-byte 8) *mx-zpass-used* *mx-zpass-unavail*) (type (unsigned-byte 64) *mx-zpass-missed*))
 (defparameter *mx-zpass-used* 0)
+(defparameter *mx-zpass-unavail* 0)
 (defparameter *mx-zpass-missed* 0)
 
 (defun mx-query-zpass-p ()
   "1 when the presenter is open and supports ZPASS_PIXEL_CNT occlusion queries"
-  (if (= (present:pr-open present:*present*) 1) 1 0))
+  (if (and (= (present:pr-open present:*present*) 1) (= *mx-zpass-unavail* 0)) 1 0))
 
 (defun mx-zpass-state (ch)
   "a draw's place in the sample count of channel CH: 0 off, 1 counted with a query, 2 missed before first use"
@@ -2338,13 +2339,15 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
 (defun mx-zpass-ensure-room (p zpass)
   "When ZPASS is 1 and the presenter's query pool is full, drain pending marks or flush/wait and reopen the frame."
   (declare (type present:present p) (type (unsigned-byte 8) zpass))
-  (when (and (= zpass 1) (= (present:present-query-room) 0))
+  (when (and (= zpass 1) (= *mx-zpass-unavail* 0) (= (present:present-query-room) 0))
     (if (> *mx-zpass-n* 0)
         (mx-zpass-flush)
         (progn
           (present:present-flush p)
           (present:present-gpu-wait)))
-    (present:present-frame p))
+    (present:present-frame p)
+    (when (= (present:present-query-room) 0)
+      (setq *mx-zpass-unavail* 1)))
   nil)
 
 (defun mx-query-zpass ()
