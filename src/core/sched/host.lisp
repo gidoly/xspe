@@ -260,8 +260,9 @@
   (unless (sched-host-mode-p)
     (return-from sched-host-spawn-unlocked nil))
   (let ((saved-cur *thr-current*)
-        (saved-switch *sched-switch*))
-    (declare (type (unsigned-byte 32) saved-cur) (type (unsigned-byte 8) saved-switch))
+        (saved-switch *sched-switch*)
+        (saved-yield-any *sched-yield-any*))
+    (declare (type (unsigned-byte 32) saved-cur) (type (unsigned-byte 8) saved-switch saved-yield-any))
     (when (/= *sched-spawn-pending* 0)
       (setq *sched-spawn-pending* 0)
       (when (/= *thr-ready-dirty* 0)
@@ -283,7 +284,8 @@
                       (let ((rc (host-sched-start i)))
                         (declare (type (signed-byte 32) rc))
                         (sched-lock-enter caller)
-                        (setq *thr-current* saved-cur *sched-switch* saved-switch)
+                        (setq *thr-current* saved-cur *sched-switch* saved-switch
+                              *sched-yield-any* saved-yield-any)
                         (when (< rc 0)
                           (setf (aref *thr-host* i) 0)
                           (setq still 1)))))))))
@@ -299,7 +301,8 @@
           (let ((rc (host-sched-start (unit-who w))))
             (declare (type (signed-byte 32) rc))
             (sched-lock-enter caller)
-            (setq *thr-current* saved-cur *sched-switch* saved-switch)
+            (setq *thr-current* saved-cur *sched-switch* saved-switch
+                  *sched-yield-any* saved-yield-any)
             (when (< rc 0)
               (setf (aref *unit-host* w) 0)))))))
   nil)
@@ -674,6 +677,7 @@
             (setq bits (logand bits (- bits 1)))
             (when (and (/= i slot)
                        (= (aref *thr-state* i) thread-ready)
+                       (= (aref *thr-core-grant* i) 255)
                        (< (aref *thr-prio* i) prio)
                        (logbitp core (sched-host-core-mask i lim)))
               (return-from sched-host-core-higher-waiter-p t))))))))
@@ -735,7 +739,7 @@
     (declare (type (unsigned-byte 8) g))
     (when (/= g 255)
       (setf (aref *thr-core-grant* slot) 255)
-      (sched-host-core-release g slot)))
+      (sched-host-core-release-raw g slot 0)))
   nil)
 
 (defun sched-host-core-handoff (core slot)
@@ -781,7 +785,7 @@
              (setf (aref *thr-core* slot) g)
              (return-from sched-host-core-take g))
             (t
-             (sched-host-core-release g slot)
+             (sched-host-core-release-raw g slot 0)
              (when (or (/= (aref *thr-state* slot) thread-ready)
                        (/= *sched-stop* sched-stop-running)
                        (/= *sched-world-stop* 0))
@@ -814,24 +818,35 @@
       (setq *sched-core-busy* (logior *sched-core-busy* (ash 1 chosen)))
       chosen)))
 
-(defun sched-host-core-release (core slot)
-  "Release virtual guest CORE held by SLOT under host-sched-lock and wake the best parked ready thread for CORE."
-  (declare (type (signed-byte 32) core) (type (unsigned-byte 32) slot))
+(defun sched-host-core-release-raw (core slot bump-stamp-p)
+  "Release virtual guest CORE held/granted to SLOT under host-sched-lock, optionally bumping SLOT's
+   turn stamp when BUMP-STAMP-P /= 0, and wake the best parked ready thread for CORE."
+  (declare (type (signed-byte 32) core) (type (unsigned-byte 32) slot) (type (unsigned-byte 8) bump-stamp-p))
   (let ((lim (os-host-core-limit)))
     (declare (type (unsigned-byte 32) lim))
-    (when (or (= lim 0) (< core 0)) (return-from sched-host-core-release nil))
-    (setq *sched-core-busy* (logand *sched-core-busy* (lognot (ash 1 core)))
-          *sched-core-turn* (wrap 64 (+ *sched-core-turn* 1)))
-    (setf (aref *thr-stamp* slot) *sched-core-turn*)
+    (when (or (= lim 0) (< core 0)) (return-from sched-host-core-release-raw nil))
+    (setq *sched-core-busy* (logand *sched-core-busy* (lognot (ash 1 core))))
+    (when (/= bump-stamp-p 0)
+      (setq *sched-core-turn* (wrap 64 (+ *sched-core-turn* 1)))
+      (setf (aref *thr-stamp* slot) *sched-core-turn*))
     (when (sched-host-core-waiters-p)
       (let ((best (sched-host-core-waiter slot core lim)))
         (declare (type (unsigned-byte 32) best))
         (when (and (< best thread-max)
                    (or (/= (aref *thr-state* slot) thread-ready)
+                       (/= *sched-stop* sched-stop-running)
+                       (/= *sched-world-stop* 0)
+                       (os-exit-p)
+                       (/= (aref *thr-core* slot) core)
                        (not (logbitp core (sched-host-core-mask slot lim)))
                        (sched-runs-before best slot)))
           (sched-lock-signal best)))))
   nil)
+
+(defun sched-host-core-release (core slot)
+  "Release virtual guest CORE held by SLOT under host-sched-lock and wake the best parked ready thread for CORE."
+  (declare (type (signed-byte 32) core) (type (unsigned-byte 32) slot))
+  (sched-host-core-release-raw core slot 1))
 
 (defun sched-host-need-yield-p ()
   "T when a host thread inside a call must yield before running more guest code (run stopped or world-stop)."
@@ -849,7 +864,7 @@
   (declare (type (unsigned-byte 32) slot))
   (sched-lock-enter +sched-lc-step+)
   (sched-host-relocked)
-  (setq *thr-current* slot)
+  (setq *thr-current* slot *sched-yield-any* 0)
   nil)
 
 (defun sched-host-yield-wait (slot)
@@ -867,7 +882,8 @@
   (loop
     (let ((state (aref *thr-state* slot)))
       (declare (type (unsigned-byte 8) state))
-      (when (or (/= state thread-ready) (/= *sched-stop* sched-stop-running) (/= *sched-world-stop* 0))
+      (when (or (/= state thread-ready) (/= *sched-stop* sched-stop-running)
+                (/= *sched-world-stop* 0) (os-exit-p))
         (sched-host-core-grant-cancel slot))
       (cond
         ((or (os-exit-p) (and (/= state thread-ready) (/= state thread-waiting)))
@@ -903,7 +919,8 @@
   (sched-host-pin-unlocked +cc-role-latency+ +sched-lc-thread+)
   (loop
     (let ((state (aref *thr-state* slot)))
-      (when (or (/= state thread-ready) (/= *sched-stop* sched-stop-running) (/= *sched-world-stop* 0))
+      (when (or (/= state thread-ready) (/= *sched-stop* sched-stop-running)
+                (/= *sched-world-stop* 0) (os-exit-p))
         (sched-host-core-grant-cancel slot))
       (cond
         ((and (/= state thread-ready) (/= state thread-waiting)) (return))

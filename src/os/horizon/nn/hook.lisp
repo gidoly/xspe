@@ -329,7 +329,7 @@
   "the call starts again at the function's entry, after the other threads' turn"
   (declare (type a64 cpu))
   (setf (a64-pc cpu) (aref *hook-site-addr* *hook-site*))
-  (setq *hook-pc-set* 1 *sched-switch* 1)
+  (setq *hook-pc-set* 1 *sched-switch* 1 *sched-yield-any* 1)
   nil)
 
 (defun hook-original (cpu)

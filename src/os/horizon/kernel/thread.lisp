@@ -1143,8 +1143,10 @@
 (defsvc exit-thread
   (thread-exit *thr-current*))
 
-;; svcSleepThread: a sleep, or one of the three yields (0, -1, -2): here
-;; each ends the slice, and the pick runs the least recently run thread
+;; svcSleepThread: a timed sleep (> 0), or one of the three yields:
+;; 0 yields to equal/higher-priority ready threads (*sched-switch* only),
+;; while -1 and -2 also set *sched-yield-any* so host mode directly hands
+;; off the virtual core to any parked ready waiter (including lower priority).
 (defsvc sleep-thread
   (cond ((> ns 0) (sched-block *thr-current* wait-sleep 0 (ns-usec ns)))
         ((= ns 0)

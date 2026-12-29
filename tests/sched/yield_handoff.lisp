@@ -31,6 +31,9 @@
            (setf (aref *thr-state* 0) thread-zombie)
            (setq *yh-done* 1 *sched-switch* 1))
          (progn
+           (when (= *yh-hi-yields* 0)
+             (setf (aref *thr-state* 1) thread-ready)
+             (setq *thr-ready-dirty* 1 *sched-spawn-pending* 1))
            (setq *yh-hi-yields* (+ *yh-hi-yields* 1)
                  *sched-switch* 1
                  *sched-yield-any* 1))))
@@ -50,23 +53,23 @@
 (define-entry main "main" ()
   (sched-host-set 1)
 
-  ;; 1. Live host-thread starvation test: prio 32 (slot 0) yields-to-any on single core 0
-  ;;    waiting for prio 48 (slot 1) to set *yh-flag*. Must complete with zero starvation.
+  ;; 1. Live host-thread starvation test: start with only slot 0 ready; slot 0 wakes slot 1
+  ;;    (prio 48) on its first call and yields-to-any on single core 0 waiting for *yh-flag*.
   (sched-threads-reset)
   (sched-reset)
   (setq *yh-core-lim* 1 *yh-flag* 0 *yh-low-ran* 0 *yh-hi-yields* 0 *yh-done* 0)
   (setf (aref *thr-state* 0) thread-ready (aref *thr-prio* 0) 32 (aref *thr-core* 0) 0 (aref *thr-mask* 0) 1
-        (aref *thr-state* 1) thread-ready (aref *thr-prio* 1) 48 (aref *thr-core* 1) 0 (aref *thr-mask* 1) 1)
+        (aref *thr-state* 1) thread-waiting (aref *thr-prio* 1) 48 (aref *thr-core* 1) 0 (aref *thr-mask* 1) 1)
   (setq *thr-ready-dirty* 1 *sched-until* #xFFFFFFFFFFFFFFFF)
   (sched-loop 1000000)
-  (unless (and (= *yh-flag* 1) (> *yh-low-ran* 0) (= *sched-core-busy* 0))
+  (unless (and (= *yh-flag* 1) (> *yh-low-ran* 0) (> *yh-hi-yields* 0) (= *sched-core-busy* 0))
     (yh-fail "live-yield-any-handoff")
     (return-from main nil))
 
   ;; 2. Spurious lower-priority wake suppression on normal quantum-end release
   (sched-threads-reset)
   (sched-reset)
-  (setq *yh-core-lim* 1 *sched-lock-prof* 1)
+  (setq *yh-done* 0 *sched-stop* sched-stop-running *yh-core-lim* 1 *sched-lock-prof* 1)
   (sched-lock-prof-reset)
   (sched-lock-enter +sched-lc-thread+)
   (setf (aref *thr-state* 0) thread-ready (aref *thr-prio* 0) 32 (aref *thr-core* 0) 0 (aref *thr-mask* 0) 1
@@ -126,6 +129,46 @@
                        (= taken 1) (= g-taken 255) (= busy-taken 2) (= busy-end 0))
             (yh-fail "grant-cancel-zero-leak")
             (return-from main nil))))))
+
+  ;; 4. Ideal-core migration: slot 0 (*thr-core*=1, mask=3, core 1 free) releases core 0 ->
+  ;;    MUST wake lower-prio waiter slot 1 pinned to core 0.
+  (sched-threads-reset)
+  (sched-reset)
+  (setq *yh-done* 0 *sched-stop* sched-stop-running *yh-core-lim* 2 *sched-lock-prof* 1)
+  (sched-lock-prof-reset)
+  (sched-lock-enter +sched-lc-thread+)
+  (setf (aref *thr-state* 0) thread-ready (aref *thr-prio* 0) 32 (aref *thr-core* 0) 1 (aref *thr-mask* 0) 3
+        (aref *thr-state* 1) thread-ready (aref *thr-prio* 1) 48 (aref *thr-core* 1) 0 (aref *thr-mask* 1) 1)
+  (setq *sched-core-busy* 1)
+  (sched-host-core-parked 1 t)
+  (sched-host-core-release 0 0)
+  (let ((sig-mig (aref *sched-lock-sig-us* 1)))
+    (declare (type (unsigned-byte 64) sig-mig))
+    (sched-host-core-parked 1 nil)
+    (sched-lock-leave)
+    (when (= sig-mig 0)
+      (yh-fail "ideal-core-migration-wake")
+      (return-from main nil)))
+
+  ;; 5. *sched-yield-any* preserved across sched-host-spawn-unlocked and cleared by sched-host-relock-step
+  (sched-threads-reset)
+  (sched-reset)
+  (setq *yh-done* 0 *sched-stop* sched-stop-running *yh-core-lim* 1)
+  (sched-lock-enter +sched-lc-thread+)
+  (setf (aref *thr-state* 0) thread-ready (aref *thr-host* 0) 1
+        (aref *thr-state* 1) thread-ready (aref *thr-host* 1) 1)
+  (setq *thr-current* 0 *sched-switch* 1 *sched-yield-any* 1 *sched-spawn-pending* 1 *thr-ready-dirty* 1)
+  (sched-host-spawn-unlocked +sched-lc-thread+)
+  (let ((ya-after-spawn *sched-yield-any*))
+    (declare (type (unsigned-byte 8) ya-after-spawn))
+    (sched-host-unlock-step)
+    (sched-host-relock-step 0)
+    (let ((ya-after-relock *sched-yield-any*))
+      (declare (type (unsigned-byte 8) ya-after-relock))
+      (sched-lock-leave)
+      (unless (and (= ya-after-spawn 1) (= ya-after-relock 0))
+        (yh-fail "yield-any-spawn-relock")
+        (return-from main nil))))
 
   (host-write-string "lower_sched_yield_handoff: PASS")
   (host-newline)
