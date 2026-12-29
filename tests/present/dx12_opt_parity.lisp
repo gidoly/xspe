@@ -1711,6 +1711,147 @@
               (symbol-function 'isa.dx12:dx12-emit-depth-bounds) orig-db
               (symbol-function 'isa.dx12:dx12-emit-draw) orig-dr)))
 
+    ;; (27) Misaligned xfm=0 vertex attributes (e.g. 4-byte align-4 format at offset 10 in stride 20):
+    ;;      split onto a dedicated 4-byte-aligned binding at offset 0 instead of truncating offset down,
+    ;;      preserving exact bytes, cache key disambiguation, src-stride=0, and binding-exhaustion refusal.
+    (let* ((g-rgba8 (loop for f in *texfmts*
+                          when (and (not (tf-host f)) (member :vertex (tf-usage f))
+                                    (/= (dx12-format-of (tf-code f) :vertex) 0)
+                                    (= (dx12-format-transform (tf-code f) :vertex) 0)
+                                    (= (dx12-vertex-format-align (dx12-format-of (tf-code f) :vertex)) 4)
+                                    (<= (dx12-format-guest-bytes (tf-code f) :vertex) 16))
+                          return (tf-code f)))
+           (g-r32g32 g-rgba8)
+           (d-rgba8 (if g-rgba8 (dx12-format-of g-rgba8 :vertex) 0))
+           (ab (if g-rgba8 (dx12-format-guest-bytes g-rgba8 :vertex) 0))
+           (hb (logand (+ ab 3) (lognot 3)))
+           (orig-gg (symbol-function 'present-guest-get))
+           (orig-put (symbol-function 'host-dx12p-put-bytes))
+           (orig-va (symbol-function 'present-upload-gpu-va))
+           (guest-mem (make-array 96 :element-type '(unsigned-byte 8) :initial-element 0))
+           (copied nil))
+      (unless (and g-rgba8 (> ab 0))
+        (error "dx12_opt_parity: (27) missing align-4 native vertex format"))
+      (dotimes (k 96) (setf (aref guest-mem k) (+ #x10 k)))
+      (unwind-protect
+          (progn
+            (setf (symbol-function 'present-guest-get)
+                  (lambda (addr bytes)
+                    (let ((off (- addr #xA00000)))
+                      (when (or (< off 0) (> (+ off bytes) 96))
+                        (return-from present-guest-get 0))
+                      (dotimes (k bytes)
+                        (setf (aref present::*present-guest-scratch* k) (aref guest-mem (+ off k))))
+                      1))
+                  (symbol-function 'host-dx12p-put-bytes)
+                  (lambda (at buf n)
+                    (let ((snap (make-array n :element-type '(unsigned-byte 8))))
+                      (dotimes (k n) (setf (aref snap k) (aref buf k)))
+                      (push (list at n snap) copied))
+                    0)
+                  (symbol-function 'present-upload-gpu-va)
+                  (lambda (at) (+ #xD0000000 at)))
+            ;; (27a) Shared binding 0 (stride=32): attr 0 aligned (off=0), attr 1 misaligned align-4 format (off=10)
+            (present-reset-upload p)
+            (present-stage-invalidate)
+            (let ((mg (core:make-gfx)))
+              (setf (core:gfx-ref mg vertex-binding count) 1
+                    (core:gfx-ref mg vertex-binding 0 stride) 32
+                    (core:gfx-ref mg vertex-binding 0 input-rate) (core:gfx-code input-rate vertex)
+                    (core:gfx-ref mg vertex-buffer 0 address) #xA00000
+                    (core:gfx-ref mg vertex-buffer 0 size) 64
+                    (core:gfx-ref mg vertex-attribute 0 enable) 1
+                    (core:gfx-ref mg vertex-attribute 0 binding) 0
+                    (core:gfx-ref mg vertex-attribute 0 format) g-r32g32
+                    (core:gfx-ref mg vertex-attribute 0 offset) 0
+                    (core:gfx-ref mg vertex-attribute 1 enable) 1
+                    (core:gfx-ref mg vertex-attribute 1 binding) 0
+                    (core:gfx-ref mg vertex-attribute 1 format) g-rgba8
+                    (core:gfx-ref mg vertex-attribute 1 offset) 10)
+              (let ((mask (present-translate-vertex-formats mg)))
+                (unless (and (= mask 1)
+                             (= present::*dx12-vrepack-count* 1)
+                             (= (core:gfx-ref mg vertex-attribute 1 binding) 1)
+                             (= (core:gfx-ref mg vertex-attribute 1 offset) 0)
+                             (= (core:gfx-ref mg vertex-attribute 1 format) d-rgba8)
+                             (= (core:gfx-ref mg vertex-binding 1 stride) hb))
+                  (error "dx12_opt_parity: (27a) translate misaligned failed mask=~X cnt=~D b=~D off=~D st=~D"
+                         mask present::*dx12-vrepack-count*
+                         (core:gfx-ref mg vertex-attribute 1 binding)
+                         (core:gfx-ref mg vertex-attribute 1 offset)
+                         (core:gfx-ref mg vertex-binding 1 stride))))
+              (unless (= (present-repack-vertex-buffers p mg 2) 1)
+                (error "dx12_opt_parity: (27a) repack misaligned failed"))
+              ;; Must copy exact bytes [10..10+ab) and [42..42+ab), NOT [8..8+ab)!
+              (let ((snap (third (first copied))))
+                (unless (and (= (length copied) 1) (= (length snap) (* 2 hb)))
+                  (error "dx12_opt_parity: (27a) copied len mismatch: ~D vs ~D" (length snap) (* 2 hb)))
+                (dotimes (k ab)
+                  (unless (and (= (aref snap k) (+ #x10 10 k))
+                               (= (aref snap (+ hb k)) (+ #x10 42 k)))
+                    (error "dx12_opt_parity: (27a) byte ~D mismatch: got ~X/~X" k (aref snap k) (aref snap (+ hb k))))))
+              ;; Cache key disambiguation: offset 10 hits, offset 14 on same VB base misses
+              (multiple-value-bind (h1 s1) (present-vrepack-lookup p (+ #xA00000 10) 32 g-rgba8 2)
+                (declare (ignore s1))
+                (multiple-value-bind (h2 s2) (present-vrepack-lookup p (+ #xA00000 14) 32 g-rgba8 2)
+                  (declare (ignore s2))
+                  (unless (and (/= h1 #xFFFFFFFF) (= h2 #xFFFFFFFF))
+                    (error "dx12_opt_parity: (27a) cache key collision h1=~X h2=~X" h1 h2)))))
+            ;; (27b) src-stride=0 constant misaligned attribute copies 1 element with stride=0
+            (setq copied nil)
+            (present-reset-upload p)
+            (present-stage-invalidate)
+            (let ((mg (core:make-gfx)))
+              (setf (core:gfx-ref mg vertex-binding count) 1
+                    (core:gfx-ref mg vertex-binding 0 stride) 0
+                    (core:gfx-ref mg vertex-buffer 0 address) #xA00000
+                    (core:gfx-ref mg vertex-buffer 0 size) 32
+                    (core:gfx-ref mg vertex-attribute 0 enable) 1
+                    (core:gfx-ref mg vertex-attribute 0 binding) 0
+                    (core:gfx-ref mg vertex-attribute 0 format) g-rgba8
+                    (core:gfx-ref mg vertex-attribute 0 offset) 2)
+              (let ((mask (present-translate-vertex-formats mg)))
+                (unless (and (= mask 0)
+                             (= present::*dx12-vrepack-count* 1)
+                             (= (core:gfx-ref mg vertex-attribute 0 binding) 0)
+                             (= (core:gfx-ref mg vertex-attribute 0 offset) 0)
+                             (= (core:gfx-ref mg vertex-binding 0 stride) 0))
+                  (error "dx12_opt_parity: (27b) stride=0 translate failed mask=~X st=~D"
+                         mask (core:gfx-ref mg vertex-binding 0 stride))))
+              (unless (= (present-repack-vertex-buffers p mg 100) 1)
+                (error "dx12_opt_parity: (27b) stride=0 repack failed"))
+              (let ((snap (third (first copied))))
+                (unless (= (length snap) hb)
+                  (error "dx12_opt_parity: (27b) stride=0 len mismatch: ~D vs ~D" (length snap) hb))
+                (dotimes (k ab)
+                  (unless (= (aref snap k) (+ #x10 2 k))
+                    (error "dx12_opt_parity: (27b) stride=0 byte ~D mismatch: ~X" k (aref snap k))))))
+            ;; (27c) Binding exhaustion: slot 0 shared by two misaligned attrs while slots 2..15 are occupied
+            ;;       (attr 0 consumes the lone free slot 1; attr 1 has no free binding -> refuses #xFFFFFFFF)
+            (let ((mg (core:make-gfx)))
+              (setf (core:gfx-ref mg vertex-binding count) 16)
+              (dotimes (b 16)
+                (setf (core:gfx-ref mg vertex-binding b stride) 20
+                      (core:gfx-ref mg vertex-buffer b address) #xA00000
+                      (core:gfx-ref mg vertex-buffer b size) 40
+                      (core:gfx-ref mg vertex-attribute b enable) 1
+                      (core:gfx-ref mg vertex-attribute b binding) b
+                      (core:gfx-ref mg vertex-attribute b format) g-r32g32
+                      (core:gfx-ref mg vertex-attribute b offset) 0))
+              (setf (core:gfx-ref mg vertex-attribute 0 binding) 0
+                    (core:gfx-ref mg vertex-attribute 0 format) g-rgba8
+                    (core:gfx-ref mg vertex-attribute 0 offset) 2
+                    (core:gfx-ref mg vertex-attribute 1 binding) 0
+                    (core:gfx-ref mg vertex-attribute 1 format) g-rgba8
+                    (core:gfx-ref mg vertex-attribute 1 offset) 10)
+              (let ((mask (present-translate-vertex-formats mg)))
+                (unless (= mask #xFFFFFFFF)
+                  (error "dx12_opt_parity: (27c) expected #xFFFFFFFF on binding exhaustion, got mask=~X" mask)))))
+        (setf (symbol-function 'present-guest-get) orig-gg
+              (symbol-function 'host-dx12p-put-bytes) orig-put
+              (symbol-function 'present-upload-gpu-va) orig-va)
+        (present-stage-invalidate)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

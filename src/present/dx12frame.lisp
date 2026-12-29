@@ -1529,7 +1529,8 @@
 
 (defun present-translate-vertex-formats (g)
   "Translate G's enabled vertex attribute formats from guest codes to DXGI_FORMAT -> bound VB mask, or #xFFFFFFFF on refusal.
-   Attributes whose DXGI plan requires :repack (xfm = 1) are assigned a dedicated or unshared binding and recorded for staging.
+   Attributes whose DXGI plan requires :repack (xfm = 1) or whose offset violates D3D12 IA format alignment are assigned
+   a dedicated or unshared binding at offset 0 and recorded for staging.
    Bindings whose non-zero stride is not 4-byte aligned (D3D12 IA StrideInBytes rule) are recorded for stride padding."
   (declare (type gfx g))
   (let ((vb-mask 0) (used-b 0) (share-b 0))
@@ -1551,46 +1552,53 @@
           (declare (type u32 code dxf xfm slot))
           (when (or (= dxf 0) (>= slot 16))
             (return-from present-translate-vertex-formats #xFFFFFFFF))
-          (cond
-            ((= xfm 0)
-             (setf (gfx-ref g vertex-attribute i format) dxf
-                   vb-mask (logior vb-mask (ash 1 slot))))
-            ((= xfm 1)
-             (let* ((raw-hb (dx12-format-host-bytes code :vertex))
-                    (hbytes (if (= raw-hb 0) 0 (logand (+ raw-hb 3) (lognot 3))))
-                    (dst-b 16))
-               (declare (type u32 raw-hb hbytes dst-b))
-               (when (= hbytes 0)
-                 (return-from present-translate-vertex-formats #xFFFFFFFF))
-               (if (not (logbitp slot share-b))
-                   (setq dst-b slot)
-                   (dotimes (nb 16)
-                     (when (not (logbitp nb used-b))
-                       (setq dst-b nb used-b (logior used-b (ash 1 nb)))
-                       (return))))
-               (when (>= dst-b 16)
-                 (return-from present-translate-vertex-formats #xFFFFFFFF))
-               (let ((r *dx12-vrepack-count*)
-                     (src-stride (gfx-ref g vertex-binding slot stride)))
-                 (declare (type u32 r src-stride))
-                 (setf (aref *dx12-vrepack-code* r) code
-                       (aref *dx12-vrepack-src-off* r) (gfx-ref g vertex-attribute i offset)
-                       (aref *dx12-vrepack-src-stride* r) src-stride
-                       (aref *dx12-vrepack-dst-b* r) dst-b
-                       (aref *dx12-vrepack-hbytes* r) hbytes
-                       (aref *dx12-vrepack-src-addr* r) (gfx-ref g vertex-buffer slot address)
-                       (aref *dx12-vrepack-src-sz* r) (gfx-ref g vertex-buffer slot size)
-                       *dx12-vrepack-count* (+ r 1)
-                       *dx12-vrepack-dst-mask* (logior *dx12-vrepack-dst-mask* (ash 1 dst-b))
-                       (gfx-ref g vertex-attribute i format) dxf
-                       (gfx-ref g vertex-attribute i binding) dst-b
-                       (gfx-ref g vertex-attribute i offset) 0
-                       (gfx-ref g vertex-binding dst-b stride) (if (= src-stride 0) 0 hbytes)
-                       (gfx-ref g vertex-binding dst-b input-rate) (gfx-ref g vertex-binding slot input-rate)
-                       (gfx-ref g vertex-binding dst-b divisor) (gfx-ref g vertex-binding slot divisor))
-                 (when (>= dst-b (gfx-ref g vertex-binding count))
-                   (setf (gfx-ref g vertex-binding count) (+ dst-b 1))))))
-            (t (return-from present-translate-vertex-formats #xFFFFFFFF))))))
+          (let* ((raw-off (gfx-ref g vertex-attribute i offset))
+                 (align (dx12-vertex-format-align dxf))
+                 (misaligned (and (= xfm 0) (/= raw-off #xFFFFFFFF)
+                                  (> align 1) (/= (logand raw-off (- align 1)) 0))))
+            (declare (type u32 raw-off align))
+            (cond
+              ((and (= xfm 0) (not misaligned))
+               (setf (gfx-ref g vertex-attribute i format) dxf
+                     vb-mask (logior vb-mask (ash 1 slot))))
+              ((or (= xfm 1) misaligned)
+               (let* ((raw-hb (if (= xfm 1)
+                                  (dx12-format-host-bytes code :vertex)
+                                  (dx12-format-guest-bytes code :vertex)))
+                      (hbytes (if (= raw-hb 0) 0 (logand (+ raw-hb 3) (lognot 3))))
+                      (dst-b 16))
+                 (declare (type u32 raw-hb hbytes dst-b))
+                 (when (= hbytes 0)
+                   (return-from present-translate-vertex-formats #xFFFFFFFF))
+                 (if (not (logbitp slot share-b))
+                     (setq dst-b slot)
+                     (dotimes (nb 16)
+                       (when (not (logbitp nb used-b))
+                         (setq dst-b nb used-b (logior used-b (ash 1 nb)))
+                         (return))))
+                 (when (>= dst-b 16)
+                   (return-from present-translate-vertex-formats #xFFFFFFFF))
+                 (let ((r *dx12-vrepack-count*)
+                       (src-stride (gfx-ref g vertex-binding slot stride)))
+                   (declare (type u32 r src-stride))
+                   (setf (aref *dx12-vrepack-code* r) code
+                         (aref *dx12-vrepack-src-off* r) raw-off
+                         (aref *dx12-vrepack-src-stride* r) src-stride
+                         (aref *dx12-vrepack-dst-b* r) dst-b
+                         (aref *dx12-vrepack-hbytes* r) hbytes
+                         (aref *dx12-vrepack-src-addr* r) (gfx-ref g vertex-buffer slot address)
+                         (aref *dx12-vrepack-src-sz* r) (gfx-ref g vertex-buffer slot size)
+                         *dx12-vrepack-count* (+ r 1)
+                         *dx12-vrepack-dst-mask* (logior *dx12-vrepack-dst-mask* (ash 1 dst-b))
+                         (gfx-ref g vertex-attribute i format) dxf
+                         (gfx-ref g vertex-attribute i binding) dst-b
+                         (gfx-ref g vertex-attribute i offset) 0
+                         (gfx-ref g vertex-binding dst-b stride) (if (= src-stride 0) 0 hbytes)
+                         (gfx-ref g vertex-binding dst-b input-rate) (gfx-ref g vertex-binding slot input-rate)
+                         (gfx-ref g vertex-binding dst-b divisor) (gfx-ref g vertex-binding slot divisor))
+                   (when (>= dst-b (gfx-ref g vertex-binding count))
+                     (setf (gfx-ref g vertex-binding count) (+ dst-b 1))))))
+              (t (return-from present-translate-vertex-formats #xFFFFFFFF)))))))
     (dotimes (b 16 vb-mask)
       (when (logbitp b vb-mask)
         (let ((stride (gfx-ref g vertex-binding b stride)))
@@ -1751,7 +1759,19 @@
                                                (declare (type u32 chunk rbytes wbytes) (type u64 gaddr))
                                                (when (= (present-guest-get gaddr rbytes) 0)
                                                  (return-from present-repack-vertex-buffers 0))
-                                               (dx12-repack-span code :vertex chunk s src-stride out hbytes)
+                                               (if (= (dx12-format-transform code :vertex) 1)
+                                                   (dx12-repack-span code :vertex chunk s src-stride out hbytes)
+                                                   (dotimes (k chunk)
+                                                     (let ((so (* k src-stride))
+                                                           (do (* k hbytes))
+                                                           (j 0))
+                                                       (declare (type u32 so do j))
+                                                       (loop while (< j attr-bytes)
+                                                             do (setf (aref out (+ do j)) (aref s (+ so j)))
+                                                                (setq j (+ j 1)))
+                                                       (loop while (< j hbytes)
+                                                             do (setf (aref out (+ do j)) 0)
+                                                                (setq j (+ j 1))))))
                                                (host-dx12p-put-bytes (wrap 32 (+ at (* done hbytes))) out wbytes)
                                                (setq done (+ done chunk))))
                                     (when (> view-bytes dst-bytes)
