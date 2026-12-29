@@ -7567,22 +7567,33 @@ static uint8_t *alias_at(uint8_t *base, uint64_t off)
    offset in *OFF), else a new range of them, which takes the place of a smaller one at FROM. TABLE has MAX entries,
    *N of them used. -> its fd */
 static int alias_share(struct alias_range *table, unsigned *n, unsigned max, uint8_t *base, uint64_t from,
-		       uint64_t size, uint64_t *off, const char *who)
+		       uint64_t size, uint64_t *off, const char *who, int lock_watch)
 {
 	unsigned i;
 	int fd;
 	uint8_t *view;
 	uint64_t k;
+	if (lock_watch)
+		pthread_mutex_lock(&wmem_watch_lock);
 	for (i = 0; i < *n; i++)
 		if (table[i].from <= from && size <= table[i].size && from - table[i].from <= table[i].size - size) {
 			*off = from - table[i].from;
+			if (lock_watch)
+				wmem_watch_fault_begin();
 			return table[i].fd;
 		}
 	for (i = 0; i < *n; i++)
 		if (table[i].from == from)
 			break;
-	if (i == max)
+	if (i == max) {
+		if (lock_watch)
+			pthread_mutex_unlock(&wmem_watch_lock);
 		CTIL_TRAP_HOST("more ranges are from of an alias than the resolute's table holds (unix.h)", who);
+	}
+	/* Release wmem_watch_lock (and keep wmem_watch_in_flight == 0) while copying guest pages so any
+	 * PROT_NONE fault on a GPU-owned page can land via guard_fault -> gpuown_mbox without deadlocking. */
+	if (lock_watch)
+		pthread_mutex_unlock(&wmem_watch_lock);
 	fd = anon_fd("xspe-alias");
 	if (fd < 0 || ftruncate(fd, (off_t)size) != 0)
 		CTIL_TRAP_HOST("memfd_create of an alias failed", who);
@@ -7604,6 +7615,26 @@ static int alias_share(struct alias_range *table, unsigned *n, unsigned max, uin
 			memcpy(view + k, p, 4096);
 	}
 	munmap(view, size);
+	if (lock_watch) {
+		pthread_mutex_lock(&wmem_watch_lock);
+		for (i = 0; i < *n; i++)
+			if (table[i].from <= from && size <= table[i].size &&
+			    from - table[i].from <= table[i].size - size) {
+				close(fd);
+				*off = from - table[i].from;
+				wmem_watch_fault_begin();
+				return table[i].fd;
+			}
+		for (i = 0; i < *n; i++)
+			if (table[i].from == from)
+				break;
+		if (i == max) {
+			close(fd);
+			pthread_mutex_unlock(&wmem_watch_lock);
+			CTIL_TRAP_HOST("more ranges are from of an alias than the resolute's table holds (unix.h)", who);
+		}
+		wmem_watch_fault_begin();
+	}
 	if (mmap(alias_at(base, from), size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED)
 		CTIL_TRAP_HOST("mmap of an alias failed", who);
 	if (i < *n)
@@ -7655,21 +7686,17 @@ void CTIL_N(host_wmem_alias)(uint64_t to, uint64_t from, uint64_t size)
 	wmem_check(from, size, "CTIL_N(host_wmem_alias)");
 #if CTIL_SOFT_ALIAS
 	if (alias_use_soft()) {
-		wmem_watch_fault_begin();
 		wmem_soft_alias(to, from, size, "CTIL_N(host_wmem_alias)");
 		if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u) {
 			wmem_watch_note_write(to, size);
 			if (from != to)
 				wmem_watch_note_write(from, size);
 		}
-		wmem_watch_fault_end();
 		return;
 	}
 #endif
-	pthread_mutex_lock(&wmem_watch_lock);
-	wmem_watch_fault_begin();
 	fd = alias_share(wmem_shared, &wmem_nshared, CTIL_WMEM_ALIASES, CTIL_N(wmem), from, size, &off,
-			 "CTIL_N(host_wmem_alias)");
+			 "CTIL_N(host_wmem_alias)", 1);
 	alias_map(CTIL_N(wmem), to, size, fd, off, "CTIL_N(host_wmem_alias)");
 	wmem_armed_clear_range(to, size);
 	if (from != to)
@@ -8065,7 +8092,7 @@ void CTIL_N(host_fmem_share)(uint32_t from, uint32_t size)
 		return;
 #endif
 	(void)alias_share(fmem_shared, &fmem_nshared, CTIL_FMEM_ALIASES, CTIL_N(mem), from, size, &off,
-			  "CTIL_N(host_fmem_share)");
+			  "CTIL_N(host_fmem_share)", 0);
 }
 
 /* Display memory (src/core/mem.lisp, HOST-FMEM-DISPLAY): shared where the window shows a display buffer in place,
@@ -8144,7 +8171,7 @@ void CTIL_N(host_fmem_alias)(uint32_t to, uint32_t from, uint32_t size)
 	}
 #endif
 	fd = alias_share(fmem_shared, &fmem_nshared, CTIL_FMEM_ALIASES, CTIL_N(mem), from, size, &off,
-			 "CTIL_N(host_fmem_alias)");
+			 "CTIL_N(host_fmem_alias)", 0);
 	alias_map(CTIL_N(mem), to, size, fd, off, "CTIL_N(host_fmem_alias)");
 }
 

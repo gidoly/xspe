@@ -3,13 +3,18 @@
 
 (in-package :sched)
 
-(declaim (type (unsigned-byte 32) *mb-stop* *mb-done* *mb-gpu-done* *mb-self-ok* *mb-held-ok*)
+(declaim (type (unsigned-byte 32) *mb-stop* *mb-done* *mb-gpu-done* *mb-self-ok* *mb-held-ok*
+               *mb-busy-req* *mb-busy-ready* *mb-busy-ok* *mb-alias-ok*)
          (type (simple-array (unsigned-byte 32) (4)) *mb-vals*))
 (defvar *mb-stop* 0)
 (defvar *mb-done* 0)
 (defvar *mb-gpu-done* 0)
 (defvar *mb-self-ok* 0)
 (defvar *mb-held-ok* 0)
+(defvar *mb-busy-req* 0)
+(defvar *mb-busy-ready* 0)
+(defvar *mb-busy-ok* 0)
+(defvar *mb-alias-ok* 0)
 (defvar *mb-vals* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun mb-land-page (ea)
@@ -37,6 +42,14 @@
       ((= pg #x100050000)
        (core:host-wmem-guard #x100050000 #x10000 0)
        (core:wmem-write 32 #x100050000 #xCAFE0005)
+       1)
+      ((= pg #x100060000)
+       (core:host-wmem-guard #x100060000 #x10000 0)
+       (core:wmem-write 32 #x100060000 #xCAFE0006)
+       1)
+      ((= pg #x100070000)
+       (core:host-wmem-guard #x100070000 #x10000 0)
+       (core:wmem-write 32 #x100070000 #xCAFE0007)
        1)
       (t 0))))
 
@@ -82,16 +95,36 @@
          (return)))
      (host-sched-lock)
      (loop while (= *mb-stop* 0) do
-       (if (/= (core:host-gpuown-mbox-pending-p) 0)
-           (progn
-             (core:host-gpuown-mbox-enter-gpu)
-             (host-sched-unlock)
-             (loop
-               (mb-drain)
-               (when (= (core:host-gpuown-mbox-leave-gpu) 0)
-                 (return)))
-             (host-sched-lock))
-           (host-sched-wait 0 2000)))
+       (cond
+         ;; C4 regression: hold gpu_busy=1 while acquiring sched_lock before draining mailbox,
+         ;; proving a faulting caller with sched_held=1 && gpu_busy=1 drops sched_lock before waiting.
+         ((= *mb-busy-req* 1)
+          (setq *mb-busy-req* 2)
+          (core:host-gpuown-mbox-enter-gpu)
+          (setq *mb-busy-ready* 1)
+          (host-sched-signal 4)
+          (host-sched-unlock)
+          ;; Wait until main thread faults & queues into mailbox, then acquire sched_lock (would
+          ;; deadlock if main thread held sched_lock across done_cv!) and drain the mailbox.
+          (loop while (= (core:host-gpuown-mbox-pending-p) 0) do
+            (progn))
+          (host-sched-lock)
+          (host-sched-unlock)
+          (loop
+            (mb-drain)
+            (when (= (core:host-gpuown-mbox-leave-gpu) 0)
+              (return)))
+          (host-sched-lock))
+         ((/= (core:host-gpuown-mbox-pending-p) 0)
+          (core:host-gpuown-mbox-enter-gpu)
+          (host-sched-unlock)
+          (loop
+            (mb-drain)
+            (when (= (core:host-gpuown-mbox-leave-gpu) 0)
+              (return)))
+          (host-sched-lock))
+         (t
+          (host-sched-wait 0 2000))))
      (setq *mb-gpu-done* 1)
      (host-sched-signal 4)
      (host-sched-unlock)
@@ -110,8 +143,8 @@
 
 (core:define-entry main "main" ()
   (core:host-wmem-reserve 39)
-  ;; Pre-touch and guard 5 pages (#x100010000..#x100050000).
-  (dotimes (i 5)
+  ;; Pre-touch and guard 7 pages (#x100010000..#x100070000).
+  (dotimes (i 7)
     (let ((a (+ #x100010000 (* (the (unsigned-byte 64) i) #x10000))))
       (declare (type (unsigned-byte 64) a))
       (core:wmem-write 32 a #xBAD00000)
@@ -129,6 +162,23 @@
     (declare (type (unsigned-byte 32) hv))
     (when (= hv #xCAFE0005)
       (setq *mb-held-ok* 1)))
+  ;; Test sched_lock-held + GPU-busy fault (C4: must drop sched_lock across done_cv & re-acquire).
+  (setq *mb-busy-req* 1)
+  (host-sched-signal 0)
+  (loop while (= *mb-busy-ready* 0) do
+    (host-sched-wait 4 5000))
+  (let ((bv (core:wmem-read 32 #x100060000)))
+    (declare (type (unsigned-byte 32) bv))
+    (when (and (= bv #xCAFE0006) (/= (host-sched-held) 0))
+      (setq *mb-busy-ok* 1)))
+  ;; Test host-wmem-alias on a GPU-owned guarded page (C1: no wmem_watch_lock / in_flight deadlock).
+  (host-sched-unlock)
+  (core:host-wmem-alias #x100080000 #x100070000 #x10000)
+  (let ((av (core:wmem-read 32 #x100080000)))
+    (declare (type (unsigned-byte 32) av))
+    (when (= av #xCAFE0007)
+      (setq *mb-alias-ok* 1)))
+  (host-sched-lock)
   (setq *mb-stop* 1)
   (host-sched-signal 0)
   (loop while (= *mb-gpu-done* 0) do
@@ -140,4 +190,6 @@
   (core:host-write-hex (aref *mb-vals* 3) 8) (core:host-newline)
   (core:host-write-string "self ") (core:host-write-udec *mb-self-ok*)
   (core:host-write-string " held ") (core:host-write-udec *mb-held-ok*)
+  (core:host-write-string " busy ") (core:host-write-udec *mb-busy-ok*)
+  (core:host-write-string " alias ") (core:host-write-udec *mb-alias-ok*)
   (core:host-newline))

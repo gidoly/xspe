@@ -1988,7 +1988,7 @@ static void alias_unmap_chunks(uint8_t *base, uint64_t to, uint64_t size, const 
 }
 
 static HANDLE alias_share(struct alias_range *table, unsigned *n, unsigned max, uint8_t *base, int has_ph,
-			  uint64_t from, uint64_t size, uint64_t *off, const char *who)
+			  uint64_t from, uint64_t size, uint64_t *off, const char *who, int watch_remap)
 {
 	unsigned i;
 	HANDLE sec;
@@ -1999,6 +1999,8 @@ static HANDLE alias_share(struct alias_range *table, unsigned *n, unsigned max, 
 	for (i = 0; i < *n; i++)
 		if (table[i].from <= from && size <= table[i].size && from - table[i].from <= table[i].size - size) {
 			*off = from - table[i].from;
+			if (watch_remap)
+				wmem_watch_fault_begin();
 			return table[i].sec;
 		}
 	for (i = 0; i < *n; i++)
@@ -2015,6 +2017,8 @@ static HANDLE alias_share(struct alias_range *table, unsigned *n, unsigned max, 
 		CloseHandle(sec);
 		CTIL_TRAP_HOST("MapViewOfFile of an alias failed", who);
 	}
+	/* Copy guest pages BEFORE entering wmem_watch_fault_begin() so any PAGE_NOACCESS fault on a
+	 * GPU-owned page can land via guard_fault -> gpuown_mbox without deadlocking wmem_watch_wait_no_faults(). */
 	for (k = 0; k < size; k += 4096u) {
 		const uint8_t *p = base + from + k;
 		if (page_is_committed_nonzero(p)) {
@@ -2027,6 +2031,8 @@ static HANDLE alias_share(struct alias_range *table, unsigned *n, unsigned max, 
 		}
 	}
 	UnmapViewOfFile(tmp);
+	if (watch_remap)
+		wmem_watch_fault_begin();
 	alias_map_chunks(base, from, size, sec, 0, who);
 	if (i < *n)
 		CloseHandle(table[i].sec);
@@ -2103,7 +2109,6 @@ void CTIL_N(host_wmem_alias)(uint64_t to, uint64_t from, uint64_t size)
 		return;
 	wmem_check(to, size, "CTIL_N(host_wmem_alias)");
 	wmem_check(from, size, "CTIL_N(host_wmem_alias)");
-	wmem_watch_fault_begin();
 #if CTIL_SOFT_ALIAS
 	if (alias_use_soft()) {
 		wmem_soft_alias(to, from, size, "CTIL_N(host_wmem_alias)");
@@ -2112,12 +2117,11 @@ void CTIL_N(host_wmem_alias)(uint64_t to, uint64_t from, uint64_t size)
 			if (from != to)
 				wmem_watch_note_write(from, size);
 		}
-		wmem_watch_fault_end();
 		return;
 	}
 #endif
 	sec = alias_share(wmem_shared, &wmem_nshared, CTIL_WMEM_ALIASES, CTIL_N(wmem), wmem_has_ph, from, size, &off,
-			  "CTIL_N(host_wmem_alias)");
+			  "CTIL_N(host_wmem_alias)", 1);
 	if (to != from)
 		alias_map_chunks(CTIL_N(wmem), to, size, sec, off, "CTIL_N(host_wmem_alias)");
 	if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u) {
@@ -2160,7 +2164,7 @@ void CTIL_N(host_fmem_share)(uint32_t from, uint32_t size)
 		return;
 #endif
 	(void)alias_share(fmem_shared, &fmem_nshared, CTIL_FMEM_ALIASES, CTIL_N(mem), mem_has_ph, from, size, &off,
-			  "CTIL_N(host_fmem_share)");
+			  "CTIL_N(host_fmem_share)", 0);
 }
 
 /* display memory (src/core/mem.lisp, HOST-FMEM-DISPLAY): no window here shows a display buffer in place */
@@ -2187,7 +2191,7 @@ void CTIL_N(host_fmem_alias)(uint32_t to, uint32_t from, uint32_t size)
 	}
 #endif
 	sec = alias_share(fmem_shared, &fmem_nshared, CTIL_FMEM_ALIASES, CTIL_N(mem), mem_has_ph, from, size, &off,
-			  "CTIL_N(host_fmem_alias)");
+			  "CTIL_N(host_fmem_alias)", 0);
 	if (to != from)
 		alias_map_chunks(CTIL_N(mem), to, size, sec, off, "CTIL_N(host_fmem_alias)");
 }
