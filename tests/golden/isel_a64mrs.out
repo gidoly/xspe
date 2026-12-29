@@ -1,0 +1,9 @@
+mrs-tpidrro-el0: planned
+mrs-tpidr-el0: planned
+mrs-nzcv: planned
+mrs-fpcr: planned
+mrs-fpsr: planned
+mrs-cntfrq-el0: planned
+mrs-tpidrro-el0 direct slot read: OK
+PASS
+[exit 0]

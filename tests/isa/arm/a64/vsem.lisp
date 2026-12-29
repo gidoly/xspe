@@ -268,7 +268,7 @@
 ;; FPCR.FZ16 (bit 19) is writable and readable on a78c
 (setx 0 #xFFFFFFFF)
 (run-word #xD51B4400 'msr-reg)
-(run-word #xD53B4401 'mrs)
+(run-word #xD53B4401 'mrs-fpcr)
 (want "mrs x1, fpcr (FZ16)" (x 1) #x07C80000)
 (setf (a64-fpcr *cpu*) 0)
 

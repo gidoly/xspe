@@ -152,6 +152,8 @@
   (fpcr :width 32 :slot a64-fpcr :fields ((ahp 26) (dn 25) (fz 24) (rmode 22 2)))
   (fpsr :width 32 :role :flags :codes (n z c v qc idc ixc ufc ofc dzc ioc) :slot a64-fpsr
         :fields ((n 31) (z 30) (c 29) (v 28) (qc 27) (idc 7) (ixc 4) (ufc 3) (ofc 2) (dzc 1) (ioc 0)))
+  (tpidr :width 64 :slot a64-tpidr)
+  (tpidrro :width 64 :slot a64-tpidrro)
   ;; the exclusive monitor (the slots above): state as the registers are, so that a load- or
   ;; store-exclusive's writes of it are a pair's slot writes
   (excl-on :width 1 :slot a64-excl-on)

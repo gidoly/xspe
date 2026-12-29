@@ -1,6 +1,7 @@
 msr tpidr_el0, x1                    0000007F00001000
 mrs x2, tpidr_el0                    0000007F00001000
 mrs x3, tpidrro_el0                  0000007F00002000
+mrs xzr, tpidrro_el0: sp kept        0000000012345678
 mrs x4, cntvct_el0; x1, cntpct_el0   0000000000000001
 mrs x5, cntfrq_el0                   000000000124F800
 mrs x6, dczid_el0                    0000000000000004

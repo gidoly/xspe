@@ -176,10 +176,10 @@
       (:currentel '(logand (a64-pstate cpu) 12))
       (:nzcv '(ash (reg nzcv) 28))
       (:daif '(logand (a64-pstate cpu) #x3C0))
-      (:fpcr '(a64-fpcr cpu))
-      (:fpsr '(a64-fpsr cpu))
-      (:tpidr '(a64-tpidr cpu))
-      (:tpidrro '(a64-tpidrro cpu))
+      (:fpcr '(reg fpcr))
+      (:fpsr '(reg fpsr))
+      (:tpidr '(reg tpidr))
+      (:tpidrro '(reg tpidrro))
       (:rvbar '(a64-rvbar cpu))
       ;; ISR_EL1: A I F pending, the virtual ones where HCR_EL2 routes them at EL0 and EL1
       (:isr '(let* ((v (a64-virtual-pending cpu)) (h (hcr-bit 4)) (f (hcr-bit 3)) (a (hcr-bit 5))
@@ -286,15 +286,48 @@
     (t
      (let ((key (sysreg-key o0 op1 crn crm op2)))
        (cond ((= key (sysreg 3 4 2 0)) (set-x rt 64 (ash (reg nzcv) 28)))
-             ((= key (sysreg 3 4 4 0)) (set-x rt 64 (a64-fpcr cpu)))
-             ((= key (sysreg 3 4 4 1)) (set-x rt 64 (a64-fpsr cpu)))
-             ((= key (sysreg 3 13 0 2)) (set-x rt 64 (a64-tpidr cpu)))
-             ((= key (sysreg 3 13 0 3)) (set-x rt 64 (a64-tpidrro cpu)))
+             ((= key (sysreg 3 4 4 0)) (set-x rt 64 (reg fpcr)))
+             ((= key (sysreg 3 4 4 1)) (set-x rt 64 (reg fpsr)))
+             ((= key (sysreg 3 13 0 2)) (set-x rt 64 (reg tpidr)))
+             ((= key (sysreg 3 13 0 3)) (set-x rt 64 (reg tpidrro)))
              ((= key (sysreg 3 0 0 1)) (set-x rt 64 +a57-ctr+))
              ((= key (sysreg 3 0 0 7)) (set-x rt 64 +a57-dczid+))
              ((= key (sysreg 3 14 0 0)) (set-x rt 64 +a64-cntfrq+))
              ((or (= key (sysreg 3 14 0 1)) (= key (sysreg 3 14 0 2))) (set-x rt 64 (a64-counter cpu)))
              (t (raise :illegal)))))))
+
+;; Pure EL0 MRS splits: fixed sysreg encodings match before generic MRS (decode-tree orders by mask
+;; specificity) so the generalized solver lowers them natively to guest slot reads without calling
+;; the interpreter. Side-effecting / host-hooked sysregs (CNTVCT_EL0, CNTPCT_EL0) stay in generic MRS.
+(defa64x mrs-tpidrro-el0 mrs ((o0 1) (op1 3) (crn 13) (crm 0) (op2 3))
+  (:doc "mrs tpidrro_el0")
+  (set-x rt 64 (reg tpidrro)))
+
+(defa64x mrs-tpidr-el0 mrs ((o0 1) (op1 3) (crn 13) (crm 0) (op2 2))
+  (:doc "mrs tpidr_el0")
+  (set-x rt 64 (reg tpidr)))
+
+(defa64x mrs-nzcv mrs ((o0 1) (op1 3) (crn 4) (crm 2) (op2 0))
+  (:doc "mrs nzcv")
+  (set-x rt 64 (ash (reg nzcv) 28)))
+
+(defa64x mrs-fpcr mrs ((o0 1) (op1 3) (crn 4) (crm 4) (op2 0))
+  (:doc "mrs fpcr")
+  (feature-case (:el3 (progn (fp-access-check) (set-x rt 64 (reg fpcr))))
+                (t (set-x rt 64 (reg fpcr)))))
+
+(defa64x mrs-fpsr mrs ((o0 1) (op1 3) (crn 4) (crm 4) (op2 1))
+  (:doc "mrs fpsr")
+  (feature-case (:el3 (progn (fp-access-check) (set-x rt 64 (reg fpsr))))
+                (t (set-x rt 64 (reg fpsr)))))
+
+;; CNTFRQ_EL0 is a build constant at EL0 (in :el3 it is writable and gated by CNTKCTL_EL1).
+(defmacro when-a64-el0-only (&body forms)
+  (unless (a64-has :el3) `(progn ,@forms)))
+(when-a64-el0-only
+  (defa64x mrs-cntfrq-el0 mrs ((o0 1) (op1 3) (crn 14) (crm 0) (op2 0))
+    (:doc "mrs cntfrq_el0")
+    (set-x rt 64 +a64-cntfrq+)))
 
 (defa64 msr-reg (:doc "msr")
   (feature-case
