@@ -4,12 +4,13 @@
 ;;;; Builds core:msaa-unpack-fp-graph, core:msaa-pack-fp-graph, and core:msaa-resolve-fp-graph
 ;;;; (src/core/gfx/msaashade.lisp), executes them on the CPU grv interpreter (src/isel/grvrun.lisp),
 ;;;; and verifies:
-;;;;   1. msaa-layout-log2 for 1x, 2x (2x1), 4x (2x2), 8x (4x2), 16x (4x4)
-;;;;   2. msaa-unpack-fp-graph (color bit-exact & depth) across 2x1/2x2/4x2/4x4 and banded y0 offsets
+;;;;   1. msaa-layout-log2 for 2x (2x1), 4x (2x2), 8x (4x2), and refusal (0) for 3x and 16x
+;;;;   2. msaa-unpack-fp-graph (color bit-exact & depth) against explicit hardware coordinate tables
+;;;;      (envytools docs/hw/memory/g80-surface.rst) across 2x/4x/8x and banded y0 offsets
 ;;;;   3. msaa-pack-fp-graph (color bit-exact & depth) across all SampleIDs and full round-trip
 ;;;;      pack(unpack(ms-image)) == ms-image for both color and depth
-;;;;   4. msaa-resolve-fp-graph for :average (exact box mean for 2/4/8/16 samples),
-;;;;      :sample0 (bit-exact uint RGBA), :min-depth, and :max-depth
+;;;;   4. msaa-resolve-fp-graph for :average (exact box mean for 2/4/8 samples),
+;;;;      :sample0 (bit-exact uint RGBA), :min-depth, :max-depth, and refusal (0) for 3x and 16x
 
 (in-package :isel)
 
@@ -80,11 +81,19 @@
           (aref *frame* (+ +gf-out+ 16))
           (aref *frame* (+ +gf-out+ 24))))
 
-;; 1. Verify msaa-layout-log2
-(dolist (spec '((1 0 0) (2 1 0) (4 1 1) (8 2 1) (16 2 2)))
+;; 1. Verify msaa-layout-log2 (supported 2x/4x/8x and refused 1x/3x/16x)
+(dolist (spec '((2 1 0) (4 1 1) (8 2 1)))
   (multiple-value-bind (lx ly) (msaa-layout-log2 (first spec))
     (ms-assert (and (= lx (second spec)) (= ly (third spec)))
                (format nil "msaa-layout-log2 ~D" (first spec)))))
+(dolist (bad '(1 3 16))
+  (multiple-value-bind (lx ly) (msaa-layout-log2 bad)
+    (ms-assert (and (= lx 0) (= ly 0))
+               (format nil "msaa-layout-log2 refuses ~D" bad)))
+  (dolist (mode (list +msaa-resolve-average+ +msaa-resolve-sample0+
+                      +msaa-resolve-min-depth+ +msaa-resolve-max-depth+))
+    (ms-assert (= (msaa-resolve-fp-graph bad mode) 0)
+               (format nil "msaa-resolve-fp-graph refuses ~D mode ~D" bad mode))))
 
 ;; 2. Populate synthetic 4x4x16 MSAA image with unique bit-exact patterns per (x, y, s, c)
 (dotimes (y 4)
@@ -94,56 +103,65 @@
         (setf (aref *ms-img* (ms-img-at x y s c))
               (logior (ash (+ y 1) 24) (ash (+ x 1) 16) (ash s 8) (+ #xA0 c)))))))
 
-;; 3. Unpack + Pack bit-exact color round-trip across 2x1, 2x2, 4x2, 4x4 (including banded y0)
-(dolist (samples '(2 4 8 16))
-  (multiple-value-bind (lgx lgy) (msaa-layout-log2 samples)
-    (let* ((gw (ash 4 lgx))
-           (gh (ash 4 lgy))
-           (half-h (ash gh -1)))
-      ;; Build unpack color graph once
-      (ms-assert (= (msaa-unpack-fp-graph 0) 1) "msaa-unpack-fp-graph color builds")
-      (grvrun-prepare)
-      ;; Band 0: rows [0, half-h), y0 = 0
-      (ms-set-cb lgx lgy 0)
-      (dotimes (gy half-h)
-        (dotimes (gx gw)
-          (multiple-value-bind (r g b a) (ms-run-frag (+ (float gx 1.0) 0.5) (+ (float gy 1.0) 0.5) 0)
-            (setf (aref *grid-img* (grid-img-at gx gy 0)) r
-                  (aref *grid-img* (grid-img-at gx gy 1)) g
-                  (aref *grid-img* (grid-img-at gx gy 2)) b
-                  (aref *grid-img* (grid-img-at gx gy 3)) a))))
-      ;; Band 1: rows [half-h, gh), y0 = half-h (tests banded readback!)
-      (ms-set-cb lgx lgy half-h)
-      (dotimes (ry (- gh half-h))
-        (let ((gy (+ half-h ry)))
+;; 3. Unpack + Pack bit-exact color round-trip across 2x (2x1), 4x (2x2), 8x (4x2) (including banded y0)
+;; Explicit documented hardware sample coordinate tables (envytools docs/hw/memory/g80-surface.rst):
+;;   MS2 [2x1]: 0=(0,0), 1=(1,0)
+;;   MS4 [2x2]: 0=(0,0), 1=(1,0), 2=(0,1), 3=(1,1)
+;;   MS8 [4x2]: 0=(0,0), 1=(1,0), 2=(0,1), 3=(1,1), 4=(2,0), 5=(3,0), 6=(2,1), 7=(3,1)
+(dolist (entry '((2 ((0 0) (1 0)))
+                 (4 ((0 0) (1 0) (0 1) (1 1)))
+                 (8 ((0 0) (1 0) (0 1) (1 1) (2 0) (3 0) (2 1) (3 1)))))
+  (let ((samples (first entry))
+        (coords (second entry)))
+    (multiple-value-bind (lgx lgy) (msaa-layout-log2 samples)
+      (let* ((gw (ash 4 lgx))
+             (gh (ash 4 lgy))
+             (half-h (ash gh -1)))
+        ;; Build unpack color graph once
+        (ms-assert (= (msaa-unpack-fp-graph 0) 1) "msaa-unpack-fp-graph color builds")
+        (grvrun-prepare)
+        ;; Band 0: rows [0, half-h), y0 = 0
+        (ms-set-cb lgx lgy 0)
+        (dotimes (gy half-h)
           (dotimes (gx gw)
-            (multiple-value-bind (r g b a) (ms-run-frag (+ (float gx 1.0) 0.5) (+ (float ry 1.0) 0.5) 0)
+            (multiple-value-bind (r g b a) (ms-run-frag (+ (float gx 1.0) 0.5) (+ (float gy 1.0) 0.5) 0)
               (setf (aref *grid-img* (grid-img-at gx gy 0)) r
                     (aref *grid-img* (grid-img-at gx gy 1)) g
                     (aref *grid-img* (grid-img-at gx gy 2)) b
-                    (aref *grid-img* (grid-img-at gx gy 3)) a)))))
-      ;; Verify Maxwell grid layout directly
-      (dotimes (y 4)
-        (dotimes (x 4)
-          (dotimes (s samples)
-            (let ((gx (logior (ash x lgx) (logand s (- (ash 1 lgx) 1))))
-                  (gy (logior (ash y lgy) (ash s (- lgx)))))
-              (dotimes (c 4)
-                (ms-assert (= (aref *grid-img* (grid-img-at gx gy c))
-                              (aref *ms-img* (ms-img-at x y s c)))
-                           (format nil "unpack color ~Dx (~D,~D,s=~D,c=~D)" samples x y s c)))))))
-      ;; Pack color back from grid -> verify bit-exact round-trip
-      (ms-assert (= (msaa-pack-fp-graph 0) 1) "msaa-pack-fp-graph color builds")
-      (grvrun-prepare)
-      (ms-set-cb lgx lgy 0)
-      (dotimes (y 4)
-        (dotimes (x 4)
-          (dotimes (s samples)
-            (multiple-value-bind (r g b a) (ms-run-frag (+ (float x 1.0) 0.5) (+ (float y 1.0) 0.5) s)
-              (ms-assert (= r (aref *ms-img* (ms-img-at x y s 0))) "pack color R round-trip")
-              (ms-assert (= g (aref *ms-img* (ms-img-at x y s 1))) "pack color G round-trip")
-              (ms-assert (= b (aref *ms-img* (ms-img-at x y s 2))) "pack color B round-trip")
-              (ms-assert (= a (aref *ms-img* (ms-img-at x y s 3))) "pack color A round-trip"))))))))
+                    (aref *grid-img* (grid-img-at gx gy 3)) a))))
+        ;; Band 1: rows [half-h, gh), y0 = half-h (tests banded readback!)
+        (ms-set-cb lgx lgy half-h)
+        (dotimes (ry (- gh half-h))
+          (let ((gy (+ half-h ry)))
+            (dotimes (gx gw)
+              (multiple-value-bind (r g b a) (ms-run-frag (+ (float gx 1.0) 0.5) (+ (float ry 1.0) 0.5) 0)
+                (setf (aref *grid-img* (grid-img-at gx gy 0)) r
+                      (aref *grid-img* (grid-img-at gx gy 1)) g
+                      (aref *grid-img* (grid-img-at gx gy 2)) b
+                      (aref *grid-img* (grid-img-at gx gy 3)) a)))))
+        ;; Verify hardware grid layout against explicit documented sample coordinate table
+        (dotimes (y 4)
+          (dotimes (x 4)
+            (dotimes (s samples)
+              (let* ((xy (nth s coords))
+                     (gx (+ (ash x lgx) (first xy)))
+                     (gy (+ (ash y lgy) (second xy))))
+                (dotimes (c 4)
+                  (ms-assert (= (aref *grid-img* (grid-img-at gx gy c))
+                                (aref *ms-img* (ms-img-at x y s c)))
+                             (format nil "unpack color ~Dx (~D,~D,s=~D,c=~D)" samples x y s c)))))))
+        ;; Pack color back from grid -> verify bit-exact round-trip
+        (ms-assert (= (msaa-pack-fp-graph 0) 1) "msaa-pack-fp-graph color builds")
+        (grvrun-prepare)
+        (ms-set-cb lgx lgy 0)
+        (dotimes (y 4)
+          (dotimes (x 4)
+            (dotimes (s samples)
+              (multiple-value-bind (r g b a) (ms-run-frag (+ (float x 1.0) 0.5) (+ (float y 1.0) 0.5) s)
+                (ms-assert (= r (aref *ms-img* (ms-img-at x y s 0))) "pack color R round-trip")
+                (ms-assert (= g (aref *ms-img* (ms-img-at x y s 1))) "pack color G round-trip")
+                (ms-assert (= b (aref *ms-img* (ms-img-at x y s 2))) "pack color B round-trip")
+                (ms-assert (= a (aref *ms-img* (ms-img-at x y s 3))) "pack color A round-trip")))))))))
 
 ;; 4. Depth unpack + depth pack round-trip (4x MSAA)
 (dotimes (y 4)
@@ -169,8 +187,8 @@
         (declare (ignore _1 _2 _3))
         (ms-assert (= d0 (aref *ms-img* (ms-img-at x y s 0))) "pack depth round-trip")))))
 
-;; 5. Resolve: average (2x, 4x, 8x, 16x), sample0 (raw uint), min-depth, max-depth
-(dolist (samples '(2 4 8 16))
+;; 5. Resolve: average (2x, 4x, 8x), sample0 (raw uint), min-depth, max-depth
+(dolist (samples '(2 4 8))
   (let ((sr 0.0) (sg 0.0) (sb 0.0) (sa 0.0))
     (dotimes (s samples)
       (let ((vr (* 0.05 (float (+ s 1) 1.0)))

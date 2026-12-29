@@ -5,11 +5,15 @@
 ;;;; fragment shaders into host-neutral core:grv RVSDG graphs so Vulkan (grvspv), DX12 (grvdxil),
 ;;;; and Metal (mtlgrv) all share one formalization without per-host shader duplication.
 ;;;;
-;;;; Guest sample layout (matching Maxwell SET_ANTI_ALIAS / ScarletNX msaa.frag):
-;;;;   A W x H multisampled target with X x Y samples (2x1: lg=(1,0), 2x2: lg=(1,1),
-;;;;   4x2: lg=(2,1), 4x4: lg=(2,2)) is laid out in guest memory as a (W << lg_x) x (H << lg_y)
-;;;;   single-sampled grid, with sample S of pixel (x, y) at grid texel:
-;;;;     ((x << lg_x) | (S & ((1 << lg_x) - 1)), (y << lg_y) | (S >> lg_x))
+;;;; Guest sample layout (envytools docs/hw/memory/g80-surface.rst):
+;;;;   A W x H multisampled target with X x Y samples (MS2 2x1: lg=(1,0), MS4 2x2: lg=(1,1),
+;;;;   MS8 4x2: lg=(2,1)) is laid out in guest memory as a (W << lg_x) x (H << lg_y) single-sampled grid:
+;;;;     2x [2x1]: 0=(0,0), 1=(1,0)
+;;;;     4x [2x2]: 0=(0,0), 1=(1,0), 2=(0,1), 3=(1,1)
+;;;;     8x [4x2]: 0=(0,0), 1=(1,0), 2=(0,1), 3=(1,1), 4=(2,0), 5=(3,0), 6=(2,1), 7=(3,1)
+;;;;   Unified pack/unpack formulas (mx = (1 << lg_x) - 1, my = (1 << lg_y) - 1):
+;;;;     pack:   x = ((S & 1) | ((S >> 1) & 2)) & mx,  y = (S >> 1) & my
+;;;;     unpack: S = (tx & 1) | ((ty & my) << 1) | ((tx & mx & 2) << 1)
 ;;;;
 ;;;; Graph binding contract (shared by grvrun, grvspv, grvdxil, and mtlgrv):
 ;;;;   cbank 0   u32 words: 0 = lg_x (0..2), 1 = lg_y (0..2), 2 = y0 (row-band offset for unpack)
@@ -35,13 +39,13 @@
 (defconstant +msaa-resolve-max-depth+ 3 "maximum depth across all N samples -> FragDepth")
 
 (defun msaa-layout-log2 (samples)
-  "Map sample count SAMPLES (1, 2, 4, 8, 16) to Maxwell grid log2 factors -> (values lg-x lg-y)."
+  "Map MSAA sample count SAMPLES (2, 4, 8) to Maxwell grid log2 factors -> (values lg-x lg-y).
+   Returns (values 0 0) for unsupported sample counts (including 16x)."
   (declare (type u32 samples))
   (case samples
     (2  (values 1 0))
     (4  (values 1 1))
     (8  (values 2 1))
-    (16 (values 2 2))
     (otherwise (values 0 0))))
 
 (defun msaag-u (k)
@@ -86,6 +90,7 @@
   (grv-reset)
   (let* ((st (grv "state0" :imm 0))
          (c1 (msaag-u 1))
+         (c2 (msaag-u 2))
          (lgx (msaag-cb 0))
          (lgy (msaag-cb 1))
          (y0 (msaag-cb 2))
@@ -93,11 +98,14 @@
          (ty (grv "add" (grv "f2i" (grv "input" :imm 1)) y0))
          (mx (grv "sub" (grv "shl" c1 lgx) c1))
          (my (grv "sub" (grv "shl" c1 lgy) c1))
-         (s (grv "or" (grv "and" tx mx) (grv "shl" (grv "and" ty my) lgx)))
+         (s0 (grv "and" tx c1))
+         (s1 (grv "shl" (grv "and" ty my) c1))
+         (s2 (grv "shl" (grv "and" (grv "and" tx mx) c2) c1))
+         (s  (grv "or" (grv "or" s0 s1) s2))
          (px (grv "shr" tx lgx))
          (py (grv "shr" ty lgy))
          (smp (msaag-fetch px py s 1)))
-    (declare (type u32 st c1 lgx lgy y0 tx ty mx my s px py smp))
+    (declare (type u32 st c1 c2 lgx lgy y0 tx ty mx my s0 s1 s2 s px py smp))
     (grv-root (msaag-emit-out st smp depth-p)))
   (if (= *grv-full* 0) 1 0))
 
@@ -117,18 +125,21 @@
   (let* ((st (grv "state0" :imm 0))
          (c0 (msaag-u 0))
          (c1 (msaag-u 1))
+         (c2 (msaag-u 2))
          (lgx (msaag-cb 0))
          (lgy (msaag-cb 1))
          (px (grv "f2i" (grv "input" :imm 0)))
          (py (grv "f2i" (grv "input" :imm 1)))
          (sid (grv "input" :imm 4))
          (mx (grv "sub" (grv "shl" c1 lgx) c1))
-         (atx (grv "and" sid mx))
-         (aty (grv "shr" sid lgx))
+         (my (grv "sub" (grv "shl" c1 lgy) c1))
+         (s-hi (grv "shr" sid c1))
+         (atx (grv "and" (grv "or" (grv "and" sid c1) (grv "and" s-hi c2)) mx))
+         (aty (grv "and" s-hi my))
          (tx (grv "add" (grv "shl" px lgx) atx))
          (ty (grv "add" (grv "shl" py lgy) aty))
          (smp (msaag-fetch tx ty c0 0)))
-    (declare (type u32 st c0 c1 lgx lgy px py sid mx atx aty tx ty smp))
+    (declare (type u32 st c0 c1 c2 lgx lgy px py sid mx my s-hi atx aty tx ty smp))
     (grv-root (msaag-emit-out st smp depth-p)))
   (if (= *grv-full* 0) 1 0))
 
@@ -141,13 +152,15 @@
   nil)
 
 (defun msaa-resolve-fp-graph (samples mode)
-  "Build host-neutral core:grv MSAA resolve fragment graph for SAMPLES (2, 4, 8, 16) and MODE
+  "Build host-neutral core:grv MSAA resolve fragment graph for SAMPLES (2, 4, 8) and MODE
    (+MSAA-RESOLVE-AVERAGE+, +MSAA-RESOLVE-SAMPLE0+, +MSAA-RESOLVE-MIN-DEPTH+, +MSAA-RESOLVE-MAX-DEPTH+)
-   -> 1 ok, 0 full."
+   -> 1 ok, 0 unsupported or full."
   (declare (type u32 samples mode))
+  (unless (or (= samples 2) (= samples 4) (= samples 8))
+    (return-from msaa-resolve-fp-graph 0))
   (grv-reset)
   (let* ((st (grv "state0" :imm 0))
-         (n (case samples (2 2) (4 4) (8 8) (16 16) (otherwise 1)))
+         (n samples)
          (px (grv "f2i" (grv "input" :imm 0)))
          (py (grv "f2i" (grv "input" :imm 1))))
     (declare (type u32 st n px py))
@@ -179,9 +192,7 @@
               (inv-bits (case n
                           (2  #x3F000000) ; 1/2
                           (4  #x3E800000) ; 1/4
-                          (8  #x3E000000) ; 1/8
-                          (16 #x3D800000) ; 1/16
-                          (otherwise #x3F800000)))
+                          (otherwise #x3E000000))) ; 1/8
               (inv (msaag-u inv-bits)))
          (declare (type u32 smp0 r g b a inv-bits inv))
          (do ((s 1 (+ s 1)))

@@ -1039,7 +1039,7 @@
                                         isa.dxil:+dxil-shape-tex2d+)
                                     (if (and (= *gd-use-iface* 1) (= dim 0))
                                         isa.dxil:+dxil-shape-tex2d+
-                                        (isa.dxil:dxil-sample-shape dim flags)))))
+                                        (isa.dxil:dxil-sample-shape dim flags what)))))
                        (declare (type u32 imm unit dim flags what sh) (type u8 tcty))
                        (if (or (>= unit +gd-textures+) (= sh 0))
                            (gd-refuse 3 unit)

@@ -1334,12 +1334,13 @@
         ((= interp (gfx-code shade-interp noperspective)) 4)
         (t 2)))
 
-(defun dxil-sample-shape (dim flags)
-  "Map core:shade-dim + sample flags to DXIL resource shape, or 0 if unsupported."
-  (declare (type u32 dim flags))
+(defun dxil-sample-shape (dim flags &optional (what 0))
+  "Map core:shade-dim + sample flags + sample what to DXIL resource shape, or 0 if unsupported.
+   Flag 8 selects Texture2DMS only for texel fetch (WHAT = 1); for plain samples it is +shade-sample-texels+."
+  (declare (type u32 dim flags what))
   (cond ((= dim 0) +dxil-shape-tex1d+)
         ((= dim 1)
-         (if (logtest flags 8)
+         (if (and (= what 1) (logtest flags 8))
              (if (logtest flags 4) +dxil-shape-tex2dmsarray+ +dxil-shape-tex2dms+)
              (if (logtest flags 4) +dxil-shape-tex2darray+ +dxil-shape-tex2d+)))
         ((= dim 2) +dxil-shape-tex3d+)

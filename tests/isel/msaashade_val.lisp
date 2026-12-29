@@ -48,6 +48,12 @@
                              (isa.dxil:dxm-out *gd-m*) nb))
         (format t "~A: spv ~D words, dxil ~D bytes~%" name nw nb)))))
 
+(unless (and (= (isa.dxil:dxil-sample-shape 1 8 0) isa.dxil:+dxil-shape-tex2d+)
+             (= (isa.dxil:dxil-sample-shape 1 12 0) isa.dxil:+dxil-shape-tex2darray+)
+             (= (isa.dxil:dxil-sample-shape 1 8 1) isa.dxil::+dxil-shape-tex2dms+)
+             (= (isa.dxil:dxil-sample-shape 1 12 1) isa.dxil::+dxil-shape-tex2dmsarray+))
+  (error "msaashade_val: dxil-sample-shape flag 8 gating failed"))
+
 (msval-compile-one "msaa_unpack_color"
   (lambda (f) (msaa-unpack-fp-iface f 0))
   (lambda () (msaa-unpack-fp-graph 0)) 1)
