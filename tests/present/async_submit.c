@@ -14,6 +14,8 @@ struct test_state {
 	uint64_t off_thread_runs;
 	uint64_t sum;
 	uint64_t fail_at;
+	uint32_t burn_iters;
+	volatile uint64_t burn_sink;
 };
 
 static int test_worker(void *ctx, const struct async_submit_job *job)
@@ -21,11 +23,18 @@ static int test_worker(void *ctx, const struct async_submit_job *job)
 	struct test_state *st = (struct test_state *)ctx;
 	uint64_t id = job->u[0];
 	uint64_t payload = job->u[1];
+	uint32_t k;
 	if (id != st->expected_next)
 		st->order_errors++;
 	st->expected_next = id + 1u;
 	if (async_submit_self_tid() != st->main_tid)
 		st->off_thread_runs++;
+	if (st->burn_iters != 0u) {
+		uint64_t acc = payload;
+		for (k = 0; k < st->burn_iters; k++)
+			acc = acc * 6364136223846793005ULL + (uint64_t)k + 1u;
+		st->burn_sink = acc;
+	}
 	st->sum += payload;
 	if (st->fail_at != 0 && id == st->fail_at)
 		return -7;
@@ -176,6 +185,78 @@ int main(void)
 			(unsigned long long)q.completed, (unsigned long long)st.sum,
 			(unsigned long long)st.off_thread_runs);
 		return 1;
+	}
+
+	/* 5. High-throughput lock-free SPSC burst (50k jobs): FIFO, wake-skipping, batching, zero lost wakeups */
+	{
+		const uint64_t M = 50000u;
+		uint64_t burst_sum = 0u;
+		memset(&st, 0, sizeof st);
+		st.main_tid = async_submit_self_tid();
+		st.expected_next = 1u;
+		if (async_submit_start(&q, test_worker, &st) != 0) {
+			fprintf(stderr, "async_submit_start (50k stress) failed\n");
+			return 1;
+		}
+		for (i = 1u; i <= M; i++) {
+			memset(&job, 0, sizeof job);
+			job.u[0] = i;
+			job.u[1] = (i & 255u) + 1u;
+			burst_sum += job.u[1];
+			(void)async_submit_push(&q, &job);
+			if ((i & 4095u) == 0u) {
+				if (async_submit_wait_seq(&q, i - 16u) != 0) {
+					fprintf(stderr, "50k wait_seq failed at %llu\n", (unsigned long long)i);
+					async_submit_stop(&q);
+					return 1;
+				}
+			}
+		}
+		err = async_submit_drain(&q);
+		async_submit_stop(&q);
+		if (err != 0 || st.order_errors != 0 || st.off_thread_runs != M ||
+		    st.sum != burst_sum || q.enqueued != M || q.completed != M ||
+		    q.worker_runs != M || q.wake_skips == 0 || q.worker_batches == 0 ||
+		    q.worker_batches >= q.worker_runs) {
+			fprintf(stderr,
+				"50k SPSC stress failed: err=%d ord=%llu off=%llu sum=%llu/%llu comp=%llu skips=%llu batches=%llu runs=%llu\n",
+				err, (unsigned long long)st.order_errors, (unsigned long long)st.off_thread_runs,
+				(unsigned long long)st.sum, (unsigned long long)burst_sum,
+				(unsigned long long)q.completed, (unsigned long long)q.wake_skips,
+				(unsigned long long)q.worker_batches, (unsigned long long)q.worker_runs);
+			return 1;
+		}
+	}
+
+	/* 6. Ring-full backpressure with slow consumer + clean stop drain (no explicit drain before stop) */
+	{
+		const uint64_t B = ASYNC_SUBMIT_CAP * 4u;
+		uint64_t bp_sum = 0u;
+		memset(&st, 0, sizeof st);
+		st.main_tid = async_submit_self_tid();
+		st.expected_next = 1u;
+		st.burn_iters = 5000u;
+		if (async_submit_start(&q, test_worker, &st) != 0) {
+			fprintf(stderr, "async_submit_start (backpressure) failed\n");
+			return 1;
+		}
+		for (i = 1u; i <= B; i++) {
+			memset(&job, 0, sizeof job);
+			job.u[0] = i;
+			job.u[1] = i;
+			bp_sum += i;
+			(void)async_submit_push(&q, &job);
+		}
+		async_submit_stop(&q);
+		if (st.order_errors != 0 || st.off_thread_runs != B || st.sum != bp_sum ||
+		    q.enqueued != B || q.completed != B || q.worker_runs != B || q.full_waits == 0) {
+			fprintf(stderr,
+				"backpressure/stop-drain failed: ord=%llu off=%llu sum=%llu/%llu comp=%llu full_waits=%llu\n",
+				(unsigned long long)st.order_errors, (unsigned long long)st.off_thread_runs,
+				(unsigned long long)st.sum, (unsigned long long)bp_sum,
+				(unsigned long long)q.completed, (unsigned long long)q.full_waits);
+			return 1;
+		}
 	}
 
 	printf("async_submit ok\n");

@@ -18,6 +18,7 @@
 #import "metal_priv.h"
 #include "../common/present_limits.h"
 #include "../common/present_row.h"
+#include "../common/async_submit.h"
 #include "../common/setting.h" /* --mtl-capture: the platform's store */
 
 /* The selected window host owns the CAMetalLayer. */
@@ -89,6 +90,8 @@ static struct {
 	id<MTL4CommandAllocator> alloc[PRESENT_MTL_SLOTS];
 	id<MTL4CommandBuffer> cb[PRESENT_MTL_SLOTS];
 	uint64_t slot_fence_val[PRESENT_MTL_SLOTS];
+	uint64_t slot_submit_seq[PRESENT_MTL_SLOTS];
+	struct async_submit submit_q;
 	id<MTLSharedEvent> shared_event;
 	uint64_t next_fence_val;
 	dispatch_semaphore_t frame_sem;
@@ -246,6 +249,45 @@ static void start_capture_if_requested(void)
 	[pool drain];
 }
 
+static int mtlp_submit_worker(void *ctx, const struct async_submit_job *job)
+{
+	uint64_t val = job->u[0];
+	id<MTL4CommandBuffer> cb = (id<MTL4CommandBuffer>)job->p[0];
+	id<CAMetalDrawable> drawable = (id<CAMetalDrawable>)job->p[1];
+	dispatch_semaphore_t sem = P.frame_sem;
+	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+	MTL4CommitOptions *opts = [[MTL4CommitOptions alloc] init];
+	(void)ctx;
+	[opts addFeedbackHandler:^(id<MTL4CommitFeedback> feedback) {
+		if (feedback.error) {
+			fprintf(stderr, CTIL_NAME ": MTL4 commit error: %s\n",
+				[[feedback.error localizedDescription] UTF8String]);
+			if (CTIL_N(mtl_validation_active)) {
+				NSArray<id<MTLCommandBufferEncoderInfo>> *infos =
+					feedback.error.userInfo[MTLCommandBufferEncoderInfoErrorKey];
+				for (id<MTLCommandBufferEncoderInfo> info in infos) {
+					fprintf(stderr, CTIL_NAME ":   encoder \"%s\" state=%ld\n",
+						info.label ? [info.label UTF8String] : "(unlabeled)",
+						(long)info.errorState);
+				}
+			}
+		}
+		dispatch_semaphore_signal(sem);
+	}];
+	if (drawable)
+		[P.queue waitForDrawable:drawable];
+	[P.queue commit:&cb count:1 options:opts];
+	[P.queue signalEvent:P.shared_event value:val];
+	if (drawable) {
+		[P.queue signalDrawable:drawable];
+		[drawable present];
+		[drawable release];
+	}
+	[opts release];
+	[pool drain];
+	return 0;
+}
+
 int32_t CTIL_N(host_mtlp_open)(uint32_t width, uint32_t height, uint32_t mode)
 {
 	uint32_t kind = mode & 3u;
@@ -381,6 +423,7 @@ int32_t CTIL_N(host_mtlp_open)(uint32_t width, uint32_t height, uint32_t mode)
 		}
 	}
 
+	(void)async_submit_start_ex(&P.submit_q, mtlp_submit_worker, NULL, async_submit_mode_allows(mode));
 	P.open = 1;
 	start_capture_if_requested();
 	[pool drain];
@@ -392,6 +435,7 @@ void CTIL_N(host_mtlp_close)(void)
 	uint32_t i;
 	if (P.open)
 		CTIL_N(host_mtlp_wait)();
+	async_submit_stop(&P.submit_q);
 	if (P.capturing) {
 		[[MTLCaptureManager sharedCaptureManager] stopCapture];
 		P.capturing = 0;
@@ -824,6 +868,10 @@ uint64_t CTIL_N(host_mtlp_frame_begin)(void)
 		return 0;
 	if (P.frame_recording)
 		return (uint64_t)(uintptr_t)P.cb[P.slot];
+	if (P.slot_submit_seq[P.slot] > 0) {
+		async_submit_wait_seq(&P.submit_q, P.slot_submit_seq[P.slot]);
+		P.slot_submit_seq[P.slot] = 0;
+	}
 	dispatch_semaphore_wait(P.frame_sem, DISPATCH_TIME_FOREVER);
 	if (P.slot_fence_val[P.slot] > 0)
 		[P.shared_event waitUntilSignaledValue:P.slot_fence_val[P.slot] timeoutMS:UINT64_MAX];
@@ -961,45 +1009,30 @@ int32_t CTIL_N(host_mtlp_frame_end)(uint32_t image)
 
 	[cb endCommandBuffer];
 	uint64_t val = ++P.next_fence_val;
-	dispatch_semaphore_t sem = P.frame_sem;
-	MTL4CommitOptions *opts = [[MTL4CommitOptions alloc] init];
-	[opts addFeedbackHandler:^(id<MTL4CommitFeedback> feedback) {
-		if (feedback.error) {
-			fprintf(stderr, CTIL_NAME ": MTL4 commit error: %s\n",
-				[[feedback.error localizedDescription] UTF8String]);
-			if (CTIL_N(mtl_validation_active)) {
-				NSArray<id<MTLCommandBufferEncoderInfo>> *infos =
-					feedback.error.userInfo[MTLCommandBufferEncoderInfoErrorKey];
-				for (id<MTLCommandBufferEncoderInfo> info in infos) {
-					fprintf(stderr, CTIL_NAME ":   encoder \"%s\" state=%ld\n",
-						info.label ? [info.label UTF8String] : "(unlabeled)",
-						(long)info.errorState);
-				}
-			}
-		}
-		dispatch_semaphore_signal(sem);
-	}];
-	if (drawable)
-		[P.queue waitForDrawable:drawable];
-	[P.queue commit:&cb count:1 options:opts];
-	[P.queue signalEvent:P.shared_event value:val];
-	if (drawable) {
-		[P.queue signalDrawable:drawable];
-		[drawable present];
-	}
-	[opts release];
+	struct async_submit_job job;
+	memset(&job, 0, sizeof job);
+	job.u[0] = val;
+	job.p[0] = (void *)cb;
+	job.p[1] = drawable ? (void *)[drawable retain] : NULL;
+	P.slot_submit_seq[s] = async_submit_push(&P.submit_q, &job);
 	P.slot_fence_val[s] = val;
 	P.frame_recording = 0;
 	P.slot = (s + 1u) % P.limits.frames;
-	if (!P.window)
+	if (!P.window) {
+		async_submit_wait_seq(&P.submit_q, P.slot_submit_seq[s]);
+		P.slot_submit_seq[s] = 0;
 		[P.shared_event waitUntilSignaledValue:val timeoutMS:UINT64_MAX];
+	}
 	[pool drain];
 	return 0;
 }
 
 void CTIL_N(host_mtlp_wait)(void)
 {
-	if (!P.open || !P.shared_event || P.next_fence_val == 0)
+	if (!P.open || !P.shared_event)
+		return;
+	async_submit_drain(&P.submit_q);
+	if (P.next_fence_val == 0)
 		return;
 	[P.shared_event waitUntilSignaledValue:P.next_fence_val timeoutMS:UINT64_MAX];
 }

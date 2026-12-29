@@ -1,10 +1,15 @@
-/* async_submit.h - bounded SPSC off-thread GPU submission worker (pure C99).
+/* async_submit.h - lock-free bounded SPSC off-thread GPU submission worker (pure C99).
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Shared by tools/ctil/resolute/dx12/present.c and tools/ctil/resolute/vulkan/present.c
- * to move queue submission (ExecuteCommandLists/Signal/Present, vkQueueSubmit) off the
- * guest CPU thread while preserving strict FIFO command order and deterministic drain
- * barriers for fence waits, readbacks, resizes, and teardown.
+ * Shared by tools/ctil/resolute/dx12/present.c, tools/ctil/resolute/vulkan/present.c,
+ * and tools/ctil/resolute/metal/present.m to move queue submission
+ * (ExecuteCommandLists/Signal/Present, vkQueueSubmit, MTL4CommandQueue commit/present)
+ * off the guest/GPU thread while preserving strict FIFO command order and deterministic
+ * drain barriers for fence waits, readbacks, resizes, and teardown.
+ *
+ * Design: cache-line-separated lock-free SPSC ring (64 slots) using GCC/Clang __atomic_*
+ * built-ins (strict C99, no <stdatomic.h>), consumer cached-head batch draining, and a
+ * SEQ_CST sleep-flag handshake so mutexes/CVs are touched only when a side parks.
  */
 #ifndef CTIL_COMMON_ASYNC_SUBMIT_H
 #define CTIL_COMMON_ASYNC_SUBMIT_H
@@ -23,8 +28,9 @@
 #include <pthread.h>
 #endif
 
-#define ASYNC_SUBMIT_CAP 8u
+#define ASYNC_SUBMIT_CAP 64u
 #define ASYNC_SUBMIT_MASK (ASYNC_SUBMIT_CAP - 1u)
+#define ASYNC_SUBMIT_SPIN_ITERS 64u
 #define ASYNC_SUBMIT_MODE_DETERMINISTIC 32u
 #define ASYNC_SUBMIT_MODE_DISABLE       64u
 
@@ -42,6 +48,7 @@ struct async_submit_job {
 typedef int (*async_submit_fn)(void *ctx, const struct async_submit_job *job);
 
 struct async_submit {
+	/* Cold configuration and slow-path park/wake primitives */
 #ifdef CTIL_ONE_THREAD
 	int unused_lock;
 #elif defined(_WIN32)
@@ -55,18 +62,34 @@ struct async_submit {
 	pthread_cond_t cv_done;
 	pthread_t thread;
 #endif
-	struct async_submit_job ring[ASYNC_SUBMIT_CAP];
-	uint64_t enqueued;
-	uint64_t completed;
-	uint64_t worker_runs;
-	uint64_t sync_fallbacks;
-	uint64_t drain_waits;
-	uint64_t worker_tid;
 	async_submit_fn fn;
 	void *ctx;
 	int running;
 	int stop;
+	uint64_t worker_tid;
+
+	/* Producer-owned cache line */
+	uint8_t pad_prod[64];
+	uint64_t enqueued;
+	uint64_t cached_completed;
+	uint32_t putter_sleeps;
+	uint64_t wake_skips;
+	uint64_t full_waits;
+	uint64_t drain_waits;
+	uint64_t sync_fallbacks;
+
+	/* Consumer-owned cache line */
+	uint8_t pad_cons[64];
+	uint64_t completed;
+	uint64_t cached_enqueued;
+	uint32_t taker_sleeps;
+	uint64_t worker_runs;
+	uint64_t worker_batches;
 	int last_err;
+
+	/* SPSC ring buffer */
+	uint8_t pad_ring[64];
+	struct async_submit_job ring[ASYNC_SUBMIT_CAP];
 };
 
 static inline uint64_t async_submit_self_tid(void)
@@ -91,6 +114,17 @@ ASYNC_SUBMIT_FN int async_submit_mode_allows(uint32_t mode)
 }
 
 #ifndef CTIL_ONE_THREAD
+static inline void async_submit_cpu_relax(void)
+{
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+	__asm__ __volatile__("pause");
+#elif defined(__aarch64__) || defined(_M_ARM64)
+	__asm__ __volatile__("yield");
+#else
+	__asm__ __volatile__("" ::: "memory");
+#endif
+}
+
 static inline void async_submit_lock(struct async_submit *q)
 {
 #ifdef _WIN32
@@ -147,28 +181,73 @@ static inline void async_submit_wake_done(struct async_submit *q)
 
 static void async_submit_loop(struct async_submit *q)
 {
-	async_submit_lock(q);
-	q->worker_tid = async_submit_self_tid();
+	__atomic_store_n(&q->worker_tid, async_submit_self_tid(), __ATOMIC_RELEASE);
 	for (;;) {
-		struct async_submit_job job;
-		int err;
-		while (!q->stop && q->completed == q->enqueued)
-			async_submit_wait_work(q);
-		if (q->stop && q->completed == q->enqueued)
+		uint64_t comp = q->completed;
+		uint64_t enq = q->cached_enqueued;
+		if (comp == enq) {
+			enq = __atomic_load_n(&q->enqueued, __ATOMIC_ACQUIRE);
+			q->cached_enqueued = enq;
+		}
+		if (comp < enq) {
+			q->worker_batches++;
+			do {
+				struct async_submit_job job = q->ring[comp & ASYNC_SUBMIT_MASK];
+				int err = q->fn ? q->fn(q->ctx, &job) : 0;
+				if (err != 0 && __atomic_load_n(&q->last_err, __ATOMIC_RELAXED) == 0)
+					__atomic_store_n(&q->last_err, err, __ATOMIC_RELEASE);
+				comp++;
+				q->worker_runs++;
+				__atomic_store_n(&q->completed, comp, __ATOMIC_RELEASE);
+				if (__atomic_load_n(&q->putter_sleeps, __ATOMIC_RELAXED) != 0u) {
+					async_submit_lock(q);
+					async_submit_wake_done(q);
+					async_submit_unlock(q);
+				}
+				if (comp == enq) {
+					enq = __atomic_load_n(&q->enqueued, __ATOMIC_ACQUIRE);
+					q->cached_enqueued = enq;
+				}
+			} while (comp < enq);
+			/* SEQ_CST fence at batch end so a waiting producer never misses the final completed */
+			__atomic_thread_fence(__ATOMIC_SEQ_CST);
+			if (__atomic_load_n(&q->putter_sleeps, __ATOMIC_SEQ_CST) != 0u) {
+				async_submit_lock(q);
+				async_submit_wake_done(q);
+				async_submit_unlock(q);
+			}
+			continue;
+		}
+		if (__atomic_load_n(&q->stop, __ATOMIC_ACQUIRE) != 0)
 			break;
-		job = q->ring[q->completed & ASYNC_SUBMIT_MASK];
-		async_submit_unlock(q);
 
-		err = q->fn ? q->fn(q->ctx, &job) : 0;
+		/* Short bounded spin before parking to absorb bursty submits without syscalls */
+		{
+			uint32_t spins = 0u;
+			while (spins < ASYNC_SUBMIT_SPIN_ITERS) {
+				async_submit_cpu_relax();
+				enq = __atomic_load_n(&q->enqueued, __ATOMIC_ACQUIRE);
+				if (enq > comp || __atomic_load_n(&q->stop, __ATOMIC_ACQUIRE) != 0) {
+					q->cached_enqueued = enq;
+					break;
+				}
+				spins++;
+			}
+			if (q->cached_enqueued > comp)
+				continue;
+			if (__atomic_load_n(&q->stop, __ATOMIC_ACQUIRE) != 0)
+				break;
+		}
 
 		async_submit_lock(q);
-		if (err != 0 && q->last_err == 0)
-			q->last_err = err;
-		q->completed++;
-		q->worker_runs++;
-		async_submit_wake_done(q);
+		__atomic_store_n(&q->taker_sleeps, 1u, __ATOMIC_SEQ_CST);
+		enq = __atomic_load_n(&q->enqueued, __ATOMIC_SEQ_CST);
+		q->cached_enqueued = enq;
+		if (comp == enq && __atomic_load_n(&q->stop, __ATOMIC_SEQ_CST) == 0)
+			async_submit_wait_work(q);
+		__atomic_store_n(&q->taker_sleeps, 0u, __ATOMIC_RELAXED);
+		async_submit_unlock(q);
 	}
-	async_submit_unlock(q);
 }
 
 #ifdef _WIN32
@@ -238,7 +317,7 @@ ASYNC_SUBMIT_FN int async_submit_start(struct async_submit *q, async_submit_fn f
 ASYNC_SUBMIT_FN uint64_t async_submit_push(struct async_submit *q, const struct async_submit_job *job)
 {
 #ifndef CTIL_ONE_THREAD
-	uint64_t seq;
+	uint64_t enq, seq;
 #endif
 	if (!q->running) {
 		int err = q->fn ? q->fn(q->ctx, job) : 0;
@@ -252,14 +331,41 @@ ASYNC_SUBMIT_FN uint64_t async_submit_push(struct async_submit *q, const struct 
 #ifdef CTIL_ONE_THREAD
 	return q->enqueued;
 #else
-	async_submit_lock(q);
-	while ((q->enqueued - q->completed) >= ASYNC_SUBMIT_CAP)
-		async_submit_wait_done(q);
-	q->ring[q->enqueued & ASYNC_SUBMIT_MASK] = *job;
-	q->enqueued++;
-	seq = q->enqueued;
-	async_submit_wake_work(q);
-	async_submit_unlock(q);
+	enq = q->enqueued;
+	if ((enq - q->cached_completed) >= ASYNC_SUBMIT_CAP) {
+		q->cached_completed = __atomic_load_n(&q->completed, __ATOMIC_ACQUIRE);
+		if ((enq - q->cached_completed) >= ASYNC_SUBMIT_CAP) {
+			uint32_t spins = 0u;
+			q->full_waits++;
+			while ((enq - q->cached_completed) >= ASYNC_SUBMIT_CAP) {
+				if (spins < ASYNC_SUBMIT_SPIN_ITERS) {
+					async_submit_cpu_relax();
+					spins++;
+					q->cached_completed = __atomic_load_n(&q->completed, __ATOMIC_ACQUIRE);
+					continue;
+				}
+				async_submit_lock(q);
+				__atomic_store_n(&q->putter_sleeps, 1u, __ATOMIC_SEQ_CST);
+				q->cached_completed = __atomic_load_n(&q->completed, __ATOMIC_SEQ_CST);
+				if ((enq - q->cached_completed) >= ASYNC_SUBMIT_CAP)
+					async_submit_wait_done(q);
+				__atomic_store_n(&q->putter_sleeps, 0u, __ATOMIC_RELAXED);
+				async_submit_unlock(q);
+				q->cached_completed = __atomic_load_n(&q->completed, __ATOMIC_ACQUIRE);
+				spins = 0u;
+			}
+		}
+	}
+	q->ring[enq & ASYNC_SUBMIT_MASK] = *job;
+	seq = enq + 1u;
+	__atomic_store_n(&q->enqueued, seq, __ATOMIC_SEQ_CST);
+	if (__atomic_load_n(&q->taker_sleeps, __ATOMIC_SEQ_CST) != 0u) {
+		async_submit_lock(q);
+		async_submit_wake_work(q);
+		async_submit_unlock(q);
+	} else {
+		q->wake_skips++;
+	}
 	return seq;
 #endif
 }
@@ -269,13 +375,9 @@ ASYNC_SUBMIT_FN int async_submit_err(struct async_submit *q)
 #ifdef CTIL_ONE_THREAD
 	return q->last_err;
 #else
-	int err;
 	if (!q->running)
 		return q->last_err;
-	async_submit_lock(q);
-	err = q->last_err;
-	async_submit_unlock(q);
-	return err;
+	return __atomic_load_n(&q->last_err, __ATOMIC_ACQUIRE);
 #endif
 }
 
@@ -284,13 +386,9 @@ ASYNC_SUBMIT_FN uint64_t async_submit_completed(struct async_submit *q)
 #ifdef CTIL_ONE_THREAD
 	return q->completed;
 #else
-	uint64_t completed;
 	if (!q->running)
 		return q->completed;
-	async_submit_lock(q);
-	completed = q->completed;
-	async_submit_unlock(q);
-	return completed;
+	return __atomic_load_n(&q->completed, __ATOMIC_ACQUIRE);
 #endif
 }
 
@@ -300,20 +398,29 @@ ASYNC_SUBMIT_FN int async_submit_wait_seq(struct async_submit *q, uint64_t seq)
 	(void)seq;
 	return q->last_err;
 #else
-	int err;
+	uint32_t spins = 0u;
 	if (seq == 0)
 		return async_submit_err(q);
 	if (!q->running)
 		return q->last_err;
-	async_submit_lock(q);
-	if (q->completed < seq) {
-		q->drain_waits++;
-		while (q->completed < seq)
+	if (__atomic_load_n(&q->completed, __ATOMIC_ACQUIRE) >= seq)
+		return __atomic_load_n(&q->last_err, __ATOMIC_ACQUIRE);
+	q->drain_waits++;
+	while (__atomic_load_n(&q->completed, __ATOMIC_ACQUIRE) < seq) {
+		if (spins < ASYNC_SUBMIT_SPIN_ITERS) {
+			async_submit_cpu_relax();
+			spins++;
+			continue;
+		}
+		async_submit_lock(q);
+		__atomic_store_n(&q->putter_sleeps, 1u, __ATOMIC_SEQ_CST);
+		if (__atomic_load_n(&q->completed, __ATOMIC_SEQ_CST) < seq)
 			async_submit_wait_done(q);
+		__atomic_store_n(&q->putter_sleeps, 0u, __ATOMIC_RELAXED);
+		async_submit_unlock(q);
+		spins = 0u;
 	}
-	err = q->last_err;
-	async_submit_unlock(q);
-	return err;
+	return __atomic_load_n(&q->last_err, __ATOMIC_ACQUIRE);
 #endif
 }
 
@@ -322,18 +429,9 @@ ASYNC_SUBMIT_FN int async_submit_drain(struct async_submit *q)
 #ifdef CTIL_ONE_THREAD
 	return q->last_err;
 #else
-	int err;
 	if (!q->running)
 		return q->last_err;
-	async_submit_lock(q);
-	if (q->completed < q->enqueued) {
-		q->drain_waits++;
-		while (q->completed < q->enqueued)
-			async_submit_wait_done(q);
-	}
-	err = q->last_err;
-	async_submit_unlock(q);
-	return err;
+	return async_submit_wait_seq(q, q->enqueued);
 #endif
 }
 
@@ -346,7 +444,7 @@ ASYNC_SUBMIT_FN void async_submit_stop(struct async_submit *q)
 	if (!q->running)
 		return;
 	async_submit_lock(q);
-	q->stop = 1;
+	__atomic_store_n(&q->stop, 1, __ATOMIC_SEQ_CST);
 	async_submit_wake_work(q);
 	async_submit_unlock(q);
 #ifdef _WIN32
