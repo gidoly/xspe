@@ -15,6 +15,7 @@
 
 uint32_t CTIL_N(medvk_caps)(void);
 int CTIL_N(medvk_probe_h264)(void);
+int CTIL_N(medvk_test_set_mode)(int force_layered_dpb, int force_distinct_out);
 int32_t CTIL_N(host_media_open_config)(uint32_t codec, uint32_t ea, uint32_t n, uint32_t align,
 				       uint32_t channels, uint32_t rate);
 void CTIL_N(host_media_close)(uint32_t h);
@@ -151,8 +152,6 @@ static int compare_vk_frame(uint32_t h, int fi)
 	uint64_t hy, hu, hv;
 	if (fi >= g_nwant || w != g_want[fi].w || ht != g_want[fi].h || s->layout[h] != CTIL_ML_NV12)
 		return -1;
-	if (!s->gpu_resident[h] || s->gpu_image[h] == 0)
-		return -2;
 	for (y = 0; y < ht; y++)
 		memcpy(g_y + (size_t)y * w, s->plane[0][h] + (size_t)y * s->pitch[0][h], w);
 	for (y = 0; y < ch; y++) {
@@ -181,6 +180,75 @@ static const char *const streams[] = {
 	"cqm.h264", "cqm_own.h264", "slices.h264", "hd720.h264"
 };
 
+static int run_stream_buf(const char *label, const uint8_t *buf, uint32_t n, int pair_packets)
+{
+	int32_t h;
+	int i, got = 0, bad = 0;
+	g_buf = buf;
+	g_na = split_aus(buf, n, g_aus, 512);
+	g_ai = 0;
+	g_nwant = 0;
+	if (CTIL_N(h264_lisp_run_stream)() != 0 || g_nwant == 0) {
+		fprintf(stderr, "FAIL %s: pure-Lisp H.264 oracle failed (nwant=%d)\n", label, g_nwant);
+		return 1;
+	}
+	h = CTIL_N(host_media_open_config)(CTIL_MEDIA_H264, 0, 0, 0, 0, 0);
+	if (h < 0) {
+		fprintf(stderr, "FAIL %s: host_media_open_config -> %d\n", label, h);
+		return 1;
+	}
+	for (i = 0; i < g_na; ) {
+		uint32_t k, pkt_n = g_aus[i].n;
+		int32_t r;
+		if (pair_packets && i + 1 < g_na) {
+			/* Feed two pictures in one packet */
+			uint32_t n0 = g_aus[i].n, n1 = g_aus[i + 1].n;
+			for (k = 0; k < n0; k++)
+				CTIL_N(host_media_put)((uint32_t)h, k, buf[g_aus[i].at + k]);
+			for (k = 0; k < n1; k++)
+				CTIL_N(host_media_put)((uint32_t)h, n0 + k, buf[g_aus[i + 1].at + k]);
+			pkt_n = n0 + n1;
+			i += 2;
+		} else {
+			for (k = 0; k < pkt_n; k++)
+				CTIL_N(host_media_put)((uint32_t)h, k, buf[g_aus[i].at + k]);
+			i += 1;
+		}
+		r = CTIL_N(host_media_decode)((uint32_t)h, pkt_n);
+		if (r < 0) {
+			fprintf(stderr, "FAIL %s au %d: decode -> %d\n", label, i, r);
+			bad = 1;
+			break;
+		}
+		if (r == 1) {
+			if (compare_vk_frame((uint32_t)h, got) != 0)
+				bad = 1;
+			got++;
+		}
+	}
+	while (!bad) {
+		int32_t r = CTIL_N(host_media_flush)((uint32_t)h);
+		if (r < 0) {
+			fprintf(stderr, "FAIL %s flush: %d\n", label, r);
+			bad = 1;
+			break;
+		}
+		if (r == 0)
+			break;
+		if (compare_vk_frame((uint32_t)h, got) != 0)
+			bad = 1;
+		got++;
+	}
+	CTIL_N(host_media_close)((uint32_t)h);
+	if (bad || got != g_nwant) {
+		fprintf(stderr, "FAIL %-18s got=%d want=%d\n", label, got, g_nwant);
+		return 1;
+	}
+	printf("PASS %-18s %2d/%2d frames 0-LSB bit-exact vs XSPE_MEDIA_HOST=lisp\n",
+	       label, got, g_nwant);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *dir = argc > 1 ? argv[1] : "tests/media/data/mfx";
@@ -198,71 +266,63 @@ int main(int argc, char **argv)
 	for (si = 0; si < sizeof streams / sizeof streams[0]; si++) {
 		uint32_t n = 0;
 		uint8_t *buf = read_file(dir, streams[si], &n);
-		int32_t h;
-		int i, got = 0, bad = 0;
 		if (!buf) {
 			fprintf(stderr, "FAIL %s: cannot open in %s\n", streams[si], dir);
 			return 1;
 		}
-		g_buf = buf;
-		g_na = split_aus(buf, n, g_aus, 512);
-		g_ai = 0;
-		g_nwant = 0;
-		if (CTIL_N(h264_lisp_run_stream)() != 0 || g_nwant == 0) {
-			fprintf(stderr, "FAIL %s: pure-Lisp H.264 oracle failed (nwant=%d)\n", streams[si], g_nwant);
-			free(buf);
-			return 1;
-		}
-		h = CTIL_N(host_media_open_config)(CTIL_MEDIA_H264, 0, 0, 0, 0, 0);
-		if (h < 0) {
-			fprintf(stderr, "FAIL %s: host_media_open_config -> %d\n", streams[si], h);
-			free(buf);
-			return 1;
-		}
-		for (i = 0; i < g_na; i++) {
-			uint32_t k;
-			int32_t r;
-			for (k = 0; k < g_aus[i].n; k++)
-				CTIL_N(host_media_put)((uint32_t)h, k, buf[g_aus[i].at + k]);
-			r = CTIL_N(host_media_decode)((uint32_t)h, g_aus[i].n);
-			if (r < 0) {
-				fprintf(stderr, "FAIL %s au %d: decode -> %d\n", streams[si], i, r);
-				bad = 1;
-				break;
-			}
-			if (r == 1) {
-				if (compare_vk_frame((uint32_t)h, got) != 0)
-					bad = 1;
-				got++;
-			}
-		}
-		while (!bad) {
-			int32_t r = CTIL_N(host_media_flush)((uint32_t)h);
-			if (r < 0) {
-				fprintf(stderr, "FAIL %s flush: %d\n", streams[si], r);
-				bad = 1;
-				break;
-			}
-			if (r == 0)
-				break;
-			if (compare_vk_frame((uint32_t)h, got) != 0)
-				bad = 1;
-			got++;
-		}
-		CTIL_N(host_media_close)((uint32_t)h);
-		if (bad || got != g_nwant) {
-			fprintf(stderr, "FAIL %-14s got=%d want=%d\n", streams[si], got, g_nwant);
-			fail++;
-		} else {
-			printf("PASS %-14s %2d/%2d frames 0-LSB bit-exact vs XSPE_MEDIA_HOST=lisp (GPU-resident)\n",
-			       streams[si], got, g_nwant);
-		}
+		fail += run_stream_buf(streams[si], buf, n, 0);
 		free(buf);
 	}
+
+	/* Regression 1: two IDRs with B pictures back-to-back in one stream (b_cabac.h264 x 2) */
+	{
+		uint32_t n = 0;
+		uint8_t *one = read_file(dir, "b_cabac.h264", &n);
+		if (!one) {
+			fprintf(stderr, "FAIL b_cabac_x2: cannot open in %s\n", dir);
+			return 1;
+		}
+		uint8_t *two = (uint8_t *)calloc(1, (size_t)n * 2u + 64u);
+		if (!two) {
+			free(one);
+			return 1;
+		}
+		memcpy(two, one, n);
+		memcpy(two + n, one, n);
+		fail += run_stream_buf("b_cabac_x2", two, n * 2u, 0);
+		free(two);
+		free(one);
+	}
+
+	/* Regression 2: two pictures in one packet (p_cabac.h264 paired AUs) */
+	{
+		uint32_t n = 0;
+		uint8_t *buf = read_file(dir, "p_cabac.h264", &n);
+		if (!buf) {
+			fprintf(stderr, "FAIL p_cabac_2pic: cannot open in %s\n", dir);
+			return 1;
+		}
+		fail += run_stream_buf("p_cabac_2pic", buf, n, 1);
+		free(buf);
+	}
+
+	/* Regression 3: exercise single-image layered DPB (+ distinct output when supported) */
+	if (CTIL_N(medvk_test_set_mode)(1, 1) || CTIL_N(medvk_test_set_mode)(1, 0)) {
+		uint32_t n = 0;
+		uint8_t *buf = read_file(dir, "b_cabac.h264", &n);
+		if (!buf) {
+			fprintf(stderr, "FAIL b_cabac_layered: cannot open in %s\n", dir);
+			return 1;
+		}
+		fail += run_stream_buf("b_cabac_layered", buf, n, 0);
+		free(buf);
+		CTIL_N(medvk_test_set_mode)(0, 0);
+	}
+
 	if (fail) {
 		fprintf(stderr, "media_vkvideo: %d stream failures\n", fail);
 		return 1;
 	}
-	printf("PASS: media_vkvideo (all 12 streams 0-LSB bit-exact on live GPU, zero FFmpeg)\n");
+	printf("PASS: media_vkvideo (all 12 streams + b_cabac_x2 + p_cabac_2pic 0-LSB bit-exact on live GPU, zero FFmpeg)\n");
 	return 0;
 }

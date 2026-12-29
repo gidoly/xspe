@@ -140,13 +140,6 @@ struct ctil_media_state {
 	/* the copies made, by path then stream */
 	uint32_t copies[CTIL_MEDIA_PATHS][CTIL_MEDIA_MAX];
 	uint64_t copied[CTIL_MEDIA_PATHS][CTIL_MEDIA_MAX];
-	/* GPU-resident decoded picture surface (VK_KHR_video_decode_queue / future D3D12Video / VT):
-	 * 0 when CPU-only; presenter/VIC compute (vicgrv) can bind directly without CPU readback. */
-	uint64_t gpu_image[CTIL_MEDIA_MAX];
-	uint64_t gpu_view_y[CTIL_MEDIA_MAX];
-	uint64_t gpu_view_uv[CTIL_MEDIA_MAX];
-	uint64_t gpu_fence[CTIL_MEDIA_MAX];
-	uint8_t gpu_resident[CTIL_MEDIA_MAX];
 };
 extern struct ctil_media_state CTIL_N(media);
 

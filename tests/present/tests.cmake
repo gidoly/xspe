@@ -1829,6 +1829,7 @@ find_program(_vicgrv_dxc dxc)
 set(_vicgrv_in ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_DXIL}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_DXIL} ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp ${PROJECT_SOURCE_DIR}/src/core/grvcbfold.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp
     ${CMAKE_BINARY_DIR}/gen/grvspvpl.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp

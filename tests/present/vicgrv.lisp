@@ -58,12 +58,111 @@
          (b2 (if (= swap-rb 1) r b)))
     (logior b0 (ash g 8) (ash b2 16) #xFF000000)))
 
+(defvar *vic-ssbo* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *vic-frame* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *vic-banks* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun isel::grvrun-load (binding addr)
+  (declare (ignore binding))
+  (let ((w (ash addr -2)))
+    (if (< w (length *vic-ssbo*)) (aref *vic-ssbo* w) 0)))
+
+(defun isel::grvrun-store (binding addr val)
+  (declare (ignore binding))
+  (let ((w (ash addr -2)))
+    (when (< w (length *vic-ssbo*))
+      (setf (aref *vic-ssbo* w) (logand val #xFFFFFFFF))))
+  nil)
+
+(defun vic-ssbo-put-byte (base-word boff val)
+  (let* ((w (+ base-word (ash boff -2)))
+         (sh (* (logand boff 3) 8))
+         (mask (logxor #xFFFFFFFF (ash #xFF sh))))
+    (setf (aref *vic-ssbo* w)
+          (logior (logand (aref *vic-ssbo* w) mask) (ash (logand val #xFF) sh)))))
+
+(defun vic-run-case (name w h src-bh dst-bh flags)
+  (let* ((y-pitch (if (= src-bh 255) w 64))
+         (uv-pitch (if (= src-bh 255) w 64))
+         (dst-pitch (if (= dst-bh 255) (* w 4) 64))
+         (src-y-w 16)
+         (src-uv-w 512)
+         (dst-w 1024)
+         (bt709 (logand flags 1))
+         (full (logand (ash flags -1) 1))
+         (swap-rb (logand (ash flags -2) 1))
+         (swap-uv (logand (ash flags -3) 1)))
+    (dotimes (i (length *vic-ssbo*)) (setf (aref *vic-ssbo* i) 0))
+    ;; Populate NV12/NV21 input planes with varied Y/U/V samples
+    (dotimes (py h)
+      (dotimes (px w)
+        (let ((y8 (logand (+ 16 (* px 13) (* py 23)) #xFF)))
+          (vic-ssbo-put-byte src-y-w (vic-ref-gob-offset px py y-pitch src-bh) y8))))
+    (dotimes (cy (ash h -1))
+      (dotimes (cx (ash w -1))
+        (let* ((u8 (logand (+ 40 (* cx 29) (* cy 37)) #xFF))
+               (v8 (logand (+ 200 (- (* cx 19)) (* cy 31)) #xFF))
+               (c0 (if (= swap-uv 1) v8 u8))
+               (c1 (if (= swap-uv 1) u8 v8)))
+          (vic-ssbo-put-byte src-uv-w (vic-ref-gob-offset (* cx 2) cy uv-pitch src-bh) c0)
+          (vic-ssbo-put-byte src-uv-w (vic-ref-gob-offset (+ (* cx 2) 1) cy uv-pitch src-bh) c1))))
+    ;; Parameter block at binding 1 words 0..12
+    (setf (aref *vic-ssbo* 0) w
+          (aref *vic-ssbo* 1) h
+          (aref *vic-ssbo* 2) src-y-w
+          (aref *vic-ssbo* 3) src-uv-w
+          (aref *vic-ssbo* 4) dst-w
+          (aref *vic-ssbo* 5) y-pitch
+          (aref *vic-ssbo* 6) uv-pitch
+          (aref *vic-ssbo* 7) dst-pitch
+          (aref *vic-ssbo* 8) src-bh
+          (aref *vic-ssbo* 9) dst-bh
+          (aref *vic-ssbo* 10) flags
+          (aref *vic-ssbo* 11) (- (length *vic-ssbo*) 1)
+          (aref *vic-ssbo* 12) 0)
+    ;; Execute actual vicgrv-body RVSDG graph on CPU via grvrun-wave (local-x = 16 -> 2 waves/group)
+    ;; sxgrv.lisp: param 0 = byte offset of parameter block in binding 1; params 1..7 mirror words 0..6
+    (setf (aref *vic-frame* isel::+gf-ctl+) 255
+          (aref *vic-frame* (+ isel::+gf-ctl+ 1)) 255
+          (aref *vic-frame* isel::+gf-param+) 0)
+    (dotimes (k 7)
+      (setf (aref *vic-frame* (+ isel::+gf-param+ 1 k)) (aref *vic-ssbo* k)))
+    (let* ((total (* w h))
+           (ngroups (ash (+ total 15) -4)))
+      (dotimes (gx ngroups)
+        (vic-chk (format nil "~A wave0" name)
+                 (isel::grvrun-wave *vic-frame* *vic-banks* gx 0 0 0) 0)
+        (vic-chk (format nil "~A wave1" name)
+                 (isel::grvrun-wave *vic-frame* *vic-banks* gx 0 0 8) 0)))
+    ;; Compare every output pixel against src/lib/media/yuv.lisp Q16 reference
+    (let ((mismatches 0))
+      (dotimes (py h)
+        (dotimes (px w)
+          (let* ((y8 (logand (+ 16 (* px 13) (* py 23)) #xFF))
+                 (cx (ash px -1))
+                 (cy (ash py -1))
+                 (u8 (logand (+ 40 (* cx 29) (* cy 37)) #xFF))
+                 (v8 (logand (+ 200 (- (* cx 19)) (* cy 31)) #xFF))
+                 (want (vic-ref-yuv-pixel y8 u8 v8 bt709 full swap-rb))
+                 (dst-boff (vic-ref-gob-offset (* px 4) py dst-pitch dst-bh))
+                 (got (aref *vic-ssbo* (+ dst-w (ash dst-boff -2)))))
+            (unless (= got want)
+              (when (= mismatches 0)
+                (format t "FAIL ~A (~D,~D): got #x~8,'0X want #x~8,'0X~%" name px py got want))
+              (setq mismatches (+ mismatches 1))))))
+      (vic-chk (format nil "~A pixel-exact" name) mismatches 0))))
+
 (defun run-vicgrv-test ()
   (let ((out-dir *vicgrv-out-dir*))
-    ;; 1. Lower vicgrv-body through grvspv (SPIR-V)
+    ;; 1. Lower vicgrv-body through grvspv (SPIR-V) and execute the RVSDG graph via grvrun
     (setq isel::*grv-group-log2* 4 *sxg-group-y-log2* 0 *sx-image-io* 0)
     (let ((ok (vicgrv-body)))
       (vic-chk "spv vicgrv-body=1" ok 1)
+      (isel::grvrun-prepare)
+      (vic-run-case "grvrun bt601-lim-rgba-lin" 16 8 255 255 0)
+      (vic-run-case "grvrun bt709-full-bgra-lin" 16 8 255 255 7)
+      (vic-run-case "grvrun bt709-lim-nv21-lin" 16 8 255 255 9)
+      (vic-run-case "grvrun bt601-lim-rgba-gob" 16 8 1 1 0)
       (setq isel:*gs-harness* 0 isel:*gs-use-iface* 0
             isel:*gs-sb-set* 2 isel:*gs-sb-base* 0 isel:*gs-sb-readonly* 0
             isel:*gs-local-x* 16 isel:*gs-local-y* 1 isel:*gs-local-z* 1
@@ -89,23 +188,8 @@
           (vic-write-bytes (format nil "~A/vicgrv.dxo" out-dir)
                            (isa.dxil:dxm-out isel:*gd-m*) len))))
 
-    ;; 3. Verify reference YUV->RGB Q16 parity (BT.601/BT.709, limited/full, RGBA/BGRA) & GOB addressing
-    (vic-chk "bt601-lim black" (vic-ref-yuv-pixel 16 128 128 0 0 0) #xFF000000)
-    (vic-chk "bt601-lim white" (vic-ref-yuv-pixel 235 128 128 0 0 0) #xFFFFFFFF)
-    (vic-chk "bt709-full white" (vic-ref-yuv-pixel 255 128 128 1 1 0) #xFFFFFFFF)
-    (vic-chk "bt709-lim bgra swap"
-             (let ((rgba (vic-ref-yuv-pixel 128 90 200 1 0 0))
-                   (bgra (vic-ref-yuv-pixel 128 90 200 1 0 1)))
-               (and (= (ldb (byte 8 0) rgba) (ldb (byte 8 16) bgra))
-                    (= (ldb (byte 8 8) rgba) (ldb (byte 8 8) bgra))
-                    (= (ldb (byte 8 16) rgba) (ldb (byte 8 0) bgra))))
-             t)
-    (vic-chk "gob linear vs bl"
-             (and (= (vic-ref-gob-offset 12 5 256 255) (+ (* 5 256) 12))
-                  (= (logand (vic-ref-gob-offset 12 5 256 1) 3) 0))
-             t)
     (when (> *vicgrv-fail* 0)
       (error "present_vicgrv: ~D failures" *vicgrv-fail*))
-    (format t "PASS: present_vicgrv (grvspv + grvdxil + BT.601/BT.709 + GOB)~%")))
+    (format t "PASS: present_vicgrv (grvrun CPU execution + grvspv + grvdxil + BT.601/BT.709 + GOB)~%")))
 
 (run-vicgrv-test)
