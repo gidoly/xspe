@@ -79,9 +79,11 @@
   (if (= *sched-stop-slot* 0) *thr-current* (- *sched-stop-slot* 1)))
 
 (defun sched-reset ()
+  (dotimes (i thread-max)
+    (setf (aref *thr-core-grant* i) 255))
   (setq *sched-stop* 0 *sched-stop-slot* 0 *sched-ran* 0 *sched-stamp* 0 *sched-last* thread-max *sched-idle* 0
         *sched-world-stop* 0 *sched-unlocked* 0 *sched-main-unlocked* 0 *sched-spawn-pending* 1 *thr-ready-dirty* 1
-        *sched-in* sched-in-none *sched-inside* 0)
+        *sched-yield-any* 0 *sched-in* sched-in-none *sched-inside* 0)
   (sched-conc-reset))
 
 ;;; ---- deadlines ------------------------------------------------------------------------------
@@ -138,7 +140,7 @@
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) budget))
   (let ((n 0) (ran 1))
     (declare (type (unsigned-byte 64) n ran))
-    (setq *thr-current* slot *sched-last* slot *sched-switch* 0 *sched-stamp* (+ *sched-stamp* 1))
+    (setq *thr-current* slot *sched-last* slot *sched-switch* 0 *sched-yield-any* 0 *sched-stamp* (+ *sched-stamp* 1))
     (setf (aref *thr-stamp* slot) *sched-stamp*)
     (when (= (aref *thr-fresh* slot) 1)
       (setf (aref *thr-fresh* slot) 0)

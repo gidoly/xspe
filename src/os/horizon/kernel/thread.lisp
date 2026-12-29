@@ -1147,9 +1147,12 @@
 ;; each ends the slice, and the pick runs the least recently run thread
 (defsvc sleep-thread
   (cond ((> ns 0) (sched-block *thr-current* wait-sleep 0 (ns-usec ns)))
-        ((or (= ns 0) (= ns -1) (= ns -2))
+        ((= ns 0)
          (unless (and (sched-host-mode-p) (= *thr-ready-dirty* 0) (thread-sole-ready-p *thr-current*))
-           (setq *sched-switch* 1)))))
+           (setq *sched-switch* 1)))
+        ((or (= ns -1) (= ns -2))
+         (unless (and (sched-host-mode-p) (= *thr-ready-dirty* 0) (thread-sole-ready-p *thr-current*))
+           (setq *sched-switch* 1 *sched-yield-any* 1)))))
 
 (defsvc get-thread-priority
   (let ((slot (thread-handle thread-handle)))

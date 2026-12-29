@@ -64,7 +64,7 @@
          (type (simple-array (signed-byte 32) (256)) *thr-prio*)
          (type (unsigned-byte 32) *thr-current*)
          (type (unsigned-byte 64) *sched-seq*)
-         (type (unsigned-byte 8) *sched-switch*))
+         (type (unsigned-byte 8) *sched-switch* *sched-yield-any*))
 
 (declaim (type (simple-array (unsigned-byte 8) (24)) *unit-host* *unit-running* *unit-parked* *unit-worker*)
          (type (unsigned-byte 32) *unit-active* *unit-shared-mask*))
@@ -90,7 +90,8 @@
          (type (simple-array (unsigned-byte 64) (4)) *thr-core-wait* *thr-waiting-bits* *thr-ready-bits* *thr-marked-bits*)
          (type (simple-array (unsigned-byte 64) (6)) *sched-stop-parked-mask* *sched-world-parked-mask*)
          (type (simple-array (unsigned-byte 64) (256)) *thr-wait-buckets*)
-         (type (simple-array (signed-byte 32) (256)) *thr-held-core*))
+         (type (simple-array (signed-byte 32) (256)) *thr-held-core*)
+         (type (simple-array (unsigned-byte 8) (256)) *thr-core-grant*))
 (defparameter *sched-world-stop* 0 "1: one host thread runs alone; the others park at their safe points")
 (defparameter *sched-world-who* 0 "that thread's who")
 (defparameter *sched-unlocked* 0 "the host threads running guest or unit code now, the lock let go")
@@ -115,6 +116,10 @@
   "64-bucket x 4-word conservative bitmask index of waiting threads keyed by (sched-wait-bucket kind obj).")
 (defparameter *thr-held-core* (make-array 256 :element-type '(signed-byte 32) :initial-element -1)
   "Virtual guest core currently held by each slot in host mode (-1 when none).")
+(defparameter *thr-core-grant* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 255)
+  "Virtual guest core directly handed off to each slot in host mode (255 when none).")
+(defparameter *sched-yield-any* 0
+  "1: current thread explicitly yielded to any ready waiter (including lower priority).")
 
 ;; a call run without the machine lock (the weak-locks switch; host.lisp, sched-host-weak), by slot, each
 ;; element its own host thread's: 0 no such call, 1 the thread is in one and has not taken the lock, 2 it took
@@ -232,7 +237,8 @@
                           *thr-wait-start* *unit-host* *unit-running* *unit-parked* *unit-worker* *unit-active* *unit-shared-mask*
                           *sched-host-threads*
                           *sched-world-stop* *sched-world-who* *sched-unlocked* *sched-main-unlocked* *sched-spawn-pending* *clock-host0*
-                          *sched-core-busy* *sched-core-turn* *thr-core-wait* *thr-held-core*
+                          *sched-core-busy* *sched-core-turn* *thr-core-wait* *thr-held-core* *thr-core-grant*
+                          *sched-yield-any*
                           *sched-stop-parked-mask* *sched-world-parked-mask*
                           *sched-quantum* *sched-stop* *sched-ran* *sched-idle* *sched-dump* *sched-until*
                           *sched-conc-table* *sched-conc-state* *sched-conc-calibrated* *sched-conc-deterministic*
@@ -266,7 +272,7 @@
           (aref *thr-mark* i) 0 (aref *thr-wobj* i) 0 (aref *thr-deadline* i) no-deadline
           (aref *thr-seq* i) 0 (aref *thr-stamp* i) 0 (aref *thr-warg0* i) 0
           (aref *thr-warg1* i) 0 (aref *thr-warg2* i) 0 (aref *thr-prio* i) 0
-          (aref *thr-core* i) 0 (aref *thr-mask* i) 0 (aref *thr-held-core* i) -1
+          (aref *thr-core* i) 0 (aref *thr-mask* i) 0 (aref *thr-held-core* i) -1 (aref *thr-core-grant* i) 255
           (aref *thr-wait-start* i) 0 (aref *thr-weak-ok* i) 0 (aref *thr-conc-weak* i) 1))
   (setq *sched-world-stop* 0)
   (when host-p
@@ -299,7 +305,7 @@
   (dotimes (u unit-max)
     (setf (aref *unit-worker* u) (ldb (byte 8 0) u)))
   (setq *unit-active* 0 *unit-shared-mask* 0
-        *thr-current* 0 *sched-seq* 0 *sched-switch* 0 *sched-core-busy* 0 *sched-core-turn* 0
+        *thr-current* 0 *sched-seq* 0 *sched-switch* 0 *sched-yield-any* 0 *sched-core-busy* 0 *sched-core-turn* 0
         *sched-spawn-pending* 1 *thr-ready-dirty* 0)
   nil)
 

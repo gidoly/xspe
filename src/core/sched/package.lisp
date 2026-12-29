@@ -18,7 +18,7 @@
     #:*thr-stamp* #:*thr-warg0* #:*thr-warg1* #:*thr-warg2* #:*thr-prio* #:*thr-core* #:*thr-mask*
     #:*thr-host* #:*thr-current* #:*thr-waiting-bits* #:*thr-ready-bits* #:*thr-ready-dirty* #:*thr-marked-bits*
     #:*thr-wait-buckets*
-    #:*sched-seq* #:*sched-switch* #:sched-threads-reset
+    #:*sched-seq* #:*sched-switch* #:*sched-yield-any* #:sched-threads-reset
     #:unit-max #:*unit-host* #:*unit-running* #:*unit-parked* #:*unit-worker* #:*unit-active* #:*unit-shared-mask*
     ;; the clock (table.lisp)
     #:*sched-steps* #:*clock-skip-steps* #:*clock-ipus* #:clock-steps #:clock-now #:clock-now-up #:clock-ticks
@@ -45,7 +45,7 @@
     #:*sched-until* #:sched-stop-thread #:sched-reset #:sched-expire #:sched-next-deadline #:sched-budget #:sched-slice
     #:sched-loop #:sched-wait-inside #:*sched-in* #:*sched-inside* #:sched-in-code #:sched-in-call
     #:sched-host-mode-p #:sched-host-set #:*sched-host* #:sched-unit-wake #:sched-unit-locked #:sched-stop-world
-    #:sched-resume-world #:*thr-held-core* #:sched-host-core-waiters-p #:sched-host-core-keep-p #:sched-host-quantum #:sched-host-spawn #:sched-host-spawn-unlocked
+    #:sched-resume-world #:*thr-held-core* #:*thr-core-grant* #:sched-host-core-waiters-p #:sched-host-core-keep-p #:sched-host-quantum #:sched-host-spawn #:sched-host-spawn-unlocked
     #:*sched-spawn-pending* #:sched-spawn-arm #:sched-host-start-needed-p #:sched-ready-p
     #:sched-host-need-yield-p #:sched-host-unlock-step #:sched-host-relock-step #:sched-host-yield-wait
     #:sched-host-wait-multi

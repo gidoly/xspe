@@ -110,18 +110,19 @@
 (defhook os-sleep-thread "_ZN2nn2os11SleepThreadENS_8TimeSpanE"
   :family os-sync :ret :void :args ((ns :i64))
   (cond ((> ns 0) (hook-block cpu wait-sleep 0 (ns-usec ns)))
-        ((or (= ns 0) (= ns -1) (= ns -2)) (setq *sched-switch* 1))))
+        ((= ns 0) (setq *sched-switch* 1))
+        ((or (= ns -1) (= ns -2)) (setq *sched-switch* 1 *sched-yield-any* 1))))
 
 (defhook os-sleep-thread "_ZN2nn2os6detail26TimeoutHelperImplByHorizon5SleepENS_8TimeSpanE"
   :family os-sync :ret :void :args ((ns :i64)))
 
 (defhook os-yield-thread "_ZN2nn2os11YieldThreadEv"
   :family os-sync :ret :void :args ()
-  (setq *sched-switch* 1))
+  (setq *sched-switch* 1 *sched-yield-any* 1))
 
 (defhook os-yield-impl "_ZN2nn2os6detail26ThreadManagerImplByHorizon11YieldThreadEv"
   :family os-sync :ret :void :args ((self :addr))
-  (setq *sched-switch* 1))
+  (setq *sched-switch* 1 *sched-yield-any* 1))
 
 ;;; ---- InternalCriticalSection ------------------------------------------------------------------------------------
 
