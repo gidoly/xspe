@@ -34,6 +34,13 @@ xspe_validation_test(NAME dxil_vs_svpos_val TOOLS DXC DXILVAL DXIL_DLL
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dxil_vs_svpos
         -P ${dxil_dir}/vssvposval.cmake)
 
+xspe_validation_test(NAME dxil_ps_nonvar_val TOOLS DXC DXILVAL DXIL_DLL
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/dxil_emit_val.rsp -DDXC=${XSPE_DXC}
+        -DDXILVAL=${dxil_val_target} -DDXIL_DLL=${dxil_dll_path}
+        "-DINPUT=${XSPE_CORE};${XSPE_DXIL};${dxil_dir}/ps_nonvar.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dxil_ps_nonvar
+        -P ${dxil_dir}/psnonvarval.cmake)
+
 xspe_validation_test(NAME dxil_psv0_val TOOLS DXILVAL DXIL_DLL
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/dxil_emit_val.rsp
         -DDXILVAL=${dxil_val_target} -DDXIL_DLL=${dxil_dll_path}
