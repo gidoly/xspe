@@ -122,6 +122,7 @@
             *rec-blk-known* *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi* *rec-blk-key-past*
             *rec-blk-region* *rec-reg-secondary* *rec-reg-cell-imm* *rec-reg-exit-n* *rec-reg-exit-t0* *rec-reg-exit-t1*
             *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*
+            *rec-blk-dual-direct* *rec-cell-imm2* *rec-blk-direct-jmp2* *rec-blk-direct-miss2* *rec-blk-direct-cmp2*
             *rec-loop-body* *rec-blk-self-loop* *rec-blk-inline-flush* *rec-blk-host-addr*
             *rec-sl-reg* *rec-sl-max-cost*
             *rec-blk-loop-dirty* *rec-blk-loop-vdirty*
@@ -355,12 +356,13 @@
 ;; Thread-local outputs of lock-free block compilation, consumed by commit under rec-lock
 (declaim (type u32 *rec-blk-n* *rec-blk-entry* *rec-comp-native* *rec-comp-fallback* *rec-loop-body*
                    *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*
+                   *rec-cell-imm2* *rec-blk-direct-jmp2* *rec-blk-direct-miss2* *rec-blk-direct-cmp2*
                    *rec-reg-cell-imm* *rec-blk-host-addr* *rec-blk-tr-span* *rec-sl-max-cost* *rec-blk-loop-vdirty*
                    *rec-blk-key-past*)
          (type u64 *rec-blk-mask* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi* *rec-self-loops*
-                   *rec-reg-exit-t0* *rec-reg-exit-t1* *rec-regions* *rec-traces* *rec-blk-loop-dirty*)
+                   *rec-reg-exit-t0* *rec-reg-exit-t1* *rec-regions* *rec-traces* *rec-dual-directs* *rec-blk-loop-dirty*)
          (type u8 *rec-blk-hook* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-image* *rec-blk-idiom*
-                  *rec-blk-known* *rec-blk-exit-n* *rec-blk-self-loop* *rec-blk-inline-flush*
+                  *rec-blk-known* *rec-blk-dual-direct* *rec-blk-exit-n* *rec-blk-self-loop* *rec-blk-inline-flush*
                   *rec-blk-region* *rec-reg-secondary* *rec-reg-exit-n* *rec-blk-trace* *rec-sl-reg*)
          (type (simple-array u64 (64)) *rec-tr-pc* *rec-tr-word*)
          (type (simple-array u8 (64)) *rec-tr-kind* *rec-tr-first-snap*)
@@ -469,8 +471,23 @@
   "offset of imm8 byte in cmp dword [rcx+4], imm8 for a direct-jmp known-PC exit")
 (defparameter *rec-last-direct-jmp* +code-full+
   "region byte offset of the most recently committed direct E9 jmp rel32, or +code-full+ for none")
+(defparameter *rec-blk-dual-direct* 0
+  "1 when the compiled block's 2-target conditional exit uses two direct-jmp known-PC cells (cell and cell+1)")
+(defparameter *rec-cell-imm2* 0
+  "offset in *rec-code* of Arm 1's link-cell immediate for a dual-direct conditional exit")
+(defparameter *rec-blk-direct-jmp2* +code-full+
+  "offset of Arm 1's direct E9 jmp rel32 in *rec-code* for a dual-direct exit, or +code-full+ for none")
+(defparameter *rec-blk-direct-miss2* 0
+  "offset of Arm 1's inline miss handler in *rec-code* for a dual-direct exit")
+(defparameter *rec-blk-direct-cmp2* +code-full+
+  "offset of Arm 1's imm8 byte in cmp dword [rcx+4], imm8 for a dual-direct exit")
+(defparameter *rec-dual-directs* 0
+  "total blocks committed with dual-exit direct-jmp conditional chaining")
 
-(declaim (notinline rec-link-chain-off rec-link-budget-imm8-p rec-cell-imm-bytes))
+(declaim (notinline rec-link-chain-off rec-link-budget-imm8-p rec-cell-imm-bytes rec-aot-cache-recording-p))
+(defun rec-aot-cache-recording-p ()
+  "true while recording pure-native blocks into the XSAC v3 on-disk AOT cache (overridden by block.lisp)"
+  nil)
 (defun rec-cell-imm-bytes ()
   "byte width of the link-cell immediate sequence rewritten by rec-cell-repatch-at"
   (rec-word-bytes))
@@ -481,16 +498,25 @@
   "true when link budgets are bounded by +rec-max-insns+ (<= 127); nil for cycle-costed guests"
   t)
 (defun rec-link-commit-direct (cell at)
-  "register any direct-jmp known-PC exit emitted for CELL in the block committed at AT"
+  "register any direct-jmp known-PC exit(s) emitted for CELL (and CELL+1 when dual-direct) at AT"
   (declare (type u32 cell at))
-  (when (and (/= *rec-blk-direct-jmp* +code-full+) (/= cell +code-full+))
-    (let ((joff (+ at *rec-blk-direct-jmp*)))
-      (declare (type u32 joff))
-      (setq *rec-last-direct-jmp* joff)
-      (host-code-link-jmp cell joff (+ at *rec-blk-direct-miss*)
-                          (if (= *rec-blk-direct-cmp* +code-full+) +code-full+ (+ at *rec-blk-direct-cmp*))
-                          (rec-link-chain-off) +rec-max-insns+)))
-  (setq *rec-blk-direct-jmp* +code-full+ *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+)
+  (when (/= cell +code-full+)
+    (when (/= *rec-blk-direct-jmp* +code-full+)
+      (let ((joff (+ at *rec-blk-direct-jmp*)))
+        (declare (type u32 joff))
+        (setq *rec-last-direct-jmp* joff)
+        (host-code-link-jmp cell joff (+ at *rec-blk-direct-miss*)
+                            (if (= *rec-blk-direct-cmp* +code-full+) +code-full+ (+ at *rec-blk-direct-cmp*))
+                            (rec-link-chain-off) +rec-max-insns+)))
+    (when (and (= *rec-blk-dual-direct* 1) (/= *rec-blk-direct-jmp2* +code-full+))
+      (let ((joff2 (+ at *rec-blk-direct-jmp2*)))
+        (declare (type u32 joff2))
+        (setq *rec-last-direct-jmp* joff2)
+        (host-code-link-jmp (+ cell 1) joff2 (+ at *rec-blk-direct-miss2*)
+                            (if (= *rec-blk-direct-cmp2* +code-full+) +code-full+ (+ at *rec-blk-direct-cmp2*))
+                            (rec-link-chain-off) +rec-max-insns+))))
+  (setq *rec-blk-direct-jmp* +code-full+ *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+
+        *rec-blk-direct-jmp2* +code-full+ *rec-blk-direct-miss2* 0 *rec-blk-direct-cmp2* +code-full+)
   nil)
 
 (declaim (notinline rec-probe-stub-ensure rec-probe-stub-ensure-locked
@@ -1765,8 +1791,9 @@
         *rec-scold-n* 0 *rec-tcold-n* 0 *rec-fp-cur-word* *rec-fp-chain-word* *rec-pc-preloaded* 0
         *rec-br-capture* #xFFFFFFFF *rec-br-kept* 0 *rec-cell-imm* 0
         *rec-exit-probes* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
-        *rec-blk-known* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0
+        *rec-blk-known* 0 *rec-blk-dual-direct* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0
         *rec-blk-direct-jmp* +code-full+ *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+
+        *rec-cell-imm2* 0 *rec-blk-direct-jmp2* +code-full+ *rec-blk-direct-miss2* 0 *rec-blk-direct-cmp2* +code-full+
         *rec-last-const-gpr* #xFFFF *rec-last-const-val* 0 *rec-pred-uncond* 1
         *rec-store-end* 0 *rec-store-dead* 0
         *rec-blk-hook* 0 *rec-loop-body* 0 *rec-blk-self-loop* 0 *rec-blk-inline-flush* 0
@@ -2025,6 +2052,64 @@
         (when (and (not done) (= *rec-npc-set* 0))
           (rec-note-exit-1 pc))
         (setq *rec-exit-varies* (if (or done (= *rec-npc-set* 1)) 1 0))
+        ;; Dual-exit direct-jmp chaining for 2-target conditional branches (same upper-32 4 GiB segment):
+        ;; splits npc into lo (cell) vs hi (cell+1) via rec-emit-npc-ge-u32, eliminating rec-copy-npc-to-pc,
+        ;; PC reload STLF stall, link-cell key/len loads, and indirect jmp rax.
+        ,@(unless (rec-i386-p)
+            '((when (and (= *rec-chain* 1) (= *rec-aot* 0) (not (rec-aot-cache-recording-p))
+                         (not done) (= *rec-npc-set* 1)
+                         (/= *rec-cell-now* +code-full+)
+                         (= *rec-exit-ntargets* 2)
+                         (/= *rec-exit-target0* *rec-exit-target1*)
+                         (= (ash *rec-exit-target0* -32) (ash *rec-exit-target1* -32))
+                         (= *rec-reg-secondary* 0) (= *rec-link-known* 0)
+                         (= *rec-cell-per-inst* 0) (< *rec-chain-guard* 0)
+                         (= *rec-link-ways* 2)
+                         (rec-diamond-host-p) (rec-link-pc-only-p) (rec-link-budget-imm8-p))
+                (let* ((t0 *rec-exit-target0*)
+                       (t1 *rec-exit-target1*)
+                       (lo (if (< t0 t1) t0 t1))
+                       (hi (if (< t0 t1) t1 t0))
+                       (c0 *rec-cell-now*)
+                       (br 0)
+                       (cimm0 0) (djmp0 +code-full+) (dmiss0 0) (dcmp0 +code-full+))
+                  (declare (type u64 t0 t1 lo hi)
+                           (type u32 c0 br cimm0 djmp0 dmiss0 dcmp0))
+                  (rec-fp-restore-chain)
+                  (setq br (rec-emit-npc-ge-u32 (wrap 32 hi)))
+                  ;; Arm 0 (npc == lo -> cell)
+                  (rec-store-pc (rec-pc-off) lo)
+                  (setq *rec-link-known* 1 *rec-blk-known* 1)
+                  (rec-emit-link n cost)
+                  (setq cimm0 *rec-cell-imm*
+                        djmp0 *rec-blk-direct-jmp*
+                        dmiss0 *rec-blk-direct-miss*
+                        dcmp0 *rec-blk-direct-cmp*)
+                  ;; Arm 1 (npc == hi -> cell + 1)
+                  (rec-patch-rel32 br)
+                  (rec-store-pc (rec-pc-off) hi)
+                  (setq *rec-cell-now* (if (= c0 +code-full+) +code-full+ (+ c0 1))
+                        *rec-cell-imm* 0
+                        *rec-blk-direct-jmp* +code-full+
+                        *rec-blk-direct-miss* 0
+                        *rec-blk-direct-cmp* +code-full+)
+                  (rec-emit-link n cost)
+                  (setq *rec-cell-imm2* *rec-cell-imm*
+                        *rec-blk-direct-jmp2* *rec-blk-direct-jmp*
+                        *rec-blk-direct-miss2* *rec-blk-direct-miss*
+                        *rec-blk-direct-cmp2* *rec-blk-direct-cmp*
+                        *rec-cell-now* c0
+                        *rec-cell-imm* cimm0
+                        *rec-blk-direct-jmp* djmp0
+                        *rec-blk-direct-miss* dmiss0
+                        *rec-blk-direct-cmp* dcmp0
+                        *rec-link-known* 0
+                        *rec-blk-known* 0
+                        *rec-blk-dual-direct* 1
+                        *rec-blk-exit-n* 2
+                        *rec-blk-exit-t0* lo
+                        *rec-blk-exit-t1* hi))
+                (return-from rec-emit-end-exit nil))))
         (cond (done nil)
               ((and (= *rec-npc-set* 0) (rec-aot-frame-pc-p pc)) nil)
               ((and (= *rec-npc-set* 1) (= *rec-exit-ntargets* 1))
@@ -2550,10 +2635,13 @@
   "host-neutral direct-link cell repatch and table probe stub helpers shared across emit{x86,a64,rv64,ppc}.lisp"
   `(progn
      (defun rec-cell-repatch (cell)
-       "rewrite the current block's link cell address to CELL"
+       "rewrite the current block's link cell address(es) to CELL (and CELL+1 when dual-direct)"
        (declare (type u32 cell))
-       (when (and (> *rec-cell-imm* 0) (/= cell +code-full+))
-         (rec-cell-repatch-at *rec-cell-imm* cell)))
+       (when (/= cell +code-full+)
+         (when (> *rec-cell-imm* 0)
+           (rec-cell-repatch-at *rec-cell-imm* cell))
+         (when (and (= *rec-blk-dual-direct* 1) (> *rec-cell-imm2* 0))
+           (rec-cell-repatch-at *rec-cell-imm2* (+ cell 1)))))
 
      ,@(when write-from-at
          `((defun rec-probe-stub-write ()

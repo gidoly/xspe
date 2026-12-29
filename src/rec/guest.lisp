@@ -1553,7 +1553,8 @@
                   (declare (type u32 cell ,@(when dv-exit '(dv-cell))
                                  ,@(when (and chain (not local) (not (rec-i386-p))) '(reg-cell))))
                   ,@(when (and chain (not local) (not (rec-i386-p)))
-                      '((when (and (= *rec-blk-need-cell* 1) (= *rec-blk-known* 1))
+                      '((when (and (= *rec-blk-need-cell* 1)
+                                   (or (= *rec-blk-known* 1) (= *rec-blk-dual-direct* 1)))
                           (setq *rec-cells-once* 1))))
                   ,@(when dv-exit
                       `((when (= *rec-blk-devirt* 1)
@@ -1581,6 +1582,7 @@
                                    (= *rec-comp-fallback* 0) (= *rec-tcold-n* 0)
                                    (= *rec-exit-probes* 0) (= *rec-space-cold-on* 0)
                                    (= *rec-blk-devirt* 0) (= *rec-blk-image* 0) (= *rec-blk-idiom* 0)
+                                   (= *rec-blk-dual-direct* 0)
                                    (= *rec-call-hook-on* 0) (= *rec-blk-key-hi* 0)
                                    (rec-link-pc-only-p))
                           (rec-aot-cache-record pc *rec-blk-n* *rec-blk-entry* *rec-blk-mask*
@@ -1602,7 +1604,7 @@
                         `((when (and (/= slot +rec-no-room+) (= *rec-blk-need-cell* 1) (> *rec-blk-exit-n* 0))
                             (rec-prelink-static cell *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*
                                                 ,(if (rec-i386-p) 1 '(if (= *rec-blk-known* 1) 1 2))
-                                                ,(if prelink-attach 1 0) ,@(and mode '(*rec-blk-key-hi*))))
+                                                ,(if prelink-attach 1 0) ,(if mode '*rec-blk-key-hi* 0) *rec-blk-dual-direct*))
                           ,@(unless (rec-i386-p)
                               `((when (and (/= slot +rec-no-room+) (= *rec-blk-region* 1) (/= reg-cell +code-full+) (> *rec-reg-exit-n* 0))
                                   (rec-prelink-static reg-cell *rec-reg-exit-n* *rec-reg-exit-t0* *rec-reg-exit-t1*
@@ -1620,6 +1622,8 @@
                       (setq *rec-self-loops* (+ *rec-self-loops* 1)))
                     (when (and (/= slot +rec-no-room+) (= *rec-blk-trace* 1))
                       (setq *rec-traces* (+ *rec-traces* 1)))
+                    (when (and (/= slot +rec-no-room+) (= *rec-blk-dual-direct* 1))
+                      (setq *rec-dual-directs* (+ *rec-dual-directs* 1)))
                     slot)))
               (defun ,translate ,args
                 "translate the block at PC -> its slot"

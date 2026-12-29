@@ -1373,6 +1373,7 @@
         (setq *rec-cell-now* (if (= cell +code-full+) 0 cell) *rec-native-before* (logcount mask) *rec-blk-hook* first-hook)
         (rec-emit-end at n end-pc (rec-chain-cost pc n)))
       (when (and (= *rec-chain* 1) (/= cell +code-full+))
+        (when (= *rec-blk-dual-direct* 1) (setq *rec-cells-once* 1))
         (host-code-link-probe-set cell *rec-exit-probes*))
       (rec-prefix-stubs)
       ;; one thread: a block that does not fit drops the others, and goes in; a linking one takes a cell again,
@@ -1382,16 +1383,18 @@
           (rec-reset-for (rec-full-cause *rec-pos* 0))
           (when (= *rec-chain* 1)
             (setq cell (if (or (= *rec-blk-known* 1) (/= *rec-link-ways* 2)) (rec-new-cell) (rec-new-cell-pair)))
-            (when (= *rec-blk-known* 1) (setq *rec-cells-once* 1))
+            (when (or (= *rec-blk-known* 1) (= *rec-blk-dual-direct* 1)) (setq *rec-cells-once* 1))
             (when (/= cell +code-full+)
               (rec-cell-repatch cell)
               (host-code-link-probe-set cell *rec-exit-probes*)))
           (setq slot (rec-commit-block key n entry mask cell)))
         (when (and (/= slot +rec-no-room+) (= *rec-chain* 1) (rec-link-probe-p) (> *rec-blk-exit-n* 0))
           (rec-prelink-static cell *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*
-                              (if (= *rec-blk-known* 1) 1 *rec-link-ways*) 1 *rec-blk-key-hi*))
+                              (if (= *rec-blk-known* 1) 1 *rec-link-ways*) 1 *rec-blk-key-hi* *rec-blk-dual-direct*))
         (when (and (/= slot +rec-no-room+) (= *rec-blk-self-loop* 1))
           (setq *rec-self-loops* (+ *rec-self-loops* 1)))
+        (when (and (/= slot +rec-no-room+) (= *rec-blk-dual-direct* 1))
+          (setq *rec-dual-directs* (+ *rec-dual-directs* 1)))
         slot))))
 
 (defun rec-count-run (slot n)
@@ -1546,12 +1549,13 @@
       (setq *rec-prelink-qn* (+ i 1))))
   nil)
 
-(defun rec-prelink-static (cell ntargets t0 t1 ways attach &optional (key-hi 0))
+(defun rec-prelink-static (cell ntargets t0 t1 ways attach &optional (key-hi 0) (ordered 0))
   "pre-link static exit target(s) already present in block.lisp's table at commit time (under rec-lock).
    KEY-HI carries any upper 32-bit mode key bits for the table lookup while binding bare PCs T0/T1 in the cell.
-   For 2-target exits with WAYS = 2, if only one target is compiled yet, place it in Way 0 so Way 0 is
-   never left empty while Way 1 holds a block"
-  (declare (type u32 cell) (type u8 ntargets ways attach) (type u64 t0 t1 key-hi))
+   When ORDERED = 1 (dual-exit direct-jmp), T0 is bound strictly to CELL and T1 strictly to CELL+1.
+   Otherwise for 2-target exits with WAYS = 2, if only one target is compiled yet, place it in Way 0 so
+   Way 0 is never left empty while Way 1 holds a block"
+  (declare (type u32 cell) (type u8 ntargets ways attach ordered) (type u64 t0 t1 key-hi))
   (cond
     ((= ntargets 1)
      (unless (= t0 0)
@@ -1560,6 +1564,19 @@
          (if (/= s0 +code-full+)
              (rec-prelink-bind cell s0 t0 attach)
              (rec-prelink-enqueue cell 1 t0 0 1 attach key-hi)))))
+    ((and (= ntargets 2) (= ordered 1))
+     (unless (= t0 0)
+       (let ((s0 (rec-prelink-slot (rec-key-beside key-hi t0))))
+         (declare (type u32 s0))
+         (if (/= s0 +code-full+)
+             (rec-prelink-bind cell s0 t0 attach)
+             (rec-prelink-enqueue cell 1 t0 0 1 attach key-hi))))
+     (when (and (= ways 2) (/= t1 0))
+       (let ((s1 (rec-prelink-slot (rec-key-beside key-hi t1))))
+         (declare (type u32 s1))
+         (if (/= s1 +code-full+)
+             (rec-prelink-bind (+ cell 1) s1 t1 attach)
+             (rec-prelink-enqueue (+ cell 1) 1 t1 0 1 attach key-hi)))))
     ((= ntargets 2)
      (let ((s0 (if (= t0 0) +code-full+ (rec-prelink-slot (rec-key-beside key-hi t0))))
            (s1 (if (= t1 0) +code-full+ (rec-prelink-slot (rec-key-beside key-hi t1)))))
@@ -1665,6 +1682,9 @@
 (defparameter *rec-aot-khi* 0 "base key-hi for the current recording session")
 (defparameter *rec-aot-cache-kit-override* 0 "nonzero overrides rec-aot-disk-kit for tests")
 (defparameter *rec-aot-cache-rec* 0 "1 only during single-threaded pre-translation cache-miss recording")
+(defun rec-aot-cache-recording-p ()
+  "true while recording pure-native blocks into the XSAC v3 on-disk AOT cache"
+  (= *rec-aot-cache-rec* 1))
 (defparameter *rec-aot-cache-enabled* 1 "1 to enable persistent on-disk guest AOT code cache")
 (defparameter *rec-aot-cache-loaded* 0 "total blocks restored from persistent on-disk AOT cache")
 (defparameter *rec-aot-cache-saved* 0 "total blocks saved to persistent on-disk AOT cache")
@@ -1859,7 +1879,12 @@
                 (setq *rec-pos* clen
                       *rec-blk-direct-jmp* djmp
                       *rec-blk-direct-miss* dmiss
-                      *rec-blk-direct-cmp* dcmp)
+                      *rec-blk-direct-cmp* dcmp
+                      *rec-blk-dual-direct* 0
+                      *rec-cell-imm2* 0
+                      *rec-blk-direct-jmp2* +code-full+
+                      *rec-blk-direct-miss2* 0
+                      *rec-blk-direct-cmp2* +code-full+)
                 (when (= need-cell 1)
                   (when (= known 1) (setq *rec-cells-once* 1))
                   (setq *rec-cell-imm* cell-imm)
@@ -1868,7 +1893,9 @@
                 (let ((slot (rec-commit-region key n entry mask cell hook)))
                   (declare (type u32 slot))
                   (when (= slot +rec-no-room+)
-                    (setq *rec-blk-direct-jmp* +code-full+ *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+))
+                    (setq *rec-blk-direct-jmp* +code-full+ *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+
+                          *rec-blk-dual-direct* 0 *rec-cell-imm2* 0
+                          *rec-blk-direct-jmp2* +code-full+ *rec-blk-direct-miss2* 0 *rec-blk-direct-cmp2* +code-full+))
                   (when (and (/= slot +rec-no-room+) (= need-cell 1) (> exit-n 0))
                     (rec-prelink-static cell exit-n exit-t0 exit-t1 ways attach 0))
                   (when (/= slot +rec-no-room+)
