@@ -315,6 +315,10 @@
     #:texrepackgrv-close #:texrepackgrv-reset #:texrepackgrv-pipeline-of
     #:present-gpu-texrepack #:present-gpu-texrepack-buf #:*present-texrepack-gpu-dispatches*
     #:host-vkp-copy-image-to-upload #:host-vkp-copy-ssbo-to-upload
+    ;; shared core:grv GPU-first DMA compute shader (dmagrv.lisp, detile.lisp)
+    #:+dma-mode-pitch2d+ #:+dma-mode-bl2bl+ #:+dma-mode-fill-lin+ #:+dma-mode-fill-bl+
+    #:+dma-hdr-words+ #:+dma-hdr-bytes+
+    #:dmagrv-body #:dmagrv-close #:dmagrv-reset #:present-dmagrv-dispatch-ssbo #:*present-dmagrv-dispatches*
     #:pvr-hits #:pvr-misses
     ;; envshade data & vertex staging (envshade.lisp, vkgfx.lisp)
     #:present-env-stage-data #:present-env-upload-vertices #:present-env-vertex-input

@@ -258,7 +258,8 @@
 
 (declaim (notinline present-pair-reset idxrepack-close idxrepack-reset vicgrv-close vicgrv-reset
                     rtwbgrv-close rtwbgrv-reset
-                    texrepackgrv-close texrepackgrv-reset))
+                    texrepackgrv-close texrepackgrv-reset
+                    dmagrv-close dmagrv-reset))
 (defun present-open (width height mode)
   "Open the device and a WIDTH x HEIGHT window (MODE 1), an offscreen image
    (2), or whichever the platform has (0) -> 0, or a negative error; MODE's
@@ -336,6 +337,7 @@
     (vicgrv-reset)
     (rtwbgrv-reset)
     (texrepackgrv-reset)
+    (dmagrv-reset)
     (present-gpu-open p)
     (present-pair-reset)
     0))
@@ -387,6 +389,7 @@
       (vicgrv-close p)
       (rtwbgrv-close p)
       (texrepackgrv-close p)
+      (dmagrv-close p)
       (present-pbufcache-reset)
       (present-kept-open 0 0 1)
       (present-wpg-set-hw 0)
@@ -471,6 +474,15 @@
 
 (defun texrepackgrv-close (p)
   "destroy cached Vulkan texrepackgrv pipeline on close (overridden in detile.lisp)"
+  (declare (type present p) (ignorable p))
+  nil)
+
+(defun dmagrv-reset ()
+  "reset cached Vulkan dmagrv pipeline handle on open (overridden in detile.lisp)"
+  nil)
+
+(defun dmagrv-close (p)
+  "destroy cached Vulkan dmagrv pipeline on close (overridden in detile.lisp)"
   (declare (type present p) (ignorable p))
   nil)
 

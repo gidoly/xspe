@@ -165,6 +165,9 @@
     #:present-gpu-vic #:present-gpu-vic-multi #:*present-vic-gpu-dispatches*
     #:*present-vic-zerocopy-hits* #:present-nvdec-publish
     #:present-nvdec-invalidate-va #:present-nvdec-invalidate-ch
+    #:+dma-mode-pitch2d+ #:+dma-mode-bl2bl+ #:+dma-mode-fill-lin+ #:+dma-mode-fill-bl+
+    #:+dma-hdr-words+ #:+dma-hdr-bytes+
+    #:dmagrv-body #:dx12-dmagrv-pso-of #:present-dmagrv-dispatch-ssbo #:*present-dmagrv-dispatches*
     #:pvr-hits #:pvr-misses
     #:+gfx-win-cap+ #:+gfx-win-wb-cap+ #:gfx-win-reset #:gfx-win-add #:gfx-win-count #:gfx-win-addr #:gfx-win-size
     #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-locate #:gfx-win-wb-span-from #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word
@@ -275,7 +278,7 @@
     #:present-image-layers #:present-color-direct-p #:present-upload-2d-begin #:present-upload-2d-end
     #:host-dx12p-copy-image-slice #:host-dx12p-copy-image-mip #:host-dx12p-image-geom #:host-dx12p-copy-image-all #:host-dx12p-tex-stage-used
     #:host-dx12p-tex-cpu-begin #:host-dx12p-tex-cpu-end #:host-dx12p-detile-pso #:host-dx12p-detile-dispatch-to-tex
-    #:host-dx12p-detile-dispatch-ssbo #:host-dx12p-detile-ssbo-to-tex #:host-dx12p-detile-dispatch-readback #:host-dx12p-rtwb-dispatch
+    #:host-dx12p-detile-dispatch-ssbo #:host-dx12p-detile-ssbo-to-tex #:host-dx12p-dma-dispatch-ssbo #:host-dx12p-detile-dispatch-readback #:host-dx12p-rtwb-dispatch
     #:+rtwb-copy+ #:+rtwb-bswap32+ #:+rtwb-bswap16+
     #:+rtwb-z32f-s8+ #:+rtwb-s8-z24+ #:+rtwb-z24-s8+ #:+rtwb-z24-x8+
     #:rtwbgrv-mode-of-zcode #:rtwbgrv-mode-of-xfm #:rtwbgrv-body

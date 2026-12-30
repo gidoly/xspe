@@ -1038,9 +1038,10 @@
 (declaim (type u64 *dx12-idxrepack-pso* *dx12-vicgrv-pso* *dx12-vicgrv-multi-pso* *dx12-vicgrv-yuv-pso*
                *present-vic-gpu-dispatches* *present-vic-zerocopy-hits*
                *dx12-rtwbgrv-pso* *present-rtwb-gpu-dispatches*
-               *dx12-texrepackgrv-pso* *present-texrepack-gpu-dispatches*)
+               *dx12-texrepackgrv-pso* *present-texrepack-gpu-dispatches*
+               *dx12-dmagrv-pso* *present-dmagrv-dispatches*)
          (type u32 *dx12-idxrepack-gen* *dx12-vicgrv-gen* *dx12-vicgrv-multi-gen* *dx12-vicgrv-yuv-gen*
-               *dx12-rtwbgrv-gen* *dx12-texrepackgrv-gen*))
+               *dx12-rtwbgrv-gen* *dx12-texrepackgrv-gen* *dx12-dmagrv-gen*))
 (defparameter *dx12-idxrepack-pso* 0)
 (defparameter *dx12-idxrepack-gen* #xFFFFFFFF)
 (defparameter *dx12-vicgrv-pso* 0)
@@ -1057,9 +1058,12 @@
 (defparameter *dx12-texrepackgrv-pso* 0)
 (defparameter *dx12-texrepackgrv-gen* #xFFFFFFFF)
 (defparameter *present-texrepack-gpu-dispatches* 0)
+(defparameter *dx12-dmagrv-pso* 0)
+(defparameter *dx12-dmagrv-gen* #xFFFFFFFF)
+(defparameter *present-dmagrv-dispatches* 0)
 
 (defun present-dx12-detile-reset ()
-  "Bump the DX12 detile/texdec/idxrepack/vicgrv/rtwbgrv/texrepackgrv/qpred pipeline generation on close so released PSOs are never reused."
+  "Bump the DX12 detile/texdec/idxrepack/vicgrv/rtwbgrv/texrepackgrv/dmagrv/qpred pipeline generation on close so released PSOs are never reused."
   (host-dx12p-nvdec-invalidate-ch #xFFFFFFFF)
   (vicgrv-nvdec-watch-reset)
   (setq *dx12-detile-gen* (wrap 32 (+ *dx12-detile-gen* 1))
@@ -1075,6 +1079,8 @@
         *dx12-rtwbgrv-gen* #xFFFFFFFF
         *dx12-texrepackgrv-pso* 0
         *dx12-texrepackgrv-gen* #xFFFFFFFF
+        *dx12-dmagrv-pso* 0
+        *dx12-dmagrv-gen* #xFFFFFFFF
         *dx12-qpred-pso* 0
         *dx12-qpred-failed* 0
         *dx12-qcmp-pso* 0
@@ -1455,6 +1461,106 @@
             (host-dx12p-wb-to-wmem 0 dst-ea dst-bytes)
             (setq *present-texrepack-gpu-dispatches* (+ *present-texrepack-gpu-dispatches* 1))
             1))))))
+
+(defun dx12-dmagrv-pso-of ()
+  "Compile and cache the DX12 grvdxil cs_6_0 PSO for shared DMAGRV-BODY -> PSO handle or 0."
+  (when (or (= *dx12-dmagrv-pso* 0) (/= *dx12-dmagrv-gen* *dx12-detile-gen*))
+    (setq isel::*grv-group-log2* 6 *sxg-group-y-log2* 0 *sx-image-io* 0)
+    (dmagrv-body)
+    (setq isel:*gd-local-x* 64 isel:*gd-local-y* 1 isel:*gd-local-z* 1)
+    (let ((sh (present-dx12-compile-grv-cs)))
+      (declare (type u64 sh))
+      (setq *dx12-dmagrv-pso* (if (= sh 0) 0 (host-dx12p-detile-pso sh isel:*gd-bytes*))
+            *dx12-dmagrv-gen* *dx12-detile-gen*)))
+  *dx12-dmagrv-pso*)
+
+(defun present-dmagrv-dispatch-ssbo (p mode row-bytes lines src-goff src-bytes dst-goff dst-bytes preserve-dst
+                                     w8 w9 w10 w11 w12 w13 w14 w15 w16 w17)
+  "Dispatch shared DMAGRV-BODY between GPU-resident SSBO offsets on DX12 via grvdxil cs_6_0 -> 1 on GPU, 0 fallback.
+   Uses can-flush = 0 on upload reservation so SRC-GOFF/DST-GOFF are never invalidated."
+  (declare (type present p)
+           (type u32 mode row-bytes lines src-goff src-bytes dst-goff dst-bytes preserve-dst
+                 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17))
+  (when (or (= (pr-open p) 0) (> mode +dma-mode-fill-bl+)
+            (= row-bytes 0) (/= (logand row-bytes 3) 0) (= lines 0) (= dst-bytes 0)
+            (and (< mode +dma-mode-fill-lin+) (= src-bytes 0)))
+    (return-from present-dmagrv-dispatch-ssbo 0))
+  (let ((pso (dx12-dmagrv-pso-of)))
+    (declare (type u64 pso))
+    (when (= pso 0) (return-from present-dmagrv-dispatch-ssbo 0))
+    (let* ((row-words (ash row-bytes -2))
+           (total64 (* (the u64 row-words) (the u64 lines)))
+           (src-words64 (ash (+ (the u64 src-bytes) 3) -2))
+           (dst-words64 (ash (+ (the u64 dst-bytes) 3) -2))
+           (dst-w64 (logand (+ +dma-hdr-words+ src-words64 3) (lognot 3)))
+           (dst-byte-off64 (* 4 dst-w64))
+           (end-bytes64 (+ dst-byte-off64 (* 4 dst-words64))))
+      (declare (type u32 row-words)
+               (type u64 total64 src-words64 dst-words64 dst-w64 dst-byte-off64 end-bytes64))
+      (when (or (= total64 0) (> total64 #xFFFFFFFF)
+                (> end-bytes64 (the u64 +dx12-detile-window+)))
+        (return-from present-dmagrv-dispatch-ssbo 0))
+      (let* ((groups64 (ash (+ total64 63) -6))
+             (groups (wrap 32 groups64))
+             (gx (min groups 32768))
+             (gy (floor (+ groups gx -1) gx))
+             (dst-w (wrap 32 dst-w64))
+             (dst-byte-off (wrap 32 dst-byte-off64))
+             (src-base (if (< mode +dma-mode-fill-lin+) +dma-hdr-words+ 0))
+             (src-max (if (< mode +dma-mode-fill-lin+)
+                          (wrap 32 (+ +dma-hdr-words+ src-words64 -1))
+                          (- +dma-hdr-words+ 1)))
+             (dst-end (wrap 32 (+ dst-w64 dst-words64)))
+             (grid-w (* 64 gx)))
+        (declare (type u64 groups64)
+                 (type u32 groups gx gy dst-w dst-byte-off src-base src-max dst-end grid-w))
+        (when (or (> groups64 #xFFFFFFFF) (> gy 65535))
+          (return-from present-dmagrv-dispatch-ssbo 0))
+        ;; Reserve 512B (256B CBV + 128B header) with can-flush = 0 so gfx-win-wb goffs remain valid.
+        (let ((up-off (present-reserve-upload p 512 256 0)))
+          (declare (type u32 up-off))
+          (when (= up-off #xFFFFFFFF)
+            (return-from present-dmagrv-dispatch-ssbo 0))
+          (let ((cbv-off up-off)
+                (hdr-off (+ up-off 256)))
+            (declare (type u32 cbv-off hdr-off))
+            (present-put32 hdr-off mode)
+            (present-put32 (+ hdr-off 4) row-words)
+            (present-put32 (+ hdr-off 8) lines)
+            (present-put32 (+ hdr-off 12) grid-w)
+            (present-put32 (+ hdr-off 16) src-base)
+            (present-put32 (+ hdr-off 20) dst-w)
+            (present-put32 (+ hdr-off 24) src-max)
+            (present-put32 (+ hdr-off 28) dst-end)
+            (present-put32 (+ hdr-off 32) w8)
+            (present-put32 (+ hdr-off 36) w9)
+            (present-put32 (+ hdr-off 40) w10)
+            (present-put32 (+ hdr-off 44) w11)
+            (present-put32 (+ hdr-off 48) w12)
+            (present-put32 (+ hdr-off 52) w13)
+            (present-put32 (+ hdr-off 56) w14)
+            (present-put32 (+ hdr-off 60) w15)
+            (present-put32 (+ hdr-off 64) w16)
+            (present-put32 (+ hdr-off 68) w17)
+            ;; CBV b0 (param 0 = base byte offset 0, params 1..7 = header words 0..6)
+            (present-put32 cbv-off 0)
+            (present-put32 (+ cbv-off 4) mode)
+            (present-put32 (+ cbv-off 8) row-words)
+            (present-put32 (+ cbv-off 12) lines)
+            (present-put32 (+ cbv-off 16) grid-w)
+            (present-put32 (+ cbv-off 20) src-base)
+            (present-put32 (+ cbv-off 24) dst-w)
+            (present-put32 (+ cbv-off 28) src-max)
+            (let ((ok (host-dx12p-dma-dispatch-ssbo pso hdr-off +dma-hdr-bytes+ src-goff src-bytes
+                                                    dst-goff dst-bytes cbv-off dst-byte-off gx gy preserve-dst)))
+              (declare (type u32 ok))
+              (setf (pr-pipeline p) 0)
+              (present-invalidate-dyn-state p)
+              (present-cbuf-reset-bound)
+              (present-pass-targets-invalidate)
+              (when (/= ok 0)
+                (setq *present-dmagrv-dispatches* (+ *present-dmagrv-dispatches* 1)))
+              ok)))))))
 
 (defun present-gpu-vic (p w h src-y-ea src-y-lim src-uv-ea src-uv-lim dst-ea dst-lim
                         y-pitch uv-pitch dst-pitch src-bh dst-bh flags

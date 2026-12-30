@@ -101,6 +101,7 @@
     (vicgrv-close p)
     (rtwbgrv-close p)
     (texrepackgrv-close p)
+    (dmagrv-close p)
     (rtcache-reset)
     (unless (= (vgx-detile-pipe c) 0)
       (host-vk-destroy-pipeline (pr-device p) (vgx-detile-pipe c) 0)

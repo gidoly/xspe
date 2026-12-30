@@ -366,6 +366,13 @@
                image level layer width height depth)
   (if (or (= pso 0) (= image 0) (= src-bytes 0) (= width 0) (= height 0) (= gx 0) (= gy 0)) 0 1))
 
+(defhost host-dx12p-dma-dispatch-ssbo ((pso u64) (hdr-up-off u32) (hdr-bytes u32) (src-ssbo-off u32) (src-bytes u32)
+                                       (dst-ssbo-off u32) (dst-bytes u32) (cbv-off u32) (dst-byte-off u32)
+                                       (gx u32) (gy u32) (preserve-dst u32)) u32
+  (dx12p-trace "dma-dispatch-ssbo" pso hdr-up-off hdr-bytes src-ssbo-off src-bytes dst-ssbo-off dst-bytes
+               cbv-off dst-byte-off gx gy preserve-dst)
+  (if (or (= pso 0) (= hdr-bytes 0) (= dst-bytes 0) (= gx 0) (= gy 0)) 0 1))
+
 (defhost host-dx12p-detile-dispatch-readback ((pso u64) (upload-off u32) (src-total-bytes u32)
                                               (cbv-off u32) (dst-byte-off u32) (dst-bytes u32)
                                               (gx u32) (gy u32) (preserve-dst u32) (dst-up-off u32)) u32

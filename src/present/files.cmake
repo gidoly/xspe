@@ -69,6 +69,7 @@ set(XSPE_PRESENT_VK
     ${CMAKE_CURRENT_LIST_DIR}/vicgrv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rtwbgrv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/texrepackgrv.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/dmagrv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/detile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pdraw.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vkcache.lisp
@@ -144,6 +145,7 @@ set(XSPE_PRESENT_DX12_GRV
     ${CMAKE_CURRENT_LIST_DIR}/vicgrv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rtwbgrv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/texrepackgrv.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/dmagrv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/detilebody.lisp
     ${CMAKE_CURRENT_LIST_DIR}/depthpack.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/querybody.lisp

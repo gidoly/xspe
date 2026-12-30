@@ -84,6 +84,9 @@
     #:mx-try-gpu-semaphore #:*mx-sem-gpu-writes*
     #:mx-try-gpu-condition #:*mx-cond-draws-gpu*
     #:mx-try-gpu-dma #:*mx-dma-gpu-copies* #:mx-try-gpu-dma-bl #:*mx-dma-gpu-bl-copies*
+    #:mx-try-gpu-dma-2d #:*mx-dma-gpu-2d-copies*
+    #:mx-try-gpu-dma-bl2bl #:*mx-dma-gpu-bl2bl-copies*
+    #:mx-try-gpu-dma-fill #:*mx-dma-gpu-fills*
     #:mx-try-gpu-vic #:mx-try-gpu-vic-multi #:mx-vic-slot-reset #:mx-vic-slot-add
     #:mx-nvdec-publish #:mx-nvdec-invalidate-ch #:*mx-vic-gpu-jobs*
     #:+mx-root-tables+ #:+mx-root-words+ #:mx-root-reset #:mx-root-select #:mx-root-load #:mx-root-word
