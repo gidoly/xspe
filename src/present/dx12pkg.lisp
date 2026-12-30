@@ -312,6 +312,7 @@
     #:host-dx12p-frame-present #:host-dx12p-frame-end
     #:host-dx12p-wait #:host-dx12p-wait-last #:host-dx12p-flush #:host-dx12p-read-image-rect #:host-dx12p-d24-wb-is-float
     #:host-dx12p-read-ssbo-at #:host-dx12p-copy-ssbo #:host-dx12p-cs-barrier #:host-dx12p-copy-ssbo-to-tex
+    #:present-dx12-dma-copy-to-new-cwb #:present-dx12-dma-upload-to-cwb
     #:host-dx12p-pixel #:host-dx12p-dump
     #:host-dx12p-so-buf-make #:host-dx12p-so-buf-free #:host-dx12p-so-barrier #:host-dx12p-so-bind
     #:*present-so-active* #:*present-so-param-off* #:*present-so-buf*
