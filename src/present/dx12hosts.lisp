@@ -351,6 +351,13 @@
                cbv-off dst-byte-off gx gy preserve-dst)
   (if (or (= pso 0) (= src-bytes 0) (= dst-bytes 0) (= gx 0) (= gy 0)) 0 1))
 
+(defhost host-dx12p-detile-dispatch-readback ((pso u64) (upload-off u32) (src-total-bytes u32)
+                                              (cbv-off u32) (dst-byte-off u32) (dst-bytes u32)
+                                              (gx u32) (gy u32) (preserve-dst u32) (dst-up-off u32)) u32
+  (dx12p-trace "detile-dispatch-readback" pso upload-off src-total-bytes cbv-off dst-byte-off dst-bytes
+               gx gy preserve-dst dst-up-off)
+  (if (or (= pso 0) (= src-total-bytes 0) (= dst-bytes 0) (= gx 0) (= gy 0)) 0 1))
+
 (defhost host-dx12p-texdec-init-pool ((upload-off u32) (pool-bytes u32)) u32
   (dx12p-trace "texdec-init-pool" upload-off pool-bytes)
   (if (= pool-bytes 0) 0 (logand (+ pool-bytes 255) (lognot 255))))
@@ -762,5 +769,5 @@
 (host-does :gpu-wait host-dx12p-wait host-dx12p-flush host-dx12p-frame-begin
            host-dx12p-frame-prepare host-dx12p-frame-submit host-dx12p-frame-present
            host-dx12p-frame-end host-dx12p-read-image-rect host-dx12p-read-ssbo
-           host-dx12p-read-ssbo-at)
+           host-dx12p-read-ssbo-at host-dx12p-detile-dispatch-readback)
 (host-does :compile host-dx12p-shader-make host-dx12p-mesh-pipeline)

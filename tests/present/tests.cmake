@@ -1056,6 +1056,13 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_clearint.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/clearint -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(present_clearint PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
+    add_test(NAME present_vicgrv_vk_gpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_clearint.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${present_t}/clearintfmt.lisp;${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT_VK};${present_t}/vicgrv_gpu.lisp"
+            -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_vicgrv_gpu.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vicgrv_vk_gpu -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_vicgrv_vk_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE SKIP_REGULAR_EXPRESSION "SKIP: ")
     # GPU compute decode shaders (src/present/texdec.lisp): execute BC1..BC7, E5B9G9R9 and ASTC on the device
     add_test(NAME present_texdec_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_texdec_gpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
@@ -1258,6 +1265,14 @@ if(WIN32)
             -DACCEPT=${XSPE_ACCEPT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_tess_dx12_gpu
             ${xspe_lowcmp_cache} -P ${present_t}/dx12gpu.cmake)
     set_tests_properties(present_tess_dx12_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE PROCESSORS ${XSPE_CTIL_WORKERS})
+    add_test(NAME present_vicgrv_dx12_gpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_dx12_grv_gpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} ${present_cc_launcher_arg}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+            "-DINPUT=${present_dx12_grv_lisp};${present_t}/vicgrv_gpu.lisp"
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/present_vicgrv_gpu.out
+            -DACCEPT=${XSPE_ACCEPT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_vicgrv_dx12_gpu
+            ${xspe_lowcmp_cache} -P ${present_t}/dx12gpu.cmake)
+    set_tests_properties(present_vicgrv_dx12_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE PROCESSORS ${XSPE_CTIL_WORKERS})
 endif()
 # gated on the Maxwell device and mxgfx: gpucomp.lisp and gpupresent.lisp read their symbols, and the xsx build lists
 # dx12 as a guest without them ('MXGFX-READ8 is not external in package ISEL')

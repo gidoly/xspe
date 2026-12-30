@@ -98,6 +98,7 @@
     (texdec-close p)
     (present-query-pred-close p)
     (idxrepack-close p)
+    (vicgrv-close p)
     (rtcache-reset)
     (unless (= (vgx-detile-pipe c) 0)
       (host-vk-destroy-pipeline (pr-device p) (vgx-detile-pipe c) 0)

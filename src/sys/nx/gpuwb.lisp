@@ -3391,3 +3391,30 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
             (mx-cpu-gva-span-notify rb rs w-cpu w-cend 0)))))
     (mx-cpu-scan-gfx-win-wb w-cpu w-cend 0))
   nil)
+
+(defun mx-try-gpu-vic (w h src-y-ea src-y-lim src-uv-ea src-uv-lim dst-ea dst-lim
+                       y-pitch uv-pitch dst-pitch src-bh dst-bh flags
+                       sx0 sy0 dx0 dy0 mat-en msh alpha8 clo chi
+                       m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23
+                       preserve-dst)
+  "Execute a VIC NV12/NV21 -> RGBA8/BGRA8 job on GPU via shared grv compute (Vulkan & DX12) -> 1 or 0 fallback."
+  (declare (type (unsigned-byte 64) src-y-ea src-uv-ea dst-ea)
+           (type (unsigned-byte 32) w h src-y-lim src-uv-lim dst-lim y-pitch uv-pitch dst-pitch src-bh dst-bh flags
+                 sx0 sy0 dx0 dy0 mat-en msh alpha8 clo chi
+                 m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23 preserve-dst))
+  (let ((p present:*present*))
+    (when (or (null p) (= (present:pr-open p) 0))
+      (return-from mx-try-gpu-vic 0))
+    ;; GA10F uses a different GOB-Y swizzle for block-linear; fall back cleanly for GA10F block-linear surfaces.
+    (when (and (or (/= src-bh 255) (/= dst-bh 255))
+               (mx-model-case (:ga10f t) (t nil)))
+      (return-from mx-try-gpu-vic 0))
+    (let ((ok (present:present-gpu-vic
+               p w h src-y-ea src-y-lim src-uv-ea src-uv-lim dst-ea dst-lim
+               y-pitch uv-pitch dst-pitch src-bh dst-bh flags
+               sx0 sy0 dx0 dy0 mat-en msh alpha8 clo chi
+               m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23 preserve-dst)))
+      (declare (type (unsigned-byte 32) ok))
+      (when (/= ok 0)
+        (setq *mx-vic-gpu-jobs* (+ *mx-vic-gpu-jobs* 1)))
+      ok)))

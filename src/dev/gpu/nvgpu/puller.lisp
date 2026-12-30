@@ -175,7 +175,7 @@
       (maxwell-syncpt-read (ash (- gva #x1000000) -2))
       (pt-read gmmu 32 gva)))
 
-(declaim (notinline mx-wrote mx-cpu-mem-will-write mx-cpu-mem-wrote mx-before-read mx-try-gpu-blit mx-flush-targets mx-flush-all-targets mx-gpuown-mbox-drain mx-vk-const-word mx-invalidate-shader-cache))
+(declaim (notinline mx-wrote mx-cpu-mem-will-write mx-cpu-mem-wrote mx-before-read mx-try-gpu-blit mx-try-gpu-vic mx-flush-targets mx-flush-all-targets mx-gpuown-mbox-drain mx-vk-const-word mx-invalidate-shader-cache))
 (defun mx-wrote (gva bytes)
   "BYTES bytes from GPU address GVA were written by an engine. Here nothing: a consumer of the GPU's writes (the
    presenter's texture cache, src/sys/nx/gpudraw.lisp) defines it again"
@@ -208,6 +208,26 @@
            (type (unsigned-byte 32) sfmt dfmt sp dp sbh dbh spitch dpitch sw sh dsw dsh dx dy dw dh sx sy sw-r sh-r)
            (type (unsigned-byte 8) linear)
            (ignorable sbase dbase sspan dspan sfmt dfmt sp dp sbh dbh spitch dpitch sw sh dsw dsh dx dy dw dh sx sy sw-r sh-r linear))
+  0)
+
+(declaim (type (unsigned-byte 64) *mx-vic-gpu-jobs*))
+(defparameter *mx-vic-gpu-jobs* 0)
+
+(defun mx-try-gpu-vic (w h src-y-ea src-y-lim src-uv-ea src-uv-lim dst-ea dst-lim
+                       y-pitch uv-pitch dst-pitch src-bh dst-bh flags
+                       sx0 sy0 dx0 dy0 mat-en msh alpha8 clo chi
+                       m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23
+                       preserve-dst)
+  "Try to execute a VIC NV12/NV21 -> RGBA8/BGRA8 composition job via shared grv compute -> 1 if handled, 0 for CPU.
+   Here 0: src/sys/nx/gpuwb.lisp defines it again for GPU presenters (Vulkan and DX12)."
+  (declare (type (unsigned-byte 64) src-y-ea src-uv-ea dst-ea)
+           (type (unsigned-byte 32) w h src-y-lim src-uv-lim dst-lim y-pitch uv-pitch dst-pitch src-bh dst-bh flags
+                 sx0 sy0 dx0 dy0 mat-en msh alpha8 clo chi
+                 m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23 preserve-dst)
+           (ignorable w h src-y-ea src-y-lim src-uv-ea src-uv-lim dst-ea dst-lim
+                      y-pitch uv-pitch dst-pitch src-bh dst-bh flags
+                      sx0 sy0 dx0 dy0 mat-en msh alpha8 clo chi
+                      m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23 preserve-dst))
   0)
 
 (defun mx-flush-targets ()

@@ -789,6 +789,9 @@ uint32_t CTIL_N(host_dx12p_detile_dispatch_to_tex)(uint64_t pso, uint32_t upload
 uint32_t CTIL_N(host_dx12p_detile_dispatch_ssbo)(uint64_t pso, uint32_t hdr_up_off, uint32_t src_ssbo_off,
 	uint32_t src_bytes, uint32_t dst_ssbo_off, uint32_t dst_bytes, uint32_t cbv_off, uint32_t dst_byte_off,
 	uint32_t gx, uint32_t gy, uint32_t preserve_dst);
+uint32_t CTIL_N(host_dx12p_detile_dispatch_readback)(uint64_t pso, uint32_t upload_off, uint32_t src_total_bytes,
+	uint32_t cbv_off, uint32_t dst_byte_off, uint32_t dst_bytes, uint32_t gx, uint32_t gy, uint32_t preserve_dst,
+	uint32_t dst_up_off);
 uint32_t CTIL_N(host_dx12p_texdec_init_pool)(uint32_t upload_off, uint32_t pool_bytes);
 uint32_t CTIL_N(host_dx12p_texdec_dispatch_to_tex)(uint64_t detile_pso, uint64_t dec_pso, uint32_t upload_off,
 	uint32_t src_total_bytes, uint32_t detile_cbv_off, uint32_t dec_cbv_off, uint32_t dec_hdr_up_off,

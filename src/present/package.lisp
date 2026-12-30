@@ -290,6 +290,8 @@
     #:+idxrepack-widen8+ #:+idxrepack-restart16+ #:+idxrepack-restart32+ #:+idxrepack-quads+ #:+idxrepack-restride+
     #:idxrepack-body #:idxrepack-close #:idxrepack-reset #:present-gpu-idxrepack
     #:present-idxrepack-cache-key #:*present-idxrepack-gpu-dispatches* #:*present-idxrepack-gpu-bytes*
+    ;; shared core:grv VIC YUV->RGBA compute shader (vicgrv.lisp, detile.lisp)
+    #:vicgrv-body #:vicgrv-close #:vicgrv-reset #:present-gpu-vic #:*present-vic-gpu-dispatches*
     #:pvr-hits #:pvr-misses
     ;; envshade data & vertex staging (envshade.lisp, vkgfx.lisp)
     #:present-env-stage-data #:present-env-upload-vertices #:present-env-vertex-input

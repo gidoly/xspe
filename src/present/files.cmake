@@ -65,6 +65,7 @@ set(XSPE_PRESENT_VK
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/detilebody.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/idxrepackbody.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/querybody.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/vicgrv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/detile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pdraw.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vkcache.lisp
