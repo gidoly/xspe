@@ -25,7 +25,8 @@
 ;;;;                    mode 3: first vertex base (when isz = 0)
 ;;;;                    mode 4: total valid guest source bytes
 ;;;;   8  aux           modes 0..1: index-count (guards odd trailing half-word)
-;;;;                    mode 4: out-stride-words (out-stride / 4, >= 1)
+;;;;                    mode 4: low 16 bits = out-stride-words (out-stride / 4, >= 1);
+;;;;                            high 16 bits = copy-bytes per vertex (0 => flags = in-stride)
 
 (in-package :present)
 
@@ -145,15 +146,19 @@
           (idxrepack-store (sxg-node "add" o (sxg-const 4)) o4)
           (idxrepack-store (sxg-node "add" o (sxg-const 5)) o5))
         (sxg-when-end m3))
-      ;; Mode 4: restride / pad unaligned vertex stream (in-stride -> 4*out-pitch-words, zero-padded past in-stride/src-bytes)
+      ;; Mode 4: restride / pad unaligned vertex stream or 3-comp zero-pad expand
+      ;; (in-stride -> 4*out-words, copying copy-bytes per vertex and zero-padding past copy-bytes/src-bytes)
       (let ((m4 (sxg-when-begin (sxg-node "eq" mode (sxg-const +idxrepack-restride+)))))
         (declare (type u32 m4))
-        (let* ((v (sxg-node "sdiv" e aux))
-               (col (sxg-node "srem" e aux))
+        (let* ((out-w (sxg-node "and" aux (sxg-const #xFFFF)))
+               (cb-hi (sxg-node "shr" aux (sxg-const 16)))
+               (copy-b (sxg-node "select" (sxg-node "ne" cb-hi (sxg-const 0)) cb-hi flags))
+               (v (sxg-node "sdiv" e out-w))
+               (col (sxg-node "sub" e (sxg-node "mul" v out-w)))
                (col-b (sxg-node "shl" col (sxg-const 2)))
                (b (sxg-node "add" (sxg-node "mul" v flags) col-b))
-               (rem-in (sxg-node "select" (sxg-node "ult" col-b flags)
-                                 (sxg-node "sub" flags col-b) (sxg-const 0)))
+               (rem-in (sxg-node "select" (sxg-node "ult" col-b copy-b)
+                                 (sxg-node "sub" copy-b col-b) (sxg-const 0)))
                (rem-buf (sxg-node "select" (sxg-node "ult" b const-a)
                                   (sxg-node "sub" const-a b) (sxg-const 0)))
                (keep (sxg-node "select" (sxg-node "ult" rem-in rem-buf) rem-in rem-buf))
@@ -174,7 +179,7 @@
                                (sxg-const #xFFFFFFFF)))
                (r (sxg-node "select" (sxg-node "eq" keep (sxg-const 0))
                             (sxg-const 0) (sxg-node "and" raw mask))))
-          (declare (type u32 v col col-b b rem-in rem-buf keep wi s w0 wi1 has-w1 w1 raw shk mask r))
+          (declare (type u32 out-w cb-hi copy-b v col col-b b rem-in rem-buf keep wi s w0 wi1 has-w1 w1 raw shk mask r))
           (idxrepack-store e r))
         (sxg-when-end m4)))
     (sxg-when-end m-top))

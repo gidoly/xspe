@@ -1951,6 +1951,9 @@
                 (return-from present-dx12-gpu-idxrepack #xFFFFFFFF))
               (setf (pr-pipeline p) 0
                     (pr-dyn-rt-valid p) 0)
+              (present-invalidate-dyn-state p)
+              (present-cbuf-reset-bound)
+              (present-pass-targets-invalidate)
               (setq *dx12-stage-rebind* 1
                     *present-idxrepack-gpu-dispatches* (+ *present-idxrepack-gpu-dispatches* 1)
                     *present-idxrepack-gpu-bytes* (+ *present-idxrepack-gpu-bytes* out-bytes))

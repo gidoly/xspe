@@ -330,6 +330,12 @@
                           nil))
                    nil))
 
+(defmacro dx12-format-zero-pad-repack-p (code use)
+  "1 when guest format CODE's DX12 :repack plan for USE is a pure byte-copy + zero-pad (GPU +idxrepack-restride+), else 0"
+  `(dx12-plan-case ,code ,use
+                   ,(lambda (g p) (if (core::texfmt-plan-zero-pad-copy-p g p) 1 0))
+                   0))
+
 (defmacro dx12-repack-span (code use count src-buf src-stride dst-buf dst-stride)
   "repack COUNT elements of guest format CODE for USE from SRC-BUF to DST-BUF with format dispatch hoisted outside the loop"
   (let ((c (gensym "N")) (sb (gensym "SB")) (ss (gensym "SS"))

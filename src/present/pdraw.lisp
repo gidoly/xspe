@@ -415,15 +415,19 @@
           *present-draw-idx-used* 1)
     at))
 
+(declaim (type u32 *vk-idxrepack-gpu-threshold*))
+(defparameter *vk-idxrepack-gpu-threshold* +present-input-most+
+  "Minimum output byte count for Vulkan GPU compute idxrepack/vrepack (inputs > +PRESENT-INPUT-MOST+ always use GPU).")
+
 (defun present-idxrepack-use-gpu-p (p in-bytes out-bytes)
-  "True when index/quad repack should dispatch on GPU compute:
+  "True when index/quad/vertex repack should dispatch on GPU compute:
    - Always when IN-BYTES exceeds the CPU staging scratch (+PRESENT-INPUT-MOST+),
      since CPU repack cannot stage it.
-   - When no render pass is open ((PR-PASS-OPEN P) == 0) and OUT-BYTES >= +PRESENT-INPUT-MOST+,
+   - When no render pass is open ((PR-PASS-OPEN P) == 0) and OUT-BYTES >= *VK-IDXREPACK-GPU-THRESHOLD*,
      avoiding mid-pass render-pass splits on small draws while offloading large repacks."
   (declare (type present p) (type u64 in-bytes) (type u32 out-bytes))
   (or (> in-bytes +present-input-most+)
-      (and (= (pr-pass-open p) 0) (>= out-bytes +present-input-most+))))
+      (and (= (pr-pass-open p) 0) (>= out-bytes *vk-idxrepack-gpu-threshold*))))
 
 (defun present-draw-indices (p gfx indexed &optional (gs 0))
   "prepare/stage indices for draw GFX (rewriting quad-list, quad-strip, line-loop, and widening u8) ->
@@ -1059,28 +1063,40 @@
                             (declare (type u32 hit vr-slot))
                             (let ((out (if (/= hit #xFFFFFFFF)
                                            hit
-                                           (let ((at (present-upload-block p dst-bytes))
-                                                 (rout *present-repack-scratch*))
-                                             (declare (type u32 at))
-                                             (when (= at #xFFFFFFFF)
-                                               (return-from present-draw-repack-verts 3))
-                                             (let ((done 0)
-                                                   (wseen (present-wpg-arm-or-intrajob gbase (the u64 gbytes)))
-                                                   (max-chunk (min (if (= src-stride 0) 1 (max 1 (floor (- 65536 sbytes) src-stride)))
-                                                                   (max 1 (floor 65536 (max 1 hbytes))))))
-                                               (declare (type u32 done max-chunk) (type u64 wseen))
-                                               (loop while (< done capped)
-                                                     do (let* ((chunk (min (- capped done) max-chunk))
-                                                               (rbytes (if (= src-stride 0) sbytes (+ (* (- chunk 1) src-stride) sbytes)))
-                                                               (wbytes (* chunk hbytes))
-                                                               (gaddr (wrap 64 (+ gbase (* (the u64 done) src-stride)))))
-                                                          (declare (type u32 chunk rbytes wbytes) (type u64 gaddr))
-                                                          (when (= (present-guest-get gaddr rbytes) 0)
-                                                            (return-from present-draw-repack-verts 3))
-                                                          (vk-repack-span code :vertex chunk buf src-stride rout hbytes)
-                                                          (host-vkp-put-bytes (wrap 32 (+ at (* done hbytes))) rout wbytes)
-                                                          (setq done (+ done chunk))))
-                                               (present-vrepack-store p gbase gbytes src-stride code capped at vr-slot wseen))))))
+                                           (let* ((wseen (present-wpg-arm-or-intrajob gbase (the u64 gbytes)))
+                                                  (gpu-at (if (and (= (vk-format-zero-pad-repack-p code :vertex) 1)
+                                                                   (<= hbytes #xFFFC)
+                                                                   (= (logand hbytes 3) 0)
+                                                                   (<= sbytes #xFFFF)
+                                                                   (present-idxrepack-use-gpu-p p (the u64 gbytes) dst-bytes))
+                                                              (present-gpu-idxrepack p +idxrepack-restride+ (ash dst-bytes -2) dst-bytes
+                                                                                     gbase gbytes src-stride gbytes
+                                                                                     (logior (ash hbytes -2) (ash sbytes 16)))
+                                                              #xFFFFFFFF)))
+                                             (declare (type u64 wseen) (type u32 gpu-at))
+                                             (if (/= gpu-at #xFFFFFFFF)
+                                                 (present-vrepack-store p gbase gbytes src-stride code capped gpu-at vr-slot wseen)
+                                                 (let ((at (present-upload-block p dst-bytes))
+                                                       (rout *present-repack-scratch*))
+                                                   (declare (type u32 at))
+                                                   (when (= at #xFFFFFFFF)
+                                                     (return-from present-draw-repack-verts 3))
+                                                   (let ((done 0)
+                                                         (max-chunk (min (if (= src-stride 0) 1 (max 1 (floor (- 65536 sbytes) src-stride)))
+                                                                         (max 1 (floor 65536 (max 1 hbytes))))))
+                                                     (declare (type u32 done max-chunk))
+                                                     (loop while (< done capped)
+                                                           do (let* ((chunk (min (- capped done) max-chunk))
+                                                                     (rbytes (if (= src-stride 0) sbytes (+ (* (- chunk 1) src-stride) sbytes)))
+                                                                     (wbytes (* chunk hbytes))
+                                                                     (gaddr (wrap 64 (+ gbase (* (the u64 done) src-stride)))))
+                                                                (declare (type u32 chunk rbytes wbytes) (type u64 gaddr))
+                                                                (when (= (present-guest-get gaddr rbytes) 0)
+                                                                  (return-from present-draw-repack-verts 3))
+                                                                (vk-repack-span code :vertex chunk buf src-stride rout hbytes)
+                                                                (host-vkp-put-bytes (wrap 32 (+ at (* done hbytes))) rout wbytes)
+                                                                (setq done (+ done chunk))))
+                                                     (present-vrepack-store p gbase gbytes src-stride code capped at vr-slot wseen))))))))
                               (declare (type u32 out))
                               (setf (gfx-ref gfx vertex-attribute i binding) dst-b
                                     (gfx-ref gfx vertex-attribute i offset) 0

@@ -296,6 +296,7 @@
     #:+idxrepack-widen8+ #:+idxrepack-restart16+ #:+idxrepack-restart32+ #:+idxrepack-quads+ #:+idxrepack-restride+
     #:idxrepack-body #:idxrepack-close #:idxrepack-reset #:present-gpu-idxrepack
     #:present-idxrepack-cache-key #:*present-idxrepack-gpu-dispatches* #:*present-idxrepack-gpu-bytes*
+    #:*vk-idxrepack-gpu-threshold*
     ;; shared core:grv VIC YUV->RGBA/YUV multi-slot compute shader (vicgrv.lisp, detile.lisp)
     #:vicgrv-body #:vicgrv-multi-body #:vicgrv-yuv-body #:vicgrv-close #:vicgrv-reset
     #:present-vic-multi-reset #:present-vic-multi-add-slot #:present-vic-multi-has-bl-src-p

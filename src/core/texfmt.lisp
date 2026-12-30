@@ -485,6 +485,43 @@
                     (aref ,buf (+ ,off-var ,(+ o 6))) (ldb (byte 8 48) ,v64)
                     (aref ,buf (+ ,off-var ,(+ o 7))) (ldb (byte 8 56) ,v64)))))))
 
+  (defun texfmt-plan-zero-pad-copy-p (guest plan)
+    "True when PLAN is a :repack from little-endian GUEST to a 4-byte-aligned little-endian HOST
+     where every assigned field sits at the identical bit offset with identical width and kind,
+     and every unassigned host field lies in the zero-padded tail [gbytes .. hbytes)."
+    (when (and plan (eq (getf plan :transform) :repack))
+      (let* ((host (getf plan :host))
+             (a (getf plan :assignment))
+             (gbytes (and host (texfmt-block-bytes guest)))
+             (hbytes (and host (texfmt-block-bytes host))))
+        (when (and host
+                   (not (eq (getf (tf-props guest) :endian) :big))
+                   (not (eq (getf (tf-props host) :endian) :big))
+                   (> gbytes 0) (>= hbytes 4) (= (logand hbytes 3) 0) (<= gbytes hbytes))
+          (let ((gfields nil))
+            (dolist (gw (texfmt-word-offsets guest))
+              (let ((hi (second gw)))
+                (dolist (fl (third gw))
+                  (setq hi (- hi (second fl)))
+                  (push (list (symbol-name (first fl)) (second fl) (texfmt-kind-name (third fl))
+                              (+ (* 8 (first gw)) hi))
+                        gfields))))
+            (dolist (hw (texfmt-word-offsets host) t)
+              (let ((hi (second hw)))
+                (dolist (fl (third hw))
+                  (setq hi (- hi (second fl)))
+                  (let* ((hbit (+ (* 8 (first hw)) hi))
+                         (p (rassoc (symbol-name (first fl)) a :key #'symbol-name :test #'string=)))
+                    (if p
+                        (let ((gf (assoc (symbol-name (car p)) gfields :test #'string=)))
+                          (unless (and gf
+                                       (= (second gf) (second fl))
+                                       (string= (third gf) (texfmt-kind-name (third fl)))
+                                       (= (fourth gf) hbit))
+                            (return-from texfmt-plan-zero-pad-copy-p nil)))
+                        (when (< hbit (* 8 gbytes))
+                          (return-from texfmt-plan-zero-pad-copy-p nil))))))))))))
+
   (defun texfmt-repack-span-form (guest plan count-var src-buf src-stride dst-buf dst-stride)
     "emit a tight per-format loop repacking COUNT-VAR elements from SRC-BUF (stride SRC-STRIDE)
      into DST-BUF (stride DST-STRIDE) with running byte offsets (zero per-element format switch)"
