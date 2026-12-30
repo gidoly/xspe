@@ -277,26 +277,39 @@
 
 ;;; ---- the dispatch of a class ------------------------------------------------------------------------------------
 
-(defmacro define-mx-dispatch (engine name nregs place)
+(defmacro define-mx-dispatch (engine name nregs place &optional handler-lut)
   "(NAME ch m v last): VALUE stored in (PLACE ch m), then the body of M's method (DEFMETHOD-MX), or the count of
    an undescribed one (DEFINE-MX-UNRUN). Arrays of 32 elements or less get one clause for each element, so that
-   each call has a constant index; larger ones a range test"
-  (let ((e (mx-engine-code engine)) (clauses nil) (ranges nil))
+   each call has a constant index; larger ones a range test. When HANDLER-LUT is given, also emit a compile-time
+   u8 lookup table marking methods with a handler or unrun entry (1) versus pure state-only register stores (0)."
+  (let ((e (mx-engine-code engine)) (clauses nil) (ranges nil)
+        (lut (when handler-lut (make-array nregs :initial-element 0))))
     (dolist (m (mx-engine-methods engine))
       (let ((b (mxm-base m)) (n (mxm-count m)) (fn (mxm-fn m)))
+        (when lut
+          (dotimes (i n)
+            (when (< (+ b i) nregs)
+              (setf (aref lut (+ b i)) 1))))
         (if (or (null fn) (> n 32))
             (push `((and (>= m ,b) (< m ,(+ b n)))
                     ,(if fn `(,fn ch v (- m ,b) last) `(mx-unrun ,e m 0)))
                   ranges)
             (dotimes (i n) (push `(,(+ b i) (,fn ch v ,i last)) clauses)))))
-    `(defun ,name (ch m v last)
-       (declare (type (unsigned-byte 32) ch m v) (type (unsigned-byte 8) last))
-       (if (>= m ,nregs)
-           (mx-past ,e m)
-           (progn
-             (setf (,place ch m) v)
-             (case m
-               ,@(nreverse clauses)
-               (otherwise
-                (cond ,@(nreverse ranges))))))
-       nil)))
+    `(progn
+       ,@(when handler-lut
+           (let ((vals nil))
+             (dotimes (i nregs) (push (aref lut (- nregs 1 i)) vals))
+             `((declaim (type (simple-array (unsigned-byte 8) (,nregs)) ,handler-lut))
+               (defparameter ,handler-lut
+                 (make-array ,nregs :element-type '(unsigned-byte 8) :initial-contents ',vals)))))
+       (defun ,name (ch m v last)
+         (declare (type (unsigned-byte 32) ch m v) (type (unsigned-byte 8) last))
+         (if (>= m ,nregs)
+             (mx-past ,e m)
+             (progn
+               (setf (,place ch m) v)
+               (case m
+                 ,@(nreverse clauses)
+                 (otherwise
+                  (cond ,@(nreverse ranges))))))
+         nil))))
