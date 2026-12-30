@@ -70,21 +70,33 @@
 (defconstant +win-wait+ 160)               ; an NVNsync (0x20): QueueAcquireTexture's wait, never finalized
 (defconstant +win-pace+ 192)               ; u64: last present's display slot on the virtual clock (us)
 (defconstant +win-shown-at+ 200)           ; 4 x u64: display slot (us) when texture i's last present is shown
+(defconstant +win-pace-base+ 232)          ; u64: anchor time (us) for exact rational 60 Hz pacing
+(defconstant +win-pace-ticks+ 240)         ; u64: accumulated 60 Hz vsync ticks since +win-pace-base+
 (defconstant +win-color-space+ #x148)      ; i32 (Ounce API 231, ScarletNX NVN_WIN_HDR)
 (defconstant +win-hdr+ #x14C)              ; 12 x f32
 
 (defconstant +win-textures-max+ 4)
-;; Switch 60 Hz display vertical refresh period (1000000 / 60 us; matches vi-period and
-;; [SCARLETNX] src/nx/gpu/nvn/nvn_queue.c:648-705).
+;; Switch 60 Hz display vertical refresh rate (exact rational 1000000 / 60 us per tick;
+;; +win-vsync-us+ kept as integer ceiling for callers/tests).
+(defconstant +win-vsync-hz+ 60)
 (defconstant +win-vsync-us+ 16667)
 
 (declaim (type (unsigned-byte 64) *nvn-win-device* *nvn-win-native* *nvn-presents* *nvn-presents-black*
-               *nvn-presents-early*))
+               *nvn-presents-early*)
+         (type (unsigned-byte 8) *nvn-unpaced*))
 (defparameter *nvn-win-device* 0)          ; the last device a window builder was given
 (defparameter *nvn-win-native* 0)          ; the last native window a window builder was given
 (defparameter *nvn-presents* 0)            ; QueuePresentTexture calls
 (defparameter *nvn-presents-black* 0)      ; presents of no texture the GPU drew: black
 (defparameter *nvn-presents-early* 0)      ; presents shown before the queue reached them
+(defparameter *nvn-unpaced* 0)             ; 1: --unpaced disables virtual-clock window slot pacing
+(define-run-variables *nvn-unpaced*)
+
+(defun nvn-set-unpaced (v)
+  "Set whether virtual-clock window slot pacing is disabled (1 for --unpaced, 0 for paced)."
+  (declare (type (unsigned-byte 8) v))
+  (setq *nvn-unpaced* (if (/= v 0) 1 0))
+  nil)
 
 ;;; ---- NVNwindowBuilder --------------------------------------------------------------------------------------
 
@@ -163,7 +175,7 @@
   (declare (type (unsigned-byte 64) w b))
   (when (or (= w 0) (= b 0))
     (return-from nvn-window-initialize 0))
-  (nvn-zero w (+ +win-shown-at+ (* 8 +win-textures-max+)))
+  (nvn-zero w (+ +win-pace-ticks+ 8))
   (nw32 (+ w +win-magic+) +nvn-magic-win+)
   (nw32 (+ w +win-count+) (nr16 (+ b +winb-count+)))
   (nw32 (+ w +win-interval+) (nr32 (+ b +winb-interval+)))
@@ -266,25 +278,43 @@
     (declare (type (unsigned-byte 64) q))
     (if (and (/= q 0) (= (nr32 (+ q +q-magic+)) +nvn-magic-que+)) q 0)))
 
-(defun nvn-window-pace (w now period)
-  "next display slot in virtual us for window W ([SCARLETNX] src/nx/gpu/nvn/nvn_queue.c:699-705)"
-  (declare (type (unsigned-byte 64) w now period))
+(defun nvn-window-pace (w now interval)
+  "next display slot in virtual us for window W on exact rational 1000000/60 us cadence ([SCARLETNX] nvn_queue.c:699-705)"
+  (declare (type (unsigned-byte 64) w now interval))
   (let ((prev (nr64 (+ w +win-pace+))))
     (declare (type (unsigned-byte 64) prev))
-    (let ((slot (if (or (= period 0) (= prev 0))
-                    now
-                    (let ((next (+ prev period)))
-                      (declare (type (unsigned-byte 64) next))
-                      (if (<= now next)
-                          next
-                          (if (< (- now next) period) next now))))))
-      (declare (type (unsigned-byte 64) slot))
-      (nw64 (+ w +win-pace+) slot)
-      slot)))
+    (if (or (= interval 0) (= prev 0))
+        (progn
+          (nw64 (+ w +win-pace-base+) now)
+          (nw64 (+ w +win-pace-ticks+) 0)
+          (nw64 (+ w +win-pace+) now)
+          now)
+        (let ((base (nr64 (+ w +win-pace-base+)))
+              (ticks (nr64 (+ w +win-pace-ticks+))))
+          (declare (type (unsigned-byte 64) base ticks))
+          (when (/= prev (+ base (floor (* ticks 1000000) +win-vsync-hz+)))
+            (setq base prev ticks 0))
+          (let* ((next-ticks (+ ticks interval))
+                 (next (+ base (floor (* next-ticks 1000000) +win-vsync-hz+)))
+                 (step-us (- next prev)))
+            (declare (type (unsigned-byte 64) next-ticks next step-us))
+            (if (or (<= now next) (< (- now next) step-us))
+                (progn
+                  (nw64 (+ w +win-pace-base+) base)
+                  (nw64 (+ w +win-pace-ticks+) next-ticks)
+                  (nw64 (+ w +win-pace+) next)
+                  next)
+                (progn
+                  (nw64 (+ w +win-pace-base+) now)
+                  (nw64 (+ w +win-pace-ticks+) 0)
+                  (nw64 (+ w +win-pace+) now)
+                  now)))))))
 
 (defun nvn-window-slot-wait (w)
   "park acquiring thread on the virtual clock until the next texture's present slot arrives -> 1 if parked"
   (declare (type (unsigned-byte 64) w))
+  (when (/= *nvn-unpaced* 0)
+    (return-from nvn-window-slot-wait 0))
   (let ((iv (sext 32 (nr32 (+ w +win-interval+)))))
     (declare (type (signed-byte 32) iv))
     (when (<= iv 0)
@@ -427,11 +457,11 @@
                    (vi-show-gpu 0 0 0)))
            (iv (sext 32 (nr32 (+ w +win-interval+)))))
       (declare (type (unsigned-byte 64) dev) (type (unsigned-byte 32) flip-v ok) (type (signed-byte 32) iv))
-      (let* ((period (if (> iv 0) (* (the (unsigned-byte 64) iv) +win-vsync-us+) 0))
-             (pslot (nvn-window-pace w (sched:clock-now) period)))
-        (declare (type (unsigned-byte 64) period pslot))
+      (let* ((interval (if (> iv 0) (the (unsigned-byte 64) iv) 0))
+             (pslot (nvn-window-pace w (sched:clock-now) interval)))
+        (declare (type (unsigned-byte 64) interval pslot))
         (when (and (>= index 0) (< index +win-textures-max+))
-          (nw64 (+ w +win-shown-at+ (* 8 index)) (if (> period 0) pslot 0))))
+          (nw64 (+ w +win-shown-at+ (* 8 index)) (if (> interval 0) pslot 0))))
       (when (= ok 0)
         (setq *nvn-presents-black* (+ *nvn-presents-black* 1))
         (when (nvn-say-once 15)

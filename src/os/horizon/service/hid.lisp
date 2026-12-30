@@ -119,7 +119,7 @@
 (declaim (type (unsigned-byte 32) *hid-shm* *hid-xpad-shm* *hid-six-shm* *hid-joysix-shm* *hid-styles-ok* *hid-ids*
                *hid-tail* *hid-entry* *hid-jcms-tmem* *hid-nmouse-tmem* *hid-jcms-on* *hid-mouse-tmp*
                *hid-touch-pressed* *hid-touch-start* *hid-touch-end* *hid-mouse-buttons* *hid-dev-p* *hid-dev-m*)
-         (type (unsigned-byte 64) *hid-samp* *hid-last* *hid-samples* *hid-hold* *hid-handheld-mode* *hid-comm-mode*
+         (type (unsigned-byte 64) *hid-samp* *hid-last* *hid-base* *hid-seq* *hid-samples* *hid-hold* *hid-handheld-mode* *hid-comm-mode*
                *hid-header-hold* *hid-jcms-addr* *hid-nmouse-addr* *hid-motion-last*)
          (type (signed-byte 32) *hid-mouse-width* *hid-mouse-height* *hid-mouse-x* *hid-mouse-y*)
          (type (unsigned-byte 8) *hid-sampled* *hid-palma-boost* *hid-palma-all-conn* *hid-palma-paired-conn*
@@ -152,6 +152,8 @@
 (defparameter *hid-comm-mode* 0)
 (defparameter *hid-samp* 0)                        ; the sampling number
 (defparameter *hid-last* 0)                        ; the virtual clock at the last sample
+(defparameter *hid-base* 0)                        ; anchor virtual us for exact rational 60 Hz sampling
+(defparameter *hid-seq* 0)                         ; sample tick count since *hid-base*
 (defparameter *hid-sampled* 0)                     ; 1 once sampled
 (defparameter *hid-samples* 0)                     ; the samples taken
 (defparameter *hid-tail* 0)                        ; the ring's entry hid-lifo-begin opened
@@ -991,12 +993,24 @@
           (hid-lifo-end lifo st)))))
   nil)
 
-;; hid's part of SERVICES-TICK (hooks.lisp): a sample once a 60th of a second of the virtual clock passed
+;; hid's part of SERVICES-TICK (hooks.lisp): a sample on exact rational 60 Hz cadence
 (defun hid-tick (now)
   (declare (type (unsigned-byte 64) now))
-  (when (and (/= *hid-shm* shm-max) (or (= *hid-sampled* 0) (>= now (+ *hid-last* hid-period))))
-    (setq *hid-sampled* 1 *hid-last* now)
-    (hid-sample))
+  (when (/= *hid-shm* shm-max)
+    (if (= *hid-sampled* 0)
+        (progn
+          (setq *hid-sampled* 1 *hid-base* now *hid-seq* 0 *hid-last* now)
+          (hid-sample))
+        (progn
+          (when (/= *hid-last* (+ *hid-base* (floor (* *hid-seq* 1000000) 60)))
+            (setq *hid-base* *hid-last* *hid-seq* 0))
+          (let ((deadline (+ *hid-base* (floor (* (+ *hid-seq* 1) 1000000) 60))))
+            (declare (type (unsigned-byte 64) deadline))
+            (when (>= now deadline)
+              (if (> now (+ deadline (* 2 hid-period)))
+                  (setq *hid-base* now *hid-seq* 0 *hid-last* now)
+                  (setq *hid-seq* (+ *hid-seq* 1) *hid-last* deadline))
+              (hid-sample))))))
   nil)
 
 ;; hid's part of SERVICES-RESET (hooks.lisp): every style and every Npad until the program says which it takes,
@@ -1004,7 +1018,7 @@
 (defun hid-reset ()
   (setq *hid-styles-ok* style-all *hid-ids* #x3FF *hid-hold* 0 *hid-handheld-mode* 0 *hid-comm-mode* 0
         *hid-header-hold* 0 *hid-detached* 0
-        *hid-samp* 0 *hid-last* 0 *hid-motion-last* 0 *hid-sampled* 0 *hid-samples* 0
+        *hid-samp* 0 *hid-last* 0 *hid-base* 0 *hid-seq* 0 *hid-motion-last* 0 *hid-sampled* 0 *hid-samples* 0
         *hid-palma-boost* 0 *hid-palma-all-conn* 0 *hid-palma-paired-conn* 0
         *hid-jcms-tmem* tmem-max *hid-nmouse-tmem* tmem-max *hid-mouse-tmp* tmem-max
         *hid-jcms-addr* 0 *hid-nmouse-addr* 0 *hid-jcms-on* 0
@@ -1052,7 +1066,9 @@
         (hid-write-condition)
         (hid-sample)
         (hid-sample)
-        (setq *hid-sampled* 1 *hid-last* (clock-now))))
+        (let ((t0 (clock-now)))
+          (declare (type (unsigned-byte 64) t0))
+          (setq *hid-sampled* 1 *hid-last* t0 *hid-base* t0 *hid-seq* 0))))
   nil)
 
 ;;; ---- the interfaces ---------------------------------------------------------------------------------

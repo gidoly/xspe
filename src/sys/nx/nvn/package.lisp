@@ -11,8 +11,8 @@
 (defpackage :sys.nx.nvn
   (:use :cl :core :lib :isa.a64 :dev.gpu.nvgpu :os.horizon.service :os.horizon.nn)
   (:export
-    ;; reset and counters (defs.lisp, emit.lisp)
-    #:nvn-reset #:*nvn-refused* #:*nvn-words-written* #:*nvn-submits*
+    ;; reset and counters (defs.lisp, emit.lisp, window.lisp)
+    #:nvn-reset #:nvn-set-unpaced #:*nvn-refused* #:*nvn-words-written* #:*nvn-submits*
     ;; subchannels (defs.lisp)
     #:+nvn-sub-3d+ #:+nvn-sub-compute+ #:+nvn-sub-i2m+ #:+nvn-sub-2d+ #:+nvn-sub-dma+
     ;; device (device.lisp)

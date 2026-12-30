@@ -78,6 +78,12 @@ size_t CTIL_N(wmem_soft_n);
 #ifndef SEC_RESERVE
 #define SEC_RESERVE 0x04000000u
 #endif
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002u
+#endif
+#ifndef TIMER_ALL_ACCESS
+#define TIMER_ALL_ACCESS 0x001F0003u
+#endif
 
 typedef PVOID (WINAPI *win32_va2_fn)(HANDLE, PVOID, SIZE_T, ULONG, ULONG, void *, ULONG);
 typedef PVOID (WINAPI *win32_mv3_fn)(HANDLE, HANDLE, PVOID, ULONG64, SIZE_T, ULONG, ULONG, void *, ULONG);
@@ -965,11 +971,264 @@ uint64_t CTIL_N(host_real_usec)(void)
 	return us - start;
 }
 
+static inline void win32_cpu_pause(void)
+{
+#if defined(__x86_64__) || defined(__i386__)
+	_mm_pause();
+#else
+	YieldProcessor();
+#endif
+}
+
+#ifndef CTIL_WIN32_9X
+typedef HANDLE (WINAPI *win32_create_timer_ex_fn)(LPSECURITY_ATTRIBUTES, LPCWSTR, DWORD, DWORD);
+typedef HANDLE (WINAPI *win32_create_timer_w_fn)(LPSECURITY_ATTRIBUTES, BOOL, LPCWSTR);
+typedef UINT (WINAPI *win32_time_period_fn)(UINT);
+typedef VOID (WINAPI *hires_fls_cb_fn)(PVOID);
+typedef DWORD (WINAPI *hires_fls_alloc_fn)(hires_fls_cb_fn);
+typedef BOOL (WINAPI *hires_fls_set_fn)(DWORD, PVOID);
+#define HIRES_FLS_NONE ((DWORD)0xFFFFFFFFu)
+
+static INIT_ONCE hires_timer_once = INIT_ONCE_STATIC_INIT;
+static INIT_ONCE hires_period_once = INIT_ONCE_STATIC_INIT;
+static INIT_ONCE hires_margin_once = INIT_ONCE_STATIC_INIT;
+static win32_create_timer_ex_fn p_create_timer_ex;
+static win32_create_timer_w_fn p_create_timer_w;
+static win32_time_period_fn p_time_end_period;
+static int hires_period_active;
+static DWORD hires_timer_fls = HIRES_FLS_NONE;
+static hires_fls_set_fn p_hires_fls_set;
+static uint64_t hires_margin_ns;
+static __thread HANDLE hires_tls_timer;
+static __thread int hires_tls_kind; /* 0: uninit, 1: high-res, 2: fallback CreateWaitableTimerW, -1: none */
+
+static VOID WINAPI win32_hires_timer_fls_cb(PVOID p)
+{
+	if (p)
+		CloseHandle((HANDLE)p);
+}
+
+static void win32_hires_period_cleanup(void)
+{
+	if (hires_period_active && p_time_end_period) {
+		hires_period_active = 0;
+		p_time_end_period(1);
+	}
+}
+
+static BOOL CALLBACK win32_hires_period_init_cb(PINIT_ONCE once, PVOID param, PVOID *ctx)
+{
+	HMODULE mm;
+	FARPROC fb, fe;
+	win32_time_period_fn p_begin = NULL;
+	(void)once;
+	(void)param;
+	(void)ctx;
+	mm = GetModuleHandleW(L"winmm.dll");
+	if (!mm)
+		mm = LoadLibraryW(L"winmm.dll");
+	if (mm) {
+		fb = GetProcAddress(mm, "timeBeginPeriod");
+		fe = GetProcAddress(mm, "timeEndPeriod");
+		if (fb)
+			memcpy(&p_begin, &fb, sizeof p_begin);
+		if (fe)
+			memcpy(&p_time_end_period, &fe, sizeof p_time_end_period);
+		if (p_begin && p_begin(1) == 0) {
+			hires_period_active = 1;
+			atexit(win32_hires_period_cleanup);
+			return TRUE;
+		}
+	}
+	fprintf(stderr, CTIL_NAME ": timer: CreateWaitableTimerExW(HIGH_RESOLUTION) unavailable; "
+		"falling back to CreateWaitableTimerW without 1 ms timer period\n");
+	return TRUE;
+}
+
+static void win32_hires_enable_1ms_period(void)
+{
+	InitOnceExecuteOnce(&hires_period_once, win32_hires_period_init_cb, NULL, NULL);
+}
+
+static BOOL CALLBACK win32_hires_timer_init_cb(PINIT_ONCE once, PVOID param, PVOID *ctx)
+{
+	HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
+	FARPROC fp;
+	hires_fls_alloc_fn p_alloc = NULL;
+	hires_fls_set_fn p_set = NULL;
+	(void)once;
+	(void)param;
+	(void)ctx;
+	if (k32) {
+		fp = GetProcAddress(k32, "CreateWaitableTimerExW");
+		if (fp)
+			memcpy(&p_create_timer_ex, &fp, sizeof p_create_timer_ex);
+		fp = GetProcAddress(k32, "CreateWaitableTimerW");
+		if (fp)
+			memcpy(&p_create_timer_w, &fp, sizeof p_create_timer_w);
+		fp = GetProcAddress(k32, "FlsAlloc");
+		if (fp)
+			memcpy(&p_alloc, &fp, sizeof p_alloc);
+		fp = GetProcAddress(k32, "FlsSetValue");
+		if (fp)
+			memcpy(&p_set, &fp, sizeof p_set);
+		if (p_alloc && p_set) {
+			DWORD idx = p_alloc(win32_hires_timer_fls_cb);
+			if (idx != HIRES_FLS_NONE) {
+				hires_timer_fls = idx;
+				p_hires_fls_set = p_set;
+			}
+		}
+	}
+	return TRUE;
+}
+
+static BOOL CALLBACK win32_hires_margin_init_cb(PINIT_ONCE once, PVOID param, PVOID *ctx)
+{
+	int high_res = (param != NULL);
+	HANDLE probe_tm = NULL;
+	uint64_t samples[4];
+	int i, j;
+	(void)once;
+	(void)ctx;
+	if (high_res && p_create_timer_ex)
+		probe_tm = p_create_timer_ex(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+	if (!probe_tm && p_create_timer_w) {
+		probe_tm = p_create_timer_w(NULL, FALSE, NULL);
+		if (probe_tm)
+			win32_hires_enable_1ms_period();
+	}
+	if (!probe_tm) {
+		hires_margin_ns = high_res ? UINT64_C(1000000) : UINT64_C(2000000);
+		fprintf(stderr, CTIL_NAME ": timer: waitable timer overshoot probe unavailable; "
+			"using fixed %llu us spin margin\n",
+			(unsigned long long)(hires_margin_ns / UINT64_C(1000)));
+		return TRUE;
+	}
+	for (i = 0; i < 4; i++) {
+		LARGE_INTEGER due;
+		uint64_t t0 = mono_ns();
+		uint64_t dt;
+		due.QuadPart = -(LONGLONG)10000; /* 1 ms = 10000 x 100 ns */
+		if (SetWaitableTimer(probe_tm, &due, 0, NULL, NULL, FALSE))
+			WaitForSingleObject(probe_tm, INFINITE);
+		dt = mono_ns() - t0;
+		samples[i] = dt > UINT64_C(1000000) ? (dt - UINT64_C(1000000)) : 0u;
+	}
+	CloseHandle(probe_tm);
+	for (i = 1; i < 4; i++) {
+		uint64_t key = samples[i];
+		for (j = i - 1; j >= 0 && samples[j] > key; j--)
+			samples[j + 1] = samples[j];
+		samples[j + 1] = key;
+	}
+	/* Upper-median of 4 probes + 50% headroom + 100 us cushion, clamped to [250 us, 4 ms]. */
+	{
+		uint64_t over = samples[2];
+		uint64_t margin = over + over / 2u + UINT64_C(100000);
+		if (margin < UINT64_C(250000))
+			margin = UINT64_C(250000);
+		if (margin > UINT64_C(4000000))
+			margin = UINT64_C(4000000);
+		hires_margin_ns = margin;
+	}
+	return TRUE;
+}
+
+static uint64_t win32_hires_margin_ns(int high_res)
+{
+	InitOnceExecuteOnce(&hires_margin_once, win32_hires_margin_init_cb,
+			    high_res ? (PVOID)(uintptr_t)1 : NULL, NULL);
+	return hires_margin_ns;
+}
+
+static HANDLE win32_hires_timer_get(int *out_high_res)
+{
+	if (hires_tls_kind == 0) {
+		InitOnceExecuteOnce(&hires_timer_once, win32_hires_timer_init_cb, NULL, NULL);
+		if (hires_timer_fls == HIRES_FLS_NONE || !p_hires_fls_set) {
+			hires_tls_kind = -1;
+		} else {
+			if (p_create_timer_ex) {
+				hires_tls_timer = p_create_timer_ex(NULL, NULL,
+								    CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+								    TIMER_ALL_ACCESS);
+				if (hires_tls_timer)
+					hires_tls_kind = 1;
+			}
+			if (!hires_tls_timer && p_create_timer_w) {
+				hires_tls_timer = p_create_timer_w(NULL, FALSE, NULL);
+				if (hires_tls_timer) {
+					win32_hires_enable_1ms_period();
+					hires_tls_kind = 2;
+				}
+			}
+			if (hires_tls_timer) {
+				if (!p_hires_fls_set(hires_timer_fls, (PVOID)hires_tls_timer)) {
+					CloseHandle(hires_tls_timer);
+					hires_tls_timer = NULL;
+					hires_tls_kind = -1;
+				}
+			} else {
+				hires_tls_kind = -1;
+			}
+		}
+	}
+	if (out_high_res)
+		*out_high_res = (hires_tls_kind == 1);
+	return hires_tls_timer;
+}
+
+static void win32_hires_timer_close_tls(void)
+{
+	if (hires_tls_timer) {
+		if (hires_timer_fls != HIRES_FLS_NONE && p_hires_fls_set)
+			p_hires_fls_set(hires_timer_fls, NULL);
+		CloseHandle(hires_tls_timer);
+		hires_tls_timer = NULL;
+	}
+	hires_tls_kind = 0;
+}
+#endif
+
 void CTIL_N(host_sleep_usec)(uint64_t us)
 {
 	fflush(stdout);
-	if (us > 0)
-		Sleep((DWORD)((us + 999u) / 1000u));
+	if (us == 0)
+		return;
+#ifndef CTIL_WIN32_9X
+	{
+		uint64_t now = mono_ns();
+		uint64_t end_ns = (us > (UINT64_MAX - now) / UINT64_C(1000))
+				  ? UINT64_MAX
+				  : now + us * UINT64_C(1000);
+		int high_res = 0;
+		HANDLE tm = win32_hires_timer_get(&high_res);
+		if (tm) {
+			uint64_t margin_ns = win32_hires_margin_ns(high_res);
+			int timer_ok = 1;
+			if (end_ns > now + margin_ns) {
+				uint64_t wait_100ns = (end_ns - now - margin_ns) / UINT64_C(100);
+				if (wait_100ns > (uint64_t)INT64_MAX)
+					wait_100ns = (uint64_t)INT64_MAX;
+				if (wait_100ns > 0) {
+					LARGE_INTEGER due;
+					due.QuadPart = -(LONGLONG)wait_100ns;
+					if (SetWaitableTimer(tm, &due, 0, NULL, NULL, FALSE))
+						WaitForSingleObject(tm, INFINITE);
+					else
+						timer_ok = 0;
+				}
+			}
+			if (timer_ok) {
+				while (mono_ns() < end_ns)
+					win32_cpu_pause();
+				return;
+			}
+		}
+	}
+#endif
+	Sleep((DWORD)((us + 999u) / 1000u));
 }
 
 uint64_t CTIL_N(host_sched_usec)(void)
@@ -6770,6 +7029,7 @@ static unsigned sched_wake_any;
  * KTHREAD.AlertByThreadId bit, so NtAlertThreadByThreadId cannot be mixed with EnterCriticalSection
  * on the same thread; per-slot semaphores avoid that collision while keeping multi-waiter broadcast exact. */
 static HANDLE sched_nt_sem[SCHED_WHO];
+static volatile LONG sched_nt_wake_seq[SCHED_WHO];
 static uint32_t sched_nt_waiters[SCHED_WHO];
 static uint64_t sched_nt_wait_mask[SCHED_WAIT_WORDS];
 static uint32_t sched_nt_wake_cnt[SCHED_WHO];
@@ -6884,6 +7144,7 @@ static DWORD WINAPI sched_main(LPVOID arg)
 #ifndef CTIL_WIN32_9X
 	if (rec_counts_fls != REC_FLS_NONE && rec_counts_fls_set)
 		rec_counts_fls_set(rec_counts_fls, NULL);
+	win32_hires_timer_close_tls();
 #endif
 	InterlockedDecrement(&sched_live);
 	return 0;
@@ -7072,8 +7333,10 @@ static void sched_nt_wake_fire(const uint64_t mask[SCHED_WAIT_WORDS], const uint
 			unsigned bit = sched_ctz64(m);
 			uint32_t who = (uint32_t)(w * 64u + bit);
 			m &= m - 1u;
-			if (who < SCHED_WHO && cnt[who] > 0 && sched_nt_sem[who])
+			if (who < SCHED_WHO && cnt[who] > 0 && sched_nt_sem[who]) {
 				ReleaseSemaphore(sched_nt_sem[who], (LONG)cnt[who], NULL);
+				InterlockedIncrement(&sched_nt_wake_seq[who]);
+			}
 		}
 	}
 }
@@ -7122,19 +7385,98 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 		uint32_t nt_cnt[SCHED_WHO];
 		int have_cv = sched_cv_wake_take(cv_mask, cv_all);
 		int have_nt = sched_nt_wake_take(nt_mask, nt_cnt);
-		int rc;
+		int rc = -1;
+		int sem_woke = 0;
+		LONG wake_seq;
 		sched_nt_waiter_enter(who);
+		wake_seq = InterlockedCompareExchange(&sched_nt_wake_seq[who], 0, 0);
 		sched_held = 0;
 		LeaveCriticalSection(&sched_cs);
 		if (have_cv)
 			sched_cv_wake_fire(cv_mask, cv_all);
 		if (have_nt)
 			sched_nt_wake_fire(nt_mask, nt_cnt);
-		rc = ctil_nt_raw_wait_multiple_status(api, &sched_nt_sem[who], 1, 0,
-						      usec ? usec : UINT64_MAX, &idx, &st);
+		if (!usec) {
+			rc = ctil_nt_raw_wait_multiple_status(api, &sched_nt_sem[who], 1, 0,
+							      UINT64_MAX, &idx, &st);
+			if (rc == 0)
+				sem_woke = 1;
+		} else {
+#ifndef CTIL_WIN32_9X
+			int high_res = 0;
+			HANDLE tm = win32_hires_timer_get(&high_res);
+			if (tm) {
+				uint64_t now = mono_ns();
+				uint64_t end_ns = (usec > (UINT64_MAX - now) / UINT64_C(1000))
+						  ? UINT64_MAX
+						  : now + usec * UINT64_C(1000);
+				uint64_t margin_ns = win32_hires_margin_ns(high_res);
+				int timer_ok = 1;
+				if (end_ns > now + margin_ns) {
+					uint64_t wait_100ns = (end_ns - now - margin_ns) / UINT64_C(100);
+					LARGE_INTEGER due;
+					if (wait_100ns > (uint64_t)INT64_MAX)
+						wait_100ns = (uint64_t)INT64_MAX;
+					if (wait_100ns > 0) {
+						due.QuadPart = -(LONGLONG)wait_100ns;
+						if (SetWaitableTimer(tm, &due, 0, NULL, NULL, FALSE)) {
+							HANDLE hs[2];
+							hs[0] = sched_nt_sem[who];
+							hs[1] = tm;
+							rc = ctil_nt_raw_wait_multiple_status(api, hs, 2, 0,
+											      UINT64_MAX, &idx, &st);
+							if (rc == 0 && idx == 0) {
+								CancelWaitableTimer(tm);
+								sem_woke = 1;
+							}
+						} else {
+							timer_ok = 0;
+						}
+					}
+				}
+				if (!timer_ok) {
+					rc = ctil_nt_raw_wait_multiple_status(api, &sched_nt_sem[who], 1, 0,
+									      usec, &idx, &st);
+					if (rc == 0)
+						sem_woke = 1;
+				} else if (!sem_woke && rc != -2) {
+					while (mono_ns() < end_ns) {
+						LONG cur_seq = __atomic_load_n(&sched_nt_wake_seq[who], __ATOMIC_ACQUIRE);
+						if (cur_seq != wake_seq) {
+							wake_seq = cur_seq;
+							rc = ctil_nt_raw_wait_multiple_status(api, &sched_nt_sem[who], 1, 0,
+											      0, &idx, &st);
+							if (rc == 0) {
+								sem_woke = 1;
+								break;
+							}
+							if (rc == -2)
+								break;
+						}
+						win32_cpu_pause();
+					}
+					if (!sem_woke && rc != -2) {
+						LONG cur_seq = __atomic_load_n(&sched_nt_wake_seq[who], __ATOMIC_ACQUIRE);
+						if (cur_seq != wake_seq) {
+							rc = ctil_nt_raw_wait_multiple_status(api, &sched_nt_sem[who], 1, 0,
+											      0, &idx, &st);
+							if (rc == 0)
+								sem_woke = 1;
+						}
+					}
+				}
+			} else
+#endif
+			{
+				rc = ctil_nt_raw_wait_multiple_status(api, &sched_nt_sem[who], 1, 0,
+								      usec, &idx, &st);
+				if (rc == 0)
+					sem_woke = 1;
+			}
+		}
 		EnterCriticalSection(&sched_cs);
 		sched_held = 1;
-		if (rc != 0)
+		if (!sem_woke)
 			sched_nt_waiter_leave(who);
 		if (rc != -2)
 			return;
@@ -7154,6 +7496,7 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 					LONG n = (LONG)sched_nt_waiters[i];
 					sched_nt_waiters[i] = 0;
 					ReleaseSemaphore(sched_nt_sem[i], n, NULL);
+					InterlockedIncrement(&sched_nt_wake_seq[i]);
 				}
 			}
 			if (sched_nt_wake_take(nt_mask, nt_cnt))
@@ -7197,8 +7540,10 @@ void CTIL_N(host_sched_signal)(uint32_t who)
 				wake = 1;
 			}
 			LeaveCriticalSection(&sched_cs);
-			if (wake)
+			if (wake) {
 				ReleaseSemaphore(sched_nt_sem[who], 1, NULL);
+				InterlockedIncrement(&sched_nt_wake_seq[who]);
+			}
 			if (raw_ok)
 				return;
 		} else {

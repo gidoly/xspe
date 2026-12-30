@@ -49,4 +49,13 @@ ok: npdm with wrapping aci+aci_size is refused
 
 ---- 5. loader/dump romfs mode state
 ok: dump-reset clears *dump-romfs-mode*
+
+---- 6. exact rational 60 Hz vi-tick and hid-tick accumulation & stall resync
+ok: vi-tick 600 ticks fire 600 times
+ok: vi-tick 600 ticks exact 10,000,000 us (zero drift)
+ok: vi-tick next deadline after 600 ticks is 10,016,666 us
+ok: vi-tick stall resync signals and anchors at stall-now
+ok: hid-tick 600 ticks sample 600 times
+ok: hid-tick 600 ticks exact 10,000,000 us (zero drift)
+ok: hid-tick stall resync anchors at stall-now
 [exit 0]

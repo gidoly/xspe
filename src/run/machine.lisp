@@ -1287,6 +1287,12 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
         `(,fn)
         nil)))
 
+(defmacro maybe-nvn-set-unpaced (v)
+  (let ((fn (and (find-package :sys.nx.nvn) (find-symbol "NVN-SET-UNPACED" :sys.nx.nvn))))
+    (if (and fn (fboundp fn))
+        `(,fn ,v)
+        nil)))
+
 (declaim (notinline present::pixel-pictures-say))
 (defun present::pixel-pictures-say ()
   "who made the machine's pictures, the graphics chip or the processor: src/present/pixelpicture.lisp defines it again"
@@ -1348,6 +1354,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
     (host-hid-devices 0))
   (rec-set-enabled)
   (aout-set-unpaced (if (or (= *opt-deterministic* 1) (= *opt-unpaced* 1)) 1 0))
+  (maybe-nvn-set-unpaced (if (= *opt-unpaced* 1) 1 0))
   (unless (= (counter-init) 0)
     (return-from run-main 2))
   (setq *net-mode* (net-mode-of-word *opt-net*))

@@ -349,26 +349,56 @@
                    (nr64 (+ wp +win-shown-at+))
                    (nr64 (+ wp +win-shown-at+ 24)))
              '(0 0 0))
-    ;; interval = 0 (period = 0): immediate now
-    (t-check "pace period 0 returns now" (nvn-window-pace wp 50000 0) 50000)
-    ;; reset pace and verify interval = 1 (16667 us) cadence
+    ;; interval = 0: immediate now
+    (t-check "pace interval 0 returns now" (nvn-window-pace wp 50000 0) 50000)
+    ;; reset pace and verify exact rational 60 Hz (interval = 1) cadence
     (nw64 (+ wp +win-pace+) 0)
-    (t-check "pace first present starts at now" (nvn-window-pace wp 100000 +win-vsync-us+) 100000)
-    (t-check "pace early advances by 1 period" (nvn-window-pace wp 105000 +win-vsync-us+) 116667)
-    (t-check "pace late < period keeps cadence" (nvn-window-pace wp 140000 +win-vsync-us+) 133334)
+    (t-check "pace first present starts at now" (nvn-window-pace wp 100000 1) 100000)
+    (t-check "pace early advances by 1 rational tick" (nvn-window-pace wp 105000 1) 116666)
+    (t-check "pace late < period keeps cadence" (nvn-window-pace wp 140000 1) 133333)
+    (t-check "pace 3rd tick hits exact 50000 us" (nvn-window-pace wp 145000 1) 150000)
     (t-check "pace late >= period resets to now (no burst)"
-             (nvn-window-pace wp 200000 +win-vsync-us+) 200000)
-    ;; interval = 2 (33334 us) cadence
-    (t-check "pace interval 2 advances by 2*16667"
-             (nvn-window-pace wp 210000 (* 2 +win-vsync-us+)) 233334)
+             (nvn-window-pace wp 200000 1) 200000)
+    ;; 600-tick zero-drift exact 60 Hz accumulation
+    (nw64 (+ wp +win-pace+) 0)
+    (nvn-window-pace wp 100000 1)
+    (let ((last-slot 0))
+      (dotimes (i 600)
+        (let ((now (+ 100000 (floor (* (+ i 1) 1000000) 60) 200)))
+          (setq last-slot (nvn-window-pace wp now 1))))
+      (t-check "pace 600 ticks at 60 Hz exact 10,100,000 us (zero drift)" last-slot 10100000))
+    ;; interval = 2 (30 Hz) cadence
+    (nw64 (+ wp +win-pace+) 0)
+    (nvn-window-pace wp 200000 2)
+    (t-check "pace interval 2 advances by exact 2/60 s"
+             (nvn-window-pace wp 210000 2) 233333)
     ;; present records shown-at[index] for interval > 0 and clears for interval <= 0
     (nw64 (+ wp +win-pace+) 100000)
     (nvn-queue-present-texture q wp 1)
     (let ((s1 (nr64 (+ wp +win-shown-at+ 8))))
       (t-check "present interval 2 records shown-at[1] == pace" s1 (nr64 (+ wp +win-pace+)))
       (nvn-queue-present-texture q wp 2)
-      (t-check "second present interval 2 advances shown-at[2] by 33334"
-               (- (nr64 (+ wp +win-shown-at+ 16)) s1) (* 2 +win-vsync-us+)))
+      (t-check "second present interval 2 advances shown-at[2] by exact 2/60 s"
+               (- (nr64 (+ wp +win-shown-at+ 16)) s1) 33333))
+    ;; --unpaced bypass of nvn-window-slot-wait
+    (let* ((slot sched:*thr-current*)
+           (saved-state (aref sched:*thr-state* slot))
+           (saved-on-kcpu os.horizon.nn::*hook-on-kcpu*)
+           (saved-unpaced *nvn-unpaced*)
+           (next-idx (mod (nr32 (+ wp +win-next+)) (nvn-window-active wp)))
+           (future (+ (sched:clock-now) 50000)))
+      (nw64 (+ wp +win-shown-at+ (* 8 next-idx)) future)
+      (setf (aref sched:*thr-state* slot) sched:thread-ready)
+      (setq os.horizon.nn::*hook-on-kcpu* 1)
+      (nvn-set-unpaced 1)
+      (t-check "slot-wait returns 0 when --unpaced is active" (nvn-window-slot-wait wp) 0)
+      (t-check "slot-wait leaves thread ready when --unpaced is active"
+               (aref sched:*thr-state* slot) sched:thread-ready)
+      (nvn-set-unpaced 0)
+      (t-check "slot-wait parks when paced and slot is in the future" (nvn-window-slot-wait wp) 1)
+      (setf (aref sched:*thr-state* slot) saved-state)
+      (setq os.horizon.nn::*hook-on-kcpu* saved-on-kcpu
+            *nvn-unpaced* saved-unpaced))
     (nvn-window-set-present-interval wp 0)
     (t-check "slot-wait returns 0 when interval set to 0" (nvn-window-slot-wait wp) 0)
     (nvn-queue-present-texture q wp 0)

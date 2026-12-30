@@ -155,3 +155,60 @@
 (setq os.horizon::*dump-romfs-mode* 2)
 (os.horizon::dump-reset)
 (check "dump-reset clears *dump-romfs-mode*" os.horizon::*dump-romfs-mode* 0)
+
+(format t "~%---- 6. exact rational 60 Hz vi-tick and hid-tick accumulation & stall resync~%")
+;; 6a. vi-tick: 600 ticks at 60 Hz with +/-300 us jitter -> exact 10,000,000 us, zero drift
+(setf (aref os.horizon.service::*vi-interval* 0) 1)
+(setq os.horizon.service::*vi-last-vsync* 0
+      os.horizon.service::*vi-vsync-base* 0
+      os.horizon.service::*vi-vsync-seq* 0
+      os.horizon.service::*vi-vsync-hz* 60)
+(let ((fired 0))
+  (dotimes (i 600)
+    (let* ((k (+ i 1))
+           (exact (floor (* k 1000000) 60))
+           (jitter (if (= (mod k 2) 0) 250 100)))
+      (w3-clear-ev *w3-vsync*)
+      (os.horizon.service::vi-tick (+ exact jitter))
+      (when (string= (poll (list *w3-vsync*)) "0, index 0")
+        (incf fired))))
+  (check "vi-tick 600 ticks fire 600 times" fired 600)
+  (check "vi-tick 600 ticks exact 10,000,000 us (zero drift)"
+         os.horizon.service::*vi-last-vsync* 10000000)
+  (check "vi-tick next deadline after 600 ticks is 10,016,666 us"
+         (os.horizon.service::vi-vsync-next-deadline) 10016666))
+
+;; 6b. vi-tick stall resync: now > deadline + 2 * period resets base=now, seq=0
+(let ((stall-now 15000000))
+  (w3-clear-ev *w3-vsync*)
+  (os.horizon.service::vi-tick stall-now)
+  (check "vi-tick stall resync signals and anchors at stall-now"
+         (list (poll (list *w3-vsync*))
+               os.horizon.service::*vi-last-vsync*
+               os.horizon.service::*vi-vsync-base*
+               os.horizon.service::*vi-vsync-seq*
+               (os.horizon.service::vi-vsync-next-deadline))
+         (list "0, index 0" stall-now stall-now 0 (+ stall-now 16666))))
+
+;; 6c. hid-tick: 600 ticks at 60 Hz with jitter -> exact 10,000,000 us, zero drift, plus stall resync
+(setq os.horizon.service::*hid-sampled* 1
+      os.horizon.service::*hid-last* 0
+      os.horizon.service::*hid-base* 0
+      os.horizon.service::*hid-seq* 0)
+(let ((s0 os.horizon.service::*hid-samples*))
+  (dotimes (i 600)
+    (let* ((k (+ i 1))
+           (exact (floor (* k 1000000) 60))
+           (jitter (if (= (mod k 2) 0) 250 100)))
+      (os.horizon.service::hid-tick (+ exact jitter))))
+  (check "hid-tick 600 ticks sample 600 times"
+         (- os.horizon.service::*hid-samples* s0) 600)
+  (check "hid-tick 600 ticks exact 10,000,000 us (zero drift)"
+         os.horizon.service::*hid-last* 10000000)
+  (let ((stall-now 15000000))
+    (os.horizon.service::hid-tick stall-now)
+    (check "hid-tick stall resync anchors at stall-now"
+           (list os.horizon.service::*hid-last*
+                 os.horizon.service::*hid-base*
+                 os.horizon.service::*hid-seq*)
+           (list stall-now stall-now 0))))

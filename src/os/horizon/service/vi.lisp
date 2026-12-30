@@ -137,6 +137,7 @@
          (type (simple-array (unsigned-byte 8) (186880)) *vi-gbuf*)
          (type (simple-array (unsigned-byte 8) (512)) *vi-out*)
          (type (unsigned-byte 64) *vi-next-stray* *vi-frees* *vi-shown* *vi-dropped* *vi-last-vsync*
+               *vi-vsync-base* *vi-vsync-seq* *vi-vsync-hz*
                *vi-in* *vi-parks* *vi-underscan* *vi-indirect-layer*)
          (type (unsigned-byte 32) *vi-in-size* *vi-in-pos* *vi-out-n* *vi-layer-scaling* *vi-layer-z*
                *vi-content-type* *vi-rgb-range* *vi-cmu-mode* *vi-contrast* *vi-gamma* *vi-cmu-luma*)
@@ -174,6 +175,9 @@
 (defparameter *vi-slice-start* 0)                  ; *VI-SHOWN* at the start of the current host slice
 (defparameter *vi-dropped* 0)                      ; frames of a layer that closed before their fences
 (defparameter *vi-last-vsync* 0)
+(defparameter *vi-vsync-base* 0)                   ; anchor virtual us for exact rational vsync deadlines
+(defparameter *vi-vsync-seq* 0)                    ; vsync tick count since *vi-vsync-base*
+(defparameter *vi-vsync-hz* 60)                    ; active vsync rate (Hz) for *vi-vsync-base*/*vi-vsync-seq*
 (defparameter *vi-parks* 0)                        ; DEQUEUEs parked for a buffer
 (defparameter *vi-display-enabled* 1)
 (defparameter *vi-tv-mode* 1)                      ; last observed *am-docked* for mode/hotplug events
@@ -1242,28 +1246,48 @@
 
 ;;; ---- the display's clock ----------------------------------------------------------------------------
 
-(defun vi-vsync-period ()
-  "microseconds between vsyncs: 60 Hz for swap interval > 0 or no shown layer, else 120 * (1 - interval) Hz"
+(defun vi-vsync-hz ()
+  "vsync rate in Hz: 60 for swap interval > 0 or no shown layer, else 120 * (1 - interval)"
   (if (= (aref *vi-layer-id* vi-shown) 0)
-      vi-period
+      60
       (let* ((raw (aref *vi-interval* vi-shown))
              (interval (if (logbitp 31 raw) (- raw #x100000000) raw)))
         (declare (type (unsigned-byte 32) raw) (type (signed-byte 64) interval))
         (if (> interval 0)
-            vi-period
+            60
             (let ((clamped (max vi-interval-min interval)))
               (declare (type (signed-byte 64) clamped))
-              (floor 1000000 (* 120 (- 1 clamped))))))))
+              (the (unsigned-byte 64) (* 120 (- 1 clamped))))))))
 
-;; vi's part of SERVICES-TICK (hooks.lisp): the frames whose fences are reached, and a vsync each VI-VSYNC-PERIOD
+(defun vi-vsync-period ()
+  "microseconds between vsyncs: 60 Hz for swap interval > 0 or no shown layer, else 120 * (1 - interval) Hz"
+  (let ((hz (vi-vsync-hz)))
+    (declare (type (unsigned-byte 64) hz))
+    (if (= hz 60)
+        vi-period
+        (floor 1000000 hz))))
+
+(defun vi-vsync-next-deadline ()
+  "exact rational deadline in virtual us for the next vsync: base + floor((seq + 1) * 1000000 / hz)"
+  (let ((hz (vi-vsync-hz)))
+    (declare (type (unsigned-byte 64) hz))
+    (when (or (/= hz *vi-vsync-hz*)
+              (/= *vi-last-vsync* (+ *vi-vsync-base* (floor (* *vi-vsync-seq* 1000000) *vi-vsync-hz*))))
+      (setq *vi-vsync-base* *vi-last-vsync* *vi-vsync-seq* 0 *vi-vsync-hz* hz))
+    (+ *vi-vsync-base* (floor (* (+ *vi-vsync-seq* 1) 1000000) hz))))
+
+;; vi's part of SERVICES-TICK (hooks.lisp): the frames whose fences are reached, and a vsync on exact rational cadence
 (defun vi-tick (now)
   (declare (type (unsigned-byte 64) now))
   (vi-frames-check)
   (gsv-vi2-frames-check)
-  (let ((period (vi-vsync-period)))
-    (declare (type (unsigned-byte 64) period))
-    (when (>= now (+ *vi-last-vsync* period))
-      (setq *vi-last-vsync* now)
+  (let* ((deadline (vi-vsync-next-deadline))
+         (period (vi-vsync-period)))
+    (declare (type (unsigned-byte 64) deadline period))
+    (when (>= now deadline)
+      (if (> now (+ deadline (* 2 period)))
+          (setq *vi-vsync-base* now *vi-vsync-seq* 0 *vi-last-vsync* now)
+          (setq *vi-vsync-seq* (+ *vi-vsync-seq* 1) *vi-last-vsync* deadline))
       (event-signal vi-ev-vsync)
       (gsv-vi2-vsync-tick)
       (when (/= *am-docked* *vi-tv-mode*)
@@ -1275,7 +1299,7 @@
 (defun vi-next-deadline ()
   "when a waiting thread waits on the vsync event, the virtual time of the next vsync; else NO-DEADLINE"
   (if (sync-waiting-event-p vi-ev-vsync)
-      (+ *vi-last-vsync* (vi-vsync-period))
+      (vi-vsync-next-deadline)
       no-deadline))
 
 (defun gsv-count-shown () (vi-count-shown))
@@ -1294,7 +1318,8 @@
   (dotimes (i +vi-events+) (event-clear (+ +ev-vi+ i)))
   (setq *vi-appletdraw-ev* event-max
         *vi-parcel-busy* 0 *vi-parcel-waiters* 0
-        *vi-next-stray* 0 *vi-frees* 0 *vi-shown* 0 *vi-slice-start* 0 *vi-dropped* 0 *vi-last-vsync* 0 *vi-parks* 0 *vi-out-n* 0
+        *vi-next-stray* 0 *vi-frees* 0 *vi-shown* 0 *vi-slice-start* 0 *vi-dropped* 0 *vi-last-vsync* 0
+        *vi-vsync-base* 0 *vi-vsync-seq* 0 *vi-vsync-hz* 60 *vi-parks* 0 *vi-out-n* 0
         *vi-display-enabled* 1 *vi-tv-mode* (logand *am-docked* 1) *vi-layer-scaling* 0 *vi-layer-visible* 1 *vi-layer-z* 0
         *vi-underscan* 0 *vi-content-type* 0 *vi-rgb-range* 0 *vi-cmu-mode* 0
         *vi-contrast* #x3F800000 *vi-gamma* #x3F800000 *vi-cmu-luma* #x3F800000 *vi-indirect-layer* 0)

@@ -294,7 +294,7 @@
            (list dl ran sched:*sched-stop* (- (sched:clock-now) t0)
                  (aref sched:*thr-state* 0)
                  (aref (isa.a64:a64-x (cpu0)) 0) (aref (isa.a64:a64-x (cpu0)) 1))
-           (list (+ t0 16667) 1 sched:sched-stop-max-steps 16667 sched:thread-ready 0 0))))
+           (list (+ t0 16666) 1 sched:sched-stop-max-steps 16666 sched:thread-ready 0 0))))
 
 (format t "~%---- parcel & null-buffer guards~%")
 (os.horizon.service::parcel-open 0 #x100)
