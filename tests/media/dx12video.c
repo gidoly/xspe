@@ -361,9 +361,9 @@ int main(int argc, char **argv)
 	CTIL_N(host_media_close)((uint32_t)probe);
 
 	/* 2. Verify unsupported/unimplemented codecs return CTIL_MEDIA_UNBUILT cleanly. */
-	if (CTIL_N(host_media_open)(CTIL_MEDIA_VP9) != CTIL_MEDIA_UNBUILT ||
+	if (CTIL_N(host_media_open)(CTIL_MEDIA_AAC) != CTIL_MEDIA_UNBUILT ||
 	    CTIL_N(host_media_open)(CTIL_MEDIA_MP3) != CTIL_MEDIA_UNBUILT) {
-		fprintf(stderr, "dx12video: expected CTIL_MEDIA_UNBUILT for VP9/MP3\n");
+		fprintf(stderr, "dx12video: expected CTIL_MEDIA_UNBUILT for AAC/MP3\n");
 		return 1;
 	}
 
@@ -836,6 +836,126 @@ int main(int argc, char **argv)
 				fprintf(stderr, "dx12video: VP8 open unexpected error %d\n", vh);
 				return 1;
 			}
+		}
+	}
+
+	/* 7. Live VP9 D3D12 Video decode (128x128 keyframe + inter + show_existing_frame + SNXV + Profile 2 guard)
+	 *    verified bit-exact against lowered pure-Lisp VP9 oracle (src/lib/media/vp9.lisp). */
+	{
+		static const uint8_t vp9_f0[44] = {
+			0x82, 0x49, 0x83, 0x42, 0x00, 0x07, 0xf0, 0x07, 0xf6, 0x00, 0x38, 0x24, 0x1c, 0x18, 0x42, 0x00,
+			0x00, 0x30, 0x60, 0x00, 0x00, 0x67, 0x3f, 0xff, 0xfe, 0x69, 0x95, 0xff, 0xff, 0xff, 0xfe, 0x99,
+			0x6b, 0xff, 0xff, 0xff, 0xff, 0x62, 0x98, 0x1d, 0x45, 0x41, 0x42, 0x00
+		};
+		static const uint8_t vp9_f1[16] = {
+			0x86, 0x00, 0x40, 0x92, 0x9c, 0x00, 0x49, 0x40, 0x00, 0x03, 0x20, 0x00, 0x00, 0x5a, 0x04, 0x80
+		};
+		static const uint8_t vp9_se[1] = {0x88u};
+		int32_t vh = CTIL_N(host_media_open)(CTIL_MEDIA_VP9);
+		if (vh == CTIL_MEDIA_UNBUILT) {
+			printf("  vp9: SKIP (adapter lacks D3D12_VIDEO_DECODE_PROFILE_VP9)\n");
+		} else if (vh < 0) {
+			fprintf(stderr, "dx12video: VP9 open failed (%d)\n", vh);
+			return 1;
+		} else {
+			uint8_t combined[sizeof(vp9_f0) + sizeof(vp9_f1) + sizeof(vp9_se)];
+			uint8_t snxv_buf[CTIL_MEDIA_NVDEC_VP9_HDR + sizeof(vp9_f0)];
+			uint8_t p2_buf[sizeof(vp9_f0)];
+			int fi = 0;
+
+			memcpy(combined, vp9_f0, sizeof(vp9_f0));
+			memcpy(combined + sizeof(vp9_f0), vp9_f1, sizeof(vp9_f1));
+			memcpy(combined + sizeof(vp9_f0) + sizeof(vp9_f1), vp9_se, sizeof(vp9_se));
+			g_stream = combined;
+			g_au_off[0] = 0; g_au_len[0] = sizeof(vp9_f0);
+			g_au_off[1] = sizeof(vp9_f0); g_au_len[1] = sizeof(vp9_f1);
+			g_au_off[2] = sizeof(vp9_f0) + sizeof(vp9_f1); g_au_len[2] = sizeof(vp9_se);
+			g_nau = 3;
+			g_cur_au = 0;
+			g_nref = 0;
+			if (H264L_N(vp9_lisp_run_stream)() != 0 || g_nref != 3) {
+				fprintf(stderr, "dx12video: pure-Lisp VP9 oracle failed (nref=%d)\n", g_nref);
+				CTIL_N(host_media_close)((uint32_t)vh);
+				free_refs();
+				return 1;
+			}
+			for (fi = 0; fi < 3; fi++) {
+				int32_t r = stage_and_decode((uint32_t)vh, combined + g_au_off[fi], g_au_len[fi]);
+				if (r != 1 || compare_nv12_frame((uint32_t)vh, fi, "vp9_128x128") < 0) {
+					fprintf(stderr, "dx12video: VP9 frame %d failed (r=%d)\n", fi, r);
+					if (dbg_dev)
+						fprintf(stderr, "dx12video: DeviceRemovedReason=0x%08lx\n",
+							(unsigned long)ID3D12Device_GetDeviceRemovedReason(dbg_dev));
+					if (dbg_iq) {
+						UINT64 nmsg = ID3D12InfoQueue_GetNumStoredMessagesAllowedByRetrievalFilter(dbg_iq);
+						UINT64 mi;
+						for (mi = 0; mi < nmsg; mi++) {
+							SIZE_T mlen = 0;
+							D3D12_MESSAGE *msg;
+							ID3D12InfoQueue_GetMessage(dbg_iq, mi, NULL, &mlen);
+							msg = mlen ? (D3D12_MESSAGE *)malloc(mlen) : NULL;
+							if (msg && SUCCEEDED(ID3D12InfoQueue_GetMessage(dbg_iq, mi, msg, &mlen)))
+								fprintf(stderr, "D3D12 DBG [%d:%d]: %s\n",
+									(int)msg->Severity, (int)msg->ID, msg->pDescription);
+							free(msg);
+						}
+					}
+					CTIL_N(host_media_close)((uint32_t)vh);
+					free_refs();
+					return 1;
+				}
+			}
+			/* SNXV-prefixed keyframe must strip 0xEA8 header and match frame 0 bit-exact */
+			memset(snxv_buf, 0, sizeof snxv_buf);
+			snxv_buf[0] = 0x56; snxv_buf[1] = 0x58; snxv_buf[2] = 0x4E; snxv_buf[3] = 0x53;
+			memcpy(snxv_buf + CTIL_MEDIA_NVDEC_VP9_HDR, vp9_f0, sizeof(vp9_f0));
+			if (stage_and_decode((uint32_t)vh, snxv_buf, sizeof(snxv_buf)) != 1 ||
+			    compare_nv12_frame((uint32_t)vh, 0, "vp9_snxv") < 0) {
+				fprintf(stderr, "dx12video: VP9 SNXV keyframe failed\n");
+				CTIL_N(host_media_close)((uint32_t)vh);
+				free_refs();
+				return 1;
+			}
+			/* Neon Guard #2: Profile 2 (10-bit) must return CTIL_MEDIA_UNBUILT */
+			memcpy(p2_buf, vp9_f0, sizeof(vp9_f0));
+			p2_buf[0] = 0x92u;
+			if (stage_and_decode((uint32_t)vh, p2_buf, sizeof(p2_buf)) != CTIL_MEDIA_UNBUILT) {
+				fprintf(stderr, "dx12video: VP9 Profile 2 did not return CTIL_MEDIA_UNBUILT\n");
+				CTIL_N(host_media_close)((uint32_t)vh);
+				free_refs();
+				return 1;
+			}
+			/* Non-keyframe upward resize (128x128 -> 256x256) must return CTIL_MEDIA_UNBUILT */
+			{
+				uint8_t up_buf[24];
+				uint32_t bp = 0;
+				memset(up_buf, 0, sizeof up_buf);
+				/* frame_marker=2 (10), prof=0 (00), se=0, ft=1, sf=1, er=0 -> 0x86 */
+				up_buf[0] = 0x86u; bp = 8;
+				/* rfc(2)=0, rff(8)=0, 3*(ref(3)+bias(1))=12, 3*found_ref(1)=3 -> 25 zeros (bp=33) */
+				bp += 25;
+				/* width-1 = 255 (16b) at bit 33, height-1 = 255 (16b) at bit 49 */
+				{
+					uint32_t k, v = 255u;
+					for (k = 0; k < 16; k++, bp++)
+						if ((v >> (15u - k)) & 1u) up_buf[bp >> 3] |= (uint8_t)(1u << (7u - (bp & 7u)));
+					for (k = 0; k < 16; k++, bp++)
+						if ((v >> (15u - k)) & 1u) up_buf[bp >> 3] |= (uint8_t)(1u << (7u - (bp & 7u)));
+				}
+				/* remaining fields all 0 (render_diff=0, hp_mv=0, filt=0, ctx=0, lf=0, q=0, seg=0, tile=0, hsib=0) */
+				if (stage_and_decode((uint32_t)vh, up_buf, sizeof(up_buf)) != CTIL_MEDIA_UNBUILT) {
+					fprintf(stderr, "dx12video: VP9 non-keyframe upward resize did not return CTIL_MEDIA_UNBUILT\n");
+					CTIL_N(host_media_close)((uint32_t)vh);
+					free_refs();
+					return 1;
+				}
+			}
+			CTIL_N(host_media_close)((uint32_t)vh);
+			printf("  %-14s  4 frames (128x128 kf+inter+show_existing+SNXV): 0 byte diffs vs lisp PASS\n",
+			       "vp9_128x128");
+			total_frames += 4;
+			free_refs();
+			g_stream = NULL;
 		}
 	}
 

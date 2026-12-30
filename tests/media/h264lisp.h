@@ -19,5 +19,6 @@ void     H264L_N(host_h264_put_y)(uint32_t idx, uint32_t v);
 void     H264L_N(host_h264_put_u)(uint32_t idx, uint32_t v);
 void     H264L_N(host_h264_put_v)(uint32_t idx, uint32_t v);
 int32_t  H264L_N(h264_lisp_run_stream)(void);
+int32_t  H264L_N(vp9_lisp_run_stream)(void);
 
 #endif
