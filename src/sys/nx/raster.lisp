@@ -405,6 +405,11 @@
          (ain (isa.nvsass::sm53-ain lane))
          (aout (isa.nvsass::sm53-aout lane)))
     (dotimes (i 256) (setf (aref ain i) 0 (aref aout i) 0))
+    ;; Initialize unwritten clip position.w = 1.0f (#x3F800000) and generic varyings
+    ;; per Maxwell SET_ATTRIBUTE_DEFAULT before VertexA/VertexB (keeping aout intact).
+    (setf (aref aout 31) #x3F800000)
+    (when (/= (mxf :3d set-attribute-default generic-vector (reg-3d *nxsw-ch* set-attribute-default)) 0)
+      (dotimes (k 15) (setf (aref aout (+ 32 (* 4 k) 3)) #x3F800000)))
     (setf (aref (isa.nvsass::sm53-sv lane) #x21) v)
     (dotimes (i 16)
       (when (= (gs vertex-attribute i enable) 1)
@@ -417,7 +422,7 @@
           (nxsw-attr-load (gs vertex-attribute i format) ea ain (+ 32 (* 4 i))))))
     (when (/= *nxsw-vs-prefix* 0)
       (nxsw-run-sm53 lane *nxsw-vs-prefix* *nxsw-region* 1))
-    (nxsw-run-sm53 lane *nxsw-vs-code* *nxsw-region* (if (/= *nxsw-vs-prefix* 0) 1 0))
+    (nxsw-run-sm53 lane *nxsw-vs-code* *nxsw-region* 1)
     ;; Clip position at aout[#x70..#x7C] (words 28..31) -> sw-vs-out slot 0
     (dotimes (c 4)
       (setf (present:sw-vs-out w 0 c) (bits-f32 (aref aout (+ 28 c)))))

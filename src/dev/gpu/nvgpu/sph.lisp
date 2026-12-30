@@ -361,6 +361,8 @@
                      ((= addr #x290) spc-m)
                      ((and (>= addr #x300) (< addr #x3A0)) tex-m)
                      ((= addr #x2E8) 0)
+                     ;; Legacy back diffuse (#x2A0) / back specular (#x2B0) have no dedicated field in
+                     ;; SET_ATTRIBUTE_DEFAULT (#x584); fall back to generic-vector default (UNVERIFIED).
                      (t gen-m)))))))))
   nil)
 

@@ -72,6 +72,13 @@
                                              (ipa :rd 1 :ra 255 :attr #x84 :mode 0 :pred-d 7)
                                              (mov-c :rd 5 :cbuf-bank 0 :cbuf-offset 0 :mask 15)
                                              (texs :rd 0 :ra 0 :rb 5 :rd2 2 :offset 10 :ttype 3 :swz 4 :fp32 1)
+                                             (exit)))))
+          ;; unwritten position.w and varying 0.y/.z/.w: honours SET_ATTRIBUTE_DEFAULT on swraster (#3975)
+          (cons #x1400 (append (vtg-sph)
+                               (code-words '((ald :rd 0 :ra 255 :offset #x80 :size 2 :rc 255)
+                                             (ast :rd 0 :ra 255 :offset #x70 :size 2 :rc 255)
+                                             (mov32i :rd 4 :imm32 #x3F000000)
+                                             (ast :rd 4 :ra 255 :offset #x80 :size 0 :rc 255)
                                              (exit))))))))
 
 (defmacro nxsw-put-programs ()
@@ -279,6 +286,15 @@
   ;; the display service's flip names the buffer by its CPU address: the drawn surface is shown
   (let ((shown (mx-show-buffer #x2000010000 32 32 128 1 0 5 0 0 32 32 0 4096)))
     (format t "flip ~D, from the surface ~D, a surface at a buffer not drawn ~D~%" shown present::*sw-flips*
-            (dev.gpu.nvgpu::nxsw-surface-at #x2000020000))))
+            (dev.gpu.nvgpu::nxsw-surface-at #x2000020000)))
+  ;; SET_ATTRIBUTE_DEFAULT (#x584) on swraster: unwritten varying 0.w is 1.0f (FF) for #x04 and 0.0f (00) for #x00
+  (mxm (mxi set-pipeline-program 1) #x1400)
+  (mxm (mxi set-pipeline-program 5) #x400)
+  (mxm (mxi set-attribute-default) #x04)
+  (mxm (mxi begin) 4) (mxm (mxi draw-vertex-array) 3) (mxm (mxi end) 0)
+  (let ((p04 (present:present-sw-surface-pixel #x310000 16 16)))
+    (mxm (mxi set-attribute-default) #x00)
+    (mxm (mxi begin) 4) (mxm (mxi draw-vertex-array) 3) (mxm (mxi end) 0)
+    (format t "attr-default sw: 04=~8,'0X 00=~8,'0X~%" p04 (present:present-sw-surface-pixel #x310000 16 16))))
 
 (main)

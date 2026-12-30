@@ -17,4 +17,6 @@ level 1 of no memory: 0 of 1024, pixel 5 3 00000000
 two programs of a stage: 1 unit, then 2; the first's is kept T, the second's is another T
 past the pool: 0 of 1024, pixel 5 3 00000000
 flip 1, from the surface 1, a surface at a buffer not drawn 0
+maxwell: SET_ATTRIBUTE_DEFAULT (0x584) set to 0x00000004 (diffuse=0 specular=0 generic=1 tex=0 dx9c0=0 dx9c1=0)
+attr-default sw: 04=FF000080 00=00000080
 [exit 0]

@@ -763,6 +763,7 @@
         ;; VertexB (pipeline slot 1) is always enabled on Maxwell/Ampere hardware; retail NVN binds its
         ;; program offset without writing SET_PIPELINE_SHADER(1)
         (reg-3d ch set-pipeline-shader 1) (mxw :3d set-pipeline-shader (enable true) (type vertex))
+        ;; Default generic varyings to (0, 0, 0, 1) on reset per NVN/GL practice (hardware reset value UNVERIFIED; #3975)
         (reg-3d ch set-attribute-default) (mxw :3d set-attribute-default (generic-vector vector-0001))
         (reg-2d ch set-dst-depth) 1
         (reg-2d ch set-src-depth) 1)
