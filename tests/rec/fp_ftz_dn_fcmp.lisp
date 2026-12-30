@@ -12,17 +12,23 @@
 
   (defun make-fcmp-f32-plan (x y)
     (let* ((abs-x (dn-op 'isa.x86::and.r/m32.imm32 x '(:leaf #x7FFFFFFF)))
-           (nan-x (dn-op '(:cc isa.x86::cmp.r/m32.imm32 isa.x86::seta.r/m8) abs-x '(:leaf #x7F800000)))
-           (any-nan (if (equal y '(:leaf 0))
-                        nan-x
-                        (let* ((abs-y (dn-op 'isa.x86::and.r/m32.imm32 y '(:leaf #x7FFFFFFF)))
-                               (nan-y (dn-op '(:cc isa.x86::cmp.r/m32.imm32 isa.x86::seta.r/m8) abs-y '(:leaf #x7F800000))))
-                          (dn-op 'isa.x86::or.r/m64.r64 nan-x nan-y))))
            (feq (dn-op '(:xmm isa.x86::cmpss.xmm.xmm/m32.imm8) x y '(:leaf 0)))
            (flt (dn-op '(:xmm isa.x86::cmpss.xmm.xmm/m32.imm8) x y '(:leaf 1)))
-           (r-lt (dn-op '(:cc isa.x86::cmp.r/m64.imm8 isa.x86::cmove.r64.r/m64) flt '(:leaf 0) '(:leaf #b0010) '(:leaf #b1000)))
-           (r-eq (dn-op '(:cc isa.x86::cmp.r/m64.imm8 isa.x86::cmove.r64.r/m64) feq '(:leaf 0) r-lt '(:leaf #b0110))))
-      (dn-op '(:cc isa.x86::cmp.r/m64.imm8 isa.x86::cmove.r64.r/m64) any-nan '(:leaf 0) r-eq '(:leaf #b0011))))
+           ;; Bit-comb over :cmp/:const (SHL + ADD) + fused IF (|x| > Inf) a b via CMOVA
+           (eq-bit (dn-op 'isa.x86::and.r/m64.imm8 feq '(:leaf 1)))
+           (lt-bit (dn-op 'isa.x86::and.r/m64.imm8 flt '(:leaf 1)))
+           (eq-shl (dn-op 'isa.x86::shl.r/m64.imm8 eq-bit '(:leaf 2)))
+           (r-lt (dn-op '(:cc isa.x86::cmp.r/m64.imm8 isa.x86::cmove.r64.r/m64) lt-bit '(:leaf 0) '(:leaf #b0010) '(:leaf #b1000)))
+           (r-eq (dn-op '(:cc isa.x86::cmp.r/m64.imm8 isa.x86::cmove.r64.r/m64) eq-shl '(:leaf 0) r-lt '(:leaf #b0110)))
+           (r-x (dn-op '(:cc isa.x86::cmp.r/m32.imm32 isa.x86::cmova.r64.r/m64) abs-x '(:leaf #x7F800000) '(:leaf #b0011) r-eq)))
+      (if (equal y '(:leaf 0))
+          r-x
+          (let ((abs-y (dn-op 'isa.x86::and.r/m32.imm32 y '(:leaf #x7FFFFFFF))))
+            (dn-op '(:cc isa.x86::cmp.r/m32.imm32 isa.x86::cmova.r64.r/m64) abs-y '(:leaf #x7F800000) '(:leaf #b0011) r-x)))))
+
+  (defun make-scalar-f32-nan-trap (res)
+    (let ((abs-r (dn-op 'isa.x86::and.r/m32.imm32 res '(:leaf #x7FFFFFFF))))
+      (dn-op '(:cc isa.x86::cmp.r/m32.imm32 isa.x86::seta.r/m8) abs-r '(:leaf #x7F800000))))
 
   (let* ((a64-grp (list (list (cons 'isel::fpcr 0) #x03C00000 0)))
          (fz-only-grp (list (list (cons 'isel::fpcr 0) #x01000000 0)))
@@ -109,15 +115,74 @@
         (let ((eff-expect (logand #x02000000 (lognot (logior fz dn)))))
           (unless (and (= fz #x01000000) (= word #x9FC0) (= dn #x02000000) (= eff-expect 0))
             (error "fp_ftz_dn_fcmp: DN=1 seed got fz=#x~X word=#x~X dn=#x~X eff-expect=#x~X"
-                   fz word dn eff-expect))))))
+                   fz word dn eff-expect)))))
+    ;; 11. Scalar FP (:trap) integer magnitude NaN check: fadd-float, fmul-float, fmadd-float -> fz + dn stripped
+    (let* ((ra '(:leaf (:rf isel::vreg isa.a64::ra)))
+           (addss (dn-op '(:xmm isa.x86::addss.xmm.xmm/m32) rn rm))
+           (mulss (dn-op '(:xmm isa.x86::mulss.xmm.xmm/m32) rn rm))
+           (addsd (dn-op '(:xmm isa.x86::addsd.xmm.xmm/m64) rn rm))
+           (fmaddss (dn-op '(:xmm isa.x86::vfmadd213ss.xmm.xmm.xmm/m32) rn rm ra)))
+      (dolist (pair (list (cons "fadd-float" addss)
+                          (cons "fmul-float" mulss)
+                          (cons "fmadd-float" fmaddss)))
+        (multiple-value-bind (fz word dn)
+            (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp
+                                 (list (cons '(:rf isel::vreg isa.a64::rd) (cdr pair))
+                                       (cons '(:trap) (make-scalar-f32-nan-trap (cdr pair)))))
+          (unless (and (= fz #x01000000) (= word #x9FC0) (= dn #x02000000))
+            (error "fp_ftz_dn_fcmp: ~A mag-trap got fz=#x~X word=#x~X dn=#x~X" (car pair) fz word dn))))
+      ;; 12. Safety: f32 mag-trap on 4-lane addps or f64 addsd MUST be rejected
+      (dolist (bad (list (cons "addps+f32-mag-trap" (list (cons '(:rf isel::vreg isa.a64::rd) addps)
+                                                          (cons '(:trap) (make-scalar-f32-nan-trap addps))))
+                         (cons "addsd+f32-mag-trap" (list (cons '(:rf isel::vreg isa.a64::rd) addsd)
+                                                          (cons '(:trap) (make-scalar-f32-nan-trap addsd))))
+                         (cons "addss+negated-mag-trap"
+                               (list (cons '(:rf isel::vreg isa.a64::rd) addss)
+                                     (cons '(:trap)
+                                           (dn-op '(:cc isa.x86::cmp.r/m32.imm32 isa.x86::setbe.r/m8)
+                                                  (dn-op 'isa.x86::and.r/m32.imm32 addss '(:leaf #x7FFFFFFF))
+                                                  '(:leaf #x7F800000)))))
+                         (cons "fused-if-raw-float-arm"
+                               (list (cons '(:rf isel::vreg isa.a64::rd)
+                                           (dn-op '(:cc isa.x86::cmp.r/m32.imm32 isa.x86::cmova.r64.r/m64)
+                                                  (dn-op 'isa.x86::and.r/m32.imm32 rn '(:leaf #x7FFFFFFF))
+                                                  '(:leaf #x7F800000) rn '(:leaf #x7FC00000)))))
+                         (cons "shl-raw-float"
+                               (list (cons '(:rf isel::vreg isa.a64::rd)
+                                           (dn-op 'isa.x86::shl.r/m64.imm8 rn '(:leaf 1)))))
+                         (cons "sub-raw-float"
+                               (list (cons '(:rf isel::vreg isa.a64::rd)
+                                           (dn-op 'isa.x86::sub.r/m64.r64 rn rm))))))
+        (multiple-value-bind (fz word dn) (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp (cdr bad))
+          (unless (and (= fz 0) (= word 0) (= dn 0))
+            (error "fp_ftz_dn_fcmp: ~A was not rejected: fz=#x~X word=#x~X dn=#x~X" (car bad) fz word dn)))))
+    ;; 13. Lane shuffle (PSHUFD) -> :move (not unwrapped by ftz-unwrap-move) + fmul-advsimd-elt-fp-simd -> fz+dn
+    (let* ((shuf (dn-op 'isa.x86::pshufd.xmm.xmm/m128.imm8 rm '(:leaf #xAA)))
+           (elt-mul (dn-op 'isa.x86::mulps.xmm.xmm/m128 rn shuf))
+           (elt-trap (dn-op 'isa.x86::cmpps.xmm.xmm/m128.imm8 elt-mul elt-mul '(:leaf 3))))
+      (unless (and (eq (ftz-tile-equivariant-kind 'isa.x86::pshufd.xmm.xmm/m128.imm8) :move)
+                   (equal (ftz-unwrap-move shuf) shuf))
+        (error "fp_ftz_dn_fcmp: pshufd should be :move and not unwrapped"))
+      (multiple-value-bind (fz word dn)
+          (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp
+                               (list (cons '(:rf isel::vreg isa.a64::rd) elt-mul)
+                                     (cons '(:trap) elt-trap)))
+        (unless (and (= fz #x01000000) (= word #x9FC0) (= dn #x02000000))
+          (error "fp_ftz_dn_fcmp: fmul-advsimd-elt got fz=#x~X word=#x~X dn=#x~X" fz word dn)))))
 
   (defparameter *dn-fcmp-plans*
     (let* ((rn '(:leaf (:rf isel::vreg isa.a64::rn)))
            (rm '(:leaf (:rf isel::vreg isa.a64::rm)))
+           (ra '(:leaf (:rf isel::vreg isa.a64::ra)))
            (addps (dn-op 'isa.x86::addps.xmm.xmm/m128 rn rm))
            (addpd (dn-op 'isa.x86::addpd.xmm.xmm/m128 rn rm))
            (subps (dn-op 'isa.x86::subps.xmm.xmm/m128 rn rm))
-           (mulps (dn-op 'isa.x86::mulps.xmm.xmm/m128 rn rm)))
+           (mulps (dn-op 'isa.x86::mulps.xmm.xmm/m128 rn rm))
+           (addss (dn-op '(:xmm isa.x86::addss.xmm.xmm/m32) rn rm))
+           (mulss (dn-op '(:xmm isa.x86::mulss.xmm.xmm/m32) rn rm))
+           (fmaddss (dn-op '(:xmm isa.x86::vfmadd213ss.xmm.xmm.xmm/m32) rn rm ra))
+           (shuf-e2 (dn-op 'isa.x86::pshufd.xmm.xmm/m128.imm8 rm '(:leaf #xAA)))
+           (elt-mul (dn-op 'isa.x86::mulps.xmm.xmm/m128 rn shuf-e2)))
       (list
        ;; FADD.4S/2D (Q=1): :STATIC + (:TRAP) unordered-NaN self-check
        (list 'isa.a64::fadd-advsimd
@@ -169,6 +234,42 @@
        (list 'isa.a64::fcmpe-float-zero
              (list 1 '((= isa.a64::ftype 0) (core:seed isel::fpcr 24 1 0))
                    (list (cons '(:slot isel::nzcv 4) (make-fcmp-f32-plan rn '(:leaf 0))))
+                   nil))
+       ;; FADD Sd, Sn, Sm (ftype=0): scalar FP + integer magnitude NaN (:trap)
+       (list 'isa.a64::fadd-float
+             (list 1 '((= isa.a64::ftype 0)
+                       (core:seed isel::fpcr 24 1 0)
+                       (core:seed isel::fpcr 25 1 0)
+                       (core:seed isel::fpcr 22 2 0))
+                   (list (cons '(:rf isel::vreg isa.a64::rd) addss)
+                         (cons '(:trap) (make-scalar-f32-nan-trap addss)))
+                   nil))
+       ;; FMUL Sd, Sn, Sm (ftype=0): scalar FP + integer magnitude NaN (:trap)
+       (list 'isa.a64::fmul-float
+             (list 1 '((= isa.a64::ftype 0)
+                       (core:seed isel::fpcr 24 1 0)
+                       (core:seed isel::fpcr 25 1 0)
+                       (core:seed isel::fpcr 22 2 0))
+                   (list (cons '(:rf isel::vreg isa.a64::rd) mulss)
+                         (cons '(:trap) (make-scalar-f32-nan-trap mulss)))
+                   nil))
+       ;; FMADD Sd, Sn, Sm, Sa (ftype=0): scalar FMA + integer magnitude NaN (:trap)
+       (list 'isa.a64::fmadd-float
+             (list 1 '((= isa.a64::ftype 0)
+                       (core:seed isel::fpcr 24 1 0)
+                       (core:seed isel::fpcr 25 1 0)
+                       (core:seed isel::fpcr 22 2 0))
+                   (list (cons '(:rf isel::vreg isa.a64::rd) fmaddss)
+                         (cons '(:trap) (make-scalar-f32-nan-trap fmaddss)))
+                   nil))
+       ;; FMUL Vd.4S, Vn.4S, Vm.S[2] (Q=1, sz=0, H=1, L=0, M=0): PSHUFD lane broadcast + MULPS + CMPPS (:trap)
+       (list 'isa.a64::fmul-advsimd-elt-fp-simd
+             (list 1 '((= isa.a64::q 1) (= isa.a64::sz 0) (= isa.a64::h 1) (= isa.a64::l 0) (= isa.a64::m 0)
+                       (core:seed isel::fpcr 24 1 0)
+                       (core:seed isel::fpcr 25 1 0)
+                       (core:seed isel::fpcr 22 2 0))
+                   (list (cons '(:rf isel::vreg isa.a64::rd) elt-mul)
+                         (cons '(:trap) (dn-op 'isa.x86::cmpps.xmm.xmm/m128.imm8 elt-mul elt-mul '(:leaf 3))))
                    nil))))))
 
 ;;; ---- C-side MXCSR verification probe and real a64-execute fallback ----------------------------
@@ -254,6 +355,22 @@
   (declare (type u32 rn))
   (logior #x1E202018 (ash rn 5)))
 
+(defun make-fadd-s (rd rn rm)
+  (declare (type u32 rd rn rm))
+  (logior #x1E202800 (ash rm 16) (ash rn 5) rd))
+
+(defun make-fmul-s (rd rn rm)
+  (declare (type u32 rd rn rm))
+  (logior #x1E200800 (ash rm 16) (ash rn 5) rd))
+
+(defun make-fmadd-s (rd rn rm ra)
+  (declare (type u32 rd rn rm ra))
+  (logior #x1F000000 (ash rm 16) (ash ra 10) (ash rn 5) rd))
+
+(defun make-fmul-4s-elt2 (rd rn rm)
+  (declare (type u32 rd rn rm))
+  (logior #x4F809800 (ash rm 16) (ash rn 5) rd))
+
 (declaim (type a64 *cpu-jit* *cpu-ref*) (type u32 *blk-entry*))
 (defvar *cpu-jit* (make-a64))
 (defvar *cpu-ref* (make-a64))
@@ -298,6 +415,29 @@
                 label)
       vj)))
 
+(defun diff-scalar3 (entry insn fpcr a b c want-calls label)
+  (declare (type u32 entry insn fpcr a b c want-calls) (type string label))
+  (setf (a64-fpcr *cpu-jit*) fpcr (a64-fpcr *cpu-ref*) fpcr
+        (a64-fpsr *cpu-jit*) 0 (a64-fpsr *cpu-ref*) 0
+        (aref (a64-v *cpu-jit*) 1) a (aref (a64-v *cpu-ref*) 1) a
+        (aref (a64-v *cpu-jit*) 2) b (aref (a64-v *cpu-ref*) 2) b
+        (aref (a64-v *cpu-jit*) 4) c (aref (a64-v *cpu-ref*) 4) c
+        (aref (a64-v *cpu-jit*) 3) 0 (aref (a64-v *cpu-ref*) 3) 0)
+  (setq *interp-calls* 0 *interp-saw-reset* 0)
+  (let* ((ran (host-code-run entry *cpu-jit*))
+         (c-ok (c-host-is-reset-p)))
+    (declare (type u32 ran c-ok))
+    (a64-execute *cpu-ref* insn)
+    (let ((vj (aref (a64-v *cpu-jit*) 3))
+          (vr (aref (a64-v *cpu-ref*) 3)))
+      (declare (type u128 vj vr))
+      (dn-check (and (= ran 1) (= c-ok 1)
+                     (= *interp-calls* want-calls)
+                     (= *interp-saw-reset* want-calls)
+                     (= vj vr))
+                label)
+      (fp-lane vj 0))))
+
 (defun diff-fcmp (entry insn fpcr a b label)
   (declare (type u32 entry insn fpcr a b) (type string label))
   (setf (a64-fpcr *cpu-jit*) fpcr (a64-fpcr *cpu-ref*) fpcr
@@ -324,15 +464,25 @@
          (fcmp-zero-insn (make-fcmp-s-zero 1))
          (fcmpe-reg-insn (make-fcmpe-s 1 2))
          (fcmpe-zero-insn (make-fcmpe-s-zero 1))
+         (fadd-s-insn (make-fadd-s 3 1 2))
+         (fmul-s-insn (make-fmul-s 3 1 2))
+         (fmadd-s-insn (make-fmadd-s 3 1 2 4))
+         (fmul-elt-insn (make-fmul-4s-elt2 3 1 2))
          (e-fadd (compile-one fadd-insn))
          (e-fsub (compile-one fsub-insn))
          (e-fmul (compile-one fmul-insn))
          (e-fcmp-reg (compile-one fcmp-reg-insn))
          (e-fcmp-zero (compile-one fcmp-zero-insn))
          (e-fcmpe-reg (compile-one fcmpe-reg-insn))
-         (e-fcmpe-zero (compile-one fcmpe-zero-insn)))
+         (e-fcmpe-zero (compile-one fcmpe-zero-insn))
+         (e-fadd-s (compile-one fadd-s-insn))
+         (e-fmul-s (compile-one fmul-s-insn))
+         (e-fmadd-s (compile-one fmadd-s-insn))
+         (e-fmul-elt (compile-one fmul-elt-insn)))
     (declare (type u32 fadd-insn fsub-insn fmul-insn fcmp-reg-insn fcmp-zero-insn fcmpe-reg-insn fcmpe-zero-insn
-                   e-fadd e-fsub e-fmul e-fcmp-reg e-fcmp-zero e-fcmpe-reg e-fcmpe-zero))
+                   fadd-s-insn fmul-s-insn fmadd-s-insn fmul-elt-insn
+                   e-fadd e-fsub e-fmul e-fcmp-reg e-fcmp-zero e-fcmpe-reg e-fcmpe-zero
+                   e-fadd-s e-fmul-s e-fmadd-s e-fmul-elt))
     ;; Test both FPCR = #x03000000 (DN=1|FZ=1) and FPCR = #x01000000 (DN=0|FZ=1)
     (dotimes (mode 2)
       (let ((fpcr (if (= mode 0) #x03000000 #x01000000)))
@@ -406,7 +556,39 @@
           (host-write-string ",pm0=") (host-write-hex n-pm 1)
           (host-write-string ",daz=") (host-write-hex n-dz 1)
           (host-write-string ",z0=") (host-write-hex n-z0 1)
-          (host-write-string ") ok=1") (host-newline))))
+          (host-write-string ") ok=1") (host-newline))
+        ;; 7b. Scalar FP (fadd-float, fmul-float, fmadd-float) + lane-shuffle fmul-advsimd-elt-fp-simd
+        (let* ((sa-norm (diff-scalar3 e-fadd-s fadd-s-insn fpcr #x3FC00000 #x40100000 0 0 "fadd-s normal"))
+               (sa-daz  (diff-scalar3 e-fadd-s fadd-s-insn fpcr #x00400000 #x00200000 0 0 "fadd-s DAZ"))
+               (sa-nan  (diff-scalar3 e-fadd-s fadd-s-insn fpcr #x7FC12345 #x3F800000 0 1 "fadd-s qNaN traps"))
+               (sm-ftz  (diff-scalar3 e-fmul-s fmul-s-insn fpcr #x00800000 #x3F000000 0 0 "fmul-s FTZ"))
+               (sm-nan  (diff-scalar3 e-fmul-s fmul-s-insn fpcr #x00000000 #x7F800000 0 1 "fmul-s 0*Inf traps"))
+               (sf-norm (diff-scalar3 e-fmadd-s fmadd-s-insn fpcr #x3FC00000 #x40000000 #x3F800000 0 "fmadd-s normal"))
+               (sf-daz  (diff-scalar3 e-fmadd-s fmadd-s-insn fpcr #x00400000 #x40000000 #x00200000 0 "fmadd-s DAZ"))
+               (sf-nan  (diff-scalar3 e-fmadd-s fmadd-s-insn fpcr #x00000000 #x7F800000 #x3F800000 1 "fmadd-s 0*Inf+1 traps"))
+               (want-qn (if (= mode 0) #x7FC00000 #x7FC12345)))
+          (declare (type u32 sa-norm sa-daz sa-nan sm-ftz sm-nan sf-norm sf-daz sf-nan want-qn))
+          (dn-check (and (= sa-norm #x40700000) (= sa-daz #x00000000) (= sa-nan want-qn)
+                         (= sm-ftz #x00000000) (= sm-nan #x7FC00000)
+                         (= sf-norm #x40800000) (= sf-daz #x00000000) (= sf-nan #x7FC00000))
+                    "scalar-fp bits"))
+        (let ((ve-norm (diff-vec e-fmul-elt fmul-elt-insn fpcr
+                                 (pack4 #x3FC00000 #x40000000 #x00800000 #x80800000)
+                                 (pack4 #x3F800000 #x40400000 #x3F000000 #x40800000)
+                                 0 "fmul-elt normal+FTZ"))
+              (ve-nan  (diff-vec e-fmul-elt fmul-elt-insn fpcr
+                                 (pack4 #x00000000 #x3F800000 #x40000000 #x40400000)
+                                 (pack4 #x3F800000 #x3F800000 #x7F800000 #x3F800000)
+                                 1 "fmul-elt 0*Inf traps")))
+          (declare (type u128 ve-norm ve-nan))
+          (dn-check (and (= (fp-lane ve-norm 0) #x3F400000)
+                         (= (fp-lane ve-norm 1) #x3F800000)
+                         (= (fp-lane ve-norm 2) #x00000000)
+                         (= (fp-lane ve-norm 3) #x80000000)
+                         (= (fp-lane ve-nan 0) #x7FC00000))
+                    "fmul-elt bits")
+          (host-write-string "scalar+elt fpcr=") (host-write-hex fpcr 8)
+          (host-write-string ": ok=1") (host-newline))))
 
     ;; 8. Real DN=1 seed (fsub-advsimd with expect bit 25 = 1): 0 traps on non-NaN, 1 trap on Inf-Inf
     (let ((v-norm (diff-vec e-fsub fsub-insn #x03000000
