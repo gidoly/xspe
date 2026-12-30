@@ -1,12 +1,15 @@
 default-64: slots=2^20 (524288 blocks) links=4194304
+guest-21: slots=2^21 (1048576 blocks) links=4194304
 guest-16: slots=2^16 (32768 blocks) links=262144
 guest-15: slots=2^15 (16384 blocks) links=131072
 guest-14: slots=2^14 (8192 blocks) links=65536
 guest-13: slots=2^13 (4096 blocks) links=32768
 rec-small-none: slots=2^16 (32768 blocks) links=65536
+rec-small-21: slots=2^16 (32768 blocks) links=65536
 rec-small-18: slots=2^16 (32768 blocks) links=65536
 rec-small-14: slots=2^14 (8192 blocks) links=65536
 rec-small-13: slots=2^13 (4096 blocks) links=32768
+i386-21: slots=2^16 (32768 blocks) links=262144
 i386-18: slots=2^16 (32768 blocks) links=262144
 i386-13: slots=2^13 (4096 blocks) links=32768
 [exit 0]

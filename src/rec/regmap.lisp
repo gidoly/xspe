@@ -581,11 +581,12 @@
 (defmacro rec-slot-shift () (regmap-value :slot-shift 2))
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-slot-bits-value ()
-    "log2 of block table slot count: the machine's :rec-slot-bits capped by the host's (:slot-bits, 16 with REC-SMALL)"
+    "log2 of block table slot count: the machine's :rec-slot-bits (default 20 on 64-bit hosts), capped by 16 with REC-SMALL or a host regmap's :slot-bits"
     (let* ((m (find-model 'build nil))
-           (host (if (member :rec-small (getf m :features)) 16 (regmap-value :slot-bits 20)))
-           (guest (getf m :rec-slot-bits)))
-      (if (and (integerp guest) (< guest host)) guest host))))
+           (host-cap (if (member :rec-small (getf m :features)) 16 (regmap-value :slot-bits nil)))
+           (guest (getf m :rec-slot-bits))
+           (want (if (integerp guest) guest (or host-cap 20))))
+      (if (and (integerp host-cap) (> want host-cap)) host-cap want))))
 (defmacro rec-slot-bits () (rec-slot-bits-value))
 (defmacro rec-pc-bits () (regmap-value :pc-bits 64))
 
@@ -681,13 +682,13 @@
            (delay (getf ctrl :delay 0))
            (ib (getf ctrl :insn-bytes 4))
            (sbits (and host (host-layer host :slot-bits)))
-           (tbits (let ((h (or sbits 20)) (cap (and (integerp aw) (+ (- aw shift) 1))))
+           (tbits (let ((h (or sbits 21)) (cap (and (integerp aw) (+ (- aw shift) 1))))
                     (if (and cap (< cap h)) cap h)))
            (keys (list (list :gpr-bits eff-bits) (list :pc-bits pc-bits))))
       (when (and (<= bits 64) (/= eff-gprs 32)) (setq keys (append keys (list (list :gprs eff-gprs)))))
       (when (/= shift 2) (setq keys (append keys (list (list :slot-shift shift)))))
       (when (and (eql delay 1) (integerp ib)) (setq keys (append keys (list (list :npc-step ib)))))
-      (when (or sbits (/= tbits 20)) (setq keys (append keys (list (list :slot-bits tbits)))))
+      (when (or sbits (/= tbits 21)) (setq keys (append keys (list (list :slot-bits tbits)))))
       keys)))
 
 (defmacro define-auto-regmap (guest &optional (host :x86) &key key (gpr-alias :auto) (stack-host :auto) pins keys)

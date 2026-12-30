@@ -31,6 +31,9 @@ set(XSPE_MACHINE_AUTO_GPUS vk dx12 sw)
 # instruction with no plan through its interpreter. -DXSPE_MACHINE_INTERP=ON or --interp interprets. In lle
 # (below) the a57 recompiler is opt-in (-DXSPE_MACHINE_INTERP=OFF) until the menus are measured
 set(XSPE_MACHINE_REC a64)
+if(NOT XSPE_PLATFORM STREQUAL "android")
+    set(XSPE_MACHINE_REC_SLOT_BITS 21)
+endif()
 set(XSPE_MACHINE_OS horizon)
 # the build fixes the machine's layout, and the list of the devices that can
 # hotplug with the bound of each: *hotplug* in the Horizon parameters
