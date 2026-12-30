@@ -193,6 +193,10 @@
 
 (defun bc-check-d2-d3-no-collision ()
   (bc-fill-blocks +bc-tex-at+ 8 8 #x2468ACE0 0)
+  ;; Copy slice 0's (1,0) and (0,1) blocks (+8..+23) into slice 1 (+40..+55) so fp(d2) == fp(d3),
+  ;; keeping block (0,0,1) (+32..+39) distinct from (0,0,0) (+0..+7) so only dim-kind isolates them.
+  (dotimes (k 16)
+    (mem-write 8 (+ +bc-tex-at+ 40 k) (mem-read 8 (+ +bc-tex-at+ 8 k))))
   (sw-bc-cache-reset)
   (let ((misses0 *sw-bc-cache-misses*)
         (hits0 *sw-bc-cache-hits*))
