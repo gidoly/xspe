@@ -26,4 +26,4 @@
 (defconstant +nv-blit-off+ #x1000)
 (defconstant +nv-tri-off+ #x2000)
 
-(defun nv-draws-status () (present-nv-sw-status) nil)
+(defun nv-draws-status () (present-nv-sw-status) (nv3d-refusal-status) nil)

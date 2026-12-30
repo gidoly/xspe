@@ -99,7 +99,7 @@
                 collect (cons (core::tf-code g) (core::tf-code (or exact (getf plan :host))))))))
 
   (defun nvrm-3d-depth-plans (engine)
-    "((guest-code . hw-code) ...): guest :depth texfmts matching ENGINE's SET_ZT_FORMAT table without repack.
+    "((guest-code . hw-code) ...): guest :depth/:stencil texfmts matching ENGINE's SET_ZT_FORMAT table without repack.
      #xB197 (MAXWELL_B, Pascal's table) and #xC797 (AMPERE_B, Turing/Ampere/Ada's table) share the same table."
     (flet ((nw (ws) (mapcar (lambda (w) (cons (first w) (mapcar (lambda (f) (list (symbol-name (first f)) (second f) (symbol-name (third f)))) (rest w)))) ws))
            (nc (cs) (mapcar (lambda (c) (if (symbolp c) (symbol-name c) c)) cs)))
@@ -111,7 +111,9 @@
                                                                              '(dev.gpu.nvgpu::d 0 0 1) '(dev.gpu.nvgpu::s 0 0 1))
                                                                :host t))))
         (loop for g in core::*texfmts*
-              for ok = (and (not (core::tf-host g)) (member :depth (core::tf-usage g)) (not (core::tf-codec g)))
+              for ok = (and (not (core::tf-host g))
+                            (or (member :depth (core::tf-usage g)) (member :stencil (core::tf-usage g)))
+                            (not (core::tf-codec g)))
               for exact = (and ok (eq (getf (core::tf-props g) :endian :big) :little)
                                (let ((gw (nw (core::tf-words g))) (gc (nc (core::tf-channels g))))
                                  (find-if (lambda (h) (and (equal gw (nw (core::tf-words h))) (equal gc (nc (core::tf-channels h))))) hosts)))
