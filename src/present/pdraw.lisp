@@ -675,6 +675,13 @@
                *present-draw-idx-used* 0)
          0)))))
 
+(defun present-vk-divisor-hw-p (div)
+  "1 when Vulkan VK_EXT_vertex_attribute_divisor natively handles per-instance DIV, else 0."
+  (declare (type u32 div))
+  (cond ((= div 1) 1)
+        ((= div 0) (if (/= (host-vkp-has-vertex-attrib-zero-divisor) 0) 1 0))
+        (t (if (<= div (host-vkp-max-vertex-attrib-divisor)) 1 0))))
+
 (defun present-draw-state (p pg gfx vs fs &optional (tcs 0) (tes 0) (gs 0))
   "the pipeline's state PG from GFX with the modules VS, FS, and optional TCS/TES/GS -> 0, or the reason the draw is refused"
   (declare (type present p) (type gfx pg gfx) (type u64 vs fs tcs tes gs))
@@ -688,6 +695,10 @@
         (gfx-ref pg program (gfx-code shade-stage tess-eval) identity) tes
         (gfx-ref pg program (gfx-code shade-stage geometry) identity) gs
         (gfx-ref pg program (gfx-code shade-stage fragment) identity) fs)
+  (dotimes (b (min 16 (gfx-ref pg vertex-binding count)))
+    (unless (and (= (gfx-ref pg vertex-binding b input-rate) (gfx-code input-rate instance))
+                 (= (present-vk-divisor-hw-p (gfx-ref pg vertex-binding b divisor)) 1))
+      (setf (gfx-ref pg vertex-binding b divisor) 1)))
   (dotimes (i 16)
     (when (= (gfx-ref gfx vertex-attribute i enable) 1)
       (let* ((code (gfx-ref gfx vertex-attribute i format))
@@ -744,6 +755,11 @@
                     `(present-draw-topology (gfx-ref gfx primitive topology) (present-draw-line-poly-p gfx gs)))
                    ((and (string= g "PRIMITIVE") (string= n "RESTART"))
                     `(present-draw-restart (gfx-ref gfx primitive topology) (gfx-ref gfx primitive restart)))
+                   ((and (string= g "VERTEX-BINDING") (string= n "DIVISOR"))
+                    `(if (and (= (gfx-ref gfx vertex-binding ,i input-rate) (gfx-code input-rate instance))
+                              (= (present-vk-divisor-hw-p (gfx-ref gfx vertex-binding ,i divisor)) 1))
+                         (gfx-ref gfx vertex-binding ,i divisor)
+                         1))
                    ((and (string= g "VERTEX-ATTRIBUTE") (string= n "FORMAT"))
                     `(if (= (gfx-ref gfx vertex-attribute ,i enable) 1)
                          (vk-format-of (gfx-ref gfx vertex-attribute ,i format) :vertex)
@@ -818,7 +834,7 @@
     (declare (type u32 inst first-inst nb))
     (dotimes (b nb)
       (when (and (= (gfx-ref gfx vertex-binding b input-rate) (gfx-code input-rate instance))
-                 (/= (gfx-ref gfx vertex-binding b divisor) 1))
+                 (= (present-vk-divisor-hw-p (gfx-ref gfx vertex-binding b divisor)) 0))
         (let* ((div (gfx-ref gfx vertex-binding b divisor))
                (stride (gfx-ref gfx vertex-binding b stride))
                (addr (gfx-ref gfx vertex-buffer b address))
@@ -929,7 +945,7 @@
                        (sbytes (present-draw-guest-bytes code))
                        (vsize (aref (pr-vb-staged p) slot))
                        (div-expanded (and (= (gfx-ref gfx vertex-binding slot input-rate) (gfx-code input-rate instance))
-                                          (/= (gfx-ref gfx vertex-binding slot divisor) 1)
+                                          (= (present-vk-divisor-hw-p (gfx-ref gfx vertex-binding slot divisor)) 0)
                                           (> src-stride 0))))
                   (declare (type u64 src-addr vsize) (type u32 src-off src-stride sbytes))
                   (when (or (= src-addr 0) (= sbytes 0))
@@ -1181,7 +1197,7 @@
       (dotimes (b nb t)
         (when (logbitp b vb-mask)
           (when (and (= (gfx-ref gfx vertex-binding b input-rate) (gfx-code input-rate instance))
-                     (/= (gfx-ref gfx vertex-binding b divisor) 1))
+                     (= (present-vk-divisor-hw-p (gfx-ref gfx vertex-binding b divisor)) 0))
             (return-from present-draw-indirect-verts-ok-p nil))
           (let ((addr (gfx-ref gfx vertex-buffer b address))
                 (sz (gfx-ref gfx vertex-buffer b size)))

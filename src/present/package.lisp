@@ -267,6 +267,7 @@
     #:host-vkp-shader-int64 #:host-vkp-shader-float64 #:host-vkp-image-cube-array #:host-vkp-tess-ok #:host-vkp-geom-ok #:host-vkp-raster-data-range
     #:host-vkp-compute-pipeline #:host-vkp-compute-dispatch
     #:host-vkp-has-draw-indirect-count #:host-vkp-has-draw-indirect-first-instance #:host-vkp-has-multi-draw-indirect
+    #:host-vkp-max-vertex-attrib-divisor #:host-vkp-has-vertex-attrib-zero-divisor #:present-vk-divisor-hw-p
     #:host-vk-cmd-draw-indirect #:host-vk-cmd-draw-indexed-indirect
     #:host-vk-cmd-draw-indirect-count #:host-vk-cmd-draw-indexed-indirect-count
     #:host-vkp-upload-to-guest

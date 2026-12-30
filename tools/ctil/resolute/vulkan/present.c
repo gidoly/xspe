@@ -421,6 +421,7 @@ static struct {
 	int push_descriptor, custom_border, local_read, depth_clip, color_write, fma, fma64;
 	uint32_t max_push_descriptors;
 	int provoking_vertex, list_restart, patch_list_restart;
+	uint32_t vertex_attrib_divisor, vertex_attrib_zero_divisor, max_vertex_attrib_divisor;
 	int tex_bc, tex_astc_ldr, tex_etc2; /* compressed texture features enabled on P.dev */
 	int int64;                        /* shaderInt64 on: 64-bit integers in the rasterizers' shaders */
 	int image_cube_array;             /* imageCubeArray on: SampledCubeArray / VK_IMAGE_VIEW_TYPE_CUBE_ARRAY */
@@ -2038,7 +2039,7 @@ static const char *const known_extensions[] = {
 	"VK_KHR_line_rasterization", "VK_EXT_line_rasterization", "VK_KHR_swapchain", "VK_KHR_push_descriptor",
 	"VK_EXT_custom_border_color", "VK_EXT_depth_clip_control", "VK_EXT_depth_range_unrestricted",
 	"VK_KHR_dynamic_rendering_local_read", "VK_KHR_shader_fma",
-	"VK_EXT_primitive_topology_list_restart",
+	"VK_EXT_primitive_topology_list_restart", "VK_EXT_vertex_attribute_divisor",
 };
 
 #ifdef KIT_VK_DYNAMIC
@@ -2597,6 +2598,15 @@ static int make_device(void)
 		qf2.pNext = &has_cond;
 	}
 #endif
+#if defined(VK_EXT_vertex_attribute_divisor)
+	VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT has_vad, vad_f;
+	memset(&has_vad, 0, sizeof has_vad);
+	has_vad.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_ATTRIBUTE_DIVISOR_FEATURES_EXT;
+	if (has_extension(ext, next_n, VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME)) {
+		has_vad.pNext = qf2.pNext;
+		qf2.pNext = &has_vad;
+	}
+#endif
 	vkGetPhysicalDeviceFeatures2(P.pd, &qf2);
 	has = qf2.features;
 	P.cond_render = 0;
@@ -2604,6 +2614,27 @@ static int make_device(void)
 	if (has_cond.conditionalRendering && !key_off("VK_EXT_conditional_rendering") &&
 	    want_extension(ext, next_n, VK_EXT_CONDITIONAL_RENDERING_EXTENSION_NAME, names, &next))
 		P.cond_render = 1;
+#endif
+	P.vertex_attrib_divisor = 0;
+	P.vertex_attrib_zero_divisor = 0;
+	P.max_vertex_attrib_divisor = 0;
+#if defined(VK_EXT_vertex_attribute_divisor)
+	if (has_vad.vertexAttributeInstanceRateDivisor && !key_off("VK_EXT_vertex_attribute_divisor")) {
+		VkPhysicalDeviceProperties2 qp2;
+		VkPhysicalDeviceVertexAttributeDivisorPropertiesEXT vad_props;
+		memset(&qp2, 0, sizeof qp2);
+		memset(&vad_props, 0, sizeof vad_props);
+		qp2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+		vad_props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_ATTRIBUTE_DIVISOR_PROPERTIES_EXT;
+		qp2.pNext = &vad_props;
+		vkGetPhysicalDeviceProperties2(P.pd, &qp2);
+		if (vad_props.maxVertexAttribDivisor >= 1u &&
+		    want_extension(ext, next_n, VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME, names, &next)) {
+			P.vertex_attrib_divisor = 1u;
+			P.vertex_attrib_zero_divisor = has_vad.vertexAttributeInstanceRateZeroDivisor ? 1u : 0u;
+			P.max_vertex_attrib_divisor = vad_props.maxVertexAttribDivisor;
+		}
+	}
 #endif
 	/* the pipeline create info of src/isa/vk/emit.lisp chains these */
 	P.depth_clip = has_clip.depthClipEnable && want_extension(ext, next_n, "VK_EXT_depth_clip_enable", names, &next);
@@ -2895,6 +2926,16 @@ static int make_device(void)
 		cond_f.conditionalRendering = VK_TRUE;
 		cond_f.pNext = f2.pNext;
 		f2.pNext = &cond_f;
+	}
+#endif
+#if defined(VK_EXT_vertex_attribute_divisor)
+	if (P.vertex_attrib_divisor) {
+		memset(&vad_f, 0, sizeof vad_f);
+		vad_f.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_ATTRIBUTE_DIVISOR_FEATURES_EXT;
+		vad_f.vertexAttributeInstanceRateDivisor = VK_TRUE;
+		vad_f.vertexAttributeInstanceRateZeroDivisor = P.vertex_attrib_zero_divisor ? VK_TRUE : VK_FALSE;
+		vad_f.pNext = f2.pNext;
+		f2.pNext = &vad_f;
 	}
 #endif
 #if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
@@ -9129,6 +9170,16 @@ uint32_t CTIL_N(host_vkp_has_draw_indirect_first_instance)(void)
 uint32_t CTIL_N(host_vkp_has_multi_draw_indirect)(void)
 {
 	return (P.open && P.multi_draw_indirect) ? 1u : 0u;
+}
+
+uint32_t CTIL_N(host_vkp_max_vertex_attrib_divisor)(void)
+{
+	return (P.open && P.vertex_attrib_divisor) ? P.max_vertex_attrib_divisor : 0u;
+}
+
+uint32_t CTIL_N(host_vkp_has_vertex_attrib_zero_divisor)(void)
+{
+	return (P.open && P.vertex_attrib_divisor && P.vertex_attrib_zero_divisor) ? 1u : 0u;
 }
 
 void CTIL_N(host_vk_cmd_draw_indirect_count)(uint64_t command_buffer, uint64_t buffer, uint64_t offset,
