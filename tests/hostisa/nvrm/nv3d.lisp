@@ -217,6 +217,11 @@
                   (gfx-ref g depth-attachment address) #x320000
                   (gfx-ref g depth-attachment layout) (gfx-code texture-layout block-linear))
             (chk "accept-depth-emit" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-ok+)
+            ;; Omitting depth-va (or passing 0) when depth test or write is enabled must refuse (never emit ZT=0 with depth on)
+            (chk "emit-depth-no-va" (nv3d-emit-draw g st pb-map 0 #x4000 #x200020000 128 0 0) 0)
+            (setf (gfx-ref g depth test) 0)
+            (chk "emit-dwrite-no-va" (nv3d-emit-draw g st pb-map 0 #x4000 #x200020000 128 0 0) 0)
+            (setf (gfx-ref g depth test) 1)
             (let ((pb-len (nv3d-emit-draw g st pb-map 0 #x4000 #x200020000 0 #x300040000 1)))
               (chk "pb-depth-nonzero" (> pb-len 0) t)
               (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-color-target-width 0))
