@@ -22,7 +22,7 @@
     #:present-mesh-supported #:present-mesh-pipeline #:present-mesh-pipeline-free #:present-draw-mesh-tasks
     #:+gfx-win-cap+ #:+gfx-win-wb-cap+ #:gfx-win-reset #:gfx-win-add #:gfx-win-count #:gfx-win-addr #:gfx-win-size
     #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-locate #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word
-    #:gfx-win-wb-record #:gfx-win-wb-prune-covered #:gfx-win-wb-count #:gfx-win-wb-gen #:gfx-win-wb-write-gen #:gfx-win-wb-addr #:gfx-win-wb-size #:gfx-win-wb-off #:gfx-win-wb-set-off
+    #:gfx-win-wb-record #:gfx-win-wb-prune-covered #:gfx-win-wb-count #:gfx-win-wb-gen #:gfx-win-wb-write-gen #:gfx-win-wb-write-gen-bump #:gfx-win-wb-addr #:gfx-win-wb-size #:gfx-win-wb-off #:gfx-win-wb-set-off
     #:gfx-win-wb-span #:gfx-win-wb-span-range #:gfx-win-wb-extract-range
     #:gfx-win-wb-mark-clear #:gfx-win-wb-mark-set #:gfx-win-wb-close-marks #:gfx-win-wb-extract-marked
     #:gfx-win-wb-pack-off #:gfx-win-wb-set-pack-off #:gfx-win-wb-mark-p #:gfx-win-wb-marked-overlaps-p

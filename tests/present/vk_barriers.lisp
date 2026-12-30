@@ -53,15 +53,15 @@
   256)
 (defun vkb-dummy-gobs-x (wb) (declare (ignore wb)) 1)
 
-(defun vkb-run-pitch-sync (p gen)
-  (declare (type present p) (type u64 gen))
-  (let ((gva #x90000000) (code 1) (vkf 37) (host-vkf 37) (dec-kind 0) (out-bpp 4)
-        (tx-mode 0) (host-bpp 4) (bpp 4) (comps 0) (fmt-bh 1)
-        (is-3d nil) (layers 1) (w 1024) (h 2048) (d 1) (wb 4096) (rows 2048)
-        (bl nil) (bl-flag 0) (eff-levels 1) (bh 0) (bd 0) (pitch 4096)
-        (layout 0) (tile-key 0) (tex-flags 0) (srgb-astc 0) (st-off 0)
-        (full-fits0 nil) (band-plan0 256) (band-fits0 t) (layer-stride 0)
-        (total-bytes (* 8 1024 1024)))
+(defun vkb-run-pitch-sync (p gen &optional (h 2048) (pitch 4096))
+  (declare (type present p) (type u64 gen) (type u32 h pitch))
+  (let* ((gva #x90000000) (code 1) (vkf 37) (host-vkf 37) (dec-kind 0) (out-bpp 4)
+         (tx-mode 0) (host-bpp 4) (bpp 4) (comps 0) (fmt-bh 1)
+         (is-3d nil) (layers 1) (w 1024) (d 1) (wb 4096) (rows h)
+         (bl nil) (bl-flag 0) (eff-levels 1) (bh 0) (bd 0)
+         (layout 0) (tile-key 0) (tex-flags 0) (srgb-astc 0) (st-off 0)
+         (full-fits0 nil) (band-plan0 256) (band-fits0 t) (layer-stride 0)
+         (total-bytes (* (the u64 pitch) (the u64 rows))))
     (declare (type u64 gva layer-stride total-bytes)
              (type u32 code vkf host-vkf dec-kind out-bpp tx-mode host-bpp bpp comps fmt-bh
                    layers w h d wb rows eff-levels bh bd pitch tile-key tex-flags srgb-astc st-off band-plan0)
@@ -301,7 +301,31 @@
                         (nreverse *vkb-pitch-uploads*)
                         (list (list 0 768 (* 3 1024 1024))
                               (list 768 768 (* 3 1024 1024))
-                              (list 1536 512 (* 2 1024 1024))))))
+                              (list 1536 512 (* 2 1024 1024)))))
+           ;; 6e. Padded pitch > wb (4352 > 4096), partial trailing band (1152 = 4*256 + 128),
+           ;;     and [dlo, dhi) overlap forcing unchanged bands 3..4 dirty -> 1 coalesced upload
+           (setq cur-win (* 16 1024 1024))
+           (texcache-reset)
+           (let* ((h-pad 1152)
+                  (pitch-pad 4352)
+                  (tot-pad (* pitch-pad h-pad))
+                  (slot-pad (texcache-find #x90000000 1 1024 h-pad 1 1 0 0 pitch-pad tot-pad)))
+             (texcache-set-image slot-pad 778)
+             (texcache-uploaded slot-pad)
+             (texcache-clear-dirty slot-pad)
+             (let ((ps (texcache-pitch-alloc slot-pad 5)))
+               (dotimes (b 5)
+                 (setf (aref *vkb-pitch-hashes* b) (+ 600 b))
+                 (texcache-set-pitch-hash ps b (+ 600 b))))
+             ;; Overlap band 3 (rows 768..1023) and partial trailing band 4 (rows 1024..1151)
+             (texcache-mark-dirty slot-pad
+                                  (+ #x90000000 (* 800 pitch-pad))
+                                  (+ #x90000000 (* 1100 pitch-pad)))
+             (setq *vkb-pitch-uploads* nil)
+             (vkb-run-pitch-sync p 45 h-pad pitch-pad)
+             (vkb-check "6e pitch>wb + partial trailing band + dlo/dhi overlap -> 1 coalesced upload"
+                        (nreverse *vkb-pitch-uploads*)
+                        (list (list 768 384 (* 384 pitch-pad))))))
       (setf (symbol-function 'present-detile-window) orig-win
             (symbol-function 'host-vkp-image-use) orig-use
             (symbol-function 'present-end-pass) orig-end)
@@ -377,6 +401,63 @@
              (texcache-mark-dirty-range #x700000 16384 nil (gfx-win-wb-write-gen))
              (vkb-check "7d different-gen flush invalidates texcache-valid=0" (texcache-valid slot) 0)
              (vkb-check "7d different-gen flush marks dirty range"
+                        (< (texcache-dirty-lo slot) (texcache-dirty-hi slot)) t))
+           ;; 7e. 4-16 MiB pitch-linear texture with pwpg-hw=1: CWB copy drops pre-CWB pitch-hashes
+           ;;     so subsequent CPU writeback of original hash still re-uploads (no stale pitch-hash hit)
+           (let ((orig-win (symbol-function 'present-detile-window))
+                 (orig-use (symbol-function 'host-vkp-image-use))
+                 (orig-end (symbol-function 'present-end-pass)))
+             (unwind-protect
+                  (progn
+                    (setf (symbol-function 'present-detile-window) (lambda () (* 16 1024 1024))
+                          (symbol-function 'host-vkp-image-use) (lambda (img u) (declare (ignore img u)) nil)
+                          (symbol-function 'present-end-pass) (lambda (pr) (declare (ignore pr)) nil))
+                    (texcache-reset)
+                    (gfx-win-wb-reset)
+                    (let ((slot8 (texcache-find #x90000000 1 1024 2048 1 1 0 0 4096 (* 8 1024 1024))))
+                      (texcache-set-image slot8 888)
+                      (texcache-uploaded slot8)
+                      (texcache-clear-dirty slot8)
+                      (let ((ps (texcache-pitch-alloc slot8 8)))
+                        (dotimes (b 8)
+                          (setf (aref *vkb-pitch-hashes* b) (+ 500 b))
+                          (texcache-set-pitch-hash ps b (+ 500 b))))
+                      (gfx-win-wb-record #x90000000 (* 8 1024 1024) (logior #x80000000 4096))
+                      (let ((img8 (present-vk-tex-cwb-copy p #x90000000 1 37 4 1024 2048 0 0 4096 0 (* 8 1024 1024) 5)))
+                        (vkb-check "7e 8MiB cwb-copy succeeds with pwpg-hw=1" (/= img8 0) t)
+                        (vkb-check "7e 8MiB cwb-copy arms watch-seen" (> (texcache-watch-seen slot8) 0) t)
+                        (vkb-check "7e 8MiB cwb-copy drops pre-CWB pitch-band slot" (texcache-pitch-find slot8) 4))
+                      ;; Same-gen flush, then CPU writes back the exact pre-CWB bytes (hashes 500..507): must re-upload!
+                      (gfx-win-wb-reset)
+                      (texcache-mark-dirty-range #x90000000 (* 8 1024 1024) nil (gfx-win-wb-write-gen))
+                      (setq *vkb-pitch-uploads* nil)
+                      (vkb-run-pitch-sync p 50)
+                      (vkb-check "7e 8MiB post-CWB CPU writeback of original hash re-uploads"
+                                 (length *vkb-pitch-uploads*) 1)))
+               (setf (symbol-function 'present-detile-window) orig-win
+                     (symbol-function 'host-vkp-image-use) orig-use
+                     (symbol-function 'present-end-pass) orig-end)))
+           ;; 7f. GPU-to-GPU DMA into existing gfx-win-wb window bumps write-gen and invalidates cwb-gen
+           ;;     so subsequent CWB flush cannot mask the DMA overwrite
+           (texcache-reset)
+           (gfx-win-wb-reset)
+           (gfx-win-wb-record #x700000 16384 (logior #x80000000 1024))
+           (let* ((wgen1 (gfx-win-wb-write-gen))
+                  (img (present-vk-tex-cwb-copy p #x700000 1 37 4 32 32 0 0 128 0 4096 6))
+                  (slot (texcache-find #x700000 1 32 32 1 1 0 0 128 4096)))
+             (declare (ignore img))
+             ;; Simulate mx-try-gpu-dma into the same existing window (dedup path)
+             (gfx-win-wb-record #x700000 4096 (logior #x80000000 1024))
+             (gfx-win-wb-write-gen-bump)
+             (texcache-mark-dirty-range #x700000 4096)
+             (vkb-check "7f DMA into existing window bumps gfx-win-wb-write-gen"
+                        (/= (gfx-win-wb-write-gen) wgen1) t)
+             (vkb-check "7f DMA clears tcx-cwb-gen" (texcache-cwb-gen slot) 0)
+             ;; Subsequent CWB flush must NOT skip invalidation
+             (gfx-win-wb-reset)
+             (texcache-mark-dirty-range #x700000 16384 nil (gfx-win-wb-write-gen))
+             (vkb-check "7f post-DMA CWB flush keeps texcache-valid=0" (texcache-valid slot) 0)
+             (vkb-check "7f post-DMA CWB flush keeps dirty range"
                         (< (texcache-dirty-lo slot) (texcache-dirty-hi slot)) t)))
       (setf (pwpg-hw *present-wpg*) saved-hw)
       (setf (symbol-function 'host-vkp-copy-ssbo-to-tex) orig-copy

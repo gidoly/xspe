@@ -781,6 +781,7 @@
           (texcache-set-hash i 0)
           (texcache-set-cwb-gen i (gfx-win-wb-write-gen))
           (texcache-set-watch-seen i (texcache-wmem-arm-range gva size))
+          (texcache-pitch-drop i)
           (texcache-reset-clean i gen)
           img)))))
 

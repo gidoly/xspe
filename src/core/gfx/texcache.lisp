@@ -242,7 +242,8 @@
   (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) lo hi))
   (let ((c *texcache*))
     (setf (aref (tcx-clean c) i) 0
-          (aref (tcx-rt-gen c) i) 0)
+          (aref (tcx-rt-gen c) i) 0
+          (aref (tcx-cwb-gen c) i) 0)
     (when (and (= lo 0) (= hi #xFFFFFFFFFFFFFFFF))
       (setf (aref (tcx-nonrt-hash c) i) 0))
     (when (< lo (aref (tcx-dirty-lo c) i))
