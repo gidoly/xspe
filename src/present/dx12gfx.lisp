@@ -654,12 +654,13 @@
 
 (defun present-dx12gfx-tex-format-info (image host-dxf)
   (declare (type u32 image host-dxf))
-  (let* ((tdxf (rtcache-host-fmt image))
+  (let* ((img-dxf (if (/= image 0) (host-dx12p-image-format image) 0))
+         (tdxf (if (/= img-dxf 0) img-dxf (rtcache-host-fmt image)))
          (base-dxf (cond ((= tdxf 0) host-dxf)
                          ((dx12-depth-format-p tdxf) tdxf)
                          ((present-dx12gfx-fmt-alias-p tdxf host-dxf) host-dxf)
                          (t tdxf))))
-    (declare (type u32 tdxf base-dxf))
+    (declare (type u32 img-dxf tdxf base-dxf))
     (values base-dxf (dx12-depth-format-p base-dxf) (present-stencil-srv-format base-dxf))))
 
 (defun present-dx12gfx-bind-sampled-unit (p gfx u image dxf view-type mapping levels fc int-p smp-key)

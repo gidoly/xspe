@@ -84,4 +84,61 @@
               (present-vk-rt-fmt-alias-p fmt-d24s8 0)
               (present-vk-rt-fmt-alias-p 0 fmt-rgba16f))
       (error "incompatible width/compressed/depth/YCbCr/zero alias must be rejected")))
+  ;; 7. Concrete host image format clamping: a non-RT color image at a depth-RT address must NEVER
+  ;;    be promoted to a depth/stencil format or aspect, while a depth crop/mipchain keeps its depth format.
+  (let ((fmt-r32g32u (vk-value VK_FORMAT_R32G32_UINT))
+        (fmt-d32f (vk-value VK_FORMAT_D32_SFLOAT))
+        (fmt-bgra8 (vk-value VK_FORMAT_B8G8R8A8_UNORM))
+        (orig-ifmt (symbol-function 'host-vkp-image-format))
+        (orig-imut (symbol-function 'host-vkp-image-mutable)))
+    (unwind-protect
+        (progn
+          ;; Even with stubbed host-vkp-image-format = 0, a non-RT image ID at #x10000000 must not alias D24S8.
+          (multiple-value-bind (vkf depth has-stencil)
+              (present-resolve-tex-format p 1 #x10000000 999 0 1)
+            (unless (and (= vkf fmt-rgba) (not depth) (not has-stencil))
+              (error "stub non-RT image at depth address expected (~D nil nil), got (~D ~S ~S)"
+                     fmt-rgba vkf depth has-stencil)))
+          ;; Concrete non-mutable R32G32_UINT texcache image (id 401) at D24S8 RT address with d24s8-alias-p = 1.
+          (setf (symbol-function 'host-vkp-image-format)
+                (lambda (img)
+                  (case img
+                    (401 fmt-r32g32u)
+                    (402 fmt-d24s8)
+                    (403 fmt-d32f)
+                    (404 fmt-bgra8)
+                    (405 fmt-bgra8)
+                    (otherwise 0)))
+                (symbol-function 'host-vkp-image-mutable)
+                (lambda (img) (if (= img 404) 1 0)))
+          (multiple-value-bind (vkf depth has-stencil)
+              (present-resolve-tex-format p 1 #x10000000 401 0 1)
+            (unless (and (= vkf fmt-r32g32u) (not depth) (not has-stencil))
+              (error "concrete R32G32_UINT image must stay color (~D nil nil), got (~D ~S ~S)"
+                     fmt-r32g32u vkf depth has-stencil)))
+          ;; Concrete depth crop/mipchain (id 402 /= rt-img 100) keeps D24_UNORM_S8_UINT + stencil.
+          (multiple-value-bind (vkf depth has-stencil)
+              (present-resolve-tex-format p 1 #x10000000 402 0 1)
+            (unless (and (= vkf fmt-d24s8) depth has-stencil)
+              (error "concrete D24S8 crop expected (~D t t), got (~D ~S ~S)"
+                     fmt-d24s8 vkf depth has-stencil)))
+          ;; Concrete D32_SFLOAT depth image (id 403) keeps D32_SFLOAT even when d24s8-alias-p = 0.
+          (multiple-value-bind (vkf depth has-stencil)
+              (present-resolve-tex-format p 1 #x10000000 403 0 0)
+            (unless (and (= vkf fmt-d32f) depth (not has-stencil))
+              (error "concrete D32F image expected (~D t nil), got (~D ~S ~S)"
+                     fmt-d32f vkf depth has-stencil)))
+          ;; Mutable BGRA8 image (id 404) permits same-class RGBA8 view; immutable BGRA8 (id 405) clamps to BGRA8.
+          (multiple-value-bind (vkf depth has-stencil)
+              (present-resolve-tex-format p 1 #x90000000 404 0 0)
+            (unless (and (= vkf fmt-rgba) (not depth) (not has-stencil))
+              (error "mutable BGRA8->RGBA8 expected (~D nil nil), got (~D ~S ~S)"
+                     fmt-rgba vkf depth has-stencil)))
+          (multiple-value-bind (vkf depth has-stencil)
+              (present-resolve-tex-format p 1 #x90000000 405 0 0)
+            (unless (and (= vkf fmt-bgra8) (not depth) (not has-stencil))
+              (error "immutable BGRA8 clamp expected (~D nil nil), got (~D ~S ~S)"
+                     fmt-bgra8 vkf depth has-stencil))))
+      (setf (symbol-function 'host-vkp-image-format) orig-ifmt
+            (symbol-function 'host-vkp-image-mutable) orig-imut)))
   (format t "present_vk_d24s8_alias: ok~%"))

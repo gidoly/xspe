@@ -2095,6 +2095,40 @@
                            seen-dlo seen-dhi (texcache-hash slot)))))))
         (setf (symbol-function 'present-texture-upload) orig-up)))
 
+    ;; (30) present-dx12gfx-tex-format-info resolves concrete host image format for depth RT snapshots/crops
+    ;;      (not registered in rtcache) and clamps non-aliasable color images to their concrete format.
+    (let ((orig-ifmt (symbol-function 'host-dx12p-image-format))
+          (d24s8 (dx12-value "DXGI_FORMAT_D24_UNORM_S8_UINT"))
+          (x24g8 (dx12-value "DXGI_FORMAT_X24_TYPELESS_G8_UINT"))
+          (d32f (dx12-value "DXGI_FORMAT_D32_FLOAT"))
+          (r32f (dx12-value "DXGI_FORMAT_R32_FLOAT"))
+          (r32g32u (dx12-value "DXGI_FORMAT_R32G32_UINT")))
+      (unwind-protect
+          (progn
+            (setf (symbol-function 'host-dx12p-image-format)
+                  (lambda (img)
+                    (case img
+                      (901 d24s8)
+                      (902 d32f)
+                      (903 r32g32u)
+                      (otherwise 0))))
+            ;; (30a) Depth-RT D24S8 snapshot/crop (not in rtcache) keeps D24S8 + X24_TYPELESS_G8_UINT stencil SRV.
+            (multiple-value-bind (base depth st-dxf) (present-dx12gfx-tex-format-info 901 r32g32u)
+              (unless (and (= base d24s8) depth (= st-dxf x24g8))
+                (error "dx12_opt_parity: (30a) D24S8 snapshot expected (~D t ~D), got (~D ~S ~D)"
+                       d24s8 x24g8 base depth st-dxf)))
+            ;; (30b) Depth-RT D32F snapshot/crop aliased as R32F keeps D32F.
+            (multiple-value-bind (base depth st-dxf) (present-dx12gfx-tex-format-info 902 r32f)
+              (unless (and (= base d32f) depth (= st-dxf 0))
+                (error "dx12_opt_parity: (30b) D32F snapshot expected (~D t 0), got (~D ~S ~D)"
+                       d32f base depth st-dxf)))
+            ;; (30c) Concrete R32G32_UINT color image never becomes depth even if host-dxf is D24S8.
+            (multiple-value-bind (base depth st-dxf) (present-dx12gfx-tex-format-info 903 d24s8)
+              (unless (and (= base r32g32u) (not depth) (= st-dxf 0))
+                (error "dx12_opt_parity: (30c) R32G32_UINT color clamp expected (~D nil 0), got (~D ~S ~D)"
+                       r32g32u base depth st-dxf))))
+        (setf (symbol-function 'host-dx12p-image-format) orig-ifmt)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

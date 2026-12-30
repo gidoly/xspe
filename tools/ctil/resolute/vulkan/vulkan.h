@@ -155,6 +155,8 @@ uint32_t CTIL_N(host_vkp_texture)(uint32_t width, uint32_t height, uint32_t dept
 	uint32_t levels, uint32_t format, uint32_t flags);
 void CTIL_N(host_vkp_image_free)(uint32_t image);
 uint64_t CTIL_N(host_vkp_image_handle)(uint32_t image);
+uint32_t CTIL_N(host_vkp_image_format)(uint32_t image);
+uint32_t CTIL_N(host_vkp_image_mutable)(uint32_t image);
 uint32_t CTIL_N(host_vkp_image_gen)(uint32_t image);
 void CTIL_N(host_vkp_image_use)(uint32_t image, uint32_t use);
 void CTIL_N(host_vkp_texture_copy)(uint32_t image, uint32_t level, uint32_t layer, uint32_t width,

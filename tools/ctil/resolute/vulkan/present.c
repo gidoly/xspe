@@ -6692,6 +6692,22 @@ uint64_t CTIL_N(host_vkp_image_handle)(uint32_t image)
 	return (uint64_t)(uintptr_t)P.img[image - 1].image;
 }
 
+uint32_t CTIL_N(host_vkp_image_format)(uint32_t image)
+{
+	if (!P.open || image == 0 || image > P.nimg || !P.img[image - 1].image)
+		return 0;
+	return P.img[image - 1].format;
+}
+
+uint32_t CTIL_N(host_vkp_image_mutable)(uint32_t image)
+{
+	const struct target *t;
+	if (!P.open || image == 0 || image > P.nimg || !P.img[image - 1].image)
+		return 0;
+	t = &P.img[image - 1];
+	return (!t->depth && (!(t->flags & 8u) || (t->flags & 4u))) ? 1u : 0u;
+}
+
 /* move IMAGE to what it is used as next, in the frame's commands: 0 attachment, 1 sampled,
    2 transfer source, 3 transfer destination, 4 storage (GENERAL; outside a rendering), 5 a colour
    attachment its draws read in place (GENERAL; src/present/frame.lisp) */

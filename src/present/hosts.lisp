@@ -263,6 +263,16 @@
 (defhost host-vkp-image-handle ((image u32)) u64
   (+ #xB000 image))
 
+;; the concrete VkFormat an image number was created with, or 0 if unknown/invalid
+(defhost host-vkp-image-format ((image u32)) u32
+  (declare (ignore image))
+  0)
+
+;; 1 when the image number was created with VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT, else 0
+(defhost host-vkp-image-mutable ((image u32)) u32
+  (declare (ignore image))
+  0)
+
 ;; the generation of an image number: a freed image's number goes to the next image made, with another generation. What
 ;; is kept of an image by its number (a view) is kept with this
 (defhost host-vkp-image-gen ((image u32)) u32
