@@ -187,10 +187,81 @@ static void test_real_hevc_stream(const char *dir)
 	free(buf);
 }
 
+static void test_cra_bla_and_dpb_safety(void)
+{
+	static struct med_hevc_ctx ctx;
+	uint8_t au[128];
+	uint32_t n;
+	int pr;
+
+	med_hevc_init(&ctx);
+	/* Seed a valid SPS/PPS (8-bit POC LSB -> max_poc_lsb = 256, 256x192, 0 ST RPS) */
+	ctx.sps_ok[0] = 1;
+	ctx.sps[0].chroma_format_idc = 1;
+	ctx.sps[0].ptl_general_profile_idc = 1;
+	ctx.sps[0].pic_width_in_luma_samples = 256;
+	ctx.sps[0].pic_height_in_luma_samples = 192;
+	ctx.sps[0].width = 256;
+	ctx.sps[0].height = 192;
+	ctx.sps[0].pic_size_in_ctbs_y = 12;
+	ctx.sps[0].log2_max_pic_order_cnt_lsb_minus4 = 4; /* 8 bits -> 256 */
+	ctx.pps_ok[0] = 1;
+	ctx.pps[0].pps_seq_parameter_set_id = 0;
+
+	/* Seed prior state: epoch=1, prev_poc_msb=256, prev_poc_lsb=10, slot 0 holds ref POC=266 in epoch 1 */
+	ctx.epoch = 1;
+	ctx.prev_poc_msb = 256;
+	ctx.prev_poc_lsb = 10;
+	ctx.slots[0].used = 1;
+	ctx.slots[0].ref = 1;
+	ctx.slots[0].poc = 266;
+	ctx.slots[0].epoch = 1;
+
+	/* 1. CRA_NUT (nal_unit_type = 21) with poc_lsb = 12: open-GOP must NOT bump epoch!
+	 *    Header: 00 00 01, (21<<1)=0x2A, 0x01.
+	 *    RBSP bits: first_slice=1, no_output_prior=0, pps_id=0(1), slice_type=2(I:011), poc_lsb=12(00001100),
+	 *               st_rps_sps=0, num_neg=1(010), num_pos=0(1), delta_s0_m1=1(010 -> -2), used_s0=1 ->
+	 *               1 0 1 011 00001100 0 010 1 010 1 + rbsp_stop(1)
+	 *    Bytes: 10101100=0xAC, 00110000=0x30, 10101011=0xAB */
+	n = 0;
+	au[n++] = 0x00; au[n++] = 0x00; au[n++] = 0x01;
+	au[n++] = (uint8_t)(21u << 1); au[n++] = 0x01;
+	au[n++] = 0xAC; au[n++] = 0x30; au[n++] = 0xAB;
+	pr = med_hevc_parse_au(&ctx, au, n);
+	CHECK(pr == 1, "CRA AU parsed");
+	CHECK(ctx.epoch == 1, "CRA must NOT bump epoch (open-GOP)");
+	CHECK(ctx.work.poc == 268, "CRA POC derives from prev_poc_msb (256 + 12 = 268)");
+	CHECK(ctx.work.pp.RefPicSetStCurrBefore[0] != MED_HEVC_NO_REF, "CRA retains open-GOP ref POC 266 in epoch 1");
+
+	/* 2. BLA_W_LP (nal_unit_type = 16) with poc_lsb = 14: must reset poc_msb = 0 AND bump epoch!
+	 *    Header: 00 00 01, (16<<1)=0x20, 0x01.
+	 *    RBSP bits: first_slice=1, no_output_prior=0, pps_id=0(1), slice_type=2(011), poc_lsb=14(00001110),
+	 *               st_rps_sps=0, num_neg=0(1), num_pos=0(1) + stop(1)
+	 *    Bytes: 10101100=0xAC, 00111001=0x39, 11000000=0xC0 */
+	n = 0;
+	au[n++] = 0x00; au[n++] = 0x00; au[n++] = 0x01;
+	au[n++] = (uint8_t)(16u << 1); au[n++] = 0x01;
+	au[n++] = 0xAC; au[n++] = 0x39; au[n++] = 0xC0;
+	pr = med_hevc_parse_au(&ctx, au, n);
+	CHECK(pr == 1, "BLA AU parsed");
+	CHECK(ctx.epoch == 2, "BLA bumps epoch");
+	CHECK(ctx.work.poc == 14, "BLA resets poc_msb = 0 (POC == poc_lsb == 14)");
+
+	/* 3. Safe DPB eviction: when all max_slots are active refs or pinned, alloc_slot returns -1 (never 0) */
+	med_hevc_init(&ctx);
+	ctx.max_slots = 3;
+	ctx.slots[0].used = 1; ctx.slots[0].ref = 1;
+	ctx.slots[1].used = 1; ctx.slots[1].ref = 1;
+	ctx.slots[2].used = 1; ctx.slots[2].ref = 0;
+	ctx.pinned_slot = 2;
+	CHECK(med_hevc_alloc_slot(&ctx, 3) == -1, "alloc_slot returns -1 when all slots are ref or pinned");
+}
+
 int main(int argc, char **argv)
 {
 	test_unsupported_profiles();
 	test_scaling_lists();
+	test_cra_bla_and_dpb_safety();
 	if (argc > 1)
 		test_real_hevc_stream(argv[1]);
 	if (g_fail) {

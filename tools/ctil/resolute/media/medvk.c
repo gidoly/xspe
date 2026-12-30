@@ -2131,7 +2131,7 @@ static void medvk_hevc_fill_sps(const struct mfmt_h265_sps *in, StdVideoH265Sequ
 			for (j = 0; j < 16u; j++) {
 				if (in->st_rps_used_by_curr[i][j])
 					ubc |= (uint16_t)(1u << j);
-				if (in->st_rps_use_delta[i][j])
+				if (in->st_rps_used_by_curr[i][j] || in->st_rps_use_delta[i][j])
 					ud |= (uint16_t)(1u << j);
 			}
 			st_rps[i].used_by_curr_pic_flag = ubc;
@@ -2522,8 +2522,11 @@ static int medvk_hevc_submit(struct medvk_stream *s, const uint8_t *au_data)
 
 	if (w->cur_slot < 0 || (uint32_t)w->cur_slot >= s->dpb_slots)
 		return CTIL_MEDIA_INVALID;
-	if (medvk_hevc_ensure_session(s, w->coded_w, w->coded_h) < 0)
-		return CTIL_MEDIA_UNBUILT;
+	{
+		int sr = medvk_hevc_ensure_session(s, w->coded_w, w->coded_h);
+		if (sr < 0)
+			return sr;
+	}
 	if (hc->ps_dirty && medvk_hevc_rebuild_params(s) < 0)
 		return CTIL_MEDIA_INVALID;
 
@@ -2751,6 +2754,7 @@ static int32_t medvk_hevc_flush(uint32_t h, struct medvk_stream *s)
 	if (medvk_next_out(s) >= 0)
 		return medvk_emit_next_out(h, s);
 	med_hevc_init(&s->hevc);
+	s->hevc.max_slots = (int)s->dpb_slots;
 	return 0;
 }
 
@@ -2813,6 +2817,7 @@ int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, ui
 		med_hevc_init(&s->hevc);
 		s->dpb_slots = medvk_dev.h265_caps.maxDpbSlots < MEDVK_MAX_DPB_SLOTS
 			     ? medvk_dev.h265_caps.maxDpbSlots : MEDVK_MAX_DPB_SLOTS;
+		s->hevc.max_slots = (int)s->dpb_slots;
 		s->max_active_refs = medvk_dev.h265_caps.maxActiveReferencePictures < 16u
 				   ? medvk_dev.h265_caps.maxActiveReferencePictures : 16u;
 	} else
@@ -2999,6 +3004,27 @@ int CTIL_N(medvk_probe_h265)(void)
 	return (medvk_dev.ready && medvk_dev.h265_ready) ? 1 : 0;
 #else
 	return 0;
+#endif
+}
+
+/* Headless test helper: pack an mfmt_h265_sps into StdVideoH265ShortTermRefPicSet and return use_delta_flag[rps_idx]. */
+uint32_t CTIL_N(medvk_test_hevc_st_rps_use_delta)(const struct mfmt_h265_sps *sps, uint32_t rps_idx)
+{
+#ifdef VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME
+	StdVideoH265SequenceParameterSet out;
+	StdVideoH265DecPicBufMgr dpbm;
+	StdVideoH265ProfileTierLevel ptl;
+	StdVideoH265ScalingLists sl;
+	StdVideoH265ShortTermRefPicSet st_rps[64];
+	StdVideoH265LongTermRefPicsSps lt_sps;
+	if (!sps || rps_idx >= 64u)
+		return 0u;
+	medvk_hevc_fill_sps(sps, &out, &dpbm, &ptl, &sl, st_rps, &lt_sps);
+	return (uint32_t)st_rps[rps_idx].use_delta_flag;
+#else
+	(void)sps;
+	(void)rps_idx;
+	return 0u;
 #endif
 }
 

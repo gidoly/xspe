@@ -1018,9 +1018,15 @@ static int meddx12_hevc_submit(struct meddx12_stream *s, const uint8_t *au_data)
 	ID3D12CommandList *cl;
 	HRESULT hr;
 
-	if ((s->tex_w != w->coded_w || s->tex_h != w->coded_h) &&
-	    meddx12_check_profile(&meddx12_PROFILE_HEVC_MAIN, w->coded_w, w->coded_h, NULL) < 0)
-		return CTIL_MEDIA_UNBUILT;
+	{
+		uint32_t th = (s->cfg_flags &
+			       D3D12_VIDEO_DECODE_CONFIGURATION_FLAG_HEIGHT_ALIGNMENT_MULTIPLE_32_REQUIRED)
+				      ? ((w->coded_h + 31u) & ~31u)
+				      : w->coded_h;
+		if ((!s->decoder || s->tex_w != w->coded_w || s->tex_h != th) &&
+		    meddx12_check_profile(&meddx12_PROFILE_HEVC_MAIN, w->coded_w, w->coded_h, NULL) < 0)
+			return CTIL_MEDIA_UNBUILT;
+	}
 	if (meddx12_ensure_surfaces(s, &meddx12_PROFILE_HEVC_MAIN, w->coded_w, w->coded_h) < 0)
 		return -1;
 	if (meddx12_ensure_bitstream_buf(s, bs_size) < 0)
@@ -1181,7 +1187,7 @@ static int32_t meddx12_hevc_decode(uint32_t h, struct meddx12_stream *s, uint32_
 		if (sr < 0)
 			return CTIL_MEDIA_INVALID;
 	}
-	out_i = med_hevc_next_out(&s->hevc, 0);
+	out_i = med_hevc_next_out(&s->hevc, s->nvdec_order ? 1 : 0);
 	if (out_i >= 0) {
 		meddx12_hevc_publish_gpu_slot(h, s, out_i);
 		return 1;
@@ -1241,7 +1247,7 @@ int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, ui
 	memset(s, 0, sizeof *s);
 	s->ops = ce;
 	s->out_slot = -1;
-	s->nvdec_order = (align == 1) ? 1u : 0u;
+	s->nvdec_order = (align == 1u) ? 1u : 0u;
 	r = ce->open(s);
 	if (r < 0) {
 		if (ce->close)

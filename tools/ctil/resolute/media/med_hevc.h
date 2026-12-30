@@ -167,6 +167,7 @@ struct med_hevc_ctx {
 	int active_sps;
 	int active_pps;
 	int pinned_slot;
+	int max_slots;
 
 	struct med_hevc_slot slots[MED_HEVC_SLOTS];
 	struct med_hevc_pic_work work;
@@ -179,6 +180,7 @@ static inline void med_hevc_init(struct med_hevc_ctx *c)
 	c->active_sps = -1;
 	c->active_pps = -1;
 	c->pinned_slot = -1;
+	c->max_slots = MED_HEVC_SLOTS;
 	c->work.cur_slot = -1;
 	c->feedback_num = 1;
 }
@@ -196,6 +198,11 @@ static inline int med_hevc_is_irap(uint32_t nut)
 static inline int med_hevc_is_idr(uint32_t nut)
 {
 	return nut == 19u || nut == 20u;
+}
+
+static inline int med_hevc_is_bla(uint32_t nut)
+{
+	return nut >= 16u && nut <= 18u;
 }
 
 static inline int med_hevc_is_slnr(uint32_t nut)
@@ -431,14 +438,16 @@ static inline int med_hevc_find_poc_lsb_slot(const struct med_hevc_ctx *c, int32
 	return -1;
 }
 
-static inline int med_hevc_alloc_slot(struct med_hevc_ctx *c)
+static inline int med_hevc_alloc_slot(struct med_hevc_ctx *c, int max_slots)
 {
 	int i, best = -1;
-	for (i = 0; i < MED_HEVC_SLOTS; i++)
+	if (max_slots <= 0 || max_slots > MED_HEVC_SLOTS)
+		max_slots = MED_HEVC_SLOTS;
+	for (i = 0; i < max_slots; i++)
 		if (!c->slots[i].used && i != c->pinned_slot)
 			return i;
-	/* Fallback: reclaim oldest non-reference slot */
-	for (i = 0; i < MED_HEVC_SLOTS; i++) {
+	/* Fallback: reclaim oldest non-reference, unpinned slot */
+	for (i = 0; i < max_slots; i++) {
 		if (!c->slots[i].ref && i != c->pinned_slot) {
 			if (best < 0 || c->slots[i].epoch < c->slots[best].epoch ||
 			    (c->slots[i].epoch == c->slots[best].epoch && c->slots[i].poc < c->slots[best].poc))
@@ -450,7 +459,7 @@ static inline int med_hevc_alloc_slot(struct med_hevc_ctx *c)
 		c->slots[best].output_needed = 0;
 		return best;
 	}
-	return 0;
+	return -1;
 }
 
 static inline int med_hevc_next_out(struct med_hevc_ctx *c, int flush)
@@ -490,7 +499,7 @@ static inline int med_hevc_next_out(struct med_hevc_ctx *c, int flush)
 static inline int med_hevc_parse_au(struct med_hevc_ctx *c, const uint8_t *au, uint32_t n)
 {
 	uint32_t at = 0, unit = 0, ulen = 0;
-	int have_pic = 0;
+	int have_pic = 0, all_slices_intra = 1;
 	struct mfmt_h265_slice_header first_sh;
 	uint32_t first_nut = 0, first_tid = 1;
 	const struct mfmt_h265_sps *sps = NULL;
@@ -582,8 +591,8 @@ static inline int med_hevc_parse_au(struct med_hevc_ctx *c, const uint8_t *au, u
 				uint32_t pps_id, sps_id;
 				int64_t ref_ndp = 0;
 				uint32_t pay_len = ulen - 2u;
-				if (pay_len > 256u)
-					pay_len = 256u;
+				if (pay_len > MED_HEVC_RBSP_CAP)
+					pay_len = MED_HEVC_RBSP_CAP;
 				rlen = mfmt_h265_nal_unit_unescape(au + unit + 2u, pay_len, c->rbsp);
 
 				/* Peek first_slice_segment_in_pic_flag, optional no_output_of_prior_pics_flag, pps_id */
@@ -672,7 +681,36 @@ static inline int med_hevc_parse_au(struct med_hevc_ctx *c, const uint8_t *au, u
 				first_tid = nh.nuh_temporal_id_plus1 - 1u;
 				c->active_sps = (int)sps_id;
 				c->active_pps = (int)pps_id;
+				if (sh.slice_type != 2u)
+					all_slices_intra = 0;
 				have_pic = 1;
+			} else if (sps && pps && all_slices_intra) {
+				/* Track IntraPicFlag across all independent VCL slices in the picture. */
+				uint32_t pay_len = ulen - 2u;
+				int64_t fsf, dep = 0;
+				if (pay_len > 64u)
+					pay_len = 64u;
+				rlen = mfmt_h265_nal_unit_unescape(au + unit + 2u, pay_len, c->rbsp);
+				memset(&b, 0, sizeof b);
+				b.p = c->rbsp;
+				b.bits = rlen * 8u;
+				fsf = mfmt_u(&b, 1);
+				if (med_hevc_is_irap(nh.nal_unit_type))
+					(void)mfmt_u(&b, 1);
+				(void)mfmt_ue(&b);
+				if (!fsf) {
+					if (pps->dependent_slice_segments_enabled_flag)
+						dep = mfmt_u(&b, 1);
+					if (sps->pic_size_in_ctbs_y > 1)
+						(void)mfmt_u(&b, mfmt_ceil_log2(sps->pic_size_in_ctbs_y));
+				}
+				if (!dep && !b.err) {
+					uint32_t eb;
+					for (eb = 0; eb < pps->num_extra_slice_header_bits; eb++)
+						(void)mfmt_u(&b, 1);
+					if (!b.err && mfmt_ue(&b) != 2)
+						all_slices_intra = 0;
+				}
 			}
 
 			if (w->nslices >= MED_HEVC_MAX_SLICES)
@@ -696,15 +734,18 @@ static inline int med_hevc_parse_au(struct med_hevc_ctx *c, const uint8_t *au, u
 		int32_t poc_lsb = (int32_t)first_sh.slice_pic_order_cnt_lsb;
 		int32_t poc_msb = 0;
 		int is_idr = med_hevc_is_idr(first_nut);
-		int is_irap = med_hevc_is_irap(first_nut);
+		int is_bla = med_hevc_is_bla(first_nut);
 
 		if (is_idr) {
 			poc_lsb = 0;
 			poc_msb = 0;
 			c->epoch++;
+		} else if (is_bla) {
+			/* ITU-T H.265 8.3.1: BLA resets PicOrderCntMsb = 0 and begins a new CVS/epoch. */
+			poc_msb = 0;
+			c->epoch++;
 		} else {
-			if (is_irap)
-				c->epoch++;
+			/* CRA (nut == 21) is open-GOP: do not bump epoch so RASL/trailing refs remain valid. */
 			if ((poc_lsb < c->prev_poc_lsb) && ((c->prev_poc_lsb - poc_lsb) >= (max_poc_lsb / 2)))
 				poc_msb = c->prev_poc_msb + max_poc_lsb;
 			else if ((poc_lsb > c->prev_poc_lsb) && ((poc_lsb - c->prev_poc_lsb) > (max_poc_lsb / 2)))
@@ -791,8 +832,8 @@ static inline int med_hevc_parse_au(struct med_hevc_ctx *c, const uint8_t *au, u
 			/* Match Long-Term references */
 			if (sps->long_term_ref_pics_present_flag) {
 				uint32_t nlt = first_sh.num_long_term_sps + first_sh.num_long_term_pics;
-				int32_t max_poc_lsb = 1 << (sps->log2_max_pic_order_cnt_lsb_minus4 + 4u);
-				int32_t delta_msb = 0;
+				int64_t max_poc_lsb = (int64_t)1 << (sps->log2_max_pic_order_cnt_lsb_minus4 + 4u);
+				int64_t delta_msb = 0;
 				uint32_t j;
 				for (j = 0; j < nlt && j < 16u; j++) {
 					int32_t lsb;
@@ -811,12 +852,19 @@ static inline int med_hevc_parse_au(struct med_hevc_ctx *c, const uint8_t *au, u
 					if (j == 0u || j == first_sh.num_long_term_sps)
 						delta_msb = 0;
 					if (first_sh.delta_poc_msb_present_flag[j]) {
-						delta_msb += (int32_t)first_sh.delta_poc_msb_cycle_lt[j];
-						int32_t rpoc = w->poc - delta_msb * max_poc_lsb -
-							       (w->poc & (max_poc_lsb - 1)) + lsb;
-						sl = med_hevc_find_poc_slot(c, rpoc, c->epoch);
+						int64_t dcyc = (int64_t)first_sh.delta_poc_msb_cycle_lt[j];
+						int64_t rpoc64;
+						if (dcyc > (INT64_MAX / max_poc_lsb) - delta_msb)
+							return -1;
+						delta_msb += dcyc;
+						rpoc64 = (int64_t)w->poc - delta_msb * max_poc_lsb -
+							 ((int64_t)w->poc & (max_poc_lsb - 1)) + (int64_t)lsb;
+						if (rpoc64 < INT32_MIN || rpoc64 > INT32_MAX)
+							return -1;
+						sl = med_hevc_find_poc_slot(c, (int32_t)rpoc64, c->epoch);
 					} else {
-						sl = med_hevc_find_poc_lsb_slot(c, lsb, max_poc_lsb - 1, c->epoch);
+						sl = med_hevc_find_poc_lsb_slot(c, lsb, (int32_t)(max_poc_lsb - 1),
+										c->epoch);
 					}
 					if (sl >= 0) {
 						keep_ref[sl] = 2u;
@@ -837,7 +885,11 @@ static inline int med_hevc_parse_au(struct med_hevc_ctx *c, const uint8_t *au, u
 		}
 
 		/* Allocate slot for current reconstructed picture */
-		w->cur_slot = med_hevc_alloc_slot(c);
+		if (sps->width <= 0 || sps->height <= 0)
+			return -1;
+		w->cur_slot = med_hevc_alloc_slot(c, c->max_slots);
+		if (w->cur_slot < 0)
+			return -1;
 		w->coded_w = sps->pic_width_in_luma_samples;
 		w->coded_h = sps->pic_height_in_luma_samples;
 		w->disp_w = (uint32_t)sps->width;
@@ -962,7 +1014,7 @@ static inline int med_hevc_parse_au(struct med_hevc_ctx *c, const uint8_t *au, u
 				((pps->slice_segment_header_extension_present_flag & 1u) << 15) |
 				((w->is_irap & 1u) << 16) |
 				((w->is_idr & 1u) << 17) |
-				(((first_sh.slice_type == 2u) ? 1u : 0u) << 18);
+				((all_slices_intra ? 1u : 0u) << 18);
 
 			pp->pps_cb_qp_offset = (int8_t)pps->pps_cb_qp_offset;
 			pp->pps_cr_qp_offset = (int8_t)pps->pps_cr_qp_offset;

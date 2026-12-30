@@ -26,6 +26,7 @@ int CTIL_N(medvk_headless_parse)(const uint8_t *au, uint32_t n,
 				 StdVideoH264PictureParameterSet *out_pps,
 				 StdVideoDecodeH264PictureInfo *out_pic,
 				 uint32_t *out_refs, uint32_t *out_slices);
+uint32_t CTIL_N(medvk_test_hevc_st_rps_use_delta)(const struct mfmt_h265_sps *sps, uint32_t rps_idx);
 
 struct pkt { uint32_t at, n; };
 
@@ -148,6 +149,27 @@ int main(int argc, char **argv)
 			       pps.flags.entropy_coding_mode_flag);
 		}
 		free(buf);
+	}
+	/* Verify HEVC StdVideoH265ShortTermRefPicSet::use_delta_flag sets bit when used_by_curr_pic_flag == 1 */
+	{
+		static struct mfmt_h265_sps hsps;
+		uint32_t ud;
+		memset(&hsps, 0, sizeof hsps);
+		hsps.num_short_term_ref_pic_sets = 2;
+		hsps.st_rps_inter_pred[1] = 1;
+		hsps.st_rps_used_by_curr[1][0] = 1;
+		hsps.st_rps_use_delta[1][0] = 0; /* inferred 1 per H.265 7.4.8 */
+		hsps.st_rps_used_by_curr[1][1] = 0;
+		hsps.st_rps_use_delta[1][1] = 1;
+		hsps.st_rps_used_by_curr[1][2] = 0;
+		hsps.st_rps_use_delta[1][2] = 0;
+		ud = CTIL_N(medvk_test_hevc_st_rps_use_delta)(&hsps, 1);
+		if (ud != 0x3u) {
+			fprintf(stderr, "FAIL hevc use_delta_flag: got=0x%x want=0x3\n", ud);
+			fail++;
+		} else {
+			printf("PASS hevc_st_rps_use_delta (0x%x)\n", ud);
+		}
 	}
 	if (fail) {
 		fprintf(stderr, "media_vkvideo_cs: %d failures\n", fail);

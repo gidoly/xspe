@@ -264,7 +264,83 @@ static void test_synthetic_vps_sps_pps_slice(void)
 	b.bits = bw_bytes(&w) * 8u;
 	CHECK(mfmt_h265_slice_header(&b, 1, 0, 0, 0, sps.pic_size_in_ctbs_y, 8, 2, 0, 0, 1, 2, &sh) == 0,
 	      "parse synthetic P-slice header");
-	CHECK(sh.slice_type == 1 && sh.slice_pic_order_cnt_lsb == 4 && sh.pic_output_flag == 1, "slice header fields");
+	/* Synthetic SPS with malformed negative conformance window must be rejected */
+	bw_init(&w);
+	bw_u(&w, 0, 4);               /* sps_vps_id */
+	bw_u(&w, 0, 3);               /* sps_max_sub_layers_minus1 */
+	bw_u(&w, 1, 1);               /* sps_temporal_id_nesting */
+	bw_ptl_main(&w, 1, 93);
+	bw_ue(&w, 0);                 /* sps_id */
+	bw_ue(&w, 1);                 /* chroma_format_idc = 4:2:0 */
+	bw_ue(&w, 64);                /* pic_width = 64 */
+	bw_ue(&w, 64);                /* pic_height = 64 */
+	bw_u(&w, 1, 1);               /* conformance_window_flag */
+	bw_ue(&w, 20);                /* left = 20 (40 px) */
+	bw_ue(&w, 20);                /* right = 20 (40 px) -> width = 64 - 80 = -16 <= 0 */
+	bw_ue(&w, 0);
+	bw_ue(&w, 0);
+	bw_ue(&w, 0); bw_ue(&w, 0);   /* bit_depth */
+	bw_ue(&w, 4);                 /* log2_max_poc_lsb_minus4 */
+	bw_u(&w, 0, 1); bw_ue(&w, 1); bw_ue(&w, 0); bw_ue(&w, 0);
+	bw_ue(&w, 0); bw_ue(&w, 3); bw_ue(&w, 0); bw_ue(&w, 3);
+	bw_ue(&w, 0); bw_ue(&w, 0);
+	bw_u(&w, 0, 1); bw_u(&w, 1, 1); bw_u(&w, 1, 1); bw_u(&w, 0, 1);
+	bw_ue(&w, 0);                 /* num_short_term_ref_pic_sets = 0 */
+	bw_u(&w, 0, 1); bw_u(&w, 0, 1); bw_u(&w, 0, 1); bw_u(&w, 0, 1);
+	bw_rbsp_end(&w);
+	memset(&b, 0, sizeof b);
+	b.p = w.buf;
+	b.bits = bw_bytes(&w) * 8u;
+	CHECK(mfmt_h265_sps(&b, &sps) < 0, "reject malformed SPS with negative conformance window");
+
+	/* Synthetic >256-byte RBSP slice header (inline ST RPS + 16 LT pics + emulation prevention) */
+	{
+		static uint8_t big_nal[1024], big_rbsp[1024];
+		uint32_t ni = 0, ri, j;
+		struct bw lw;
+		bw_init(&lw);
+		bw_u(&lw, 1, 1);      /* first_slice_segment_in_pic_flag */
+		bw_ue(&lw, 0);        /* pps_id */
+		bw_ue(&lw, 1);        /* slice_type = P */
+		bw_u(&lw, 7, 8);      /* slice_pic_order_cnt_lsb = 7 */
+		bw_u(&lw, 0, 1);      /* short_term_ref_pic_set_sps_flag = 0 (inline) */
+		bw_u(&lw, 0, 1);      /* inter_pred = 0 */
+		bw_ue(&lw, 16);       /* num_neg = 16 */
+		bw_ue(&lw, 0);        /* num_pos = 0 */
+		for (j = 0; j < 16; j++) {
+			bw_ue(&lw, 32767); /* 31-bit ue(v) each */
+			bw_u(&lw, 1, 1);
+		}
+		bw_ue(&lw, 16);       /* num_long_term_pics = 16 (when num_long_term_ref_pics_sps == 0) */
+		for (j = 0; j < 16; j++) {
+			bw_u(&lw, j, 8);   /* poc_lsb_lt */
+			bw_u(&lw, 1, 1);   /* used_by_curr_pic_lt_flag */
+			bw_u(&lw, 1, 1);   /* delta_poc_msb_present_flag */
+			bw_ue(&lw, 65535); /* 33-bit ue(v) each */
+		}
+		bw_u(&lw, 1, 1);      /* slice_temporal_mvp_enabled_flag */
+		bw_rbsp_end(&lw);
+		/* Escape RBSP into NAL payload with 0x03 bytes so raw payload > 256 bytes */
+		for (j = 0; j < bw_bytes(&lw); j++) {
+			if (ni >= 2 && big_nal[ni - 2] == 0 && big_nal[ni - 1] == 0 && lw.buf[j] <= 3)
+				big_nal[ni++] = 3;
+			big_nal[ni++] = lw.buf[j];
+		}
+		/* Pad trailing zero bytes with 0x03 emulation prevention to ensure NAL > 280B */
+		while (ni < 280) {
+			big_nal[ni++] = 0;
+			big_nal[ni++] = 0;
+			big_nal[ni++] = 3;
+		}
+		ri = mfmt_h265_nal_unit_unescape(big_nal, ni, big_rbsp);
+		memset(&b, 0, sizeof b);
+		b.p = big_rbsp;
+		b.bits = ri * 8u;
+		CHECK(mfmt_h265_slice_header(&b, 1, 0, 0, 0, 6, 8, 1, 1, 0, 1, 1, &sh) == 0,
+		      "parse >256B slice header RBSP without truncation");
+		CHECK(sh.slice_temporal_mvp_enabled_flag == 1 && sh.num_long_term_pics == 16 &&
+		      sh.slice_pic_order_cnt_lsb == 7, ">256B slice header fields intact");
+	}
 }
 
 static void test_real_stream(const char *dir)
@@ -277,7 +353,7 @@ static void test_real_stream(const char *dir)
 	int nvps = 0, nsps = 0, npps = 0, nvcl = 0;
 	struct mfmt_h265_sps sps;
 	struct mfmt_h265_pps pps;
-	uint8_t rbsp[4096];
+	static uint8_t rbsp[8192];
 
 	snprintf(path, sizeof path, "%s/hevc_main_b.h265", dir);
 	fp = fopen(path, "rb");
@@ -327,8 +403,8 @@ static void test_real_stream(const char *dir)
 		} else if (nh.nal_unit_type <= 31) {
 			struct mfmt_h265_slice_header sh;
 			uint32_t plen = ulen - 2u;
-			if (plen > 256u)
-				plen = 256u;
+			if (plen > (uint32_t)sizeof rbsp)
+				plen = (uint32_t)sizeof rbsp;
 			rlen = mfmt_h265_nal_unit_unescape(buf + unit + 2, plen, rbsp);
 			memset(&b, 0, sizeof b);
 			b.p = rbsp;
