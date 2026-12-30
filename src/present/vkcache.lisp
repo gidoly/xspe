@@ -35,6 +35,7 @@
        (view-swizzle (make-array ,nv :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (,nv)))
        (view-aspect (make-array ,nv :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (,nv)))
        (view-levels (make-array ,nv :element-type '(unsigned-byte 32) :initial-element 1) :type (simple-array (unsigned-byte 32) (,nv)))
+       (view-base-level (make-array ,nv :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (,nv)))
        (view-layers (make-array ,nv :element-type '(unsigned-byte 32) :initial-element 1) :type (simple-array (unsigned-byte 32) (,nv)))
        (view-ht (make-array ,vht :element-type '(unsigned-byte 16) :initial-element 0) :type (simple-array (unsigned-byte 16) (,vht)))
        (view-next 0 :type (unsigned-byte 32))
@@ -233,9 +234,9 @@
 (declaim (type (unsigned-byte 32) *vkcache-cube-arr-refused*))
 (defparameter *vkcache-cube-arr-refused* 0 "cube-array image views refused when the device lacks imageCubeArray")
 
-(defun present-tex-view (p image format view-type swizzle aspect &optional (levels 1) (layers 1))
-  "cached or newly created VkImageView of IMAGE, by its number and that number's generation -> handle, 0 on failure"
-  (declare (type present p) (type (unsigned-byte 32) image format view-type swizzle aspect levels layers))
+(defun present-tex-view (p image format view-type swizzle aspect &optional (levels 1) (layers 1) (base-level 0))
+  "cached or newly created VkImageView of IMAGE (LEVELS mip levels from BASE-LEVEL, LAYERS layers), by its number and that number's generation -> handle, 0 on failure"
+  (declare (type present p) (type (unsigned-byte 32) image format view-type swizzle aspect levels layers base-level))
   (when (and (= view-type (vk-value VK_IMAGE_VIEW_TYPE_CUBE_ARRAY))
              (= (host-vkp-image-cube-array) 0))
     (when (= *vkcache-cube-arr-refused* 0)
@@ -244,16 +245,20 @@
     (setq *vkcache-cube-arr-refused* (+ *vkcache-cube-arr-refused* 1))
     (return-from present-tex-view 0))
   (let* ((c *present-vkcache*)
-         (eff-lv (cond ((<= levels 1) levels)
-                       ((present-has-target-image-p p image) 1)
+         (max-lv (cond ((present-has-target-image-p p image) 1)
                        (t (let ((crop-lv (present-crop-image-levels image)))
                             (declare (type (unsigned-byte 32) crop-lv))
-                            (if (> crop-lv 0) (min levels crop-lv) levels)))))
+                            (if (> crop-lv 0) crop-lv 0)))))
+         (eff-base (if (> max-lv 0) (min base-level (- max-lv 1)) base-level))
+         (eff-lv (if (> max-lv 0)
+                     (max 1 (min levels (- max-lv eff-base)))
+                     (max 1 levels)))
          (k0 (present-mix (logior format (ash view-type 32) (ash aspect 40)) swizzle))
-         (key (present-mix k0 (logior eff-lv (ash layers 16) (ash (host-vkp-image-gen image) 32))))
+         (key (present-mix k0 (logior (logand eff-lv #xFF) (ash (logand eff-base #xFF) 8)
+                                      (ash layers 16) (ash (host-vkp-image-gen image) 32))))
          (ht (vkc-view-ht c))
          (b (vkc-view-bucket image key)))
-    (declare (type (unsigned-byte 64) k0 key) (type (unsigned-byte 32) eff-lv b))
+    (declare (type (unsigned-byte 64) k0 key) (type (unsigned-byte 32) max-lv eff-base eff-lv b))
     (dotimes (step (+vkcache-view-ht-cap+))
       (declare (ignore step))
       (let ((e (aref ht b)))
@@ -266,7 +271,8 @@
             (return-from present-tex-view (aref (vkc-view-handle c) i)))))
       (setq b (logand (+ b 1) (+vkcache-view-ht-mask+))))
     (let ((v (vk-emit-image-view *present-arena* (pr-device p)
-                                 (host-vkp-image-handle image) format view-type swizzle aspect eff-lv layers))
+                                 (host-vkp-image-handle image) format view-type swizzle aspect eff-lv layers
+                                 (vk-value VK_IMAGE_USAGE_SAMPLED_BIT) eff-base))
           (slot (vkc-view-next c)))
       (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) slot))
       (vka-reset *present-arena*)
@@ -279,7 +285,8 @@
         (setf (aref (vkc-view-image c) slot) image (aref (vkc-view-key c) slot) key (aref (vkc-view-handle c) slot) v
               (aref (vkc-view-fmt c) slot) format (aref (vkc-view-vtype c) slot) view-type
               (aref (vkc-view-swizzle c) slot) swizzle (aref (vkc-view-aspect c) slot) aspect
-              (aref (vkc-view-levels c) slot) eff-lv (aref (vkc-view-layers c) slot) layers
+              (aref (vkc-view-levels c) slot) eff-lv (aref (vkc-view-base-level c) slot) eff-base
+              (aref (vkc-view-layers c) slot) layers
               (vkc-view-next c) (mod (+ slot 1) (+vkcache-views+)))
         (vkc-view-ht-insert c slot image key))
       v)))
@@ -578,7 +585,8 @@
         (return-from present-tex-view-clone
           (present-tex-view p new-img (aref (vkc-view-fmt c) i) (aref (vkc-view-vtype c) i)
                             (aref (vkc-view-swizzle c) i) (aref (vkc-view-aspect c) i)
-                            (aref (vkc-view-levels c) i) (aref (vkc-view-layers c) i))))))
+                            (aref (vkc-view-levels c) i) (aref (vkc-view-layers c) i)
+                            (aref (vkc-view-base-level c) i))))))
   (if (= view-handle (host-vkp-image-view old-img))
       (host-vkp-image-view new-img)
       0))

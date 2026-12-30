@@ -845,7 +845,6 @@
                      layer-stride total-bytes))
       (when (and (/= (gs texture u srgb) 0) (= dec-kind 0) (/= vkf 0) (not (present:present-format-srgb-p vkf)))
         (mx-srgb-as-it-is (present::present-texture-name code)))
-      (when (/= (gs texture u base-level) 0) (mx-view-from-level-0))
       (cond ((or (= host-vkf 0)
                  (and (= vkf 0) (= dec-kind 0))
                  (and (/= vkf 0) (/= tx-mode 0) (or (= bpp 0) (= host-bpp 0)))
@@ -964,10 +963,10 @@
 (declaim (type (simple-array (unsigned-byte 32) (4)) *mx-rt-wb-px*))
 (defparameter *mx-rt-wb-px* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 
-(defun mx-vk-view (p image format view-type swizzle aspect &optional (levels 1) (layers 1))
-  "a view of IMAGE (LEVELS mip levels, LAYERS layers), kept or made -> its handle, 0 on failure"
-  (declare (type present:present p) (type (unsigned-byte 32) image format view-type swizzle aspect levels layers))
-  (present:present-tex-view p image format view-type swizzle aspect levels layers))
+(defun mx-vk-view (p image format view-type swizzle aspect &optional (levels 1) (layers 1) (base-level 0))
+  "a view of IMAGE (LEVELS mip levels from BASE-LEVEL, LAYERS layers), kept or made -> its handle, 0 on failure"
+  (declare (type present:present p) (type (unsigned-byte 32) image format view-type swizzle aspect levels layers base-level))
+  (present:present-tex-view p image format view-type swizzle aspect levels layers base-level))
 
 (defun mx-vk-sampler (p u &optional (int-p 0) (force-cmp 0))
   "the sampler of unit U of *MX-GFX* (derived from *MX-TSC*), kept by its TSC words or made -> its handle;
@@ -1360,6 +1359,12 @@
                              (gfx-tex-levels (gs texture u width) (gs texture u height)
                                              (if d3 (gs texture u depth) 1) nil (gs texture u levels))
                              1))
+             (base-lvl (if bl (min (gs texture u base-level) (- eff-levels 1)) 0))
+             (raw-vl (gs texture u view-levels))
+             (view-lvls (if bl
+                            (if (= raw-vl 0) (- eff-levels base-lvl)
+                                (max 1 (min raw-vl (- eff-levels base-lvl))))
+                            1))
              (raw-layers (if (and is-2d (= arrayed 0)) 1 (isel:mxgfx-tex-layers d3 is-cube (gs texture u layers))))
              (layers (cond ((and is-cube (= arrayed 0)) 6)
                            (is-cube (max 6 (* 6 (truncate (max 6 raw-layers) 6))))
@@ -1370,10 +1375,10 @@
                                            (gfx-code texture-kind cube)))
                               (t kind)))
              (view-type (present:present-tex-view-type view-kind))
-             (view (mx-vk-view p image vkf view-type swizzle aspect eff-levels layers))
+             (view (mx-vk-view p image vkf view-type swizzle aspect view-lvls layers base-lvl))
              (sampler (mx-vk-sampler p u int-p shadow)))
         (declare (type (unsigned-byte 8) int-p kind view-kind)
-                 (type (unsigned-byte 32) code comps vkf aspect swizzle eff-levels raw-layers layers view-type)
+                 (type (unsigned-byte 32) code comps vkf aspect swizzle eff-levels base-lvl raw-vl view-lvls raw-layers layers view-type)
                  (type (unsigned-byte 64) view sampler))
         (if (or (= view 0) (= sampler 0))
             nil

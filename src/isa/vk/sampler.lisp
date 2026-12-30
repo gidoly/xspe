@@ -143,13 +143,13 @@
         0)))
 
 (defun vk-emit-image-view (a device image format view-type swizzle aspect levels layers
-                           &optional (usage (vk-value VK_IMAGE_USAGE_SAMPLED_BIT)))
+                           &optional (usage (vk-value VK_IMAGE_USAGE_SAMPLED_BIT)) (base-level 0))
   "a VkImageView of IMAGE (a VkImage): FORMAT, VIEW-TYPE (a VkImageViewType), SWIZZLE four
    canonical component-swizzle codes for R G B A (R in the low byte), ASPECT (VkImageAspectFlags),
-   every level and LAYERS layers, with explicit VkImageViewUsageCreateInfo USAGE (default SAMPLED_BIT)
-   -> its handle, 0 on failure"
+   LEVELS levels starting at BASE-LEVEL and LAYERS layers, with explicit VkImageViewUsageCreateInfo USAGE
+   (default SAMPLED_BIT) -> its handle, 0 on failure"
   (declare (type vk-arena a) (type (unsigned-byte 64) device image) (type u32 format view-type swizzle aspect)
-           (type u32 levels layers usage))
+           (type u32 levels layers usage base-level))
   (let ((info (vk-alloc a VkImageViewCreateInfo))
         (vu (if (/= usage 0) (vk-alloc a VkImageViewUsageCreateInfo) 0))
         (out (vk-alloc a VkImageView)))
@@ -166,7 +166,7 @@
             :components.b (gfx->vk component-swizzle (ldb (byte 8 16) swizzle))
             :components.a (gfx->vk component-swizzle (ldb (byte 8 24) swizzle))
             :subresource-range.aspect-mask aspect
-            :subresource-range.base-mip-level 0 :subresource-range.level-count levels
+            :subresource-range.base-mip-level base-level :subresource-range.level-count levels
             :subresource-range.base-array-layer 0 :subresource-range.layer-count layers)
     (if (= (host-vk-create-image-view device info 0 out) (vk-value VK_SUCCESS))
         (vk-read a VkImageView out)

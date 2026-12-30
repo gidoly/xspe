@@ -1192,7 +1192,6 @@
                  (type (unsigned-byte 64) gva layer-stride size))
         (when (and (/= srgb-bit 0) (= dec-kind 0) (/= host-dxf 0) (= host-dxf (mx-dx12-tex-dxf code comps 0)))
           (mx-srgb-as-it-is (present::present-texture-name code)))
-        (when (/= (gs texture u base-level) 0) (mx-view-from-level-0))
         (cond ((or (not (mx-dx12-valid-va-p gva)) (= host-dxf 0) (= w 0) (= h 0) (= wb 0) (= rows 0) (= size 0)
                    (> size (- +mxgfx-va-limit+ gva))
                    (not (gfx-tex-dims-valid-p w h d layers levels (if d3 1 0) (if (and is-cube (= layers 6)) 1 0) 16384 2048 2048 15))
@@ -1400,8 +1399,14 @@
                                 (present:present-dx12-tex-swizzle code gfx u)))
                    (levels (if (/= (present:rtcache-host-fmt image) 0) 1
                                (gpu-tex-levels (gs texture u width) (gs texture u height) (gs texture u depth) is-cube (gs texture u levels))))
+                   (base-lvl (min (gs texture u base-level) (- levels 1)))
+                   (raw-vl (gs texture u view-levels))
+                   (view-lvls (if (= raw-vl 0) (- levels base-lvl)
+                                  (max 1 (min raw-vl (- levels base-lvl)))))
+                   (packed-lv (logior view-lvls (ash base-lvl 8)))
                    (fc (if shadow 1 0)))
-              (declare (type (unsigned-byte 8) int-p fc) (type (unsigned-byte 32) base-dxf st-dxf mapping levels))
+              (declare (type (unsigned-byte 8) int-p fc)
+                       (type (unsigned-byte 32) base-dxf st-dxf mapping levels base-lvl raw-vl view-lvls packed-lv))
               (let* ((tkind (gs texture u kind))
                      (tic-array (or (gfx-texture-d2-array-p tkind) (gfx-texture-cube-array-p tkind))))
                 (declare (type (unsigned-byte 8) tkind))
@@ -1422,7 +1427,7 @@
                     (let ((rc (mxgfx-with-clamped-sampler gfx u fc int-p
                                 (present:present-dx12gfx-bind-sampled-unit
                                  p gfx u image (if reads-st st-dxf base-dxf) (mxgfx-tex-view-type d3 is-cube is-array)
-                                 mapping levels fc int-p (mxgfx-tsc-sampler-key fc int-p *mx-tsc*)))))
+                                 mapping packed-lv fc int-p (mxgfx-tsc-sampler-key fc int-p *mx-tsc*)))))
                       (declare (type (unsigned-byte 32) rc))
                       (when (= rc 0)
                         (let ((pu present::*present-units*)

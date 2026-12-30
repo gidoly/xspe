@@ -88,6 +88,42 @@ void CTIL_N(main)(void)
 		CTIL_N(host_dx12p_image_free)(src_nu);
 	}
 
+	/* 5) Packed mip-range SRV creation (base_level << 8 | view_levels) across view dimensions + clamping. */
+	{
+		uint32_t tex2d = CTIL_N(host_dx12p_texture)(16u, 16u, 1u, 1u, 4u, DX12_FORMAT_R8G8B8A8_UNORM, 0u);
+		uint32_t tex2da = CTIL_N(host_dx12p_texture)(16u, 16u, 1u, 2u, 4u, DX12_FORMAT_R8G8B8A8_UNORM, 0u);
+		uint32_t tex3d = CTIL_N(host_dx12p_texture)(8u, 8u, 8u, 1u, 4u, DX12_FORMAT_R8G8B8A8_UNORM, 2u);
+		uint32_t texcube = CTIL_N(host_dx12p_texture)(16u, 16u, 1u, 6u, 4u, DX12_FORMAT_R8G8B8A8_UNORM, 1u);
+		uint32_t texcubea = CTIL_N(host_dx12p_texture)(16u, 16u, 1u, 12u, 4u, DX12_FORMAT_R8G8B8A8_UNORM, 1u);
+		uint32_t s0, s1, s2, s3, s4, s5, s6, s7;
+		CHECK(tex2d != 0u && tex2da != 0u && tex3d != 0u && texcube != 0u && texcubea != 0u);
+		/* 2D: sub-range (base=1, count=2), clamped count (base=2, count=8), clamped base (base=9, count=2) */
+		s0 = CTIL_N(host_dx12p_srv_make)(tex2d, DX12_FORMAT_R8G8B8A8_UNORM, 0u, 0u, (1u << 8) | 2u);
+		s1 = CTIL_N(host_dx12p_srv_make)(tex2d, DX12_FORMAT_R8G8B8A8_UNORM, 0u, 0u, (2u << 8) | 8u);
+		s2 = CTIL_N(host_dx12p_srv_make)(tex2d, DX12_FORMAT_R8G8B8A8_UNORM, 0u, 0u, (9u << 8) | 2u);
+		/* 2DArray, 3D, Cube, CubeArray sub-ranges */
+		s3 = CTIL_N(host_dx12p_srv_make)(tex2da, DX12_FORMAT_R8G8B8A8_UNORM, 4u, 0u, (1u << 8) | 2u);
+		s4 = CTIL_N(host_dx12p_srv_make)(tex3d, DX12_FORMAT_R8G8B8A8_UNORM, 1u, 0u, (1u << 8) | 2u);
+		s5 = CTIL_N(host_dx12p_srv_make)(texcube, DX12_FORMAT_R8G8B8A8_UNORM, 2u, 0u, (1u << 8) | 2u);
+		s6 = CTIL_N(host_dx12p_srv_make)(texcubea, DX12_FORMAT_R8G8B8A8_UNORM, 5u, 0u, (1u << 8) | 2u);
+		/* 1-level RT with out-of-range base=2, count=4 must clamp cleanly to base=0, count=1 */
+		s7 = CTIL_N(host_dx12p_srv_make)(img_r, DX12_FORMAT_R8G8B8A8_UNORM, 0u, 0u, (2u << 8) | 4u);
+		CHECK(s0 != 0u && s1 != 0u && s2 != 0u && s3 != 0u && s4 != 0u && s5 != 0u && s6 != 0u && s7 != 0u);
+		CTIL_N(host_dx12p_srv_free)(s7);
+		CTIL_N(host_dx12p_srv_free)(s6);
+		CTIL_N(host_dx12p_srv_free)(s5);
+		CTIL_N(host_dx12p_srv_free)(s4);
+		CTIL_N(host_dx12p_srv_free)(s3);
+		CTIL_N(host_dx12p_srv_free)(s2);
+		CTIL_N(host_dx12p_srv_free)(s1);
+		CTIL_N(host_dx12p_srv_free)(s0);
+		CTIL_N(host_dx12p_image_free)(texcubea);
+		CTIL_N(host_dx12p_image_free)(texcube);
+		CTIL_N(host_dx12p_image_free)(tex3d);
+		CTIL_N(host_dx12p_image_free)(tex2da);
+		CTIL_N(host_dx12p_image_free)(tex2d);
+	}
+
 	CTIL_N(host_dx12p_frame_end)(0u);
 	CTIL_N(host_dx12p_wait)();
 

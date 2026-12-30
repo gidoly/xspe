@@ -203,12 +203,10 @@
   nil)
 
 (defun mx-view-unread (tic levels)
-  "say once each what the header TIC of a texture of LEVELS levels asks for that nothing here does: a last level of its own,
-   and a clamp or a bias of the level of detail beside the sampler's"
+  "say once each what the header TIC of a texture of LEVELS levels asks for that nothing here does:
+   a clamp or a bias of the level of detail beside the sampler's"
   (declare (type (simple-array (unsigned-byte 32) (8)) tic) (type (unsigned-byte 32) levels))
   (when (> levels 1)
-    (when (and (< (mxt :tic-bl tic res-view-max-mip-level) (- levels 1)) (mx-say-once 29))
-      (say 0 "maxwell: a texture view that ends before the texture's last level: the levels behind it are sampled too"))
     (when (and (/= (logior (mxt :tic-bl tic min-lod-clamp) (mxt :tic-bl tic mip-lod-bias)) 0) (mx-say-once 54))
       (say 0 "maxwell: a texture header with a clamp or a bias of the level of detail: only the sampler's are taken")))
   nil)
@@ -241,6 +239,7 @@
             (gs texture u layers) 1
             (gs texture u base-layer) 0
             (gs texture u base-level) 0
+            (gs texture u view-levels) 1
             (gs texture u border) 0
             (gs texture u swizzle-r) zero
             (gs texture u swizzle-g) zero
@@ -300,8 +299,10 @@
                             (declare (type (unsigned-byte 32) mx lim))
                             (loop while (> mx 1) do (setq mx (ash mx -1) lim (+ lim 1)))
                             (min (+ 1 (mxt :tic-bl tic max-mip-level)) lim))))
-              (base-lvl (if buf 0 (min (- levels 1) (mxt :tic-bl tic res-view-min-mip-level)))))
-         (declare (type (unsigned-byte 32) width height raw-d depth layers levels base-lvl))
+              (base-lvl (if buf 0 (min (- levels 1) (mxt :tic-bl tic res-view-min-mip-level))))
+              (max-lvl (if buf 0 (max base-lvl (min (- levels 1) (mxt :tic-bl tic res-view-max-mip-level)))))
+              (view-lvls (+ 1 (- max-lvl base-lvl))))
+         (declare (type (unsigned-byte 32) width height raw-d depth layers levels base-lvl max-lvl view-lvls))
          (when (or (> width #xFFFF) (> layers #xFFFF))
            (return-from mx-tic-texture (mx-tex-refuse gfx u 1)))
          (when bl (mx-view-unread tic levels)) ; (a texture of rows has one level)
@@ -332,6 +333,7 @@
                (gs texture u layers) layers
                (gs texture u base-layer) 0
                (gs texture u base-level) base-lvl
+               (gs texture u view-levels) view-lvls
                (gs texture u border) (if (and (not buf)
                                               (/= (mxt :tic-bl tic border-size)
                                                   (mxtv :tic-bl border-size border-sampler-color)))

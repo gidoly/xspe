@@ -253,6 +253,30 @@
 
 (defmacro etc2p-vk (name) (isa.vk::vk-find-value name))
 
+(defun etc2p-check-mip-views (p)
+  "Create real VkImageViews with non-zero baseMipLevel and sub-range levelCount under Vulkan validation layers."
+  (declare (type present p))
+  (let* ((vkf (etc2p-vk "VK_FORMAT_R8G8B8A8_UNORM"))
+         (vt (isa.vk:vk-value VK_IMAGE_VIEW_TYPE_2D))
+         (asp (isa.vk:vk-value VK_IMAGE_ASPECT_COLOR_BIT))
+         (swz #x06050403)
+         (img (host-vkp-texture 16 16 1 1 4 vkf 0)))
+    (declare (type (unsigned-byte 32) vkf vt asp swz img))
+    (if (= img 0)
+        (progn (host-write-string "FAIL MIP_VIEW image") (host-newline))
+        (let ((v0 (present-tex-view p img vkf vt swz asp 4 1 0))
+              (v1 (present-tex-view p img vkf vt swz asp 2 1 1))
+              (v2 (present-tex-view p img vkf vt swz asp 2 1 0))
+              (v3 (present-tex-view p img vkf vt swz asp 1 1 3))
+              (v1b (present-tex-view p img vkf vt swz asp 2 1 1)))
+          (declare (type (unsigned-byte 64) v0 v1 v2 v3 v1b))
+          (unless (and (/= v0 0) (/= v1 0) (/= v2 0) (/= v3 0)
+                       (/= v0 v1) (/= v0 v2) (/= v1 v2) (/= v1 v3) (= v1 v1b))
+            (host-write-string "FAIL MIP_VIEW views") (host-newline))
+          (present-tex-views-drop p img)
+          (host-vkp-image-free img))))
+  nil)
+
 (define-entry main "main" ()
   (if (/= (present-open 64 32 2) 0)
       (progn (host-write-string "SKIP: no Vulkan device") (host-newline))
@@ -277,5 +301,6 @@
         (setf (aref *etc2p-blk* 0) #x00000D80 (aref *etc2p-blk* 1) 0
               (aref *etc2p-blk* 2) #x00000D80 (aref *etc2p-blk* 3) 0)
         (etc2p-check-one "EAC_RG11_SNORM" #x100E7 (etc2p-vk "VK_FORMAT_EAC_R11G11_SNORM_BLOCK") 0 4 8)
+        (etc2p-check-mip-views *present*)
         (texdec-close *present*)
         (present-close))))

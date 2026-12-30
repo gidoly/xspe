@@ -631,7 +631,7 @@
   (texture (:index 32 :binding t)
     (enable u1) (kind (enum texture-kind)) (format u32) (address u64) (layout (enum texture-layout))
     (pitch u32) (width u16) (height u16) (depth u16 1) (levels u8 1) (border u1)
-    (layers u16 1) (base-layer u16) (base-level u8) (samples u8 1)
+    (layers u16 1) (base-layer u16) (base-level u8) (view-levels u8 0) (samples u8 1)
     (swizzle-r (enum component-swizzle) r) (swizzle-g (enum component-swizzle) g)
     (swizzle-b (enum component-swizzle) b) (swizzle-a (enum component-swizzle) a)
     (srgb u4) (unnormalized u1) (control u16)

@@ -29,8 +29,8 @@
         (declare (ignore a dev stage))
         #x5001))
 (setf (symbol-function 'vk-emit-image-view)
-      (lambda (a dev img-h fmt vt sw asp lv lay)
-        (declare (ignore a dev img-h sw lv))
+      (lambda (a dev img-h fmt vt sw asp lv lay &optional usage base)
+        (declare (ignore a dev img-h sw lv usage base))
         (setq *vknull-last-fmt* fmt
               *vknull-last-vtype* vt
               *vknull-last-aspect* asp

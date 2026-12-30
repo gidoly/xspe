@@ -4950,7 +4950,7 @@ uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t v
 {
 	struct dx12p_target *t;
 	D3D12_SHADER_RESOURCE_VIEW_DESC srv;
-	uint32_t s, max_lv, lv;
+	uint32_t s, max_lv, base_lv, req_lv, rem_lv, lv;
 	DXGI_FORMAT fmt;
 	int is_stencil;
 	if (!P.open || !P.dev || !P.srv_cpu_heap || image == 0 || image > P.nimg || !P.img[image - 1u].res)
@@ -4963,7 +4963,12 @@ uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t v
 		return 0;
 	t = &P.img[image - 1u];
 	max_lv = t->levels ? t->levels : 1u;
-	lv = (levels && levels <= max_lv) ? levels : max_lv;
+	base_lv = (levels >> 8) & 0xFFu;
+	req_lv = levels & 0xFFu;
+	if (base_lv >= max_lv)
+		base_lv = max_lv - 1u;
+	rem_lv = max_lv - base_lv;
+	lv = (req_lv && req_lv <= rem_lv) ? req_lv : rem_lv;
 	fmt = format ? (is_stencil_srv_format((DXGI_FORMAT)format) ? (DXGI_FORMAT)format
 								   : srv_format_for_depth((DXGI_FORMAT)format))
 		     : srv_format_for_depth(t->fmt);
@@ -4975,24 +4980,30 @@ uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t v
 	srv.Shader4ComponentMapping = mapping ? mapping : D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 	if (view_type == 1u) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
+		srv.Texture3D.MostDetailedMip = base_lv;
 		srv.Texture3D.MipLevels = lv;
 	} else if (view_type == 2u) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
+		srv.TextureCube.MostDetailedMip = base_lv;
 		srv.TextureCube.MipLevels = lv;
 	} else if (view_type == 3u) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE1D;
+		srv.Texture1D.MostDetailedMip = base_lv;
 		srv.Texture1D.MipLevels = lv;
 	} else if (view_type == 4u) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+		srv.Texture2DArray.MostDetailedMip = base_lv;
 		srv.Texture2DArray.MipLevels = lv;
 		srv.Texture2DArray.ArraySize = t->layers ? t->layers : 1u;
 		srv.Texture2DArray.PlaneSlice = is_stencil ? 1u : 0u;
 	} else if (view_type == 5u && t->layers >= 6u) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBEARRAY;
-		srv.TextureCubeArray.MipLevels = levels ? levels : t->levels;
+		srv.TextureCubeArray.MostDetailedMip = base_lv;
+		srv.TextureCubeArray.MipLevels = lv;
 		srv.TextureCubeArray.NumCubes = t->layers / 6u;
 	} else {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+		srv.Texture2D.MostDetailedMip = base_lv;
 		srv.Texture2D.MipLevels = lv;
 		srv.Texture2D.PlaneSlice = is_stencil ? 1u : 0u;
 	}

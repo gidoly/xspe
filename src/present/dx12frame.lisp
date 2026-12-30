@@ -2851,8 +2851,8 @@
   nil)
 
 (defun present-srv (image format view-type mapping levels)
-  "a shader resource view of IMAGE (DXGI FORMAT, VIEW-TYPE, component MAPPING, LEVELS), cached -> its id, 0 when it
-   cannot be made"
+  "a shader resource view of IMAGE (DXGI FORMAT, VIEW-TYPE, component MAPPING, LEVELS packed as
+   view-levels | (base-level << 8)), cached -> its id, 0 when it cannot be made"
   (declare (type u32 image format view-type mapping levels))
   (let* ((c *present-units*)
          (key (present-mix (logior format (ash view-type 32) (ash levels 40)) mapping))
