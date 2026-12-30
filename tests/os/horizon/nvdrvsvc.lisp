@@ -639,7 +639,77 @@
                              (>= (wr8 #x44000) 250) (<= (wr8 #x44001) 5) (wr8 #x44003)
                              (wr8 (+ #x44000 o33)) (wr8 (+ #x44000 o33 1))
                              (wr8 (+ #x44000 o33 2)) (wr8 (+ #x44000 o33 3)))
-                       '(0 t t 255 25 50 75 255))))
+                       '(0 t t 255 25 50 75 255)))
+              ;; Bit-exact equivalence between vic-compose-fast-1slot and vic-compose-general:
+              ;; pitch & block-linear, NV12 & NV21, RGBA8 & BGRA8, BT.601 & BT.709, odd/boundary widths & offsets
+              (let ((out-fast #x50000)
+                    (out-gen  #x54000)
+                    (src-y    #x45000)
+                    (src-c    #x47000))
+                (labels ((run-equiv (name fmt oblk iblk vu sw sh sx0 sy0 dx0 dy0 rw rh bt709)
+                           (let* ((bh 0)
+                                  (iy-pitch (if (/= iblk 0) 64 256))
+                                  (ic-pitch (if (/= iblk 0) 64 256))
+                                  (oy-pitch (if (/= oblk 0) 128 256))
+                                  (oy-ext (os.horizon.service::vic-plane-extent oy-pitch sh bh oblk))
+                                  (iy-ext (os.horizon.service::vic-plane-extent iy-pitch 8 bh iblk))
+                                  (ic-ext (os.horizon.service::vic-plane-extent ic-pitch 4 bh iblk))
+                                  (rb (if (= fmt 32) 2 0)))
+                             (dotimes (i iy-ext) (ww8 (+ src-y i) (logand (+ (* i 37) 17) #xFF)))
+                             (dotimes (i ic-ext) (ww8 (+ src-c i) (logand (+ (* i 53) 91) #xFF)))
+                             (dotimes (i oy-ext) (ww8 (+ out-fast i) #xA5) (ww8 (+ out-gen i) #xA5))
+                             (dotimes (s 8) (setf (aref os.horizon.service::*vic-sl-on* s) 0))
+                             (setf (aref os.horizon.service::*vic-sl-on* 0) 1
+                                   (aref os.horizon.service::*vic-sl-vu* 0) vu
+                                   (aref os.horizon.service::*vic-sl-mat-en* 0) 1
+                                   (aref os.horizon.service::*vic-sl-mat-sh* 0) 0
+                                   (aref os.horizon.service::*vic-sl-sx0* 0) sx0
+                                   (aref os.horizon.service::*vic-sl-sy0* 0) sy0
+                                   (aref os.horizon.service::*vic-sl-dx0* 0) dx0
+                                   (aref os.horizon.service::*vic-sl-dy0* 0) dy0
+                                   (aref os.horizon.service::*vic-sl-w* 0) rw
+                                   (aref os.horizon.service::*vic-sl-h* 0) rh
+                                   (aref os.horizon.service::*vic-sl-clo* 0) 0
+                                   (aref os.horizon.service::*vic-sl-chi* 0) #x3FF
+                                   (aref os.horizon.service::*vic-sl-alpha* 0) #x3FF
+                                   (aref os.horizon.service::*vic-sl-iy-p* 0) src-y
+                                   (aref os.horizon.service::*vic-sl-iy-lim* 0) iy-ext
+                                   (aref os.horizon.service::*vic-sl-iy-pitch* 0) iy-pitch
+                                   (aref os.horizon.service::*vic-sl-iy-h* 0) 8
+                                   (aref os.horizon.service::*vic-sl-iy-bh* 0) bh
+                                   (aref os.horizon.service::*vic-sl-iy-blk* 0) iblk
+                                   (aref os.horizon.service::*vic-sl-ic-p* 0) src-c
+                                   (aref os.horizon.service::*vic-sl-ic-lim* 0) ic-ext
+                                   (aref os.horizon.service::*vic-sl-ic-pitch* 0) ic-pitch
+                                   (aref os.horizon.service::*vic-sl-ic-h* 0) 4
+                                   (aref os.horizon.service::*vic-sl-ic-bh* 0) bh
+                                   (aref os.horizon.service::*vic-sl-ic-blk* 0) iblk)
+                             (let ((coeffs (if bt709
+                                               (list 298 0 459 (- (+ (* 298 64) (* 459 512)))
+                                                     298 -55 -136 (+ (- (* 298 64)) (* 191 512))
+                                                     298 541 0 (- (+ (* 298 64) (* 541 512))))
+                                               (list 298 0 409 (- (+ (* 298 64) (* 409 512)))
+                                                     298 -100 -208 (+ (- (* 298 64)) (* 308 512))
+                                                     298 516 0 (- (+ (* 298 64) (* 516 512)))))))
+                               (loop for c in coeffs for k from 0 do
+                                 (setf (aref os.horizon.service::*vic-sl-mat* k) c)))
+                             (let ((used-fast (os.horizon.service::vic-compose-fast-1slot
+                                               0 out-fast oy-ext oy-pitch sw sh bh oblk
+                                               0 0 sw sh 100 200 300 1023 rb)))
+                               (os.horizon.service::vic-compose-general
+                                out-gen oy-ext 0 0 oy-pitch 0 sh 4 bh oblk nil
+                                0 0 sw sh 100 200 300 1023 rb vu)
+                               (let ((mismatches 0))
+                                 (dotimes (i oy-ext)
+                                   (when (/= (wr8 (+ out-fast i)) (wr8 (+ out-gen i)))
+                                     (setq mismatches (+ mismatches 1))))
+                                 (check name (list used-fast mismatches) '(t 0)))))))
+                  (run-equiv "VIC fast==general: pitch NV12->RGBA8 BT.601 16x6" 31 0 0 0 16 6 0 0 0 0 16 6 nil)
+                  (run-equiv "VIC fast==general: block-linear NV12->RGBA8 BT.709 16x8" 31 1 1 0 16 8 0 0 0 0 16 8 t)
+                  (run-equiv "VIC fast==general: block-linear NV21->BGRA8 BT.601 odd 17x5 sx0=1 dx0=1"
+                             32 1 1 1 24 8 1 1 1 1 17 5 nil)
+                  (run-equiv "VIC fast==general: pitch NV12->BGRA8 BT.709 odd 19x7 subrect+clear"
+                             32 0 0 0 24 8 0 0 3 1 19 7 t))))
             ;; host1x UNMAP_BUFFER (#xA)
             (clear-in 16) (put 0 1) (put 8 h-b2)
             (check "host1x UNMAP_BUFFER accepts unmap ioctl"

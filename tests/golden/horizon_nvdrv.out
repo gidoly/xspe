@@ -132,6 +132,10 @@ ok: NVDEC VP9 rebuild emits SNXV opaque header + VP9 keyframe sync
 ok: NVDEC VP9 inter rebuild clears last_invisible when LastShowFrame=1
 ok: VIC SUBMIT composes pitch-linear NV12->RGBA red slot and clears background
 ok: VIC SUBMIT composes block-linear A8B8G8R8 surface
+ok: VIC fast==general: pitch NV12->RGBA8 BT.601 16x6
+ok: VIC fast==general: block-linear NV12->RGBA8 BT.709 16x8
+ok: VIC fast==general: block-linear NV21->BGRA8 BT.601 odd 17x5 sx0=1 dx0=1
+ok: VIC fast==general: pitch NV12->BGRA8 BT.709 odd 19x7 subrect+clear
 ok: host1x UNMAP_BUFFER accepts unmap ioctl
 Initialize: 0 00000000
 ok: INvDrvServices Initialize

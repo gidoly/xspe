@@ -356,7 +356,48 @@ int32_t CTIL_N(host_media_sample)(uint32_t h, uint32_t ch, uint32_t i)
 			return (int32_t)media_picture_byte(s, h, ch, i);
 		if ((ch >= 4 && ch <= 6) || ch == 8) {
 			uint32_t pch = ch == 8 ? 8u : ch - 4u, base = i * 4u, k;
-			uint32_t v = 0;
+			uint32_t v = 0, w = s->width[h], hgt = s->height[h];
+			const struct ctil_media_layout *ml =
+				&ctil_media_layouts[s->layout[h] < CTIL_ML_COUNT ? s->layout[h] : 0];
+			if (pch == 8u) {
+				uint32_t cw = (w + 1u) >> 1, chh = (hgt + 1u) >> 1, nv_w = cw * 2u;
+				if (nv_w && chh && (uint64_t)base + 4u <= (uint64_t)nv_w * chh) {
+					uint32_t y = base / nv_w, x = base % nv_w;
+					if (x + 4u <= nv_w) {
+						if (s->layout[h] == CTIL_ML_NV12) {
+							if (!s->plane[1][h] || s->pitch[1][h] < 0)
+								return 0;
+							memcpy(&v, s->plane[1][h] + (size_t)y * (size_t)s->pitch[1][h] + x, 4);
+							return (int32_t)v;
+						}
+						if ((x & 1u) == 0 && s->plane[1][h] && s->plane[2][h] &&
+						    s->pitch[1][h] >= 0 && s->pitch[2][h] >= 0) {
+							uint32_t px = x >> 1;
+							uint32_t sy = ml->log2_sy == 0 ? (y << 1) : y;
+							uint32_t sx0 = ml->log2_sx == 0 ? (px << 1) : px;
+							uint32_t sx1 = ml->log2_sx == 0 ? ((px + 1u) << 1) : (px + 1u);
+							const uint8_t *pu = s->plane[1][h] + (size_t)sy * (size_t)s->pitch[1][h];
+							const uint8_t *pv = s->plane[2][h] + (size_t)sy * (size_t)s->pitch[2][h];
+							v = (uint32_t)pu[sx0] | ((uint32_t)pv[sx0] << 8) |
+							    ((uint32_t)pu[sx1] << 16) | ((uint32_t)pv[sx1] << 24);
+							return (int32_t)v;
+						}
+					}
+				}
+			} else if (pch < ml->planes && s->plane[pch][h] && s->pitch[pch][h] >= 0) {
+				uint32_t pw = (pch == 0 || pch == 3)
+						      ? w * ml->bytes
+						      : ((w + (1u << ml->log2_sx) - 1u) >> ml->log2_sx) *
+								(s->layout[h] == CTIL_ML_NV12 ? 2u : ml->bytes);
+				uint32_t ph = (pch == 0 || pch == 3) ? hgt : (hgt + (1u << ml->log2_sy) - 1u) >> ml->log2_sy;
+				if (pw && ph && (uint64_t)base + 4u <= (uint64_t)pw * ph) {
+					uint32_t y = base / pw, x = base % pw;
+					if (x + 4u <= pw) {
+						memcpy(&v, s->plane[pch][h] + (size_t)y * (size_t)s->pitch[pch][h] + x, 4);
+						return (int32_t)v;
+					}
+				}
+			}
 			for (k = 0; k < 4; k++)
 				v |= (uint32_t)media_picture_byte(s, h, pch, base + k) << (8u * k);
 			return (int32_t)v;
