@@ -21,6 +21,69 @@
         (push (list kind src dst) *vkb-log*)
         nil))
 
+(defparameter *vkb-pitch-uploads* nil)
+(defparameter *vkb-pitch-hashes* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 100))
+
+(defun vkb-pitch-band-hash (bgva wb pitch brows)
+  (declare (ignore wb brows))
+  (let ((b (floor (- bgva #x90000000) (* pitch 256))))
+    (aref *vkb-pitch-hashes* (min 7 (max 0 b)))))
+
+(defun vkb-pitch-upload (p image gva code host-vkf dec-kind out-bpp tx-mode host-bpp bpp
+                         w h base-w base-h base-d layers levels tex-flags
+                         level layer d-slice y-base z-base reg-size lin-bytes dec-bytes repack-bytes
+                         wb rows full-rows bl bh bd pitch srgb-astc st-off
+                         has-ds-stencil can-flush gather-slice gather-band band-gy0 band-ngobs slot)
+  (declare (ignore p image gva code host-vkf dec-kind out-bpp tx-mode host-bpp bpp
+                   w base-w base-h base-d layers levels tex-flags
+                   level layer d-slice z-base lin-bytes dec-bytes repack-bytes
+                   wb rows full-rows bl bh bd pitch srgb-astc st-off
+                   has-ds-stencil can-flush gather-slice gather-band band-gy0 band-ngobs slot))
+  (push (list y-base h reg-size) *vkb-pitch-uploads*)
+  1)
+
+(defun vkb-dummy-hash (gva sz) (declare (ignore gva sz)) 1)
+(defun vkb-dummy-row-bytes (comps w) (declare (ignore comps)) (* w 4))
+(defun vkb-dummy-block-rows (comps h) (declare (ignore comps)) h)
+(defun vkb-dummy-mip-bh (bh rows level) (declare (ignore bh rows level)) 0)
+(defun vkb-dummy-mip-bd (bd d level) (declare (ignore bd d level)) 0)
+(defun vkb-dummy-bl-size (wb rows d bh bd) (declare (ignore wb rows d bh bd)) 0)
+(defun vkb-dummy-band-step (win bl has-fmt dec-kind tx-mode w h wb rows bh fmt-bh out-bpp host-bpp)
+  (declare (ignore win bl has-fmt dec-kind tx-mode w h wb rows bh fmt-bh out-bpp host-bpp))
+  256)
+(defun vkb-dummy-gobs-x (wb) (declare (ignore wb)) 1)
+
+(defun vkb-run-pitch-sync (p gen)
+  (declare (type present p) (type u64 gen))
+  (let ((gva #x90000000) (code 1) (vkf 37) (host-vkf 37) (dec-kind 0) (out-bpp 4)
+        (tx-mode 0) (host-bpp 4) (bpp 4) (comps 0) (fmt-bh 1)
+        (is-3d nil) (layers 1) (w 1024) (h 2048) (d 1) (wb 4096) (rows 2048)
+        (bl nil) (bl-flag 0) (eff-levels 1) (bh 0) (bd 0) (pitch 4096)
+        (layout 0) (tile-key 0) (tex-flags 0) (srgb-astc 0) (st-off 0)
+        (full-fits0 nil) (band-plan0 256) (band-fits0 t) (layer-stride 0)
+        (total-bytes (* 8 1024 1024)))
+    (declare (type u64 gva layer-stride total-bytes)
+             (type u32 code vkf host-vkf dec-kind out-bpp tx-mode host-bpp bpp comps fmt-bh
+                   layers w h d wb rows eff-levels bh bd pitch tile-key tex-flags srgb-astc st-off band-plan0)
+             (type u8 bl-flag layout))
+    (present-tex-cache-sync
+        (p gva code vkf host-vkf dec-kind out-bpp tx-mode host-bpp bpp comps fmt-bh
+         is-3d layers w h d wb rows bl bl-flag eff-levels bh bd pitch
+         layout tile-key tex-flags srgb-astc st-off
+         full-fits0 band-plan0 band-fits0 layer-stride total-bytes gen)
+      :upload-fn vkb-pitch-upload
+      :hash-fn vkb-dummy-hash
+      :pitch-band-hash-fn vkb-pitch-band-hash
+      :row-bytes-fn vkb-dummy-row-bytes
+      :block-rows-fn vkb-dummy-block-rows
+      :mip-bh-fn vkb-dummy-mip-bh
+      :mip-bd-fn vkb-dummy-mip-bd
+      :bl-size-fn vkb-dummy-bl-size
+      :band-step-fn vkb-dummy-band-step
+      :bl-gobs-x-fn vkb-dummy-gobs-x
+      :on-refuse (lambda (why) (error "vkb-run-pitch-sync refused: ~D" why))
+      :on-made nil)))
+
 (defun vkb-main ()
   ;; 1. Verify declarative :vk-pages bufplan-barrier edges
   (vkb-check "vk barrier rect-copy->draws is :visible" (bufplan-barrier (:vk-pages rect-copy draws)) :visible)
@@ -185,6 +248,141 @@
                                (texcache-image slot) free-calls))))
                (setf (symbol-function 'host-vkp-image-free) orig-free))))
       (setf (symbol-function 'host-vkp-copy-ssbo-to-tex) orig-copy)
+      (gfx-win-wb-reset)
+      (rtcache-reset)
+      (texcache-reset)))
+
+  ;; 6. Pitch-band upload coalescing in present-tex-cache-sync
+  (let* ((p *present*)
+         (orig-win (symbol-function 'present-detile-window))
+         (orig-use (symbol-function 'host-vkp-image-use))
+         (orig-end (symbol-function 'present-end-pass))
+         (cur-win (* 16 1024 1024)))
+    (unwind-protect
+         (progn
+           (setf (symbol-function 'present-detile-window) (lambda () cur-win)
+                 (symbol-function 'host-vkp-image-use) (lambda (img u) (declare (ignore img u)) nil)
+                 (symbol-function 'present-end-pass) (lambda (pr) (declare (ignore pr)) nil))
+           (texcache-reset)
+           (let ((slot (texcache-find #x90000000 1 1024 2048 1 1 0 0 4096 (* 8 1024 1024))))
+             (texcache-set-image slot 777)
+             (texcache-uploaded slot)
+             (texcache-clear-dirty slot)
+             (texcache-pitch-alloc slot 8)
+             ;; 6a. All 8 contiguous dirty bands coalesce into 1 bulk upload call
+             (dotimes (b 8) (setf (aref *vkb-pitch-hashes* b) (+ 200 b)))
+             (setq *vkb-pitch-uploads* nil)
+             (vkb-run-pitch-sync p 10)
+             (vkb-check "6a all-8 dirty bands coalesce to 1 upload"
+                        (nreverse *vkb-pitch-uploads*)
+                        (list (list 0 2048 (* 8 1024 1024))))
+             ;; 6b. Unchanged bands produce 0 uploads
+             (setq *vkb-pitch-uploads* nil)
+             (vkb-run-pitch-sync p 20)
+             (vkb-check "6b clean bands -> 0 uploads" *vkb-pitch-uploads* nil)
+             ;; 6c. Disjoint dirty runs {0,1,2} and {5,6} coalesce into 2 bulk uploads
+             (setf (aref *vkb-pitch-hashes* 0) 300
+                   (aref *vkb-pitch-hashes* 1) 301
+                   (aref *vkb-pitch-hashes* 2) 302
+                   (aref *vkb-pitch-hashes* 5) 305
+                   (aref *vkb-pitch-hashes* 6) 306)
+             (setq *vkb-pitch-uploads* nil)
+             (vkb-run-pitch-sync p 30)
+             (vkb-check "6c two disjoint runs -> 2 bulk uploads"
+                        (nreverse *vkb-pitch-uploads*)
+                        (list (list 0 768 (* 3 1024 1024))
+                              (list 1280 512 (* 2 1024 1024))))
+             ;; 6d. Window cap (3 MiB + 2 KiB -> limit 3 MiB + 1 KiB) splits 8 dirty bands into 3+3+2
+             (setq cur-win (+ (* 3 1024 1024) 2048))
+             (dotimes (b 8) (setf (aref *vkb-pitch-hashes* b) (+ 400 b)))
+             (setq *vkb-pitch-uploads* nil)
+             (vkb-run-pitch-sync p 40)
+             (vkb-check "6d window-capped 8 dirty bands -> 3 uploads (3+3+2)"
+                        (nreverse *vkb-pitch-uploads*)
+                        (list (list 0 768 (* 3 1024 1024))
+                              (list 768 768 (* 3 1024 1024))
+                              (list 1536 512 (* 2 1024 1024))))))
+      (setf (symbol-function 'present-detile-window) orig-win
+            (symbol-function 'host-vkp-image-use) orig-use
+            (symbol-function 'present-end-pass) orig-end)
+      (texcache-reset)))
+
+  ;; 7. CWB copy wmem-watch preservation, same-gen flush skip, and post-flush CPU write invalidation
+  (let* ((p *present*)
+         (orig-copy (symbol-function 'host-vkp-copy-ssbo-to-tex))
+         (orig-arm (symbol-function 'present-wpg-arm-and-now))
+         (orig-clk (symbol-function 'present-wpg-hw-clock))
+         (orig-span (symbol-function 'present-wpg-guest-dirty-span))
+         (saved-hw (pwpg-hw *present-wpg*))
+         (mock-clk 10)
+         (cpu-write-tok 0))
+    (unwind-protect
+         (progn
+           (present-open 64 64 2)
+           (setf (pwpg-hw *present-wpg*) 1)
+           (setf (symbol-function 'host-vkp-copy-ssbo-to-tex)
+                 (lambda (img lv ly w h d src-off row-texels bpp)
+                   (declare (ignore img lv ly w h d src-off row-texels bpp))
+                   1)
+                 (symbol-function 'present-wpg-arm-and-now)
+                 (lambda (gva sz)
+                   (declare (ignore gva sz))
+                   (incf mock-clk)
+                   mock-clk)
+                 (symbol-function 'present-wpg-hw-clock)
+                 (lambda () mock-clk)
+                 (symbol-function 'present-wpg-guest-dirty-span)
+                 (lambda (gva sz since)
+                   (if (> cpu-write-tok since)
+                       (values gva (+ gva sz) 1 1)
+                       (values #xFFFFFFFFFFFFFFFF 0 0 1))))
+           (texcache-reset)
+           (rtcache-reset)
+           (gfx-win-wb-reset)
+           ;; 7a. CWB copy arms wmem-watch and records current gfx-win-wb-write-gen
+           (gfx-win-wb-record #x700000 16384 (logior #x80000000 1024))
+           (let* ((wgen (gfx-win-wb-write-gen))
+                  (img (present-vk-tex-cwb-copy p #x700000 1 37 4 32 32 0 0 128 0 4096 1))
+                  (slot (texcache-find #x700000 1 32 32 1 1 0 0 128 4096)))
+             (vkb-check "7a cwb-copy returns non-zero img" (/= img 0) t)
+             (vkb-check "7a cwb-copy arms watch-seen" (> (texcache-watch-seen slot) 0) t)
+             (vkb-check "7a cwb-copy records cwb-gen" (= (texcache-cwb-gen slot) wgen) t)
+             ;; 7b. Same-gen CWB flush skips dirty-mark, preserves valid=1, and re-arms wmem-watch
+             (gfx-win-wb-reset)
+             (incf mock-clk)
+             (setq cpu-write-tok mock-clk) ; simulates present-wpg-mark-range during CWB flush
+             (texcache-mark-dirty-range #x700000 16384 nil (gfx-win-wb-write-gen))
+             (vkb-check "7b same-gen flush keeps texcache-valid=1" (texcache-valid slot) 1)
+             (vkb-check "7b same-gen flush skips dirty-mark"
+                        (>= (texcache-dirty-lo slot) (texcache-dirty-hi slot)) t)
+             (vkb-check "7b same-gen flush consumes cwb-gen" (texcache-cwb-gen slot) 0)
+             (vkb-check "7b same-gen flush re-arms watch-seen past flush clock"
+                        (> (texcache-watch-seen slot) cpu-write-tok) t)
+             (vkb-check "7b post-flush wmem-recheck returns 1 (clean, 0 re-upload)"
+                        (texcache-wmem-recheck slot #x700000 4096 2) 1)
+             ;; 7c. Real CPU write after CWB flush triggers WMEM watch -> dirty + invalidated
+             (incf mock-clk)
+             (setq cpu-write-tok mock-clk)
+             (setq *texcache-fresh* 0)
+             (let ((wres (texcache-wmem-recheck slot #x700000 4096 3)))
+               (vkb-check "7c real CPU write after CWB flush triggers wmem-recheck dirty" (/= wres 1) t)
+               (vkb-check "7c real CPU write sets *texcache-fresh*=1" *texcache-fresh* 1)
+               (vkb-check "7c real CPU write marks dirty range"
+                          (< (texcache-dirty-lo slot) (texcache-dirty-hi slot)) t))
+             ;; 7d. Different-gen CWB flush (second compute write before flush) DOES mark dirty
+             (gfx-win-wb-record #x700000 16384 (logior #x80000000 1024))
+             (present-vk-tex-cwb-copy p #x700000 1 37 4 32 32 0 0 128 0 4096 4)
+             (gfx-win-wb-note-dispatch 1) ; bumps gfx-win-wb-write-gen
+             (gfx-win-wb-reset)
+             (texcache-mark-dirty-range #x700000 16384 nil (gfx-win-wb-write-gen))
+             (vkb-check "7d different-gen flush invalidates texcache-valid=0" (texcache-valid slot) 0)
+             (vkb-check "7d different-gen flush marks dirty range"
+                        (< (texcache-dirty-lo slot) (texcache-dirty-hi slot)) t)))
+      (setf (pwpg-hw *present-wpg*) saved-hw)
+      (setf (symbol-function 'host-vkp-copy-ssbo-to-tex) orig-copy
+            (symbol-function 'present-wpg-arm-and-now) orig-arm
+            (symbol-function 'present-wpg-hw-clock) orig-clk
+            (symbol-function 'present-wpg-guest-dirty-span) orig-span)
       (gfx-win-wb-reset)
       (rtcache-reset)
       (texcache-reset)))

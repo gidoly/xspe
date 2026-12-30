@@ -712,13 +712,18 @@
             (return-from present-vk-tex-cwb-copy 0))
           (when (= new-img 1)
             (texcache-set-image i img))
-          ;; Pin image for this draw and clear hash/watch-seen/pitch-bands so subsequent CPU writes after CWB flush still re-upload.
+          ;; Pin image for this draw, record CWB write generation, and arm wmem-watch so same-gen CWB flush
+          ;; skips redundant re-upload while any subsequent CPU write after flush still faults and re-uploads.
           (texcache-pin-image img)
           (texcache-uploaded i)
           (texcache-clear-dirty i)
           (texcache-set-hash i 0)
-          (texcache-set-watch-seen i 0)
-          (texcache-pitch-drop i)
+          (texcache-set-cwb-gen i (gfx-win-wb-write-gen))
+          (let ((wseen (texcache-wmem-arm-range taddr total-bytes)))
+            (declare (type u64 wseen))
+            (texcache-set-watch-seen i wseen)
+            (when (= wseen 0)
+              (texcache-pitch-drop i)))
           (texcache-reset-clean i gen)
           img)))))
 
@@ -836,6 +841,9 @@
                                             (vk-value VK_IMAGE_ASPECT_STENCIL_BIT)))))
            img)))))
 
+(declaim (type (simple-array u64 (64)) *texup-pitch-hnew*))
+(defparameter *texup-pitch-hnew* (make-array 64 :element-type 'u64 :initial-element 0))
+
 (defmacro present-tex-cache-sync
     ((p gva code vkf host-vkf dec-kind out-bpp tx-mode host-bpp bpp comps fmt-bh
       is-3d layers w h d wb rows bl bl-flag eff-levels bh bd pitch
@@ -885,7 +893,8 @@
                                (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
                       (texcache-seed-nonrt-hash i ,gva ,host-vkf ,w ,h ,layers ,eff-levels ,layer-stride ,total-bytes
                                                 *gfx-rt-mip-offs* (gfx-rt-mip-offs-count)))))))))
-       ;; Large pitch-linear textures (> 4 MiB): revalidate band-by-band so only modified bands upload
+       ;; Large pitch-linear textures (> 4 MiB): revalidate band-by-band and coalesce contiguous dirty runs
+       ;; into one bulk upload per run (bounded by present-detile-window).
        (when (and pitch-banded-p (/= (texcache-image i) 0)
                   (or (= *texcache-fresh* 1) (/= (texcache-needs-recheck-p i ,gen) 0)))
          (let* ((image (texcache-image i))
@@ -894,40 +903,90 @@
                 (pslot (texcache-pitch-find i))
                 (dlo (texcache-dirty-lo i))
                 (dhi (texcache-dirty-hi i))
-                (uploaded-any 0))
-           (declare (type u32 image step nbands pslot) (type u8 uploaded-any) (type u64 dlo dhi))
+                (win (present-detile-window))
+                (uploaded-any 0)
+                (run-active 0)
+                (run-b0 0) (run-b1 0) (run-rows 0) (run-y0 0) (run-h 0)
+                (run-gva 0) (run-sz 0) (run-lin 0) (run-dec 0) (run-rep 0))
+           (declare (type u32 image step nbands pslot run-b0 run-b1 run-rows run-y0 run-h)
+                    (type u8 uploaded-any run-active)
+                    (type u64 dlo dhi win run-gva run-sz run-lin run-dec run-rep))
            (when (or (= pslot 4) (/= (texcache-pitch-nbands pslot) nbands))
              (setq pslot (texcache-pitch-alloc i nbands)))
-           (dotimes (b nbands)
-             (let* ((row0 (* b step))
-                    (brows (min step (- ,rows row0)))
-                    (y0 (* row0 ,fmt-bh))
-                    (bh-tex (min (- ,h y0) (* brows ,fmt-bh)))
-                    (r064 row0) (br64 brows) (bh64 bh-tex)
-                    (bgva (wrap 64 (+ ,gva (* r064 pitch64))))
-                    (bsz (* pitch64 br64))
-                    (bend (wrap 64 (+ bgva bsz)))
-                    (hnew (,pitch-band-hash-fn bgva ,wb ,pitch brows))
-                    (hold (texcache-pitch-hash pslot b))
-                    (overlaps (and (< dlo dhi) (< dlo bend) (< bgva dhi))))
+           (dotimes (b (+ nbands 1))
+             (let ((dirty-p nil) (row0 0) (brows 0) (y0 0) (bh-tex 0)
+                   (bgva 0) (bsz 0) (hnew 0) (merged-p nil))
                (declare (type u32 row0 brows y0 bh-tex)
-                        (type u64 r064 br64 bh64 bgva bsz bend hnew hold))
-               (when (or (/= hnew hold) overlaps)
-                 (when (= uploaded-any 0)
-                   (present-end-pass ,p)
-                   (setq uploaded-any 1))
-                 (let* ((blin (* wb64 br64))
-                        (bdec (present-tex-dec-slice-bytes ,dec-kind ,out-bpp ,w bh-tex))
-                        (brep (* w64 bh64 host-bpp64))
-                        (res (,upload-fn ,p image bgva ,code ,host-vkf ,dec-kind ,out-bpp
-                                         ,tx-mode ,host-bpp ,bpp ,w bh-tex ,w ,h ,d ,layers ,eff-levels ,tex-flags
-                                         0 0 1 y0 0 bsz blin bdec brep
-                                         ,wb brows ,rows 0 0 0 ,pitch ,srgb-astc ,st-off
-                                         has-ds-stencil 1 0 0 0 0 i)))
-                   (declare (type u64 blin bdec brep) (type u32 res))
-                   (when (= res 0) (return-from present-tex-sync (,on-refuse 3)))
-                   (when (= res #xFFFFFFFE) (return-from present-tex-sync (,on-refuse 2))))
-                 (texcache-set-pitch-hash pslot b hnew))))
+                        (type u64 bgva bsz hnew))
+               (when (< b nbands)
+                 (setq row0 (* b step)
+                       brows (min step (- ,rows row0))
+                       y0 (* row0 ,fmt-bh)
+                       bh-tex (min (- ,h y0) (* brows ,fmt-bh)))
+                 (let* ((r064 row0) (br64 brows)
+                        (gva-b (wrap 64 (+ ,gva (* r064 pitch64))))
+                        (sz-b (* pitch64 br64))
+                        (bend (wrap 64 (+ gva-b sz-b)))
+                        (hn (,pitch-band-hash-fn gva-b ,wb ,pitch brows))
+                        (hold (texcache-pitch-hash pslot b))
+                        (overlaps (and (< dlo dhi) (< dlo bend) (< gva-b dhi))))
+                   (declare (type u64 r064 br64 gva-b sz-b bend hn hold))
+                   (setq bgva gva-b bsz sz-b hnew hn)
+                   (when (or (/= hn hold) overlaps)
+                     (setq dirty-p t)
+                     (setf (aref *texup-pitch-hnew* b) hn)
+                     (when (= run-active 1)
+                       (let* ((c-rows (+ run-rows brows))
+                              (c-h (min (- ,h run-y0) (* c-rows ,fmt-bh)))
+                              (c-rows64 c-rows) (c-h64 c-h)
+                              (c-sz (+ run-sz sz-b))
+                              (c-lin (* wb64 c-rows64))
+                              (c-dec (present-tex-dec-slice-bytes ,dec-kind ,out-bpp ,w c-h))
+                              (c-rep (* w64 c-h64 host-bpp64)))
+                         (declare (type u32 c-rows c-h)
+                                  (type u64 c-rows64 c-h64 c-sz c-lin c-dec c-rep))
+                         (when (gfx-detile-region-band-fits-p win nil (/= ,vkf 0) ,dec-kind ,tx-mode
+                                                              c-sz c-lin c-dec c-rep)
+                           (setq run-b1 (+ b 1)
+                                 run-rows c-rows
+                                 run-h c-h
+                                 run-sz c-sz
+                                 run-lin c-lin
+                                 run-dec c-dec
+                                 run-rep c-rep
+                                 merged-p t)))))))
+               (unless merged-p
+                 (when (= run-active 1)
+                   (when (= uploaded-any 0)
+                     (present-end-pass ,p)
+                     (setq uploaded-any 1))
+                   (let ((res (,upload-fn ,p image run-gva ,code ,host-vkf ,dec-kind ,out-bpp
+                                          ,tx-mode ,host-bpp ,bpp ,w run-h ,w ,h ,d ,layers ,eff-levels ,tex-flags
+                                          0 0 1 run-y0 0 run-sz run-lin run-dec run-rep
+                                          ,wb run-rows ,rows 0 0 0 ,pitch ,srgb-astc ,st-off
+                                          has-ds-stencil 1 0 0 0 0 i)))
+                     (declare (type u32 res))
+                     (when (= res 0) (return-from present-tex-sync (,on-refuse 3)))
+                     (when (= res #xFFFFFFFE) (return-from present-tex-sync (,on-refuse 2))))
+                   (dotimes (dk (- run-b1 run-b0))
+                     (let ((bk (+ run-b0 dk)))
+                       (declare (type u32 bk))
+                       (texcache-set-pitch-hash pslot bk (aref *texup-pitch-hnew* bk))))
+                   (setq run-active 0))
+                 (when dirty-p
+                   (let ((br64 brows) (bh64 bh-tex))
+                     (declare (type u64 br64 bh64))
+                     (setq run-active 1
+                           run-b0 b
+                           run-b1 (+ b 1)
+                           run-rows brows
+                           run-y0 y0
+                           run-h bh-tex
+                           run-gva bgva
+                           run-sz bsz
+                           run-lin (* wb64 br64)
+                           run-dec (present-tex-dec-slice-bytes ,dec-kind ,out-bpp ,w bh-tex)
+                           run-rep (* w64 bh64 host-bpp64)))))))
            (when (= uploaded-any 1)
              (host-vkp-image-use image 1)
              ,on-made)

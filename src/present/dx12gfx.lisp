@@ -773,12 +773,14 @@
           (when (= new-img 1)
             (texcache-set-image i img))
           (present-pass-targets-invalidate)
-          ;; Pin image for this draw and clear hash/watch-seen so subsequent CPU writes after CWB flush still re-upload.
+          ;; Pin image for this draw, record CWB write generation, and arm wmem-watch so same-gen CWB flush
+          ;; skips redundant re-upload while any subsequent CPU write after flush still faults and re-uploads.
           (texcache-pin-image img)
           (texcache-uploaded i)
           (texcache-clear-dirty i)
           (texcache-set-hash i 0)
-          (texcache-set-watch-seen i 0)
+          (texcache-set-cwb-gen i (gfx-win-wb-write-gen))
+          (texcache-set-watch-seen i (texcache-wmem-arm-range gva size))
           (texcache-reset-clean i gen)
           img)))))
 

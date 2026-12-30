@@ -97,6 +97,8 @@
         :type (simple-array (unsigned-byte 64) (,e64)))
        (rt-gen (make-array ,e64 :element-type '(unsigned-byte 64) :initial-element 0)
         :type (simple-array (unsigned-byte 64) (,e64)))
+       (cwb-gen (make-array ,e64 :element-type '(unsigned-byte 64) :initial-element 0)
+        :type (simple-array (unsigned-byte 64) (,e64)))
        (nonrt-hash (make-array ,e64 :element-type '(unsigned-byte 64) :initial-element 0)
         :type (simple-array (unsigned-byte 64) (,e64)))
        (used (make-array ,e8 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -148,7 +150,7 @@
       (setf (aref (tcx-image c) i) 0 (aref (tcx-hash c) i) 0 (aref (tcx-check-serial c) i) 0
             (aref (tcx-watch-seen c) i) 0
             (aref (tcx-dirty-lo c) i) #xFFFFFFFFFFFFFFFF (aref (tcx-dirty-hi c) i) 0
-            (aref (tcx-rt-gen c) i) 0 (aref (tcx-nonrt-hash c) i) 0
+            (aref (tcx-rt-gen c) i) 0 (aref (tcx-cwb-gen c) i) 0 (aref (tcx-nonrt-hash c) i) 0
             (aref (tcx-used c) i) 0
             (aref (tcx-pitch-hashes c) i) 0))
     (dotimes (k 4)
@@ -341,19 +343,24 @@
   (setf (aref (tcx-pitch-hashes *texcache*) (+ (* pslot 64) b)) hash)
   nil)
 
-(defmacro texcache-mark-dirty-range (gva bytes &optional translate-fn)
-  "Mark cached textures overlapping [GVA, GVA + BYTES) dirty (including physical aliases via TRANSLATE-FN) and invalidate buckets."
+(defmacro texcache-mark-dirty-range (gva bytes &optional translate-fn cwb-flush-gen)
+  "Mark cached textures overlapping [GVA, GVA + BYTES) dirty (including physical aliases via TRANSLATE-FN) and invalidate buckets.
+   When CWB-FLUSH-GEN is non-zero, any entry completely covered by [GVA, GVA + BYTES) whose recorded cwb-gen matches CWB-FLUSH-GEN
+   already holds the flushed GPU pixels: skip marking it dirty, refresh its upload serial, and re-arm its wmem-watch for future CPU writes."
   (let ((tc (gensym "TC")) (g (gensym "G")) (n (gensym "N")) (end (gensym "END"))
+        (cfg (gensym "CFG"))
         (w-tr (gensym "WTR")) (w-cpu (gensym "WCPU")) (w-cend (gensym "WCEND"))
         (i (gensym "I")) (tb (gensym "TB")) (ts (gensym "TS")) (te (gensym "TE"))
         (lo (gensym "LO")) (hi (gensym "HI"))
         (t-tr (gensym "TTR")) (t-cpu (gensym "TCPU")) (t-cend (gensym "TCEND"))
         (olo (gensym "OLO")) (ohi (gensym "OHI")))
     `(let* ((,tc *texcache*) (,g ,gva) (,n ,bytes) (,end (wrap 64 (+ ,g ,n)))
+            ,@(when cwb-flush-gen `((,cfg ,cwb-flush-gen)))
             (,w-tr ,(if translate-fn `(if (> ,n 0) (,translate-fn ,g) 0) 0))
             (,w-cpu (if (/= ,w-tr 0) (ldb (byte 39 0) ,w-tr) 0))
             (,w-cend (if (/= ,w-tr 0) (wrap 64 (+ ,w-cpu ,n)) 0)))
-       (declare (type (unsigned-byte 64) ,g ,n ,end ,w-tr ,w-cpu ,w-cend))
+       (declare (type (unsigned-byte 64) ,g ,n ,end ,@(when cwb-flush-gen `(,cfg)) ,w-tr ,w-cpu ,w-cend))
+       (texcache-wrote ,g ,n)
        (when (> ,n 0)
          (dotimes (,i (tcx-count ,tc))
            (when (/= (aref (tcx-image ,tc) ,i) 0)
@@ -363,10 +370,24 @@
                (declare (type (unsigned-byte 64) ,tb ,ts ,te))
                (cond
                  ((and (> ,ts 0) (< ,g ,te) (< ,tb ,end))
-                  (let ((,lo (if (> ,g ,tb) ,g ,tb))
-                        (,hi (if (< ,end ,te) ,end ,te)))
-                    (declare (type (unsigned-byte 64) ,lo ,hi))
-                    (texcache-mark-dirty ,i ,lo ,hi)))
+                  ,(if cwb-flush-gen
+                       `(if (and (/= ,cfg 0) (= (aref (tcx-cwb-gen ,tc) ,i) ,cfg)
+                                 (<= ,g ,tb) (<= ,te ,end))
+                            (progn
+                              (setf (aref (tcx-cwb-gen ,tc) ,i) 0)
+                              (texcache-uploaded ,i)
+                              (setf (aref (tcx-watch-seen ,tc) ,i)
+                                    (texcache-wmem-arm-range ,tb ,ts)))
+                            (let ((,lo (if (> ,g ,tb) ,g ,tb))
+                                  (,hi (if (< ,end ,te) ,end ,te)))
+                              (declare (type (unsigned-byte 64) ,lo ,hi))
+                              (setf (aref (tcx-cwb-gen ,tc) ,i) 0)
+                              (texcache-mark-dirty ,i ,lo ,hi)))
+                       `(let ((,lo (if (> ,g ,tb) ,g ,tb))
+                              (,hi (if (< ,end ,te) ,end ,te)))
+                          (declare (type (unsigned-byte 64) ,lo ,hi))
+                          (setf (aref (tcx-cwb-gen ,tc) ,i) 0)
+                          (texcache-mark-dirty ,i ,lo ,hi))))
                  ,@(when translate-fn
                      `(((and (> ,ts 0) (/= ,w-tr 0))
                         (let ((,t-tr (,translate-fn ,tb)))
@@ -381,9 +402,9 @@
                                        (,lo (wrap 64 (+ ,tb ,olo)))
                                        (,hi (wrap 64 (+ ,tb ,ohi))))
                                   (declare (type (unsigned-byte 64) ,olo ,ohi ,lo ,hi))
+                                  (setf (aref (tcx-cwb-gen ,tc) ,i) 0)
                                   (texcache-mark-dirty ,i ,lo ,hi)
                                   (texcache-wrote ,lo (- ,hi ,lo)))))))))))))))
-       (texcache-wrote ,g ,n)
        nil)))
 
 (defun texcache-valid (i)
@@ -542,6 +563,7 @@
                (aref (tcx-dirty-lo c) i) #xFFFFFFFFFFFFFFFF
                (aref (tcx-dirty-hi c) i) 0
                (aref (tcx-rt-gen c) i) 0
+               (aref (tcx-cwb-gen c) i) 0
                (aref (tcx-nonrt-hash c) i) 0
                (aref (tcx-used c) i) 1
                *texcache-fresh* 1)
@@ -627,6 +649,7 @@
               (aref (tcx-dirty-lo c) victim) #xFFFFFFFFFFFFFFFF
               (aref (tcx-dirty-hi c) victim) 0
               (aref (tcx-rt-gen c) victim) 0
+              (aref (tcx-cwb-gen c) victim) 0
               (aref (tcx-nonrt-hash c) victim) 0
               (aref (tcx-used c) victim) 0
               (tcx-next c) (mod (+ victim 1) n)
@@ -641,6 +664,7 @@
     (texcache-mark (aref (tcx-address c) i) (aref (tcx-bytes c) i))
     (setf (aref (tcx-serial c) i) (tcx-now c)
           (aref (tcx-rt-gen c) i) 0
+          (aref (tcx-cwb-gen c) i) 0
           (aref (tcx-nonrt-hash c) i) 0
           (tcx-uploads c) (+ (tcx-uploads c) 1)))
   (present-tmemo-invalidate)
@@ -782,6 +806,7 @@
   (let ((c *texcache*))
     (setf (aref (tcx-image c) i) image
           (aref (tcx-rt-gen c) i) 0
+          (aref (tcx-cwb-gen c) i) 0
           (aref (tcx-nonrt-hash c) i) 0))
   nil)
 
@@ -812,6 +837,15 @@
   (setf (aref (tcx-rt-gen *texcache*) i) gen)
   nil)
 
+(defun texcache-cwb-gen (i)
+  (declare (type (unsigned-byte 32) i))
+  (aref (tcx-cwb-gen *texcache*) i))
+
+(defun texcache-set-cwb-gen (i gen)
+  (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gen))
+  (setf (aref (tcx-cwb-gen *texcache*) i) gen)
+  nil)
+
 (defun texcache-nonrt-hash (i)
   (declare (type (unsigned-byte 32) i))
   (aref (tcx-nonrt-hash *texcache*) i))
@@ -831,7 +865,7 @@
     (setq *texcache-all-due* 0)
     (dotimes (k (+texcache-entries+))
       (setf (aref (tcx-clean *texcache*) k) 0 (aref (tcx-check-serial *texcache*) k) 0
-            (aref (tcx-watch-seen *texcache*) k) 0)))
+            (aref (tcx-watch-seen *texcache*) k) 0 (aref (tcx-cwb-gen *texcache*) k) 0)))
   (let ((next (aref (tcx-check-serial *texcache*) i)))
     (declare (type (unsigned-byte 64) next))
     (if (or (= next 0) (>= gen next)) 1 0)))
@@ -891,6 +925,7 @@
   (let ((c *texcache*))
     (setf (aref (tcx-clean c) i) 0
           (aref (tcx-rt-gen c) i) 0
+          (aref (tcx-cwb-gen c) i) 0
           (aref (tcx-nonrt-hash c) i) 0
           *texcache-fresh* 1
           (tcx-written c) (+ (tcx-written c) 1)))

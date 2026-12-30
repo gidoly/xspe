@@ -1984,14 +1984,22 @@ or clock (bit 63 = 0) when HW-watched across signals."
 (defparameter *gfx-win-direct-binds* 0)
 (defparameter *gfx-win-direct-bytes* 0)
 (defparameter *gfx-win-wb-gen* 1)
-(declaim (type u64 *gfx-win-direct-binds* *gfx-win-direct-bytes* *gfx-win-wb-gen*))
+(defparameter *gfx-win-wb-write-gen* 1)
+(declaim (type u64 *gfx-win-direct-binds* *gfx-win-direct-bytes* *gfx-win-wb-gen* *gfx-win-wb-write-gen*))
 
 (defun gfx-win-wb-gen () *gfx-win-wb-gen*)
+(defun gfx-win-wb-write-gen () *gfx-win-wb-write-gen*)
 
 (defun gfx-win-wb-gen-bump ()
   (let ((g (wrap 64 (+ *gfx-win-wb-gen* 1))))
     (declare (type u64 g))
     (setq *gfx-win-wb-gen* (if (= g 0) 1 g)))
+  nil)
+
+(defun gfx-win-wb-write-gen-bump ()
+  (let ((g (wrap 64 (+ *gfx-win-wb-write-gen* 1))))
+    (declare (type u64 g))
+    (setq *gfx-win-wb-write-gen* (if (= g 0) 1 g)))
   nil)
 
 (defun gfx-win-reset ()
@@ -2100,7 +2108,8 @@ or clock (bit 63 = 0) when HW-watched across signals."
                  (= (aref *gfx-win-wb-off* i) buf-off))
         (when (> size (aref *gfx-win-wb-size* i))
           (setf (aref *gfx-win-wb-size* i) size)
-          (gfx-win-wb-gen-bump))
+          (gfx-win-wb-gen-bump)
+          (gfx-win-wb-write-gen-bump))
         (return-from gfx-win-wb-record nil)))
     (when (< *gfx-win-wb-count* (+gfx-win-wb-cap+))
       (let ((k *gfx-win-wb-count*))
@@ -2109,7 +2118,8 @@ or clock (bit 63 = 0) when HW-watched across signals."
               (aref *gfx-win-wb-size* k) size
               (aref *gfx-win-wb-off* k) buf-off
               *gfx-win-wb-count* (+ k 1))
-        (gfx-win-wb-gen-bump))))
+        (gfx-win-wb-gen-bump)
+        (gfx-win-wb-write-gen-bump))))
   nil)
 
 (defun gfx-win-wb-count () *gfx-win-wb-count*)
@@ -2356,6 +2366,7 @@ or clock (bit 63 = 0) when HW-watched across signals."
   (declare (type u8 written-p))
   (setq *gfx-win-dispatches* (+ *gfx-win-dispatches* 1))
   (when (/= written-p 0)
+    (gfx-win-wb-write-gen-bump)
     (let ((n *gfx-win-wb-count*) (tot 0))
       (declare (type u32 n) (type u64 tot))
       (dotimes (i n) (setq tot (+ tot (the u64 (aref *gfx-win-wb-size* i)))))
