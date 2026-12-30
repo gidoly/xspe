@@ -356,7 +356,119 @@
                   (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-da-primitive-restart-index))
                     (chk "ib-pri-f" f 1) (chk "ib-pri" w #xFFFF)))))
 
-            ;; (f) present-sw-gpu-draw hook refusal recording (zero silent drops)
+            ;; (f) TIC/TSC texture & sampler staging, dry-run parity, pushbuffer words, and refusals
+            (setf (gfx-ref g draw kind) (gfx-code draw-kind direct)
+                  (gfx-ref g draw first) 0 (gfx-ref g draw count) 3
+                  (gfx-ref g primitive restart) 0)
+            ;; Populate 8x4 linear RGBA8 texels in guest RAM at #x14000 (pitch 32, 128 bytes)
+            (dotimes (i 32) (mem-write 32 (+ #x14000 (* 4 i)) (+ #xFF001100 i)))
+            (setf (gfx-ref g texture 0 enable) 1
+                  (gfx-ref g texture 0 kind) (gfx-code texture-kind d2)
+                  (gfx-ref g texture 0 format) rgba-code
+                  (gfx-ref g texture 0 address) #x14000
+                  (gfx-ref g texture 0 layout) (gfx-code texture-layout linear)
+                  (gfx-ref g texture 0 pitch) 32
+                  (gfx-ref g texture 0 width) 8
+                  (gfx-ref g texture 0 height) 4
+                  (gfx-ref g texture 0 depth) 1
+                  (gfx-ref g texture 0 levels) 1
+                  (gfx-ref g texture 0 layers) 1
+                  (gfx-ref g texture 0 base-layer) 0
+                  (gfx-ref g texture 0 base-level) 0
+                  (gfx-ref g texture 0 view-levels) 0
+                  (gfx-ref g texture 0 samples) 1
+                  (gfx-ref g texture 0 border) 0
+                  (gfx-ref g texture 0 srgb) 0
+                  (gfx-ref g texture 0 unnormalized) 0
+                  (gfx-ref g texture 0 tile-mode) 0
+                  (gfx-ref g texture 0 swizzle-r) (gfx-code component-swizzle r)
+                  (gfx-ref g texture 0 swizzle-g) (gfx-code component-swizzle g)
+                  (gfx-ref g texture 0 swizzle-b) (gfx-code component-swizzle b)
+                  (gfx-ref g texture 0 swizzle-a) (gfx-code component-swizzle a)
+                  (gfx-ref g sampler 0 address-u) (gfx-code address-mode repeat)
+                  (gfx-ref g sampler 0 address-v) (gfx-code address-mode repeat)
+                  (gfx-ref g sampler 0 address-w) (gfx-code address-mode repeat)
+                  (gfx-ref g sampler 0 min-filter) (gfx-code filter linear)
+                  (gfx-ref g sampler 0 mag-filter) (gfx-code filter linear)
+                  (gfx-ref g sampler 0 mipmap-mode) (gfx-code mipmap-mode none)
+                  (gfx-ref g sampler 0 reduction) (gfx-code reduction-mode average)
+                  (gfx-ref g sampler 0 anisotropy) 1.0
+                  (gfx-ref g sampler 0 lod-bias) 0.0
+                  (gfx-ref g sampler 0 min-lod) 0.0
+                  (gfx-ref g sampler 0 max-lod) 15.0)
+            ;; Refusal cases: unsupported format, null address, unsupported extent/pitch, scratch overflow
+            (setf (gfx-ref g texture 0 format) #xDEAD)
+            (chk "refuse-tex-fmt" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-tex+)
+            (setf (gfx-ref g texture 0 format) rgba-code (gfx-ref g texture 0 address) 0)
+            (chk "refuse-tex-null" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-tex+)
+            (setf (gfx-ref g texture 0 address) #x14000 (gfx-ref g texture 0 levels) 2)
+            (chk "refuse-tex-lin-mip" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-tex+)
+            (setf (gfx-ref g texture 0 levels) 1 (gfx-ref g texture 0 pitch) 30)
+            (chk "refuse-tex-pitch" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-tex+)
+            (setf (gfx-ref g texture 0 pitch) 32)
+            (chk "refuse-tex-space" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x600 #x10000000 0) +nv3d-r-space+)
+            ;; Valid linear RGBA8 2D texture draw: dry-run == live used bytes, TIC/TSC descriptors, pushbuffer words
+            (chk "accept-tex-rgba" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-ok+)
+            ;; Emit guard: textures enabled in gfx but tex-count == 0 -> refused (0)
+            (setf (nv3ds-tex-count st) 0)
+            (chk "emit-tex-unstaged" (nv3d-emit-draw g st pb-map 0 #x4000 #x200010000 128 0 0) 0)
+            (let ((dry-st (make-nv3d-staged))
+                  (exp-words (make-array 8 :element-type 'u32 :initial-element 0)))
+              (chk "tex-dry-ok" (nv3d-stage-draw g dry-st 0 #x10000000 0 #x8000) +nv3d-r-ok+)
+              (chk "tex-live-ok" (nv3d-stage-draw g st stg-map #x10000000 0 #x8000) +nv3d-r-ok+)
+              (chk "tex-dry-live-eq" (nv3ds-used dry-st) (nv3ds-used st))
+              (chk "tex-count-1" (nv3ds-tex-count st) 1)
+              (chk "tex-mask-1" (nv3ds-tex-mask st) 1)
+              (chk "tex-tic-va-pos" (> (nv3ds-tic-pool-va st) 0) t)
+              (chk "tex-tsc-va-pos" (> (nv3ds-tsc-pool-va st) 0) t)
+              (chk "tex-va-align128" (logand (aref (nv3ds-tex-va st) 0) 127) 0)
+              ;; Compare slot 1 of TIC and TSC pools against mx-texture-head / mx-sampler-head
+              (let ((tic-off (wrap 32 (- (nv3ds-tic-pool-va st) #x10000000)))
+                    (tsc-off (wrap 32 (- (nv3ds-tsc-pool-va st) #x10000000)))
+                    (tic-nz 0) (tsc-nz 0))
+                (dotimes (k 8)
+                  (chk "tic-slot0-z" (hostisa.nvrm:host-nvrm-map-read32 stg-map (+ tic-off (* 4 k))) 0)
+                  (chk "tsc-slot0-z" (hostisa.nvrm:host-nvrm-map-read32 stg-map (+ tsc-off (* 4 k))) 0))
+                (chk "exp-tic-ok" (hostisa.nvrm:nvrm-3d-texture-head g 0 (nv3d-texture-key rgba-code) (aref (nv3ds-tex-va st) 0) exp-words) 0)
+                (dotimes (k 8)
+                  (let ((w (hostisa.nvrm:host-nvrm-map-read32 stg-map (+ tic-off 32 (* 4 k)))))
+                    (when (/= w 0) (setq tic-nz 1))
+                    (chk "tic-slot1-w" w (aref exp-words k))))
+                (chk "tic-slot1-nz" tic-nz 1)
+                (chk "exp-tsc-ok" (hostisa.nvrm:nvrm-3d-sampler-head g 0 exp-words) 0)
+                (dotimes (k 8)
+                  (let ((w (hostisa.nvrm:host-nvrm-map-read32 stg-map (+ tsc-off 32 (* 4 k)))))
+                    (when (/= w 0) (setq tsc-nz 1))
+                    (chk "tsc-slot1-w" w (aref exp-words k))))
+                (chk "tsc-slot1-nz" tsc-nz 1))
+              ;; Verify pushbuffer contains pool, sampler-binding, bindless, and cache-invalidate methods
+              (let ((pb-len (nv3d-emit-draw g st pb-map 0 #x4000 #x200010000 128 0 0)))
+                (chk "tex-pb-nonzero" (> pb-len 0) t)
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-tex-header-pool-a))
+                  (chk "pb-tic-a-f" f 1) (chk "pb-tic-a" w (wrap 32 (ash (nv3ds-tic-pool-va st) -32))))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-tex-header-pool-b))
+                  (chk "pb-tic-b-f" f 1) (chk "pb-tic-b" w (wrap 32 (nv3ds-tic-pool-va st))))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-tex-header-pool-c))
+                  (chk "pb-tic-c-f" f 1) (chk "pb-tic-c" w 32))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-tex-sampler-pool-a))
+                  (chk "pb-tsc-a-f" f 1) (chk "pb-tsc-a" w (wrap 32 (ash (nv3ds-tsc-pool-va st) -32))))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-tex-sampler-pool-b))
+                  (chk "pb-tsc-b-f" f 1) (chk "pb-tsc-b" w (wrap 32 (nv3ds-tsc-pool-va st))))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-tex-sampler-pool-c))
+                  (chk "pb-tsc-c-f" f 1) (chk "pb-tsc-c" w 32))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-sampler-binding))
+                  (chk "pb-sbind-f" f 1) (chk "pb-sbind" w (hostisa.nvrm:nvrm-3d-b197-word set-sampler-binding (v :independently))))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-bindless-texture))
+                  (chk "pb-bindless-f" f 1) (chk "pb-bindless" w 2))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method invalidate-sampler-cache))
+                  (chk "pb-inv-tsc-f" f 1) (chk "pb-inv-tsc" w 0))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method invalidate-texture-header-cache))
+                  (chk "pb-inv-tic-f" f 1) (chk "pb-inv-tic" w 0))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method invalidate-texture-data-cache))
+                  (chk "pb-inv-tdc-f" f 1) (chk "pb-inv-tdc" w 0))))
+            (setf (gfx-ref g texture 0 enable) 0)
+
+            ;; (g) present-sw-gpu-draw hook refusal recording (zero silent drops)
             (nv3d-reset-refusals)
             (chk "hook-refuse-ret" (present-sw-gpu-draw g) 0)
             (chk "hook-refuse-cnt" (aref *nv3d-refusal-counts* +nv3d-r-host+) 1)

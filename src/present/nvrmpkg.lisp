@@ -39,7 +39,9 @@
     #:*nv-gpu-clears* #:*nv-fallback-clears* #:*nv-draws* #:*nv-gpu-draws* #:*nv-fallback-draws* #:*nv-dispatches*
     ;; native Pascal 3D draw refusal, guest staging and pushbuffer emitter (nv3d.lisp)
     #:nv3d-draw-refusal #:nv3d-refusal-name #:nv3d-note-refusal #:nv3d-reset-refusals #:nv3d-refusal-status
-    #:nv3d-staged #:make-nv3d-staged #:nv3ds-used #:nv3ds-ib-va #:nv3d-stage-draw #:nv3d-emit-draw
+    #:nv3d-staged #:make-nv3d-staged #:nv3ds-used #:nv3ds-ib-va
+    #:nv3ds-tic-pool-va #:nv3ds-tsc-pool-va #:nv3ds-tex-count #:nv3ds-tex-mask #:nv3ds-tex-va
+    #:nv3d-stage-draw #:nv3d-emit-draw
     ;; pictures a machine makes itself
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     #:present-show-guest #:present-shot
