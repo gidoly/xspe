@@ -1,15 +1,27 @@
 a64 :fpcr: nan rule :snan-first, invalid gives 7FF8000000000000, tininess :before
 x86 :mxcsr: nan rule :first-operand, invalid gives FFF8000000000000, tininess :after
 fsqrt-float single and double: 64 of 64 samples hold, proved
+fadd-float single and double (fast-trap): 64 of 64 samples hold, proved
 fadd-float single and double: 64 of 64 samples hold, proved
+fsub-float single and double (fast-trap): 64 of 64 samples hold, proved
 fsub-float single and double: 64 of 64 samples hold, proved
+fmul-float single and double (fast-trap): 64 of 64 samples hold, proved
 fmul-float single and double: 64 of 64 samples hold, proved
+fnmul-float single and double (fast-trap): 64 of 64 samples hold, proved
 fnmul-float single and double: 64 of 64 samples hold, proved
 fdiv-float single and double: 64 of 64 samples hold, proved
+fmadd-float single and double (fast-trap): 64 of 64 samples hold, proved
 fmadd-float single and double: 64 of 64 samples hold, proved
+fmsub-float single and double (fast-trap): 64 of 64 samples hold, proved
 fmsub-float single and double: 64 of 64 samples hold, proved
+fnmadd-float single and double (fast-trap): 64 of 64 samples hold, proved
 fnmadd-float single and double: 64 of 64 samples hold, proved
+fnmsub-float single and double (fast-trap): 64 of 64 samples hold, proved
 fnmsub-float single and double: 64 of 64 samples hold, proved
+dn=1 fadd-float fast-trap: 64 of 64 samples hold, proved
+dn=1 fsub-float fast-trap: 64 of 64 samples hold, proved
+dn=1 fmul-float fast-trap: 64 of 64 samples hold, proved
+dn=1 fmadd-float fast-trap: 64 of 64 samples hold, proved (fused-fma=T)
 fmadd-float without the addend case: refuted
 rnd 4-field stride 2-bit values: (0 1 2 3)
 unsat-guard check: reason="unsatisfiable guard" unsampled=NIL

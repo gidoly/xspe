@@ -26,15 +26,35 @@
     (if (eq (second e) :refused)
         (format t "~(~A~): ~A~%" (first e) (third e))
         (dolist (v (cdr e))
+          (let ((trap (and (assoc '(:trap) (third v) :test #'equal) t)))
+            (multiple-value-bind (ok n)
+                (let ((*seed* (guest-sample-seed (first e)))) (verify-guest-variant 'isa.a64::a64 host (first e) v 64))
+              (format t "~(~A~) ~A~A: ~D of ~D samples hold, ~(~A~)~%" (first e)
+                      (cond ((member '(not (eql isa.a64::ftype '0)) (second v) :test #'equal) "double")
+                            ((member '(not (eql isa.a64::ftype '1)) (second v) :test #'equal) "single")
+                            (t "single and double"))
+                      (if trap " (fast-trap)" "")
+                      ok n (first (prove-guest-variant 'isa.a64::a64 host (first e) v)))))))))
+
+;; DN=1 scalar FP fast-trap (including fused-only fmadd-float)
+(let ((seeds '((fpcr 22 2 0) (fpcr 24 1 0) (fpcr 25 1 1) (fpcr 26 1 0)))
+      (names '(isa.a64::fadd-float isa.a64::fsub-float isa.a64::fmul-float isa.a64::fmadd-float))
+      (host (isel-host :x86)))
+  (dolist (e (guest-search 'isa.a64::a64 host :names names :why t :seeds seeds))
+    (let ((v (find-if (lambda (x) (and (consp x) (assoc '(:trap) (third x) :test #'equal))) (cdr e))))
+      (if (null v)
+          (format t "dn=1 ~(~A~): missing fast-trap~%" (first e))
           (multiple-value-bind (ok n)
               (let ((*seed* (guest-sample-seed (first e)))) (verify-guest-variant 'isa.a64::a64 host (first e) v 64))
-            (format t "~(~A~) ~A: ~D of ~D samples hold, ~(~A~)~%" (first e)
-                    (cond ((member '(not (eql isa.a64::ftype '0)) (second v) :test #'equal) "double")
-                          ((member '(not (eql isa.a64::ftype '1)) (second v) :test #'equal) "single")
-                          (t "single and double"))
-                    ok n (first (prove-guest-variant 'isa.a64::a64 host (first e) v))))))))
+            (format t "dn=1 ~(~A~) fast-trap: ~D of ~D samples hold, ~(~A~)~@[ (fused-fma=~A)~]~%"
+                    (first e) ok n (first (prove-guest-variant 'isa.a64::a64 host (first e) v))
+                    (and (eq (first e) 'isa.a64::fmadd-float)
+                         (let ((ops (mapcan (lambda (w) (plan-ops (cdr w))) (third v))))
+                           (and (some (lambda (op) (search "VFMADD" (format nil "~A" op))) ops)
+                                (not (some (lambda (op) (search "MULSS" (format nil "~A" op))) ops))
+                                t)))))))))
 
-;; the rule must be the declared one: with A64's quiet-NaN-addend case left out of its mode, FMADD's plan
+;; the rule must be the declared one: with A64's quiet-NaN-addend case left out of its mode, FMADD's exact plan
 ;; (the addend quieted where infinity times zero gives the default NaN) is refuted, not proved
 (let ((core::*float-modes*
         (mapcar (lambda (m)
@@ -46,9 +66,11 @@
       (host (isel-host :x86)))
   (let ((e (first (guest-search 'isa.a64::a64 host :names '(isa.a64::fmadd-float) :why t
                                 :seeds '((fpcr 22 2 0) (fpcr 24 1 0) (fpcr 25 1 0) (fpcr 26 1 0))))))
-    (format t "fmadd-float without the addend case: ~(~A~)~%"
-            (if (eq (second e) :refused) (third e)
-                (first (prove-guest-variant 'isa.a64::a64 host (first e) (second e)))))))
+    (let ((exact (find-if (lambda (v) (and (consp v) (not (assoc '(:trap) (third v) :test #'equal)))) (cdr e))))
+      (format t "fmadd-float without the addend case: ~(~A~)~%"
+              (cond ((eq (second e) :refused) (third e))
+                    ((null exact) "no exact variant")
+                    (t (first (prove-guest-variant 'isa.a64::a64 host (first e) exact))))))))
 
 ;; RND 4-field stride covers every 2-bit value, UNSAT guard is refused, and satisfiable guard stays unsampled-checked
 (let ((host (isel-host :x86)))

@@ -1638,7 +1638,7 @@
                                               ;; (ITEMS), or those with their divisors guarded
                                               (let ((*tile-source* source) (*port-cover-memo* port)
                                                     (*synth-cache* (make-hash-table :test 'equal))
-                                                    (*search-uncovered* uncovered))
+                                                    (*search-uncovered* (and (eq cases items) uncovered)))
                                                 (if (eq strategy :best)
                                                     (best-search-variants
                                                      insn cases (cover-strategy (guest-memo isa insn memo-table) cover-slots hw) sl isa
@@ -1686,19 +1686,15 @@
                                               ((or (null narrow-source) (guest-wide-state-p isa items sl fl))
                                                (let* ((exact (search-with pair-source memos port-memo))
                                                       (fast-items
-                                                        (when exact
-                                                          (let* ((ltiles (loop for tl in (funcall pair-source)
-                                                                               for b = (getf tl :body)
-                                                                               when (and (eq (getf tl :rkind) :v128)
-                                                                                         (consp b) (eq (car b) 'vmap) (member (second b) '(32 64))
-                                                                                         (consp (third b)) (eq (car (third b)) 'lambda))
-                                                                                 collect (list :exact t :rkind (second b)
-                                                                                               :params (second (third b)) :body (third (third b)))))
-                                                                 (*tile-source* (lambda () ltiles)))
-                                                            (loop for it in items
-                                                                  for fw = (fp-nan-fast-guard-writes (second it) isa #'host-exact-lane-inst #'simp)
-                                                                  when fw collect (list* (first it) fw (cddr it))))))
-                                                      (fast (and fast-items (search-with pair-source memos port-memo fast-items)))
+                                                        (let* ((ltiles (fp-vmap-lane-tiles (funcall pair-source)))
+                                                               (sfn (lambda (op fmt rm args)
+                                                                      (let ((*tile-source* pair-source))
+                                                                        (host-exact-fmt-inst (list* op fmt rm args)))))
+                                                               (*tile-source* (lambda () ltiles)))
+                                                          (loop for it in items
+                                                                for fw = (fp-nan-fast-guard-writes (second it) isa #'host-exact-lane-inst #'simp sfn)
+                                                                when fw collect (list* (first it) fw (cddr it)))))
+                                                      (fast (and fast-items (fp-cheaper-variants (search-with pair-source memos port-memo fast-items) exact)))
                                                       ;; ordinary singles in the guest's own mode on the host's operations
                                                       ;; (hostmode.lisp), before the plan of every case, its cold end
                                                       (mode (and exact (null fast) mode-host
@@ -1706,6 +1702,7 @@
                                                                                    (lambda (cases)
                                                                                      (search-with mode-source (make-hash-table :test 'equal)
                                                                                                   (make-hash-table :test 'equal) cases))))))
+                                                 (when (and fast (null exact) uncovered) (setf (car uncovered) nil))
                                                  (cond (fast (append fast exact)) (mode (append mode exact)) (t exact))))
                                               (t (search-with narrow-source narrow-memos narrow-port-memo)))
                                         (car uncovered)))))))
