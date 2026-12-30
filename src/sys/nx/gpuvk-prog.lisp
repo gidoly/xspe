@@ -248,6 +248,7 @@
                       ") swaps values within its quad, which this Vulkan device cannot do there: it is refused"))
                (when (and (= h 0) (>= lib:*fmt-verbose* 1)
                           (not (and (= stage (gfx-code shade-stage fragment))
+                                    (/= (,(slot "WHY") x) 255)
                                     (= surf-formats 0) (/= (,(slot "SURF-USED") x) 0))))
                  (if (= (,(slot "WHY") x) 255)
                      (let ((r ,refused))

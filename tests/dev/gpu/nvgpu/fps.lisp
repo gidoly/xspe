@@ -59,20 +59,33 @@
   (setf (gs program (gfx-code shade-stage geometry) identity) +guest-gs-pt+)
   (check-eq "gs-pt-fill" (mx-fixed-point-size-p 0 gfx) 2)
 
-  ;; Tessellation active (no GS): depends on tess output mode + polygon-mode
+  ;; Tessellation active (no GS): depends on tess domain + output mode + polygon-mode
   (setf (gs program (gfx-code shade-stage geometry) identity) 0
         (gs program (gfx-code shade-stage tess-eval) identity) #x20000000
         (gs primitive topology) (gfx-code topology patch-list)
         (gs primitive patch-points) 3)
   (setf (reg-3d 0 set-tessellation-parameters) (ash 0 8)) ; points
   (check-eq "tess-pt" (mx-fixed-point-size-p 0 gfx) 2)
-  (setf (reg-3d 0 set-tessellation-parameters) (ash 1 8) ; lines / isolines
+  (setf (reg-3d 0 set-tessellation-parameters) (logior 0 (ash 1 8)) ; isolines + out=1
         (gs raster polygon-mode-front) (gfx-code polygon-mode point))
-  (check-eq "tess-line-polypt" (mx-fixed-point-size-p 0 gfx) 0)
-  (setf (reg-3d 0 set-tessellation-parameters) (ash 2 8) ; triangles CW
+  (check-eq "tess-isoline-out1-polypt" (mx-fixed-point-size-p 0 gfx) 0)
+  (setf (reg-3d 0 set-tessellation-parameters) (logior 0 (ash 2 8))) ; isolines + out=2
+  (check-eq "tess-isoline-out2-polypt" (mx-fixed-point-size-p 0 gfx) 0)
+  (setf (reg-3d 0 set-tessellation-parameters) (logior 1 (ash 1 8))) ; triangles + out=1 + poly-pt
+  (check-eq "tess-tri-out1-polypt" (mx-fixed-point-size-p 0 gfx) 2)
+  (setf (reg-3d 0 set-tessellation-parameters) (logior 1 (ash 2 8)) ; triangles CW
         (gs raster polygon-mode-front) (gfx-code polygon-mode fill))
   (check-eq "tess-tri-fill" (mx-fixed-point-size-p 0 gfx) 0)
   (setf (gs raster polygon-mode-front) (gfx-code polygon-mode point))
   (check-eq "tess-tri-polypt" (mx-fixed-point-size-p 0 gfx) 2)
+  (setf (gs raster polygon-mode-front) (gfx-code polygon-mode fill))
+
+  ;; TES + GS precedence: GS output topology governs
+  (setf (reg-3d 0 set-tessellation-parameters) (ash 0 8) ; TES points
+        (gs program (gfx-code shade-stage geometry) identity) +guest-gs-tri+)
+  (check-eq "tes-pt-gs-tri" (mx-fixed-point-size-p 0 gfx) 0)
+  (setf (reg-3d 0 set-tessellation-parameters) (logior 1 (ash 2 8)) ; TES triangles
+        (gs program (gfx-code shade-stage geometry) identity) +guest-gs-pt+)
+  (check-eq "tes-tri-gs-pt" (mx-fixed-point-size-p 0 gfx) 2)
 
   (format t "PASS maxwell_fps~%"))

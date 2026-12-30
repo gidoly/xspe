@@ -1006,10 +1006,11 @@
                              (and (= gs-out 7) poly-pt))))
                       (tess-on
                        (let* ((tp (reg-3d ch set-tessellation-parameters))
+                              (dom (logand tp 3))
                               (out (logand (ash tp -8) 3)))
-                         (declare (type (unsigned-byte 32) tp out))
+                         (declare (type (unsigned-byte 32) tp dom out))
                          (or (= out 0)
-                             (and (/= out 0) (/= out 1) poly-pt))))
+                             (and (/= dom 0) poly-pt))))
                       (t
                        (or (= top (gfx-code topology point-list))
                            (and (/= top (gfx-code topology line-list))
@@ -1017,6 +1018,7 @@
                                 (/= top (gfx-code topology line-loop))
                                 (/= top (gfx-code topology line-list-with-adjacency))
                                 (/= top (gfx-code topology line-strip-with-adjacency))
+                                (/= top (gfx-code topology patch-list))
                                 poly-pt))))))
     (declare (type (unsigned-byte 8) top pp) (type (unsigned-byte 64) gs-id))
     (if is-pt
