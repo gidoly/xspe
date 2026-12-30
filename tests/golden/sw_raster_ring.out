@@ -65,6 +65,11 @@ ok ops put-words[0] (3735928559)
 ok ops put-words[1] (3405691582)
 ok ops put-span64 lo (2309737967)
 ok ops put-span64 hi (19088743)
+ok ops put wraparound guarded (1437226410)
+ok ops get zero-bytes at end (0)
+ok ops get-span dst bounds guarded (858993459)
+ok ops block-data u32 overflow refused (1)
+ok ops upload-begin u32 overflow refused (1)
 present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
 ok total failures (0)
 [exit 0]

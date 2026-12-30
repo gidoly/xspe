@@ -298,7 +298,22 @@
     (setf (aref w64 5) #x0123456789ABCDEF)
     (present-raster-put-span64 (+ blk 1032) w64 5 1)
     (ring-check "ops put-span64 lo" (aref *swg-up* (ash (+ blk 1032) -2)) #x89ABCDEF)
-    (ring-check "ops put-span64 hi" (aref *swg-up* (+ (ash (+ blk 1032) -2) 1)) #x01234567)))
+    (ring-check "ops put-span64 hi" (aref *swg-up* (+ (ash (+ blk 1032) -2) 1)) #x01234567))
+  ;; u64 bounds checks: #xFFFFFFFF wraparound must not clobber *swg-up*[0], oversized allocs refuse cleanly
+  (setf (aref *swg-up* 0) #x55AA55AA)
+  (let ((w256 (make-array 256 :element-type 'u32 :initial-element #x11223344))
+        (w64  (make-array 524288 :element-type 'u64 :initial-element #x9988776655443322))
+        (dst  (make-array 1048576 :element-type 'u32 :initial-element #x33333333)))
+    (present-raster-put-words #xFFFFFFFF w256 0 2)
+    (present-raster-put-span64 #xFFFFFFFF w64 0 2)
+    (ring-check "ops put wraparound guarded" (aref *swg-up* 0) #x55AA55AA)
+    (ring-check "ops get zero-bytes at end" (present-raster-get +swg-rb-bytes+ 0) 0)
+    (present-raster-get-span 0 dst 1048575 2)
+    (ring-check "ops get-span dst bounds guarded" (aref dst 1048575) #x33333333)
+    (ring-check "ops block-data u32 overflow refused"
+                (if (= (present-raster-block-data #xFFFFF800) #xFFFFFFFF) 1 0) 1)
+    (ring-check "ops upload-begin u32 overflow refused"
+                (if (= (present-raster-upload-begin 65536 65536) #xFFFFFFFF) 1 0) 1)))
 (present-close)
 
 (ring-check "total failures" *ring-fail* 0)
