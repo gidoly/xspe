@@ -975,6 +975,15 @@
         (unless (= dirty 0) (rtcache-mark-dirty img)))
       img)))
 
+(defun present-ensure-color-target (p address width height guest-fmt layout pitch tile-mode span)
+  "Ensure a colour render target exists in *RTCACHE* for (ADDRESS, WIDTH, HEIGHT, GUEST-FMT) -> image or 0."
+  (declare (type present p) (type u64 address span) (type u32 width height guest-fmt layout pitch tile-mode)
+           (ignore span))
+  (when (or (= (pr-open p) 0) (= address 0) (= width 0) (= height 0)
+            (> width 16384) (> height 16384) (= guest-fmt 0))
+    (return-from present-ensure-color-target 0))
+  (present-target-of p address width height guest-fmt 0 (wrap 8 layout) pitch (wrap 8 tile-mode) 0))
+
 (defun present-dx12-evict-covered (p g img)
   "Evict unattached cached RTs provably overwritten by cleared single-slice RT IMG and free their host images."
   (declare (type present p) (type gfx g) (type u32 img) (ignorable p))

@@ -107,3 +107,8 @@
   "Standalone test stub: byte size of pending compute writeback window I."
   (declare (type (unsigned-byte 32) i))
   (aref *stub-gfx-win-wb-size* i))
+
+(defun present-ensure-color-target (p address width height guest-fmt layout pitch tile-mode span)
+  "Standalone test stub: no on-demand colour target."
+  (declare (ignore p address width height guest-fmt layout pitch tile-mode span))
+  0)

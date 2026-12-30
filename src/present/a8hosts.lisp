@@ -305,3 +305,6 @@
 (declaim (notinline present-pair-reset))
 (defun present-pair-reset () nil)
 (defmacro present-storage-fmtless-ok () 0)
+(defmacro present-ensure-color-target (p address width height guest-fmt layout pitch tile-mode span)
+  (declare (ignore p address width height guest-fmt layout pitch tile-mode span))
+  0)

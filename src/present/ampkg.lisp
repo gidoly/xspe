@@ -63,4 +63,4 @@
     #:host-scr-dmabuf-import #:host-scr-dmabuf-show #:host-scr-dmabuf-idle
     ;; what the run layer's title reads (vdhosts.lisp)
     #:host-vkp-title #:host-vkp-title-fact #:*present* #:pr-open #:pr-frames
-    #:present-storage-fmtless-ok))
+    #:present-storage-fmtless-ok #:present-ensure-color-target))
