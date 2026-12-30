@@ -412,6 +412,7 @@
         (present-destroy-retired p))
       (present-gpu-close p)
       (idxrepack-close p)
+      (present-pbufcache-reset)
       (present-kept-open 0 0 1)
       (present-wpg-set-hw 0)
       (present-pair-reset)
@@ -953,6 +954,30 @@
   (present-materialize-clears p 1)
   (present-end-pass-raw p 1)
   nil)
+
+;;; ---- Persistent device-local GPU buffer cache hooks (pbufcache.lisp -> vulkan/present.c) ----
+
+(defun present-pbuf-supported-p ()
+  (if (= (pr-open *present*) 1) (host-vkp-pbuf-supported-p) 0))
+
+(defun present-pbuf-alloc (bytes)
+  (declare (type u32 bytes))
+  (if (= (pr-open *present*) 1) (host-vkp-pbuf-alloc bytes) 0))
+
+(defun present-pbuf-free (handle)
+  (declare (type u64 handle))
+  (when (and (= (pr-open *present*) 1) (/= handle 0))
+    (host-vkp-pbuf-free handle))
+  nil)
+
+(defun present-pbuf-patch (handle dst-off upload-off bytes)
+  (declare (type u64 handle) (type u32 dst-off upload-off bytes))
+  (let ((p *present*))
+    (when (or (= (pr-open p) 0) (= (pr-cb p) 0) (= handle 0) (= bytes 0))
+      (return-from present-pbuf-patch 0))
+    (when (= (pr-pass-open p) 1)
+      (present-end-pass p))
+    (host-vkp-pbuf-patch handle dst-off upload-off bytes)))
 
 (defun present-surface-vk-format (code)
   "the VkFormat of the image a surface format CODE (colour or depth) becomes, 0 for none"

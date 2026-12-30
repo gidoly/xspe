@@ -1,0 +1,11 @@
+ok draw1 promotes VB+IB
+ok draw1 staged 2 buffers
+ok draw2 hits VB+IB
+ok ring wrap survives VB+IB
+ok guest write patches dirty VB page
+ok DMA/WB invalidates IB only
+ok draw5 re-promotes IB, VB hits
+ok gfx-win-wb overlap bypasses pbuf
+ok sub-threshold VB stays in ring
+ALL PASS
+[exit 0]

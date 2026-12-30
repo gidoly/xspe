@@ -112,7 +112,9 @@
     #:present-flat-watch-open #:present-flat-watch-close
     #:present-kept-wanted #:present-kept-kib #:present-kept-drains
     #:present-kept-find #:present-kept-indices #:present-kept-note #:present-kept-set-note
-    #:present-pbufcache-invalidate-range
+    #:present-pbufcache-invalidate-range #:present-pbufcache-open #:present-pbufcache-reset
+    #:*present-pbufcache* #:pbc1-active #:pbc1-hits #:pbc1-ring-survivals #:pbc1-patches
+    #:pbc1-patch-bytes #:pbc1-saved-bytes #:pbc1-promotes #:pbc1-evicts #:pbc1-invalidated
     #:present-vrepack-lookup #:present-vrepack-store
     #:present-tmemo-invalidate #:present-tmemo-lookup #:present-tmemo-store
     #:present-rt-tmemo-invalidate #:present-rt-tmemo-lookup #:present-rt-tmemo-store

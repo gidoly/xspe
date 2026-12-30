@@ -30,6 +30,9 @@
     #:present-wpg-arm-and-now #:present-wpg-arm-or-intrajob #:present-wpg-mark-all #:present-wpg-mark-range #:present-wpg-written-since-p
     #:present-flat-watch-open #:present-flat-watch-close
     #:present-kept-wanted #:present-kept-kib #:present-kept-drains
+    #:present-pbufcache-invalidate-range #:present-pbufcache-open #:present-pbufcache-reset
+    #:*present-pbufcache* #:pbc1-active #:pbc1-hits #:pbc1-ring-survivals #:pbc1-patches
+    #:pbc1-patch-bytes #:pbc1-saved-bytes #:pbc1-promotes #:pbc1-evicts #:pbc1-invalidated
     #:present-vrepack-lookup #:present-vrepack-store
     #:present-tmemo-invalidate #:present-tmemo-lookup #:present-tmemo-store
     #:present-rt-tmemo-invalidate #:present-rt-tmemo-lookup #:present-rt-tmemo-store

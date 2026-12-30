@@ -731,6 +731,19 @@
   (present-ref-trace "draw-mesh-tasks" cb gx gy gz)
   nil)
 
+;; Persistent device-local GPU buffer pool (pbuf_pool.h + pbufcache.lisp)
+(defhost host-vkp-pbuf-supported-p () u32
+  0)
+(defhost host-vkp-pbuf-alloc ((bytes u32)) u64
+  (declare (ignore bytes))
+  0)
+(defhost host-vkp-pbuf-free ((handle u64)) nil
+  (declare (ignore handle))
+  nil)
+(defhost host-vkp-pbuf-patch ((handle u64) (dst-off u32) (upload-off u32) (bytes u32)) u32
+  (declare (ignore handle dst-off upload-off bytes))
+  0)
+
 ;;; ---- host settings of the Vulkan presenter (tools/ctil/resolute/vulkan/present.c) ------------------
 
 (define-host-setting "VK_DEVICE" "N"

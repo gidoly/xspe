@@ -709,6 +709,22 @@
   (dx12p-trace "dispatch-mesh" pso gx gy gz)
   nil)
 
+;; Persistent device-local GPU buffer pool (pbuf_pool.h + pbufcache.lisp)
+(defhost host-dx12p-pbuf-supported-p () u32
+  0)
+(defhost host-dx12p-pbuf-alloc ((bytes u32)) u64
+  (declare (ignore bytes))
+  0)
+(defhost host-dx12p-pbuf-free ((handle u64)) nil
+  (declare (ignore handle))
+  nil)
+(defhost host-dx12p-pbuf-patch ((handle u64) (dst-off u32) (upload-off u32) (bytes u32)) u32
+  (declare (ignore handle dst-off upload-off bytes))
+  0)
+(defhost host-dx12p-pbuf-gpu-va ((handle u64)) u64
+  (declare (ignore handle))
+  0)
+
 ;;; ---- host settings of the Direct3D 12 presenter (tools/ctil/resolute/dx12/) ------------------------
 
 (define-host-setting "DX12_ADAPTER" "N"

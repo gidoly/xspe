@@ -100,6 +100,7 @@
 #include "../common/present_limits.h"
 #include "../common/gpu_slab.h"
 #include "../common/gpu_timeline.h"
+#include "../common/pbuf_pool.h"
 
 /* The paths of optional extensions compiled in: in a baked build those vklimits.h's constants allow (the build's
    device or profile has them), in a dynamic build (KIT_VK_DYNAMIC: vklimits.h's names read the run's device,
@@ -297,6 +298,7 @@ static struct {
 	VkSemaphore timeline_sem;
 	int has_timeline;
 	struct gpu_timeline tl;
+	struct pbuf_pool pbuf_pool;
 	uint64_t slot_ticket[FRAMES_IN_FLIGHT];
 	int recording, submitted[FRAMES_IN_FLIGHT];
 	uint64_t slot_submit_seq[FRAMES_IN_FLIGHT];
@@ -1358,6 +1360,19 @@ static void vkp_defer_free_cb(void *ctx, const struct gpu_defer_entry *e)
 	}
 }
 
+static void vkp_pbuf_destroy_cb(uint64_t handle, uint32_t slab_idx, uint64_t slab_off, uint64_t size, void *ctx)
+{
+	(void)slab_idx;
+	(void)size;
+	(void)ctx;
+	if (!P.dev)
+		return;
+	if (handle)
+		vkDestroyBuffer(P.dev, (VkBuffer)(uintptr_t)handle, NULL);
+	if (slab_off)
+		vkFreeMemory(P.dev, (VkDeviceMemory)(uintptr_t)slab_off, NULL);
+}
+
 static void vkp_reclaim_deferred(void)
 {
 	if (P.has_timeline && P.timeline_sem) {
@@ -1366,6 +1381,7 @@ static void vkp_reclaim_deferred(void)
 			gpu_timeline_note_completed(&P.tl, done);
 	}
 	gpu_defer_reclaim(&P.defer_ring, gpu_timeline_completed(&P.tl), vkp_defer_free_cb, NULL);
+	pbuf_pool_drain(&P.pbuf_pool, gpu_timeline_completed(&P.tl), vkp_pbuf_destroy_cb, NULL);
 }
 
 static void drain_retire(uint32_t s)
@@ -3634,6 +3650,7 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	vkAllocateCommandBuffers(P.dev, &ai, P.cb);
 	gpu_timeline_init(&P.tl);
 	gpu_defer_init(&P.defer_ring);
+	pbuf_pool_init(&P.pbuf_pool, PBUF_POOL_DEFAULT_BUDGET);
 	memset(&fi, 0, sizeof fi);
 	fi.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
 	{
@@ -3894,6 +3911,7 @@ void CTIL_N(host_vkp_close)(void)
 			P.has_timeline, (unsigned long long)P.tl.next_ticket, (unsigned long long)P.tl.waits,
 			(unsigned long long)P.tl.wait_skips, (unsigned long long)P.defer_ring.reclaimed_total);
 	gpu_defer_destroy(&P.defer_ring, vkp_defer_free_cb, NULL);
+	pbuf_pool_reset(&P.pbuf_pool, vkp_pbuf_destroy_cb, NULL);
 	for (i = 0; i < P.rt_pool_n; i++)
 		destroy_image(&P.rt_pool[i]);
 	P.rt_pool_n = 0;
@@ -9556,4 +9574,121 @@ void CTIL_N(host_vkp_cmd_draw_mesh_tasks)(uint64_t cb_h, uint32_t gx, uint32_t g
 #else
 	(void)cb_h; (void)gx; (void)gy; (void)gz;
 #endif
+}
+
+static uint32_t vkp_pbuf_find_id(uint64_t handle)
+{
+	uint32_t i;
+	if (!handle)
+		return 0u;
+	for (i = 0u; i < PBUF_POOL_MAX_ENTRIES; i++) {
+		if (P.pbuf_pool.entries[i].active && P.pbuf_pool.entries[i].handle == handle)
+			return i + 1u;
+	}
+	return 0u;
+}
+
+uint32_t CTIL_N(host_vkp_pbuf_supported_p)(void)
+{
+	return (P.open && P.dev != VK_NULL_HANDLE) ? 1u : 0u;
+}
+
+uint64_t CTIL_N(host_vkp_pbuf_alloc)(uint32_t bytes)
+{
+	VkBuffer buf = VK_NULL_HANDLE;
+	VkDeviceMemory mem = VK_NULL_HANDLE;
+	uint32_t id;
+	if (!P.open || !P.dev || bytes == 0u || (uint64_t)bytes > P.pbuf_pool.budget_bytes)
+		return 0u;
+	vkp_reclaim_deferred();
+	if (P.pbuf_pool.live_count >= PBUF_POOL_MAX_ENTRIES ||
+	    (uint64_t)bytes > P.pbuf_pool.budget_bytes - P.pbuf_pool.live_bytes)
+		return 0u;
+	if (make_buffer_in((VkDeviceSize)bytes,
+		    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+		    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &buf, &mem, NULL) != 0)
+		return 0u;
+	id = pbuf_pool_alloc(&P.pbuf_pool, (uint64_t)(uintptr_t)buf, (uint64_t)bytes,
+		0u, (uint64_t)(uintptr_t)mem, 0u, NULL, NULL, 0u);
+	if (id == 0u) {
+		vkDestroyBuffer(P.dev, buf, NULL);
+		vkFreeMemory(P.dev, mem, NULL);
+		return 0u;
+	}
+	return (uint64_t)(uintptr_t)buf;
+}
+
+void CTIL_N(host_vkp_pbuf_free)(uint64_t handle)
+{
+	uint32_t id;
+	uint64_t epoch;
+	if (!P.open || !P.dev || !handle)
+		return;
+	id = vkp_pbuf_find_id(handle);
+	if (id == 0u)
+		return;
+	epoch = (P.recording || P.submitted[0] || P.submitted[1])
+		? gpu_timeline_defer_ticket(&P.tl, P.recording)
+		: 0u;
+	if (!pbuf_pool_free(&P.pbuf_pool, id, epoch)) {
+		vkp_reclaim_deferred();
+		if (!pbuf_pool_free(&P.pbuf_pool, id, epoch)) {
+			if (P.recording)
+				CTIL_N(host_vkp_flush)();
+			device_wait_idle();
+			drain_retire(0);
+			drain_retire(1);
+			pbuf_pool_drain(&P.pbuf_pool, UINT64_MAX, vkp_pbuf_destroy_cb, NULL);
+			if (!pbuf_pool_free(&P.pbuf_pool, id, 0u)) {
+				struct pbuf_entry *e = &P.pbuf_pool.entries[id - 1u];
+				vkp_pbuf_destroy_cb(e->handle, e->slab_idx, e->slab_off, e->size, NULL);
+				pbuf_pool_lru_unlink(&P.pbuf_pool, id);
+				if (P.pbuf_pool.live_bytes >= e->size)
+					P.pbuf_pool.live_bytes -= e->size;
+				else
+					P.pbuf_pool.live_bytes = 0u;
+				if (P.pbuf_pool.live_count > 0u)
+					P.pbuf_pool.live_count--;
+				memset(e, 0, sizeof *e);
+			}
+		}
+	}
+}
+
+uint32_t CTIL_N(host_vkp_pbuf_patch)(uint64_t handle, uint32_t dst_off, uint32_t upload_off, uint32_t bytes)
+{
+	uint32_t id, sk, sloc;
+	VkBufferCopy reg;
+	VkMemoryBarrier pre, post;
+	if (!P.open || !P.recording || !handle || bytes == 0u || P.up_n == 0u || P.up_chunk == 0u)
+		return 0u;
+	id = vkp_pbuf_find_id(handle);
+	if (id == 0u || (uint64_t)dst_off + bytes > P.pbuf_pool.entries[id - 1u].size)
+		return 0u;
+	sk = upload_off / P.up_chunk;
+	sloc = upload_off % P.up_chunk;
+	if (sk >= P.up_n || !P.up_buf[sk] || (uint64_t)sloc + bytes > P.up_chunk)
+		return 0u;
+	memset(&pre, 0, sizeof pre);
+	pre.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	pre.srcAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+	pre.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	vkCmdPipelineBarrier(P.cb[P.slot],
+		VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+		VK_PIPELINE_STAGE_TRANSFER_BIT,
+		0, 1, &pre, 0, NULL, 0, NULL);
+	reg.srcOffset = sloc;
+	reg.dstOffset = dst_off;
+	reg.size = bytes;
+	vkCmdCopyBuffer(P.cb[P.slot], P.up_buf[sk], (VkBuffer)(uintptr_t)handle, 1, &reg);
+	memset(&post, 0, sizeof post);
+	post.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	post.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	post.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+	vkCmdPipelineBarrier(P.cb[P.slot],
+		VK_PIPELINE_STAGE_TRANSFER_BIT,
+		VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+		0, 1, &post, 0, NULL, 0, NULL);
+	pbuf_pool_touch(&P.pbuf_pool, id);
+	return 1u;
 }

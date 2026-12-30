@@ -1968,13 +1968,15 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
   nil)
 
 (defun mx-wpg-open ()
-  "Activate hardware 4 KiB wmem write-watch on presenter open when supported by the host."
+  "Activate hardware 4 KiB wmem write-watch and persistent VB/IB buffer cache on presenter open when supported."
   (when (/= (core:host-wmem-watch-supported) 0)
-    (present:present-wpg-set-hw 1))
+    (present:present-wpg-set-hw 1)
+    (present:present-pbufcache-open 256 256))
   nil)
 
 (defun mx-wpg-close ()
-  "Disable and reset hardware 4 KiB wmem write-watch on presenter close."
+  "Disable and reset hardware 4 KiB wmem write-watch and persistent VB/IB buffer cache on presenter close."
+  (present:present-pbufcache-reset)
   (present:present-wpg-set-hw 0)
   nil)
 

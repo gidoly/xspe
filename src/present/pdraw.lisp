@@ -47,6 +47,9 @@
 (defparameter *present-draw-idx-count* 0)
 (defparameter *present-draw-idx-type* 0)
 (defparameter *present-draw-idx-used* 0)
+(defparameter *present-draw-idx-buf* 0)
+(defparameter *present-draw-idx-off* 0)
+(declaim (type u64 *present-draw-idx-buf* *present-draw-idx-off*))
 (defparameter *present-attr-off-refused* 0)
 (defparameter *present-attr-off-refused-said* 0)
 (defparameter *present-so-active* 0)
@@ -426,6 +429,7 @@
   "prepare/stage indices for draw GFX (rewriting quad-list, quad-strip, line-loop, and widening u8) ->
    upload offset, #xFFFFFFFE when draw has 0 primitives, or #xFFFFFFFF when refused"
   (declare (type present p) (type gfx gfx) (type u8 indexed) (type u64 gs))
+  (setq *present-draw-idx-buf* 0 *present-draw-idx-off* 0)
   (let* ((topo (gfx-ref gfx primitive topology))
          (count (gfx-ref gfx draw count))
          (first (gfx-ref gfx draw first))
@@ -637,12 +641,33 @@
                                   (present-vrepack-store p gaddr (wrap 32 in-bytes) r32 r32-code count cat vr-slot wseen))
                                 cat))))))))
            (t
-            (let ((at (present-stage p (+ addr from) (wrap 32 in-bytes) isz)))
-              (declare (type u32 at))
+            (let* ((gaddr (+ addr from))
+                   (ibytes (wrap 32 in-bytes))
+                   (ibuf 0)
+                   (ioff 0)
+                   (at 0))
+              (declare (type u64 gaddr ibuf ioff) (type u32 ibytes at))
+              (if (= (present-kept-end) 0)
+                  (multiple-value-bind (ph po) (present-pbufcache-lookup-or-patch p gaddr ibytes 0)
+                    (declare (type u64 ph po))
+                    (if (/= ph 0)
+                        (setq ibuf ph ioff po)
+                        (progn
+                          (setq at (present-stage p gaddr ibytes isz))
+                          (when (and (/= at #xFFFFFFFF)
+                                     (/= *present-last-stage-wseen* 0)
+                                     (= (logand *present-last-stage-wseen* (+present-wseen-intrajob+)) 0))
+                            (let ((ph2 (present-pbufcache-promote p gaddr ibytes at *present-last-stage-wseen* 0 ibytes)))
+                              (declare (type u64 ph2))
+                              (when (/= ph2 0)
+                                (setq ibuf ph2 ioff 0)))))))
+                  (setq at (present-stage p gaddr ibytes isz)))
               (unless (= at #xFFFFFFFF)
                 (setq *present-draw-idx-count* count
                       *present-draw-idx-type* type
-                      *present-draw-idx-used* 1))
+                      *present-draw-idx-used* 1
+                      *present-draw-idx-buf* ibuf
+                      *present-draw-idx-off* ioff))
               at))))
         (t
          (setq *present-draw-idx-count* count
@@ -1232,17 +1257,39 @@
                              (/= itype (gfx-code index-type uint32)))
                         (= iaddr 0) (= isize 0) (> isize (present-vb-cap p)))
                 (return-from present-draw (present-draw-skip p 2)))
-              (let ((goff (gfx-win-wb-locate iaddr (wrap 32 isize))))
-                (declare (type u32 goff))
-                (let ((direct (and (/= goff #xFFFFFFFF) (= (logand goff #x80000000) 0))))
-                  (setq at (if direct goff (present-stage p iaddr (wrap 32 isize) isz)))
-                  (when (= at #xFFFFFFFF) (return-from present-draw (present-draw-skip p 2)))
-                  (when direct (gfx-win-wb-note-direct-bind (wrap 32 isize))))
+              (let* ((ibytes (wrap 32 isize))
+                     (goff (gfx-win-wb-locate iaddr ibytes))
+                     (direct (and (/= goff #xFFFFFFFF) (= (logand goff #x80000000) 0)))
+                     (ibuf 0)
+                     (ioff 0))
+                (declare (type u32 ibytes goff) (type u64 ibuf ioff))
+                (if direct
+                    (progn
+                      (setq at goff)
+                      (gfx-win-wb-note-direct-bind ibytes))
+                    (if (= (present-kept-end) 0)
+                        (multiple-value-bind (ph po) (present-pbufcache-lookup-or-patch p iaddr ibytes 0)
+                          (declare (type u64 ph po))
+                          (if (/= ph 0)
+                              (setq at 0 ibuf ph ioff po)
+                              (progn
+                                (setq at (present-stage p iaddr ibytes isz))
+                                (when (and (/= at #xFFFFFFFF)
+                                           (/= *present-last-stage-wseen* 0)
+                                           (= (logand *present-last-stage-wseen* (+present-wseen-intrajob+)) 0))
+                                  (let ((ph2 (present-pbufcache-promote p iaddr ibytes at *present-last-stage-wseen* 0 ibytes)))
+                                    (declare (type u64 ph2))
+                                    (when (/= ph2 0)
+                                      (setq ibuf ph2 ioff 0)))))))
+                        (setq at (present-stage p iaddr ibytes isz))))
+                (when (= at #xFFFFFFFF) (return-from present-draw (present-draw-skip p 2)))
                 (setq *present-draw-idx-type* itype
                       *present-draw-idx-count* (wrap 32 (floor isize isz))
-                      *present-draw-idx-used* 1))))
+                      *present-draw-idx-used* 1
+                      *present-draw-idx-buf* ibuf
+                      *present-draw-idx-off* ioff))))
           (when (= indexed 0)
-            (setq at 0 *present-draw-idx-used* 0)))
+            (setq at 0 *present-draw-idx-used* 0 *present-draw-idx-buf* 0 *present-draw-idx-off* 0)))
         (progn
           (setq at (present-draw-indices p gfx indexed gs))
           (when (or (= at #xFFFFFFFF) (= (pr-cb p) 0) (/= (pr-uploads p) up-gen))
@@ -1355,7 +1402,8 @@
                       0))
           (return-from present-draw (present-draw-skip p 3)))
         (if (= *present-draw-idx-used* 1)
-            (let* ((ibuf (present-upload-buffer-of p at)) (ioff (present-upload-local p at))
+            (let* ((ibuf (if (/= *present-draw-idx-buf* 0) *present-draw-idx-buf* (present-upload-buffer-of p at)))
+                   (ioff (if (/= *present-draw-idx-buf* 0) *present-draw-idx-off* (present-upload-local p at)))
                    (itype *present-draw-idx-type*)
                    (isz (if (= itype (gfx-code index-type uint16)) 2 4))
                    (voff (if (= indexed 1) (gfx-ref gfx draw vertex-offset) 0))

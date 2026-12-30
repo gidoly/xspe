@@ -125,6 +125,8 @@ xspe_eval_test(present_flatwatch ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PR
 xspe_eval_test(present_putarray ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/putarray.lisp)
 # host-neutral persistent dirty-page GPU buffer cache surviving upload-ring wrap (pbufcache.lisp)
 xspe_eval_test(present_pbufcache ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/pbufcache.lisp)
+# Switch VB/IB persistent dirty-page buffer cache across draws, ring wrap, guest writes, and DMA/WB invalidation (#6098)
+xspe_eval_test(present_nx_pbuf_vb_ib ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/nx_pbuf_vb_ib.lisp)
 # converted vertices and indices that stay in the upload space (kept.lisp), over a model of the card: made once until their
 # page is written, no draw finds another's bytes in its place
 xspe_eval_test(present_kept ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${PROJECT_SOURCE_DIR}/src/core/gfx/flatwatch.lisp

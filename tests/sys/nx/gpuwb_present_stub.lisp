@@ -21,6 +21,15 @@
   (declare (type (unsigned-byte 32) on) (ignore on))
   nil)
 
+(defun present-pbufcache-open (entries least)
+  "Standalone test stub: no-op."
+  (declare (type (unsigned-byte 32) entries least) (ignore entries least))
+  0)
+
+(defun present-pbufcache-reset ()
+  "Standalone test stub: no-op."
+  nil)
+
 (defun present-stage-invalidate ()
   "Standalone test stub: no-op."
   nil)
