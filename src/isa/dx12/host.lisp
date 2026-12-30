@@ -431,11 +431,13 @@
                            #'dx12/create-graphics-pipeline-state p-desc 0 0)
       1))
 
+(defvar *dx12-next-cs-pso* #x500000)
+
 (define-dx12-host host-dx12-create-compute-pipeline-state "host_dx12_create_compute_pipeline_state"
     ((device (unsigned-byte 64)) (p-desc (unsigned-byte 64)))
     (unsigned-byte 64)
   (dx12-trace-log "host_dx12_create_compute_pipeline_state" device p-desc)
-  1)
+  (incf *dx12-next-cs-pso*))
 
 (define-dx12-host host-dx12-release "host_dx12_release"
     ((obj (unsigned-byte 64)))

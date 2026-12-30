@@ -505,6 +505,8 @@
       (host-write-string " times a render target was not made for want of a Direct3D 12 format")
       (host-newline))
     (when (= (pr-open p) 1)
+      (present-flush p)
+      (present-wait 4)
       (present-units-bind-invalidate)
       (present-gpu-close p)
       (present-wpg-set-hw 0)

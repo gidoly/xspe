@@ -1231,7 +1231,7 @@ add_test(NAME present_dx12_cs_pso_retire
         ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12}
         ${present_t}/dx12csretire.lisp)
 set_tests_properties(present_dx12_cs_pso_retire PROPERTIES
-    PASS_REGULAR_EXPRESSION "PASS: present_dx12_cs_pso_retire part1=2/3 part2=1330/1331")
+    PASS_REGULAR_EXPRESSION "PASS: present_dx12_cs_pso_retire part1=2/2 part2=1326/1326 live=0 dbl=0 rs=1")
 if(WIN32)
     add_test(NAME present_dx12_grv_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_dx12_grv_gpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} ${present_cc_launcher_arg}
