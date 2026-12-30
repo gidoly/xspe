@@ -89,7 +89,7 @@
     #:present-tex-sampler-find #:present-tex-sampler-make
     #:present-tex-format #:present-target-surface-format #:present-format-float-p #:present-format-d24s8-p
     #:present-format-d32fs8-p #:present-tex-host-bytes #:present-tex-host-transform #:present-readback-get
-    #:present-unpack-color #:present-gpu-wait #:present-query-count #:present-query-clear #:present-query-room
+    #:present-unpack-color #:present-gpu-wait #:present-wait-gen #:present-query-count #:present-query-clear #:present-query-room
     #:+pconc-wait-site-generic+ #:+pconc-wait-site-rt-read+ #:+pconc-wait-site-rt-batch+
     #:+pconc-wait-site-teardown+ #:+pconc-wait-site-raster+ #:+pconc-wait-site-comp-wb+
     #:+pconc-wait-site-comp-wb-sel+

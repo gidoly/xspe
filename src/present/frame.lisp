@@ -2381,6 +2381,7 @@
   (declare (type present p))
   (present-flush p)
   (maybe-prof-wait +pconc-wait-site-rt-batch+ (host-vkp-wait-last))
+  (setq *present-wait-gen* (wrap 64 (+ *present-wait-gen* 1)))
   nil)
 
 (defun present-read-rect (p img x y w h offset texel-bytes aspect)
@@ -2390,7 +2391,8 @@
     (declare (type s32 rc))
     (when (= rc 0)
       (present-flush p)
-      (maybe-prof-wait +pconc-wait-site-rt-read+ (host-vkp-wait-last)))
+      (maybe-prof-wait +pconc-wait-site-rt-read+ (host-vkp-wait-last))
+      (setq *present-wait-gen* (wrap 64 (+ *present-wait-gen* 1))))
     rc))
 
 (defun present-read-depth-stencil-rect (p img x y w h d-hbpp s-off s-hbpp)
@@ -2403,7 +2405,11 @@
                  (or (= s-hbpp 0)
                      (= (host-vkp-read-image-rect img x y w h s-off 1 (vk-value VK_IMAGE_ASPECT_STENCIL_BIT)) 0)))))
     (if ok
-        (progn (present-flush p) (maybe-prof-wait +pconc-wait-site-rt-read+ (host-vkp-wait-last)) 0)
+        (progn
+          (present-flush p)
+          (maybe-prof-wait +pconc-wait-site-rt-read+ (host-vkp-wait-last))
+          (setq *present-wait-gen* (wrap 64 (+ *present-wait-gen* 1)))
+          0)
         -1)))
 
 (defun present-reserve-upload (p image use-detile bytes-a bytes-b can-flush)

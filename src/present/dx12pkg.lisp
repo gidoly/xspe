@@ -52,11 +52,13 @@
     ;; presenter lifecycle & run-layer interface
     #:present-open #:present-close #:present-poll #:present-video-mode #:present-fit-rect #:present-shot
     #:present-gpu-open #:present-gpu-close #:present-pair-reset
-    #:present-gpu-wait #:present-query-count #:present-query-clear #:present-query-room
+    #:present-gpu-wait #:present-wait-gen #:present-query-count #:present-query-clear #:present-query-room
     #:+pconc-wait-site-generic+ #:+pconc-wait-site-rt-read+ #:+pconc-wait-site-rt-batch+
     #:+pconc-wait-site-teardown+ #:+pconc-wait-site-raster+ #:+pconc-wait-site-comp-wb+
     #:+pconc-wait-site-comp-wb-sel+
     #:present-query-mark #:present-query-mark-read #:present-query-marks-reset #:present-storage-fmtless-ok
+    #:present-dx12-query-eval-pred #:present-dx12-query-eval-cmp
+    #:*present-query-pred-buf* #:*present-query-pred-off*
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     ;; frame, target, state & drawing API (for Direct3D 12 & dx12gfx)
     #:dx12gfx #:make-dx12gfx #:*dx12gfx* #:dgx-gfx #:dgx-color-img #:dgx-depth-img
@@ -273,6 +275,7 @@
     #:host-dx12p-query-begin #:host-dx12p-query-end #:host-dx12p-query-room
     #:host-dx12p-query-clear #:host-dx12p-query-read
     #:host-dx12p-query-mark #:host-dx12p-query-mark-read #:host-dx12p-query-marks-reset
+    #:host-dx12p-query-copy-mark #:host-dx12p-qpred-dispatch
     #:host-dx12p-srv-make #:host-dx12p-srv-free #:host-dx12p-sampler-make #:host-dx12p-sampler-free
     #:host-dx12p-texture-slots #:host-dx12p-bind-cbv-table #:host-dx12p-bind-textures #:host-dx12p-shader-make #:host-dx12p-shader-free
     #:host-dx12p-upload-buffer #:host-dx12p-upload-gpu-va #:host-dx12p-upload-size

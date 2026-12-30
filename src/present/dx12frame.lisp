@@ -782,10 +782,20 @@
   "release all batched occlusion query marks"
   `(host-dx12p-query-marks-reset))
 
+(declaim (type u64 *present-wait-gen*))
+(defparameter *present-wait-gen* 0 "monotonic counter incremented whenever present-wait completes")
+
+(defun present-wait-gen ()
+  "Return the monotonic GPU wait generation counter."
+  (declare (values u64))
+  *present-wait-gen*)
+
 (defun present-wait (&optional (site 1))
   "Drain all in-flight presenter queue work (including swapchain creation and present) while preserving any active recording slot."
   (declare (type u32 site))
-  (maybe-prof-wait site (host-dx12p-wait)))
+  (maybe-prof-wait site (host-dx12p-wait))
+  (setq *present-wait-gen* (wrap 64 (+ *present-wait-gen* 1)))
+  nil)
 (defun present-flush (p)
   (declare (type present p))
   (present-cmd-lock)

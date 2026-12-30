@@ -405,6 +405,15 @@
   (dx12p-trace "query-marks-reset")
   nil)
 
+(defhost host-dx12p-query-copy-mark ((id u32) (dst-off u32) (max-segs u32)) u32
+  (dx12p-trace "query-copy-mark" id dst-off max-segs)
+  0)
+
+(defhost host-dx12p-qpred-dispatch ((pso u64) (cbv-off u32) (init-up-off u32)
+                                    (init-dst-off u32) (init-bytes u32)) u32
+  (dx12p-trace "qpred-dispatch" (wrap 32 pso) cbv-off init-up-off init-dst-off init-bytes)
+  1)
+
 (defhost host-dx12p-srv-make ((image u32) (format u32) (view-type u32) (mapping u32) (levels u32)) u32
   (let ((id *present-dx12-next-srv*))
     (incf *present-dx12-next-srv*)

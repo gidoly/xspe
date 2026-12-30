@@ -214,13 +214,13 @@
       (mx-write32 (+ a 12) (ldb (byte 32 32) ticks))))
   nil)
 
-(defun mx-zpass-flush ()
-  "resolve all pending batched ZPASS_PIXEL_CNT reports in one GPU wait and publish them in FIFO order"
+(defun mx-zpass-publish-resolved ()
+  "publish all pending batched ZPASS_PIXEL_CNT reports in FIFO order when the caller has already executed
+   a full presenter flush + wait so every queued mark is resolved (zero extra GPU fence wait)"
   (let ((cnt *mx-zpass-n*))
     (declare (type (unsigned-byte 32) cnt))
     (when (> cnt 0)
       (setq *mx-zpass-n* 0)
-      (mx-query-zpass-resolve)
       (dotimes (i cnt)
         (let* ((a (aref *mx-zpass-addr* i))
                (val (mx-query-zpass-mark-read (aref *mx-zpass-mark* i)))
@@ -267,6 +267,13 @@
                   (declare (type (unsigned-byte 32) wlo))
                   (mx-sem-write-at a wlo rhi sz ticks))))))
       (mx-query-zpass-marks-reset)))
+  nil)
+
+(defun mx-zpass-flush ()
+  "resolve all pending batched ZPASS_PIXEL_CNT reports in one GPU wait and publish them in FIFO order"
+  (when (> *mx-zpass-n* 0)
+    (mx-query-zpass-resolve)
+    (mx-zpass-publish-resolved))
   nil)
 
 (defun mx-zpass-enqueue (a sz red red-op red-signed)

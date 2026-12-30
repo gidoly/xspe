@@ -614,10 +614,21 @@
   (declare (ignore cb buf src-off dst-off bytes))
   0)
 
+(declaim (type u64 *present-wait-gen*))
+(defparameter *present-wait-gen* 0 "monotonic counter incremented whenever a GPU presenter wait completes")
+
+(defun present-wait-gen ()
+  "Return the monotonic GPU wait generation counter."
+  (declare (values u64))
+  *present-wait-gen*)
+
 ;; a front end's waits and occlusion queries, as neutral entries (src/sys/nx/gpudraw.lisp): over the calls above
 (defmacro present-gpu-wait ()
   "the GPU's work submitted so far, finished"
-  `(maybe-prof-wait +pconc-wait-site-generic+ (host-vkp-wait)))
+  `(progn
+     (maybe-prof-wait +pconc-wait-site-generic+ (host-vkp-wait))
+     (setq *present-wait-gen* (wrap 64 (+ *present-wait-gen* 1)))
+     nil))
 (defmacro present-query-count ()
   "the samples the occlusion queries counted since their clear"
   `(host-vkp-query-read))

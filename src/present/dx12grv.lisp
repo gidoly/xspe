@@ -221,6 +221,126 @@
   (query-cmp-body)
   (detile-compile-dxil))
 
+(declaim (type u64 *dx12-qpred-pso* *dx12-qcmp-pso* *present-query-pred-buf* *present-query-pred-off*)
+         (type u32 *dx12-qpred-pso-gen* *dx12-qcmp-pso-gen*)
+         (type u8 *dx12-qpred-failed* *dx12-qcmp-failed*))
+(defparameter *dx12-qpred-pso* 0 "cached DX12 compute PSO for core:gfx query-pred-body")
+(defparameter *dx12-qpred-pso-gen* 0)
+(defparameter *dx12-qpred-failed* 0)
+(defparameter *dx12-qcmp-pso* 0 "cached DX12 compute PSO for core:gfx query-cmp-body")
+(defparameter *dx12-qcmp-pso-gen* 0)
+(defparameter *dx12-qcmp-failed* 0)
+(defparameter *present-query-pred-buf* 0 "last evaluated DX12 predication buffer source (3 = P.qpred_buf)")
+(defparameter *present-query-pred-off* 0 "last evaluated 8-byte-aligned predication offset in P.qpred_buf")
+
+(defun present-dx12-query-pred-pso ()
+  "Lazily compile query-pred-body via grvdxil -> DX12 compute PSO handle or 0."
+  (when (and (/= *dx12-qpred-pso* 0) (= *dx12-qpred-pso-gen* *dx12-detile-gen*))
+    (return-from present-dx12-query-pred-pso *dx12-qpred-pso*))
+  (when (and (/= *dx12-qpred-failed* 0) (= *dx12-qpred-pso-gen* *dx12-detile-gen*))
+    (return-from present-dx12-query-pred-pso 0))
+  (let ((pso (dx12-query-pred-compile-dxil)))
+    (declare (type u64 pso))
+    (setq *dx12-qpred-pso-gen* *dx12-detile-gen*)
+    (if (= pso 0)
+        (setq *dx12-qpred-pso* 0 *dx12-qpred-failed* 1)
+        (setq *dx12-qpred-pso* pso *dx12-qpred-failed* 0))
+    pso))
+
+(defun present-dx12-query-cmp-pso ()
+  "Lazily compile query-cmp-body via grvdxil -> DX12 compute PSO handle or 0."
+  (when (and (/= *dx12-qcmp-pso* 0) (= *dx12-qcmp-pso-gen* *dx12-detile-gen*))
+    (return-from present-dx12-query-cmp-pso *dx12-qcmp-pso*))
+  (when (and (/= *dx12-qcmp-failed* 0) (= *dx12-qcmp-pso-gen* *dx12-detile-gen*))
+    (return-from present-dx12-query-cmp-pso 0))
+  (let ((pso (dx12-query-cmp-compile-dxil)))
+    (declare (type u64 pso))
+    (setq *dx12-qcmp-pso-gen* *dx12-detile-gen*)
+    (if (= pso 0)
+        (setq *dx12-qcmp-pso* 0 *dx12-qcmp-failed* 1)
+        (setq *dx12-qcmp-pso* pso *dx12-qcmp-failed* 0))
+    pso))
+
+(defun present-dx12-query-eval-pred (p mark-id)
+  "Evaluate 64-bit occlusion-query predicate for MARK-ID on GPU into P.qpred_buf (zero CPU wait).
+   Reads accumulated count AFTER present-frame, upload reservation, and host-dx12p-query-copy-mark
+   so retired slot counts folded by drain_retire() are never missed.
+   Sets *PRESENT-QUERY-PRED-BUF* = 3 and *PRESENT-QUERY-PRED-OFF* = 2080 -> 1 on GPU, 0 fallback."
+  (declare (type present p) (type u32 mark-id))
+  (when (or (= (pr-open p) 0) (= (present-cap-set-predication) 0) (= mark-id 0))
+    (return-from present-dx12-query-eval-pred 0))
+  (let ((pso (present-dx12-query-pred-pso)))
+    (declare (type u64 pso))
+    (when (= pso 0) (return-from present-dx12-query-eval-pred 0))
+    (present-frame p)
+    (let ((cbv-off (present-reserve-upload p 256 256 1)))
+      (declare (type u32 cbv-off))
+      (when (= cbv-off #xFFFFFFFF) (return-from present-dx12-query-eval-pred 0))
+      ;; P.qpred_buf layout: words 8..519 (byte 32..2079, 256 u64 segs), words 520..521 (byte 2080) dst u64
+      (let ((nsegs (host-dx12p-query-copy-mark mark-id 32 256)))
+        (declare (type u32 nsegs))
+        (when (= nsegs #xFFFFFFFF) (return-from present-dx12-query-eval-pred 0))
+        (let ((prev-accum (present-query-mark-read mark-id)))
+          (declare (type u64 prev-accum))
+          ;; CBV b0: word 0 = base byte offset 0, words 1..5 = sxg-param 0..4
+          (present-put32 cbv-off 0)
+          (present-put32 (+ cbv-off 4) nsegs)
+          (present-put32 (+ cbv-off 8) 8)
+          (present-put32 (+ cbv-off 12) 520)
+          (present-put32 (+ cbv-off 16) (ldb (byte 32 0) prev-accum))
+          (present-put32 (+ cbv-off 20) (ldb (byte 32 32) prev-accum))
+          (when (= (host-dx12p-qpred-dispatch pso cbv-off 0 0 0) 0)
+            (return-from present-dx12-query-eval-pred 0))
+          (setf (pr-pipeline p) 0)
+          (setq *present-query-pred-buf* 3
+                *present-query-pred-off* 2080)
+          1)))))
+
+(defun present-dx12-query-eval-cmp (p mark-a fallback-a mark-b fallback-b)
+  "Evaluate 64-bit pair comparison (A != B ? 1 : 0) on GPU into P.qpred_buf (zero CPU wait).
+   Reads accumulated mark counts AFTER present-frame, upload reservation, and host-dx12p-query-copy-mark
+   so retired slot counts folded by drain_retire() are never missed (uses FALLBACK-A/B when mark=0).
+   Sets *PRESENT-QUERY-PRED-BUF* = 3 and *PRESENT-QUERY-PRED-OFF* = 2096 -> 1 on GPU, 0 fallback."
+  (declare (type present p) (type u32 mark-a mark-b) (type u64 fallback-a fallback-b))
+  (when (or (= (pr-open p) 0) (= (present-cap-set-predication) 0))
+    (return-from present-dx12-query-eval-cmp 0))
+  (let ((pso (present-dx12-query-cmp-pso)))
+    (declare (type u64 pso))
+    (when (= pso 0) (return-from present-dx12-query-eval-cmp 0))
+    (present-frame p)
+    (let ((at (present-reserve-upload p 512 256 1)))
+      (declare (type u32 at))
+      (when (= at #xFFFFFFFF) (return-from present-dx12-query-eval-cmp 0))
+      ;; P.qpred_buf layout: words 8..11 (byte 32..47) init64, words 12..267 (byte 48) segs A (128 u64),
+      ;; words 268..523 (byte 1072) segs B (128 u64), words 524..525 (byte 2096) dst u64
+      (let ((na (if (> mark-a 0) (host-dx12p-query-copy-mark mark-a 48 128) 0))
+            (nb (if (> mark-b 0) (host-dx12p-query-copy-mark mark-b 1072 128) 0)))
+        (declare (type u32 na nb))
+        (when (or (= na #xFFFFFFFF) (= nb #xFFFFFFFF))
+          (return-from present-dx12-query-eval-cmp 0))
+        (let ((prev-a (if (> mark-a 0) (present-query-mark-read mark-a) fallback-a))
+              (prev-b (if (> mark-b 0) (present-query-mark-read mark-b) fallback-b))
+              (cbv-off at)
+              (init-off (+ at 256)))
+          (declare (type u64 prev-a prev-b) (type u32 cbv-off init-off))
+          (present-put32 init-off (ldb (byte 32 0) prev-a))
+          (present-put32 (+ init-off 4) (ldb (byte 32 32) prev-a))
+          (present-put32 (+ init-off 8) (ldb (byte 32 0) prev-b))
+          (present-put32 (+ init-off 12) (ldb (byte 32 32) prev-b))
+          ;; CBV b0: word 0 = base byte offset 0, words 1..5 = sxg-param 0..4
+          (present-put32 cbv-off 0)
+          (present-put32 (+ cbv-off 4) na)
+          (present-put32 (+ cbv-off 8) 12)
+          (present-put32 (+ cbv-off 12) nb)
+          (present-put32 (+ cbv-off 16) 268)
+          (present-put32 (+ cbv-off 20) 524)
+          (when (= (host-dx12p-qpred-dispatch pso cbv-off init-off 32 16) 0)
+            (return-from present-dx12-query-eval-cmp 0))
+          (setf (pr-pipeline p) 0)
+          (setq *present-query-pred-buf* 3
+                *present-query-pred-off* 2096)
+          1)))))
+
 (defun dx12-xfb-indirect-compile-dxil ()
   "Compile shared xfb-indirect-body RVSDG via grvdxil cs_6_0 -> DX12 compute PSO handle or 0."
   (detile-begin)
@@ -717,10 +837,16 @@
 (defparameter *dx12-idxrepack-gen* #xFFFFFFFF)
 
 (defun present-dx12-detile-reset ()
-  "Bump the DX12 detile/texdec/idxrepack pipeline generation on close so released PSOs are never reused."
+  "Bump the DX12 detile/texdec/idxrepack/qpred pipeline generation on close so released PSOs are never reused."
   (setq *dx12-detile-gen* (wrap 32 (+ *dx12-detile-gen* 1))
         *dx12-idxrepack-pso* 0
-        *dx12-idxrepack-gen* #xFFFFFFFF)
+        *dx12-idxrepack-gen* #xFFFFFFFF
+        *dx12-qpred-pso* 0
+        *dx12-qpred-failed* 0
+        *dx12-qcmp-pso* 0
+        *dx12-qcmp-failed* 0
+        *present-query-pred-buf* 0
+        *present-query-pred-off* 0)
   nil)
 
 (defun dx12-idxrepack-pso-of ()

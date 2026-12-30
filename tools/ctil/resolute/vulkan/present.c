@@ -7735,7 +7735,8 @@ void CTIL_N(host_vkp_wait_last)(void)
 	if (!P.submitted[0] && !P.submitted[1])
 		return;
 	other = (P.in_flight > 1u) ? (s ^ 1u) : s;
-	if (other != s && P.submitted[other] && P.hash_px[other] && P.hash_px[s])
+	if (other != s && P.submitted[other] &&
+	    ((P.hash_px[other] && P.hash_px[s]) || (P.q_mark_n > 0u && P.q_used[other] > 0u)))
 		vkp_retire_submitted_slot(other);
 	if (P.submitted[s])
 		vkp_retire_submitted_slot(s);

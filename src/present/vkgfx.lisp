@@ -1668,6 +1668,7 @@
           (when (= ok 1)
             (present-flush p)
             (maybe-prof-wait +pconc-wait-site-comp-wb+ (host-vkp-wait-last))
+            (setq *present-wait-gen* (wrap 64 (+ *present-wait-gen* 1)))
             (setq *present-vk-ssbo-ptr* 0))
           (setq *present-vk-flushing-wb* 0)
           ret)))))
@@ -1746,6 +1747,7 @@
     (unless (= ret #xFFFFFFFF)
       (present-flush p)
       (maybe-prof-wait +pconc-wait-site-comp-wb-sel+ (host-vkp-wait-last))
+      (setq *present-wait-gen* (wrap 64 (+ *present-wait-gen* 1)))
       (setq *present-vk-flushing-wb* 0))
     ret))
 
