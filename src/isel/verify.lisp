@@ -1,36 +1,9 @@
 ;;;; verify.lisp - what every pair checks its plans with: one prover glue, one sampling verifier.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; A pair gives, for a guest instruction, plans ((target . plan) ...): for
-;;;; each place the instruction writes, a tree of host tiles meant to compute
-;;;; it. A target names the place in the guest's state, read from the guest
-;;;; ISA's declarations (docs/norm.md), never per pair:
-;;;;
-;;;;   (:gpr f) (:reg f)   the register of the GPR file (DEFREGS :role :gpr)
-;;;;                       whose number is field f's value
-;;;;   (:rf F n) (:rf F)   register n of file F, or the one register F
-;;;;   (:slot s w)         the register s (a DEFREGS file of one register, or
-;;;;                       DEFCONTROL's PC or NPC), w bits
-;;;;   (:fpr n)            the PowerPC pair's name for (:rf fpr n)
-;;;;   (:store)            memory
-;;;;   (:trap)             no place: the instruction's trap conditions or'ed
-;;;;                       (docs/norm.md, topic 3), a value of 32 bits that
-;;;;                       is 0 where the instruction raises nothing; the
-;;;;                       recompiler tests it and leaves for the interpreter
-;;;;
-;;;; PROVE-WRITES proves each plan equal to what the guest writes there
-;;;; (prove.lisp), the plan read through the host's operand view (PLAN-EXPR's
-;;;; OPERAND: x86-operand-value, insn-operand-value), each value compared at
-;;;; the width its place declares.
-;;;;
-;;;; VERIFY-PLANS runs them instead, on random state: the guest instruction
-;;;; by its interpreter function, on a state set through the declarations
-;;;; (DEFREGS's files, DEFCONTROL's PC and NPC), and the plans by their tiles'
-;;;; bodies (PLAN-EXPR, compiled once into a function of a state reader and
-;;;; the fields), then compares the whole sampled state: what the plans write
-;;;; and that nothing else moved, the bytes stored, and that the guest raises
-;;;; (DEFEXCEPTIONS's place changes) only where a trap condition holds: there
-;;;; the interpreter runs the instruction, so nothing is compared. A sample:
+;;;; Targets (from DEFREGS/DEFCONTROL/DEFEXCEPTIONS): (:gpr f), (:rf F n), (:slot s w), (:fpr n),
+;;;; (:store), (:call fn), (:call-arg fn k w), and (:trap). PROVE-WRITES proves each plan by SAT
+;;;; (prove.lisp); VERIFY-PLANS compares plans against the interpreter on random sampled state.
 ;;;;
 ;;;;   - the fields: the assumed ones, the others random, drawn again (up to
 ;;;;     256 times) until the guards hold; the PC random, NPC the next
@@ -137,9 +110,9 @@
               (setq all (static-sides-proved r all))))))))
 
   (defun prove-call-target (target guest plan)
-    "Verify a :call target against its DEFCALL declaration and side-effect summary."
+    "Verify a :call target against its DEFCALL (or :cas-mem) declaration and side-effect summary."
     (let* ((fn (second target))
-           (c (core:find-call fn)))
+           (c (or (eq fn :cas-mem) (core:find-call fn))))
       (cond ((not c)
              (list :refuted (format nil "call target ~S has no DEFCALL declaration in effect" fn)))
             ((not (and (consp plan) (eq (car plan) :call) (eq (second plan) fn)))
@@ -264,9 +237,10 @@
   ;; ---- the sampling verifier -----------------------------------------------------
 
   (defun guest-accesses (x)
-    "the (mem-read/write ...), (wmem-read/write ...) and (smem-read/write ...) forms in X"
+    "the (mem/wmem/smem-read/write ...) and (cas-mem ...) forms in X"
     (cond ((atom x) nil)
-          ((and (member (car x) '(mem-read mem-write wmem-read wmem-write smem-read smem-write))
+          ((and (symbolp (car x)) (or (member (car x) '(mem-read mem-write wmem-read wmem-write smem-read smem-write))
+                                      (string= (symbol-name (car x)) "CAS-MEM"))
                 (consp (cdr x)) (consp (cddr x)))
            (list x))
           (t (append (guest-accesses (car x)) (guest-accesses (cdr x))))))
@@ -672,9 +646,11 @@
                                  (unless hit (error "~A ~D is read but not sampled (VERIFY-PLANS's SLOTS, FILES)" name n))
                                  (cdr hit))))
                  (call-entry (find :call plans :key #'caar))
-                 (call-info (and call-entry (core:find-call (second (car call-entry)))))
+                 (cas-call-p (and call-entry (eq (second (car call-entry)) :cas-mem)))
+                 (call-info (and call-entry (not cas-call-p) (core:find-call (second (car call-entry)))))
                  (cpu-call (and call-info (funcall make)))
                  (call-res-box (list 0))
+                 (cas-write nil)
                  (host-view (lambda (name n)
                               (if (eq name :call-result)
                                   (car call-res-box)
@@ -738,13 +714,24 @@
                               (dotimes (i (floor w 8) nil)
                                 (write-byte-at (+ a i) (ldb (byte 8 (* 8 i)) v))))))
                      (*host-trapped* nil)
-                     (call-args (and call-info
+                     (call-args (and (or call-info cas-call-p)
                                      (loop for w in plans for fn in plan-fns
                                            when (eq (caar w) :call-arg)
                                              collect (ldb (byte (fourth (car w)) 0) (apply fn host-view vals)))))
                      (call-blocked nil)
                      (results (loop for w in plans for fn in plan-fns
                                     collect (cond ((member (caar w) '(:store :sstore)) :store)
+                                                  ((and (eq (caar w) :call) cas-call-p)
+                                                   (destructuring-bind (cc ca co cn) call-args
+                                                     (let ((cw (fourth (cdr w))))
+                                                       (if (= cc 0)
+                                                           (setf (car call-res-box) 0 cas-write nil)
+                                                           (let ((prev 0))
+                                                             (dotimes (i (floor cw 8))
+                                                               (setq prev (logior prev (ash (read-byte-at (+ ca i)) (* 8 i)))))
+                                                             (setf (car call-res-box) prev
+                                                                   cas-write (and (= prev (ldb (byte cw 0) co)) (list cw ca cn)))))))
+                                                   :call)
                                                   ((eq (caar w) :call)
                                                    (let ((r (apply (symbol-function (core:call-name call-info))
                                                                    cpu-call call-args)))
@@ -801,6 +788,12 @@
                                                  (unless stored (restore before) (setq stored t))
                                                  (when (or (eq (apply fn host-view vals) :none) *host-trapped*)
                                                    (setq good nil))))
+                                              ((and (eq (car target) :call) cas-call-p)
+                                               (unless stored (restore before) (setq stored t))
+                                               (when cas-write
+                                                 (destructuring-bind (cw ca cn) cas-write
+                                                   (dotimes (i (floor cw 8))
+                                                     (write-byte-at (+ ca i) (ldb (byte 8 (* 8 i)) cn))))))
                                               ((member (car target) '(:call :call-arg)))
                                               ;; a value no place holds: the guest's expression's, on the sample
                                               ((assoc target value-fns :test #'equal)

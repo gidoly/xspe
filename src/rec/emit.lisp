@@ -220,7 +220,7 @@
                     rec-aot-fp-flush-live rec-aot-fp-store-live rec-aot-fp-flush-all rec-aot-fp-reset-local rec-aot-pre-insn rec-aot-post-insn
                     rec-aot-load-hot-entry rec-aot-callr-flush-csave rec-aot-callr-reload-post rec-aot-split-p
                     rec-aot-switch-p rec-aot-emit-switch rec-aot-switch-entry rec-aot-jump-notes rec-aot-text-align
-                    rec-aot-or-reg rec-aot-store-ret-hi rec-aot-atomic-p))
+                    rec-aot-or-reg rec-aot-store-ret-hi rec-aot-atomic-p rec-aot-emit-atomic))
 (defun rec-aot-jump-notes ()
   "number of relocation notes recorded by one unconditional rec-aot-emit-jump (1 by default; 2 for 2-insn pairs)"
   1)
@@ -237,6 +237,9 @@
   "true when the host emitter handles atomic OP (#x24..#x2A) of width class WC natively (else refused by name)"
   (declare (type u8 op wc))
   (or (= (rec-word-bytes) 8) (= op #x2A) (< wc 3)))
+(defun rec-aot-emit-atomic (op wc rd ra rb)
+  "default stub for hosts without atomic emission (overridden by emitx86/emita64/emitrv64/emitppc/emitisa)"
+  (declare (type u8 op wc rd ra rb) (ignore op wc rd ra rb)) nil)
 ;; a jump by a table (tools/cbcaot/switch.lisp), on a host that writes one
 (defun rec-aot-switch-p () nil)
 (defun rec-aot-emit-switch (x wide low n out)
@@ -1755,7 +1758,37 @@
     (defun rec-spill-gpr-load (r off)
       "load 64-bit GPR R from spill slot at [context + OFF]"
       (declare (type u8 r) (type u32 off))
-      (rec-ctx-access 8 1 r off))))
+      (rec-ctx-access 8 1 r off))
+
+    (defun rec-emit-cas-mem (wc cond-r addr-r old-r new-r)
+      "emit guarded host-neutral atomic compare-and-swap via rec-aot-emit-atomic (#x24):
+       when COND-R /= 0, runs atomic CAS of width (8 << WC) at [membase + ADDR-R] comparing
+       against OLD-R and storing NEW-R, leaving previous memory value in *REC-CALL-RESULT*;
+       when COND-R = 0, skips memory access and leaves 0 in *REC-CALL-RESULT*."
+      (declare (type u8 wc cond-r addr-r old-r new-r))
+      (let ((base *rec-spill-base*))
+        (declare (type u32 base))
+        (rec-spill-gpr-store addr-r base)
+        (rec-spill-gpr-store old-r (+ base 8))
+        (rec-spill-gpr-store new-r (+ base 16))
+        (rec-temp-free new-r cond-r)
+        (rec-temp-free old-r cond-r)
+        (rec-temp-free addr-r cond-r)
+        (let ((res (rec-temp)))
+          (declare (type u8 res))
+          (rec-mov-imm res 0)
+          (let ((skip (rec-cond-skip cond-r)))
+            (declare (type u32 skip))
+            (rec-temp-free cond-r +no-reg+)
+            (let ((sb *rec-gpr-base*) (ss *rec-gpr-stride*) (sby *rec-gpr-bytes*))
+              (declare (type u32 sb) (type u8 ss sby))
+              (setq *rec-gpr-base* base *rec-gpr-stride* 8 *rec-gpr-bytes* 8)
+              (rec-aot-emit-atomic #x24 wc 1 0 2)
+              (setq *rec-gpr-base* sb *rec-gpr-stride* ss *rec-gpr-bytes* sby))
+            (rec-spill-gpr-load res (+ base 8))
+            (rec-patch-rel32 skip))
+          (setq *rec-call-result* res)))
+      nil)))
 
 (defmacro rec-abi-extra-arg-case (k)
   "dispatch on K (0..4) to the (K+1)-th integer argument register of DEFABI (after arg0 = cpu)"

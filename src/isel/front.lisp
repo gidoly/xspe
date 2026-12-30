@@ -1,34 +1,9 @@
 ;;;; front.lisp - the generic DEFINSN guest front onto any host table (x86-64, ...).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Derived strictly from an ISA's declarations (defregs, defcontrol,
-;;;; defexceptions, defmem, docs/norm.md), with zero per-ISA rules:
-;;;;
-;;;;   - GUEST-SLOTS / GUEST-FLAG-SLOTS / GUEST-FILES / GUEST-READERS read the
-;;;;     state layout directly from DEFREGS, DEFCONTROL and DEFEXCEPTIONS;
-;;;;     GUEST-UNIFORM-FILES names the files a group of states shares
-;;;;     (:uniform), and GUEST-UNIFORM-VALUE-P says a value reads only them;
-;;;;   - GUEST-EFFECTS runs SYMEXEC with default NPC and MERGE-FIELD-WRITES,
-;;;;     normalizes secondary memory spaces (DEFMEM :space) through
-;;;;     HOST-MEMORY-MODEL, and maps writes to (:gpr f), (:rf F n),
-;;;;     (:slot s w) and (:store);
-;;;;   - GUEST-SEARCH covers every variant with SEARCH-VARIANTS (:cover,
-;;;;     :egraph or :synth), supporting both 64-bit scalar (:i64) and 128-bit
-;;;;     vector (:v128) targets priced by the host cost model;
-;;;;   - GUEST-INSN-FLAG-INFO, BLOCK-LIVE-FLAGS and VARIANT-FOR-LIVE-FLAGS
-;;;;     keep :role :flags writes (such as A64 NZCV) lazy through the matcher:
-;;;;     dead flag writes emit zero host operations at zero cost;
-;;;;   - PROVE-GUEST-VARIANT / PROVE-GUEST-TILINGS prove every covering by SAT
-;;;;     against raw guest semantics (memory model, byte order, :space
-;;;;     wrapping, 128-bit lanes and flags included);
-;;;;   - for a guest whose pair plans them (*TRAP-GUESTS*), an instruction
-;;;;     that raises on what it reads (cbc's division by zero) writes its
-;;;;     trap conditions or'ed, (:trap), docs/norm.md's "Trap conditions in
-;;;;     isel": its other writes are what it does where they are 0, a host
-;;;;     tile that traps itself (x86's DIV) covers it only (the host's
-;;;;     :trap-tiles), and the prover holds that tile's conditions to 0 where
-;;;;     the guest's are. The recompiler tests the (:trap) plan's value and
-;;;;     leaves the instruction to the interpreter, which raises.
+;;;; Derived from DEFREGS/DEFCONTROL/DEFEXCEPTIONS/DEFMEM (docs/norm.md), zero per-ISA rules:
+;;;; GUEST-SLOTS/FILES/READERS, GUEST-EFFECTS (+ HOST-MEMORY-MODEL, (:trap), (:call :cas-mem)),
+;;;; GUEST-SEARCH, lazy :role :flags, and PROVE-GUEST-VARIANT/TILINGS.
 
 (in-package :isel)
 
@@ -498,16 +473,30 @@
                                 (if (> (length why) 100) (subseq why 0 100) why)))
     (values :fail nil))
 
+  (defun host-cas-supported-p (host width)
+    "true when HOST's ISA declares a :cas atomic-strategy at WIDTH (<= host GPR width)"
+    (and host (member width '(8 16 32 64)) (<= width (host-entry host :gpr-width 64))
+         (let* ((hk (car (rassoc host *isel-hosts*)))
+                (hisa (or (let ((fm (getf host :float-mode))) (and (consp fm) (car fm)))
+                          (and hk (loop for k being the hash-keys of core::*isas*
+                                        when (string= (symbol-name k) (symbol-name hk)) return k)))))
+           (and hisa (core:atomic-strategy hisa :op :cas :width width :order :seq-cst) t))))
+
+  (defun extract-cas-mem (expr)
+    "unwrap guarded (cas-mem N addr old new) from EXPR -> (values cond-expr form) or nil"
+    (cond ((and (consp expr) (symbolp (car expr)) (string= (symbol-name (car expr)) "CAS-MEM") (= (length expr) 5))
+           (values t expr))
+          ((and (consp expr) (eq (car expr) 'if) (= (length expr) 4))
+           (cond ((eq (fourth expr) :none)
+                  (multiple-value-bind (c f) (extract-cas-mem (third expr))
+                    (when f (values (if (eq c t) (second expr) `(and ,(second expr) ,c)) f))))
+                 ((eq (third expr) :none)
+                  (multiple-value-bind (c f) (extract-cas-mem (fourth expr))
+                    (when f (values (if (eq c t) `(not ,(second expr)) `(and (not ,(second expr)) ,c)) f))))))))
+
   (defun guest-effects (isa insn assume &key host (memory-model nil mp) slots files extra-readers drop-flags fpr-compat
                                           (carried 0) canon (static-pc nil static-pc-p))
-    "-> ((target . expr) ...) and static guards for INSN of ISA under ASSUME,
-     or (values :fail nil). Targets: (:gpr f), (:rf F idx) (or (:fpr idx)),
-     (:slot s width), (:store), (:call-arg fn k width), (:call fn). Scratch
-     registers and unchanged default NPC are dropped; with DROP-FLAGS,
-     :role :flags slots are dropped too. A guest of *TRAP-GUESTS* that raises
-     on what it reads writes (:trap) first, the conditions or'ed (above).
-     MEMORY-MODEL translates guest accesses to HOST's (default:
-     HOST-MEMORY-MODEL; the prover passes #'identity)."
+    "-> ((target . expr) ...) and static guards for INSN of ISA under ASSUME, or (values :fail nil)."
     (let* ((sl (or slots (guest-slots isa)))
            (fl (if files files (guest-files isa)))
            (scratch (guest-scratch-registers isa))
@@ -549,13 +538,19 @@
            (w (let ((f (guest-branch-fold isa w)))
                 (if (stringp f) (return-from guest-effects (guest-effects-fail f)) f)))
            (w (if (second mapped) (guest-address-map-writes isa w) w))
-           (call-entries (remove-if-not (lambda (p)
-                                          (and (consp (car p)) (eq (caar p) :effect)
-                                               (core:find-call (second (car p)))))
-                                        w))
+           (call-entries (remove-if-not (lambda (p) (and (consp (car p)) (eq (caar p) :effect) (core:find-call (second (car p))))) w))
            (call-entry (and (= (length call-entries) 1) (first call-entries)))
            (call-info (and call-entry (core:find-call (second (car call-entry)))))
            (call-form (and call-entry (cdr call-entry)))
+           (cas-entries (and (null call-entries) (remove-if-not (lambda (p) (and (consp (car p)) (eq (caar p) :effect) (symbolp (second (car p))) (string= (symbol-name (second (car p))) "CAS-MEM"))) w)))
+           (cas-spec (when (= (length cas-entries) 1)
+                       (multiple-value-bind (cc cf) (extract-cas-mem (cdr (first cas-entries)))
+                         (let* ((n (and cf (second cf))) (m (core::find-mem isa nil))
+                                (gord (and m (let ((core::*isa-context* isa)) (core::mem-order-key (getf m :order) nil))))
+                                (hord (or (and host (getf (getf host :memory) :order)) :le)))
+                           (when (and cf (integerp n) (host-cas-supported-p host n) m (not (core::mem-bus m nil))
+                                      (or (= n 8) (eq gord hord)))
+                             (list cc cf n (getf m :space) (or (getf m :space) (and host (getf (getf host :memory) :address-width)) 32)))))))
            (seen nil) (out nil) (trap nil) (guards (reverse *static-guards*)))
       (when (> (length call-entries) 1)
         (return-from guest-effects (guest-effects-fail "two or more calls of the ISA's functions in one instruction")))
@@ -602,7 +597,7 @@
                            (list* :branch (guest-state-view isa (second place) :slots sl :files fl) (cddr place)))
                           ((eq (car place) :reg) (list :gpr (second place)))
                           (store-p '(:store))
-                          ((and (eq (car place) :effect) (core:find-call (second place))) :call)
+                          ((and (eq (car place) :effect) (or (core:find-call (second place)) (and cas-spec (eq p (first cas-entries))))) :call)
                           ((eq (car place) :effect) :fail)
                           ;; a flag as a register (GUEST-FLAG-VIEW-WRITES)
                           ((and (eq (car place) :place) (consp (second place)) (eq (car (second place)) :slot)
@@ -673,15 +668,17 @@
                        (if *guest-effects-each* (push (list* :refused place why) out)
                            (return-from guest-effects (guest-effects-fail why)))))
                     (t
-                     (let* ((v1 (if call-info
-                                    (let* ((rb (core:call-result-bits call-info))
-                                           (s (if rb
-                                                  (subst-call-expr v call-form (list :call-result (core:call-name call-info) rb))
-                                                  v)))
-                                      (when (and (null rb) (not (equal (subst-call-expr v call-form :__hit__) v)))
-                                        (return-from guest-effects (guest-effects-fail "a call whose value has no result bits")))
-                                      (strip-call-exit-guard s target (second place) call-info isa))
-                                    v))
+                     (let* ((v1 (cond (call-info
+                                       (let* ((rb (core:call-result-bits call-info))
+                                              (s (if rb (subst-call-expr v call-form (list :call-result (core:call-name call-info) rb)) v)))
+                                         (when (and (null rb) (not (equal (subst-call-expr v call-form :__hit__) v)))
+                                           (return-from guest-effects (guest-effects-fail "a call whose value has no result bits")))
+                                         (strip-call-exit-guard s target (second place) call-info isa)))
+                                      (cas-spec
+                                       (destructuring-bind (cc cf n sp ab) cas-spec
+                                         (declare (ignore cc sp ab))
+                                         (subst-call-expr v cf `(b2i (= (:call-result :cas-mem ,n) (wrap ,n ,(fourth cf)))))))
+                                      (t v)))
                             (view (guest-state-view isa v1 :slots sl :files fl :fpr-compat fpr-compat))
                             ;; wrap slot values to their declared width when all bits are
                             ;; overwritten (e.g. A64 NZCV 4-bit DPB chain) so dead old flags drop
@@ -707,19 +704,25 @@
         (when (and (not *guest-effects-each*) (rf-targets-alias-p out *field-widths*))
           (when *sx-alias-fail* (setf (car *sx-alias-fail*) t))
           (return-from guest-effects (guest-effects-fail "two writes to register file slots that may alias")))
-        (when call-info
-          (let ((fn (core:call-name call-info)) (arg-writes nil))
-            (loop for param in (core:call-params call-info) for arg in (cddr call-form) for k from 0
-                  for bits = (third param)
+        (when (or call-info cas-spec)
+          (let* ((fn (if call-info (core:call-name call-info) :cas-mem)) (arg-writes nil)
+                 (pairs (if call-info
+                            (loop for param in (core:call-params call-info) for arg in (cddr call-form)
+                                  collect (cons (third param) arg))
+                            (destructuring-bind (cc cf n sp ab) cas-spec
+                              (declare (ignore sp))
+                              (list (cons 64 (if (eq cc t) 1 `(b2i ,cc))) (cons 64 `(wrap ,ab ,(third cf)))
+                                    (cons n (fourth cf)) (cons n (fifth cf)))))))
+            (loop for (bits . arg) in pairs for k from 0
                   for view = (funcall mmodel (guest-state-view isa `(wrap ,bits ,arg) :slots sl :files fl :fpr-compat fpr-compat))
                   do (when (guest-unnamed-state-p view sl fl)
                        (return-from guest-effects (guest-effects-fail "a call argument of state the pair does not name")))
                      (push (cons (list :call-arg fn k bits) view) arg-writes))
             (setq out (append (nreverse arg-writes)
                               (list (cons (list :call fn)
-                                          (list :call fn (core:call-c-name call-info)
-                                                (core:call-result-bits call-info)
-                                                (core:call-side-effects-summary call-info))))
+                                          (if call-info
+                                              (list :call fn (core:call-c-name call-info) (core:call-result-bits call-info) (core:call-side-effects-summary call-info))
+                                              (list :call :cas-mem (fourth cas-spec) (third cas-spec) :mem))))
                               out))))
         (when (and trap host (host-entry host :trap-extend nil))
           (setq trap (cons (car trap) (funcall (host-entry host :trap-extend) (cdr trap) out))))
