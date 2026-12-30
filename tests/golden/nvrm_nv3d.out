@@ -1,3 +1,4 @@
 present: nv3d: refusals: [host lacks Pascal 3D]=2 [draw kind, count, instancing, offset, immediate or topology unsupported]=1 [depth or stencil unsupported]=6 [colour target count, format, layers, read or pass unsupported]=1 [fixed graphics state unsupported]=1 [vertex input unsupported]=1 [program missing, VertexA, tess/geom active, relocated jump or malformed]=1 [shader uses local or shared memory]=1 [draw or shader uses textures]=1 [shader uses global or surface memory]=1 [draw inputs exceed staging cap]=1
+present: nv3d: refusals: [host lacks Pascal 3D]=1
 nvrm_nv3d: PASS
 [exit 0]

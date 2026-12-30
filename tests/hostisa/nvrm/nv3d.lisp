@@ -27,17 +27,24 @@
                          (setq found 1 val w)))
                      (incf pos 4)))))
              (values found val))))
-    ;; 1. Declarative depth format table derived from core:*texfmts* + #xB197 SET_ZT_FORMAT
+    ;; 1. Declarative depth & stencil format table derived from core:*texfmts* + #xB197 SET_ZT_FORMAT
     (let ((zf32-code (dev.gpu.nvgpu::mx-zeta-texfmt (dev.gpu.nvgpu:mxv :3d set-zt-format v zf32)))
           (z16-code  (dev.gpu.nvgpu::mx-zeta-texfmt (dev.gpu.nvgpu:mxv :3d set-zt-format v z16)))
           (x8z24-code (dev.gpu.nvgpu::mx-zeta-texfmt (dev.gpu.nvgpu:mxv :3d set-zt-format v x8z24)))
           (z24s8-code (dev.gpu.nvgpu::mx-zeta-texfmt (dev.gpu.nvgpu:mxv :3d set-zt-format v z24s8)))
+          (s8z24-code (dev.gpu.nvgpu::mx-zeta-texfmt (dev.gpu.nvgpu:mxv :3d set-zt-format v s8z24)))
+          (zf32s8-code (dev.gpu.nvgpu::mx-zeta-texfmt (dev.gpu.nvgpu:mxv :3d set-zt-format v zf32-x24s8)))
+          (s8-code   (dev.gpu.nvgpu::mx-zeta-texfmt (dev.gpu.nvgpu:mxv :3d set-zt-format v s8)))
           (rgba-code (dev.gpu.nvgpu::mx-color-texfmt (dev.gpu.nvgpu:mxv :3d set-color-target-format v a8b8g8r8))))
-      (chk "dfmt-zf32"  (nv3d-depth-format zf32-code)  (hostisa.nvrm:nvrm-3d-b197-word set-zt-format (v :zf32)))
-      (chk "dfmt-z16"   (nv3d-depth-format z16-code)   (hostisa.nvrm:nvrm-3d-b197-word set-zt-format (v :z16)))
-      (chk "dfmt-x8z24" (nv3d-depth-format x8z24-code) (hostisa.nvrm:nvrm-3d-b197-word set-zt-format (v :x8z24)))
-      (chk "dfmt-zero"  (nv3d-depth-format 0) 0)
-      (chk "cfmt-rgba"  (nv3d-color-format rgba-code)  (hostisa.nvrm:nvrm-3d-b197-word set-color-target-format (v :a8b8g8r8)))
+      (chk "dfmt-zf32"   (nv3d-depth-format zf32-code)   (hostisa.nvrm:nvrm-3d-b197-word set-zt-format (v :zf32)))
+      (chk "dfmt-z16"    (nv3d-depth-format z16-code)    (hostisa.nvrm:nvrm-3d-b197-word set-zt-format (v :z16)))
+      (chk "dfmt-x8z24"  (nv3d-depth-format x8z24-code)  (hostisa.nvrm:nvrm-3d-b197-word set-zt-format (v :x8z24)))
+      (chk "dfmt-z24s8"  (nv3d-depth-format z24s8-code)  (hostisa.nvrm:nvrm-3d-b197-word set-zt-format (v :z24s8)))
+      (chk "dfmt-s8z24"  (nv3d-depth-format s8z24-code)  (hostisa.nvrm:nvrm-3d-b197-word set-zt-format (v :s8z24)))
+      (chk "dfmt-zf32s8" (nv3d-depth-format zf32s8-code) (hostisa.nvrm:nvrm-3d-b197-word set-zt-format (v :zf32-x24s8)))
+      (chk "dfmt-s8"     (nv3d-depth-format s8-code)     (hostisa.nvrm:nvrm-3d-b197-word set-zt-format (v :s8)))
+      (chk "dfmt-zero"   (nv3d-depth-format 0) 0)
+      (chk "cfmt-rgba"   (nv3d-color-format rgba-code)   (hostisa.nvrm:nvrm-3d-b197-word set-color-target-format (v :a8b8g8r8)))
 
       ;; 2. Build minimal valid SM53 VS (#x10000) and FS (#x10400) in guest RAM, plus CB (#x11000) and VB (#x12000)
       (flet ((put-prog (base word0 slot0-w64)
@@ -62,6 +69,10 @@
           (dotimes (i 16)
             (mem-write 32 (+ #x11000 (* 4 i)) (+ #x3F800000 i))
             (mem-write 32 (+ #x12000 (* 4 i)) (+ #x40000000 i)))
+          ;; Index buffer data in guest RAM at #x13000 (U8: 0,1,2,3; U16/U32 values)
+          (mem-write 32 #x13000 #x03020100)
+          (mem-write 32 #x13004 #x00020001)
+          (mem-write 32 #x13008 #x00000002)
 
           ;; 3. Populate valid core:gfx draw state (pitch color-only first)
           (setf (gfx-ref g draw kind) (gfx-code draw-kind direct)
@@ -129,7 +140,7 @@
           (chk "refuse-draw" (nv3d-note-refusal (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x4000)) +nv3d-r-draw+)
           (setf (gfx-ref g draw instances) 1)
 
-          ;; Depth refusals vs depth acceptance
+          ;; Depth, stencil & depth-bounds refusals vs acceptance
           (setf (gfx-ref g depth test) 1)
           (chk "refuse-depth-notgt" (nv3d-note-refusal (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x4000)) +nv3d-r-depth+)
           (setf (gfx-ref g depth-target format) zf32-code)
@@ -140,12 +151,31 @@
           (setf (gfx-ref g depth-attachment layout) (gfx-code texture-layout block-linear))
           (chk "accept-depth-zf32" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x4000) +nv3d-r-ok+)
           (setf (gfx-ref g depth bounds-test) 1)
-          (chk "refuse-depth-bounds" (nv3d-note-refusal (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x4000)) +nv3d-r-depth+)
+          (chk "accept-depth-bounds" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x4000) +nv3d-r-ok+)
           (setf (gfx-ref g depth bounds-test) 0 (gfx-ref g stencil test) 1)
-          (chk "refuse-stencil-test" (nv3d-note-refusal (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x4000)) +nv3d-r-depth+)
-          (setf (gfx-ref g stencil test) 0 (gfx-ref g depth-target stencil-format) z24s8-code)
-          (chk "refuse-stencil-fmt" (nv3d-note-refusal (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x4000)) +nv3d-r-depth+)
-          (setf (gfx-ref g depth-target stencil-format) 0 (gfx-ref g depth test) 0 (gfx-ref g depth-target format) 0
+          ;; Stencil test without stencil format (ZF32 is depth-only) -> refused
+          (chk "refuse-stencil-nostgt" (nv3d-note-refusal (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x4000)) +nv3d-r-depth+)
+          ;; Mismatched separate depth & stencil formats -> refused
+          (setf (gfx-ref g depth-target stencil-format) z24s8-code)
+          (chk "refuse-stencil-mismatch" (nv3d-note-refusal (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x4000)) +nv3d-r-depth+)
+          ;; Combined depth+stencil formats (Z24S8, S8Z24, ZF32_X24S8) + stencil test + depth bounds -> accepted
+          (setf (gfx-ref g depth-target format) z24s8-code (gfx-ref g depth-target stencil-format) z24s8-code
+                (gfx-ref g depth bounds-test) 1)
+          (chk "accept-z24s8-stencil-bounds" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x4000) +nv3d-r-ok+)
+          (setf (gfx-ref g depth-target format) s8z24-code (gfx-ref g depth-target stencil-format) s8z24-code)
+          (chk "accept-s8z24-stencil" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x4000) +nv3d-r-ok+)
+          (setf (gfx-ref g depth-target format) zf32s8-code (gfx-ref g depth-target stencil-format) zf32s8-code)
+          (chk "accept-zf32s8-stencil" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x4000) +nv3d-r-ok+)
+          ;; Stencil-only target (S8) with depth test/write/bounds off -> accepted
+          (setf (gfx-ref g depth test) 0 (gfx-ref g depth bounds-test) 0
+                (gfx-ref g depth-target format) 0 (gfx-ref g depth-target stencil-format) s8-code)
+          (chk "accept-s8-only" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x4000) +nv3d-r-ok+)
+          ;; Invalid GOB height > 5 in depth tile-mode -> refused
+          (setf (gfx-ref g depth-attachment tile-mode) 6)
+          (chk "refuse-depth-gob6" (nv3d-note-refusal (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x4000)) +nv3d-r-depth+)
+          (setf (gfx-ref g depth-attachment tile-mode) 0
+                (gfx-ref g stencil test) 0 (gfx-ref g depth-target stencil-format) 0
+                (gfx-ref g depth test) 0 (gfx-ref g depth-target format) 0
                 (gfx-ref g depth-attachment address) 0)
 
           (setf (gfx-ref g color-target count) 2)
@@ -246,6 +276,89 @@
                 (chk "depth-zt-c" w (hostisa.nvrm:nvrm-3d-b197-word set-zt-size-c (third-dimension 1) (control :array-size-is-one))))
               (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-zt-select))
                 (chk "depth-zt-sel-f" f 1) (chk "depth-zt-sel" w 1)))
+
+            ;; (c) Stencil & depth-bounds emit guard (depth-va = 0 refused) and combined Z24S8 emit
+            (setf (gfx-ref g depth test) 0 (gfx-ref g depth write) 0
+                  (gfx-ref g depth bounds-test) 1 (gfx-ref g stencil test) 0
+                  (gfx-ref g depth-target format) z24s8-code (gfx-ref g depth-target stencil-format) z24s8-code)
+            (chk "emit-dbounds-no-va" (nv3d-emit-draw g st pb-map 0 #x4000 #x200020000 128 0 0) 0)
+            (setf (gfx-ref g depth bounds-test) 0 (gfx-ref g stencil test) 1)
+            (chk "emit-stencil-no-va" (nv3d-emit-draw g st pb-map 0 #x4000 #x200020000 128 0 0) 0)
+            (let ((pb-len (nv3d-emit-draw g st pb-map 0 #x4000 #x200020000 0 #x300040000 1 0 0)))
+              (chk "pb-stencil-nonzero" (> pb-len 0) t)
+              (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-zt-format))
+                (chk "stencil-zt-fmt-f" f 1)
+                (chk "stencil-zt-fmt" w (hostisa.nvrm:nvrm-3d-b197-word set-zt-format (v :z24s8)))))
+
+            ;; (d) Dynamic blocklinear GOB height (0..5 -> :one-gob..:thirtytwo-gobs, >5 refused)
+            (chk "emit-ct-bh-oob" (nv3d-emit-draw g st pb-map 0 #x4000 #x200020000 0 #x300040000 1 6 0) 0)
+            (chk "emit-zt-bh-oob" (nv3d-emit-draw g st pb-map 0 #x4000 #x200020000 0 #x300040000 1 0 6) 0)
+            (dotimes (bh 6)
+              (let ((pb-len (nv3d-emit-draw g st pb-map 0 #x4000 #x200020000 0 #x300040000 1 bh bh)))
+                (chk "gob-pb-nonzero" (> pb-len 0) t)
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-color-target-memory 0))
+                  (chk "gob-ct-mem-f" f 1)
+                  (chk "gob-ct-mem" w (hostisa.nvrm:nvrm-3d-b197-word set-color-target-memory
+                                        (block-width :one-gob) (block-height bh) (block-depth :one-gob)
+                                        (layout :blocklinear) (third-dimension-control :third-dimension-defines-array-size))))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-zt-block-size))
+                  (chk "gob-zt-blk-f" f 1)
+                  (chk "gob-zt-blk" w (hostisa.nvrm:nvrm-3d-b197-word set-zt-block-size
+                                        (width :one-gob) (height bh) (depth :one-gob))))))
+
+            ;; (e) Indexed draws: U8/U16/U32 acceptance, staging, pushbuffer words, and null/0/bad-type/overflow refusals
+            (setf (gfx-ref g stencil test) 0 (gfx-ref g depth-target format) 0 (gfx-ref g depth-target stencil-format) 0
+                  (gfx-ref g depth-attachment address) 0
+                  (gfx-ref g draw kind) (gfx-code draw-kind indexed)
+                  (gfx-ref g draw first) 1 (gfx-ref g draw count) 3)
+            ;; Null IB -> +nv3d-r-input+
+            (setf (gfx-ref g index address) 0 (gfx-ref g index buffer) 0 (gfx-ref g index offset) 0
+                  (gfx-ref g index size) 12 (gfx-ref g index type) (gfx-code index-type uint32))
+            (chk "refuse-ib-null" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-input+)
+            ;; Zero-size IB -> +nv3d-r-input+
+            (setf (gfx-ref g index address) #x13000 (gfx-ref g index size) 0)
+            (chk "refuse-ib-zero" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-input+)
+            ;; Invalid index type -> +nv3d-r-input+
+            (setf (gfx-ref g index size) 12 (gfx-ref g index type) 99)
+            (chk "refuse-ib-type" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-input+)
+            ;; Overflow IB -> +nv3d-r-space+
+            (setf (gfx-ref g index type) (gfx-code index-type uint32) (gfx-ref g index size) #x10000)
+            (chk "refuse-ib-space" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x4000 #x10000000 0) +nv3d-r-space+)
+            ;; Emit indexed draw with unstaged ib-va = 0 -> refused (0)
+            (setf (nv3ds-ib-va st) 0 (gfx-ref g index size) 12)
+            (chk "emit-ib-no-va" (nv3d-emit-draw g st pb-map 0 #x4000 #x200010000 128 0 0) 0)
+            ;; Valid U8, U16, U32 indexed draws (including primitive restart + buffer/offset fallback for U16)
+            (setf (gfx-ref g primitive restart) 1 (gfx-ref g primitive restart-index) #xFFFF)
+            (dolist (spec (list (list (gfx-code index-type uint8)  4  (hostisa.nvrm:nvrm-3d-b197-word set-index-buffer-e (index-size :one-byte))   0)
+                                (list (gfx-code index-type uint16) 8  (hostisa.nvrm:nvrm-3d-b197-word set-index-buffer-e (index-size :two-bytes))  1)
+                                (list (gfx-code index-type uint32) 12 (hostisa.nvrm:nvrm-3d-b197-word set-index-buffer-e (index-size :four-bytes)) 0)))
+              (destructuring-bind (ity isz exp-e use-buf) spec
+                (setf (gfx-ref g index type) ity (gfx-ref g index size) isz)
+                (if (= use-buf 1)
+                    (setf (gfx-ref g index address) 0 (gfx-ref g index buffer) #x12800 (gfx-ref g index offset) #x800)
+                    (setf (gfx-ref g index address) #x13000 (gfx-ref g index buffer) 0 (gfx-ref g index offset) 0))
+                (chk "ib-accept" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-ok+)
+                (chk "ib-stage"  (nv3d-stage-draw g st stg-map #x10000000 0 #x8000) +nv3d-r-ok+)
+                (chk "ib-va-pos" (> (nv3ds-ib-va st) 0) t)
+                (chk "ib-va-align16" (logand (nv3ds-ib-va st) 15) 0)
+                (let ((pb-len (nv3d-emit-draw g st pb-map 0 #x4000 #x200010000 128 0 0)))
+                  (chk "ib-pb-nonzero" (> pb-len 0) t)
+                  (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-index-buffer-e))
+                    (chk "ib-e-f" f 1) (chk "ib-e" w exp-e))
+                  (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-index-buffer-f))
+                    (chk "ib-f-f" f 1) (chk "ib-f" w 1))
+                  (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method draw-index-buffer))
+                    (chk "ib-draw-f" f 1) (chk "ib-draw" w 3))
+                  (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-da-primitive-restart))
+                    (chk "ib-pr-f" f 1) (chk "ib-pr" w 1))
+                  (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-da-primitive-restart-index))
+                    (chk "ib-pri-f" f 1) (chk "ib-pri" w #xFFFF)))))
+
+            ;; (f) present-sw-gpu-draw hook refusal recording (zero silent drops)
+            (nv3d-reset-refusals)
+            (chk "hook-refuse-ret" (present-sw-gpu-draw g) 0)
+            (chk "hook-refuse-cnt" (aref *nv3d-refusal-counts* +nv3d-r-host+) 1)
+            (nv3d-refusal-status)
 
             (hostisa.nvrm:host-nvrm-unmap stg-map)
             (hostisa.nvrm:host-nvrm-unmap pb-map)))))
