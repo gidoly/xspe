@@ -2146,6 +2146,27 @@ static void dx12_pso_key_from_desc(const D3D12_GRAPHICS_PIPELINE_STATE_DESC *d, 
 	out[len] = L'\0';
 }
 
+static void dx12_cmp_pso_key_from_desc(const D3D12_COMPUTE_PIPELINE_STATE_DESC *d, wchar_t out[24])
+{
+	uint64_t h = 0xCBF29CE484222325ull;
+	uint32_t i;
+	char buf[24];
+	int len;
+	h = dx12_fnv1a(h, &d->NodeMask, sizeof d->NodeMask);
+	h = dx12_fnv1a(h, &d->Flags, sizeof d->Flags);
+	h = dx12_fnv1a(h, &d->CS.BytecodeLength, sizeof d->CS.BytecodeLength);
+	if (d->CS.pShaderBytecode && d->CS.BytecodeLength > 0)
+		h = dx12_fnv1a(h, d->CS.pShaderBytecode, (size_t)d->CS.BytecodeLength);
+	len = snprintf(buf, sizeof buf, "c%016llx", (unsigned long long)h);
+	if (len < 0)
+		len = 0;
+	if (len > 23)
+		len = 23;
+	for (i = 0; i < (uint32_t)len; i++)
+		out[i] = (wchar_t)(unsigned char)buf[i];
+	out[len] = L'\0';
+}
+
 static uint32_t dx12_read_u32_le(const uint8_t *p)
 {
 	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -2652,8 +2673,10 @@ uint64_t CTIL_N(host_dx12_create_compute_pipeline_state)(uint64_t device, uint64
 	ID3D12Device *dev = (ID3D12Device *)(uintptr_t)device;
 	const Dx12ComputePipelineDesc *d = (const Dx12ComputePipelineDesc *)(uintptr_t)p_desc;
 	D3D12_COMPUTE_PIPELINE_STATE_DESC cso;
-	struct dx12_cmp_pso_job job;
-	uint64_t handle = 0;
+	ID3D12PipelineLibrary *lib;
+	ID3D12PipelineState *pso = NULL;
+	HRESULT hr = E_FAIL;
+	wchar_t pso_key[24];
 	void *owned_cs = NULL;
 	if (!dev || !d)
 		return 0;
@@ -2661,17 +2684,33 @@ uint64_t CTIL_N(host_dx12_create_compute_pipeline_state)(uint64_t device, uint64
 	cso.pRootSignature = (ID3D12RootSignature *)(uintptr_t)d->root_signature;
 	cso.CS.pShaderBytecode = dx12_prepare_dxil(d->cs_bytecode, d->cs_size, &owned_cs);
 	cso.CS.BytecodeLength = (SIZE_T)d->cs_size;
-	job.dev = dev;
-	job.desc = &cso;
-	job.pso = NULL;
-	job.hr = E_FAIL;
-	if (dev == CTIL_N(dx12_device) && CTIL_N(dx12_pso_q))
-		(void)async_pso_compile(CTIL_N(dx12_pso_q), dx12_cmp_pso_compile_fn, &job, &handle);
-	else
-		(void)dx12_cmp_pso_compile_fn(&job, &handle);
+	lib = (dev == CTIL_N(dx12_device)) ? CTIL_N(dx12_pso_lib) : NULL;
+	if (lib) {
+		dx12_cmp_pso_key_from_desc(&cso, pso_key);
+		hr = ID3D12PipelineLibrary_LoadComputePipeline(
+			lib, pso_key, &cso, &IID_ID3D12PipelineState, (void **)&pso);
+	}
+	if (FAILED(hr) || !pso) {
+		struct dx12_cmp_pso_job job;
+		uint64_t handle = 0;
+		job.dev = dev;
+		job.desc = &cso;
+		job.pso = NULL;
+		job.hr = E_FAIL;
+		if (dev == CTIL_N(dx12_device) && CTIL_N(dx12_pso_q))
+			(void)async_pso_compile(CTIL_N(dx12_pso_q), dx12_cmp_pso_compile_fn, &job, &handle);
+		else
+			(void)dx12_cmp_pso_compile_fn(&job, &handle);
+		hr = job.hr;
+		pso = job.pso;
+		if (lib && SUCCEEDED(hr) && pso) {
+			if (SUCCEEDED(ID3D12PipelineLibrary_StorePipeline(lib, pso_key, pso)))
+				CTIL_N(dx12_pso_lib_dirty) = 1;
+		}
+	}
 	free(owned_cs);
 	CTIL_N(dx12_poll_debug_messages)("CreateComputePipelineState");
-	return SUCCEEDED(job.hr) ? (uint64_t)(uintptr_t)job.pso : 0;
+	return SUCCEEDED(hr) ? (uint64_t)(uintptr_t)pso : 0;
 }
 
 void CTIL_N(host_dx12_release)(uint64_t obj)
