@@ -58,7 +58,10 @@
                 (type (simple-array (unsigned-byte 64) (,ev-n))
                       *mx-gpuown-evict-gva* *mx-gpuown-evict-span*)
                 (type (simple-array (unsigned-byte 64) (256))
-                      *mx-gpuown-cwb-gva* *mx-gpuown-cwb-span* *mx-gpuown-cwb-pa*)
+                      *mx-gpuown-cwb-gva* *mx-gpuown-cwb-span* *mx-gpuown-cwb-pa*
+                      *mx-gpuown-cwb-win-gva* *mx-gpuown-cwb-win-span*)
+                (type (simple-array (unsigned-byte 64) (64))
+                      *mx-gpuown-land-win-gva* *mx-gpuown-land-win-span*)
                 (type (simple-array (unsigned-byte 64) (128))
                       *mx-gpuown-cwb-run-gva* *mx-gpuown-cwb-run-span* *mx-gpuown-cwb-run-pa*)
                 (type (simple-array (unsigned-byte 32) (128))
@@ -76,6 +79,10 @@
        (defparameter *mx-gpuown-cwb-gva*       (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
        (defparameter *mx-gpuown-cwb-span*      (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
        (defparameter *mx-gpuown-cwb-pa*        (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+       (defparameter *mx-gpuown-cwb-win-gva*   (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+       (defparameter *mx-gpuown-cwb-win-span*  (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+       (defparameter *mx-gpuown-land-win-gva*  (make-array 64  :element-type '(unsigned-byte 64) :initial-element 0))
+       (defparameter *mx-gpuown-land-win-span* (make-array 64  :element-type '(unsigned-byte 64) :initial-element 0))
        (defparameter *mx-gpuown-cwb-run-gva*   (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
        (defparameter *mx-gpuown-cwb-run-span*  (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
        (defparameter *mx-gpuown-cwb-run-pa*    (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -111,6 +118,18 @@
 (defparameter *mx-gpuown-cwb-fail-cap* 0)
 (defparameter *mx-gpuown-cwb-fail-guard* 0)
 (defparameter *mx-gpuown-cwb-fail-disabled* 0)
+;; Per-frame CWB fault counter and batch-drain state (reset on present via mx-gpuown-on-present).
+(declaim (type (unsigned-byte 32) *mx-gpuown-cwb-faults-this-frame* *mx-gpuown-land-win-n*)
+         (type (unsigned-byte 8) *mx-gpuown-cwb-batch-drain* *mx-gpuown-land-hit-cwb*))
+(defparameter *mx-gpuown-cwb-faults-this-frame* 0)
+(defparameter *mx-gpuown-cwb-batch-drain* 0)
+(defparameter *mx-gpuown-land-hit-cwb* 0)
+(defparameter *mx-gpuown-land-win-n* 0)
+
+(defun mx-gpuown-on-present ()
+  "Reset per-frame CWB burst-fault counter on present."
+  (setq *mx-gpuown-cwb-faults-this-frame* 0)
+  nil)
 
 (defun mx-gpuown-cwb-fail-reset ()
   "Reset CWB arm rejection diagnostic counters."
@@ -285,7 +304,9 @@ Coalesces contiguous untrapped page runs into a single host-wmem-guard call."
               (core:rtcache-set-owned present:*rtcache* slot 0))
             (setf (aref *mx-gpuown-cwb-gva* cwb-idx) 0
                   (aref *mx-gpuown-cwb-span* cwb-idx) 0
-                  (aref *mx-gpuown-cwb-pa* cwb-idx) 0)))))
+                  (aref *mx-gpuown-cwb-pa* cwb-idx) 0
+                  (aref *mx-gpuown-cwb-win-gva* cwb-idx) 0
+                  (aref *mx-gpuown-cwb-win-span* cwb-idx) 0)))))
   nil)
 
 (defun mx-gpuown-prep-push-pa (pa span nq)
@@ -410,7 +431,9 @@ sibling owners (slot, gva, span) into *MX-GPUOWN-PREP-SIB-* starting at NSIB -> 
                                          (setq nq (mx-gpuown-prep-push-pa spa sspan nq)))
                                        (setf (aref *mx-gpuown-cwb-gva* cwb-sib) 0
                                              (aref *mx-gpuown-cwb-span* cwb-sib) 0
-                                             (aref *mx-gpuown-cwb-pa* cwb-sib) 0)
+                                             (aref *mx-gpuown-cwb-pa* cwb-sib) 0
+                                             (aref *mx-gpuown-cwb-win-gva* cwb-sib) 0
+                                             (aref *mx-gpuown-cwb-win-span* cwb-sib) 0)
                                        (when (and (/= sib slot) (> sgva 0) (> sspan 0) (< nsib core:+gpuown-max+))
                                          (setf (aref *mx-gpuown-prep-sib-slot* nsib) sib
                                                (aref *mx-gpuown-prep-sib-gva* nsib) sgva
@@ -592,12 +615,12 @@ Returns 1 if SLOT is now GPU-owned (caller may skip eager writeback), else 0."
           1
           0))))
 
-(defun mx-gpuown-cwb-try-arm-run (arm-gva arm-span arm-pa allow-merge)
+(defun mx-gpuown-cwb-try-arm-run (arm-gva arm-span arm-pa allow-merge &optional (win-gva arm-gva) (win-span arm-span))
   "Arm a single contiguous physical run [ARM-GVA, ARM-GVA + ARM-SPAN) -> ARM-PA in core:*gpuown*.
 When ALLOW-MERGE is 1, adjacent contiguous CWB slots may coalesce; when 0 (multi-run arming),
 existing slots are never mutated so rollback is strictly atomic.
 Returns (values ok new-slot), where NEW-SLOT is the newly allocated CWB slot index or +MX-GPUOWN-CWB-CAP+."
-  (declare (type (unsigned-byte 64) arm-gva arm-span arm-pa) (type (unsigned-byte 8) allow-merge))
+  (declare (type (unsigned-byte 64) arm-gva arm-span arm-pa win-gva win-span) (type (unsigned-byte 8) allow-merge))
   (let ((free +mx-gpuown-cwb-cap+)
         (merge +mx-gpuown-cwb-cap+)
         (o core:*gpuown*))
@@ -676,7 +699,9 @@ Returns (values ok new-slot), where NEW-SLOT is the newly allocated CWB slot ind
             (mx-gpuown-clear-overlapping-rts ndisp))
           (setf (aref *mx-gpuown-cwb-gva* merge) m-gva
                 (aref *mx-gpuown-cwb-span* merge) m-span
-                (aref *mx-gpuown-cwb-pa* merge) m-pa)
+                (aref *mx-gpuown-cwb-pa* merge) m-pa
+                (aref *mx-gpuown-cwb-win-gva* merge) m-gva
+                (aref *mx-gpuown-cwb-win-span* merge) m-span)
           (return-from mx-gpuown-cwb-try-arm-run (values 1 +mx-gpuown-cwb-cap+)))))
     (when (= free +mx-gpuown-cwb-cap+)
       (setq *mx-gpuown-cwb-fail-cap* (wrap 64 (+ *mx-gpuown-cwb-fail-cap* 1)))
@@ -694,7 +719,9 @@ Returns (values ok new-slot), where NEW-SLOT is the newly allocated CWB slot ind
       (mx-gpuown-clear-overlapping-rts ndisp))
     (setf (aref *mx-gpuown-cwb-gva* free) arm-gva
           (aref *mx-gpuown-cwb-span* free) arm-span
-          (aref *mx-gpuown-cwb-pa* free) arm-pa)
+          (aref *mx-gpuown-cwb-pa* free) arm-pa
+          (aref *mx-gpuown-cwb-win-gva* free) win-gva
+          (aref *mx-gpuown-cwb-win-span* free) win-span)
     (values 1 free)))
 
 (defun mx-gpuown-cwb-try-arm (gva span)
@@ -920,7 +947,9 @@ contiguous runs) for non-contiguous virtual-mapped GMMU spans. Returns 1 if full
                 (mx-gpuown-clear-overlapping-rts ndisp))
               (setf (aref *mx-gpuown-cwb-gva* cnext) rg
                     (aref *mx-gpuown-cwb-span* cnext) rs
-                    (aref *mx-gpuown-cwb-pa* cnext) rp)
+                    (aref *mx-gpuown-cwb-pa* cnext) rp
+                    (aref *mx-gpuown-cwb-win-gva* cnext) gva
+                    (aref *mx-gpuown-cwb-win-span* cnext) span)
               (setq cnext (+ cnext 1)))))))))
 
 (defun mx-gpuown-cwb-release-all ()
@@ -932,7 +961,9 @@ contiguous runs) for non-contiguous virtual-mapped GMMU spans. Returns 1 if full
   (dotimes (c +mx-gpuown-cwb-cap+)
     (setf (aref *mx-gpuown-cwb-gva* c) 0
           (aref *mx-gpuown-cwb-span* c) 0
-          (aref *mx-gpuown-cwb-pa* c) 0))
+          (aref *mx-gpuown-cwb-pa* c) 0
+          (aref *mx-gpuown-cwb-win-gva* c) 0
+          (aref *mx-gpuown-cwb-win-span* c) 0))
   nil)
 
 (defun mx-gpuown-cwb-release-range (gva bytes &optional (for-wmem-write 1))
@@ -993,7 +1024,11 @@ contiguous runs) for non-contiguous virtual-mapped GMMU spans. Returns 1 if full
   (dotimes (c +mx-gpuown-cwb-cap+)
     (setf (aref *mx-gpuown-cwb-gva* c) 0
           (aref *mx-gpuown-cwb-span* c) 0
-          (aref *mx-gpuown-cwb-pa* c) 0))
+          (aref *mx-gpuown-cwb-pa* c) 0
+          (aref *mx-gpuown-cwb-win-gva* c) 0
+          (aref *mx-gpuown-cwb-win-span* c) 0))
+  (setq *mx-gpuown-cwb-faults-this-frame* 0
+        *mx-gpuown-cwb-batch-drain* 0)
   nil)
 
 (defun mx-gpuown-touch-pa-run (pa len is-write)
@@ -1020,7 +1055,9 @@ contiguous runs) for non-contiguous virtual-mapped GMMU spans. Returns 1 if full
                    (declare (type (unsigned-byte 32) c))
                    (setf (aref *mx-gpuown-cwb-gva* c) 0
                          (aref *mx-gpuown-cwb-span* c) 0
-                         (aref *mx-gpuown-cwb-pa* c) 0)))))))
+                         (aref *mx-gpuown-cwb-pa* c) 0
+                         (aref *mx-gpuown-cwb-win-gva* c) 0
+                         (aref *mx-gpuown-cwb-win-span* c) 0)))))))
         (dotimes (i lc)
           (mx-gpuown-unguard-span (aref (core:go-land-base o) i)
                                   (aref (core:go-land-size o) i))))))
@@ -1255,6 +1292,20 @@ clear is scissored/masked/partial."
                          ,flush-range-form)))))))))
        nil)))
 
+(defun mx-gpuown-land-record-win (wgva wspan)
+  "Deduplicated append of parent CWB window [WGVA, WGVA + WSPAN) into *MX-GPUOWN-LAND-WIN-*."
+  (declare (type (unsigned-byte 64) wgva wspan))
+  (when (and (> wgva 0) (> wspan 0))
+    (dotimes (i *mx-gpuown-land-win-n*)
+      (when (and (= (aref *mx-gpuown-land-win-gva* i) wgva)
+                 (= (aref *mx-gpuown-land-win-span* i) wspan))
+        (return-from mx-gpuown-land-record-win nil)))
+    (when (< *mx-gpuown-land-win-n* 64)
+      (setf (aref *mx-gpuown-land-win-gva* *mx-gpuown-land-win-n*) wgva
+            (aref *mx-gpuown-land-win-span* *mx-gpuown-land-win-n*) wspan
+            *mx-gpuown-land-win-n* (+ *mx-gpuown-land-win-n* 1))))
+  nil)
+
 (defun mx-gpuown-collect-landed (o lc nsnap)
   "Append LC landed entries from core:*gpuown* O into snapshot arrays starting at NSNAP -> new NSNAP.
 Also appends any split owner's full saved [PA, PA + SPAN) so all remaining pieces and intervening
@@ -1283,15 +1334,24 @@ owners are landed and unguarded before mx-before-read."
              (core:rtcache-set-owned present:*rtcache* slot 0))
             ((and (>= slot +mx-gpuown-cwb-base+)
                   (< (- slot +mx-gpuown-cwb-base+) +mx-gpuown-cwb-cap+))
-             (let ((c (- slot +mx-gpuown-cwb-base+)))
-               (declare (type (unsigned-byte 32) c))
-               (setq gva (aref *mx-gpuown-cwb-gva* c)
-                     span (aref *mx-gpuown-cwb-span* c)
-                     saved-pa (aref *mx-gpuown-cwb-pa* c)
-                     saved-span (aref *mx-gpuown-cwb-span* c))
+             (let* ((c (- slot +mx-gpuown-cwb-base+))
+                    (cgva (aref *mx-gpuown-cwb-gva* c))
+                    (cspan (aref *mx-gpuown-cwb-span* c))
+                    (wgva (aref *mx-gpuown-cwb-win-gva* c))
+                    (wspan (aref *mx-gpuown-cwb-win-span* c)))
+               (declare (type (unsigned-byte 32) c)
+                        (type (unsigned-byte 64) cgva cspan wgva wspan))
+               (setq saved-pa (aref *mx-gpuown-cwb-pa* c)
+                     saved-span cspan
+                     *mx-gpuown-land-hit-cwb* 1)
+               (when (or (= wgva 0) (= wspan 0))
+                 (setq wgva cgva wspan cspan))
+               (mx-gpuown-land-record-win wgva wspan)
                (setf (aref *mx-gpuown-cwb-gva* c) 0
                      (aref *mx-gpuown-cwb-span* c) 0
-                     (aref *mx-gpuown-cwb-pa* c) 0))))))
+                     (aref *mx-gpuown-cwb-pa* c) 0
+                     (aref *mx-gpuown-cwb-win-gva* c) 0
+                     (aref *mx-gpuown-cwb-win-span* c) 0))))))
       (when (< nsnap core:+gpuown-max+)
         (setf (aref *mx-gpuown-snap-base* nsnap) lb
               (aref *mx-gpuown-snap-size* nsnap) ls
@@ -1309,9 +1369,13 @@ owners are landed and unguarded before mx-before-read."
 
 (defun mx-gpuown-land (pa &optional (is-write 0))
   "Handle a CPU wide-memory landing at PA: transitively land all owners overlapping every host page
-of every landed owner's full span, unguard all landed pages, then force writeback from the snapshot.
+of every landed owner's full span, cool all sibling runs of any landed multi-run CWB window via
+core:gpuown-touch, batch-drain remaining CWB slots on >=2 CWB faults in one frame, unguard all
+landed pages, then force writeback from the snapshot.
 Returns 1 if at least one owned entry overlapped PA, else 0."
   (declare (type (unsigned-byte 64) pa) (type (unsigned-byte 32) is-write))
+  (setq *mx-gpuown-land-hit-cwb* 0
+        *mx-gpuown-land-win-n* 0)
   (let* ((o core:*gpuown*)
          (lc (core:gpuown-touch o pa 1 is-write)))
     (declare (type core:gpuown o) (type (unsigned-byte 32) lc))
@@ -1320,27 +1384,72 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
     (let* ((ps (mx-gpuown-page-size))
            (pmask (logxor #xFFFFFFFFFFFFFFFF (- ps 1)))
            (nsnap (mx-gpuown-collect-landed o lc 0))
-           (idx 0))
-      (declare (type (unsigned-byte 64) ps pmask) (type (unsigned-byte 32) nsnap idx))
-      ;; Transitively land every host page in [pg-start, pg-end) of every landed owner's full span.
-      (loop while (< idx nsnap) do
-        (let ((lb (aref *mx-gpuown-snap-base* idx))
-              (ls (aref *mx-gpuown-snap-size* idx)))
-          (declare (type (unsigned-byte 64) lb ls))
-          (when (> ls 0)
-            (let* ((pg-start (logand lb pmask))
-                   (pg-end (logand (wrap 64 (+ lb ls (- ps 1))) pmask))
-                   (pg pg-start))
-              (declare (type (unsigned-byte 64) pg-start pg-end pg))
-              (when (> pg-end pg-start)
-                (loop while (< pg pg-end) do
-                  (when (/= (core:gpuown-trapped-p o pg ps) 0)
-                    (let ((lc2 (core:gpuown-touch o pg ps is-write)))
-                      (declare (type (unsigned-byte 32) lc2))
-                      (when (> lc2 0)
-                        (setq nsnap (mx-gpuown-collect-landed o lc2 nsnap)))))
-                  (setq pg (wrap 64 (+ pg ps))))))))
-        (setq idx (+ idx 1)))
+           (idx 0)
+           (win-idx 0)
+           (batch-drain 0))
+      (declare (type (unsigned-byte 64) ps pmask)
+               (type (unsigned-byte 32) nsnap idx win-idx)
+               (type (unsigned-byte 8) batch-drain))
+      ;; Transitively land sibling runs of any landed multi-run CWB window (via core:gpuown-touch so
+      ;; the entire parent window enters cooldown together) and every host page of every landed span.
+      (loop while (or (< win-idx *mx-gpuown-land-win-n*) (< idx nsnap)) do
+        (loop while (< win-idx *mx-gpuown-land-win-n*) do
+          (let ((wgva (aref *mx-gpuown-land-win-gva* win-idx))
+                (wspan (aref *mx-gpuown-land-win-span* win-idx)))
+            (declare (type (unsigned-byte 64) wgva wspan))
+            (setq win-idx (+ win-idx 1))
+            (dotimes (c +mx-gpuown-cwb-cap+)
+              (let ((cpa (aref *mx-gpuown-cwb-pa* c)))
+                (declare (type (unsigned-byte 64) cpa))
+                (when (and (> cpa 0)
+                           (= (aref *mx-gpuown-cwb-win-gva* c) wgva)
+                           (= (aref *mx-gpuown-cwb-win-span* c) wspan))
+                  (let* ((cspan (aref *mx-gpuown-cwb-span* c))
+                         (lc-sib (core:gpuown-touch o cpa cspan is-write)))
+                    (declare (type (unsigned-byte 64) cspan) (type (unsigned-byte 32) lc-sib))
+                    (when (> lc-sib 0)
+                      (setq nsnap (mx-gpuown-collect-landed o lc-sib nsnap)))))))))
+        (loop while (< idx nsnap) do
+          (let ((lb (aref *mx-gpuown-snap-base* idx))
+                (ls (aref *mx-gpuown-snap-size* idx)))
+            (declare (type (unsigned-byte 64) lb ls))
+            (when (> ls 0)
+              (let* ((pg-start (logand lb pmask))
+                     (pg-end (logand (wrap 64 (+ lb ls (- ps 1))) pmask))
+                     (pg pg-start))
+                (declare (type (unsigned-byte 64) pg-start pg-end pg))
+                (when (> pg-end pg-start)
+                  (loop while (< pg pg-end) do
+                    (when (/= (core:gpuown-trapped-p o pg ps) 0)
+                      (let ((lc2 (core:gpuown-touch o pg ps is-write)))
+                        (declare (type (unsigned-byte 32) lc2))
+                        (when (> lc2 0)
+                          (setq nsnap (mx-gpuown-collect-landed o lc2 nsnap)))))
+                    (setq pg (wrap 64 (+ pg ps))))))))
+          (setq idx (+ idx 1))))
+      ;; Burst-fault batch-drain guard: on >=2 CWB faults in one frame, release all remaining
+      ;; currently armed CWB slots without poisoning their cooldowns and drain in 1 flush.
+      (when (/= *mx-gpuown-land-hit-cwb* 0)
+        (setq *mx-gpuown-cwb-faults-this-frame* (+ *mx-gpuown-cwb-faults-this-frame* 1))
+        (when (>= *mx-gpuown-cwb-faults-this-frame* 2)
+          (setq batch-drain 1)
+          (dotimes (c +mx-gpuown-cwb-cap+)
+            (let ((cpa (aref *mx-gpuown-cwb-pa* c))
+                  (cspan (aref *mx-gpuown-cwb-span* c)))
+              (declare (type (unsigned-byte 64) cpa cspan))
+              (when (> cpa 0)
+                (core:gpuown-release o (+ +mx-gpuown-cwb-base+ c))
+                (setf (aref *mx-gpuown-cwb-gva* c) 0
+                      (aref *mx-gpuown-cwb-span* c) 0
+                      (aref *mx-gpuown-cwb-pa* c) 0
+                      (aref *mx-gpuown-cwb-win-gva* c) 0
+                      (aref *mx-gpuown-cwb-win-span* c) 0)
+                (when (< nsnap core:+gpuown-max+)
+                  (setf (aref *mx-gpuown-snap-base* nsnap) cpa
+                        (aref *mx-gpuown-snap-size* nsnap) cspan
+                        (aref *mx-gpuown-snap-gva* nsnap) 0
+                        (aref *mx-gpuown-snap-span* nsnap) 0)
+                  (setq nsnap (+ nsnap 1))))))))
       ;; Unguard all landed spans (now guaranteed untrapped) before calling mx-before-read.
       (dotimes (i nsnap)
         (let ((sb (aref *mx-gpuown-snap-base* i))
@@ -1353,7 +1462,17 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
               (span (aref *mx-gpuown-snap-span* i)))
           (declare (type (unsigned-byte 64) gva span))
           (when (and (> gva 0) (> span 0))
-            (mx-before-read gva span)))))
+            (mx-before-read gva span))))
+      (when (> *mx-gpuown-land-win-n* 0)
+        (if (/= batch-drain 0)
+            (progn
+              (setq *mx-gpuown-cwb-batch-drain* 1)
+              (mx-before-read (aref *mx-gpuown-land-win-gva* 0)
+                              (aref *mx-gpuown-land-win-span* 0))
+              (setq *mx-gpuown-cwb-batch-drain* 0))
+            (dotimes (wi *mx-gpuown-land-win-n*)
+              (mx-before-read (aref *mx-gpuown-land-win-gva* wi)
+                              (aref *mx-gpuown-land-win-span* wi))))))
     1))
 
 (declaim (notinline mx-gpuown-land mx-gpuown-mbox-drain))
@@ -1812,7 +1931,7 @@ Returns the number of targets synchronized."
 (defvar *mx-coal-skip-a* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
 (defvar *mx-coal-skip-e* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
 
-(defmacro mx-flush-comp-wb-and-rts-body (p &key enqueue-win-wb fallback-comp-wb flush-wait
+(defmacro mx-flush-comp-wb-and-rts-body (p &key enqueue-win-wb fallback-comp-wb non-resident-comp-wb flush-wait
                                                 flushing-var comp-wb-to-wmem
                                                 bpp-form hbpp-form xfm-form
                                                 get-fn pixel-unpack-form after-rt-form
@@ -1827,9 +1946,10 @@ Returns the number of targets synchronized."
    Caller-visible bindings (FMT-SYM, SLOT-SYM, BPP-SYM, HBPP-SYM, XFM-SYM, GVA-SYM, SPAN-SYM,
    DST-SYM, SRC-SYM) are parameterized so callers in other packages (e.g. :mxdx12) never capture
    unexported :dev.gpu.nvgpu symbols.
-   Enforces all guardrails: active gpuown owners/trapping abort RT coalescing, compute-wb overlap
-   aborts RT coalescing, split overlap between coalesced and uncoalesced dirty RTs aborts RT
-   coalescing, and RTs are enqueued via PRESENT-READ-RECT-ENQUEUE-ACTIVE (never PRESENT-FRAME)."
+   Enforces all guardrails: active gpuown owners/trapping abort RT coalescing (routing directly to
+   NON-RESIDENT-COMP-WB without an empty-coalesce read-flush-wait), compute-wb overlap aborts RT
+   coalescing, split overlap between coalesced and uncoalesced dirty RTs aborts RT coalescing, and
+   RTs are enqueued via PRESENT-READ-RECT-ENQUEUE-ACTIVE (never PRESENT-FRAME)."
   (let ((blk (gensym "COAL")) (n (gensym "N")) (marked (gensym "MARKED"))
         (lo (gensym "LO")) (wb-tail (gensym "TAIL"))
         (rc (gensym "RC")) (can-coal (gensym "CAN"))
@@ -1840,6 +1960,12 @@ Returns the number of targets synchronized."
          (declare (type (unsigned-byte 32) ,n))
          (when (or (= (present:pr-open ,p) 0) (= ,n 0))
            (return-from ,blk nil))
+         ,@(when non-resident-comp-wb
+             `((when (or (= (present:rtcache-dirty-p) 0)
+                         (/= (core:go-owners-active core:*gpuown*) 0)
+                         (/= dev.gpu.nvgpu::*mx-gpuown-trap-enabled* 0))
+                 ,non-resident-comp-wb
+                 (return-from ,blk nil))))
          (present:gfx-win-wb-mark-clear)
          (let ((,marked 0))
            (declare (type (unsigned-byte 32) ,marked))

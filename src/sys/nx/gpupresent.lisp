@@ -613,9 +613,12 @@
   (declare (type (unsigned-byte 64) gva bytes))
   (when (/= (dev.gpu.nvgpu:mx-zpass-pending-overlaps-p gva bytes) 0)
     (dev.gpu.nvgpu:mx-zpass-flush))
-  (when (and (= *mx-dx12-flushing-comp-wb* 0)
-             present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
-    (mx-dx12-flush-comp-wb-range present:*present* gva bytes 11))
+  (when (and (= *mx-dx12-flushing-comp-wb* 0) present:*present*)
+    (cond
+      ((and (/= dev.gpu.nvgpu::*mx-gpuown-cwb-batch-drain* 0) (> (present:gfx-win-wb-count) 0))
+       (mx-dx12-flush-comp-wb present:*present* 11))
+      ((and (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
+       (mx-dx12-flush-comp-wb-range present:*present* gva bytes 11))))
   (mx-dx12-sync-rt-before-read gva bytes)
   nil)
 (defun mx-dx12-flush-comp-wb-and-rts (p &optional (caller 10))
@@ -625,6 +628,7 @@
   (dev.gpu.nvgpu::mx-flush-comp-wb-and-rts-body p
     :enqueue-win-wb present:present-dx12-enqueue-win-wb-marked
     :fallback-comp-wb (mx-dx12-flush-comp-wb p caller)
+    :non-resident-comp-wb (mx-dx12-flush-comp-wb-non-resident p caller)
     :flush-wait (progn (present:present-flush p)
                        (present:present-wait caller))
     :flushing-var *mx-dx12-flushing-comp-wb*
@@ -1996,6 +2000,7 @@
 (defun mx-show (gva width height &optional (flip-v 0))
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height flip-v) (ignorable width height))
   (core:gpuown-advance-present core:*gpuown*)
+  (mx-gpuown-on-present)
   (present:present-dx12gfx-bump-sync)
   (present:present-dx12gfx-show gva present:*dx12gfx* flip-v))
 

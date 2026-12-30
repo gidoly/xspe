@@ -598,9 +598,12 @@
   (declare (type (unsigned-byte 64) gva bytes))
   (when (/= (mx-zpass-pending-overlaps-p gva bytes) 0)
     (mx-zpass-flush))
-  (when (and (= *mx-vk-flushing-comp-wb* 0)
-             present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
-    (mx-vk-flush-comp-wb-range present:*present* gva bytes))
+  (when (and (= *mx-vk-flushing-comp-wb* 0) present:*present*)
+    (cond
+      ((and (/= *mx-gpuown-cwb-batch-drain* 0) (> (present:gfx-win-wb-count) 0))
+       (mx-vk-flush-comp-wb present:*present*))
+      ((and (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
+       (mx-vk-flush-comp-wb-range present:*present* gva bytes))))
   (mx-vk-sync-rt-before-read gva bytes)
   nil)
 
@@ -613,6 +616,7 @@
   (mx-flush-comp-wb-and-rts-body p
     :enqueue-win-wb present:present-vk-enqueue-win-wb-marked
     :fallback-comp-wb (mx-vk-flush-comp-wb p)
+    :non-resident-comp-wb (mx-vk-flush-comp-wb-non-resident p)
     :flush-wait (progn (present:present-read-flush-wait p)
                        (setq present::*present-vk-flushing-wb* 0))
     :flushing-var *mx-vk-flushing-comp-wb*
@@ -2530,6 +2534,7 @@
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height flip-v))
   (core:gpuuma-advance-present core:*gpuuma*)
   (core:gpuown-advance-present core:*gpuown*)
+  (mx-gpuown-on-present)
   (present:present-show-target present:*present* gva width height flip-v))
 
 (defun mx-vk-target-for-cpu (p cpu-addr width height)

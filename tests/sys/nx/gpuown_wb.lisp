@@ -1043,7 +1043,75 @@
                  :addr-sym fa :span-sym fs
                  :flush-range-form (when (and (> fa 0) (> fs 0)) (setq flush-waits (+ flush-waits 1))))
                (unless (and (= wb-cnt 1) (= flush-waits 1))
-                 (error "nx_gpuown_wb: (m5) depth-only clear on D24S8 did not fall back wb=~D waits=~D" wb-cnt flush-waits)))))
+                 (error "nx_gpuown_wb: (m5) depth-only clear on D24S8 did not fall back wb=~D waits=~D" wb-cnt flush-waits))))
+           ;; (n) Slice B: whole-window cooldown on multi-run CWB fault + burst-fault batch-drain guard
+           ;; (n1) Multi-run CWB fault on run 0 cools ALL sibling runs of parent window via core:gpuown-touch
+           ;;      and flushes parent [win-gva, win-span) once; re-arm on run 1 returns 0 during cooldown.
+           (mx-gpuown-release-all)
+           (core:gpuown-reset core:*gpuown*)
+           (mx-gpuown-on-present)
+           (unless (= (mx-gpuown-cwb-try-arm #x50000000 #x3000) 1)
+             (error "nx_gpuown_wb: (n1) 3-run CWB arm failed"))
+           (let ((wb0 *test-wb-calls*))
+             (unless (= (mx-gpuown-land #x210000100 0) 1)
+               (error "nx_gpuown_wb: (n1) mx-gpuown-land on run 0 returned 0"))
+             (unless (and (= (- *test-wb-calls* wb0) 1)
+                          (= *test-wb-gva* #x50000000)
+                          (= *test-wb-span* #x3000)
+                          (= (core:go-owners-active core:*gpuown*) 0)
+                          (= (core:gpuown-granule-cooldown-p core:*gpuown* #x210000000 #x1000) 1)
+                          (= (core:gpuown-granule-cooldown-p core:*gpuown* #x220000000 #x1000) 1)
+                          (= (core:gpuown-granule-cooldown-p core:*gpuown* #x230000000 #x1000) 1)
+                          (= (mx-gpuown-cwb-try-arm #x50001000 #x1000) 0))
+               (error "nx_gpuown_wb: (n1) multi-run CWB fault did not cool all sibling runs / flush parent once (wb=~D gva=#x~X span=#x~X cool=(~D ~D ~D))"
+                      (- *test-wb-calls* wb0) *test-wb-gva* *test-wb-span*
+                      (core:gpuown-granule-cooldown-p core:*gpuown* #x210000000 #x1000)
+                      (core:gpuown-granule-cooldown-p core:*gpuown* #x220000000 #x1000)
+                      (core:gpuown-granule-cooldown-p core:*gpuown* #x230000000 #x1000))))
+           ;; (n2) Burst-fault batch-drain guard: >=2 CWB faults in one frame batch-drains all remaining
+           ;;      armed CWB slots in 1 flush without poisoning innocent windows' cooldowns.
+           (mx-gpuown-release-all)
+           (core:gpuown-reset core:*gpuown*)
+           (mx-gpuown-on-present)
+           (unless (and (= (mx-gpuown-cwb-try-arm #x50000000 #x3000) 1)
+                        (= (mx-gpuown-cwb-try-arm #x51000000 #x2000) 1)
+                        (= (mx-gpuown-cwb-try-arm #x54000000 #x4000) 1))
+             (error "nx_gpuown_wb: (n2) seeding 3 CWB windows failed"))
+           ;; Fault #1 on window A: drains only A; B and C remain armed
+           (let ((wb1 *test-wb-calls*))
+             (mx-gpuown-land #x210000100 0)
+             (unless (and (= (- *test-wb-calls* wb1) 1)
+                          (= *mx-gpuown-cwb-faults-this-frame* 1)
+                          (< (core:gpuown-lookup core:*gpuown* #x240000000 #x1000) core:+gpuown-max+)
+                          (< (core:gpuown-lookup core:*gpuown* #x280000000 #x1000) core:+gpuown-max+))
+               (error "nx_gpuown_wb: (n2) fault #1 unexpectedly drained sibling windows")))
+           ;; Fault #2 on window B: >=2 faults triggers batch-drain of C in 1 flush; B cooled, C not poisoned
+           (let ((wb2 *test-wb-calls*)
+                 (saw-batch 0)
+                 (orig-br (symbol-function 'mx-before-read)))
+             (unwind-protect
+                  (progn
+                    (setf (symbol-function 'mx-before-read)
+                          (lambda (g s)
+                            (when (/= *mx-gpuown-cwb-batch-drain* 0)
+                              (setq saw-batch (+ saw-batch 1)))
+                            (funcall orig-br g s)))
+                    (mx-gpuown-land #x240000100 0))
+               (setf (symbol-function 'mx-before-read) orig-br))
+             (unless (and (= (- *test-wb-calls* wb2) 1)
+                          (= saw-batch 1)
+                          (= *mx-gpuown-cwb-faults-this-frame* 2)
+                          (= *mx-gpuown-cwb-batch-drain* 0)
+                          (= (core:go-owners-active core:*gpuown*) 0)
+                          (= (core:gpuown-granule-cooldown-p core:*gpuown* #x240000000 #x1000) 1)
+                          (= (core:gpuown-granule-cooldown-p core:*gpuown* #x280000000 #x1000) 0))
+               (error "nx_gpuown_wb: (n2) burst-fault batch-drain mismatch wb=~D batch=~D own=~D coolB=~D coolC=~D"
+                      (- *test-wb-calls* wb2) saw-batch (core:go-owners-active core:*gpuown*)
+                      (core:gpuown-granule-cooldown-p core:*gpuown* #x240000000 #x1000)
+                      (core:gpuown-granule-cooldown-p core:*gpuown* #x280000000 #x1000))))
+           (mx-gpuown-on-present)
+           (unless (= *mx-gpuown-cwb-faults-this-frame* 0)
+             (error "nx_gpuown_wb: (n2) mx-gpuown-on-present did not reset fault counter")))
       (setf (symbol-function 'gmmu-translate) orig-tr
             (symbol-function 'core:host-wmem-guard) orig-guard
             *mx-gpuown-trap-enabled* orig-trap
