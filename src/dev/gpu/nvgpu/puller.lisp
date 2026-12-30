@@ -246,7 +246,7 @@
                  (run (gmmu-translate-run cur rem))
                  (rpa (ldb (byte 39 0) run))
                  (rlen (ldb (byte 64 64) run))
-                 (step (if (> rlen 0) (min rlen rem) (min #x1000 rem))))
+                 (step (if (> rlen 0) (min rlen rem) (min (- #x1000 (logand cur #xFFF)) rem))))
             (declare (type (unsigned-byte 64) rem rpa rlen step) (type (unsigned-byte 128) run))
             (when (> rpa 0)
               (mx-sem-shadow-invalidate-pa-range rpa step))
