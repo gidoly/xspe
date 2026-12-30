@@ -169,6 +169,8 @@ void CTIL_N(main)(void)
 	{
 		uint32_t src_rt, src_8b, dst_3d, dst_3d_srgb;
 		CHECK(vkp_uncomp_bpp((uint32_t)VK_FORMAT_R8_UNORM) == 1u);
+		CHECK(vkp_uncomp_bpp((uint32_t)VK_FORMAT_R4G4B4A4_UNORM_PACK16) == 2u);
+		CHECK(vkp_uncomp_bpp((uint32_t)VK_FORMAT_B4G4R4A4_UNORM_PACK16) == 2u);
 		CHECK(vkp_uncomp_bpp((uint32_t)VK_FORMAT_R16_SFLOAT) == 2u);
 		CHECK(vkp_uncomp_bpp((uint32_t)VK_FORMAT_R8G8B8A8_UNORM) == 4u);
 		CHECK(vkp_uncomp_bpp((uint32_t)VK_FORMAT_R8G8B8A8_SRGB) == 4u);

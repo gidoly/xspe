@@ -7409,7 +7409,7 @@ static uint32_t vkp_uncomp_bpp(uint32_t fmt)
 {
 	/* Uncompressed Vulkan color formats only (depth/stencil 124..130 and compressed 131+ return 0). */
 	if (fmt >= 9u && fmt <= 15u) return 1u;             /* R8 UNORM..SRGB */
-	if ((fmt >= 4u && fmt <= 8u) ||                     /* R4G4B4A4/B4G4R4A4/R5G6B5/B5G6R5/R5G5B5A1 */
+	if ((fmt >= 2u && fmt <= 8u) ||                     /* R4G4B4A4/B4G4R4A4/R5G6B5/B5G6R5/R5G5B5A1 */
 	    (fmt >= 16u && fmt <= 22u) ||                   /* R8G8 UNORM..SRGB */
 	    (fmt >= 70u && fmt <= 76u))                     /* R16 UNORM..SFLOAT */
 		return 2u;
