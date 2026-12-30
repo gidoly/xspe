@@ -558,7 +558,7 @@
   (present:present-cbuf-invalidate-range gva bytes)
   (mx-bump-cb-mem-gen)
   (gfx-so-invalidate-range gva bytes)
-  (mx-gpuown-touch-range gva bytes 1)
+  (mx-gpuown-invalidate-range gva bytes)
   (when (/= (mx-rt-bloom-hit-p gva bytes) 0)
     (mx-bump-rt-gen)
     (present:present-invalidate-targets present:*present* gva bytes present:present-tex-views-drop))
@@ -1880,6 +1880,9 @@
   (declare (type present:present p) (type (unsigned-byte 32) ch))
   (let* ((gfx *mx-gfx*) (zt-ms (mx-depth-samples ch gfx)))
     (declare (type (unsigned-byte 32) zt-ms))
+    (mx-reconcile-comp-wb-for-clear gfx
+      :addr-sym addr :span-sym span
+      :flush-range-form (mx-vk-flush-comp-wb-range p addr span))
     (present:present-clear p gfx)
     (mx-vk-note-target-writes p 1)
     (present:present-cov-clear-ms-depth p gfx zt-ms))
@@ -2763,7 +2766,7 @@
         (present:present-wpg-mark-range dst dst-span)
         (mx-bump-cb-mem-gen)
         (gfx-so-invalidate-range dst dst-span)
-        (mx-gpuown-touch-range dst dst-span 1)
+        (mx-gpuown-invalidate-range dst dst-span)
         (setq *mx-dma-gpu-copies* (+ *mx-dma-gpu-copies* 1)
               *mx-dma-gpu-bl-copies* (+ *mx-dma-gpu-bl-copies* 1))
         t))))

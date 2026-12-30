@@ -758,9 +758,17 @@
                        ;; Duplicate-PA multi-run at #x53000000 (run 0 and run 1 map to same PA #x260000000)
                        ((= pg #x53000000) (+ #x260000000 off))
                        ((= pg #x53001000) (+ #x260000000 off))
-                       ;; 33-run non-contiguous span at #x60000000 (each 4 KiB page -> disjoint 64 KiB-spaced PA)
-                       ((and (>= pg #x60000000) (< pg #x60021000))
+                       ;; 40-run (>32, <=128) non-contiguous span at #x60000000 (each 4 KiB page -> disjoint 64 KiB-spaced PA)
+                       ((and (>= pg #x60000000) (< pg #x60028000))
                         (+ #x300000000 (* (ash (- pg #x60000000) -12) #x10000) off))
+                       ;; 129-run (> +mx-gpuown-cwb-max-runs+) non-contiguous span at #x70000000
+                       ((and (>= pg #x70000000) (< pg #x70081000))
+                        (+ #x500000000 (* (ash (- pg #x70000000) -12) #x10000) off))
+                       ;; Multi-run overlap/superset test span at #x54000000..#x54004000:
+                       ;; pages 0..2 contiguous at #x280000000..#x280003000, page 3 disjoint at #x290000000
+                       ((and (>= pg #x54000000) (< pg #x54003000))
+                        (+ #x280000000 (- pg #x54000000) off))
+                       ((= pg #x54003000) (+ #x290000000 off))
                        (t 0))))
                  (symbol-function 'core:host-wmem-guard)
                  (lambda (pa span on)
@@ -846,13 +854,196 @@
                         (= (core:go-owners-active core:*gpuown*) (- core:+gpuown-max+ 1))
                         (= (core:gpuown-lookup core:*gpuown* #x210000000 #x1000) core:+gpuown-max+))
              (error "nx_gpuown_wb: (i) core:*gpuown* capacity shortfall was not rejected atomically"))
-           ;; (j) 33-run (> +mx-gpuown-cwb-max-runs+) and 64-bit wrapping (gva, span) rejected atomically
+           ;; (j) 40-run (>32, <=128) succeeds cleanly; 129-run (> +mx-gpuown-cwb-max-runs+) & wrapping 64-bit rejected atomically
            (mx-gpuown-release-all)
-           (unless (and (= (mx-gpuown-cwb-try-arm #x60000000 #x21000) 0)
-                        (= (core:go-owners-active core:*gpuown*) 0))
-             (error "nx_gpuown_wb: (j) 33-run span was not rejected atomically"))
-           (unless (= (mx-gpuown-cwb-try-arm #xFFFFFFFFFFFFF000 #x2000) 0)
-             (error "nx_gpuown_wb: (j) wrapping 64-bit (gva, span) was not rejected")))
+           (mx-gpuown-cwb-fail-reset)
+           (unless (and (= (mx-gpuown-cwb-try-arm #x60000000 #x28000) 1)
+                        (= (core:go-owners-active core:*gpuown*) 40)
+                        (< (core:gpuown-lookup core:*gpuown* #x300000000 #x1000) core:+gpuown-max+)
+                        (< (core:gpuown-lookup core:*gpuown* (+ #x300000000 (* 39 #x10000)) #x1000) core:+gpuown-max+))
+             (error "nx_gpuown_wb: (j) 40-run multi-run span failed to arm"))
+           (mx-gpuown-release-all)
+           (unless (and (= (mx-gpuown-cwb-try-arm #x70000000 #x81000) 0)
+                        (= (core:go-owners-active core:*gpuown*) 0)
+                        (= *mx-gpuown-cwb-fail-runs* 1))
+             (error "nx_gpuown_wb: (j) 129-run span was not rejected atomically (fail-runs=~D)"
+                    *mx-gpuown-cwb-fail-runs*))
+           (unless (and (= (mx-gpuown-cwb-try-arm #xFFFFFFFFFFFFF000 #x2000) 0)
+                        (= *mx-gpuown-cwb-fail-disabled* 1))
+             (error "nx_gpuown_wb: (j) wrapping 64-bit (gva, span) was not rejected"))
+           ;; (k) Consistent multi-run overlap/superset/multi-slot re-arm succeeds without zombie slots;
+           ;;     different-GVA aliasing still rejected and counted in *mx-gpuown-cwb-fail-overlap*.
+           (mx-gpuown-release-all)
+           (mx-gpuown-cwb-fail-reset)
+           ;; Seed middle page #x54001000 -> #x280001000, then arm superset #x54000000..#x54004000
+           (unless (= (mx-gpuown-cwb-try-arm #x54001000 #x1000) 1)
+             (error "nx_gpuown_wb: (k) middle CWB seed failed"))
+           (unless (and (= (mx-gpuown-cwb-try-arm #x54000000 #x4000) 1)
+                        (< (core:gpuown-lookup core:*gpuown* #x280000000 #x1000) core:+gpuown-max+)
+                        (< (core:gpuown-lookup core:*gpuown* #x280001000 #x1000) core:+gpuown-max+)
+                        (< (core:gpuown-lookup core:*gpuown* #x280002000 #x1000) core:+gpuown-max+)
+                        (< (core:gpuown-lookup core:*gpuown* #x290000000 #x1000) core:+gpuown-max+))
+             (error "nx_gpuown_wb: (k) superset multi-run over consistent middle CWB slot failed"))
+           ;; Re-arming the same multi-run span is a 100% multi-slot coverage hit (0 new slots)
+           (let ((own-before (core:go-owners-active core:*gpuown*)))
+             (unless (and (= (mx-gpuown-cwb-try-arm #x54000000 #x4000) 1)
+                          (= (core:go-owners-active core:*gpuown*) own-before))
+               (error "nx_gpuown_wb: (k) multi-slot re-arm allocated extra owners")))
+           ;; Verify per-reason counters on overlap, cooldown, guard, and cap rejections
+           (mx-gpuown-release-all)
+           (mx-gpuown-cwb-fail-reset)
+           (mx-gpuown-cwb-try-arm #x51000000 #x2000)
+           (mx-gpuown-cwb-try-arm #x52000000 #x2000) ; aliasing overlap
+           (setq guard-fail-pa #x220000000)
+           (mx-gpuown-cwb-try-arm #x50000000 #x3000) ; guard failure
+           (setq guard-fail-pa 0)
+           (core:gpuown-begin core:*gpuown* #x220000000 #x1000 1 0 1)
+           (core:gpuown-touch core:*gpuown* #x220000000 #x1000 0)
+           (mx-gpuown-cwb-try-arm #x50000000 #x3000) ; cooldown failure
+           (mx-gpuown-release-all)
+           (dotimes (fi (- core:+gpuown-max+ 1))
+             (core:gpuown-begin core:*gpuown* (+ #x400000000 (* fi #x2000)) #x1000 (+ fi 1) 0 (+ fi 1)))
+           (mx-gpuown-cwb-try-arm #x50000000 #x3000) ; cap failure
+           (unless (and (= *mx-gpuown-cwb-fail-overlap* 1)
+                        (= *mx-gpuown-cwb-fail-guard* 1)
+                        (= *mx-gpuown-cwb-fail-cooldown* 1)
+                        (= *mx-gpuown-cwb-fail-cap* 1))
+             (error "nx_gpuown_wb: (k) fail counters mismatch ov=~D gd=~D cd=~D cap=~D"
+                    *mx-gpuown-cwb-fail-overlap* *mx-gpuown-cwb-fail-guard*
+                    *mx-gpuown-cwb-fail-cooldown* *mx-gpuown-cwb-fail-cap*))
+           ;; (l) Zero cooldown poison on GPU-side flushes (prepare-writeback, cwb-release-range, invalidate-range)
+           (mx-gpuown-release-all)
+           (let ((traps0 (core:go-cpu-traps core:*gpuown*)))
+             ;; Arm 3-run CWB span, flush via cwb-release-range (non-contiguous -> calls prepare-writeback)
+             ;; and mx-gpuown-invalidate-range; cooldown MUST stay 0 so immediate re-arm succeeds.
+             (unless (= (mx-gpuown-cwb-try-arm #x50000000 #x3000) 1)
+               (error "nx_gpuown_wb: (l) initial multi-run CWB arm failed"))
+             (mx-gpuown-cwb-release-range #x50000000 #x3000)
+             (mx-gpuown-invalidate-range #x50000000 #x3000)
+             (unless (and (= (core:gpuown-granule-cooldown-p core:*gpuown* #x210000000 #x1000) 0)
+                          (= (core:gpuown-granule-cooldown-p core:*gpuown* #x220000000 #x1000) 0)
+                          (= (core:gpuown-granule-cooldown-p core:*gpuown* #x230000000 #x1000) 0)
+                          (= (core:go-cpu-traps core:*gpuown*) traps0)
+                          (= (mx-gpuown-cwb-try-arm #x50000000 #x3000) 1))
+               (error "nx_gpuown_wb: (l) GPU-side flush poisoned CWB granule cooldown"))
+             ;; Real CPU fault via mx-gpuown-land MUST still enter cooldown
+             (mx-gpuown-land #x210000100 0)
+             (unless (= (core:gpuown-granule-cooldown-p core:*gpuown* #x210000000 #x1000) 1)
+               (error "nx_gpuown_wb: (l) real CPU fault did not enter granule cooldown")))
+           ;; (m) Full-RT clear CWB prune via mx-reconcile-comp-wb-for-clear (0 fence waits)
+           ;;     vs scissored / masked / partial-overlap / depth-only-on-D24S8 fallback
+           (mx-gpuown-release-all)
+           (let ((wb-addrs (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0))
+                 (wb-sizes (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+                 (wb-cnt 0)
+                 (flush-waits 0)
+                 (gfx (core:make-gfx)))
+             (setf (symbol-function 'present:gfx-win-wb-count)
+                   (lambda () wb-cnt)
+                   (symbol-function 'present:gfx-win-wb-overlaps-p)
+                   (lambda (addr span)
+                     (let ((hit 0))
+                       (dotimes (i wb-cnt hit)
+                         (let ((wa (aref wb-addrs i)) (ws (aref wb-sizes i)))
+                           (when (and (> ws 0)
+                                      (if (>= addr wa) (< (- addr wa) ws) (< (- wa addr) span)))
+                             (setq hit 1))))))
+                   (symbol-function 'present:gfx-win-wb-prune-covered)
+                   (lambda (addr size)
+                     (let ((keep 0) (end (+ addr size)))
+                       (dotimes (i wb-cnt)
+                         (let ((wa (aref wb-addrs i)) (ws (aref wb-sizes i)))
+                           (unless (and (>= wa addr) (<= (+ wa ws) end))
+                             (setf (aref wb-addrs keep) wa (aref wb-sizes keep) ws)
+                             (setq keep (+ keep 1)))))
+                       (let ((rem (- wb-cnt keep)))
+                         (setq wb-cnt keep)
+                         rem))))
+             ;; Configure 64x64 4-bpp tightly-packed linear color target at #x54000000 (span #x4000)
+             (let ((cfmt (mx-color-texfmt #xD5))
+                   (dfmt (mx-zeta-texfmt #x14)))
+               (unless (and (= (isel:mxgfx-texfmt-bytes cfmt) 4)
+                            (= (isel:mxgfx-texfmt-bytes dfmt) 4))
+                 (error "nx_gpuown_wb: (m) unexpected texfmt bytes c=~D d=~D"
+                        (isel:mxgfx-texfmt-bytes cfmt) (isel:mxgfx-texfmt-bytes dfmt)))
+               (setf (core:gfx-ref gfx pass width) 64
+                     (core:gfx-ref gfx pass height) 64
+                     (core:gfx-ref gfx pass layers) 1
+                     (core:gfx-ref gfx color-target count) 1
+                     (core:gfx-ref gfx attachment 0 address) #x54000000
+                     (core:gfx-ref gfx attachment 0 layout) (core:gfx-code texture-layout linear)
+                     (core:gfx-ref gfx attachment 0 pitch) 256
+                     (core:gfx-ref gfx attachment 0 tile-mode) 0
+                     (core:gfx-ref gfx color-target 0 format) cfmt
+                     (core:gfx-ref gfx depth-attachment address) 0
+                     (core:gfx-ref gfx depth-target format) 0
+                     (core:gfx-ref gfx depth-target stencil-format) 0
+                     (core:gfx-ref gfx clear attachment) 0
+                     (core:gfx-ref gfx clear aspects) 1
+                     (core:gfx-ref gfx clear write-mask) #xF
+                     (core:gfx-ref gfx clear stencil-mask) #xFF
+                     (core:gfx-ref gfx clear x) 0
+                     (core:gfx-ref gfx clear y) 0
+                     (core:gfx-ref gfx clear width) 64
+                     (core:gfx-ref gfx clear height) 64)
+               ;; (m1) Unscissored full color clear prunes strictly-covered window + releases CWB slot with 0 fence waits
+               (unless (= (mx-gpuown-cwb-try-arm #x54001000 #x2000) 1)
+                 (error "nx_gpuown_wb: (m1) CWB arm failed"))
+               (setf (aref wb-addrs 0) #x54001000 (aref wb-sizes 0) #x2000 wb-cnt 1 flush-waits 0)
+               (mx-reconcile-comp-wb-for-clear gfx
+                 :addr-sym fa :span-sym fs
+                 :flush-range-form (when (and (> fa 0) (> fs 0)) (setq flush-waits (+ flush-waits 1))))
+               (unless (and (= wb-cnt 0) (= flush-waits 0)
+                            (= (core:gpuown-lookup core:*gpuown* #x280001000 #x1000) core:+gpuown-max+))
+                 (error "nx_gpuown_wb: (m1) full color clear failed prune wb=~D waits=~D" wb-cnt flush-waits))
+               ;; (m2) Scissored clear (width 32 < 64) must NOT prune; falls back to flush-range
+               (setf (core:gfx-ref gfx clear width) 32
+                     (aref wb-addrs 0) #x54001000 (aref wb-sizes 0) #x2000 wb-cnt 1 flush-waits 0)
+               (mx-reconcile-comp-wb-for-clear gfx
+                 :addr-sym fa :span-sym fs
+                 :flush-range-form (when (and (> fa 0) (> fs 0)) (setq flush-waits (+ flush-waits 1))))
+               (unless (and (= wb-cnt 1) (= flush-waits 1))
+                 (error "nx_gpuown_wb: (m2) scissored clear did not fall back wb=~D waits=~D" wb-cnt flush-waits))
+               ;; (m3) Masked color clear (write-mask #x7 /= #xF) must NOT prune; falls back to flush-range
+               (setf (core:gfx-ref gfx clear width) 64
+                     (core:gfx-ref gfx clear write-mask) #x7
+                     (aref wb-addrs 0) #x54001000 (aref wb-sizes 0) #x2000 wb-cnt 1 flush-waits 0)
+               (mx-reconcile-comp-wb-for-clear gfx
+                 :addr-sym fa :span-sym fs
+                 :flush-range-form (when (and (> fa 0) (> fs 0)) (setq flush-waits (+ flush-waits 1))))
+               (unless (and (= wb-cnt 1) (= flush-waits 1))
+                 (error "nx_gpuown_wb: (m3) masked clear did not fall back wb=~D waits=~D" wb-cnt flush-waits))
+               ;; (m4) Full color clear with partial-overlap window extending past RT end falls back to flush-range
+               (setf (core:gfx-ref gfx clear write-mask) #xF
+                     (aref wb-addrs 0) #x54003000 (aref wb-sizes 0) #x2000 wb-cnt 1 flush-waits 0)
+               (mx-reconcile-comp-wb-for-clear gfx
+                 :addr-sym fa :span-sym fs
+                 :flush-range-form (when (and (> fa 0) (> fs 0)) (setq flush-waits (+ flush-waits 1))))
+               (unless (and (= wb-cnt 1) (= flush-waits 1))
+                 (error "nx_gpuown_wb: (m4) partial-overlap window did not fall back wb=~D waits=~D" wb-cnt flush-waits))
+               ;; (m5) Full depth+stencil clear on D24S8 prunes with 0 waits; depth-only clear on D24S8 falls back
+               (setf (core:gfx-ref gfx color-target count) 0
+                     (core:gfx-ref gfx depth-attachment address) #x54000000
+                     (core:gfx-ref gfx depth-attachment layout) (core:gfx-code texture-layout linear)
+                     (core:gfx-ref gfx depth-attachment pitch) 256
+                     (core:gfx-ref gfx depth-attachment tile-mode) 0
+                     (core:gfx-ref gfx depth-target format) dfmt
+                     (core:gfx-ref gfx depth-target stencil-format) dfmt
+                     (core:gfx-ref gfx clear aspects) 6
+                     (core:gfx-ref gfx clear stencil-mask) #xFF
+                     (aref wb-addrs 0) #x54000000 (aref wb-sizes 0) #x4000 wb-cnt 1 flush-waits 0)
+               (mx-reconcile-comp-wb-for-clear gfx
+                 :addr-sym fa :span-sym fs
+                 :flush-range-form (when (and (> fa 0) (> fs 0)) (setq flush-waits (+ flush-waits 1))))
+               (unless (and (= wb-cnt 0) (= flush-waits 0))
+                 (error "nx_gpuown_wb: (m5) full depth+stencil clear failed prune wb=~D waits=~D" wb-cnt flush-waits))
+               (setf (core:gfx-ref gfx clear aspects) 2
+                     (aref wb-addrs 0) #x54000000 (aref wb-sizes 0) #x4000 wb-cnt 1 flush-waits 0)
+               (mx-reconcile-comp-wb-for-clear gfx
+                 :addr-sym fa :span-sym fs
+                 :flush-range-form (when (and (> fa 0) (> fs 0)) (setq flush-waits (+ flush-waits 1))))
+               (unless (and (= wb-cnt 1) (= flush-waits 1))
+                 (error "nx_gpuown_wb: (m5) depth-only clear on D24S8 did not fall back wb=~D waits=~D" wb-cnt flush-waits)))))
       (setf (symbol-function 'gmmu-translate) orig-tr
             (symbol-function 'core:host-wmem-guard) orig-guard
             *mx-gpuown-trap-enabled* orig-trap

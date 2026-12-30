@@ -751,7 +751,9 @@
 (defun mx-dx12-clear (p ch)
   (declare (type present:present p) (type (unsigned-byte 32) ch))
   (when (dev.gpu.nvgpu::mx-render-on-p ch)
-    (mx-dx12-flush-comp-wb-for-gfx p *mx-gfx*)
+    (dev.gpu.nvgpu::mx-reconcile-comp-wb-for-clear *mx-gfx*
+      :addr-sym addr :span-sym span
+      :flush-range-form (mx-dx12-flush-comp-wb-range p addr span 14))
     (let ((img (present:present-dx12gfx-clear-gfx p *mx-gfx* mx-dx12-valid-va-p)))
       (declare (type (unsigned-byte 32) img))
       (mx-dx12-note-rt-bloom *mx-gfx*)
@@ -1930,7 +1932,7 @@
   (present:present-cbuf-invalidate-range gva bytes)
   (mx-bump-cb-mem-gen)
   (core:gfx-so-invalidate-range gva bytes)
-  (mx-gpuown-touch-range gva bytes 1)
+  (mx-gpuown-invalidate-range gva bytes)
   (when (/= (mx-rt-bloom-hit-p gva bytes) 0)
     (mx-bump-rt-gen)
     (mxdx12:mx-dx12-wrote gva bytes))
@@ -2218,7 +2220,7 @@
         (present:present-wpg-mark-range dst dst-span)
         (mx-bump-cb-mem-gen)
         (core:gfx-so-invalidate-range dst dst-span)
-        (mx-gpuown-touch-range dst dst-span 1)
+        (mx-gpuown-invalidate-range dst dst-span)
         (present:present-rt-tmemo-invalidate)
         (setq *mx-dma-gpu-copies* (+ *mx-dma-gpu-copies* 1)
               *mx-dma-gpu-bl-copies* (+ *mx-dma-gpu-bl-copies* 1))
