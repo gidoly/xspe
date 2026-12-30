@@ -35,7 +35,8 @@
           (s8z24-code (dev.gpu.nvgpu::mx-zeta-texfmt (dev.gpu.nvgpu:mxv :3d set-zt-format v s8z24)))
           (zf32s8-code (dev.gpu.nvgpu::mx-zeta-texfmt (dev.gpu.nvgpu:mxv :3d set-zt-format v zf32-x24s8)))
           (s8-code   (dev.gpu.nvgpu::mx-zeta-texfmt (dev.gpu.nvgpu:mxv :3d set-zt-format v s8)))
-          (rgba-code (dev.gpu.nvgpu::mx-color-texfmt (dev.gpu.nvgpu:mxv :3d set-color-target-format v a8b8g8r8))))
+          (rgba-code (dev.gpu.nvgpu::mx-color-texfmt (dev.gpu.nvgpu:mxv :3d set-color-target-format v a8b8g8r8)))
+          (srgb-code (dev.gpu.nvgpu::mx-color-texfmt (dev.gpu.nvgpu:mxv :3d set-color-target-format v a8bl8gl8rl8))))
       (chk "dfmt-zf32"   (nv3d-depth-format zf32-code)   (hostisa.nvrm:nvrm-3d-b197-word set-zt-format (v :zf32)))
       (chk "dfmt-z16"    (nv3d-depth-format z16-code)    (hostisa.nvrm:nvrm-3d-b197-word set-zt-format (v :z16)))
       (chk "dfmt-x8z24"  (nv3d-depth-format x8z24-code)  (hostisa.nvrm:nvrm-3d-b197-word set-zt-format (v :x8z24)))
@@ -45,6 +46,9 @@
       (chk "dfmt-s8"     (nv3d-depth-format s8-code)     (hostisa.nvrm:nvrm-3d-b197-word set-zt-format (v :s8)))
       (chk "dfmt-zero"   (nv3d-depth-format 0) 0)
       (chk "cfmt-rgba"   (nv3d-color-format rgba-code)   (hostisa.nvrm:nvrm-3d-b197-word set-color-target-format (v :a8b8g8r8)))
+      (chk "cfmt-srgb"   (nv3d-color-format srgb-code)   (hostisa.nvrm:nvrm-3d-b197-word set-color-target-format (v :a8bl8gl8rl8)))
+      (chk "cfmt-srgb-p" (nv3d-color-srgb-p srgb-code) 1)
+      (chk "cfmt-lin-p"  (nv3d-color-srgb-p rgba-code) 0)
 
       ;; 2. Build minimal valid SM53 VS (#x10000) and FS (#x10400) in guest RAM, plus CB (#x11000) and VB (#x12000)
       (flet ((put-prog (base word0 slot0-w64)
@@ -473,7 +477,115 @@
             (chk "refuse-tex-op-no-tex" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-tex+)
             (put-prog #x10400 fs-w0 w-nop)
 
-            ;; (g) present-sw-gpu-draw live sync-back guard (textured draw refused with +nv3d-r-tex+) & hook refusal recording
+            ;; (g) MRT (2-RT, 4-RT), sRGB, mixed sRGB+linear & mixed pitch+depth refusals
+            (let ((tgts (make-nv3d-targets)))
+              ;; nrt = 0 and nrt = 9 refused
+              (setf (gfx-ref g color-target count) 0)
+              (chk "refuse-mrt-0" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-target+)
+              (setf (gfx-ref g color-target count) 9)
+              (chk "refuse-mrt-9" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-target+)
+              ;; 2-RT linear MRT
+              (setf (gfx-ref g color-target count) 2
+                    (gfx-ref g color-target 0 format) rgba-code
+                    (gfx-ref g color-target 1 format) rgba-code
+                    (gfx-ref g blend count) 2
+                    (gfx-ref g blend 1 write-enable) 1 (gfx-ref g blend 1 write-mask) #xF (gfx-ref g blend 1 enable) 0)
+              (chk "accept-mrt-2" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-ok+)
+              (chk "stage-mrt-2" (nv3d-stage-draw g st stg-map #x10000000 0 #x8000) +nv3d-r-ok+)
+              (setf (nv3dt-nrt tgts) 2 (nv3dt-z-va tgts) 0 (nv3dt-z-bh tgts) 0)
+              (dotimes (rt 2)
+                (setf (aref (nv3dt-rt-va tgts) rt) (+ #x200010000 (* rt #x10000))
+                      (aref (nv3dt-rt-pitch tgts) rt) 128
+                      (aref (nv3dt-rt-tiled tgts) rt) 0
+                      (aref (nv3dt-rt-bh tgts) rt) 0))
+              (let ((pb-len (nv3d-emit-draw-mrt g st tgts pb-map 0 #x4000)))
+                (chk "mrt2-pb-nz" (> pb-len 0) t)
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-ct-select))
+                  (chk "mrt2-sel-f" f 1)
+                  (chk "mrt2-sel" w (hostisa.nvrm:nvrm-3d-b197-word set-ct-select (target-count 2) (target0 0) (target1 1)
+                                      (target2 2) (target3 3) (target4 4) (target5 5) (target6 6) (target7 7))))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-color-target-b 1))
+                  (chk "mrt2-rt1-b-f" f 1) (chk "mrt2-rt1-b" w #x20000))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-srgb-write))
+                  (chk "mrt2-srgb-f" f 1) (chk "mrt2-srgb" w 0)))
+              ;; 4-RT linear MRT
+              (setf (gfx-ref g color-target count) 4 (gfx-ref g blend count) 4)
+              (dotimes (rt 4)
+                (setf (gfx-ref g color-target rt format) rgba-code
+                      (gfx-ref g blend rt write-enable) 1 (gfx-ref g blend rt write-mask) #xF (gfx-ref g blend rt enable) 0
+                      (aref (nv3dt-rt-va tgts) rt) (+ #x200010000 (* rt #x10000))
+                      (aref (nv3dt-rt-pitch tgts) rt) 128 (aref (nv3dt-rt-tiled tgts) rt) 0 (aref (nv3dt-rt-bh tgts) rt) 0))
+              (setf (nv3dt-nrt tgts) 4)
+              (chk "accept-mrt-4" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-ok+)
+              (let ((pb-len (nv3d-emit-draw-mrt g st tgts pb-map 0 #x4000)))
+                (chk "mrt4-pb-nz" (> pb-len 0) t)
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-ct-select))
+                  (chk "mrt4-sel-f" f 1) (chk "mrt4-sel-cnt" (logand w 15) 4))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-color-target-b 3))
+                  (chk "mrt4-rt3-b-f" f 1) (chk "mrt4-rt3-b" w #x40000)))
+              ;; Mixed pitch RT + active depth refused in nv3d-emit-draw-mrt
+              (setf (gfx-ref g depth-target format) zf32-code (nv3dt-nrt tgts) 2 (nv3dt-z-va tgts) #x300040000
+                    (aref (nv3dt-rt-tiled tgts) 0) 1 (aref (nv3dt-rt-tiled tgts) 1) 0)
+              (chk "mrt-pitch-depth-refuse" (nv3d-emit-draw-mrt g st tgts pb-map 0 #x4000) 0)
+              (setf (gfx-ref g depth-target format) 0 (nv3dt-z-va tgts) 0 (aref (nv3dt-rt-tiled tgts) 0) 0)
+              ;; Single-RT sRGB -> SET_SRGB_WRITE = :true
+              (setf (gfx-ref g color-target count) 1 (gfx-ref g blend count) 1
+                    (gfx-ref g color-target 0 format) srgb-code)
+              (chk "accept-srgb-1" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-ok+)
+              (let ((pb-len (nv3d-emit-draw g st pb-map 0 #x4000 #x200010000 128 0 0)))
+                (chk "srgb1-pb-nz" (> pb-len 0) t)
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-srgb-write))
+                  (chk "srgb1-wr-f" f 1) (chk "srgb1-wr" w 1)))
+              ;; 2-RT all-sRGB -> accepted, SET_SRGB_WRITE = :true
+              (setf (gfx-ref g color-target count) 2 (gfx-ref g blend count) 2
+                    (gfx-ref g color-target 0 format) srgb-code (gfx-ref g color-target 1 format) srgb-code
+                    (nv3dt-nrt tgts) 2)
+              (chk "accept-srgb-2" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-ok+)
+              (let ((pb-len (nv3d-emit-draw-mrt g st tgts pb-map 0 #x4000)))
+                (chk "srgb2-pb-nz" (> pb-len 0) t)
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-srgb-write))
+                  (chk "srgb2-wr-f" f 1) (chk "srgb2-wr" w 1)))
+              ;; Mixed sRGB + linear MRT -> refused in both draw-refusal and emit-draw-mrt
+              (setf (gfx-ref g color-target 1 format) rgba-code)
+              (chk "refuse-mixed-srgb" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-target+)
+              (chk "emit-mixed-srgb" (nv3d-emit-draw-mrt g st tgts pb-map 0 #x4000) 0)
+              (setf (gfx-ref g color-target count) 1 (gfx-ref g blend count) 1
+                    (gfx-ref g color-target 0 format) rgba-code))
+
+            ;; (h) Card-resident VRAM surface cache & ownership state machine (mock transfer hooks)
+            (nv3d-surf-reset-all)
+            (let ((up-calls 0) (dn-calls 0))
+              (flet ((mock-up (sl va bytes w h p) (declare (ignore sl va bytes w h p)) (incf up-calls) 1)
+                     (mock-dn (sl va bytes w h p) (declare (ignore sl va bytes w h p)) (incf dn-calls) 1))
+                ;; Clear -> Draw -> Draw on slot 0: 1 upload, 0 readbacks, stays GPU-resident & dirty
+                (chk "surf-up-clear" (nv3d-surf-ensure-gpu 0 #x40000000 4096 16 16 64 #xD5 0 0 0 #'mock-up) 1)
+                (nv3d-surf-mark-gpu-dirty 0)
+                (chk "surf-hit-draw1" (nv3d-surf-ensure-gpu 0 #x40000000 4096 16 16 64 #xD5 0 0 0 #'mock-up) 1)
+                (nv3d-surf-mark-gpu-dirty 0)
+                (chk "surf-hit-draw2" (nv3d-surf-ensure-gpu 0 #x40000000 4096 16 16 64 #xD5 0 0 0 #'mock-up) 1)
+                (nv3d-surf-mark-gpu-dirty 0)
+                (chk "surf-up-cnt1" up-calls 1)
+                (chk "surf-dn-cnt0" dn-calls 0)
+                (chk "surf-stat-up1" *nv3d-uploads* 1)
+                (chk "surf-stat-rb0" *nv3d-readbacks* 0)
+                ;; GPU Draw -> Refused Draw -> CPU fallback triggers exactly 1 readback
+                (chk "surf-sync-1" (nv3d-surf-sync-cpu 0 #'mock-dn) 1)
+                (chk "surf-dn-cnt1" dn-calls 1)
+                (chk "surf-stat-rb1" *nv3d-readbacks* 1)
+                ;; Flip / write-back idempotency: second sync triggers 0 readbacks
+                (chk "surf-sync-idem" (nv3d-surf-sync-cpu 0 #'mock-dn) 0)
+                (chk "surf-sync-all-idem" (nv3d-surf-sync-all #'mock-dn) 0)
+                (chk "surf-dn-still1" dn-calls 1)
+                ;; forget-slot on dirty GPU-resident slot 1 triggers 0 readbacks
+                (chk "surf-up-slot1" (nv3d-surf-ensure-gpu 1 #x40010000 4096 16 16 64 #xD5 0 0 0 #'mock-up) 1)
+                (nv3d-surf-mark-gpu-dirty 1)
+                (nv3d-surf-forget 1)
+                (chk "surf-forget-valid0" (nv3dsf-valid (aref *nv3d-surfs* 1)) 0)
+                (chk "surf-forget-rb0" (nv3d-surf-sync-all #'mock-dn) 0)
+                (chk "surf-dn-final1" dn-calls 1)))
+            (nv3d-surf-reset-all)
+
+            ;; (i) present-sw-gpu-draw live sync-back guard (textured draw refused with +nv3d-r-tex+) & hook refusal recording
             (let ((saved-ncolor *sw-ncolor*))
               (setq *sw-ncolor* 1)
               (chk "sync-ok-notex" (nv3d-sw-sync-refusal g) +nv3d-r-ok+)
