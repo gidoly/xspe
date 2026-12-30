@@ -854,7 +854,7 @@
           (let* ((cwb-gen (present:texcache-look-gen (wrap 32 (present:pr-frames p)) *mx-jobs*))
                  (cwb-img (present:present-vk-tex-cwb-copy
                            p taddr code host-vkf bpp w h (gs texture u layout) tile-key pitch tex-flags total-bytes cwb-gen
-                           d (if bl 1 0) bh bd (if bl (mx-bl-detile-pipe p) 0))))
+                           d (if bl 1 0) bh0 bd0 (if bl (mx-bl-detile-pipe p) 0))))
             (declare (type (unsigned-byte 64) cwb-gen) (type (unsigned-byte 32) cwb-img))
             (unless (= cwb-img 0)
               (mx-vk-tex-bloom-sync)
@@ -1202,6 +1202,7 @@
   "bump write generation and record layout/span of every active attachment image in present:*rtcache*: after a clear (CLEAR 1),
    which writes the depth target whatever the depth test's state says, or a draw (0)"
   (declare (type present:present p) (type (unsigned-byte 1) clear))
+  (when (= present::*rtwbgrv-pipe* 0) (present::rtwbgrv-pipeline-of p))
   (when (= clear 1) (mx-bump-rt-gen))
   (multiple-value-bind (active written) (gfx-depth-state-info *mx-gfx*)
     (declare (ignore active))

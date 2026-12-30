@@ -7111,6 +7111,9 @@ int32_t CTIL_N(host_vkp_copy_ssbo_to_upload)(uint32_t up_off, uint32_t ssbo_off,
 	dloc = up_off % P.up_chunk;
 	if (dk >= P.up_n || !P.up_buf[dk] || bytes > P.up_chunk || (uint64_t)dloc > P.up_chunk - bytes)
 		return 0;
+	if (src_buf == P.up_buf[dk] &&
+	    !((uint64_t)sloc + (uint64_t)bytes <= (uint64_t)dloc || (uint64_t)dloc + (uint64_t)bytes <= (uint64_t)sloc))
+		return 0;
 	memset(&mb, 0, sizeof mb);
 	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
 	mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;

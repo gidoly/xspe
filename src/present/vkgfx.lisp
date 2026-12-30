@@ -87,8 +87,6 @@
     (present-query-pred-open)
     (present-vkgfx-reset c 0)
     (dotimes (i (present-max-images)) (setf (aref (vgx-dirty c) i) 0 (aref (vgx-stale c) i) 0 (aref (vgx-known c) i) 0)))
-  (rtwbgrv-pipeline-of p)
-  (texrepackgrv-pipeline-of p)
   nil)
 
 (defun present-gpu-close (p)

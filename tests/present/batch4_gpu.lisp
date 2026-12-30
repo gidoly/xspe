@@ -50,6 +50,11 @@
   (declare (type u32 v))
   (logior (ash (logand v #xFF) 8) (logand (ash v -8) #xFF)))
 
+(defun b4g-bswap16-word (v)
+  (declare (type u32 v))
+  (logior (b4g-bswap16-half (logand v #xFFFF))
+          (ash (b4g-bswap16-half (ash v -16)) 16)))
+
 (defun b4g-run-texrepack-case (p w h d src-bpp bh bd mode flags)
   "Run one texrepackgrv GPU-vs-CPU parity case -> mismatch count (0 = exact match)."
   (declare (type present p) (type u32 w h d src-bpp bh bd mode flags))
@@ -142,7 +147,7 @@
 (defmacro b4g-make-rt (w h)
   (if (fboundp 'host-dx12p-image)
       `(host-dx12p-image ,w ,h 28)
-      `(host-vkp-image ,w ,h 37)))
+      `(progn (rtwbgrv-pipeline-of *present*) (host-vkp-image ,w ,h 37))))
 
 (defmacro b4g-upload-rt-pattern (p img w h)
   (if (fboundp 'host-dx12p-texture-copy)
@@ -200,7 +205,9 @@
                             (logand (+ (* x 7) 13) #xFF)
                             (ash (logand (+ (* y 11) 29) #xFF) 8)
                             (ash (logand (+ (* (+ x y) 17) 5) #xFF) 16)))
-               (px-val (if (= mode +rtwb-bswap32+) (b4g-bswap32 raw) raw)))
+               (px-val (cond ((= mode +rtwb-bswap32+) (b4g-bswap32 raw))
+                             ((= mode +rtwb-bswap16+) (b4g-bswap16-word raw))
+                             (t raw))))
           (declare (type u32 off raw px-val))
           (core:wmem-write 32 (+ ref-ea off) px-val))))
     ;; Execute on live GPU
@@ -234,7 +241,13 @@
       (setq total-mis (+ total-mis (b4g-run-texrepack-case p 32 16 1 2 1 0 +texrepack-bswap16+ 0)))
       (setq total-mis (+ total-mis (b4g-run-texrepack-case p 24 12 1 3 255 0 +texrepack-rgb8-rgba8+ 0)))
       (setq total-mis (+ total-mis (b4g-run-texrepack-case p 32 16 1 4 0 0 +texrepack-rgba-bgra+ 1)))
-      ;; Part 2: 4 live RT writeback retile+pack GPU-vs-CPU parity cases on a per-pixel varying 32x16 RGBA8 RT
+      ;; Verify rtwbgrv-mode-of-xfm mapping: xfm=2 -> bswap16, xfm=4 -> bswap32, xfm=3 -> unsupported
+      (unless (and (= (rtwbgrv-mode-of-xfm 2 2 2) +rtwb-bswap16+)
+                   (= (rtwbgrv-mode-of-xfm 2 4 4) +rtwb-bswap16+)
+                   (= (rtwbgrv-mode-of-xfm 4 4 4) +rtwb-bswap32+)
+                   (= (rtwbgrv-mode-of-xfm 3 2 2) #xFFFFFFFF))
+        (setq total-mis (+ total-mis 1)))
+      ;; Part 2: 5 live RT writeback retile+pack GPU-vs-CPU parity cases on a per-pixel varying 32x16 RGBA8 RT
       (let ((img (b4g-make-rt 32 16)))
         (declare (type u32 img))
         (if (= img 0)
@@ -243,13 +256,14 @@
               (b4g-upload-rt-pattern p img 32 16)
               (setq total-mis (+ total-mis (b4g-run-rtwb-case p img 32 16 255 +rtwb-copy+ 0)))
               (setq total-mis (+ total-mis (b4g-run-rtwb-case p img 32 16 1 +rtwb-copy+ 0)))
-              (setq total-mis (+ total-mis (b4g-run-rtwb-case p img 32 16 0 +rtwb-bswap32+ 0)))
+              (setq total-mis (+ total-mis (b4g-run-rtwb-case p img 32 16 0 (rtwbgrv-mode-of-xfm 4 4 4) 0)))
+              (setq total-mis (+ total-mis (b4g-run-rtwb-case p img 32 16 0 (rtwbgrv-mode-of-xfm 2 4 4) 0)))
               (setq total-mis (+ total-mis (b4g-run-rtwb-case p img 32 16 1 +rtwb-copy+ 2))))))
       (let ((rtwb-d (wrap 32 *present-rtwb-gpu-dispatches*))
             (tex-d  (wrap 32 *present-texrepack-gpu-dispatches*)))
         (declare (type u32 rtwb-d tex-d))
         (present-close)
-        (if (and (= total-mis 0) (= rtwb-d 4) (= tex-d 8))
+        (if (and (= total-mis 0) (= rtwb-d 5) (= tex-d 8))
             (progn
               (host-write-string "PASS: present_batch4_gpu rtwb=")
               (host-write-udec rtwb-d)

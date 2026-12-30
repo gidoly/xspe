@@ -116,4 +116,7 @@
         (mx-wrote #x100000 1024)
         (show-u64 "target after wrote" (mx-vk-target-at p #x100000))
         (show-u64 "dirty after wrote" (present:rtcache-dirty-p))
+        (show-u64 "rtwb pipe ready" (if (/= present::*rtwbgrv-pipe* 0) 1 0))
+        (show-u64 "texrepack pipe ready" (if (/= (present::texrepackgrv-pipeline-of p) 0) 1 0))
+        (show-u64 "rtwb gpu dispatches > 0" (if (> present::*present-rtwb-gpu-dispatches* 0) 1 0))
         (present:present-close))))

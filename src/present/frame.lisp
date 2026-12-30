@@ -256,7 +256,9 @@
     (present-gcn-data-bytes-for (host-vkp-upload-size) (host-vkp-upload-chunk)
                                 (if (> lim #xFFFFFFFF) #xFFFFFFFF (wrap 32 lim)))))
 
-(declaim (notinline present-pair-reset idxrepack-close idxrepack-reset vicgrv-close vicgrv-reset rtwbgrv-close rtwbgrv-reset texrepackgrv-close texrepackgrv-reset))
+(declaim (notinline present-pair-reset idxrepack-close idxrepack-reset vicgrv-close vicgrv-reset
+                    rtwbgrv-close rtwbgrv-reset
+                    texrepackgrv-close texrepackgrv-reset))
 (defun present-open (width height mode)
   "Open the device and a WIDTH x HEIGHT window (MODE 1), an offscreen image
    (2), or whichever the platform has (0) -> 0, or a negative error; MODE's
@@ -383,8 +385,8 @@
       (present-gpu-close p)
       (idxrepack-close p)
       (vicgrv-close p)
-  (rtwbgrv-close p)
-  (texrepackgrv-close p)
+      (rtwbgrv-close p)
+      (texrepackgrv-close p)
       (present-pbufcache-reset)
       (present-kept-open 0 0 1)
       (present-wpg-set-hw 0)

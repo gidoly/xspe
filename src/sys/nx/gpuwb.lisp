@@ -1621,7 +1621,8 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
     (declare (type (unsigned-byte 64) row-bytes))
     (if (= linear-p 1)
         (= (the (unsigned-byte 64) wb) row-bytes)
-        (and (= (logand row-bytes 63) 0)
+        (and (<= bh 5)
+             (= (logand row-bytes 63) 0)
              (= (the (unsigned-byte 64) wb) row-bytes)
              (= (logand h (- (ash 8 (logand bh 7)) 1)) 0)))))
 

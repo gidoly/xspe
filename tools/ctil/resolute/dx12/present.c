@@ -4541,6 +4541,13 @@ uint32_t CTIL_N(host_dx12p_detile_ssbo_to_tex)(uint64_t pso, uint32_t hdr_up_off
 	if (level >= t->levels || level >= 32u || layer >= t->layers)
 		return 0;
 	d = ((t->flags & 2u) || t->d > 1u) ? (depth ? depth : 1u) : 1u;
+	{
+		uint32_t mw = (t->w >> level) ? (t->w >> level) : 1u;
+		uint32_t mh = (t->h >> level) ? (t->h >> level) : 1u;
+		uint32_t md = (t->d >> level) ? (t->d >> level) : 1u;
+		if (width > mw || height > mh || d > md)
+			return 0;
+	}
 	if (t->is_depth) {
 		D3D12_RESOURCE_DESC box_rd;
 		D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;

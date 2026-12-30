@@ -10,3 +10,6 @@ dirty after flush 0
 dirty before wrote 1
 target after wrote 0
 dirty after wrote 0
+rtwb pipe ready 1
+texrepack pipe ready 1
+rtwb gpu dispatches > 0 1

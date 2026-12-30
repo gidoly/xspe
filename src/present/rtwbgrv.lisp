@@ -63,13 +63,13 @@
     (otherwise #xFFFFFFFF)))
 
 (defun rtwbgrv-mode-of-xfm (xfm bpp host-bpp)
-  "Map color writeback transform XFM and BPP/HOST-BPP to a +RTWB-* mode, or #xFFFFFFFF if unsupported."
+  "Map color writeback transform XFM (0=copy, 2=bswap16, 4=bswap32) and BPP/HOST-BPP to +RTWB-*, or #xFFFFFFFF."
   (declare (type u32 xfm bpp host-bpp))
   (cond
     ((/= bpp host-bpp) #xFFFFFFFF)
     ((and (= xfm 0) (or (= bpp 1) (= bpp 2) (= bpp 4) (= bpp 8) (= bpp 16))) +rtwb-copy+)
-    ((and (= xfm 2) (= bpp 4)) +rtwb-bswap32+)
-    ((and (= xfm 3) (= bpp 2)) +rtwb-bswap16+)
+    ((and (= xfm 4) (or (= bpp 4) (= bpp 8) (= bpp 16))) +rtwb-bswap32+)
+    ((and (= xfm 2) (or (= bpp 2) (= bpp 4) (= bpp 8) (= bpp 16))) +rtwb-bswap16+)
     (t #xFFFFFFFF)))
 
 (defun rtwbgrv-load-clamped (widx lim)
