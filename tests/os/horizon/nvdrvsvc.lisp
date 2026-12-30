@@ -17,6 +17,21 @@
 (defun clear-in (n) (dotimes (i n) (ww8 (+ +in+ i) 0)))
 (defun bfill (a n v) (dotimes (i n) (ww8 (+ a i) v)))
 
+(defparameter *test-h1x-wrote-n* 0)
+(defparameter *test-h1x-wrote-va0* 0)
+(defparameter *test-h1x-wrote-sz0* 0)
+(defparameter *test-h1x-wrote-va1* 0)
+(defparameter *test-h1x-wrote-sz1* 0)
+
+(defun dev.gpu.nvgpu:mx-cpu-mem-wrote (cpu-va bytes)
+  (declare (type (unsigned-byte 64) cpu-va bytes))
+  (cond ((= *test-h1x-wrote-n* 0)
+         (setq *test-h1x-wrote-va0* cpu-va *test-h1x-wrote-sz0* bytes))
+        ((= *test-h1x-wrote-n* 1)
+         (setq *test-h1x-wrote-va1* cpu-va *test-h1x-wrote-sz1* bytes)))
+  (setq *test-h1x-wrote-n* (+ *test-h1x-wrote-n* 1))
+  nil)
+
 (boot)
 (defparameter *nv* (open-service "nvdrv"))
 
@@ -487,21 +502,21 @@
                              (logior (ash 1 28) (ash #x10 16) 2) #x109 (ash iova-st -8)
                              (logior (ash 1 28) (ash #x10 16) 2) #xC0 0)))
             (loop for w in words for i from 0 do (ww32 (+ #x30000 (* 4 i)) w))
-            ;; First reject foreign syncpoint increment (id = 99 not owned by nvdec)
-            (clear-in #x40)
+            ;; First reject foreign syncpoint increment (id = 99 not owned by nvdec); 12-byte cmdbuf stride
+            (clear-in #x34)
             (put 0 1) (put 8 1) (put 12 1)
             (put #x10 h-cb) (put #x14 0) (put #x18 (length words))
-            (put #x20 99) (put #x24 1)
+            (put #x1C 99) (put #x20 1)
             (check "host1x SUBMIT foreign syncpoint refused BadParameter"
-                   (io nvdec #xC0400001 #x40) 4)
-            ;; Valid submit: 1 CB, 1 syncpt_incr (sp-dec += 2), 1 fence
-            (clear-in #x40)
+                   (io nvdec #xC0340001 #x34) 4)
+            ;; Valid submit: 1 CB (12B @ #x10), 1 syncpt_incr (20B @ #x1C, sp-dec += 2), 1 fence (4B @ #x30)
+            (clear-in #x34)
             (put 0 1) (put 8 1) (put 12 1)
             (put #x10 h-cb) (put #x14 0) (put #x18 (length words))
-            (put #x20 sp-dec) (put #x24 2)
+            (put #x1C sp-dec) (put #x20 2)
             (check "host1x NVDEC SUBMIT runs stream, writes nvdec_status_s, advances syncpt"
-                   (list (io nvdec #xC0400001 #x40)
-                         (got #x34)
+                   (list (io nvdec #xC0340001 #x34)
+                         (got #x30)
                          (sp sp-dec)
                          os.horizon.service::*h1x-nvdec-jobs*
                          (wr32 #x31000) (wr32 #x31004) (wr32 #x31008) (wr32 #x3100C))
@@ -511,13 +526,22 @@
             (let ((sp-vic (got 4))
                   (vwords (list (logior (ash 1 28) (ash #x10 16) 2) #xC0 0)))
               (loop for w in vwords for i from 0 do (ww32 (+ #x30100 (* 4 i)) w))
-              (clear-in #x40)
+              (clear-in #x34)
               (put 0 1) (put 8 1) (put 12 1)
               (put #x10 h-cb) (put #x14 #x100) (put #x18 (length vwords))
-              (put #x20 sp-vic) (put #x24 1)
+              (put #x1C sp-vic) (put #x20 1)
               (check "host1x VIC SUBMIT runs stream and counts VIC job"
-                     (list (io vic #xC0400001 #x40) (got #x34) (sp sp-vic) os.horizon.service::*h1x-vic-jobs*)
-                     '(0 1 1 1)))
+                     (list (io vic #xC0340001 #x34) (got #x30) (sp sp-vic) os.horizon.service::*h1x-vic-jobs*)
+                     '(0 1 1 1))
+              ;; 2-CB submit regression check: CB0 @ #x10 (12B), CB1 @ #x1C (12B), syncpt_incr @ #x28, fence @ #x3C
+              (clear-in #x40)
+              (put 0 2) (put 8 1) (put 12 1)
+              (put #x10 h-cb) (put #x14 #x100) (put #x18 (length vwords))
+              (put #x1C h-cb) (put #x20 #x100) (put #x24 (length vwords))
+              (put #x28 sp-vic) (put #x2C 1)
+              (check "host1x 2-CB SUBMIT uses 12-byte cmdbuf stride and runs both buffers"
+                     (list (io vic #xC0400001 #x40) (got #x3C) (sp sp-vic) os.horizon.service::*h1x-vic-jobs*)
+                     '(0 2 2 3)))
             ;; NVJPG submit exercising SETCLASS (0), NONINCR (2), MASK (3), IMM (4), and CH_CLASS_CONTROL (0x4E/0x50)
             (let ((nvjpg (first (nv-open "/dev/nvhost-nvjpg"))))
               (clear-in 8) (put 0 0) (io nvjpg #xC0080002 8)
@@ -536,12 +560,12 @@
                               ;; NONINCR method=#x11 count=2 -> 0 then 0
                               (logior (ash 2 28) (ash #x11 16) 2) 0 0)))
                 (loop for w in jwords for i from 0 do (ww32 (+ #x30200 (* 4 i)) w))
-                (clear-in #x40)
+                (clear-in #x34)
                 (put 0 1) (put 8 1) (put 12 1)
                 (put #x10 h-cb) (put #x14 #x200) (put #x18 (length jwords))
-                (put #x20 sp-jpg) (put #x24 1)
+                (put #x1C sp-jpg) (put #x20 1)
                 (check "host1x NVJPG SUBMIT runs opcodes 0/2/3/4 and counts 3 NVJPG triggers"
-                       (list (io nvjpg #xC0400001 #x40) (sp sp-jpg) os.horizon.service::*h1x-nvjpg-jobs*)
+                       (list (io nvjpg #xC0340001 #x34) (sp sp-jpg) os.horizon.service::*h1x-nvjpg-jobs*)
                        '(0 1 3)))
               (nv-close nvjpg))
             ;; H.264 SPS/PPS composer, VP8 chunk header, VP9 SNXV rebuild, and VIC YUV->RGBA + clear composition
@@ -618,28 +642,36 @@
                                   (logior (ash 1 28) (ash #x10 16) 2) #x1C8 (ash (+ iova-b2 #x3000) -8)
                                   (logior (ash 1 28) (ash #x10 16) 2) #xC0 0)))
               (loop for w in vwords2 for i from 0 do (ww32 (+ #x30300 (* 4 i)) w))
-              (clear-in #x40) (put 0 1) (put 8 1) (put 12 1)
+              (clear-in #x34) (put 0 1) (put 8 1) (put 12 1)
               (put #x10 h-cb) (put #x14 #x300) (put #x18 (length vwords2))
-              (put #x20 sp-vic) (put #x24 1)
+              (put #x1C sp-vic) (put #x20 1)
+              (setq *test-h1x-wrote-n* 0 *test-h1x-wrote-va0* 0 *test-h1x-wrote-sz0* 0)
               (check "VIC SUBMIT composes pitch-linear NV12->RGBA red slot and clears background"
-                     (list (io vic #xC0400001 #x40)
+                     (list (io vic #xC0340001 #x34)
                            (>= (wr8 #x43000) 250) (<= (wr8 #x43001) 5) (<= (wr8 #x43002) 5) (wr8 #x43003)
                            (wr8 (+ #x43000 (* 3 256) 12)) (wr8 (+ #x43000 (* 3 256) 13))
                            (wr8 (+ #x43000 (* 3 256) 14)) (wr8 (+ #x43000 (* 3 256) 15)))
                      '(0 t t t 255 25 50 75 255))
+              (check "VIC pitch-linear notifies GPU cache invalidation hook"
+                     (list *test-h1x-wrote-n* *test-h1x-wrote-va0* *test-h1x-wrote-sz0*)
+                     '(1 #x43000 1024))
               ;; Switch output surface to block-linear (blk=1, bh=0) at #x44000
               (ww64 (+ #x40000 #x20) (logior 31 (ash 1 11) (ash 3 32) (ash 3 46)))
               (ww32 (+ #x30300 (* 4 11)) (ash (+ iova-b2 #x4000) -8))
-              (clear-in #x40) (put 0 1) (put 8 1) (put 12 1)
+              (clear-in #x34) (put 0 1) (put 8 1) (put 12 1)
               (put #x10 h-cb) (put #x14 #x300) (put #x18 (length vwords2))
-              (put #x20 sp-vic) (put #x24 1)
+              (put #x1C sp-vic) (put #x20 1)
+              (setq *test-h1x-wrote-n* 0 *test-h1x-wrote-va0* 0 *test-h1x-wrote-sz0* 0)
               (let ((o33 (os.horizon.service::h1x-bl-offset 12 3 256 4 0)))
                 (check "VIC SUBMIT composes block-linear A8B8G8R8 surface"
-                       (list (io vic #xC0400001 #x40)
+                       (list (io vic #xC0340001 #x34)
                              (>= (wr8 #x44000) 250) (<= (wr8 #x44001) 5) (wr8 #x44003)
                              (wr8 (+ #x44000 o33)) (wr8 (+ #x44000 o33 1))
                              (wr8 (+ #x44000 o33 2)) (wr8 (+ #x44000 o33 3)))
-                       '(0 t t 255 25 50 75 255)))
+                       '(0 t t 255 25 50 75 255))
+                (check "VIC block-linear notifies GPU cache invalidation hook"
+                       (list *test-h1x-wrote-n* *test-h1x-wrote-va0* *test-h1x-wrote-sz0*)
+                       '(1 #x44000 2048)))
               ;; Bit-exact equivalence between vic-compose-fast-1slot and vic-compose-general:
               ;; pitch & block-linear, NV12 & NV21, RGBA8 & BGRA8, BT.601 & BT.709, odd/boundary widths & offsets
               (let ((out-fast #x50000)
@@ -847,7 +879,27 @@
                   (setf (symbol-function 'lib:host-media-width) orig-w
                         (symbol-function 'lib:host-media-height) orig-h
                         (symbol-function 'lib:host-media-sample) orig-s)))
-              (lib:host-media-close mh)))
+              (lib:host-media-close mh))
+              ;; Switch output surface to 2-plane pitch-linear NV12 (fmt=68) at #x5C000 (Y) + #x5D000 (UV)
+              (ww64 (+ #x40000 #x20) (logior 68 (ash 3 32) (ash 3 46)))
+              (ww64 (+ #x40000 #x28) (logior 255 (ash 127 32)))
+              (let ((vwords3 (list (logior (ash 1 28) (ash #x10 16) 2) #x100 (ash (+ iova-b2 #x1000) -8)
+                                   (logior (ash 1 28) (ash #x10 16) 2) #x101 (ash (+ iova-b2 #x2000) -8)
+                                   (logior (ash 1 28) (ash #x10 16) 2) #x1C2 (ash iova-b2 -8)
+                                   (logior (ash 1 28) (ash #x10 16) 2) #x1C8 (ash (+ iova-b2 #x1C000) -8)
+                                   (logior (ash 1 28) (ash #x10 16) 2) #x1C9 (ash (+ iova-b2 #x1D000) -8)
+                                   (logior (ash 1 28) (ash #x10 16) 2) #xC0 0)))
+                (loop for w in vwords3 for i from 0 do (ww32 (+ #x30400 (* 4 i)) w))
+                (clear-in #x34) (put 0 1) (put 8 1) (put 12 1)
+                (put #x10 h-cb) (put #x14 #x400) (put #x18 (length vwords3))
+                (put #x1C sp-vic) (put #x20 1)
+                (setq *test-h1x-wrote-n* 0 *test-h1x-wrote-va0* 0 *test-h1x-wrote-sz0* 0
+                      *test-h1x-wrote-va1* 0 *test-h1x-wrote-sz1* 0)
+                (check "VIC 2-plane NV12 notifies both luma and chroma spans"
+                       (list (io vic #xC0340001 #x34)
+                             *test-h1x-wrote-n* *test-h1x-wrote-va0* *test-h1x-wrote-sz0*
+                             *test-h1x-wrote-va1* *test-h1x-wrote-sz1*)
+                       '(0 2 #x5C000 1024 #x5D000 512))))
             ;; host1x UNMAP_BUFFER (#xA)
             (clear-in 16) (put 0 1) (put 8 h-b2)
             (check "host1x UNMAP_BUFFER accepts unmap ioctl"

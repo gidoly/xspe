@@ -481,6 +481,7 @@ xspe_eval_test(nx_gpuown_wb ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/rt1024build.l
     ${PROJECT_SOURCE_DIR}/src/isa/vk/package.lisp
     ${PROJECT_SOURCE_DIR}/src/present/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/rtcache.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/texcache.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gpuwb_present_stub.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gpuown_wb.lisp)

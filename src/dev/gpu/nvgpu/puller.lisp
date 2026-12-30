@@ -175,11 +175,23 @@
       (maxwell-syncpt-read (ash (- gva #x1000000) -2))
       (pt-read gmmu 32 gva)))
 
-(declaim (notinline mx-wrote mx-before-read mx-try-gpu-blit mx-flush-targets mx-flush-all-targets mx-gpuown-mbox-drain mx-vk-const-word mx-invalidate-shader-cache))
+(declaim (notinline mx-wrote mx-cpu-mem-will-write mx-cpu-mem-wrote mx-before-read mx-try-gpu-blit mx-flush-targets mx-flush-all-targets mx-gpuown-mbox-drain mx-vk-const-word mx-invalidate-shader-cache))
 (defun mx-wrote (gva bytes)
   "BYTES bytes from GPU address GVA were written by an engine. Here nothing: a consumer of the GPU's writes (the
    presenter's texture cache, src/sys/nx/gpudraw.lisp) defines it again"
   (declare (type (unsigned-byte 64) gva bytes) (ignorable gva bytes))
+  nil)
+
+(defun mx-cpu-mem-will-write (cpu-va bytes)
+  "BYTES bytes from guest CPU address CPU-VA are about to be written by a host1x engine (NVDEC/VIC). Here nothing:
+   src/sys/nx/gpuwb.lisp defines it again to flush overlapping GPU writebacks before guest WMEM is overwritten."
+  (declare (type (unsigned-byte 64) cpu-va bytes) (ignorable cpu-va bytes))
+  nil)
+
+(defun mx-cpu-mem-wrote (cpu-va bytes)
+  "BYTES bytes from guest CPU address CPU-VA were written by a host1x engine (NVDEC/VIC). Here nothing:
+   src/sys/nx/gpuwb.lisp defines it again to invalidate aliased GPU caches."
+  (declare (type (unsigned-byte 64) cpu-va bytes) (ignorable cpu-va bytes))
   nil)
 
 (defun mx-before-read (gva bytes)

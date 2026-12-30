@@ -86,3 +86,24 @@
   "Standalone test stub: no-op."
   (declare (ignore p))
   nil)
+
+(declaim (type (simple-array (unsigned-byte 64) (32)) *stub-gfx-win-wb-addr*)
+         (type (simple-array (unsigned-byte 32) (32)) *stub-gfx-win-wb-size*)
+         (type (unsigned-byte 32) *stub-gfx-win-wb-count*))
+(defparameter *stub-gfx-win-wb-addr* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *stub-gfx-win-wb-size* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *stub-gfx-win-wb-count* 0)
+
+(defun gfx-win-wb-count ()
+  "Standalone test stub: number of pending compute writeback windows."
+  *stub-gfx-win-wb-count*)
+
+(defun gfx-win-wb-addr (i)
+  "Standalone test stub: GPU VA of pending compute writeback window I."
+  (declare (type (unsigned-byte 32) i))
+  (aref *stub-gfx-win-wb-addr* i))
+
+(defun gfx-win-wb-size (i)
+  "Standalone test stub: byte size of pending compute writeback window I."
+  (declare (type (unsigned-byte 32) i))
+  (aref *stub-gfx-win-wb-size* i))

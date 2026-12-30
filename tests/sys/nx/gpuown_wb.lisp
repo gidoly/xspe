@@ -1239,6 +1239,165 @@
             (symbol-function 'core:host-wmem-guard) orig-guard
             *mx-gpuown-trap-enabled* orig-trap
             *mx-gpuown-cwb-enabled* orig-cwb)))
-  (mx-gpuown-release-all)))
+  (mx-gpuown-release-all)
+  ;; (k) mx-cpu-mem-will-write / mx-cpu-mem-wrote: multi-page non-contiguous GMMU walk with unmapped hole,
+  ;;     *texcache* scan, multi-window compacting gfx-win-wb, saturating span, and pre-write WMEM preservation
+  (let ((orig-tr (symbol-function 'gmmu-translate))
+        (orig-wrote (symbol-function 'mx-wrote))
+        (orig-bread (symbol-function 'mx-before-read))
+        (rc present:*rtcache*)
+        (tc present::*texcache*)
+        (hits nil)
+        (bhits nil))
+    (flet ((stub-wb-reset ()
+             (setq present::*stub-gfx-win-wb-count* 0)
+             (dotimes (j 8)
+               (setf (aref present::*stub-gfx-win-wb-addr* j) 0
+                     (aref present::*stub-gfx-win-wb-size* j) 0)))
+           (stub-wb-push (addr size)
+             (let ((idx present::*stub-gfx-win-wb-count*))
+               (setf (aref present::*stub-gfx-win-wb-addr* idx) addr
+                     (aref present::*stub-gfx-win-wb-size* idx) size
+                     present::*stub-gfx-win-wb-count* (+ idx 1))))
+           (stub-wb-compact-overlap (gva bytes)
+             ;; Mimic present:gfx-win-wb-extract-range in-place compaction leaving stale tail slots intact.
+             (let ((end (+ gva bytes))
+                   (n present::*stub-gfx-win-wb-count*)
+                   (w 0)
+                   (removed 0))
+               (dotimes (r n)
+                 (let* ((wa (aref present::*stub-gfx-win-wb-addr* r))
+                        (ws (aref present::*stub-gfx-win-wb-size* r))
+                        (we (+ wa ws)))
+                   (if (and (< gva we) (< wa end))
+                       (incf removed)
+                       (progn
+                         (when (/= w r)
+                           (setf (aref present::*stub-gfx-win-wb-addr* w) wa
+                                 (aref present::*stub-gfx-win-wb-size* w) ws))
+                         (incf w)))))
+               (setq present::*stub-gfx-win-wb-count* w)
+               removed)))
+      (unwind-protect
+           (progn
+             (gmmu-tlb-invalidate)
+             (core:rtcache-reset-of rc)
+             (present::texcache-reset)
+             (stub-wb-reset)
+             (stub-wb-push #x71000000 #x1000)
+             (setf (symbol-function 'gmmu-translate)
+                   (lambda (gva)
+                     (let ((pg (logand gva #xFFFFFFFFFFFFF000))
+                           (off (logand gva #xFFF)))
+                       (cond ((= pg #x70000000) (+ #x30000000 off))
+                             ((= pg #x70001000) 0)
+                             ((= pg #x70002000) (+ #x30005000 off))
+                             ((= pg #x70003000) (+ #x30002000 off))
+                             ((= pg #x71000000) (+ #x30005000 off))
+                             ((= pg #x71001000) (+ #x30006000 off))
+                             ((= pg #x71002000) (+ #x30007000 off))
+                             ((= pg #x72000000) (+ #x30002000 off))
+                             ((= pg #x72001000) (+ #x30005000 off))
+                             ((= pg #x73000000) (+ #x30009000 off))
+                             (t 0)))))
+             (setf (symbol-function 'mx-wrote)
+                   (lambda (gva bytes)
+                     (push (list gva bytes) hits)
+                     nil))
+             (setf (aref (present:rtc-image rc) 0) 1
+                   (aref (present:rtc-address rc) 0) #x70000000
+                   (aref (present:rtc-span-bytes rc) 0) #x4000)
+             ;; CPU write [0x30001800, 0x30005800) hits RT page 2 (0x70002000 + 0x800), RT page 3 (0x70003000 + 0x1000),
+             ;; and CWB window (0x71000000 + 0x800), while skipping unmapped hole at 0x70001000.
+             (mx-cpu-mem-wrote #x30001800 #x4000)
+             (let ((noncontig (nreverse hits)))
+               (setq hits nil)
+               ;; Huge saturating span must not wrap around and miss PA >= 0x30005000.
+               (mx-cpu-mem-wrote #x30005000 #xFFFFFFFFFFFF0000)
+               (let ((sat (nreverse hits)))
+                 (format t "cpu-mem-wrote nc=(~{~{#x~X:#x~X~}~^ ~}) sat=(~{~{#x~X:#x~X~}~^ ~})~%"
+                         noncontig sat)))
+             ;; (k1) *texcache* scan branch: active overlapping entry hits; inactive (image=0) and disjoint entries do not
+             (core:rtcache-reset-of rc)
+             (stub-wb-reset)
+             (present::texcache-reset)
+             (setf (present::tcx-count tc) 3
+                   (aref (present::tcx-image tc) 0) 1
+                   (aref (present::tcx-address tc) 0) #x72000000
+                   (aref (present::tcx-bytes tc) 0) #x1000
+                   (aref (present::tcx-image tc) 1) 0
+                   (aref (present::tcx-address tc) 1) #x72000000
+                   (aref (present::tcx-bytes tc) 1) #x1000
+                   (aref (present::tcx-image tc) 2) 1
+                   (aref (present::tcx-address tc) 2) #x73000000
+                   (aref (present::tcx-bytes tc) 2) #x1000)
+             (setq hits nil)
+             (mx-cpu-mem-wrote #x30002400 #x400)
+             (let ((tc-hits (nreverse hits)))
+               (unless (equal tc-hits '((#x72000400 #x400)))
+                 (error "nx_gpuown_wb: (k1) texcache scan mismatch ~S" tc-hits))
+               ;; (k2) Multi-window (wn=4) compacting gfx-win-wb: 3 overlapping + 1 disjoint; stale tail untouched
+               (present::texcache-reset)
+               (stub-wb-reset)
+               (stub-wb-push #x71000000 #x1000)
+               (stub-wb-push #x73000000 #x1000)
+               (stub-wb-push #x71001000 #x1000)
+               (stub-wb-push #x71002000 #x1000)
+               (setq bhits nil)
+               (setf (symbol-function 'mx-before-read)
+                     (lambda (gva bytes)
+                       (push (list gva bytes) bhits)
+                       (stub-wb-compact-overlap gva bytes)
+                       nil))
+               (mx-cpu-mem-will-write #x30005000 #x3000)
+               (let ((compact-hits (nreverse bhits))
+                     (rem-count (present:gfx-win-wb-count))
+                     (rem-addr0 (present:gfx-win-wb-addr 0)))
+                 (unless (and (equal compact-hits '((#x71000000 #x1000) (#x71001000 #x1000) (#x71002000 #x1000)))
+                              (= rem-count 1) (= rem-addr0 #x73000000))
+                   (error "nx_gpuown_wb: (k2) compacting gfx-win-wb mismatch hits=~S rem=~D addr0=#x~X"
+                          compact-hits rem-count rem-addr0))
+                 ;; (k3) Pre-write flush vs post-write invalidation: newly written NVDEC/VIC WMEM byte (#x55)
+                 ;;      must NOT be clobbered by a stale pending gfx-win-wb (#xAA)
+                 (stub-wb-reset)
+                 (stub-wb-push #x71000000 #x1000)
+                 (setf (present::tcx-count tc) 1
+                       (aref (present::tcx-image tc) 0) 1
+                       (aref (present::tcx-address tc) 0) #x72001000
+                       (aref (present::tcx-bytes tc) 0) #x1000)
+                 (let ((wmem-byte #x11)
+                       (pre-byte 0))
+                   (setq hits nil)
+                   (setf (symbol-function 'mx-before-read)
+                         (lambda (gva bytes)
+                           (when (> (stub-wb-compact-overlap gva bytes) 0)
+                             (setq wmem-byte #xAA))
+                           nil)
+                         (symbol-function 'mx-wrote)
+                         (lambda (gva bytes)
+                           (when (> (stub-wb-compact-overlap gva bytes) 0)
+                             (setq wmem-byte #xAA))
+                           (push (list gva bytes) hits)
+                           nil))
+                   (mx-cpu-mem-will-write #x30005000 #x1000)
+                   (setq pre-byte wmem-byte)
+                   ;; Host1x (NVDEC/VIC) writes new frame byte #x55 to guest WMEM
+                   (setq wmem-byte #x55)
+                   (mx-cpu-mem-wrote #x30005000 #x1000)
+                   (let ((post-hits (nreverse hits)))
+                     (unless (and (= pre-byte #xAA) (= wmem-byte #x55)
+                                  (= (present:gfx-win-wb-count) 0)
+                                  (equal post-hits '((#x72001000 #x1000))))
+                       (error "nx_gpuown_wb: (k3) WMEM preservation failed pre=#x~X post=#x~X wb=~D hits=~S"
+                              pre-byte wmem-byte (present:gfx-win-wb-count) post-hits))
+                     (format t "cpu-mem-v4 tc=(~{~{#x~X:#x~X~}~^ ~}) compact=(~D #x~X) wmem=(#x~X->#x~X wb=~D)~%"
+                             tc-hits rem-count rem-addr0 pre-byte wmem-byte (present:gfx-win-wb-count)))))))
+        (core:rtcache-reset-of rc)
+        (present::texcache-reset)
+        (stub-wb-reset)
+        (setf (symbol-function 'gmmu-translate) orig-tr
+              (symbol-function 'mx-wrote) orig-wrote
+              (symbol-function 'mx-before-read) orig-bread)
+        (gmmu-tlb-invalidate))))))
 
 (test-gpuown-wb)

@@ -102,8 +102,9 @@
 ;;;;   * the GPU's address space: its GPU addresses below the end of the
 ;;;;     guest's space kept for fixed maps (nvmem.lisp).
 ;;;;
-;;;; The host1x channels (nvhost-nvdec, nvhost-vic) are not here: they open
-;;;; as other paths.
+;;;;   * host1x channels (/dev/nvhost-nvdec, /dev/nvhost-vic, /dev/nvhost-nvjpg):
+;;;;     32-bit IOVA map/unmap, syncpoints, 12-byte nvhost_cmdbuf submits, NVDEC
+;;;;     H.264/VP8/VP9 decode, VIC composition, and GPU cache invalidation.
 
 (in-package :os.horizon.service)
 
@@ -348,6 +349,11 @@
 (declaim (notinline nv-syncpt-hook nv-syncpt-wake-hook))
 (defun nv-syncpt-hook () nil)
 (defun nv-syncpt-wake-hook () nil)
+
+(declaim (type u32 *h1x-nvdec-log-mask* *h1x-vic-log-mask* *h1x-submit-log-mask*))
+(defparameter *h1x-nvdec-log-mask* 0)
+(defparameter *h1x-vic-log-mask* 0)
+(defparameter *h1x-submit-log-mask* 0)
 
 (defun nv-events-check ()
   "the armed slots whose value is reached: signaled and disarmed; in an mle build, the parked waits whose value
@@ -711,6 +717,53 @@
         (without-lock (machine)
           (setq ok (dev.gpu.nvgpu:mx-try-gpu-indirect ch kind prim idx-type ind ib count-gva max-count stride))))
     ok))
+
+(defun nv-gpu-cpu-mem-sync-unlocked (cpu-va bytes before-p)
+  "Invoke MX-CPU-MEM-WILL-WRITE (BEFORE-P /= 0) or MX-CPU-MEM-WROTE (BEFORE-P = 0) without holding the
+   MACHINE lock (matching NV-GPU-TRY-INDIRECT-UNLOCKED), avoiding :GPU-WAIT lock-order violations and
+   HLE :GPU-THREAD races."
+  (declare (type u64 cpu-va bytes) (type u8 before-p))
+  (when (or (= cpu-va 0) (= bytes 0))
+    (return-from nv-gpu-cpu-mem-sync-unlocked nil))
+  (when (sched-host-mode-p) (nv-gpu-ensure-mbox-armed))
+  (nv-gpu-wait-busy)
+  (if (sched-host-mode-p)
+      (let ((me (host-sched-self))
+            (saved-cur *thr-current*)
+            (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
+        (declare (type u32 me saved-cur) (type u8 kp kt ks))
+        (when (< me thread-max)
+          (hook-suspend-save me)
+          (ipc-suspend-save me))
+        (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
+              *nv-gpu-busy* 1)
+        (core:host-gpuown-mbox-enter-gpu)
+        (sched-host-unlock-step)
+        (without-lock (machine)
+          (mx-gpuown-mbox-drain)
+          (if (/= before-p 0)
+              (dev.gpu.nvgpu:mx-cpu-mem-will-write cpu-va bytes)
+              (dev.gpu.nvgpu:mx-cpu-mem-wrote cpu-va bytes))
+          (loop
+            (mx-gpuown-mbox-drain)
+            (when (= (core:host-gpuown-mbox-leave-gpu) 0) (return))))
+        (sched-host-relock-step saved-cur)
+        (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
+              do (sched-lock-wait me 0 +sched-lc-step+))
+        (setq *thr-current* saved-cur
+              *k-parked* kp *k-todo* kt *k-svc-switched* ks
+              *nv-gpu-busy* 0)
+        (when (< me thread-max)
+          (ipc-suspend-restore me)
+          (hook-suspend-restore me))
+        (sched-wmask-wake-all *nv-gpu-wait-mask*)
+        (when (or (/= *nv-gpu-kick* 0) (nv-gpu-stage-drainable-p))
+          (nv-gpu-kick)))
+      (without-lock (machine)
+        (if (/= before-p 0)
+            (dev.gpu.nvgpu:mx-cpu-mem-will-write cpu-va bytes)
+            (dev.gpu.nvgpu:mx-cpu-mem-wrote cpu-va bytes))))
+  nil)
 
 (defun nv-gpu-due-p ()
   "T when the GPU thread has a turn to take now: new work, drainable staged jobs, or queued/staged jobs whose look is due"
@@ -1111,6 +1164,7 @@
 
 ;;; ---- host1x channels: /dev/nvhost-nvdec, /dev/nvhost-vic, /dev/nvhost-nvjpg ---------------------------------------
 
+(defconstant +h1x-cmdbuf-size+ 12)
 (defconstant +h1x-cb-words+ #x100000)
 (defconstant +h1x-job-words+ (ash 1 24))
 
@@ -1309,7 +1363,11 @@
   (let ((dw (host-media-width mh))
         (dh (host-media-height mh)))
     (declare (type u32 dw dh))
-    (when (or (= dw 0) (= dh 0) (> bh 5)) (return-from nvdec-write-pic nil))
+    (when (or (= dw 0) (= dh 0) (> bh 5))
+      (when (and (>= lib:*fmt-verbose* 2) (= (logand *h1x-nvdec-log-mask* #x100) 0))
+        (setq *h1x-nvdec-log-mask* (logior *h1x-nvdec-log-mask* #x100))
+        (say 2 "nvdec: write-pic skipped (dw=" (udec dw) " dh=" (udec dh) " bh=" (udec bh) ")"))
+      (return-from nvdec-write-pic nil))
     (let* ((pw (min dw (min surf-w (min pitch-y (logand pitch-c (lognot 1))))))
            (ph (min dh surf-h))
            (gob-rows (ash 1 (+ 3 bh)))
@@ -1322,7 +1380,13 @@
            (pc (h1x-iova-guest chroma-iova ext-c)))
       (declare (type u32 pw ph gob-rows ch-rows) (type u64 ext-y ext-c py pc))
       (when (or (= pw 0) (= ph 0) (= py 0) (= pc 0))
+        (when (and (>= lib:*fmt-verbose* 2) (= (logand *h1x-nvdec-log-mask* #x200) 0))
+          (setq *h1x-nvdec-log-mask* (logior *h1x-nvdec-log-mask* #x200))
+          (say 2 "nvdec: write-pic unmapped (pw=" (udec pw) " ph=" (udec ph)
+               " py=0x" (hex py 10) " pc=0x" (hex pc 10) ")"))
         (return-from nvdec-write-pic nil))
+      (when (and (/= py 0) (> ext-y 0)) (nv-gpu-cpu-mem-sync-unlocked py ext-y 1))
+      (when (and (/= pc 0) (> ext-c 0)) (nv-gpu-cpu-mem-sync-unlocked pc ext-c 1))
       (let ((fast-y (and (= dw pw) (= (logand pw 3) 0))))
         (dotimes (y ph)
           (let ((rb (+ py (h1x-bl-row-base y pitch-y bh))))
@@ -1381,6 +1445,11 @@
                            (logand (host-media-sample mh 1 (+ row-u x)) #xFF))
                       (ww8 (+ rb (h1x-bl-x-off (+ xb 1) bh))
                            (logand (host-media-sample mh 2 (+ row-u x)) #xFF)))))))))
+      (when (and (/= py 0) (> ext-y 0)) (nv-gpu-cpu-mem-sync-unlocked py ext-y 0))
+      (when (and (/= pc 0) (> ext-c 0)) (nv-gpu-cpu-mem-sync-unlocked pc ext-c 0))
+      (when (and (>= lib:*fmt-verbose* 2) (= (logand *h1x-nvdec-log-mask* #x400) 0))
+        (setq *h1x-nvdec-log-mask* (logior *h1x-nvdec-log-mask* #x400))
+        (say 2 "nvdec: wrote " (udec pw) "x" (udec ph) " NV12 (ext-y=" (udec ext-y) " ext-c=" (udec ext-c) ")"))
       t)))
 
 ;;; ---- H.264 parameter sets and packet builder (ported from ScarletNX nvdec.c) ------------------------
@@ -2430,6 +2499,12 @@
          (app (aref *h1x-regs* (+ base #x80)))
          (st (h1x-iova-guest (ash (the u64 (aref *h1x-regs* (+ base #x109))) 8) 16)))
     (declare (type u32 base app) (type u64 st))
+    (when (and (>= lib:*fmt-verbose* 2) (< app 8) (= (logand *h1x-nvdec-log-mask* (ash 1 app)) 0))
+      (setq *h1x-nvdec-log-mask* (logior *h1x-nvdec-log-mask* (ash 1 app)))
+      (say 2 "nvdec: execute app=" (udec app) " (3=h264 5=vp8 7=h265-stub 9=vp9)"))
+    (when (and (>= lib:*fmt-verbose* 2) (= app 9) (= (logand *h1x-nvdec-log-mask* #x800) 0))
+      (setq *h1x-nvdec-log-mask* (logior *h1x-nvdec-log-mask* #x800))
+      (say 2 "nvdec: execute app=9 (vp9)"))
     (cond ((= app 3) (nvdec-h264-job ch base st))
           ((= app 5) (nvdec-vp8-job ch base st))
           ((= app 7) (nvdec-h265-job ch base st))
@@ -2827,7 +2902,11 @@
          (cfg (h1x-iova-guest (ash (the u64 (aref *h1x-regs* (+ base #x1C2))) 8) #x610)))
     (declare (type u32 base) (type u64 cfg))
     (setq *h1x-vic-jobs* (+ *h1x-vic-jobs* 1))
-    (when (= cfg 0) (return-from h1x-vic-execute nil))
+    (when (= cfg 0)
+      (when (and (>= lib:*fmt-verbose* 2) (= (logand *h1x-vic-log-mask* 1) 0))
+        (setq *h1x-vic-log-mask* (logior *h1x-vic-log-mask* 1))
+        (say 2 "vic: execute skipped (cfg=0)"))
+      (return-from h1x-vic-execute nil))
     (let* ((sc (wr64 (+ cfg #x20)))
            (sizes (wr64 (+ cfg #x28)))
            (out (wr64 (+ cfg #x10)))
@@ -2841,7 +2920,11 @@
            (oyuv (vic-yuv-p fmt))
            (bpp (cond ((or (= fmt 31) (= fmt 32) (= fmt 35)) 4) (oyuv 1) (t 0))))
       (declare (type u64 sc sizes out) (type u32 lr tb fmt bh sw sh bpp))
-      (when (= bpp 0) (return-from h1x-vic-execute nil))
+      (when (= bpp 0)
+        (when (and (>= lib:*fmt-verbose* 2) (= (logand *h1x-vic-log-mask* 2) 0))
+          (setq *h1x-vic-log-mask* (logior *h1x-vic-log-mask* 2))
+          (say 2 "vic: execute skipped (unsupported output fmt=" (udec fmt) ")"))
+        (return-from h1x-vic-execute nil))
       (let ((oy-pitch (vic-row-bytes (* (+ 1 (ldb (byte 14 0) sizes)) bpp) (* sw bpp) blk))
             (oc-pitch (vic-row-bytes (* (+ 1 (ldb (byte 14 32) sizes)) 2) (* (ash (+ sw 1) -1) 2) blk))
             (oblk (if blk 1 0)))
@@ -2849,7 +2932,11 @@
         (multiple-value-bind (oyp oylim)
             (vic-plane-map (ash (the u64 (aref *h1x-regs* (+ base #x1C8))) 8) oy-pitch sh blk bh)
           (declare (type u64 oyp oylim))
-          (when (= oyp 0) (return-from h1x-vic-execute nil))
+          (when (= oyp 0)
+            (when (and (>= lib:*fmt-verbose* 2) (= (logand *h1x-vic-log-mask* 4) 0))
+              (setq *h1x-vic-log-mask* (logior *h1x-vic-log-mask* 4))
+              (say 2 "vic: execute skipped (oyp=0 " (udec sw) "x" (udec sh) " fmt=" (udec fmt) ")"))
+            (return-from h1x-vic-execute nil))
           (multiple-value-bind (ocp oclim)
               (if oyuv
                   (vic-plane-map (ash (the u64 (aref *h1x-regs* (+ base #x1C9))) 8)
@@ -2893,6 +2980,8 @@
                                     (aref *vic-sl-h* s) (- h cut))))
                           (setf (aref *vic-sl-w* s) (min (aref *vic-sl-w* s) (- tx1 (aref *vic-sl-dx0* s)))
                                 (aref *vic-sl-h* s) (min (aref *vic-sl-h* s) (- ty1 (aref *vic-sl-dy0* s)))))))))
+              (when (and (/= oyp 0) (> oylim 0)) (nv-gpu-cpu-mem-sync-unlocked oyp oylim 1))
+              (when (and (/= ocp 0) (> oclim 0)) (nv-gpu-cpu-mem-sync-unlocked ocp oclim 1))
               (let ((n-active 0) (only-s 0))
                 (declare (type u32 n-active only-s))
                 (dotimes (s 8)
@@ -2902,7 +2991,13 @@
                                 (vic-compose-fast-1slot only-s oyp oylim oy-pitch sw sh bh oblk
                                                         tx0 ty0 tx1 ty1 bgr bgg bgb bga rb)))
                   (vic-compose-general oyp oylim ocp oclim oy-pitch oc-pitch sh och bh oblk oyuv
-                                       tx0 ty0 tx1 ty1 bgr bgg bgb bga rb vu)))))))))
+                                       tx0 ty0 tx1 ty1 bgr bgg bgb bga rb vu)))
+              (when (and (/= oyp 0) (> oylim 0)) (nv-gpu-cpu-mem-sync-unlocked oyp oylim 0))
+              (when (and (/= ocp 0) (> oclim 0)) (nv-gpu-cpu-mem-sync-unlocked ocp oclim 0))
+              (when (and (>= lib:*fmt-verbose* 2) (= (logand *h1x-vic-log-mask* 8) 0))
+                (setq *h1x-vic-log-mask* (logior *h1x-vic-log-mask* 8))
+                (say 2 "vic: composed " (udec sw) "x" (udec sh) " fmt=" (udec fmt)
+                     " blk=" (udec oblk) " oylim=" (udec oylim) " oclim=" (udec oclim)))))))))
   nil)
 
 (defun h1x-execute-command (dev ch method v)
@@ -2962,23 +3057,34 @@
   (if (< n #x10)
       nv-bad-parameter
       (let* ((ncb (d32 0)) (nrel (d32 4)) (ninc (d32 8)) (nfe (d32 12))
-             (o-inc (+ #x10 (* 16 ncb) (* 20 nrel)))
+             (o-inc (+ #x10 (* +h1x-cmdbuf-size+ ncb) (* 20 nrel)))
              (o-fe (+ o-inc (* 20 ninc))))
         (declare (type u64 ncb nrel ninc nfe o-inc o-fe))
         (if (> o-fe n)
-            nv-bad-parameter
-            (let ((foreign nil) (total (+ 4 ncb (* 2 ninc))) (dev (aref *nvf-dev* fd))
+            (progn
+              (when (and (>= lib:*fmt-verbose* 2) (= (logand *h1x-submit-log-mask* 1) 0))
+                (setq *h1x-submit-log-mask* (logior *h1x-submit-log-mask* 1))
+                (say 2 "host1x: submit rejected (o-fe=" (udec o-fe) " > n=" (udec n)
+                     " ncb=" (udec ncb) " nrel=" (udec nrel) " ninc=" (udec ninc) ")"))
+              nv-bad-parameter)
+            (let ((foreign nil) (bad-sp 0) (total (+ 4 ncb (* 2 ninc))) (dev (aref *nvf-dev* fd))
                   (chslot (aref *nvf-h1x-ch* fd)))
-              (declare (type u64 total) (type u8 dev chslot))
+              (declare (type u64 total) (type u32 bad-sp) (type u8 dev chslot))
               (dotimes (i ninc)
-                (unless (h1x-owns-syncpt-p fd (d32 (+ o-inc (* 20 i))))
-                  (setq foreign t)))
+                (let ((sp (d32 (+ o-inc (* 20 i)))))
+                  (declare (type u32 sp))
+                  (unless (h1x-owns-syncpt-p fd sp)
+                    (setq foreign t bad-sp sp))))
               (if foreign
-                  nv-bad-parameter
+                  (progn
+                    (when (and (>= lib:*fmt-verbose* 2) (= (logand *h1x-submit-log-mask* 2) 0))
+                      (setq *h1x-submit-log-mask* (logior *h1x-submit-log-mask* 2))
+                      (say 2 "host1x: submit rejected (foreign syncpt " (udec bad-sp) " on dev=" (udec dev) ")"))
+                    nv-bad-parameter)
                   (progn
                     ;; Validate total command buffer size budget first (H1_JOB_WORDS = 1<<24).
                     (dotimes (i ncb)
-                      (let* ((at (+ #x10 (* 16 i)))
+                      (let* ((at (+ #x10 (* +h1x-cmdbuf-size+ i)))
                              (memid (d32 at))
                              (off (d32 (+ at 4)))
                              (words (d32 (+ at 8)))
@@ -3004,7 +3110,7 @@
                             (let ((ch (- chslot 1)))
                               (declare (type u32 ch))
                               (dotimes (i ncb)
-                                (let* ((at (+ #x10 (* 16 i)))
+                                (let* ((at (+ #x10 (* +h1x-cmdbuf-size+ i)))
                                        (memid (d32 at))
                                        (off (d32 (+ at 4)))
                                        (words (d32 (+ at 8)))
@@ -3322,7 +3428,8 @@
   (setq *nv-said* 0 *nv-short-waits* 0 *nv-parked-waits* 0 *nv-late-waits* 0
         *nv-gpu-kick* 0 *nv-kick-pending* 0 *nv-gpu-look* 0 *nv-gpu-turns* 0 *nv-gpu-busy* 0 *nv-gpu-wait-idle-owner* 0 *nv-gpu-waiters* 0
         *nv-stage-njobs* 0 *nv-stage-nent* 0
-        *h1x-vic-jobs* 0 *h1x-nvdec-jobs* 0 *h1x-nvjpg-jobs* 0)
+        *h1x-vic-jobs* 0 *h1x-nvdec-jobs* 0 *h1x-nvjpg-jobs* 0
+        *h1x-nvdec-log-mask* 0 *h1x-vic-log-mask* 0 *h1x-submit-log-mask* 0)
   (maxwell-reset)
   (nvmem-reset)
   nil)

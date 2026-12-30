@@ -19,4 +19,6 @@ u16-bulk calls=16 bytes=256
 cwb-gpuown fb=(0 0 0) hit=(1 1) land=(1 wb=1 #x10000000 #x4000 cool=1 pa=0) rel=(0 1 0 rt9=1 unmap=0)
 cwb-rel-edge sub=(wb=1 own=0 trap=0) noncontig=(wb=1 own=0 trap=0)
 wmem-fault dis=0 miss=0 rt=(1 wb=1 own=1) cwb=(1 wb=1 own=0)
+cpu-mem-wrote nc=(#x70002000:#x800 #x70003000:#x1000 #x71000000:#x800) sat=(#x70002000:#x1000 #x71000000:#x1000)
+cpu-mem-v4 tc=(#x72000400:#x400) compact=(1 #x73000000) wmem=(#xAA->#x55 wb=0)
 [exit 0]
