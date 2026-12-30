@@ -108,4 +108,85 @@
     (set-check "prove-write memo isolates host float modes"
                (list (car (prove-write '(:gpr isa.mips::rd) 0 '(:leaf 1) :host h-rz :isa 'isa.mips::r5900))
                      (eq (car (prove-write '(:gpr isa.mips::rd) 0 '(:leaf 1) :host h-rn :isa 'isa.mips::r5900)) :proved))
-               '(:proved nil))))
+               '(:proved nil)))
+  ;; Delta-feature tile filter: zero re-searches when host features are a subset of the plan set's
+  ;; baseline; when :pclmulqdq is in delta, only clmul/crc32-eligible partial/refused entries
+  ;; re-search (unrelated partial/refused entries and fully covered entries stay untouched), and
+  ;; upgraded entries bypass the baseline plan-set cache key (file-of receives nil).
+  (let* ((v4-feats '(:sse :sse2 :sse3 :ssse3 :sse4-1 :sse4-2 :popcnt :cx16
+                     :avx :avx2 :bmi1 :bmi2 :f16c :fma :lzcnt :movbe :xsave
+                     :avx512f :avx512bw :avx512cd :avx512dq :avx512vl))
+         (v4-pclmul (cons :pclmulqdq v4-feats))
+         (sub-model (list :role :host :isa 'isa.x86::x86 :features v4-feats))
+         (ext-model (list :role :host :isa 'isa.x86::x86 :features v4-pclmul))
+         (dops-sub (plan-set-delta-new-ops sub-model v4-feats))
+         (dops-ext (plan-set-delta-new-ops ext-model v4-feats)))
+    ;; Register a tiny synthetic guest ISA with two IEEE CRC32-LE instructions (eligible for clmul)
+    ;; and one fully covered IEEE CRC32-LE instruction, leaving isa.mips::lui / isa.mips::sll as unrelated.
+    (core::register-insn 'isa.mips::r5900 'mock-crc-part "00000000000000000000000000000001" nil nil
+                         '((crc32-le 0 0 32 #xEDB88320)) nil nil)
+    (core::register-insn 'isa.mips::r5900 'mock-crc-none "00000000000000000000000000000010" nil nil
+                         '((crc32-le 0 0 64 #xEDB88320)) nil nil)
+    (core::register-insn 'isa.mips::r5900 'mock-crc-full "00000000000000000000000000000011" nil nil
+                         '((crc32-le 0 0 32 #xEDB88320)) nil nil)
+    (let* ((full-entry '(isa.mips::addu (1 nil nil)))
+           (crc-full-entry '(mock-crc-full (1 nil nil)))
+           (unrel-part '(isa.mips::lui (0 ((= isa.mips::rt 0)) nil)))
+           (crc-part '(mock-crc-part (0 ((= isa.mips::rt 0)) nil)))
+           (mock-set (cons (list full-entry crc-full-entry unrel-part crc-part)
+                           '((isa.mips::lui "partial: no covering of one of its cases")
+                             (isa.mips::sll "no covering: unrelated refusal")
+                             (mock-crc-part "partial: no covering of one of its cases")
+                             (mock-crc-none "no covering: missing clmul"))))
+           (mock-names '(isa.mips::addu mock-crc-full isa.mips::lui isa.mips::sll mock-crc-part mock-crc-none))
+           (mock-chk (lambda (e) (list (first e) (cdr e) nil nil)))
+           (mock-file (lambda (n from) (declare (ignore n from)) nil)))
+      (set-check "plan-set-extra-features-p detects subset vs extra host features"
+                 (list (plan-set-extra-features-p '(:a :b) nil)
+                       (plan-set-extra-features-p '(:a :b) '(:a :b))
+                       (plan-set-extra-features-p '(:a) '(:a :b))
+                       (plan-set-extra-features-p '(:a :b :c) '(:a :b))
+                       (plan-set-extra-features-p '(:a) :none)
+                       (plan-set-extra-features-p :all '(:a :b)))
+                 '(nil nil nil t t t))
+      (set-check "plan-set-delta-new-ops derives clmul for :pclmulqdq delta and nil for empty delta"
+                 (list (null dops-sub)
+                       (and (hash-table-p dops-ext) (gethash 'core:clmul dops-ext) t)
+                       (plan-set-insn-eligible-p 'mock-crc-part dops-ext)
+                       (plan-set-insn-eligible-p 'isa.mips::lui dops-ext))
+                 '(t t t nil))
+      (set-check "plan-set-holds keeps unrelated partial and full entries, drops only eligible partial entry"
+                 (list (not (null (plan-set-holds mock-set crc-part (funcall mock-chk crc-part) dops-sub)))
+                       (not (null (plan-set-holds mock-set unrel-part (funcall mock-chk unrel-part) dops-ext)))
+                       (not (null (plan-set-holds mock-set crc-part (funcall mock-chk crc-part) dops-ext)))
+                       (not (null (plan-set-holds mock-set crc-full-entry (funcall mock-chk crc-full-entry) dops-ext))))
+                 '(t t nil t))
+      ;; Subset host features (CI baseline): 0 re-searches
+      (let* ((core::*models* (cons (cons 'mock-host sub-model) core::*models*))
+             (*plan-set-features* v4-feats)
+             (searched-sub nil))
+        (plan-set-plans "mock-sub" mock-set mock-names 60 mock-file mock-chk
+                        (lambda (todo) (setq searched-sub todo) (cons nil nil)))
+        (set-check "plan-set-plans triggers 0 re-searches when host features are a subset of plan-set features"
+                   searched-sub nil))
+      ;; Extra host features (:pclmulqdq in delta): re-searches ONLY crc32/clmul partial+refused,
+      ;; leaves unrelated partial/refused and fully covered entries untouched, and passes nil from to file-of
+      (let* ((core::*models* (cons (cons 'mock-host ext-model) core::*models*))
+             (*plan-set-features* v4-feats)
+             (searched-ext nil)
+             (key-froms nil))
+        (plan-set-plans "mock-ext" mock-set mock-names 60
+                        (lambda (n from) (push (cons n (not (null from))) key-froms) nil)
+                        mock-chk
+                        (lambda (todo)
+                          (setq searched-ext todo)
+                          (cons (loop for n in todo collect (list n '(2 nil nil))) nil)))
+        (set-check "plan-set-plans re-searches only delta-eligible partial and refused entries"
+                   searched-ext '(mock-crc-part mock-crc-none))
+        (set-check "plan-set-plans bypasses baseline cache key only for upgraded entries"
+                   (list (cdr (assoc 'isa.mips::addu key-froms))
+                         (cdr (assoc 'isa.mips::lui key-froms))
+                         (cdr (assoc 'mock-crc-full key-froms))
+                         (cdr (assoc 'mock-crc-part key-froms))
+                         (cdr (assoc 'mock-crc-none key-froms)))
+                   '(t t t nil nil))))))

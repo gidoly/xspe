@@ -151,6 +151,11 @@ set(xspe_x86_processors znver4 znver5)
 set(xspe_x86_znver4 ${xspe_x86_level_4} avx512vbmi avx512vbmi2 avx512vnni avx512bitalg avx512vpopcntdq aes pclmulqdq vaes
     vpclmulqdq gfni sha sse4a adx rdrand rdseed clwb rdpid prefetchw mwaitx)
 set(xspe_x86_znver5 ${xspe_x86_znver4} avx-vnni movdiri)
+# AArch64 baselines and named cores (cmake/hostcpu.c's feature names; crc32 is standard from ARMv8.1-A / M1):
+set(xspe_a64_armv8_0_a none)
+set(xspe_a64_armv8_2_a crc32 lse rdm fp16)
+set(xspe_a64_armv9_0_a ${xspe_a64_armv8_2_a} dotprod lse2 rcpc rcpc2 flagm jscvt frintts pauth bti sve sve2)
+set(xspe_a64_apple_m1 ${xspe_a64_armv8_2_a} dotprod lse2 rcpc rcpc2 flagm jscvt frintts pauth bti)
 
 set(xspe_cpu ${XSPE_CPU_MODEL})
 if(xspe_cpu STREQUAL "dynamic")

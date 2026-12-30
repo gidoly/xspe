@@ -20,6 +20,12 @@ ok store-static-test still splits plain field mask
 ok store-static-test still splits compound test with dynamic branches
 ok assume-implies-p matches superset conjunctions
 ok prove-write memo isolates host float modes
+ok plan-set-extra-features-p detects subset vs extra host features
+ok plan-set-delta-new-ops derives clmul for :pclmulqdq delta and nil for empty delta
+ok plan-set-holds keeps unrelated partial and full entries, drops only eligible partial entry
+ok plan-set-plans triggers 0 re-searches when host features are a subset of plan-set features
+ok plan-set-plans re-searches only delta-eligible partial and refused entries
+ok plan-set-plans bypasses baseline cache key only for upgraded entries
 ctil: unreadable: the plan set's file <bin>/tests/planset/unreadable.lisp cannot be read here, so every plan of it is searched: ?:1: read error: symbol NO-SUCH-SYMBOL is not external in package CORE
 ctil: r5900 -> x86, every instruction: the plan set: plans of 5 instructions proved here, 0 without a plan, 0 kept from before; left to the search: 0 whose plan does not hold here, 0 it does not name
 ctil: r5900 -> x86, every instruction: the plan set: plans of 1 instructions proved here, 0 without a plan, 4 kept from before; left to the search: 0 whose plan does not hold here, 0 it does not name
@@ -27,4 +33,7 @@ ctil: r5900 -> x86, every instruction: the plan set: plans of 0 instructions pro
 ctil: r5900 -> x86, every instruction: the plan set: and did not hold: :NO-PLAN is not a list: :NO-PLAN
 ctil: r5900 -> x86, every instruction: the plan set's file <bin>/tests/planset/r5900-x86-every-instruction.lisp cannot be read here, so every plan of it is searched: ?:1: read error: symbol NO-SUCH-SYMBOL is not external in package CORE
 ctil: r5900 -> x86, every instruction: the plan set: plans of 0 instructions proved here, 1 without a plan, 4 kept from before; left to the search: 0 whose plan does not hold here, 0 it does not name
+ctil: mock-sub: the plan set: plans of 4 instructions proved here, 2 without a plan, 0 kept from before; left to the search: 0 whose plan does not hold here, 0 it does not name
+ctil: mock-ext: the plan set: plans of 3 instructions proved here, 1 without a plan, 0 kept from before; left to the search: 1 whose plan does not hold here: mock-crc-part, 1 it does not name
+ctil: mock-ext: the plan set: mock-crc-part did not hold: partial plan with extra host features
 [exit 0]
