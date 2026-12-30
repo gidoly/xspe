@@ -22,12 +22,19 @@
   (check-word words 32 #x12345678)         ; program >> 4, 1055:1024
   (check-word words 33 #x00000000)
   (check-word words 34 #x00060005)         ; threads 0 and 1
-  (check-word words 35 #x00001007)         ; threads 2 (1127:1120), registers 16 at 1136:1128
+  (check-word words 35 #x00001807)         ; threads 2 (1127:1120), registers 16 -> 24 at 1136:1128
   (check-word words 36 #x00B40800)         ; SM_CONFIG min 1, max 26, target 1 (1163..1180)
   (check-word words 39 #x00000002)         ; grid width 1279:1248
   (check-word words 40 #x00000003)
   (check-word words 41 #x00000004)
   (check-word words 95 0))
+;; unrounded GPR counts are rounded internally via nvrm-qmd3-round-gpr-count ([16..255], 8-reg quantum)
+(dolist (pair '((1 . 16) (17 . 24) (255 . 255)))
+  (let ((words (make-array 96 :element-type 'u32 :initial-element #xFFFFFFFF)))
+    (macrolet ((get32 (o) `(aref words (ash ,o -2)))
+               (set32 (o v) `(setf (aref words (ash ,o -2)) ,v)))
+      (nvrm-qmd5-init-body get32 set32 0 #x123456780 1 1 1 1 1 1 (car pair)))
+    (check-word words 35 (logior 1 (ash (cdr pair) 8)))))
 ;; SEM_ADDR_LO..SEM_EXECUTE (clc56f.h, clca6f.h): five methods from 0x5C on, incrementing, subchannel 0
 (let ((words (make-array 6 :element-type 'u32 :initial-element #xFFFFFFFF)))
   (macrolet ((set32 (o v) `(setf (aref words (ash ,o -2)) ,v)))

@@ -40,6 +40,12 @@
     (expect "redux's URZ" (ldb (byte 8 16) w) 255))
   ;; SM120's MOV has no constant-bank operand
   (expect "mov-cr" (fboundp (intern "SM89-ENC-LO/MOV-CR" :isa.nvsass)) nil)
+  ;; SM120 adds unmapped free fields (e.g. URE [55:48] on TEX/TLD4/TXD): retarget refuses instead of emitting 0
+  (dolist (sym '("SM89-ENC-LO/TEX-U" "SM89-ENC-LO/TLD4-U" "SM89-ENC-LO/TXD-U"))
+    (expect sym (fboundp (intern sym :isa.nvsass)) nil))
+  (let ((e (assoc 'tex-u (sm89-encodings))))
+    (multiple-value-bind (mask match fields) (core::parse-encoding (second e) 128)
+      (expect "nvsass-retarget tex-u" (nvsass-retarget match mask fields :sm120) nil)))
   ;; every encoder: each bit of each argument changes the word, so none lands on a bit its class fixes (LDG's MEMDESC)
   (let ((encoders 0))
     (dolist (e (sm89-encodings))
@@ -57,4 +63,4 @@
                   (dotimes (i (third f))
                     (when (= (of f (ash 1 i)) zero)
                       (error "retarget: bit ~D of ~A's ~A does not reach the word" i (first e) (first f)))))))))))
-    (expect "encoders" encoders 227)))
+    (expect "encoders" encoders 218)))

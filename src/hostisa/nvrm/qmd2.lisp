@@ -112,8 +112,7 @@
   "Populate the QMD of CLASS-ID's version (v2.01 Pascal, v2.03 Turing, v3.00 Ampere and Ada: 256 bytes; v5.00
 Blackwell: 384) -> its bytes."
   `(if (= (nvrm-qmd-major-for-class ,class-id) 5)
-       (nvrm-qmd5-init-body ,get32 ,set32 ,arg-off ,prog-gpu-va ,gx ,gy ,gz ,bx ,by ,bz
-                            (nvrm-qmd3-round-gpr-count ,gpr-count))
+       (nvrm-qmd5-init-body ,get32 ,set32 ,arg-off ,prog-gpu-va ,gx ,gy ,gz ,bx ,by ,bz ,gpr-count)
        (if (= (nvrm-qmd-major-for-class ,class-id) 2)
             (nvrm-qmd2-init-body ,get32 ,set32 ,arg-off ,class-id ,prog-gpu-va ,gx ,gy ,gz ,bx ,by ,bz ,gpr-count)
             (if (= (nvrm-qmd-major-for-class ,class-id) 1)

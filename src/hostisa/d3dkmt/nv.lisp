@@ -995,8 +995,7 @@ constant buffer 0 of CB-BYTES at CB-GPU-VA, BARRIERS, and PAYLOAD released at SE
   (declare (type u32 sm bx gpr-count cb-bytes barriers payload) (type u64 prog-gpu-va cb-gpu-va sem-gpu-va))
   (cond
     ((>= sm 100)
-     (hostisa.nvrm:nvrm-qmd5-init-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32 0 prog-gpu-va 1 1 1 bx 1 1
-                                       (hostisa.nvrm:nvrm-qmd3-round-gpr-count gpr-count))
+     (hostisa.nvrm:nvrm-qmd5-init-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32 0 prog-gpu-va 1 1 1 bx 1 1 gpr-count)
      (hostisa.nvrm:nvrm-qmd5-set-cbuf-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32 0 0 cb-gpu-va cb-bytes)
      (hostisa.nvrm:nvrm-qmd5-set-shared-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32 0 0 barriers)
      (hostisa.nvrm:nvrm-qmd5-set-release-body host-d3dkmt-arg-get32 host-d3dkmt-arg-set32 0 sem-gpu-va payload)

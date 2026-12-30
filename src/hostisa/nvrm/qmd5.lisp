@@ -50,7 +50,7 @@ registers, no shared memory -> 384."
   (let ((off (gensym "OFF")) (pva (gensym "PVA")) (vgx (gensym "GX")) (vgy (gensym "GY")) (vgz (gensym "GZ"))
         (vbx (gensym "BX")) (vby (gensym "BY")) (vbz (gensym "BZ")) (regs (gensym "REGS")) (i (gensym "I")))
     `(let ((,off ,arg-off) (,pva ,prog-gpu-va) (,vgx ,gx) (,vgy ,gy) (,vgz ,gz)
-           (,vbx ,bx) (,vby ,by) (,vbz ,bz) (,regs ,gpr-count) (,i 0))
+           (,vbx ,bx) (,vby ,by) (,vbz ,bz) (,regs (nvrm-qmd3-round-gpr-count ,gpr-count)) (,i 0))
        (declare (type u32 ,off ,vgx ,vgy ,vgz ,vbx ,vby ,vbz ,regs ,i) (type u64 ,pva))
        (loop while (< ,i 96) do
          (,set32 (+ ,off (* ,i 4)) 0)
