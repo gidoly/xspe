@@ -7267,10 +7267,13 @@ static int vkp_fmt_int_class(VkFormat fmt)
 }
 
 uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t dx, uint32_t dy, uint32_t dw, uint32_t dh,
-	uint32_t sx, uint32_t sy, uint32_t sw, uint32_t sh, uint32_t dst_layer, uint32_t src_layer, uint8_t linear)
+	uint32_t sx, uint32_t sy, uint32_t sw, uint32_t sh, uint32_t dst_layer, uint32_t src_layer, uint8_t flags)
 {
 	struct target *s, *d;
 	uint32_t slayers, dlayers;
+	uint8_t linear = (flags & 1u) != 0u;
+	uint8_t flip_h = (flags & 2u) != 0u;
+	uint8_t flip_v = (flags & 4u) != 0u;
 	if (!P.open || !P.recording || src == 0 || src > P.nimg || !P.img[src - 1].image ||
 	    dst == 0 || dst > P.nimg || !P.img[dst - 1].image || src == dst ||
 	    dw == 0 || dh == 0 || sw == 0 || sh == 0)
@@ -7288,8 +7291,11 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 		if (s->format != d->format || linear != 0)
 			return 0;
 		aspect = VK_IMAGE_ASPECT_DEPTH_BIT | (has_stencil(s->format) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
-		if (dw == sw && dh == sh) {
+		if (dw == sw && dh == sh && !flip_h && !flip_v) {
 			VkImageCopy c;
+			if (d->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+				barrier(P.cb[P.slot], d->image, d->format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+					VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 			CTIL_N(host_vkp_image_use)(src, 2);
 			CTIL_N(host_vkp_image_use)(dst, 3);
 			flush_img_barriers(P.cb[P.slot]);
@@ -7318,6 +7324,9 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 			if (!(sp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) ||
 			    !(sp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT))
 				return 0;
+			if (d->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+				barrier(P.cb[P.slot], d->image, d->format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+					VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 			CTIL_N(host_vkp_image_use)(src, 2);
 			CTIL_N(host_vkp_image_use)(dst, 3);
 			flush_img_barriers(P.cb[P.slot]);
@@ -7325,10 +7334,10 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 			b.srcSubresource.aspectMask = aspect;
 			b.srcSubresource.baseArrayLayer = src_layer;
 			b.srcSubresource.layerCount = 1;
-			b.srcOffsets[0].x = (int32_t)sx;
-			b.srcOffsets[0].y = (int32_t)sy;
-			b.srcOffsets[1].x = (int32_t)(sx + sw);
-			b.srcOffsets[1].y = (int32_t)(sy + sh);
+			b.srcOffsets[0].x = (int32_t)(flip_h ? (sx + sw) : sx);
+			b.srcOffsets[0].y = (int32_t)(flip_v ? (sy + sh) : sy);
+			b.srcOffsets[1].x = (int32_t)(flip_h ? sx : (sx + sw));
+			b.srcOffsets[1].y = (int32_t)(flip_v ? sy : (sy + sh));
 			b.srcOffsets[1].z = 1;
 			b.dstSubresource.aspectMask = aspect;
 			b.dstSubresource.baseArrayLayer = dst_layer;
@@ -7343,8 +7352,11 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 			return 1;
 		}
 	}
-	if (s->format == d->format && dw == sw && dh == sh && linear == 0) {
+	if (s->format == d->format && dw == sw && dh == sh && !linear && !flip_h && !flip_v) {
 		VkImageCopy c;
+		if (d->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+			barrier(P.cb[P.slot], d->image, d->format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 		CTIL_N(host_vkp_image_use)(src, 2);
 		CTIL_N(host_vkp_image_use)(dst, 3);
 		flush_img_barriers(P.cb[P.slot]);
@@ -7378,6 +7390,9 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 		    !(dp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) ||
 		    (linear && !(sp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)))
 			return 0;
+		if (d->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+			barrier(P.cb[P.slot], d->image, d->format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 		CTIL_N(host_vkp_image_use)(src, 2);
 		CTIL_N(host_vkp_image_use)(dst, 3);
 		flush_img_barriers(P.cb[P.slot]);
@@ -7385,10 +7400,10 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 		b.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 		b.srcSubresource.baseArrayLayer = src_layer;
 		b.srcSubresource.layerCount = 1;
-		b.srcOffsets[0].x = (int32_t)sx;
-		b.srcOffsets[0].y = (int32_t)sy;
-		b.srcOffsets[1].x = (int32_t)(sx + sw);
-		b.srcOffsets[1].y = (int32_t)(sy + sh);
+		b.srcOffsets[0].x = (int32_t)(flip_h ? (sx + sw) : sx);
+		b.srcOffsets[0].y = (int32_t)(flip_v ? (sy + sh) : sy);
+		b.srcOffsets[1].x = (int32_t)(flip_h ? sx : (sx + sw));
+		b.srcOffsets[1].y = (int32_t)(flip_v ? sy : (sy + sh));
 		b.srcOffsets[1].z = 1;
 		b.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 		b.dstSubresource.baseArrayLayer = dst_layer;

@@ -772,7 +772,7 @@ void CTIL_N(host_dx12p_copy_image_rect)(uint32_t dst_image, uint32_t src_image, 
 	uint32_t width, uint32_t height);
 uint32_t CTIL_N(host_dx12p_blit_image_rect)(uint32_t dst_image, uint32_t src_image, uint32_t dx, uint32_t dy,
 	uint32_t dw, uint32_t dh, uint32_t sx, uint32_t sy, uint32_t sw, uint32_t sh, uint32_t dst_layer,
-	uint32_t src_layer, uint8_t linear);
+	uint32_t src_layer, uint8_t flags);
 void CTIL_N(host_dx12p_copy_image_slice)(uint32_t dst_image, uint32_t dst_layer, uint32_t src_image,
 	uint32_t width, uint32_t height);
 uint32_t CTIL_N(host_dx12p_copy_image_mip)(uint32_t dst_image, uint32_t dst_level, uint32_t src_image,
@@ -863,6 +863,7 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image);
 void CTIL_N(host_dx12p_set_flip_v)(uint32_t flip);
 int32_t CTIL_N(host_dx12p_set_present_blit)(uint64_t vs0, uint32_t vs0_len, uint64_t vs1, uint32_t vs1_len,
 					    uint64_t ps, uint32_t ps_len);
+int32_t CTIL_N(host_dx12p_set_present_blit_flip_h)(uint64_t vs2, uint32_t vs2_len, uint64_t vs3, uint32_t vs3_len);
 int32_t CTIL_N(host_dx12p_set_present_blit_depth)(uint64_t ps, uint32_t ps_len);
 int32_t CTIL_N(host_dx12p_set_present_blit_ds)(uint64_t ps, uint32_t ps_len, uint64_t stbit, uint32_t stbit_len);
 int32_t CTIL_N(host_dx12p_blit_image)(uint32_t src_img, uint32_t dst_img, uint32_t dx, uint32_t dy,

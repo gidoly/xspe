@@ -266,6 +266,7 @@
     #:host-dx12p-texture #:host-dx12p-image-handle #:host-dx12p-image-free #:host-dx12p-image-use
     #:host-dx12p-texture-copy #:host-dx12p-texture-copy-box #:host-dx12p-copy-image-rect #:host-dx12p-blit-image-rect
     #:present-copy-image-rect #:present-ensure-color-target #:present-ensure-depth-target
+    #:present-image-layers #:present-color-direct-p #:present-upload-2d-begin #:present-upload-2d-end
     #:host-dx12p-copy-image-slice #:host-dx12p-copy-image-mip #:host-dx12p-image-geom #:host-dx12p-copy-image-all #:host-dx12p-tex-stage-used
     #:host-dx12p-tex-cpu-begin #:host-dx12p-tex-cpu-end #:host-dx12p-detile-pso #:host-dx12p-detile-dispatch-to-tex
     #:host-dx12p-detile-dispatch-ssbo #:host-dx12p-detile-dispatch-readback
@@ -287,7 +288,7 @@
     #:host-dx12p-in-flight #:host-dx12p-recording
     #:host-dx12p-put8 #:host-dx12p-put16 #:host-dx12p-put32 #:host-dx12p-put-wmem #:host-dx12p-zero #:host-dx12p-get
     #:host-dx12p-frame-begin #:host-dx12p-frame-prepare #:host-dx12p-frame-submit #:host-dx12p-set-flip-v
-    #:host-dx12p-set-present-blit #:host-dx12p-set-present-blit-depth #:host-dx12p-set-present-blit-ds #:host-dx12p-blit-image
+    #:host-dx12p-set-present-blit #:host-dx12p-set-present-blit-flip-h #:host-dx12p-set-present-blit-depth #:host-dx12p-set-present-blit-ds #:host-dx12p-blit-image
     #:host-dx12p-frame-present #:host-dx12p-frame-end
     #:host-dx12p-wait #:host-dx12p-flush #:host-dx12p-read-image-rect #:host-dx12p-d24-wb-is-float
     #:host-dx12p-read-ssbo-at #:host-dx12p-copy-ssbo #:host-dx12p-cs-barrier #:host-dx12p-copy-ssbo-to-tex

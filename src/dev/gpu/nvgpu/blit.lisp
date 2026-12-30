@@ -271,49 +271,58 @@
                           (type u32 spitch dpitch) (type u8 gpu-done))
                  (mx-i2m-flush-all)
                  ;; Try GPU-to-GPU fast path before forcing CPU readback (mx-before-read):
-                 ;; supports 1:1, positive-step scaled, bilinear/nearest, and format-converting color RT-to-RT blits
-                 ;; gated on compatible format class (no integer-bilinear or int<->norm mismatch), exact/rational
-                 ;; integer source rect bounds, non-deep 2D layer 0, and non-overlapping guest VA spans.
+                 ;; supports 1:1, scaled, flipped (du<0 / dv<0), bilinear/nearest, format-converting, texcache-source,
+                 ;; clean-dst subrect, and non-zero dlayer array-slice blits gated on compatible format class,
+                 ;; exact/rational integer source rect bounds, non-deep 2D surfaces, and non-overlapping guest VA spans.
                  (let* ((linear (if (mx-is :2d set-pixels-from-memory-sample-mode filter bilinear mode) 1 0))
                         (sraw (mx-blit-fmt-class sfmt))
                         (draw (mx-blit-fmt-class dfmt))
                         (scls (logand sraw 3))
                         (dcls (logand draw 3))
-                        (pad-ok (or (= sfmt dfmt) (= (logand (logior sraw draw) 4) 0))))
-                   (declare (type u8 linear) (type u32 sraw draw scls dcls))
-                   (when (and (> du 0) (> dv 0) (> scls 0) (= scls dcls) pad-ok
+                        (pad-ok (or (= sfmt dfmt) (= (logand (logior sraw draw) 4) 0)))
+                        (flip-h (if (< du 0) 1 0))
+                        (flip-v (if (< dv 0) 1 0)))
+                   (declare (type u8 linear flip-h flip-v) (type u32 sraw draw scls dcls))
+                   (when (and (/= du 0) (/= dv 0) (> scls 0) (= scls dcls) pad-ok
                               (or (= linear 0) (= scls 1))
                               (or (not corner)
-                                  (and (= du #x100000000) (= dv #x100000000) (= linear 0)
+                                  (and (= (abs du) #x100000000) (= (abs dv) #x100000000) (= linear 0)
                                        (= (logand sx0 #xFFFFFFFF) 0) (= (logand sy0 #xFFFFFFFF) 0)))
-                              (not sdeep) (not ddeep) (= dlayer 0)
+                              (not sdeep) (not ddeep) (or (= dlayer 0) (= dp 0))
                               (/= sbase dbase) (> sspan 0) (> dspan 0)
                               (not (and (< sbase (wrap 64 (+ dbase dspan)))
                                         (< dbase (wrap 64 (+ sbase sspan))))))
-                     (let* ((sx0-fp (+ sx0 (* (- x0 dx0) du)))
-                            (sx1-fp (+ sx0 (* (- x1 dx0) du)))
-                            (sy0-fp (+ sy0 (* (- y0 dy0) dv)))
-                            (sy1-fp (+ sy0 (* (- y1 dy0) dv)))
+                     (let* ((sx0-base (if (and corner (< du 0)) (+ sx0 #x100000000) sx0))
+                            (sy0-base (if (and corner (< dv 0)) (+ sy0 #x100000000) sy0))
+                            (sx0-fp (+ sx0-base (* (- x0 dx0) du)))
+                            (sx1-fp (+ sx0-base (* (- x1 dx0) du)))
+                            (sy0-fp (+ sy0-base (* (- y0 dy0) dv)))
+                            (sy1-fp (+ sy0-base (* (- y1 dy0) dv)))
                             (sx-i (ash (+ sx0-fp #x80000000) -32))
                             (sx-e (ash (+ sx1-fp #x80000000) -32))
                             (sy-i (ash (+ sy0-fp #x80000000) -32))
                             (sy-e (ash (+ sy1-fp #x80000000) -32))
-                            (sw-r (- sx-e sx-i))
-                            (sh-r (- sy-e sy-i))
+                            (sx-lo (min sx-i sx-e))
+                            (sx-hi (max sx-i sx-e))
+                            (sy-lo (min sy-i sy-e))
+                            (sy-hi (max sy-i sy-e))
+                            (sw-r (- sx-hi sx-lo))
+                            (sh-r (- sy-hi sy-lo))
                             (tol-x (max 1 dw-r))
                             (tol-y (max 1 dh-r))
                             (exact-rect (and (<= (abs (- sx0-fp (ash sx-i 32))) tol-x)
                                              (<= (abs (- sx1-fp (ash sx-e 32))) tol-x)
                                              (<= (abs (- sy0-fp (ash sy-i 32))) tol-y)
                                              (<= (abs (- sy1-fp (ash sy-e 32))) tol-y)
-                                             (>= sx-i 0) (>= sy-i 0) (> sw-r 0) (> sh-r 0)
-                                             (<= sx-e sw) (<= sy-e shh))))
-                       (declare (type (signed-byte 64) sx0-fp sx1-fp sy0-fp sy1-fp sx-i sx-e sy-i sy-e
-                                      sw-r sh-r tol-x tol-y))
+                                             (>= sx-lo 0) (>= sy-lo 0) (> sw-r 0) (> sh-r 0)
+                                             (<= sx-hi sw) (<= sy-hi shh))))
+                       (declare (type (signed-byte 64) sx0-base sy0-base sx0-fp sx1-fp sy0-fp sy1-fp
+                                      sx-i sx-e sy-i sy-e sx-lo sx-hi sy-lo sy-hi sw-r sh-r tol-x tol-y))
                        (when exact-rect
-                         (when (/= (mx-try-gpu-blit sbase dbase sspan dspan sfmt dfmt sp dp sbh dbh spitch dpitch
+                         (when (/= (mx-try-gpu-blit sbase dbase daddr sspan dspan sfmt dfmt sp dp sbh dbh spitch dpitch
                                                     sw shh dsw dsh (wrap 32 x0) (wrap 32 y0) (wrap 32 dw-r) (wrap 32 dh-r)
-                                                    (wrap 32 sx-i) (wrap 32 sy-i) (wrap 32 sw-r) (wrap 32 sh-r) linear)
+                                                    (wrap 32 sx-lo) (wrap 32 sy-lo) (wrap 32 sw-r) (wrap 32 sh-r)
+                                                    dlayer linear flip-h flip-v)
                                    0)
                            (setq gpu-done 1)
                            (mx-bump-rt-gen)

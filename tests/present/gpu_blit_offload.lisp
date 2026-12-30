@@ -32,7 +32,7 @@
           (funcall orig-br gva bytes))))
 
 (defun t-setup-2d-blit (ch sbase dbase sfmt dfmt sp dp sbh dbh spitch dpitch sw sh dsw dsh
-                        dx dy dw dh sx sy du dv &optional (bilinear 0) (corner 1))
+                        dx dy dw dh sx sy du dv &optional (bilinear 0) (corner 1) (dlayer 0))
   "Program Maxwell 2D engine registers on CH and trigger PIXELS_FROM_MEMORY_SRC_Y0_INT."
   (let ((s-lay (if (= sp 1) (mxv :2d set-src-memory-layout v pitch) (mxv :2d set-src-memory-layout v blocklinear)))
         (d-lay (if (= dp 1) (mxv :2d set-dst-memory-layout v pitch) (mxv :2d set-dst-memory-layout v blocklinear)))
@@ -56,7 +56,7 @@
           (reg-2d ch set-dst-width) dsw
           (reg-2d ch set-dst-height) dsh
           (reg-2d ch set-dst-depth) 1
-          (reg-2d ch set-dst-layer) 0
+          (reg-2d ch set-dst-layer) dlayer
           (reg-2d ch set-src-offset-upper) (ldb (byte 8 32) sbase)
           (reg-2d ch set-src-offset-lower) (ldb (byte 32 0) sbase)
           (reg-2d ch set-dst-offset-upper) (ldb (byte 8 32) dbase)
@@ -161,24 +161,38 @@
     (t-check "layout-mismatch refused gpu" *mx-blits-gpu* 1)
     (t-check "layout-mismatch fell back to cpu" (> *t-before-reads* 0) t)
 
-    ;; 6. Guardrail: clean dst partial subrect MUST fall back; full-surface overwrite of clean dst IS allowed.
-    (present:rtcache-mark-dirty 10)
-    (setf (aref (present:rtc-dirty rc) 1) 0)
-    (core::rtcache-dirty-remove rc 1)
-    (setq *t-before-reads* 0)
-    (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
-                     0 0 8 8 0 0 #x100000000 #x100000000 0 1)
-    (t-check "clean-dst partial refused gpu" *mx-blits-gpu* 1)
-    (t-check "clean-dst partial fell back" (> *t-before-reads* 0) t)
-    (present:rtcache-mark-dirty 10)
-    (setf (aref (present:rtc-dirty rc) 1) 0)
-    (core::rtcache-dirty-remove rc 1)
-    (setq *t-before-reads* 0)
-    (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
-                     0 0 w h 0 0 #x100000000 #x100000000 0 1)
-    (t-check "clean-dst full-surface offloaded" *mx-blits-gpu* 2)
-    (t-check "clean-dst full-surface zero stalls" *t-before-reads* 0)
-    (t-check "clean-dst marked dirty after blit" (aref (present:rtc-dirty rc) 1) 1)
+    ;; 6. Clean-dst subrect preservation: partial subrect on clean dst uploads WMEM first and offloads;
+    ;;    full-surface overwrite of clean dst offloads directly with 0 WMEM uploads.
+    (let ((up-count 0)
+          (orig-up-begin #'present:present-upload-2d-begin))
+      (unwind-protect
+           (progn
+             (setf (symbol-function 'present:present-upload-2d-begin)
+                   (lambda (pr img lay uw uh rb bytes)
+                     (setq up-count (+ up-count 1))
+                     (funcall orig-up-begin pr img lay uw uh rb bytes)))
+             (t-w32 va-b #x11223344)
+             (present:rtcache-mark-dirty 10)
+             (setf (aref (present:rtc-dirty rc) 1) 0)
+             (core::rtcache-dirty-remove rc 1)
+             (setq *t-before-reads* 0)
+             (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                              0 0 8 8 0 0 #x100000000 #x100000000 0 1)
+             (t-check "clean-dst partial offloaded" *mx-blits-gpu* 2)
+             (t-check "clean-dst partial uploaded WMEM first" up-count 1)
+             (t-check "clean-dst partial zero stalls" *t-before-reads* 0)
+             (t-check "clean-dst partial marked dirty" (aref (present:rtc-dirty rc) 1) 1)
+             (present:rtcache-mark-dirty 10)
+             (setf (aref (present:rtc-dirty rc) 1) 0)
+             (core::rtcache-dirty-remove rc 1)
+             (setq *t-before-reads* 0)
+             (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                              0 0 w h 0 0 #x100000000 #x100000000 0 1)
+             (t-check "clean-dst full-surface offloaded" *mx-blits-gpu* 3)
+             (t-check "clean-dst full-surface skipped WMEM upload" up-count 1)
+             (t-check "clean-dst full-surface zero stalls" *t-before-reads* 0)
+             (t-check "clean-dst marked dirty after blit" (aref (present:rtc-dirty rc) 1) 1))
+        (setf (symbol-function 'present:present-upload-2d-begin) orig-up-begin)))
 
     ;; 7. Positive block-linear 1:1 RT-to-RT blit with matching block-height.
     (let* ((bh 2) (bl-span (mx-bl-size (* w 4) h 1 bh 0)))
@@ -189,13 +203,13 @@
       (setq *t-before-reads* 0)
       (t-setup-2d-blit ch va-c (+ va-c #x4000) fmt-rgba8 fmt-rgba8 0 0 bh bh 0 0 w h w h
                        0 0 w h 0 0 #x100000000 #x100000000 0 1)
-      (t-check "block-linear 1:1 offloaded" *mx-blits-gpu* 3)
+      (t-check "block-linear 1:1 offloaded" *mx-blits-gpu* 4)
       (t-check "block-linear 1:1 zero stalls" *t-before-reads* 0)
       ;; Wrong block-height -> must refuse!
       (setq *t-before-reads* 0)
       (t-setup-2d-blit ch va-c (+ va-c #x4000) fmt-rgba8 fmt-rgba8 0 0 3 bh 0 0 w h w h
                        0 0 w h 0 0 #x100000000 #x100000000 0 1)
-      (t-check "block-linear bh-mismatch refused" *mx-blits-gpu* 3)
+      (t-check "block-linear bh-mismatch refused" *mx-blits-gpu* 4)
       (t-check "block-linear bh-mismatch fell back" (> *t-before-reads* 0) t))
 
     ;; 8. Positive scaled bilinear RT-to-RT blit (32x16 -> 16x8, du=2.0, dv=2.0, bilinear=1, origin=CENTER) -> GPU offloaded!
@@ -204,7 +218,7 @@
     (setq *t-before-reads* 0)
     (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
                      0 0 16 8 0 0 #x200000000 #x200000000 1 0)
-    (t-check "scaled bilinear offloaded" *mx-blits-gpu* 4)
+    (t-check "scaled bilinear offloaded" *mx-blits-gpu* 5)
     (t-check "scaled bilinear zero stalls" *t-before-reads* 0)
     (t-check "scaled bilinear src-w" (gfx-ref *mx-gfx* copy-image src-w) 32)
     (t-check "scaled bilinear src-h" (gfx-ref *mx-gfx* copy-image src-h) 16)
@@ -218,7 +232,7 @@
     (setq *t-before-reads* 0)
     (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
                      0 0 16 8 0 0 #x200000000 #x200000000 1 1)
-    (t-check "corner-origin scaled refused" *mx-blits-gpu* 4)
+    (t-check "corner-origin scaled refused" *mx-blits-gpu* 5)
     (t-check "corner-origin scaled fell back" (> *t-before-reads* 0) t)
 
     ;; 8b. Regression: 2 consecutive mid-frame scaled/converting blits in the same frame from distinct sources
@@ -243,7 +257,7 @@
         ;; Blit 2 (same frame, distinct src & distinct dst fmt): va-e -> va-d (RGBA8 -> BGRA8, scaled bilinear)
         (t-setup-2d-blit ch va-e va-d fmt-rgba8 fmt-bgra8 1 1 0 0 pitch pitch w h w h
                          0 0 16 8 0 0 #x200000000 #x200000000 1 0)
-        (t-check "2 consecutive mid-frame blits offloaded" *mx-blits-gpu* 6)
+        (t-check "2 consecutive mid-frame blits offloaded" *mx-blits-gpu* 7)
         (t-check "2 consecutive mid-frame zero stalls" *t-before-reads* 0)
         (t-check "2 consecutive mid-frame serial +2" (gfx-ref *mx-gfx* copy-image serial) (+ ser0 2)))
       ;; Guardrail: integer-bilinear (A8B8G8R8_UINT with bilinear=1) MUST fall back to CPU!
@@ -255,7 +269,7 @@
         (let ((unconv-before *mx-blits-unconverted*))
           (t-setup-2d-blit ch va-d va-b fmt-u8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
                            0 0 w h 0 0 #x100000000 #x100000000 0 1)
-          (t-check "int-to-norm mismatch refused" *mx-blits-gpu* 6)
+          (t-check "int-to-norm mismatch refused" *mx-blits-gpu* 7)
           (t-check "int-to-norm mismatch unconverted" (> *mx-blits-unconverted* unconv-before) t))
         (core:rtcache-record 7 17 1 (+ va-d #x4000) w h 1 code-u8 (gfx-code texture-layout linear) pitch 0 span 0)
         (present:rtcache-mark-dirty 16)
@@ -264,7 +278,7 @@
         (setq *t-before-reads* 0)
         (t-setup-2d-blit ch va-d (+ va-d #x4000) fmt-u8 fmt-u8 1 1 0 0 pitch pitch w h w h
                          0 0 w h 0 0 #x100000000 #x100000000 0 1)
-        (t-check "int-nearest 1:1 offloaded" *mx-blits-gpu* 7)
+        (t-check "int-nearest 1:1 offloaded" *mx-blits-gpu* 8)
         (t-check "int-nearest 1:1 zero stalls" *t-before-reads* 0)
         ;; Guardrail: integer-bilinear (A8B8G8R8_UINT with bilinear=1) MUST fall back to CPU!
         (present:rtcache-mark-dirty 16)
@@ -272,7 +286,7 @@
         (setq *t-before-reads* 0)
         (t-setup-2d-blit ch va-d (+ va-d #x4000) fmt-u8 fmt-u8 1 1 0 0 pitch pitch w h w h
                          0 0 w h 0 0 #x100000000 #x100000000 1 0)
-        (t-check "int-bilinear refused" *mx-blits-gpu* 7)
+        (t-check "int-bilinear refused" *mx-blits-gpu* 8)
         (t-check "int-bilinear fell back" (> *t-before-reads* 0) t)
         (core::rtcache-clear-slot rc 7))
       ;; Guardrail: fractional origin (sx = 0.5) MUST fall back to CPU!
@@ -281,7 +295,7 @@
       (setq *t-before-reads* 0)
       (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
                        0 0 16 8 #x80000000 0 #x100000000 #x100000000 0 0)
-      (t-check "fractional-origin refused" *mx-blits-gpu* 7)
+      (t-check "fractional-origin refused" *mx-blits-gpu* 8)
       (t-check "fractional-origin fell back" (> *t-before-reads* 0) t)
       ;; Guardrail: ORIGIN == CORNER with 1-ULP sub-integer origin (sx = 0xFFFFFFFF) MUST fall back (no off-by-1 shift)!
       (present:rtcache-mark-dirty 10)
@@ -289,7 +303,7 @@
       (setq *t-before-reads* 0)
       (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
                        0 0 16 8 #xFFFFFFFF 0 #x100000000 #x100000000 0 1)
-      (t-check "corner-subpixel-origin refused" *mx-blits-gpu* 7)
+      (t-check "corner-subpixel-origin refused" *mx-blits-gpu* 8)
       (t-check "corner-subpixel-origin fell back" (> *t-before-reads* 0) t)
       (core::rtcache-clear-slot rc 6))
 
@@ -306,7 +320,7 @@
       (setq *t-before-reads* 0)
       (t-setup-2d-blit ch va-nc va-b fmt-rgba8 fmt-rgba8 1 1 0 0 nc-pitch pitch nc-w nc-h w h
                        0 0 8 8 0 0 #x100000000 #x100000000 0 1)
-      (t-check "non-contiguous PA span refused gpu" *mx-blits-gpu* 7)
+      (t-check "non-contiguous PA span refused gpu" *mx-blits-gpu* 8)
       (t-check "non-contiguous PA span fell back" (> *t-before-reads* 0) t)
       (core::rtcache-clear-slot rc 5))
 
@@ -321,7 +335,7 @@
       (setq *t-before-reads* 0 *t-br-hits* nil)
       (t-setup-2d-blit ch va-a va-blm fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
                        0 0 w h 0 0 #x100000000 #x100000000 0 1)
-      (t-check "ds>=9 blit offloaded" *mx-blits-gpu* 8)
+      (t-check "ds>=9 blit offloaded" *mx-blits-gpu* 9)
       (t-check "ds>=9 zero stalls" *t-before-reads* 0)
       (t-check "ds>=9 bloom hit after blit" (mx-rt-bloom-hit-p va-blm span) 1)
       (t-check "ds>=9 did not clobber 3D slot 0" (aref *mx-rt-last-addr* 0) #xDEAD0000)
@@ -340,7 +354,7 @@
       (t-setup-2d-blit ch va-a va-dyn fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
                        0 0 w h 0 0 #x100000000 #x100000000 0 1)
       (t-check "shrink-resize wrote back old span" (not (null (member (cons va-dyn big-span) *t-br-hits* :test #'equal))) t)
-      (t-check "shrink-resize offloaded after wb" *mx-blits-gpu* 9)
+      (t-check "shrink-resize offloaded after wb" *mx-blits-gpu* 10)
       ;; 11b. Unsupported host blit on dirty ds0 (old-span 512 <= dspan 2048, bilinear != copy-1to1):
       ;;      MUST write back old ds0 BEFORE reallocating so CPU fallback never reads stale guest RAM.
       (let ((cur (present:rtcache-at va-dyn)))
@@ -357,7 +371,7 @@
                                 0 0 w h 0 0 #x100000000 #x100000000 1 0))
           (setf (symbol-function 'present:present-copy-image-rect) orig-copy)))
       (t-check "unsup-resize wrote back old dirty ds0" (not (null (member (cons va-dyn sm-span) *t-br-hits* :test #'equal))) t)
-      (t-check "unsup-resize fell back cleanly" *mx-blits-gpu* 9)
+      (t-check "unsup-resize fell back cleanly" *mx-blits-gpu* 10)
       ;; 11c. Pitch change at identical dims/format (32x16 linear pitch 256 -> 128) reallocates and offloads.
       (let ((cur (present:rtcache-at va-dyn)))
         (when (/= cur 0) (core::rtcache-clear-slot rc (present:rtcache-slot-of cur))))
@@ -366,13 +380,113 @@
       (setq *t-before-reads* 0 *t-br-hits* nil)
       (t-setup-2d-blit ch va-a va-dyn fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
                        0 0 w h 0 0 #x100000000 #x100000000 0 1)
-      (t-check "pitch-change-resize offloaded" *mx-blits-gpu* 10)
+      (t-check "pitch-change-resize offloaded" *mx-blits-gpu* 11)
       (t-check "pitch-change-resize zero stalls" *t-before-reads* 0)
       (let* ((new-img (present:rtcache-at va-dyn))
              (new-slot (present:rtcache-slot-of new-img)))
         (t-check "pitch-change-resize updated pitch"
                  (if (< new-slot (present:+rtcache-entries+)) (aref (present:rtc-pitch rc) new-slot) 0)
                  pitch)))
+
+    ;; 13. Flipped 2D blits (du < 0 / dv < 0): horizontal, vertical, both, CORNER origin, and OOB rejection.
+    (let ((neg-one (wrap 64 (- #x100000000))))
+      (present:rtcache-mark-dirty 10)
+      (present:rtcache-mark-dirty 11)
+      ;; 13a. Horizontal flip (du = -1.0, sx = w<<32, origin = CENTER)
+      (setq *t-before-reads* 0)
+      (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                       0 0 w h (ash w 32) 0 neg-one #x100000000 0 0)
+      (t-check "flip-h offloaded" *mx-blits-gpu* 12)
+      (t-check "flip-h zero stalls" *t-before-reads* 0)
+      (t-check "flip-h flag" (gfx-ref *mx-gfx* copy-image flip-h) 1)
+      (t-check "flip-h flip-v=0" (gfx-ref *mx-gfx* copy-image flip-v) 0)
+      (t-check "flip-h src-x=0" (gfx-ref *mx-gfx* copy-image src-x) 0)
+      (t-check "flip-h src-w=w" (gfx-ref *mx-gfx* copy-image src-w) w)
+      ;; 13b. Vertical flip (dv = -1.0, sy = h<<32, origin = CENTER)
+      (setq *t-before-reads* 0)
+      (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                       0 0 w h 0 (ash h 32) #x100000000 neg-one 0 0)
+      (t-check "flip-v offloaded" *mx-blits-gpu* 13)
+      (t-check "flip-v zero stalls" *t-before-reads* 0)
+      (t-check "flip-v flip-h=0" (gfx-ref *mx-gfx* copy-image flip-h) 0)
+      (t-check "flip-v flag" (gfx-ref *mx-gfx* copy-image flip-v) 1)
+      (t-check "flip-v src-y=0" (gfx-ref *mx-gfx* copy-image src-y) 0)
+      (t-check "flip-v src-h=h" (gfx-ref *mx-gfx* copy-image src-h) h)
+      ;; 13c. Both H+V flip (du = -1.0, dv = -1.0, origin = CENTER)
+      (setq *t-before-reads* 0)
+      (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                       0 0 w h (ash w 32) (ash h 32) neg-one neg-one 0 0)
+      (t-check "flip-hv offloaded" *mx-blits-gpu* 14)
+      (t-check "flip-hv flip-h=1" (gfx-ref *mx-gfx* copy-image flip-h) 1)
+      (t-check "flip-hv flip-v=1" (gfx-ref *mx-gfx* copy-image flip-v) 1)
+      ;; 13d. ORIGIN=CORNER horizontal flip (sx = (w-1)<<32, du = -1.0)
+      (setq *t-before-reads* 0)
+      (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                       0 0 w h (ash (- w 1) 32) 0 neg-one #x100000000 0 1)
+      (t-check "corner flip-h offloaded" *mx-blits-gpu* 15)
+      (t-check "corner flip-h flag" (gfx-ref *mx-gfx* copy-image flip-h) 1)
+      ;; 13e. ORIGIN=CORNER OOB flip (sx = w<<32, du = -1.0 -> sx-hi = w+1 > w) MUST fall back!
+      (setq *t-before-reads* 0)
+      (t-setup-2d-blit ch va-a va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                       0 0 w h (ash w 32) 0 neg-one #x100000000 0 1)
+      (t-check "corner flip-h OOB refused" *mx-blits-gpu* 15)
+      (t-check "corner flip-h OOB fell back" (> *t-before-reads* 0) t))
+
+    ;; 14. *texcache*-only source image (not in *rtcache*): offloads when valid, refuses when invalidated or overlapped by dirty RT.
+    (let ((va-tex #x101C0000) (pa-tex #x101C00000))
+      (gmmu-map va-tex pa-tex #x10000 0)
+      (let ((ti (present::texcache-find va-tex code-rgba8 w h 1 1 (gfx-code texture-layout linear) 0 pitch span)))
+        (present::texcache-set-image ti 30)
+        (present::texcache-uploaded ti)
+        (present:rtcache-mark-dirty 11)
+        (setq *t-before-reads* 0)
+        (t-setup-2d-blit ch va-tex va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                         0 0 w h 0 0 #x100000000 #x100000000 0 1)
+        (t-check "texcache-src offloaded" *mx-blits-gpu* 16)
+        (t-check "texcache-src zero stalls" *t-before-reads* 0)
+        (t-check "texcache-src image id" (gfx-ref *mx-gfx* copy-image src-image) 30)
+        ;; Invalidate texcache entry -> must fall back to CPU!
+        (present:texcache-wrote va-tex span)
+        (setq *t-before-reads* 0)
+        (t-setup-2d-blit ch va-tex va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                         0 0 w h 0 0 #x100000000 #x100000000 0 1)
+        (t-check "texcache-src invalidated refused" *mx-blits-gpu* 16)
+        (t-check "texcache-src invalidated fell back" (> *t-before-reads* 0) t)
+        ;; Re-validate texcache entry, then overlap with dirty RT -> must fall back!
+        (present::texcache-uploaded ti)
+        (core:rtcache-record 14 24 1 (+ va-tex #x100) w h 1 code-rgba8 (gfx-code texture-layout linear) pitch 0 span 0)
+        (present:rtcache-mark-dirty 24)
+        (setq *t-before-reads* 0)
+        (t-setup-2d-blit ch va-tex va-b fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                         0 0 w h 0 0 #x100000000 #x100000000 0 1)
+        (t-check "texcache-src dirty-rt overlap refused" *mx-blits-gpu* 16)
+        (t-check "texcache-src dirty-rt overlap fell back" (> *t-before-reads* 0) t)
+        (core::rtcache-clear-slot rc 14)))
+
+    ;; 15. Non-zero dlayer array slices (+ strict out-of-bounds dlayer rejection).
+    (let* ((bh 2) (bl-span (mx-bl-size (* w 4) h 1 bh 0))
+           (va-arr #x10200000) (pa-arr #x102000000)
+           (arr-img (if (fboundp 'present::host-vkp-image-layers)
+                        (present::host-vkp-image-layers w h 37 4)
+                        (present::host-dx12p-texture w h 1 4 1 28 0))))
+      (gmmu-map va-arr pa-arr #x20000 0)
+      (core:rtcache-record 15 arr-img 1 va-arr w h 1 code-rgba8 (gfx-code texture-layout block-linear) 0 bh (* bl-span 4) 0)
+      (present:rtcache-mark-dirty 13)
+      (present:rtcache-mark-dirty arr-img)
+      ;; 15a. In-bounds dlayer = 2 (< 4) -> offloaded with dst-layer = 2!
+      (setq *t-before-reads* 0)
+      (t-setup-2d-blit ch va-c va-arr fmt-rgba8 fmt-rgba8 0 0 bh bh 0 0 w h w h
+                       0 0 w h 0 0 #x100000000 #x100000000 0 1 2)
+      (t-check "dlayer=2 in-bounds offloaded" *mx-blits-gpu* 17)
+      (t-check "dlayer=2 zero stalls" *t-before-reads* 0)
+      (t-check "dlayer=2 copy-image dst-layer" (gfx-ref *mx-gfx* copy-image dst-layer) 2)
+      ;; 15b. Out-of-bounds dlayer = 4 (>= 4) -> MUST refuse and fall back to CPU!
+      (setq *t-before-reads* 0)
+      (t-setup-2d-blit ch va-c va-arr fmt-rgba8 fmt-rgba8 0 0 bh bh 0 0 w h w h
+                       0 0 w h 0 0 #x100000000 #x100000000 0 1 4)
+      (t-check "dlayer=4 OOB refused" *mx-blits-gpu* 17)
+      (t-check "dlayer=4 OOB fell back" (> *t-before-reads* 0) t)
+      (core::rtcache-clear-slot rc 15))
 
     ;; 12. Regression (b): dirty *rtcache* slot eviction writeback in present-ensure-{color,depth}-target.
     (core:rtcache-reset)

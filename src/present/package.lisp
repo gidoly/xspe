@@ -45,12 +45,14 @@
     #:present-sample-image #:present-quad-vertices #:present-init-quad-gfx #:present-draw-texture-quad
     #:present-target-at #:present-color-target-at #:present-depth-target-at #:present-target-at-sized #:present-color-target-image #:present-has-target-image-p
     #:present-target-touch #:present-target-touch-image #:present-target-active-p #:present-target-check-lost
-    #:present-refresh-crop #:present-copy-image-rect #:present-ensure-color-target #:present-ensure-depth-target #:host-vkp-blit-image-rect #:host-vkp-image-geom #:host-vkp-copy-image-all #:present-show-target
+    #:present-refresh-crop #:present-copy-image-rect #:present-ensure-color-target #:present-ensure-depth-target
+    #:present-image-layers #:present-color-direct-p #:present-put-wmem #:present-upload-2d-begin #:present-upload-2d-end
+    #:host-vkp-blit-image-rect #:host-vkp-image-geom #:host-vkp-copy-image-all #:present-show-target
     #:present-invalidate-targets #:present-note-target-writes
     #:+texcache-entries+ #:+texcache-recheck-max-bytes+ #:texcache-evict-lru #:texcache-pin-reset #:texcache-pin-image #:texcache-pinned-p #:texcache-hash #:texcache-set-hash #:texcache-check-serial
     #:texcache-set-check-serial #:texcache-invalidate #:texcache-rt-gen #:texcache-set-rt-gen #:texcache-cwb-gen #:texcache-set-cwb-gen
     #:texcache-nonrt-hash #:texcache-set-nonrt-hash #:texcache-seed-nonrt-hash #:present-guest-bytes-hash
-    #:texcache-probe #:texcache-rt-overlay-plan #:*texcache-rt-ov-attached* #:*texcache-rt-ov-alias*
+    #:texcache-probe #:texcache-image #:texcache-valid #:texcache-rt-overlay-plan #:*texcache-rt-ov-attached* #:*texcache-rt-ov-alias*
     #:texcache-dirty-lo #:texcache-dirty-hi #:texcache-clear-dirty #:texcache-mark-dirty
     #:texcache-dirty-row-band #:texcache-watch-seen #:texcache-set-watch-seen
     #:texcache-wmem-arm-range #:texcache-wmem-arm #:texcache-wmem-recheck

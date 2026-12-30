@@ -12,6 +12,7 @@
 
 (defvar *present-trace* nil "print each reference call of the device layer")
 (defvar *ref-images* 0)
+(defvar *ref-image-layers* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 1))
 
 (defun present-ref-trace (name &rest args)
   (when *present-trace*
@@ -23,6 +24,7 @@
 ;; and a build without SDL3, which has no window to give
 (defhost host-vkp-open ((width u32) (height u32) (mode u32)) s32
   (setq *ref-images* 0)
+  (fill *ref-image-layers* 1)
   (present-ref-trace "open" width height mode)
   0)
 
@@ -63,11 +65,15 @@
 ;; attachment layout -> its number, 0 on failure
 (defhost host-vkp-image ((width u32) (height u32) (format u32)) u32
   (setq *ref-images* (+ *ref-images* 1))
+  (when (< *ref-images* (length *ref-image-layers*))
+    (setf (aref *ref-image-layers* *ref-images*) 1))
   (present-ref-trace "image" width height format)
   *ref-images*)
 
 (defhost host-vkp-image-layers ((width u32) (height u32) (format u32) (layers u32)) u32
   (setq *ref-images* (+ *ref-images* 1))
+  (when (< *ref-images* (length *ref-image-layers*))
+    (setf (aref *ref-image-layers* *ref-images*) (max 1 layers)))
   (present-ref-trace "image-layers" width height format layers)
   *ref-images*)
 
@@ -400,9 +406,10 @@
 (defhost host-vkp-image-geom ((image u32) (out (simple-array (unsigned-byte 32) (7)))) u32
   (if (= image 0)
       0
-      (progn
+      (let ((ly (if (< image (length *ref-image-layers*)) (aref *ref-image-layers* image) 1)))
+        (declare (type u32 ly))
         (setf (aref out 0) 16 (aref out 1) 16 (aref out 2) 1
-              (aref out 3) 1 (aref out 4) 1 (aref out 5) 37 (aref out 6) 0)
+              (aref out 3) (max 1 ly) (aref out 4) 1 (aref out 5) 37 (aref out 6) 0)
         1)))
 
 (defhost host-vkp-copy-image-all ((dst u32) (src u32)) u32
@@ -411,9 +418,14 @@
 
 (defhost host-vkp-blit-image-rect ((dst u32) (src u32) (dx u32) (dy u32) (dw u32) (dh u32)
                                    (sx u32) (sy u32) (sw u32) (sh u32) (dst-layer u32) (src-layer u32)
-                                   (linear u8)) u32
-  (present-ref-trace "blit-image-rect" dst src dx dy dw dh sx sy sw sh dst-layer src-layer linear)
-  (if (or (= dst 0) (= src 0) (= dst src) (= dw 0) (= dh 0) (= sw 0) (= sh 0)) 0 1))
+                                   (flags u8)) u32
+  (present-ref-trace "blit-image-rect" dst src dx dy dw dh sx sy sw sh dst-layer src-layer flags)
+  (let ((dl (if (and (> dst 0) (< dst (length *ref-image-layers*))) (aref *ref-image-layers* dst) 1))
+        (sl (if (and (> src 0) (< src (length *ref-image-layers*))) (aref *ref-image-layers* src) 1)))
+    (declare (type u32 dl sl))
+    (if (or (= dst 0) (= src 0) (= dst src) (= dw 0) (= dh 0) (= sw 0) (= sh 0)
+            (>= dst-layer (max 1 dl)) (>= src-layer (max 1 sl)))
+        0 1)))
 
 ;; copy level 0 of IMAGE (WIDTH x HEIGHT texels of TEXEL-BYTES; a depth
 ;; image's depth aspect) to the write-back buffer at OFFSET -> 0, -1 if it

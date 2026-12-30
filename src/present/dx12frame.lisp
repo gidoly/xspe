@@ -1004,6 +1004,41 @@
     (return-from present-ensure-depth-target 0))
   (present-target-of p address width height guest-fmt 1 (wrap 8 layout) pitch (wrap 8 tile-mode) 0))
 
+(defun present-image-layers (p image)
+  "Array layer count of DX12 host IMAGE -> layers (>= 1), or 0 if invalid."
+  (declare (type present p) (type u32 image))
+  (when (or (= (pr-open p) 0) (= image 0)) (return-from present-image-layers 0))
+  (let ((g (make-array 7 :element-type 'u32 :initial-element 0)))
+    (declare (type (simple-array u32 (7)) g))
+    (if (= (host-dx12p-image-geom image g) 0) 0 (max 1 (aref g 3)))))
+
+(defun present-color-direct-p (guest-fmt)
+  "1 when guest color format GUEST-FMT maps 1:1 to a direct DX12 color format with no texel transform."
+  (declare (type u32 guest-fmt))
+  (if (and (/= (dx12-format-of guest-fmt :color) 0) (= (dx12-format-transform guest-fmt :color) 0)) 1 0))
+
+(defun present-upload-2d-begin (p image layer w h row-bytes bytes)
+  "Begin a non-flushing 2D upload of BYTES into DX12 IMAGE (level 0, LAYER, W x H) -> offset or #xFFFFFFFF."
+  (declare (type present p) (type u32 image layer w h row-bytes bytes) (ignore image layer w))
+  (when (or (= (pr-open p) 0) (= bytes 0) (= row-bytes 0) (= h 0))
+    (return-from present-upload-2d-begin #xFFFFFFFF))
+  (when (= (pr-cmd p) 0)
+    (when (= (present-frame p) 0) (return-from present-upload-2d-begin #xFFFFFFFF)))
+  (let* ((st (gfx-align-up-span row-bytes h))
+         (at (if (> st #xFFFFFFFF) #xFFFFFFFF (present-reserve-tex-upload p bytes 512 (wrap 32 st) 0))))
+    (declare (type u64 st) (type u32 at))
+    (unless (= at #xFFFFFFFF)
+      (host-dx12p-tex-cpu-begin at bytes))
+    at))
+
+(defun present-upload-2d-end (p image layer w h at bytes)
+  "Finish a 2D upload staged at AT into DX12 IMAGE (level 0, LAYER, W x H)."
+  (declare (type present p) (type u32 image layer w h at bytes) (ignore p))
+  (host-dx12p-texture-copy image 0 layer w h 1 at)
+  (host-dx12p-tex-cpu-end)
+  (maybe-prof-upload bytes)
+  nil)
+
 (defun present-dx12-evict-covered (p g img)
   "Evict unattached cached RTs provably overwritten by cleared single-slice RT IMG and free their host images."
   (declare (type present p) (type gfx g) (type u32 img) (ignorable p))

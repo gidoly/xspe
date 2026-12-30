@@ -741,9 +741,9 @@
   (shade-iface-output f 1 (gfx-code shade-slot varying) 0)
   nil)
 
-(defun dx12-present-blit-vs-graph (flip-v)
-  "Build core:grv fullscreen-triangle presentation blit vertex graph (FLIP-V 1 flips V) -> 1 ok, 0 full."
-  (declare (type u32 flip-v))
+(defun dx12-present-blit-vs-graph (flip-mask)
+  "Build core:grv fullscreen-triangle presentation blit vertex graph (bit0=flip-v, bit1=flip-h) -> 1 ok, 0 full."
+  (declare (type u32 flip-mask))
   (grv-reset)
   (let* ((st (grv "state0" :imm 0))
          (vid (grv "input" :imm 0))
@@ -756,13 +756,14 @@
          (v (grv "u2f" (grv "and" vid c2)))
          (px (grv "fsub" (grv "fmul" u f2) f1))
          (py (grv "fsub" f1 (grv "fmul" v f2)))
-         (ov (if (/= flip-v 0) (grv "fsub" f1 v) v)))
-    (declare (type u32 st vid c1 c2 f0 f1 f2 u v px py ov))
+         (ou (if (/= (logand flip-mask 2) 0) (grv "fsub" f1 u) u))
+         (ov (if (/= (logand flip-mask 1) 0) (grv "fsub" f1 v) v)))
+    (declare (type u32 st vid c1 c2 f0 f1 f2 u v px py ou ov))
     (setq st (grv "output" st px :imm 0)
           st (grv "output" st py :imm 1)
           st (grv "output" st f0 :imm 2)
           st (grv "output" st f1 :imm 3)
-          st (grv "output" st u  :imm 4)
+          st (grv "output" st ou :imm 4)
           st (grv "output" st ov :imm 5)
           st (grv "output" st f0 :imm 6)
           st (grv "output" st f0 :imm 7))
@@ -893,10 +894,11 @@
   (if (= *grv-full* 0) 1 0))
 
 (defun present-dx12-ensure-present-blit ()
-  "Compile the core:grv presentation blit VS (normal + flip-v), colour PS, depth PS, and depth+stencil PSes to DXIL -> 1/0."
-  (let ((vs0 0) (vs0-len 0) (vs1 0) (vs1-len 0) (ps 0) (ps-len 0)
-        (dps 0) (dps-len 0) (dsps 0) (dsps-len 0) (sbps 0) (sbps-len 0) (ok 0))
-    (declare (type u64 vs0 vs1 ps dps dsps sbps) (type u32 vs0-len vs1-len ps-len dps-len dsps-len sbps-len ok))
+  "Compile the core:grv presentation blit VS (normal + flip-v + flip-h + flip-hv), colour PS, depth PS, and depth+stencil PSes to DXIL -> 1/0."
+  (let ((vs0 0) (vs0-len 0) (vs1 0) (vs1-len 0) (vs2 0) (vs2-len 0) (vs3 0) (vs3-len 0)
+        (ps 0) (ps-len 0) (dps 0) (dps-len 0) (dsps 0) (dsps-len 0) (sbps 0) (sbps-len 0) (ok 0))
+    (declare (type u64 vs0 vs1 vs2 vs3 ps dps dsps sbps)
+             (type u32 vs0-len vs1-len vs2-len vs3-len ps-len dps-len dsps-len sbps-len ok))
     ;; Do not register these transient handles in pr-shader-ptr: host-dx12p-set-present-blit
     ;; copies their bytecode and we free them immediately below.
     (when (/= (dx12-present-blit-vs-graph 0) 0)
@@ -909,6 +911,16 @@
       (setq vs1 (dx12-grv-finish-shader
                  (isel:grvdxil-compile-iface +dxil-stage-vs+ *dx12-gx-iface* 0 0 0 0 256 0 0 0) nil nil)
             vs1-len isel:*gd-bytes*))
+    (when (and (/= vs1 0) (/= (dx12-present-blit-vs-graph 2) 0))
+      (dx12-present-blit-vs-iface *dx12-gx-iface*)
+      (setq vs2 (dx12-grv-finish-shader
+                 (isel:grvdxil-compile-iface +dxil-stage-vs+ *dx12-gx-iface* 0 0 0 0 256 0 0 0) nil nil)
+            vs2-len isel:*gd-bytes*))
+    (when (and (/= vs2 0) (/= (dx12-present-blit-vs-graph 3) 0))
+      (dx12-present-blit-vs-iface *dx12-gx-iface*)
+      (setq vs3 (dx12-grv-finish-shader
+                 (isel:grvdxil-compile-iface +dxil-stage-vs+ *dx12-gx-iface* 0 0 0 0 256 0 0 0) nil nil)
+            vs3-len isel:*gd-bytes*))
     (when (and (/= vs1 0) (/= (dx12-present-blit-ps-graph) 0))
       (dx12-present-blit-ps-iface *dx12-gx-iface*)
       (setq ps (dx12-grv-finish-shader
@@ -934,12 +946,16 @@
     (when (and (/= vs0 0) (/= vs1 0) (/= ps 0))
       (when (= (host-dx12p-set-present-blit vs0 vs0-len vs1 vs1-len ps ps-len) 0)
         (setq ok 1)
+        (when (and (/= vs2 0) (/= vs3 0))
+          (host-dx12p-set-present-blit-flip-h vs2 vs2-len vs3 vs3-len))
         (when (/= dps 0)
           (host-dx12p-set-present-blit-depth dps dps-len))
         (when (or (/= dsps 0) (/= sbps 0))
           (host-dx12p-set-present-blit-ds dsps dsps-len sbps sbps-len))))
     (when (/= vs0 0) (host-dx12p-shader-free vs0))
     (when (/= vs1 0) (host-dx12p-shader-free vs1))
+    (when (/= vs2 0) (host-dx12p-shader-free vs2))
+    (when (/= vs3 0) (host-dx12p-shader-free vs3))
     (when (/= ps 0) (host-dx12p-shader-free ps))
     (when (/= dps 0) (host-dx12p-shader-free dps))
     (when (/= dsps 0) (host-dx12p-shader-free dsps))

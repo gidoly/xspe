@@ -24,6 +24,7 @@
 (defvar *present-dx12-upload* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *present-dx12-img-fmt* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *present-dx12-img-size* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *present-dx12-img-layers* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 1))
 
 (defun present-dx12-trace-reset (&optional trace)
   (setq *present-dx12-trace* (if trace (list :start) nil)
@@ -41,6 +42,7 @@
   (fill *present-dx12-upload* 0)
   (fill *present-dx12-img-fmt* 0)
   (fill *present-dx12-img-size* 0)
+  (fill *present-dx12-img-layers* 1)
   nil)
 
 (defun dx12p-trace (name &rest args)
@@ -252,7 +254,8 @@
     (incf *present-dx12-next-img*)
     (when (< id (length *present-dx12-img-fmt*))
       (setf (aref *present-dx12-img-fmt* id) format
-            (aref *present-dx12-img-size* id) (logior (logand width #xFFFF) (ash (logand height #xFFFF) 16))))
+            (aref *present-dx12-img-size* id) (logior (logand width #xFFFF) (ash (logand height #xFFFF) 16))
+            (aref *present-dx12-img-layers* id) (max 1 layers)))
     (dx12p-trace "texture" id width height depth layers levels format flags)
     id))
 
@@ -293,12 +296,13 @@
 (defhost host-dx12p-image-geom ((image u32) (out (simple-array u32 (7)))) u32
   (if (and (> image 0) (< image (length *present-dx12-img-fmt*))
            (/= (aref *present-dx12-img-fmt* image) 0))
-      (let ((sz (aref *present-dx12-img-size* image)))
-        (declare (type u32 sz))
+      (let ((sz (aref *present-dx12-img-size* image))
+            (ly (aref *present-dx12-img-layers* image)))
+        (declare (type u32 sz ly))
         (setf (aref out 0) (logand sz #xFFFF)
               (aref out 1) (ash sz -16)
               (aref out 2) 1
-              (aref out 3) 1
+              (aref out 3) (max 1 ly)
               (aref out 4) 1
               (aref out 5) (aref *present-dx12-img-fmt* image)
               (aref out 6) 0)
@@ -311,17 +315,20 @@
 
 (defhost host-dx12p-blit-image-rect ((dst-image u32) (src-image u32) (dx u32) (dy u32) (dw u32) (dh u32)
                                      (sx u32) (sy u32) (sw u32) (sh u32) (dst-layer u32) (src-layer u32)
-                                     (linear u8)) u32
-  (dx12p-trace "blit-image-rect" dst-image src-image dx dy dw dh sx sy sw sh dst-layer src-layer linear)
-  (cond ((or (= dst-image 0) (= src-image 0) (= dst-image src-image)
-             (= dw 0) (= dh 0) (= sw 0) (= sh 0))
-         0)
-        ((and (= dw sw) (= dh sh) (= linear 0))
-         1)
-        ((and (= sx 0) (= sy 0) (= src-layer 0) (= dst-layer 0)
-              (or (/= linear 0) (and (= dw sw) (= dh sh))))
-         1)
-        (t 0)))
+                                     (flags u8)) u32
+  (dx12p-trace "blit-image-rect" dst-image src-image dx dy dw dh sx sy sw sh dst-layer src-layer flags)
+  (let ((dl (if (and (> dst-image 0) (< dst-image (length *present-dx12-img-layers*))) (aref *present-dx12-img-layers* dst-image) 1))
+        (sl (if (and (> src-image 0) (< src-image (length *present-dx12-img-layers*))) (aref *present-dx12-img-layers* src-image) 1)))
+    (declare (type u32 dl sl))
+    (cond ((or (= dst-image 0) (= src-image 0) (= dst-image src-image)
+               (= dw 0) (= dh 0) (= sw 0) (= sh 0)
+               (>= dst-layer (max 1 dl)) (>= src-layer (max 1 sl)))
+           0)
+          ((and (= dw sw) (= dh sh) (= flags 0))
+           1)
+          ((and (= sx 0) (= sy 0) (= src-layer 0) (= dst-layer 0))
+           1)
+          (t 0))))
 
 (defhost host-dx12p-tex-stage-used () u32 0)
 
@@ -589,6 +596,10 @@
 
 (defhost host-dx12p-set-present-blit ((vs0 u64) (vs0-len u32) (vs1 u64) (vs1-len u32) (ps u64) (ps-len u32)) s32
   (dx12p-trace "set-present-blit" vs0 vs0-len vs1 vs1-len ps ps-len)
+  0)
+
+(defhost host-dx12p-set-present-blit-flip-h ((vs2 u64) (vs2-len u32) (vs3 u64) (vs3-len u32)) s32
+  (dx12p-trace "set-present-blit-flip-h" vs2 vs2-len vs3 vs3-len)
   0)
 
 (defhost host-dx12p-set-present-blit-depth ((ps u64) (ps-len u32)) s32

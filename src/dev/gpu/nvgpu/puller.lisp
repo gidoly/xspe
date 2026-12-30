@@ -200,14 +200,14 @@
   (declare (type (unsigned-byte 64) gva bytes) (ignorable gva bytes))
   nil)
 
-(defun mx-try-gpu-blit (sbase dbase sspan dspan sfmt dfmt sp dp sbh dbh spitch dpitch sw sh dsw dsh
-                        dx dy dw dh sx sy sw-r sh-r linear)
+(defun mx-try-gpu-blit (sbase dbase daddr sspan dspan sfmt dfmt sp dp sbh dbh spitch dpitch sw sh dsw dsh
+                        dx dy dw dh sx sy sw-r sh-r dlayer linear flip-h flip-v)
   "Try to execute a 2D engine blit directly GPU-to-GPU via core:gfx COPY-IMAGE -> 1 if handled, 0 to fall back to CPU.
    Here 0: src/sys/nx/gpuwb.lisp defines it again for GPU presenters."
-  (declare (type (unsigned-byte 64) sbase dbase sspan dspan)
-           (type (unsigned-byte 32) sfmt dfmt sp dp sbh dbh spitch dpitch sw sh dsw dsh dx dy dw dh sx sy sw-r sh-r)
-           (type (unsigned-byte 8) linear)
-           (ignorable sbase dbase sspan dspan sfmt dfmt sp dp sbh dbh spitch dpitch sw sh dsw dsh dx dy dw dh sx sy sw-r sh-r linear))
+  (declare (type (unsigned-byte 64) sbase dbase daddr sspan dspan)
+           (type (unsigned-byte 32) sfmt dfmt sp dp sbh dbh spitch dpitch sw sh dsw dsh dx dy dw dh sx sy sw-r sh-r dlayer)
+           (type (unsigned-byte 8) linear flip-h flip-v)
+           (ignorable sbase dbase daddr sspan dspan sfmt dfmt sp dp sbh dbh spitch dpitch sw sh dsw dsh dx dy dw dh sx sy sw-r sh-r dlayer linear flip-h flip-v))
   0)
 
 (declaim (type (unsigned-byte 64) *mx-vic-gpu-jobs*))

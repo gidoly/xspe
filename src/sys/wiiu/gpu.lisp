@@ -1546,7 +1546,8 @@
                 (gfx-ref g copy-image dst-x) 0 (gfx-ref g copy-image dst-y) 0
                 (gfx-ref g copy-image dst-w) dw (gfx-ref g copy-image dst-h) dh
                 (gfx-ref g copy-image src-layer) src-slice (gfx-ref g copy-image dst-layer) dst-slice
-                (gfx-ref g copy-image filter) (gfx-code filter linear))
+                (gfx-ref g copy-image filter) (gfx-code filter linear)
+                (gfx-ref g copy-image flip-h) 0 (gfx-ref g copy-image flip-v) 0)
           (when (/= (present:present-copy-image-rect p g) 0)
             (setq *wiiu-gpu-copies* (+ *wiiu-gpu-copies* 1))
             (return-from cafe-hw-gx2-copy-surface 1))))))

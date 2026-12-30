@@ -690,7 +690,8 @@
     (dst-x u32) (dst-y u32) (dst-w u32) (dst-h u32)
     (src-x u32) (src-y u32) (src-w u32) (src-h u32)
     (dst-layer u32) (src-layer u32)
-    (filter (enum filter)))
+    (filter (enum filter))
+    (flip-h u1) (flip-v u1))
   (copy-buffer (:event t)                               ; GPU-to-GPU linear buffer copy
     (serial u32) (dst u64) (dst-offset u64) (src u64) (src-offset u64) (bytes u64)))
 
@@ -863,15 +864,17 @@
 (defgfxop copy-image ((src-image u32) (dst-image u32)
                       (dst-x u32) (dst-y u32) (dst-w u32) (dst-h u32)
                       (src-x u32) (src-y u32) (src-w u32) (src-h u32)
-                      (dst-layer u32) (src-layer u32) (filter (enum filter)))
-  "GPU-to-GPU subrect copy or filtered blit from SRC-IMAGE into DST-IMAGE"
+                      (dst-layer u32) (src-layer u32) (filter (enum filter))
+                      (flip-h u1) (flip-v u1))
+  "GPU-to-GPU subrect copy or filtered/flipped blit from SRC-IMAGE into DST-IMAGE"
   (setf (gs copy-image src-image) src-image (gs copy-image dst-image) dst-image
         (gs copy-image dst-x) dst-x (gs copy-image dst-y) dst-y
         (gs copy-image dst-w) dst-w (gs copy-image dst-h) dst-h
         (gs copy-image src-x) src-x (gs copy-image src-y) src-y
         (gs copy-image src-w) src-w (gs copy-image src-h) src-h
         (gs copy-image dst-layer) dst-layer (gs copy-image src-layer) src-layer
-        (gs copy-image filter) filter)
+        (gs copy-image filter) filter
+        (gs copy-image flip-h) flip-h (gs copy-image flip-v) flip-v)
   (setf (gs copy-image serial) (wrap 32 (+ (gs copy-image serial) 1))))
 
 (defgfxop condition ((mode (enum condition-mode)) (invert u1) (address u64) (buffer u64) (offset u64))

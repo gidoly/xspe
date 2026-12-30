@@ -2539,6 +2539,45 @@
            (maybe-prof-upload ,bv)
            t)))))
 
+(defun present-image-layers (p image)
+  "Array layer count of Vulkan host IMAGE -> layers (>= 1), or 0 if invalid."
+  (declare (type present p) (type u32 image))
+  (when (or (= (pr-open p) 0) (= image 0)) (return-from present-image-layers 0))
+  (let ((g (make-array 7 :element-type 'u32 :initial-element 0)))
+    (declare (type (simple-array u32 (7)) g))
+    (if (= (host-vkp-image-geom image g) 0) 0 (max 1 (aref g 3)))))
+
+(defun present-color-direct-p (guest-fmt)
+  "1 when guest color format GUEST-FMT maps 1:1 to a direct Vulkan color format with no texel transform."
+  (declare (type u32 guest-fmt))
+  (if (and (/= (vk-format-of guest-fmt :color) 0) (= (vk-format-transform guest-fmt :color) 0)) 1 0))
+
+(defun present-put-wmem (off ea bytes)
+  "Copy BYTES from guest physical address EA into the Vulkan upload buffer at OFF."
+  (declare (type u32 off bytes) (type u64 ea))
+  (host-vkp-put-wmem off ea bytes))
+
+(defun present-upload-2d-begin (p image layer w h row-bytes bytes)
+  "Begin a non-flushing 2D upload of BYTES into Vulkan IMAGE (level 0, LAYER, W x H) -> offset or #xFFFFFFFF."
+  (declare (type present p) (type u32 image layer w h row-bytes bytes) (ignore image layer w h row-bytes))
+  (when (or (= (pr-open p) 0) (= bytes 0)) (return-from present-upload-2d-begin #xFFFFFFFF))
+  (present-end-pass p)
+  (present-frame p)
+  (let ((at (present-upload-block p bytes)))
+    (declare (type u32 at))
+    (unless (= at #xFFFFFFFF)
+      (host-vkp-tex-cpu-begin at bytes))
+    at))
+
+(defun present-upload-2d-end (p image layer w h at bytes)
+  "Finish a 2D upload staged at AT into Vulkan IMAGE (level 0, LAYER, W x H) and leave it in attachment layout."
+  (declare (type present p) (type u32 image layer w h at bytes) (ignore p))
+  (host-vkp-texture-copy image 0 layer w h 1 at)
+  (host-vkp-tex-cpu-end)
+  (host-vkp-image-use image 0)
+  (maybe-prof-upload bytes)
+  nil)
+
 (defun present-copy-image-rect (p g)
   "Execute the active core:gfx COPY-IMAGE op on Vulkan via host-vkp-blit-image-rect -> 1 if recorded, 0 to fall back."
   (declare (type present p) (type core:gfx g))
@@ -2547,15 +2586,17 @@
   (present-frame p)
   (let* ((dst-img (gfx-ref g copy-image dst-image))
          (src-img (gfx-ref g copy-image src-image))
-         (linear (if (= (gfx-ref g copy-image filter) (gfx-code filter linear)) 1 0))
+         (flags (logior (if (= (gfx-ref g copy-image filter) (gfx-code filter linear)) 1 0)
+                        (ash (logand (gfx-ref g copy-image flip-h) 1) 1)
+                        (ash (logand (gfx-ref g copy-image flip-v) 1) 2)))
          (rc (host-vkp-blit-image-rect dst-img src-img
                                        (gfx-ref g copy-image dst-x) (gfx-ref g copy-image dst-y)
                                        (gfx-ref g copy-image dst-w) (gfx-ref g copy-image dst-h)
                                        (gfx-ref g copy-image src-x) (gfx-ref g copy-image src-y)
                                        (gfx-ref g copy-image src-w) (gfx-ref g copy-image src-h)
                                        (gfx-ref g copy-image dst-layer) (gfx-ref g copy-image src-layer)
-                                       linear)))
-    (declare (type u32 dst-img src-img rc) (type u8 linear))
+                                       flags)))
+    (declare (type u32 dst-img src-img rc) (type u8 flags))
     (when (/= rc 0)
       (when (< src-img (present-max-images)) (setf (aref (pr-sampled p) src-img) 0))
       (when (< dst-img (present-max-images)) (setf (aref (pr-sampled p) dst-img) 0)))
