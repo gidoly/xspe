@@ -214,6 +214,35 @@
               (sgs-assert (= emits 3) (format nil "tri_pass emits 3 vertices (got ~D)" emits))
               (sgs-assert (= cuts 1) (format nil "tri_pass ends 1 primitive (got ~D)" cuts))
               (sgs-assert (not cut-before-emit) "tri_pass emits all 3 vertices before OpEndPrimitive")))
+          (when (string= name "sm53_gs_ast_handle")
+            ;; Verify stored #x3F000000 / #x3F800000 constants actually appear in emitted SPIR-V OpStores
+            ;; (following OpBitcast / OpCompositeConstruct for vec4 outputs; catches DRY-pass OUT-WR drop).
+            (let ((words (sm53gs-spv-words xs)) (consts (make-hash-table)) (vecs (make-hash-table))
+                  (stored-3f0 0) (stored-3f8 0) (i 5))
+              (loop while (< i nw) do
+                (let* ((hdr (aref words i)) (wc (ash hdr -16)) (op (logand hdr #xFFFF)))
+                  (when (and (= op 43) (= wc 4)) ; OpConstant
+                    (setf (gethash (aref words (+ i 2)) consts) (aref words (+ i 3))))
+                  (when (and (= op 124) (= wc 4)) ; OpBitcast
+                    (let ((v (gethash (aref words (+ i 3)) consts)))
+                      (when v (setf (gethash (aref words (+ i 2)) consts) v))))
+                  (when (and (= op 80) (>= wc 4)) ; OpCompositeConstruct
+                    (let ((elems nil))
+                      (loop for k from 3 below wc do
+                        (let ((v (gethash (aref words (+ i k)) consts)))
+                          (when v (push v elems))))
+                      (when elems (setf (gethash (aref words (+ i 2)) vecs) elems))))
+                  (when (and (= op 62) (>= wc 3)) ; OpStore
+                    (let ((id (aref words (+ i 2))))
+                      (let ((v (gethash id consts)))
+                        (when (eql v #x3F000000) (incf stored-3f0))
+                        (when (eql v #x3F800000) (incf stored-3f8)))
+                      (dolist (v (gethash id vecs))
+                        (when (eql v #x3F000000) (incf stored-3f0))
+                        (when (eql v #x3F800000) (incf stored-3f8)))))
+                  (setq i (+ i (max 1 wc)))))
+              (sgs-assert (>= stored-3f0 3) (format nil "ast_handle emits 3x OpStore of 0x3F000000 (got ~D)" stored-3f0))
+              (sgs-assert (>= stored-3f8 1) (format nil "ast_handle emits 1x OpStore of 0x3F800000 (got ~D)" stored-3f8))))
           (sgs-write-spv name (sm53gs-spv-words xs) nw)))
       ;; DXIL
       (let ((n (sgs-load-code (sm53gs-dxil-code xd) prog)))
@@ -224,6 +253,37 @@
         (let ((nb (sm53gs-dxil-translate xd n 0 0)))
           (sgs-assert (> nb 64) (format nil "~A DXIL translated (nb=~D why=~D pc=~D)" name nb (sm53gs-dxil-why xd) (sm53gs-dxil-fail-pc xd)))
           (sgs-write-dxo name (sm53gs-dxil-words xd) nb)))))
+  ;; Vertex-stage single-vertex AST with rc=0 translates cleanly; non-zero or dynamic rc is refused
+  (let* ((vs-prog (sgs-prog '((mov32i :rd 0 :imm32 0)
+                              (mov32i :rd 1 :imm32 #x3F000000)
+                              (mov32i :rd 2 :imm32 #x3F800000)
+                              (ast :rd 1 :ra 255 :rc 0 :offset #x70 :size 0)
+                              (ast :rd 1 :ra 255 :rc 0 :offset #x74 :size 0)
+                              (ast :rd 1 :ra 255 :rc 0 :offset #x78 :size 0)
+                              (ast :rd 2 :ra 255 :rc 0 :offset #x7C :size 0)
+                              (exit))))
+         (n (sgs-load-code (sm53gs-spv-code xs) vs-prog)))
+    (shade-iface-reset (sm53gs-spv-iface xs) (gfx-code shade-stage vertex))
+    (sgs-clear-maps (sm53gs-spv-in-map xs) (sm53gs-spv-in-scale xs)
+                    (sm53gs-spv-out-word xs) (sm53gs-spv-out-reg xs))
+    (shade-iface-output (sm53gs-spv-iface xs) 0 (gfx-code shade-slot position) 0)
+    (dotimes (c 4) (sgs-map-out (sm53gs-spv-out-word xs) (+ #x70 (* 4 c)) 0 c))
+    (setf (sm53gs-spv-stage xs) (gfx-code shade-stage vertex))
+    (sgs-assert (> (sm53gs-spv-translate xs n 0 0) 5) "VS single-vertex AST with rc=0 translates"))
+  (dolist (bad (list (list "gs ast nonzero rc=1"
+                           (sgs-prog '((mov32i :rd 0 :imm32 1) (mov32i :rd 1 :imm32 #x3F000000)
+                                       (ast :rd 1 :ra 255 :rc 0 :offset #x70 :size 0)
+                                       (out-i :rd 255 :ra 255 :emit 1 :cut 1 :f20w2 0) (exit))))
+                     (list "gs ast dynamic rc"
+                           (sgs-prog '((s2r :rd 0 :sr #x11) (mov32i :rd 1 :imm32 #x3F000000)
+                                       (ast :rd 1 :ra 255 :rc 0 :offset #x70 :size 0)
+                                       (out-i :rd 255 :ra 255 :emit 1 :cut 1 :f20w2 0) (exit))))))
+    (let ((n (sgs-load-code (sm53gs-spv-code xs) (second bad))))
+      (sgs-setup-point-quad (sm53gs-spv-iface xs)
+                            (sm53gs-spv-in-map xs) (sm53gs-spv-in-scale xs)
+                            (sm53gs-spv-out-word xs) (sm53gs-spv-out-reg xs))
+      (setf (sm53gs-spv-stage xs) (gfx-code shade-stage geometry))
+      (sgs-assert (= (sm53gs-spv-translate xs n 0 0) 0) (format nil "~A refused" (first bad)))))
   ;; Refusal check: GS program in vertex stage must fail cleanly (not crash)
   (let ((n (sgs-load-code (sm53gs-spv-code xs) *sgs-tri-pass*)))
     (sgs-setup-tri-pass (sm53gs-spv-iface xs)
