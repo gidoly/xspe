@@ -7263,6 +7263,61 @@ int32_t CTIL_N(host_vkp_read_image_rect)(uint32_t image, uint32_t x, uint32_t y,
 	return 0;
 }
 
+/* Copy WIDTH x HEIGHT of level 0, layer 0 of IMAGE into the upload/detile buffer at byte offset DST_OFF,
+   followed by a TRANSFER_WRITE -> SHADER_READ barrier so a shared grv compute shader can read it on GPU.
+   Returns 1 on success, 0 on refusal. */
+int32_t CTIL_N(host_vkp_copy_image_to_upload)(uint32_t image, uint32_t width, uint32_t height, uint32_t dst_off,
+	uint32_t texel_bytes, uint32_t aspect)
+{
+	struct target *t;
+	VkBufferImageCopy c;
+	VkMemoryBarrier mb;
+	VkImageLayout was;
+	uint32_t sk, sloc;
+	uint64_t copy_bytes, end64;
+	if (!P.open || !P.recording || image == 0u || image > P.nimg || !P.img[image - 1u].image ||
+	    width == 0u || height == 0u || texel_bytes == 0u || texel_bytes > 64u ||
+	    P.up_n == 0u || P.up_chunk == 0u)
+		return 0;
+	t = &P.img[image - 1u];
+	if (width > t->width || height > t->height)
+		return 0;
+	sk = dst_off / P.up_chunk;
+	sloc = dst_off % P.up_chunk;
+	copy_bytes = (uint64_t)width * (uint64_t)height * (uint64_t)texel_bytes;
+	if (sk >= P.up_n || !P.up_buf[sk] || copy_bytes == 0u || copy_bytes > P.up_chunk ||
+	    (uint64_t)sloc > P.up_chunk - copy_bytes)
+		return 0;
+	if ((sloc & 3u) != 0u || (sloc % texel_bytes) != 0u)
+		return 0;
+	was = t->layout;
+	CTIL_N(host_vkp_image_use)(image, 2);
+	flush_img_barriers(P.cb[P.slot]);
+	memset(&c, 0, sizeof c);
+	c.bufferOffset = sloc;
+	c.imageSubresource.aspectMask = aspect ? (VkImageAspectFlags)aspect
+					       : (t->depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT);
+	c.imageSubresource.layerCount = 1u;
+	c.imageExtent.width = width;
+	c.imageExtent.height = height;
+	c.imageExtent.depth = 1u;
+	vkCmdCopyImageToBuffer(P.cb[P.slot], t->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, P.up_buf[sk], 1, &c);
+	if (was != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL && was != VK_IMAGE_LAYOUT_UNDEFINED) {
+		barrier(P.cb[P.slot], t->image, t->format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, was);
+		t->layout = was;
+	}
+	memset(&mb, 0, sizeof mb);
+	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+	vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+		0, 1, &mb, 0, NULL, 0, NULL);
+	end64 = (uint64_t)dst_off + copy_bytes;
+	if (end64 <= 0xFFFFFFFFull && (uint32_t)end64 > P.up_gpu_end)
+		P.up_gpu_end = (uint32_t)end64;
+	return 1;
+}
+
 /* record a blit of WIDTH x HEIGHT texels of level 0, layer 0 of colour image SRC onto DST's, nearest: the
    device's own reading of SRC's format (a compressed one decoded) written in DST's. SRC is moved to transfer
    source and DST to transfer destination first; the caller makes sure both formats can blit (format features

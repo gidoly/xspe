@@ -1030,14 +1030,17 @@
     ok))
 
 (defun present-dx12-grv-open (p)
-  "Install GRV-compiled DXIL presentation blit shaders when the DX12 presenter opens."
+  "Install GRV-compiled DXIL presentation blit and RTWB compute shaders when the DX12 presenter opens."
   (declare (type present p) (ignore p))
   (present-dx12-ensure-present-blit)
+  (dx12-rtwbgrv-pso-of)
   nil)
 
 (declaim (type u64 *dx12-idxrepack-pso* *dx12-vicgrv-pso* *dx12-vicgrv-multi-pso* *dx12-vicgrv-yuv-pso*
-               *present-vic-gpu-dispatches* *present-vic-zerocopy-hits*)
-         (type u32 *dx12-idxrepack-gen* *dx12-vicgrv-gen* *dx12-vicgrv-multi-gen* *dx12-vicgrv-yuv-gen*))
+               *present-vic-gpu-dispatches* *present-vic-zerocopy-hits*
+               *dx12-rtwbgrv-pso* *present-rtwb-gpu-dispatches*)
+         (type u32 *dx12-idxrepack-gen* *dx12-vicgrv-gen* *dx12-vicgrv-multi-gen* *dx12-vicgrv-yuv-gen*
+               *dx12-rtwbgrv-gen*))
 (defparameter *dx12-idxrepack-pso* 0)
 (defparameter *dx12-idxrepack-gen* #xFFFFFFFF)
 (defparameter *dx12-vicgrv-pso* 0)
@@ -1048,9 +1051,12 @@
 (defparameter *dx12-vicgrv-yuv-gen* #xFFFFFFFF)
 (defparameter *present-vic-gpu-dispatches* 0)
 (defparameter *present-vic-zerocopy-hits* 0)
+(defparameter *dx12-rtwbgrv-pso* 0)
+(defparameter *dx12-rtwbgrv-gen* #xFFFFFFFF)
+(defparameter *present-rtwb-gpu-dispatches* 0)
 
 (defun present-dx12-detile-reset ()
-  "Bump the DX12 detile/texdec/idxrepack/vicgrv/qpred pipeline generation on close so released PSOs are never reused."
+  "Bump the DX12 detile/texdec/idxrepack/vicgrv/rtwbgrv/qpred pipeline generation on close so released PSOs are never reused."
   (host-dx12p-nvdec-invalidate-ch #xFFFFFFFF)
   (vicgrv-nvdec-watch-reset)
   (setq *dx12-detile-gen* (wrap 32 (+ *dx12-detile-gen* 1))
@@ -1062,6 +1068,8 @@
         *dx12-vicgrv-multi-gen* #xFFFFFFFF
         *dx12-vicgrv-yuv-pso* 0
         *dx12-vicgrv-yuv-gen* #xFFFFFFFF
+        *dx12-rtwbgrv-pso* 0
+        *dx12-rtwbgrv-gen* #xFFFFFFFF
         *dx12-qpred-pso* 0
         *dx12-qpred-failed* 0
         *dx12-qcmp-pso* 0
@@ -1160,6 +1168,109 @@
   (declare (type u32 ch))
   (host-dx12p-nvdec-invalidate-ch ch)
   nil)
+
+(defun dx12-rtwbgrv-pso-of ()
+  "Compile and cache the DX12 grvdxil cs_6_0 PSO for shared RTWBGRV-BODY -> PSO handle or 0."
+  (when (or (= *dx12-rtwbgrv-pso* 0) (/= *dx12-rtwbgrv-gen* *dx12-detile-gen*))
+    (rtwbgrv-body)
+    (setq isel:*gd-local-x* 64 isel:*gd-local-y* 1 isel:*gd-local-z* 1)
+    (let ((sh (present-dx12-compile-grv-cs)))
+      (declare (type u64 sh))
+      (setq *dx12-rtwbgrv-pso* (if (= sh 0) 0 (host-dx12p-detile-pso sh isel:*gd-bytes*))
+            *dx12-rtwbgrv-gen* *dx12-detile-gen*)))
+  *dx12-rtwbgrv-pso*)
+
+(defun present-gpu-rtwb (p img w h d-hbpp s-hbpp wb bh row-bytes mode flags dst-bytes)
+  "Copy RT IMG (W x H) on DX12, dispatch shared core:grv RTWBGRV-BODY retile+pack via grvdxil cs_6_0,
+   and read DST-BYTES into the presenter's writeback buffer at offset 0 -> 1 on GPU hit, 0 to fall back."
+  (declare (type present p)
+           (type u32 img w h d-hbpp s-hbpp wb bh row-bytes mode flags dst-bytes))
+  (when (or (= (pr-open p) 0) (= img 0) (= w 0) (= h 0) (= d-hbpp 0) (= dst-bytes 0)
+            (/= (logand dst-bytes 3) 0)
+            (> dst-bytes *gfx-writeback-limit*))
+    (return-from present-gpu-rtwb 0))
+  ;; Flush and drain any active command list / pending writeback on the Lisp side first.
+  (when (/= (pr-cmd p) 0)
+    (present-flush p)
+    (host-dx12p-wait))
+  (let ((pso (if (= *dx12-rtwbgrv-gen* *dx12-detile-gen*) *dx12-rtwbgrv-pso* 0)))
+    (declare (type u64 pso))
+    (when (= pso 0) (return-from present-gpu-rtwb 0))
+    (let* ((src-pitch (logand (+ (* w d-hbpp) 255) (lognot 255)))
+           (src-pitch-w (ash src-pitch -2))
+           (src-off 512)
+           (src-bytes64 (* (the u64 src-pitch) (the u64 h)))
+           (aux-pitch (if (> s-hbpp 0) (logand (+ w 255) (lognot 255)) 0))
+           (aux-off64 (logand (+ (the u64 src-off) src-bytes64 511) (lognot 511)))
+           (aux-bytes64 (if (> s-hbpp 0) (* (the u64 aux-pitch) (the u64 h)) 0))
+           (dst-off64 (logand (+ aux-off64 aux-bytes64 15) (lognot 15)))
+           (end-detile64 (+ dst-off64 (the u64 dst-bytes))))
+      (declare (type u32 src-pitch src-pitch-w src-off aux-pitch)
+               (type u64 src-bytes64 aux-off64 aux-bytes64 dst-off64 end-detile64))
+      (when (> end-detile64 (the u64 +dx12-detile-window+))
+        (return-from present-gpu-rtwb 0))
+      (let* ((aux-off (wrap 32 aux-off64))
+             (dst-off (wrap 32 dst-off64))
+             (src-w (ash src-off -2))
+             (aux-w (ash aux-off -2))
+             (dst-w (ash dst-off -2))
+             (dst-words (ash dst-bytes -2))
+             (groups (ash (+ dst-words 63) -6))
+             (gx (min (max groups 1) 32768))
+             (gy (floor (+ (max groups 1) gx -1) gx))
+             (grid-w (* 64 gx))
+             (src-lim (- dst-w 1)))
+        (declare (type u32 aux-off dst-off src-w aux-w dst-w dst-words groups gx gy grid-w src-lim))
+        (when (or (= dst-words 0) (> gy 65535))
+          (return-from present-gpu-rtwb 0))
+        (let ((cbv-off (present-reserve-upload p 320 256 1)))
+          (declare (type u32 cbv-off))
+          (when (= cbv-off #xFFFFFFFF)
+            (return-from present-gpu-rtwb 0))
+          (let ((hdr-off (+ cbv-off 256)))
+            (declare (type u32 hdr-off))
+            ;; CBV b0 (param 0 = byte offset 0 in detile_buf)
+            (present-put32 cbv-off 0)
+            (present-put32 (+ cbv-off 4) w)
+            (present-put32 (+ cbv-off 8) h)
+            (present-put32 (+ cbv-off 12) src-w)
+            (present-put32 (+ cbv-off 16) aux-w)
+            (present-put32 (+ cbv-off 20) dst-w)
+            (present-put32 (+ cbv-off 24) wb)
+            (present-put32 (+ cbv-off 28) bh)
+            ;; 64B header words 0..15
+            (present-put32 hdr-off w)
+            (present-put32 (+ hdr-off 4) h)
+            (present-put32 (+ hdr-off 8) src-w)
+            (present-put32 (+ hdr-off 12) aux-w)
+            (present-put32 (+ hdr-off 16) dst-w)
+            (present-put32 (+ hdr-off 20) wb)
+            (present-put32 (+ hdr-off 24) bh)
+            (present-put32 (+ hdr-off 28) row-bytes)
+            (present-put32 (+ hdr-off 32) mode)
+            (present-put32 (+ hdr-off 36) flags)
+            (present-put32 (+ hdr-off 40) src-pitch-w)
+            (present-put32 (+ hdr-off 44) aux-pitch)
+            (present-put32 (+ hdr-off 48) dst-words)
+            (present-put32 (+ hdr-off 52) src-lim)
+            (present-put32 (+ hdr-off 56) grid-w)
+            (present-put32 (+ hdr-off 60) 0)
+            (present-frame p)
+            (let ((ok (host-dx12p-rtwb-dispatch pso img w h d-hbpp s-hbpp hdr-off cbv-off
+                                                src-off src-pitch aux-off aux-pitch
+                                                dst-off dst-bytes gx gy)))
+              (declare (type u32 ok))
+              (setf (pr-pipeline p) 0
+                    (pr-dyn-rt-valid p) 0)
+              (present-invalidate-dyn-state p)
+              (present-cbuf-reset-bound)
+              (present-pass-targets-invalidate)
+              (when (= ok 0)
+                (return-from present-gpu-rtwb 0))
+              (present-flush p)
+              (host-dx12p-wait)
+              (setq *present-rtwb-gpu-dispatches* (+ *present-rtwb-gpu-dispatches* 1))
+              1)))))))
 
 (defun present-gpu-vic (p w h src-y-ea src-y-lim src-uv-ea src-uv-lim dst-ea dst-lim
                         y-pitch uv-pitch dst-pitch src-bh dst-bh flags

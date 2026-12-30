@@ -802,6 +802,9 @@ uint32_t CTIL_N(host_dx12p_detile_dispatch_readback_nvdec)(uint64_t pso, uint32_
 	uint32_t cbv_off, uint32_t slot1, uint64_t luma_ea, uint64_t chroma_ea, uint32_t gen,
 	uint32_t src_y_byte_off, uint32_t src_uv_byte_off, uint32_t dst_byte_off, uint32_t dst_bytes,
 	uint32_t gx, uint32_t gy, uint32_t preserve_dst, uint32_t dst_up_off);
+uint32_t CTIL_N(host_dx12p_rtwb_dispatch)(uint64_t pso, uint32_t image, uint32_t width, uint32_t height,
+	uint32_t d_hbpp, uint32_t s_hbpp, uint32_t hdr_up_off, uint32_t cbv_off, uint32_t src_off, uint32_t src_pitch,
+	uint32_t aux_off, uint32_t aux_pitch, uint32_t dst_off, uint32_t dst_bytes, uint32_t gx, uint32_t gy);
 uint32_t CTIL_N(host_dx12p_idxrepack_dispatch)(uint64_t pso, uint32_t upload_off, uint32_t src_total_bytes,
 	uint32_t cbv_off, uint32_t dst_byte_off, uint32_t out_bytes, uint32_t gx, uint32_t gy);
 uint64_t CTIL_N(host_dx12p_idxrepack_gpu_va)(uint32_t offset);

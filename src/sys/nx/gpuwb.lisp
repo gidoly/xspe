@@ -1614,6 +1614,30 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
         (logand sz64 #xFFFFFFFF)
         0)))
 
+(defmacro mx-wb-copy-contiguous-to-wmem (gva dst-bytes wb-to-wmem-fn)
+  "Copy DST-BYTES from readback buffer offset 0 into guest virtual address GVA via contiguous GMMU page runs."
+  `(let ((va ,gva)
+         (rem (the (unsigned-byte 64) ,dst-bytes))
+         (off 0))
+     (declare (type (unsigned-byte 64) va rem) (type (unsigned-byte 32) off))
+     (loop while (> rem 0) do
+       (let* ((span (dev.gpu.nvgpu:gmmu-translate-run va rem))
+              (rlen (ldb (byte 64 64) span))
+              (pa (ldb (byte 39 0) (ldb (byte 64 0) span))))
+         (declare (type (unsigned-byte 128) span) (type (unsigned-byte 64) rlen pa))
+         (if (= rlen 0)
+             (let ((step (min rem (- #x1000 (logand va #xFFF)))))
+               (declare (type (unsigned-byte 64) step))
+               (setq va (wrap 64 (+ va step))
+                     off (wrap 32 (+ off step))
+                     rem (- rem step)))
+             (let ((n (wrap 32 rlen)))
+               (declare (type (unsigned-byte 32) n))
+               (,wb-to-wmem-fn off pa n)
+               (setq va (wrap 64 (+ va rlen))
+                     off (wrap 32 (+ off n))
+                     rem (- rem rlen))))))))
+
 (defmacro mx-do-copy-u32-tile ((tx ty tw th h gva wb bh bd linear-p wb-base) get-fn &optional wb-to-wmem-fn)
   "Copy a TW x TH 4-bpp identity-transform rectangle at (TX, TY) from writeback offset WB-BASE into guest RAM."
   `(let ((last-pg #xFFFFFFFFFFFFFFFF)

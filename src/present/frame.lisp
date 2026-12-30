@@ -256,7 +256,7 @@
     (present-gcn-data-bytes-for (host-vkp-upload-size) (host-vkp-upload-chunk)
                                 (if (> lim #xFFFFFFFF) #xFFFFFFFF (wrap 32 lim)))))
 
-(declaim (notinline present-pair-reset idxrepack-close idxrepack-reset vicgrv-close vicgrv-reset))
+(declaim (notinline present-pair-reset idxrepack-close idxrepack-reset vicgrv-close vicgrv-reset rtwbgrv-close rtwbgrv-reset))
 (defun present-open (width height mode)
   "Open the device and a WIDTH x HEIGHT window (MODE 1), an offscreen image
    (2), or whichever the platform has (0) -> 0, or a negative error; MODE's
@@ -330,9 +330,10 @@
     (present-pick-depth)
     (present-pick-formats)
     (present-vk-sync-plan)
-    (present-gpu-open p)
     (idxrepack-reset)
     (vicgrv-reset)
+    (rtwbgrv-reset)
+    (present-gpu-open p)
     (present-pair-reset)
     0))
 
@@ -381,6 +382,7 @@
       (present-gpu-close p)
       (idxrepack-close p)
       (vicgrv-close p)
+  (rtwbgrv-close p)
       (present-pbufcache-reset)
       (present-kept-open 0 0 1)
       (present-wpg-set-hw 0)
@@ -447,6 +449,15 @@
 
 (defun vicgrv-close (p)
   "destroy cached Vulkan vicgrv pipeline on close (overridden in detile.lisp)"
+  (declare (type present p) (ignorable p))
+  nil)
+
+(defun rtwbgrv-reset ()
+  "reset cached Vulkan rtwbgrv pipeline handle on open (overridden in detile.lisp)"
+  nil)
+
+(defun rtwbgrv-close (p)
+  "destroy cached Vulkan rtwbgrv pipeline on close (overridden in detile.lisp)"
   (declare (type present p) (ignorable p))
   nil)
 

@@ -301,6 +301,12 @@
     #:present-gpu-vic #:present-gpu-vic-multi #:*present-vic-gpu-dispatches*
     #:*present-vic-zerocopy-hits* #:present-nvdec-publish
     #:present-nvdec-invalidate-va #:present-nvdec-invalidate-ch
+    ;; shared core:grv RT writeback retile+pack compute shader (rtwbgrv.lisp, detile.lisp)
+    #:+rtwb-copy+ #:+rtwb-bswap32+ #:+rtwb-bswap16+
+    #:+rtwb-z32f-s8+ #:+rtwb-s8-z24+ #:+rtwb-z24-s8+ #:+rtwb-z24-x8+
+    #:rtwbgrv-mode-of-zcode #:rtwbgrv-mode-of-xfm #:rtwbgrv-body
+    #:rtwbgrv-close #:rtwbgrv-reset #:present-gpu-rtwb #:*present-rtwb-gpu-dispatches*
+    #:host-vkp-copy-image-to-upload
     #:pvr-hits #:pvr-misses
     ;; envshade data & vertex staging (envshade.lisp, vkgfx.lisp)
     #:present-env-stage-data #:present-env-upload-vertices #:present-env-vertex-input

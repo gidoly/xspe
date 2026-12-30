@@ -365,6 +365,14 @@
                gx gy preserve-dst dst-up-off)
   (if (or (= pso 0) (= src-total-bytes 0) (= dst-bytes 0) (= gx 0) (= gy 0)) 0 1))
 
+(defhost host-dx12p-rtwb-dispatch ((pso u64) (image u32) (width u32) (height u32)
+                                   (d-hbpp u32) (s-hbpp u32) (hdr-up-off u32) (cbv-off u32)
+                                   (src-off u32) (src-pitch u32) (aux-off u32) (aux-pitch u32)
+                                   (dst-off u32) (dst-bytes u32) (gx u32) (gy u32)) u32
+  (dx12p-trace "rtwb-dispatch" pso image width height d-hbpp s-hbpp hdr-up-off cbv-off
+               src-off src-pitch aux-off aux-pitch dst-off dst-bytes gx gy)
+  (if (or (= pso 0) (= image 0) (= width 0) (= height 0) (= dst-bytes 0) (= gx 0) (= gy 0)) 0 1))
+
 (defhost host-dx12p-idxrepack-dispatch ((pso u64) (upload-off u32) (src-total-bytes u32)
                                         (cbv-off u32) (dst-byte-off u32) (out-bytes u32)
                                         (gx u32) (gy u32)) u32
@@ -824,5 +832,6 @@
            host-dx12p-frame-prepare host-dx12p-frame-submit host-dx12p-frame-present
            host-dx12p-frame-end host-dx12p-read-image-rect host-dx12p-read-ssbo
            host-dx12p-read-ssbo-at host-dx12p-detile-dispatch-readback
-           host-dx12p-nvdec-publish host-dx12p-detile-dispatch-readback-nvdec)
+           host-dx12p-nvdec-publish host-dx12p-detile-dispatch-readback-nvdec
+           host-dx12p-rtwb-dispatch)
 (host-does :compile host-dx12p-shader-make host-dx12p-mesh-pipeline)
