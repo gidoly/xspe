@@ -677,10 +677,37 @@
     (grv-root st))
   (if (= *grv-full* 0) 1 0))
 
+(defun dx12-present-blit-depth-ps-iface (f)
+  "Populate SHADE-IFACE F for the fullscreen-triangle nearest depth-blit pixel shader."
+  (declare (type shade-iface f))
+  (shade-iface-reset f (gfx-code shade-stage fragment))
+  (shade-iface-input f 0 (gfx-code shade-slot varying) 0 0)
+  (shade-iface-output f 0 (gfx-code shade-slot depth) 0)
+  nil)
+
+(defun dx12-present-blit-depth-ps-graph ()
+  "Build core:grv fullscreen-triangle depth-blit pixel graph sampling t0/s0 at mip 0 into SV_Depth -> 1 ok, 0 full."
+  (grv-reset)
+  (let ((st (grv "state0" :imm 0))
+        (u (grv "input" :imm 0))
+        (v (grv "input" :imm 1))
+        (f0 (grv "const" :imm 0)))
+    (declare (type u32 st u v f0))
+    (grv-stage 0 u)
+    (grv-stage 1 v)
+    (grv-stage 2 f0)
+    (grv-stage 3 f0)
+    (grv-stage 4 f0)
+    (let ((smp (grv-sample 0 (gfx-code shade-dim dim-2d) (gfx-code shade-lod explicit) 0 5)))
+      (declare (type u32 smp))
+      (setq st (grv "output" st (grv-out smp 0 +grv-u32+) :imm 0)))
+    (grv-root st))
+  (if (= *grv-full* 0) 1 0))
+
 (defun present-dx12-ensure-present-blit ()
-  "Compile the core:grv presentation blit VS (normal + flip-v) and PS to DXIL and install in dx12/present.c -> 1/0."
-  (let ((vs0 0) (vs0-len 0) (vs1 0) (vs1-len 0) (ps 0) (ps-len 0) (ok 0))
-    (declare (type u64 vs0 vs1 ps) (type u32 vs0-len vs1-len ps-len ok))
+  "Compile the core:grv presentation blit VS (normal + flip-v), colour PS, and depth PS to DXIL -> 1/0."
+  (let ((vs0 0) (vs0-len 0) (vs1 0) (vs1-len 0) (ps 0) (ps-len 0) (dps 0) (dps-len 0) (ok 0))
+    (declare (type u64 vs0 vs1 ps dps) (type u32 vs0-len vs1-len ps-len dps-len ok))
     ;; Do not register these transient handles in pr-shader-ptr: host-dx12p-set-present-blit
     ;; copies their bytecode and we free them immediately below.
     (when (/= (dx12-present-blit-vs-graph 0) 0)
@@ -698,12 +725,20 @@
       (setq ps (dx12-grv-finish-shader
                 (isel:grvdxil-compile-iface +dxil-stage-ps+ *dx12-gx-iface* 0 0 0 0 256 0 0 0) nil nil)
             ps-len isel:*gd-bytes*))
+    (when (and (/= ps 0) (/= (dx12-present-blit-depth-ps-graph) 0))
+      (dx12-present-blit-depth-ps-iface *dx12-gx-iface*)
+      (setq dps (dx12-grv-finish-shader
+                 (isel:grvdxil-compile-iface +dxil-stage-ps+ *dx12-gx-iface* 0 0 0 0 256 0 0 0) nil nil)
+            dps-len isel:*gd-bytes*))
     (when (and (/= vs0 0) (/= vs1 0) (/= ps 0))
       (when (= (host-dx12p-set-present-blit vs0 vs0-len vs1 vs1-len ps ps-len) 0)
-        (setq ok 1)))
+        (setq ok 1)
+        (when (/= dps 0)
+          (host-dx12p-set-present-blit-depth dps dps-len))))
     (when (/= vs0 0) (host-dx12p-shader-free vs0))
     (when (/= vs1 0) (host-dx12p-shader-free vs1))
     (when (/= ps 0) (host-dx12p-shader-free ps))
+    (when (/= dps 0) (host-dx12p-shader-free dps))
     ok))
 
 (defun present-dx12-grv-open (p)

@@ -857,6 +857,7 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image);
 void CTIL_N(host_dx12p_set_flip_v)(uint32_t flip);
 int32_t CTIL_N(host_dx12p_set_present_blit)(uint64_t vs0, uint32_t vs0_len, uint64_t vs1, uint32_t vs1_len,
 					    uint64_t ps, uint32_t ps_len);
+int32_t CTIL_N(host_dx12p_set_present_blit_depth)(uint64_t ps, uint32_t ps_len);
 int32_t CTIL_N(host_dx12p_blit_image)(uint32_t src_img, uint32_t dst_img, uint32_t dx, uint32_t dy,
 				      uint32_t dw, uint32_t dh, uint32_t flip_v);
 int32_t CTIL_N(host_dx12p_frame_present)(void);

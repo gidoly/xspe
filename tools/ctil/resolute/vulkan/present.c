@@ -7305,8 +7305,6 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 		{
 			VkFormatProperties sp;
 			VkImageBlit b;
-			if (has_stencil(s->format))
-				return 0;
 			vkGetPhysicalDeviceFormatProperties(P.pd, s->format, &sp);
 			if (!(sp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) ||
 			    !(sp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT))
@@ -7315,7 +7313,7 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 			CTIL_N(host_vkp_image_use)(dst, 3);
 			flush_img_barriers(P.cb[P.slot]);
 			memset(&b, 0, sizeof b);
-			b.srcSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+			b.srcSubresource.aspectMask = aspect;
 			b.srcSubresource.baseArrayLayer = src_layer;
 			b.srcSubresource.layerCount = 1;
 			b.srcOffsets[0].x = (int32_t)sx;
@@ -7323,7 +7321,7 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 			b.srcOffsets[1].x = (int32_t)(sx + sw);
 			b.srcOffsets[1].y = (int32_t)(sy + sh);
 			b.srcOffsets[1].z = 1;
-			b.dstSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+			b.dstSubresource.aspectMask = aspect;
 			b.dstSubresource.baseArrayLayer = dst_layer;
 			b.dstSubresource.layerCount = 1;
 			b.dstOffsets[0].x = (int32_t)dx;
