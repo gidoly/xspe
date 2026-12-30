@@ -175,7 +175,7 @@
       (maxwell-syncpt-read (ash (- gva #x1000000) -2))
       (pt-read gmmu 32 gva)))
 
-(declaim (notinline mx-wrote mx-cpu-mem-will-write mx-cpu-mem-wrote mx-before-read mx-try-gpu-blit mx-try-gpu-vic mx-flush-targets mx-flush-all-targets mx-gpuown-mbox-drain mx-vk-const-word mx-invalidate-shader-cache))
+(declaim (notinline mx-wrote mx-cpu-mem-will-write mx-cpu-mem-wrote mx-before-read mx-try-gpu-blit mx-try-gpu-vic mx-try-gpu-vic-multi mx-vic-slot-reset mx-vic-slot-add mx-nvdec-publish mx-nvdec-invalidate-ch mx-flush-targets mx-flush-all-targets mx-gpuown-mbox-drain mx-vk-const-word mx-invalidate-shader-cache))
 (defun mx-wrote (gva bytes)
   "BYTES bytes from GPU address GVA were written by an engine. Here nothing: a consumer of the GPU's writes (the
    presenter's texture cache, src/sys/nx/gpudraw.lisp) defines it again"
@@ -229,6 +229,48 @@
                       sx0 sy0 dx0 dy0 mat-en msh alpha8 clo chi
                       m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23 preserve-dst))
   0)
+
+(defun mx-vic-slot-reset ()
+  "Reset staged multi-slot VIC descriptor count -> NIL. Overridden in src/sys/nx/gpuwb.lisp."
+  nil)
+
+(defun mx-vic-slot-add (dx0 dy0 dw dh sx0 sy0 sw sh y-ea y-lim uv-ea uv-lim
+                        y-pitch uv-pitch src-bh vu mat-en msh blend alpha10 clo chi
+                        m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23)
+  "Stage one VIC slot (0..7) for MX-TRY-GPU-VIC-MULTI -> slot count or 0. Overridden in src/sys/nx/gpuwb.lisp."
+  (declare (type (unsigned-byte 64) y-ea uv-ea)
+           (type (unsigned-byte 32) dx0 dy0 dw dh sx0 sy0 sw sh y-lim uv-lim y-pitch uv-pitch src-bh vu
+                 mat-en msh blend alpha10 clo chi
+                 m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23)
+           (ignorable dx0 dy0 dw dh sx0 sy0 sw sh y-ea y-lim uv-ea uv-lim y-pitch uv-pitch src-bh vu
+                      mat-en msh blend alpha10 clo chi
+                      m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23))
+  0)
+
+(defun mx-try-gpu-vic-multi (tx0 ty0 tx1 ty1 dst-y-ea dst-y-lim dst-uv-ea dst-uv-lim
+                             dst-y-pitch dst-uv-pitch dst-bh flags
+                             bg0 bg1 bg2 bg3 preserve-dst)
+  "Try to execute a multi-slot (0..7) / NV12-output VIC job on GPU -> 1 if handled, 0 for CPU.
+   Here 0: src/sys/nx/gpuwb.lisp defines it again for GPU presenters (Vulkan and DX12)."
+  (declare (type (unsigned-byte 64) dst-y-ea dst-uv-ea)
+           (type (unsigned-byte 32) tx0 ty0 tx1 ty1 dst-y-lim dst-uv-lim dst-y-pitch dst-uv-pitch dst-bh flags
+                 bg0 bg1 bg2 bg3 preserve-dst)
+           (ignorable tx0 ty0 tx1 ty1 dst-y-ea dst-y-lim dst-uv-ea dst-uv-lim dst-y-pitch dst-uv-pitch dst-bh flags
+                      bg0 bg1 bg2 bg3 preserve-dst))
+  0)
+
+(defun mx-nvdec-publish (luma-ea luma-lim chroma-ea chroma-lim y-pitch uv-pitch bh ch)
+  "Stage a decoded NVDEC NV12 frame in GPU VRAM for NVDEC -> VIC handoff -> slot1 or 0.
+   Here 0: src/sys/nx/gpuwb.lisp defines it again for GPU presenters (Vulkan and DX12)."
+  (declare (type (unsigned-byte 64) luma-ea chroma-ea)
+           (type (unsigned-byte 32) luma-lim chroma-lim y-pitch uv-pitch bh ch)
+           (ignorable luma-ea luma-lim chroma-ea chroma-lim y-pitch uv-pitch bh ch))
+  0)
+
+(defun mx-nvdec-invalidate-ch (ch)
+  "Invalidate cached GPU-resident NVDEC frames belonging to channel CH. Overridden in src/sys/nx/gpuwb.lisp."
+  (declare (type (unsigned-byte 32) ch) (ignorable ch))
+  nil)
 
 (defun mx-flush-targets ()
   "write every CPU-uncached dirty render target back to guest memory. Here nothing: src/sys/nx/gpudraw.lisp defines it again"

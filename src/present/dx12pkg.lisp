@@ -158,7 +158,12 @@
     #:idxrepack-body #:dx12-idxrepack-pso-of #:present-dx12-gpu-idxrepack
     #:*dx12-idxrepack-gpu-threshold* #:present-dx12-vrepack-gpu-va
     #:present-idxrepack-cache-key #:*present-idxrepack-gpu-dispatches* #:*present-idxrepack-gpu-bytes*
-    #:vicgrv-body #:dx12-vicgrv-pso-of #:present-gpu-vic #:*present-vic-gpu-dispatches*
+    #:vicgrv-body #:vicgrv-multi-body #:vicgrv-yuv-body
+    #:dx12-vicgrv-pso-of #:dx12-vicgrv-multi-pso-of #:dx12-vicgrv-yuv-pso-of
+    #:present-vic-multi-reset #:present-vic-multi-add-slot
+    #:present-gpu-vic #:present-gpu-vic-multi #:*present-vic-gpu-dispatches*
+    #:*present-vic-zerocopy-hits* #:present-nvdec-publish
+    #:present-nvdec-invalidate-va #:present-nvdec-invalidate-ch
     #:pvr-hits #:pvr-misses
     #:+gfx-win-cap+ #:+gfx-win-wb-cap+ #:gfx-win-reset #:gfx-win-add #:gfx-win-count #:gfx-win-addr #:gfx-win-size
     #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-locate #:gfx-win-wb-span-from #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word

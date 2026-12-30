@@ -560,6 +560,31 @@
   (dx12p-trace "wb-to-wmem" wb-off ea bytes)
   nil)
 
+(defhost host-dx12p-nvdec-publish ((luma-ea u64) (luma-lim u32) (chroma-ea u64) (chroma-lim u32)
+                                   (y-pitch u32) (uv-pitch u32) (bh u32) (ch u32)
+                                   (up-y-off u32) (up-uv-off u32)) u32
+  (declare (ignore luma-ea luma-lim chroma-ea chroma-lim y-pitch uv-pitch bh ch up-y-off up-uv-off))
+  0)
+(defhost host-dx12p-nvdec-find ((luma-ea u64) (chroma-ea u64)) u32
+  (declare (ignore luma-ea chroma-ea))
+  0)
+(defhost host-dx12p-nvdec-info ((slot1 u32) (field u32)) u32
+  (declare (ignore slot1 field))
+  0)
+(defhost host-dx12p-nvdec-invalidate-va ((va u64) (bytes u64)) u32
+  (declare (ignore va bytes))
+  0)
+(defhost host-dx12p-nvdec-invalidate-ch ((ch u32)) nil
+  (declare (ignore ch))
+  nil)
+(defhost host-dx12p-detile-dispatch-readback-nvdec ((pso u64) (hdr-up-off u32) (hdr-bytes u32) (cbv-off u32)
+                                                    (slot1 u32) (luma-ea u64) (chroma-ea u64) (gen u32)
+                                                    (src-y-byte-off u32) (src-uv-byte-off u32)
+                                                    (dst-byte-off u32) (dst-bytes u32) (gx u32) (gy u32)
+                                                    (preserve-dst u32) (dst-up-off u32)) u32
+  (declare (ignore pso hdr-up-off hdr-bytes cbv-off slot1 luma-ea chroma-ea gen src-y-byte-off src-uv-byte-off dst-byte-off dst-bytes gx gy preserve-dst dst-up-off))
+  0)
+
 (defhost host-dx12p-zero ((offset u32) (bytes u32)) nil
   (let ((n (min bytes (if (< offset (length *present-dx12-upload*))
                           (- (length *present-dx12-upload*) offset)

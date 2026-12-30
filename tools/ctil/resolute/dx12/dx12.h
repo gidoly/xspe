@@ -792,6 +792,16 @@ uint32_t CTIL_N(host_dx12p_detile_dispatch_ssbo)(uint64_t pso, uint32_t hdr_up_o
 uint32_t CTIL_N(host_dx12p_detile_dispatch_readback)(uint64_t pso, uint32_t upload_off, uint32_t src_total_bytes,
 	uint32_t cbv_off, uint32_t dst_byte_off, uint32_t dst_bytes, uint32_t gx, uint32_t gy, uint32_t preserve_dst,
 	uint32_t dst_up_off);
+uint32_t CTIL_N(host_dx12p_nvdec_publish)(uint64_t luma_ea, uint32_t luma_lim, uint64_t chroma_ea, uint32_t chroma_lim,
+	uint32_t y_pitch, uint32_t uv_pitch, uint32_t bh, uint32_t ch, uint32_t up_y_off, uint32_t up_uv_off);
+uint32_t CTIL_N(host_dx12p_nvdec_find)(uint64_t luma_ea, uint64_t chroma_ea);
+uint32_t CTIL_N(host_dx12p_nvdec_info)(uint32_t slot1, uint32_t field);
+uint32_t CTIL_N(host_dx12p_nvdec_invalidate_va)(uint64_t va, uint64_t bytes);
+void CTIL_N(host_dx12p_nvdec_invalidate_ch)(uint32_t ch);
+uint32_t CTIL_N(host_dx12p_detile_dispatch_readback_nvdec)(uint64_t pso, uint32_t hdr_up_off, uint32_t hdr_bytes,
+	uint32_t cbv_off, uint32_t slot1, uint64_t luma_ea, uint64_t chroma_ea, uint32_t gen,
+	uint32_t src_y_byte_off, uint32_t src_uv_byte_off, uint32_t dst_byte_off, uint32_t dst_bytes,
+	uint32_t gx, uint32_t gy, uint32_t preserve_dst, uint32_t dst_up_off);
 uint32_t CTIL_N(host_dx12p_idxrepack_dispatch)(uint64_t pso, uint32_t upload_off, uint32_t src_total_bytes,
 	uint32_t cbv_off, uint32_t dst_byte_off, uint32_t out_bytes, uint32_t gx, uint32_t gy);
 uint64_t CTIL_N(host_dx12p_idxrepack_gpu_va)(uint32_t offset);

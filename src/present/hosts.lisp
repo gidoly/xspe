@@ -346,6 +346,28 @@
   (present-ref-trace "wb-to-wmem" wb-off ea bytes)
   nil)
 
+(defhost host-vkp-nvdec-publish ((luma-ea u64) (luma-lim u32) (chroma-ea u64) (chroma-lim u32)
+                                 (y-pitch u32) (uv-pitch u32) (bh u32) (ch u32)
+                                 (up-y-off u32) (up-uv-off u32)) u32
+  (declare (ignore luma-ea luma-lim chroma-ea chroma-lim y-pitch uv-pitch bh ch up-y-off up-uv-off))
+  0)
+(defhost host-vkp-nvdec-find ((luma-ea u64) (chroma-ea u64)) u32
+  (declare (ignore luma-ea chroma-ea))
+  0)
+(defhost host-vkp-nvdec-info ((slot1 u32) (field u32)) u32
+  (declare (ignore slot1 field))
+  0)
+(defhost host-vkp-nvdec-copy-to-stage ((slot1 u32) (luma-ea u64) (chroma-ea u64) (gen u32)
+                                       (dst-y-off u32) (dst-uv-off u32)) u32
+  (declare (ignore slot1 luma-ea chroma-ea gen dst-y-off dst-uv-off))
+  0)
+(defhost host-vkp-nvdec-invalidate-va ((va u64) (bytes u64)) u32
+  (declare (ignore va bytes))
+  0)
+(defhost host-vkp-nvdec-invalidate-ch ((ch u32)) nil
+  (declare (ignore ch))
+  nil)
+
 ;; zero BYTES of the upload buffer at OFFSET
 (defhost host-vkp-zero ((offset u32) (bytes u32)) nil
   (present-ref-trace "zero" offset bytes)

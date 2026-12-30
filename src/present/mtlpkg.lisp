@@ -32,6 +32,8 @@
     #:present-sampler-key #:present-surface-mtl-format
     #:present-target #:present-target-touch #:present-target-touch-image #:present-target-active-p #:present-target-check-lost
     #:present-image-attach #:present-max-images #:present-gpu-open #:present-gpu-close
+    #:present-vic-multi-reset #:present-vic-multi-add-slot #:present-gpu-vic-multi
+    #:present-nvdec-publish #:present-nvdec-invalidate-va #:present-nvdec-invalidate-ch
     #:present-video-mode #:present-fit-rect #:pr-aspect-w #:pr-aspect-h
     #:present-flush
     ;; state accessors

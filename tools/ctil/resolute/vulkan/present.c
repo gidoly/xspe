@@ -219,6 +219,7 @@ struct target {
 /* The queue has two users in a window, the frame's thread and the display's (show_thread), and Vulkan wants
    its submits, presents and waits one at a time: each takes this lock for the call alone. */
 static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t nvdec_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static VkResult queue_submit(const VkSubmitInfo *si, VkFence fence);
 static void device_wait_idle(void);
@@ -456,6 +457,15 @@ static struct {
 	VkBuffer depth_copy_buf;
 	VkDeviceMemory depth_copy_mem;
 	uint32_t depth_copy_size;
+	/* GPU-staged NVDEC NV12 surface cache (4 slots x 4 MiB = 16 MiB device-local) for NVDEC -> VIC handoff */
+	VkBuffer nvdec_buf;
+	VkDeviceMemory nvdec_mem;
+	struct {
+		uint32_t valid, y_bytes, uv_bytes, y_pitch, uv_pitch, bh, gen, ch, uv_off;
+		uint64_t luma_ea, luma_lim, chroma_ea, chroma_lim;
+	} nvdec_slots[4];
+	uint32_t nvdec_next;
+	uint32_t nvdec_gen_ctr;
 	/* CPU-cached scratch for texture staging when up_cached == 0 (avoids scattered WC writes & HIC WC reads) */
 	uint8_t *tex_cpu_buf;
 	uint32_t tex_cpu_cap;
@@ -3984,6 +3994,18 @@ void CTIL_N(host_vkp_close)(void)
 		P.ssbo_mem = VK_NULL_HANDLE;
 	}
 	P.ssbo_size = 0;
+	pthread_mutex_lock(&nvdec_lock);
+	if (P.nvdec_buf) {
+		vkDestroyBuffer(P.dev, P.nvdec_buf, NULL);
+		P.nvdec_buf = VK_NULL_HANDLE;
+	}
+	if (P.nvdec_mem) {
+		vkFreeMemory(P.dev, P.nvdec_mem, NULL);
+		P.nvdec_mem = VK_NULL_HANDLE;
+	}
+	memset(P.nvdec_slots, 0, sizeof P.nvdec_slots);
+	P.nvdec_next = 0;
+	pthread_mutex_unlock(&nvdec_lock);
 	if (P.depth_copy_buf) {
 		vkDestroyBuffer(P.dev, P.depth_copy_buf, NULL);
 		P.depth_copy_buf = VK_NULL_HANDLE;
@@ -9194,6 +9216,233 @@ int32_t CTIL_N(host_vkp_read_upload_at)(uint32_t offset, uint32_t dst_off, uint3
 int32_t CTIL_N(host_vkp_read_upload)(uint32_t offset, uint32_t bytes)
 {
 	return CTIL_N(host_vkp_read_upload_at)(offset, 0u, bytes);
+}
+
+#define VKP_NVDEC_SLOTS 4u
+#define VKP_NVDEC_SLOT_BYTES (4u * 1024u * 1024u)
+#define VKP_NVDEC_VA_MASK 0x7FFFFFFFFFULL
+
+static int vkp_ensure_nvdec_buf_locked(void)
+{
+	if (P.nvdec_buf)
+		return 1;
+	if (!P.open || !P.dev)
+		return 0;
+	if (make_buffer_in((VkDeviceSize)VKP_NVDEC_SLOTS * VKP_NVDEC_SLOT_BYTES,
+			   VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+			   VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.nvdec_buf, &P.nvdec_mem, NULL) != 0) {
+		P.nvdec_buf = VK_NULL_HANDLE;
+		P.nvdec_mem = VK_NULL_HANDLE;
+		return 0;
+	}
+	return 1;
+}
+
+uint32_t CTIL_N(host_vkp_nvdec_publish)(uint64_t luma_ea, uint32_t luma_lim, uint64_t chroma_ea, uint32_t chroma_lim,
+	uint32_t y_pitch, uint32_t uv_pitch, uint32_t bh, uint32_t ch, uint32_t up_y_off, uint32_t up_uv_off)
+{
+	uint64_t yva = luma_ea & VKP_NVDEC_VA_MASK;
+	uint64_t uva = chroma_ea & VKP_NVDEC_VA_MASK;
+	uint32_t uv_rel = (luma_lim + 15u) & ~15u;
+	uint32_t ky, ku, ly, lu, idx, i, gen;
+	VkBufferCopy regs[2];
+	VkMemoryBarrier mb;
+	if (!P.open || !P.recording || !luma_ea || !chroma_ea || !luma_lim || !chroma_lim ||
+	    P.up_n == 0 || P.up_chunk == 0 || (uint64_t)uv_rel + (uint64_t)chroma_lim > VKP_NVDEC_SLOT_BYTES)
+		return 0u;
+	ky = up_y_off / P.up_chunk;
+	ly = up_y_off % P.up_chunk;
+	ku = up_uv_off / P.up_chunk;
+	lu = up_uv_off % P.up_chunk;
+	if (ky >= P.up_n || ku >= P.up_n || !P.up_buf[ky] || !P.up_buf[ku] ||
+	    (uint64_t)ly + luma_lim > P.up_chunk || (uint64_t)lu + chroma_lim > P.up_chunk)
+		return 0u;
+	pthread_mutex_lock(&nvdec_lock);
+	if (!vkp_ensure_nvdec_buf_locked()) {
+		pthread_mutex_unlock(&nvdec_lock);
+		return 0u;
+	}
+	idx = VKP_NVDEC_SLOTS;
+	for (i = 0; i < VKP_NVDEC_SLOTS; i++) {
+		if (P.nvdec_slots[i].valid && P.nvdec_slots[i].luma_ea == yva && P.nvdec_slots[i].chroma_ea == uva) {
+			idx = i;
+			break;
+		}
+	}
+	if (idx >= VKP_NVDEC_SLOTS) {
+		idx = P.nvdec_next % VKP_NVDEC_SLOTS;
+		P.nvdec_next++;
+	}
+	gen = ++P.nvdec_gen_ctr;
+	if (!gen)
+		gen = ++P.nvdec_gen_ctr;
+	memset(&mb, 0, sizeof mb);
+	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	mb.srcAccessMask = VK_ACCESS_HOST_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+	mb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+	vkCmdPipelineBarrier(P.cb[P.slot],
+		VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+		VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+	regs[0].srcOffset = ly;
+	regs[0].dstOffset = (VkDeviceSize)idx * VKP_NVDEC_SLOT_BYTES;
+	regs[0].size = luma_lim;
+	regs[1].srcOffset = lu;
+	regs[1].dstOffset = (VkDeviceSize)idx * VKP_NVDEC_SLOT_BYTES + uv_rel;
+	regs[1].size = chroma_lim;
+	if (ky == ku) {
+		vkCmdCopyBuffer(P.cb[P.slot], P.up_buf[ky], P.nvdec_buf, 2, regs);
+	} else {
+		vkCmdCopyBuffer(P.cb[P.slot], P.up_buf[ky], P.nvdec_buf, 1, &regs[0]);
+		vkCmdCopyBuffer(P.cb[P.slot], P.up_buf[ku], P.nvdec_buf, 1, &regs[1]);
+	}
+	memset(&mb, 0, sizeof mb);
+	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	mb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+	vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+		0, 1, &mb, 0, NULL, 0, NULL);
+	P.nvdec_slots[idx].valid = 1u;
+	P.nvdec_slots[idx].luma_ea = yva;
+	P.nvdec_slots[idx].luma_lim = luma_lim;
+	P.nvdec_slots[idx].chroma_ea = uva;
+	P.nvdec_slots[idx].chroma_lim = chroma_lim;
+	P.nvdec_slots[idx].y_bytes = luma_lim;
+	P.nvdec_slots[idx].uv_bytes = chroma_lim;
+	P.nvdec_slots[idx].y_pitch = y_pitch;
+	P.nvdec_slots[idx].uv_pitch = uv_pitch;
+	P.nvdec_slots[idx].bh = bh;
+	P.nvdec_slots[idx].gen = gen;
+	P.nvdec_slots[idx].ch = ch;
+	P.nvdec_slots[idx].uv_off = uv_rel;
+	pthread_mutex_unlock(&nvdec_lock);
+	return idx + 1u;
+}
+
+uint32_t CTIL_N(host_vkp_nvdec_find)(uint64_t luma_ea, uint64_t chroma_ea)
+{
+	uint64_t yva = luma_ea & VKP_NVDEC_VA_MASK;
+	uint64_t uva = chroma_ea & VKP_NVDEC_VA_MASK;
+	uint32_t i, res = 0u;
+	if (!P.open || !luma_ea || !chroma_ea)
+		return 0u;
+	pthread_mutex_lock(&nvdec_lock);
+	if (P.nvdec_buf) {
+		for (i = 0; i < VKP_NVDEC_SLOTS; i++) {
+			if (P.nvdec_slots[i].valid && P.nvdec_slots[i].luma_ea == yva &&
+			    P.nvdec_slots[i].chroma_ea == uva) {
+				res = i + 1u;
+				break;
+			}
+		}
+	}
+	pthread_mutex_unlock(&nvdec_lock);
+	return res;
+}
+
+uint32_t CTIL_N(host_vkp_nvdec_info)(uint32_t slot1, uint32_t field)
+{
+	uint32_t idx, res = 0u;
+	if (!slot1 || slot1 > VKP_NVDEC_SLOTS)
+		return 0u;
+	idx = slot1 - 1u;
+	pthread_mutex_lock(&nvdec_lock);
+	if (P.nvdec_slots[idx].valid) {
+		switch (field) {
+		case 0u: res = P.nvdec_slots[idx].y_bytes; break;
+		case 1u: res = P.nvdec_slots[idx].uv_bytes; break;
+		case 2u: res = P.nvdec_slots[idx].y_pitch; break;
+		case 3u: res = P.nvdec_slots[idx].uv_pitch; break;
+		case 4u: res = P.nvdec_slots[idx].bh; break;
+		case 5u: res = P.nvdec_slots[idx].gen; break;
+		default: res = 0u; break;
+		}
+	}
+	pthread_mutex_unlock(&nvdec_lock);
+	return res;
+}
+
+uint32_t CTIL_N(host_vkp_nvdec_copy_to_stage)(uint32_t slot1, uint64_t luma_ea, uint64_t chroma_ea, uint32_t gen,
+	uint32_t dst_y_off, uint32_t dst_uv_off)
+{
+	uint64_t yva = luma_ea & VKP_NVDEC_VA_MASK;
+	uint64_t uva = chroma_ea & VKP_NVDEC_VA_MASK;
+	uint32_t idx, ky, ku, ly, lu;
+	VkBufferCopy regs[2];
+	VkMemoryBarrier mb;
+	if (!P.open || !P.recording || !slot1 || slot1 > VKP_NVDEC_SLOTS || !gen ||
+	    P.up_n == 0 || P.up_chunk == 0)
+		return 0u;
+	idx = slot1 - 1u;
+	ky = dst_y_off / P.up_chunk;
+	ly = dst_y_off % P.up_chunk;
+	ku = dst_uv_off / P.up_chunk;
+	lu = dst_uv_off % P.up_chunk;
+	if (ky >= P.up_n || ku >= P.up_n || !P.up_buf[ky] || !P.up_buf[ku])
+		return 0u;
+	pthread_mutex_lock(&nvdec_lock);
+	if (!P.nvdec_buf || !P.nvdec_slots[idx].valid ||
+	    P.nvdec_slots[idx].luma_ea != yva || P.nvdec_slots[idx].chroma_ea != uva ||
+	    P.nvdec_slots[idx].gen != gen ||
+	    (uint64_t)ly + P.nvdec_slots[idx].y_bytes > P.up_chunk ||
+	    (uint64_t)lu + P.nvdec_slots[idx].uv_bytes > P.up_chunk) {
+		pthread_mutex_unlock(&nvdec_lock);
+		return 0u;
+	}
+	regs[0].srcOffset = (VkDeviceSize)idx * VKP_NVDEC_SLOT_BYTES;
+	regs[0].dstOffset = ly;
+	regs[0].size = P.nvdec_slots[idx].y_bytes;
+	regs[1].srcOffset = (VkDeviceSize)idx * VKP_NVDEC_SLOT_BYTES + P.nvdec_slots[idx].uv_off;
+	regs[1].dstOffset = lu;
+	regs[1].size = P.nvdec_slots[idx].uv_bytes;
+	if (ky == ku) {
+		vkCmdCopyBuffer(P.cb[P.slot], P.nvdec_buf, P.up_buf[ky], 2, regs);
+	} else {
+		vkCmdCopyBuffer(P.cb[P.slot], P.nvdec_buf, P.up_buf[ky], 1, &regs[0]);
+		vkCmdCopyBuffer(P.cb[P.slot], P.nvdec_buf, P.up_buf[ku], 1, &regs[1]);
+	}
+	memset(&mb, 0, sizeof mb);
+	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+	vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+		0, 1, &mb, 0, NULL, 0, NULL);
+	pthread_mutex_unlock(&nvdec_lock);
+	return 1u;
+}
+
+uint32_t CTIL_N(host_vkp_nvdec_invalidate_va)(uint64_t va, uint64_t bytes)
+{
+	uint64_t w0 = va & VKP_NVDEC_VA_MASK;
+	uint64_t w1 = bytes > (0xFFFFFFFFFFFFFFFFULL - w0) ? 0xFFFFFFFFFFFFFFFFULL : (w0 + bytes);
+	uint32_t i, n = 0u;
+	if (!va || !bytes)
+		return 0u;
+	pthread_mutex_lock(&nvdec_lock);
+	for (i = 0; i < VKP_NVDEC_SLOTS; i++) {
+		if (!P.nvdec_slots[i].valid)
+			continue;
+		uint64_t y0 = P.nvdec_slots[i].luma_ea;
+		uint64_t y1 = y0 + P.nvdec_slots[i].luma_lim;
+		uint64_t u0 = P.nvdec_slots[i].chroma_ea;
+		uint64_t u1 = u0 + P.nvdec_slots[i].chroma_lim;
+		if ((w0 < y1 && y0 < w1) || (w0 < u1 && u0 < w1)) {
+			P.nvdec_slots[i].valid = 0u;
+			n++;
+		}
+	}
+	pthread_mutex_unlock(&nvdec_lock);
+	return n;
+}
+
+void CTIL_N(host_vkp_nvdec_invalidate_ch)(uint32_t ch)
+{
+	uint32_t i;
+	pthread_mutex_lock(&nvdec_lock);
+	for (i = 0; i < VKP_NVDEC_SLOTS; i++) {
+		if (ch == 0xFFFFFFFFu || P.nvdec_slots[i].ch == ch)
+			P.nvdec_slots[i].valid = 0u;
+	}
+	pthread_mutex_unlock(&nvdec_lock);
 }
 
 /* submit what the frame recorded without showing anything (host_vkp_wait waits for it) */

@@ -82,7 +82,8 @@
     #:mx-try-gpu-indirect #:*mx-indirect-draws-gpu*
     #:mx-try-gpu-condition #:*mx-cond-draws-gpu*
     #:mx-try-gpu-dma #:*mx-dma-gpu-copies* #:mx-try-gpu-dma-bl #:*mx-dma-gpu-bl-copies*
-    #:mx-try-gpu-vic #:*mx-vic-gpu-jobs*
+    #:mx-try-gpu-vic #:mx-try-gpu-vic-multi #:mx-vic-slot-reset #:mx-vic-slot-add
+    #:mx-nvdec-publish #:mx-nvdec-invalidate-ch #:*mx-vic-gpu-jobs*
     #:+mx-root-tables+ #:+mx-root-words+ #:mx-root-reset #:mx-root-select #:mx-root-load #:mx-root-word
     #:+mx-c0-rec-bytes+ #:+mx-c0-max-bytes+ #:+mx-c0-max-words+ #:*mx-launch-c0* #:*mx-launch-c0-size*
     #:mx-compute-clear-c0rec #:mx-compute-set-c0rec-byte #:mx-compute-c0rec-byte #:mx-compute-set-c0-dst

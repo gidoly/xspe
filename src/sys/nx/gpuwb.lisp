@@ -3455,7 +3455,8 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
           (declare (type (unsigned-byte 64) rb rs))
           (when (> rs 0)
             (mx-cpu-gva-span-notify rb rs w-cpu w-cend 1)))))
-    (mx-cpu-scan-gfx-win-wb w-cpu w-cend 1))
+    (mx-cpu-scan-gfx-win-wb w-cpu w-cend 1)
+    (present:present-nvdec-invalidate-va w-cpu bytes))
   nil)
 
 (defun mx-cpu-mem-wrote (cpu-va bytes)
@@ -3476,7 +3477,8 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
           (declare (type (unsigned-byte 64) rb rs))
           (when (> rs 0)
             (mx-cpu-gva-span-notify rb rs w-cpu w-cend 0)))))
-    (mx-cpu-scan-gfx-win-wb w-cpu w-cend 0))
+    (mx-cpu-scan-gfx-win-wb w-cpu w-cend 0)
+    (present:present-nvdec-invalidate-va w-cpu bytes))
   nil)
 
 (defun mx-try-gpu-vic (w h src-y-ea src-y-lim src-uv-ea src-uv-lim dst-ea dst-lim
@@ -3632,3 +3634,59 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                 (aref *mx-vb-alias-gva* mslot) gva
                 (aref *mx-vb-alias-bytes* mslot) bytes))
         0))))
+
+(defun mx-vic-slot-reset ()
+  "Reset staged multi-slot VIC descriptor count."
+  (present:present-vic-multi-reset))
+
+(defun mx-vic-slot-add (dx0 dy0 dw dh sx0 sy0 sw sh y-ea y-lim uv-ea uv-lim
+                        y-pitch uv-pitch src-bh vu mat-en msh blend alpha10 clo chi
+                        m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23)
+  "Stage one VIC slot (0..7) for MX-TRY-GPU-VIC-MULTI -> slot count or 0."
+  (declare (type (unsigned-byte 64) y-ea uv-ea)
+           (type (unsigned-byte 32) dx0 dy0 dw dh sx0 sy0 sw sh y-lim uv-lim y-pitch uv-pitch src-bh vu
+                 mat-en msh blend alpha10 clo chi
+                 m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23))
+  (present:present-vic-multi-add-slot
+   dx0 dy0 dw dh sx0 sy0 sw sh y-ea y-lim uv-ea uv-lim
+   y-pitch uv-pitch src-bh vu mat-en msh blend alpha10 clo chi
+   m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23))
+
+(defun mx-try-gpu-vic-multi (tx0 ty0 tx1 ty1 dst-y-ea dst-y-lim dst-uv-ea dst-uv-lim
+                             dst-y-pitch dst-uv-pitch dst-bh flags
+                             bg0 bg1 bg2 bg3 preserve-dst)
+  "Execute a multi-slot (0..7) / NV12-output VIC job on GPU via shared grv compute (Vulkan & DX12) -> 1 or 0."
+  (declare (type (unsigned-byte 64) dst-y-ea dst-uv-ea)
+           (type (unsigned-byte 32) tx0 ty0 tx1 ty1 dst-y-lim dst-uv-lim dst-y-pitch dst-uv-pitch dst-bh flags
+                 bg0 bg1 bg2 bg3 preserve-dst))
+  (let ((p present:*present*))
+    (when (or (null p) (= (present:pr-open p) 0))
+      (return-from mx-try-gpu-vic-multi 0))
+    (when (and (/= dst-bh 255) (mx-model-case (:ga10f t) (t nil)))
+      (return-from mx-try-gpu-vic-multi 0))
+    (let ((ok (present:present-gpu-vic-multi
+               p tx0 ty0 tx1 ty1 dst-y-ea dst-y-lim dst-uv-ea dst-uv-lim
+               dst-y-pitch dst-uv-pitch dst-bh flags bg0 bg1 bg2 bg3 preserve-dst)))
+      (declare (type (unsigned-byte 32) ok))
+      (when (/= ok 0)
+        (setq *mx-vic-gpu-jobs* (+ *mx-vic-gpu-jobs* 1)))
+      ok)))
+
+(defun mx-nvdec-publish (luma-ea luma-lim chroma-ea chroma-lim y-pitch uv-pitch bh ch)
+  "Stage a decoded NVDEC NV12 frame in GPU VRAM for NVDEC -> VIC handoff -> slot1 or 0."
+  (declare (type (unsigned-byte 64) luma-ea chroma-ea)
+           (type (unsigned-byte 32) luma-lim chroma-lim y-pitch uv-pitch bh ch))
+  (let ((p present:*present*))
+    (when (or (null p) (= (present:pr-open p) 0))
+      (return-from mx-nvdec-publish 0))
+    (when (and (/= bh 255) (mx-model-case (:ga10f t) (t nil)))
+      (return-from mx-nvdec-publish 0))
+    (present:present-nvdec-publish p (ldb (byte 39 0) luma-ea) luma-lim
+                                   (ldb (byte 39 0) chroma-ea) chroma-lim
+                                   y-pitch uv-pitch bh ch)))
+
+(defun mx-nvdec-invalidate-ch (ch)
+  "Invalidate cached GPU-resident NVDEC frames belonging to channel CH."
+  (declare (type (unsigned-byte 32) ch))
+  (present:present-nvdec-invalidate-ch ch)
+  nil)

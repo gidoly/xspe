@@ -117,3 +117,38 @@
   "Standalone test stub: no on-demand depth target."
   (declare (ignore p address width height guest-fmt layout pitch tile-mode span))
   0)
+
+(defun present-vic-multi-reset ()
+  "Standalone test stub: no-op."
+  nil)
+
+(defun present-vic-multi-add-slot (dx0 dy0 dw dh sx0 sy0 sw sh y-ea y-lim uv-ea uv-lim
+                                   y-pitch uv-pitch src-bh vu mat-en msh blend alpha10 clo chi
+                                   m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23)
+  "Standalone test stub: no-op."
+  (declare (ignore dx0 dy0 dw dh sx0 sy0 sw sh y-ea y-lim uv-ea uv-lim
+                   y-pitch uv-pitch src-bh vu mat-en msh blend alpha10 clo chi
+                   m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23))
+  0)
+
+(defun present-gpu-vic-multi (p tx0 ty0 tx1 ty1 dst-y-ea dst-y-lim dst-uv-ea dst-uv-lim
+                              dst-y-pitch dst-uv-pitch dst-bh flags bg0 bg1 bg2 bg3 preserve-dst)
+  "Standalone test stub: fall back to CPU."
+  (declare (ignore p tx0 ty0 tx1 ty1 dst-y-ea dst-y-lim dst-uv-ea dst-uv-lim
+                   dst-y-pitch dst-uv-pitch dst-bh flags bg0 bg1 bg2 bg3 preserve-dst))
+  0)
+
+(defun present-nvdec-publish (p luma-ea luma-lim chroma-ea chroma-lim y-pitch uv-pitch bh ch)
+  "Standalone test stub: no-op."
+  (declare (ignore p luma-ea luma-lim chroma-ea chroma-lim y-pitch uv-pitch bh ch))
+  0)
+
+(defun present-nvdec-invalidate-va (va bytes)
+  "Standalone test stub: no-op."
+  (declare (ignore va bytes))
+  0)
+
+(defun present-nvdec-invalidate-ch (ch)
+  "Standalone test stub: no-op."
+  (declare (ignore ch))
+  nil)

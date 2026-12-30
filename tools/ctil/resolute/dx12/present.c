@@ -157,6 +157,8 @@ struct dx12p_target {
 	struct gpu_slab_block slab_block;
 };
 
+static SRWLOCK dx12_nvdec_lock = SRWLOCK_INIT;
+
 static struct {
 	struct present_limits limits;
 	int open;
@@ -281,6 +283,15 @@ static struct {
 	ID3D12Resource *detile_buf;
 	uint64_t detile_gpu_va;
 	D3D12_RESOURCE_STATES detile_state;
+	/* GPU-staged NVDEC NV12 surface cache (4 slots x 4 MiB = 16 MiB DEFAULT heap) for NVDEC -> VIC handoff */
+	ID3D12Resource *nvdec_buf;
+	D3D12_RESOURCE_STATES nvdec_state;
+	struct {
+		uint32_t valid, y_bytes, uv_bytes, y_pitch, uv_pitch, bh, gen, ch, uv_off;
+		uint64_t luma_ea, luma_lim, chroma_ea, chroma_lim;
+	} nvdec_slots[4];
+	uint32_t nvdec_next;
+	uint32_t nvdec_gen_ctr;
 	ID3D12Resource *texdec_buf;
 	uint64_t texdec_gpu_va;
 	D3D12_RESOURCE_STATES texdec_state;
@@ -2792,6 +2803,15 @@ void CTIL_N(host_dx12p_close)(void)
 		P.detile_gpu_va = 0;
 		P.detile_state = D3D12_RESOURCE_STATE_COMMON;
 	}
+	AcquireSRWLockExclusive(&dx12_nvdec_lock);
+	if (P.nvdec_buf) {
+		ID3D12Resource_Release(P.nvdec_buf);
+		P.nvdec_buf = NULL;
+		P.nvdec_state = D3D12_RESOURCE_STATE_COMMON;
+	}
+	memset(P.nvdec_slots, 0, sizeof P.nvdec_slots);
+	P.nvdec_next = 0;
+	ReleaseSRWLockExclusive(&dx12_nvdec_lock);
 	if (P.tex_stage_buf) {
 		ID3D12Resource_Unmap(P.tex_stage_buf, 0, NULL);
 		ID3D12Resource_Release(P.tex_stage_buf);
@@ -4616,6 +4636,288 @@ uint32_t CTIL_N(host_dx12p_detile_dispatch_readback)(uint64_t pso, uint32_t uplo
 	P.wb_fence_val = 0;
 	CTIL_N(dx12_cmd_unlock)();
 	return 1;
+}
+
+#define DX12P_NVDEC_SLOTS 4u
+#define DX12P_NVDEC_SLOT_BYTES (4u * 1024u * 1024u)
+#define DX12P_NVDEC_VA_MASK 0x7FFFFFFFFFULL
+
+static int dx12p_ensure_nvdec_buf_locked(void)
+{
+	if (P.nvdec_buf)
+		return 1;
+	if (!P.open || !P.dev)
+		return 0;
+	if (create_committed_buf((UINT64)DX12P_NVDEC_SLOTS * DX12P_NVDEC_SLOT_BYTES,
+				 D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, &P.nvdec_buf) != 0) {
+		P.nvdec_buf = NULL;
+		return 0;
+	}
+	P.nvdec_state = D3D12_RESOURCE_STATE_COMMON;
+	return 1;
+}
+
+static void transition_nvdec_buf(D3D12_RESOURCE_STATES dst_state)
+{
+	D3D12_RESOURCE_BARRIER b;
+	if (!P.nvdec_buf || P.nvdec_state == dst_state)
+		return;
+	memset(&b, 0, sizeof b);
+	b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+	b.Transition.pResource = P.nvdec_buf;
+	b.Transition.StateBefore = P.nvdec_state;
+	b.Transition.StateAfter = dst_state;
+	b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+	ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &b);
+	P.nvdec_state = dst_state;
+}
+
+uint32_t CTIL_N(host_dx12p_nvdec_publish)(uint64_t luma_ea, uint32_t luma_lim, uint64_t chroma_ea, uint32_t chroma_lim,
+	uint32_t y_pitch, uint32_t uv_pitch, uint32_t bh, uint32_t ch, uint32_t up_y_off, uint32_t up_uv_off)
+{
+	uint64_t yva = luma_ea & DX12P_NVDEC_VA_MASK;
+	uint64_t uva = chroma_ea & DX12P_NVDEC_VA_MASK;
+	uint32_t uv_rel = (luma_lim + 15u) & ~15u;
+	uint32_t idx, i, gen;
+	if (!P.open || !P.upload_buf || !luma_ea || !chroma_ea || !luma_lim || !chroma_lim ||
+	    (uint64_t)uv_rel + (uint64_t)chroma_lim > DX12P_NVDEC_SLOT_BYTES ||
+	    (uint64_t)up_y_off + luma_lim > P.upload_size ||
+	    (uint64_t)up_uv_off + chroma_lim > P.upload_size)
+		return 0u;
+	CTIL_N(dx12_cmd_lock)();
+	AcquireSRWLockExclusive(&dx12_nvdec_lock);
+	if (!P.open || !dx12p_ensure_nvdec_buf_locked()) {
+		ReleaseSRWLockExclusive(&dx12_nvdec_lock);
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
+		ReleaseSRWLockExclusive(&dx12_nvdec_lock);
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	if (!P.cl) {
+		ReleaseSRWLockExclusive(&dx12_nvdec_lock);
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	idx = DX12P_NVDEC_SLOTS;
+	for (i = 0; i < DX12P_NVDEC_SLOTS; i++) {
+		if (P.nvdec_slots[i].valid && P.nvdec_slots[i].luma_ea == yva && P.nvdec_slots[i].chroma_ea == uva) {
+			idx = i;
+			break;
+		}
+	}
+	if (idx >= DX12P_NVDEC_SLOTS) {
+		idx = P.nvdec_next % DX12P_NVDEC_SLOTS;
+		P.nvdec_next++;
+	}
+	gen = ++P.nvdec_gen_ctr;
+	if (!gen)
+		gen = ++P.nvdec_gen_ctr;
+	CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
+	transition_nvdec_buf(D3D12_RESOURCE_STATE_COPY_DEST);
+	flush_pending_barriers();
+	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.nvdec_buf, (UINT64)idx * DX12P_NVDEC_SLOT_BYTES,
+		P.upload_buf, up_y_off, luma_lim);
+	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.nvdec_buf, (UINT64)idx * DX12P_NVDEC_SLOT_BYTES + uv_rel,
+		P.upload_buf, up_uv_off, chroma_lim);
+	transition_nvdec_buf(D3D12_RESOURCE_STATE_COPY_SOURCE);
+	flush_pending_barriers();
+	P.nvdec_slots[idx].valid = 1u;
+	P.nvdec_slots[idx].luma_ea = yva;
+	P.nvdec_slots[idx].luma_lim = luma_lim;
+	P.nvdec_slots[idx].chroma_ea = uva;
+	P.nvdec_slots[idx].chroma_lim = chroma_lim;
+	P.nvdec_slots[idx].y_bytes = luma_lim;
+	P.nvdec_slots[idx].uv_bytes = chroma_lim;
+	P.nvdec_slots[idx].y_pitch = y_pitch;
+	P.nvdec_slots[idx].uv_pitch = uv_pitch;
+	P.nvdec_slots[idx].bh = bh;
+	P.nvdec_slots[idx].gen = gen;
+	P.nvdec_slots[idx].ch = ch;
+	P.nvdec_slots[idx].uv_off = uv_rel;
+	ReleaseSRWLockExclusive(&dx12_nvdec_lock);
+	CTIL_N(dx12_cmd_unlock)();
+	return idx + 1u;
+}
+
+uint32_t CTIL_N(host_dx12p_nvdec_find)(uint64_t luma_ea, uint64_t chroma_ea)
+{
+	uint64_t yva = luma_ea & DX12P_NVDEC_VA_MASK;
+	uint64_t uva = chroma_ea & DX12P_NVDEC_VA_MASK;
+	uint32_t i, res = 0u;
+	if (!P.open || !luma_ea || !chroma_ea)
+		return 0u;
+	AcquireSRWLockExclusive(&dx12_nvdec_lock);
+	if (P.nvdec_buf) {
+		for (i = 0; i < DX12P_NVDEC_SLOTS; i++) {
+			if (P.nvdec_slots[i].valid && P.nvdec_slots[i].luma_ea == yva &&
+			    P.nvdec_slots[i].chroma_ea == uva) {
+				res = i + 1u;
+				break;
+			}
+		}
+	}
+	ReleaseSRWLockExclusive(&dx12_nvdec_lock);
+	return res;
+}
+
+uint32_t CTIL_N(host_dx12p_nvdec_info)(uint32_t slot1, uint32_t field)
+{
+	uint32_t idx, res = 0u;
+	if (!slot1 || slot1 > DX12P_NVDEC_SLOTS)
+		return 0u;
+	idx = slot1 - 1u;
+	AcquireSRWLockExclusive(&dx12_nvdec_lock);
+	if (P.nvdec_slots[idx].valid) {
+		switch (field) {
+		case 0u: res = P.nvdec_slots[idx].y_bytes; break;
+		case 1u: res = P.nvdec_slots[idx].uv_bytes; break;
+		case 2u: res = P.nvdec_slots[idx].y_pitch; break;
+		case 3u: res = P.nvdec_slots[idx].uv_pitch; break;
+		case 4u: res = P.nvdec_slots[idx].bh; break;
+		case 5u: res = P.nvdec_slots[idx].gen; break;
+		default: res = 0u; break;
+		}
+	}
+	ReleaseSRWLockExclusive(&dx12_nvdec_lock);
+	return res;
+}
+
+uint32_t CTIL_N(host_dx12p_nvdec_invalidate_va)(uint64_t va, uint64_t bytes)
+{
+	uint64_t w0 = va & DX12P_NVDEC_VA_MASK;
+	uint64_t w1 = bytes > (0xFFFFFFFFFFFFFFFFULL - w0) ? 0xFFFFFFFFFFFFFFFFULL : (w0 + bytes);
+	uint32_t i, n = 0u;
+	if (!va || !bytes)
+		return 0u;
+	AcquireSRWLockExclusive(&dx12_nvdec_lock);
+	for (i = 0; i < DX12P_NVDEC_SLOTS; i++) {
+		if (!P.nvdec_slots[i].valid)
+			continue;
+		uint64_t y0 = P.nvdec_slots[i].luma_ea;
+		uint64_t y1 = y0 + P.nvdec_slots[i].luma_lim;
+		uint64_t u0 = P.nvdec_slots[i].chroma_ea;
+		uint64_t u1 = u0 + P.nvdec_slots[i].chroma_lim;
+		if ((w0 < y1 && y0 < w1) || (w0 < u1 && u0 < w1)) {
+			P.nvdec_slots[i].valid = 0u;
+			n++;
+		}
+	}
+	ReleaseSRWLockExclusive(&dx12_nvdec_lock);
+	return n;
+}
+
+void CTIL_N(host_dx12p_nvdec_invalidate_ch)(uint32_t ch)
+{
+	uint32_t i;
+	AcquireSRWLockExclusive(&dx12_nvdec_lock);
+	for (i = 0; i < DX12P_NVDEC_SLOTS; i++) {
+		if (ch == 0xFFFFFFFFu || P.nvdec_slots[i].ch == ch)
+			P.nvdec_slots[i].valid = 0u;
+	}
+	ReleaseSRWLockExclusive(&dx12_nvdec_lock);
+}
+
+uint32_t CTIL_N(host_dx12p_detile_dispatch_readback_nvdec)(uint64_t pso, uint32_t hdr_up_off, uint32_t hdr_bytes,
+	uint32_t cbv_off, uint32_t slot1, uint64_t luma_ea, uint64_t chroma_ea, uint32_t gen,
+	uint32_t src_y_byte_off, uint32_t src_uv_byte_off, uint32_t dst_byte_off, uint32_t dst_bytes,
+	uint32_t gx, uint32_t gy, uint32_t preserve_dst, uint32_t dst_up_off)
+{
+	D3D12_RESOURCE_BARRIER uav_b;
+	uint64_t yva = luma_ea & DX12P_NVDEC_VA_MASK;
+	uint64_t uva = chroma_ea & DX12P_NVDEC_VA_MASK;
+	uint64_t need_cap;
+	uint32_t idx, y_bytes, uv_bytes, uv_off;
+	if (!P.open || !pso || !P.detile_buf || !P.detile_rs || !P.upload_buf ||
+	    !slot1 || slot1 > DX12P_NVDEC_SLOTS || !gen ||
+	    hdr_bytes == 0u || dst_bytes == 0u || gx == 0u || gy == 0u ||
+	    (dst_byte_off & 15u) != 0u || (cbv_off & 255u) != 0u ||
+	    (uint64_t)hdr_up_off + hdr_bytes > P.upload_size ||
+	    (uint64_t)cbv_off + 256u > P.upload_size ||
+	    (preserve_dst && (uint64_t)dst_up_off + dst_bytes > P.upload_size) ||
+	    hdr_bytes > src_y_byte_off ||
+	    (uint64_t)dst_byte_off + (uint64_t)dst_bytes > DX12P_DETILE_BYTES)
+		return 0u;
+	idx = slot1 - 1u;
+	if (P.wb_pending && P.wb_fence_val > 0) {
+		wait_fence_value(P.wb_fence_val);
+		finish_pending_wb();
+	}
+	if (P.wb_pending && P.wb_fence_val == 0)
+		return 0u;
+	need_cap = dst_bytes > P.limits.writeback ? dst_bytes : P.limits.writeback;
+	if (ensure_wb_staging(need_cap) != 0)
+		return 0u;
+
+	CTIL_N(dx12_cmd_lock)();
+	AcquireSRWLockExclusive(&dx12_nvdec_lock);
+	if (!P.open || !P.detile_buf || !P.wb_staging || !P.nvdec_buf ||
+	    !P.nvdec_slots[idx].valid ||
+	    P.nvdec_slots[idx].luma_ea != yva || P.nvdec_slots[idx].chroma_ea != uva ||
+	    P.nvdec_slots[idx].gen != gen ||
+	    (uint64_t)src_y_byte_off + P.nvdec_slots[idx].y_bytes > dst_byte_off ||
+	    (uint64_t)src_uv_byte_off + P.nvdec_slots[idx].uv_bytes > dst_byte_off) {
+		ReleaseSRWLockExclusive(&dx12_nvdec_lock);
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
+		ReleaseSRWLockExclusive(&dx12_nvdec_lock);
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	if (!P.cl) {
+		ReleaseSRWLockExclusive(&dx12_nvdec_lock);
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	y_bytes = P.nvdec_slots[idx].y_bytes;
+	uv_bytes = P.nvdec_slots[idx].uv_bytes;
+	uv_off = P.nvdec_slots[idx].uv_off;
+	CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
+	transition_detile_buf(D3D12_RESOURCE_STATE_COPY_DEST);
+	transition_nvdec_buf(D3D12_RESOURCE_STATE_COPY_SOURCE);
+	flush_pending_barriers();
+	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.detile_buf, 0, P.upload_buf, hdr_up_off, hdr_bytes);
+	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.detile_buf, src_y_byte_off, P.nvdec_buf,
+		(UINT64)idx * DX12P_NVDEC_SLOT_BYTES, y_bytes);
+	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.detile_buf, src_uv_byte_off, P.nvdec_buf,
+		(UINT64)idx * DX12P_NVDEC_SLOT_BYTES + uv_off, uv_bytes);
+	ReleaseSRWLockExclusive(&dx12_nvdec_lock);
+	if (preserve_dst)
+		ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.detile_buf, dst_byte_off, P.upload_buf, dst_up_off,
+			dst_bytes);
+	transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	ID3D12GraphicsCommandList_SetComputeRootSignature(P.cl, P.detile_rs);
+	CTIL_N(dx12_cmd_set_pso_locked)(P.cl, pso);
+	ID3D12GraphicsCommandList_SetComputeRootConstantBufferView(P.cl, 0, P.upload_gpu_va + cbv_off);
+	ID3D12GraphicsCommandList_SetComputeRootUnorderedAccessView(P.cl, 1, P.detile_gpu_va);
+	ID3D12GraphicsCommandList_Dispatch(P.cl, gx, gy, 1);
+	memset(&uav_b, 0, sizeof uav_b);
+	uav_b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+	uav_b.UAV.pResource = P.detile_buf;
+	ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &uav_b);
+	transition_detile_buf(D3D12_RESOURCE_STATE_COPY_SOURCE);
+	flush_pending_barriers();
+	P.wb_direct_ssbo = 0;
+	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.wb_staging, 0, P.detile_buf, dst_byte_off, dst_bytes);
+	transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	flush_pending_barriers();
+	P.wb_entries[0].fp_off = 0;
+	P.wb_entries[0].total_bytes = dst_bytes;
+	P.wb_entries[0].off = 0;
+	P.wb_entries[0].w = dst_bytes;
+	P.wb_entries[0].h = 1;
+	P.wb_entries[0].texel_bytes = 1;
+	P.wb_entries[0].pitch = dst_bytes;
+	P.wb_count = 1;
+	P.wb_stage_used = dst_bytes;
+	P.wb_pending = 1;
+	P.wb_fence_val = 0;
+	CTIL_N(dx12_cmd_unlock)();
+	return 1u;
 }
 
 static int dx12p_ensure_idxrepack_locked(uint32_t slot)

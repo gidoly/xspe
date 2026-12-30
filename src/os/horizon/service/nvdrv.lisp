@@ -822,6 +822,108 @@
                     m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23 preserve-dst))))
     ok))
 
+(defun nv-gpu-try-vic-multi-unlocked (tx0 ty0 tx1 ty1 dst-y-ea dst-y-lim dst-uv-ea dst-uv-lim
+                                      dst-y-pitch dst-uv-pitch dst-bh flags
+                                      bg0 bg1 bg2 bg3 preserve-dst)
+  "Invoke MX-TRY-GPU-VIC-MULTI without holding the MACHINE lock (zero new lock-allow entries)."
+  (declare (type u64 dst-y-ea dst-uv-ea)
+           (type u32 tx0 ty0 tx1 ty1 dst-y-lim dst-uv-lim dst-y-pitch dst-uv-pitch dst-bh flags
+                 bg0 bg1 bg2 bg3 preserve-dst))
+  (when (sched-host-mode-p) (nv-gpu-ensure-mbox-armed))
+  (nv-gpu-wait-busy)
+  (let ((ok 0))
+    (declare (type u32 ok))
+    (if (sched-host-mode-p)
+        (let ((me (host-sched-self))
+              (saved-cur *thr-current*)
+              (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
+          (declare (type u32 me saved-cur) (type u8 kp kt ks))
+          (when (< me thread-max)
+            (hook-suspend-save me)
+            (ipc-suspend-save me))
+          (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
+                *nv-gpu-busy* 1)
+          (core:host-gpuown-mbox-enter-gpu)
+          (sched-host-unlock-step)
+          (without-lock (machine)
+            (mx-gpuown-mbox-drain)
+            (setq ok (dev.gpu.nvgpu:mx-try-gpu-vic-multi
+                      tx0 ty0 tx1 ty1 dst-y-ea dst-y-lim dst-uv-ea dst-uv-lim
+                      dst-y-pitch dst-uv-pitch dst-bh flags bg0 bg1 bg2 bg3 preserve-dst))
+            (loop
+              (mx-gpuown-mbox-drain)
+              (when (= (core:host-gpuown-mbox-leave-gpu) 0) (return))))
+          (sched-host-relock-step saved-cur)
+          (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
+                do (sched-lock-wait me 0 +sched-lc-step+))
+          (setq *thr-current* saved-cur
+                *k-parked* kp *k-todo* kt *k-svc-switched* ks
+                *nv-gpu-busy* 0)
+          (when (< me thread-max)
+            (ipc-suspend-restore me)
+            (hook-suspend-restore me))
+          (sched-wmask-wake-all *nv-gpu-wait-mask*)
+          (when (or (/= *nv-gpu-kick* 0) (nv-gpu-stage-drainable-p))
+            (nv-gpu-kick)))
+        (without-lock (machine)
+          (setq ok (dev.gpu.nvgpu:mx-try-gpu-vic-multi
+                    tx0 ty0 tx1 ty1 dst-y-ea dst-y-lim dst-uv-ea dst-uv-lim
+                    dst-y-pitch dst-uv-pitch dst-bh flags bg0 bg1 bg2 bg3 preserve-dst))))
+    ok))
+
+(defun nv-gpu-nvdec-publish-unlocked (luma-ea luma-lim chroma-ea chroma-lim y-pitch uv-pitch bh ch)
+  "Invoke MX-NVDEC-PUBLISH without holding the MACHINE lock (zero new lock-allow entries)."
+  (declare (type u64 luma-ea chroma-ea)
+           (type u32 luma-lim chroma-lim y-pitch uv-pitch bh ch))
+  (when (or (= luma-ea 0) (= chroma-ea 0) (= luma-lim 0) (= chroma-lim 0))
+    (return-from nv-gpu-nvdec-publish-unlocked 0))
+  (when (sched-host-mode-p) (nv-gpu-ensure-mbox-armed))
+  (nv-gpu-wait-busy)
+  (let ((sl 0))
+    (declare (type u32 sl))
+    (if (sched-host-mode-p)
+        (let ((me (host-sched-self))
+              (saved-cur *thr-current*)
+              (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
+          (declare (type u32 me saved-cur) (type u8 kp kt ks))
+          (when (< me thread-max)
+            (hook-suspend-save me)
+            (ipc-suspend-save me))
+          (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
+                *nv-gpu-busy* 1)
+          (core:host-gpuown-mbox-enter-gpu)
+          (sched-host-unlock-step)
+          (without-lock (machine)
+            (mx-gpuown-mbox-drain)
+            (setq sl (dev.gpu.nvgpu:mx-nvdec-publish
+                      luma-ea luma-lim chroma-ea chroma-lim y-pitch uv-pitch bh ch))
+            (loop
+              (mx-gpuown-mbox-drain)
+              (when (= (core:host-gpuown-mbox-leave-gpu) 0) (return))))
+          (sched-host-relock-step saved-cur)
+          (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
+                do (sched-lock-wait me 0 +sched-lc-step+))
+          (setq *thr-current* saved-cur
+                *k-parked* kp *k-todo* kt *k-svc-switched* ks
+                *nv-gpu-busy* 0)
+          (when (< me thread-max)
+            (ipc-suspend-restore me)
+            (hook-suspend-restore me))
+          (sched-wmask-wake-all *nv-gpu-wait-mask*)
+          (when (or (/= *nv-gpu-kick* 0) (nv-gpu-stage-drainable-p))
+            (nv-gpu-kick)))
+        (without-lock (machine)
+          (setq sl (dev.gpu.nvgpu:mx-nvdec-publish
+                    luma-ea luma-lim chroma-ea chroma-lim y-pitch uv-pitch bh ch))))
+    sl))
+
+(defun nv-gpu-nvdec-invalidate-ch-unlocked (ch)
+  "Invoke MX-NVDEC-INVALIDATE-CH without holding the MACHINE lock."
+  (declare (type u32 ch))
+  (without-lock (machine)
+    (dev.gpu.nvgpu:mx-nvdec-invalidate-ch ch))
+  nil)
+
 (defun nv-gpu-due-p ()
   "T when the GPU thread has a turn to take now: new work, drainable staged jobs, or queued/staged jobs whose look is due"
   (and (= *nv-gpu-busy* 0)
@@ -1247,6 +1349,7 @@
 (defun h1x-dec-close (c)
   "close any host media decoder bound to host1x channel C"
   (declare (type u32 c))
+  (nv-gpu-nvdec-invalidate-ch-unlocked c)
   (let ((h (aref *h1x-dec-h* c)))
     (declare (type s32 h))
     (when (>= h 0) (host-media-close (ldb (byte 32 0) h)))
@@ -1414,9 +1517,9 @@
             (aref *h1x-dec-app* ch) app))
     h))
 
-(defun nvdec-write-pic (mh luma-iova chroma-iova pitch-y pitch-c bh surf-w surf-h)
-  "write the decoded NVDEC picture from MH into block-linear NV12 guest surfaces; T on success"
-  (declare (type u32 mh pitch-y pitch-c bh surf-w surf-h) (type u64 luma-iova chroma-iova))
+(defun nvdec-write-pic (mh luma-iova chroma-iova pitch-y pitch-c bh surf-w surf-h ch)
+  "write the decoded NVDEC picture from MH into block-linear NV12 guest surfaces and publish GPU-resident copy; T on success"
+  (declare (type u32 mh pitch-y pitch-c bh surf-w surf-h ch) (type u64 luma-iova chroma-iova))
   (let ((dw (host-media-width mh))
         (dh (host-media-height mh)))
     (declare (type u32 dw dh))
@@ -1504,6 +1607,11 @@
                            (logand (host-media-sample mh 2 (+ row-u x)) #xFF)))))))))
       (when (and (/= py 0) (> ext-y 0)) (nv-gpu-cpu-mem-sync-unlocked py ext-y 0))
       (when (and (/= pc 0) (> ext-c 0)) (nv-gpu-cpu-mem-sync-unlocked pc ext-c 0))
+      (when (and (/= py 0) (/= pc 0) (> ext-y 0) (> ext-c 0)
+                 (<= ext-y #xFFFFFFFF) (<= ext-c #xFFFFFFFF))
+        (nv-gpu-nvdec-publish-unlocked (ldb (byte 39 0) py) (wrap 32 ext-y)
+                                       (ldb (byte 39 0) pc) (wrap 32 ext-c)
+                                       pitch-y pitch-c bh ch))
       (when (and (>= lib:*fmt-verbose* 2) (= (logand *h1x-nvdec-log-mask* #x400) 0))
         (setq *h1x-nvdec-log-mask* (logior *h1x-nvdec-log-mask* #x400))
         (say 2 "nvdec: wrote " (udec pw) "x" (udec ph) " NV12 (ext-y=" (udec ext-y) " ext-c=" (udec ext-c) ")"))
@@ -1827,7 +1935,7 @@
                      (chroma-iova (ash (+ (the u64 (aref *h1x-regs* (+ base #x11D idx))) (wr32 (+ pic #xA8))) 8))
                      (ok (nvdec-write-pic (ldb (byte 32 0) mh) luma-iova chroma-iova
                                           (wr32 (+ pic #x8C)) (wr32 (+ pic #x90))
-                                          (+ (logand (ash sfmt -2) 7) 1) (* mw 16) (* mh-mbs 16))))
+                                          (+ (logand (ash sfmt -2) 7) 1) (* mw 16) (* mh-mbs 16) ch)))
                 (nvdec-put-status st ok mbs))))))))
   nil)
 
@@ -1897,7 +2005,7 @@
             (let* ((luma-iova (ash (+ (the u64 (aref *h1x-regs* (+ base #x10C 3))) (wr32 (+ pic #x5C))) 8))
                    (chroma-iova (ash (+ (the u64 (aref *h1x-regs* (+ base #x11D 3))) (wr32 (+ pic #x68))) 8))
                    (ok (nvdec-write-pic mhu luma-iova chroma-iova (* sy 16) (* sc 16)
-                                        (+ (logand (ash sfmt -2) 7) 1) w h)))
+                                        (+ (logand (ash sfmt -2) 7) 1) w h ch)))
               (nvdec-put-status st ok mbs)))))))
   nil)
 
@@ -2501,7 +2609,7 @@
                                  (ash (the u64 (aref *h1x-regs* (+ base #x10C 3))) 8)
                                  (ash (the u64 (aref *h1x-regs* (+ base #x11D 3))) 8)
                                  (wr16 (+ pic #x64)) (wr16 (+ pic #x66))
-                                 (+ (logand (ash layout -2) 7) 1) w h))))
+                                 (+ (logand (ash layout -2) 7) 1) w h ch))))
           (nvdec-put-status st t mbs)))))
   nil)
 
@@ -2545,7 +2653,7 @@
                   (setq ok (nvdec-write-pic mhu
                                             (ash (the u64 (aref *h1x-regs* (+ base #x10C idx))) 8)
                                             (ash (the u64 (aref *h1x-regs* (+ base #x11D idx))) 8)
-                                            pitch-y pitch-c bh w h)))))
+                                            pitch-y pitch-c bh w h ch)))))
             (nvdec-put-status st ok mbs))))))
   nil)
 
@@ -3100,6 +3208,64 @@
                                   (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 10)))
                                   (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 11)))
                                   preserve-dst))))
+                ;; Multi-slot (0..7), background-clear, partial-rect, and NV12/NV21 output GPU offload via vicgrv
+                (when (and (= gpu-ok 0) (< tx0 tx1) (< ty0 ty1)
+                           (= (logand oy-pitch 3) 0)
+                           (or (not oyuv) (= (logand oc-pitch 3) 0))
+                           (<= bh 5) (<= oylim #xFFFFFFFF) (<= oclim #xFFFFFFFF))
+                  (let ((all-ok 1))
+                    (declare (type u32 all-ok))
+                    (dotimes (s 8)
+                      (when (/= (aref *vic-sl-on* s) 0)
+                        (when (or (> (aref *vic-sl-iy-bh* s) 5)
+                                  (/= (aref *vic-sl-iy-bh* s) (aref *vic-sl-ic-bh* s))
+                                  (/= (aref *vic-sl-iy-blk* s) (aref *vic-sl-ic-blk* s))
+                                  (> (aref *vic-sl-iy-lim* s) #xFFFFFFFF)
+                                  (> (aref *vic-sl-ic-lim* s) #xFFFFFFFF))
+                          (setq all-ok 0))))
+                    (when (/= all-ok 0)
+                      (dev.gpu.nvgpu:mx-vic-slot-reset)
+                      (dotimes (s 8)
+                        (when (/= (aref *vic-sl-on* s) 0)
+                          (let ((mb (* s 12))
+                                (sbh (if (/= (aref *vic-sl-iy-blk* s) 0) (aref *vic-sl-iy-bh* s) 255)))
+                            (declare (type u32 mb sbh))
+                            (dev.gpu.nvgpu:mx-vic-slot-add
+                             (aref *vic-sl-dx0* s) (aref *vic-sl-dy0* s)
+                             (aref *vic-sl-w* s) (aref *vic-sl-h* s)
+                             (aref *vic-sl-sx0* s) (aref *vic-sl-sy0* s)
+                             (aref *vic-sl-w* s) (aref *vic-sl-h* s)
+                             (aref *vic-sl-iy-p* s) (wrap 32 (aref *vic-sl-iy-lim* s))
+                             (aref *vic-sl-ic-p* s) (wrap 32 (aref *vic-sl-ic-lim* s))
+                             (aref *vic-sl-iy-pitch* s) (aref *vic-sl-ic-pitch* s)
+                             sbh (aref *vic-sl-vu* s) (aref *vic-sl-mat-en* s) (aref *vic-sl-mat-sh* s)
+                             0 (aref *vic-sl-alpha* s) (aref *vic-sl-clo* s) (aref *vic-sl-chi* s)
+                             (ldb (byte 32 0) (aref *vic-sl-mat* mb))
+                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 1)))
+                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 2)))
+                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 3)))
+                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 4)))
+                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 5)))
+                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 6)))
+                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 7)))
+                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 8)))
+                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 9)))
+                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 10)))
+                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 11)))))))
+                      (let* ((dst-bh (if (/= oblk 0) bh 255))
+                             (mflags (logior (if oyuv 64 0) (if (/= rb 0) 4 0) (if (/= vu 0) 8 0)))
+                             (preserve-dst (if (and (= tx0 0) (= ty0 0) (= tx1 sw) (= ty1 sh)
+                                                    (= oblk 0)
+                                                    (= oy-pitch (if oyuv sw (* sw 4)))
+                                                    (= oylim (* (the u64 oy-pitch) sh))
+                                                    (or (not oyuv)
+                                                        (and (= oc-pitch (* (ash (+ sw 1) -1) 2))
+                                                             (= oclim (* (the u64 oc-pitch) och)))))
+                                               0 1)))
+                        (declare (type u32 dst-bh mflags preserve-dst))
+                        (setq gpu-ok (nv-gpu-try-vic-multi-unlocked
+                                      tx0 ty0 tx1 ty1 oyp (wrap 32 oylim) ocp (wrap 32 oclim)
+                                      oy-pitch oc-pitch dst-bh mflags bgr bgg bgb bga preserve-dst))))))
                 (when (and (= gpu-ok 0)
                            (not (and (= n-active 1) (not oyuv)
                                      (vic-compose-fast-1slot only-s oyp oylim oy-pitch sw sh bh oblk

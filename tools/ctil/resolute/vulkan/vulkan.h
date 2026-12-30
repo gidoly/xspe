@@ -272,6 +272,14 @@ uint32_t CTIL_N(host_vkp_pbuf_patch)(uint64_t handle, uint32_t dst_off, uint32_t
 void CTIL_N(host_vkp_upload_to_guest)(uint32_t ea, uint32_t offset, uint32_t bytes);
 int32_t CTIL_N(host_vkp_read_upload)(uint32_t offset, uint32_t bytes);
 int32_t CTIL_N(host_vkp_read_upload_at)(uint32_t offset, uint32_t dst_off, uint32_t bytes);
+uint32_t CTIL_N(host_vkp_nvdec_publish)(uint64_t luma_ea, uint32_t luma_lim, uint64_t chroma_ea, uint32_t chroma_lim,
+	uint32_t y_pitch, uint32_t uv_pitch, uint32_t bh, uint32_t ch, uint32_t up_y_off, uint32_t up_uv_off);
+uint32_t CTIL_N(host_vkp_nvdec_find)(uint64_t luma_ea, uint64_t chroma_ea);
+uint32_t CTIL_N(host_vkp_nvdec_info)(uint32_t slot1, uint32_t field);
+uint32_t CTIL_N(host_vkp_nvdec_copy_to_stage)(uint32_t slot1, uint64_t luma_ea, uint64_t chroma_ea, uint32_t gen,
+	uint32_t dst_y_off, uint32_t dst_uv_off);
+uint32_t CTIL_N(host_vkp_nvdec_invalidate_va)(uint64_t va, uint64_t bytes);
+void CTIL_N(host_vkp_nvdec_invalidate_ch)(uint32_t ch);
 void CTIL_N(vk_cmd_state_reset)(uint64_t command_buffer);
 
 #endif

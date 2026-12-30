@@ -358,6 +358,50 @@
   (declare (type present p) (ignorable p))
   nil)
 
+(defun present-vic-multi-reset ()
+  "Metal presenter stub: multi-slot VIC fallback to CPU."
+  nil)
+
+(defun present-vic-multi-add-slot (dx0 dy0 dw dh sx0 sy0 sw sh y-ea y-lim uv-ea uv-lim
+                                   y-pitch uv-pitch src-bh vu mat-en msh blend alpha10 clo chi
+                                   m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23)
+  "Metal presenter stub: multi-slot VIC fallback to CPU."
+  (declare (type u64 y-ea uv-ea)
+           (type u32 dx0 dy0 dw dh sx0 sy0 sw sh y-lim uv-lim y-pitch uv-pitch src-bh vu
+                 mat-en msh blend alpha10 clo chi
+                 m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23)
+           (ignorable dx0 dy0 dw dh sx0 sy0 sw sh y-ea y-lim uv-ea uv-lim y-pitch uv-pitch src-bh vu
+                      mat-en msh blend alpha10 clo chi
+                      m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23))
+  0)
+
+(defun present-gpu-vic-multi (p tx0 ty0 tx1 ty1 dst-y-ea dst-y-lim dst-uv-ea dst-uv-lim
+                              dst-y-pitch dst-uv-pitch dst-bh flags bg0 bg1 bg2 bg3 preserve-dst)
+  "Metal presenter stub: multi-slot VIC fallback to CPU."
+  (declare (type present p) (type u64 dst-y-ea dst-uv-ea)
+           (type u32 tx0 ty0 tx1 ty1 dst-y-lim dst-uv-lim dst-y-pitch dst-uv-pitch dst-bh flags
+                 bg0 bg1 bg2 bg3 preserve-dst)
+           (ignorable p tx0 ty0 tx1 ty1 dst-y-ea dst-y-lim dst-uv-ea dst-uv-lim
+                      dst-y-pitch dst-uv-pitch dst-bh flags bg0 bg1 bg2 bg3 preserve-dst))
+  0)
+
+(defun present-nvdec-publish (p luma-ea luma-lim chroma-ea chroma-lim y-pitch uv-pitch bh ch)
+  "Metal presenter stub: no GPU-staged NVDEC cache."
+  (declare (type present p) (type u64 luma-ea chroma-ea)
+           (type u32 luma-lim chroma-lim y-pitch uv-pitch bh ch)
+           (ignorable p luma-ea luma-lim chroma-ea chroma-lim y-pitch uv-pitch bh ch))
+  0)
+
+(defun present-nvdec-invalidate-va (va bytes)
+  "Metal presenter stub: no GPU-staged NVDEC cache."
+  (declare (type u64 va bytes) (ignorable va bytes))
+  0)
+
+(defun present-nvdec-invalidate-ch (ch)
+  "Metal presenter stub: no GPU-staged NVDEC cache."
+  (declare (type u32 ch) (ignorable ch))
+  nil)
+
 ;;; ---- frames, placement, render targets, and passes -----------------------------------------------
 
 (defmacro maybe-prof-phase (phase-id &body body)

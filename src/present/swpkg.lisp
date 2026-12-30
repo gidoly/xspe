@@ -12,6 +12,8 @@
   (:export
     ;; the presenter (swframe.lisp, swgrvraster.lisp)
     #:present #:present-open #:present-close #:present-poll #:present-video-mode #:present-frame-end
+    #:present-vic-multi-reset #:present-vic-multi-add-slot #:present-gpu-vic-multi
+    #:present-nvdec-publish #:present-nvdec-invalidate-va #:present-nvdec-invalidate-ch
     ;; pictures a machine makes itself
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     #:present-pair-summary #:present-pair-reset #:present-shot
