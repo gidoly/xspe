@@ -137,6 +137,38 @@
             (aref *present-failed-pso-gs* i) 0)))
   nil)
 
+(defun present-dx12-retire-pso (p pso)
+  "Queue DX12 pipeline state PSO for deferred release after in-flight GPU frames finish."
+  (declare (type present p) (type u64 pso))
+  (when (= pso 0)
+    (return-from present-dx12-retire-pso nil))
+  (when (>= (pr-pipe-retired-count p) (present-pipelines))
+    (present-drain-retired p))
+  (let ((rc (pr-pipe-retired-count p)))
+    (declare (type u32 rc))
+    (setf (aref (pr-pipe-retired p) rc) pso
+          (pr-pipe-retired-count p) (+ rc 1)))
+  (when (= (pr-pipeline p) pso)
+    (setf (pr-pipeline p) 0))
+  nil)
+
+(defun present-dx12-cs-pso-release-all (p)
+  "Release every cached DX12 compute PSO and the shared compute root signature on P."
+  (declare (type present p))
+  (dotimes (i (pr-cs-pso-count p))
+    (let ((pso (aref (pr-cs-pso-val p) i)))
+      (declare (type u64 pso))
+      (unless (= pso 0)
+        (host-dx12-release pso))
+      (setf (aref (pr-cs-pso-key p) i) 0
+            (aref (pr-cs-pso-val p) i) 0)))
+  (setf (pr-cs-pso-count p) 0
+        (pr-cs-pso-next p) 0)
+  (unless (= (pr-cs-root-sig p) 0)
+    (host-dx12-release (pr-cs-root-sig p))
+    (setf (pr-cs-root-sig p) 0))
+  nil)
+
 (defun present-retire-shader (p mod)
   "Retire evicted shader handle MOD and invalidate/retire cached PSOs referencing it."
   (declare (type present p) (type u64 mod))
@@ -147,6 +179,13 @@
       (setf (aref (pr-shader-ptr p) i) 0
             (aref (pr-shader-len p) i) 0
             (aref (pr-shader-owned p) i) 0)))
+  (dotimes (i (pr-cs-pso-count p))
+    (when (= (aref (pr-cs-pso-key p) i) mod)
+      (let ((pso (aref (pr-cs-pso-val p) i)))
+        (declare (type u64 pso))
+        (setf (aref (pr-cs-pso-key p) i) 0
+              (aref (pr-cs-pso-val p) i) 0)
+        (present-dx12-retire-pso p pso))))
   (present-failed-pso-drop-shader mod)
   (setf (pr-kept-valid p) 0)
   (present-retire-shader-with p mod present-drain-retired))
@@ -392,6 +431,9 @@
   (present-reset-common p)
   (setf (pr-device p) 0
         (pr-root-sig p) 0
+        (pr-cs-root-sig p) 0
+        (pr-cs-pso-count p) 0
+        (pr-cs-pso-next p) 0
         (pr-cmd p) 0
         (pr-kept-valid p) 0
         (pr-kept-pso p) 0
@@ -419,6 +461,9 @@
     (setf (aref (pr-shader-ptr p) i) 0
           (aref (pr-shader-len p) i) 0
           (aref (pr-shader-owned p) i) 0))
+  (dotimes (i (+dx12p-max-cs-psos+))
+    (setf (aref (pr-cs-pso-key p) i) 0
+          (aref (pr-cs-pso-val p) i) 0))
   (setq *present-zero-serial* #xFFFFFFFFFFFFFFFF *present-zero-cbv* 0
         *present-cs-cb-pos* 0 *present-cs-cb-uploads* #xFFFFFFFF)
   (present-invalidate-dyn-state p)
@@ -468,6 +513,7 @@
         (unless (= (aref (pr-pipe-handle p) i) 0)
           (host-dx12-release (aref (pr-pipe-handle p) i))
           (setf (aref (pr-pipe-handle p) i) 0)))
+      (present-dx12-cs-pso-release-all p)
       (present-drain-retired p nil)
       (macrolet ((free-sh (ptr-acc &optional len-acc)
                    `(progn
@@ -3059,15 +3105,7 @@
   (unless (= custom-rs 0)
     (setf (pr-root-sig p) saved-rs)
     (host-dx12-release custom-rs))
-  (dotimes (i (pr-cs-pso-count p))
-    (let ((pso (aref (pr-cs-pso-val p) i)))
-      (declare (type u64 pso))
-      (unless (= pso 0) (host-dx12-release pso))
-      (setf (aref (pr-cs-pso-key p) i) 0 (aref (pr-cs-pso-val p) i) 0)))
-  (setf (pr-cs-pso-count p) 0)
-  (unless (= (pr-cs-root-sig p) 0)
-    (host-dx12-release (pr-cs-root-sig p))
-    (setf (pr-cs-root-sig p) 0))
+  (present-dx12-cs-pso-release-all p)
   nil)
 
 (defun present-dx12-ensure-cs-root-sig (p)
@@ -3120,11 +3158,16 @@
   "Look up or create a cached DX12 compute PSO for shader handle CS-PTR -> pso or 0."
   (declare (type present p) (type u64 cs-ptr))
   (when (= cs-ptr 0) (return-from present-dx12-cs-pipeline 0))
-  (let ((n (pr-cs-pso-count p)))
-    (declare (type u32 n))
+  (let ((n (pr-cs-pso-count p))
+        (free-slot #xFFFFFFFF))
+    (declare (type u32 n free-slot))
     (dotimes (i n)
-      (when (= (aref (pr-cs-pso-key p) i) cs-ptr)
-        (return-from present-dx12-cs-pipeline (aref (pr-cs-pso-val p) i))))
+      (let ((k (aref (pr-cs-pso-key p) i)))
+        (declare (type u64 k))
+        (when (= k cs-ptr)
+          (return-from present-dx12-cs-pipeline (aref (pr-cs-pso-val p) i)))
+        (when (and (= k 0) (= free-slot #xFFFFFFFF))
+          (setq free-slot i))))
     (let ((rs (present-dx12-ensure-cs-root-sig p))
           (len (present-shader-size p cs-ptr)))
       (declare (type u64 rs) (type u32 len))
@@ -3133,15 +3176,23 @@
         (dx12a-reset ar)
         (let ((cso (dx12-alloc ar "Dx12ComputePipelineDesc")))
           (declare (type u64 cso))
-          (when (= cso 0) (dx12a-reset ar) (return-from present-dx12-cs-pipeline 0))
+          (when (/= (dx12a-overflow ar) 0) (dx12a-reset ar) (return-from present-dx12-cs-pipeline 0))
           (dx12-set ar "Dx12ComputePipelineDesc" cso :root-signature rs :cs-bytecode cs-ptr :cs-size len)
           (let ((pso (host-dx12-create-compute-pipeline-state (pr-device p) cso)))
             (declare (type u64 pso))
             (dx12a-reset ar)
-            (when (and (/= pso 0) (< n 256))
-              (setf (aref (pr-cs-pso-key p) n) cs-ptr
-                    (aref (pr-cs-pso-val p) n) pso
-                    (pr-cs-pso-count p) (+ n 1)))
+            (when (/= pso 0)
+              (if (/= free-slot #xFFFFFFFF)
+                  (setf (aref (pr-cs-pso-key p) free-slot) cs-ptr
+                        (aref (pr-cs-pso-val p) free-slot) pso)
+                  (gfx-ring-alloc-slot slot (pr-cs-pso-count p) (pr-cs-pso-next p) (+dx12p-max-cs-psos+)
+                      (let ((old (aref (pr-cs-pso-val p) slot)))
+                        (declare (type u64 old))
+                        (setf (aref (pr-cs-pso-key p) slot) 0
+                              (aref (pr-cs-pso-val p) slot) 0)
+                        (present-dx12-retire-pso p old))
+                    (setf (aref (pr-cs-pso-key p) slot) cs-ptr
+                          (aref (pr-cs-pso-val p) slot) pso))))
             pso))))))
 
 (defvar *present-cs-cb-va* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -3764,11 +3815,13 @@
            (type (simple-array (unsigned-byte 32) (8)) cb-sizes))
   (when (or (= (pr-open p) 0) (= cs-handle 0) (= gx 0) (= gy 0) (= gz 0))
     (return-from present-compute-dispatch 0))
-  (when (= (pr-cmd p) 0) (present-frame p))
   (let* ((rs (present-dx12-ensure-cs-root-sig p))
          (pso (present-dx12-cs-pipeline p cs-handle)))
     (declare (type u64 rs pso))
-    (when (or (= (pr-cmd p) 0) (= rs 0) (= pso 0))
+    (when (or (= rs 0) (= pso 0))
+      (return-from present-compute-dispatch 0))
+    (when (= (pr-cmd p) 0) (present-frame p))
+    (when (= (pr-cmd p) 0)
       (return-from present-compute-dispatch 0))
     ;; Stage constant buffers BEFORE SSBOs so an overlapping CB never flushes & resets gfx-win-wb after SSBO staging.
     ;; If chunked SSBO upload rotates the active upload slot, re-stage CBs into the final active slot before dispatch.

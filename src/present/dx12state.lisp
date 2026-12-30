@@ -5,6 +5,7 @@
 
 (defconstant +dx12p-pic-max-pixels+ 4194304) ; up to 16 MiB RGBA8 display/picture upload (covers 1080p)
 (defmacro +dx12p-max-shaders+ () 1024)
+(defmacro +dx12p-max-cs-psos+ () 256)
 
 (define-present-state
   (width 640 :type u32)
@@ -16,6 +17,7 @@
   (cs-pso-val (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (256)))
   (cs-pso-count 0 :type u32)
+  (cs-pso-next 0 :type u32)
   (cmd 0 :type u64)
   (arena (make-dx12-arena) :type dx12-arena)
   (shader-arena (make-dx12-arena) :type dx12-arena)
