@@ -86,7 +86,7 @@
     #:+mx-c0-rec-bytes+ #:+mx-c0-max-bytes+ #:+mx-c0-max-words+ #:*mx-launch-c0* #:*mx-launch-c0-size*
     #:mx-compute-clear-c0rec #:mx-compute-set-c0rec-byte #:mx-compute-c0rec-byte #:mx-compute-set-c0-dst
     #:mx-launch-c0-word #:mx-pack-c0
-    #:mx-sph-read #:mx-code-hash #:mx-program-hash #:mx-load-shader-part #:mx-load-shader-parts #:mx-prog-span-hash
+    #:mx-sph-read #:mx-gs-sph-out-topo #:mx-code-hash #:mx-program-hash #:mx-load-shader-part #:mx-load-shader-parts #:mx-prog-span-hash
     #:mx-sph4-read #:mx-load-code128
     #:mx-pool-ok-p #:mx-pool-zero #:mx-pool-fetch #:mx-tic-bl-p #:mx-tic-pitch-p #:mx-tic-types-ok-p
     #:mx-tic-peek #:mx-stage-unit-range #:mx-pack-stage-tex-key
