@@ -891,6 +891,7 @@ int32_t CTIL_N(host_dx12p_blit_image)(uint32_t src_img, uint32_t dst_img, uint32
 int32_t CTIL_N(host_dx12p_frame_present)(void);
 int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image);
 void CTIL_N(host_dx12p_wait)(void);
+void CTIL_N(host_dx12p_wait_last)(void);
 void CTIL_N(host_dx12p_flush)(void);
 uint32_t CTIL_N(host_dx12p_query_begin)(void);
 void CTIL_N(host_dx12p_query_end)(void);

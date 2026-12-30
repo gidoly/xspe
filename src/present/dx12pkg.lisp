@@ -134,7 +134,7 @@
     #:present-replay-async-poll #:present-replay-async-pump
     #:present-replay-async-pending #:present-replay-async-stats
     #:present-replay-async-reset
-    #:present-frame #:present-frame-end #:present-wait #:present-flush
+    #:present-frame #:present-frame-end #:present-wait #:present-wait-last #:present-flush
     #:present-cmd-lock #:present-cmd-unlock
     #:present-target #:present-target-shared #:present-target-export-handle #:present-target-import-handle
     #:present-handle-close
@@ -310,7 +310,7 @@
     #:host-dx12p-frame-begin #:host-dx12p-frame-prepare #:host-dx12p-frame-submit #:host-dx12p-set-flip-v
     #:host-dx12p-set-present-blit #:host-dx12p-set-present-blit-flip-h #:host-dx12p-set-present-blit-depth #:host-dx12p-set-present-blit-ds #:host-dx12p-blit-image
     #:host-dx12p-frame-present #:host-dx12p-frame-end
-    #:host-dx12p-wait #:host-dx12p-flush #:host-dx12p-read-image-rect #:host-dx12p-d24-wb-is-float
+    #:host-dx12p-wait #:host-dx12p-wait-last #:host-dx12p-flush #:host-dx12p-read-image-rect #:host-dx12p-d24-wb-is-float
     #:host-dx12p-read-ssbo-at #:host-dx12p-copy-ssbo #:host-dx12p-cs-barrier #:host-dx12p-copy-ssbo-to-tex
     #:host-dx12p-pixel #:host-dx12p-dump
     #:host-dx12p-so-buf-make #:host-dx12p-so-buf-free #:host-dx12p-so-barrier #:host-dx12p-so-bind

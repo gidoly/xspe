@@ -685,6 +685,13 @@
   (maybe-prof-wait site (host-dx12p-wait))
   (setq *present-wait-gen* (wrap 64 (+ *present-wait-gen* 1)))
   nil)
+
+(defun present-wait-last (&optional (site 1))
+  "Wait only for the most recently submitted presenter slot fence (and any pending writeback)."
+  (declare (type u32 site))
+  (maybe-prof-wait site (host-dx12p-wait-last))
+  (setq *present-wait-gen* (wrap 64 (+ *present-wait-gen* 1)))
+  nil)
 (defun present-flush (p)
   (declare (type present p))
   (present-cmd-lock)
@@ -4260,7 +4267,7 @@
                   (dotimes (i n)
                     (gfx-win-wb-set-pack-off i (- (gfx-win-wb-off i) lo)))
                   (present-flush p)
-                  (present-wait caller)
+                  (present-wait-last caller)
                   lo)
                 #xFFFFFFFF)
             (let ((dst 0) (ok 1))
@@ -4276,7 +4283,7 @@
                           (setq dst (wrap 32 (+ dst sz))))
                         (setq ok 0)))))
               (if (= ok 1)
-                  (progn (present-flush p) (present-wait caller) 0)
+                  (progn (present-flush p) (present-wait-last caller) 0)
                   #xFFFFFFFF)))))))
 
 (defun present-dx12-flush-win-wb-single (p off sz &optional (caller 1))
@@ -4289,7 +4296,7 @@
   (let ((rc (host-dx12p-read-ssbo off sz)))
     (declare (type s32 rc))
     (present-flush p)
-    (present-wait caller)
+    (present-wait-last caller)
     rc))
 
 (defun present-dx12-enqueue-win-wb-marked (p)
@@ -4347,7 +4354,7 @@
     (declare (type u32 ret tail) (ignore tail))
     (unless (= ret #xFFFFFFFF)
       (present-flush p)
-      (present-wait caller))
+      (present-wait-last caller))
     ret))
 
 (defun present-dx12-flush-win-wb-range (p addr bytes &optional (caller 1))

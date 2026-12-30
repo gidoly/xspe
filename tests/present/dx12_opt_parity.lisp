@@ -2131,6 +2131,22 @@
                        r32g32u base depth st-dxf))))
         (setf (symbol-function 'host-dx12p-image-format) orig-ifmt)))
 
+    ;; (31) present-wait-last and present-dx12-flush-win-wb* use host-dx12p-wait-last (not full host-dx12p-wait).
+    (let ((gen-before (present-wait-gen))
+          (*present-dx12-trace* (list (cons :start nil))))
+      (present-wait-last +pconc-wait-site-comp-wb-sel+)
+      (unless (and (= (present-wait-gen) (+ gen-before 1))
+                   (not (null (member "wait-last" *present-dx12-trace* :key #'car :test #'equal)))
+                   (null (member "wait" *present-dx12-trace* :key #'car :test #'equal)))
+        (error "dx12_opt_parity: (31a) present-wait-last expected wait-last trace & wait-gen bump")))
+    (let ((gen-before (present-wait-gen))
+          (*present-dx12-trace* (list (cons :start nil))))
+      (unless (and (= (present-dx12-flush-win-wb-single p 0 64 +pconc-wait-site-comp-wb-sel+) 0)
+                   (= (present-wait-gen) (+ gen-before 1))
+                   (not (null (member "wait-last" *present-dx12-trace* :key #'car :test #'equal)))
+                   (null (member "wait" *present-dx12-trace* :key #'car :test #'equal)))
+        (error "dx12_opt_parity: (31b) present-dx12-flush-win-wb-single expected wait-last trace & wait-gen bump")))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

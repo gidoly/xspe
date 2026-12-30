@@ -198,6 +198,7 @@ static struct {
 	struct async_submit submit_q;
 	struct async_pso pso_q;
 	uint32_t slot;
+	uint32_t last_submit_slot;
 	int recording;
 	D3D12_RESOURCE_BARRIER pending_barriers[DX12P_BARRIER_BATCH_MAX];
 	uint32_t pending_barrier_n;
@@ -1026,6 +1027,7 @@ static uint64_t dx12_submit_closed_cl(uint32_t s, int sync_direct)
 	uint64_t val = gpu_timeline_next(&P.tl);
 	P.next_fence_val = val;
 	P.slot_fence_val[s] = val;
+	P.last_submit_slot = s;
 	if (P.wb_pending && P.wb_fence_val == 0)
 		P.wb_fence_val = val;
 	P.slot = (s + 1u) % DX12P_IN_FLIGHT;
@@ -2280,6 +2282,7 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 	P.up_want_local = (mode & 16u) != 0u;
 	P.srv_root_slot = 2u;
 	P.smp_root_slot = 3u;
+	P.last_submit_slot = UINT32_MAX;
 
 #if DX12P_WINDOW
 	if (want_win) {
@@ -8816,6 +8819,7 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 		P.next_fence_val = val;
 		P.slot_submit_seq[s] = dx12_enqueue_cl(P.cl, val);
 		P.slot_fence_val[s] = val;
+		P.last_submit_slot = s;
 		if (P.wb_pending && P.wb_fence_val == 0)
 			P.wb_fence_val = val;
 		P.sc_buf_fence[bb] = val;
@@ -8855,6 +8859,7 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 			P.next_fence_val = val;
 			P.slot_submit_seq[s] = dx12_enqueue_cl(P.cl, val);
 			P.slot_fence_val[s] = val;
+			P.last_submit_slot = s;
 			if (P.wb_pending && P.wb_fence_val == 0)
 				P.wb_fence_val = val;
 			P.slot = (s + 1u) % DX12P_IN_FLIGHT;
@@ -8915,6 +8920,7 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 	P.next_fence_val = val;
 	P.slot_submit_seq[s] = dx12_enqueue_cl(P.cl, val);
 	P.slot_fence_val[s] = val;
+	P.last_submit_slot = s;
 	if (P.wb_pending && P.wb_fence_val == 0)
 		P.wb_fence_val = val;
 	P.slot = (s + 1u) % DX12P_IN_FLIGHT;
@@ -9073,6 +9079,40 @@ void CTIL_N(host_dx12p_wait)(void)
 	CTIL_N(dx12_poll_debug_messages)("wait");
 }
 
+void CTIL_N(host_dx12p_wait_last)(void)
+{
+	uint32_t s = P.last_submit_slot;
+	uint64_t wait_val = 0;
+	uint64_t submit_seq = 0;
+	if (!P.open || !P.fence)
+		return;
+	if (s < DX12P_IN_FLIGHT) {
+		wait_val = P.slot_fence_val[s];
+		submit_seq = P.slot_submit_seq[s];
+	}
+	if (P.wb_pending && P.wb_fence_val > wait_val)
+		wait_val = P.wb_fence_val;
+	if (submit_seq > 0)
+		async_submit_wait_seq(&P.submit_q, submit_seq);
+	else if (wait_val > 0)
+		async_submit_drain(&P.submit_q);
+	if (wait_val > 0)
+		wait_fence_value(wait_val);
+	CTIL_N(dx12_cmd_lock)();
+	if (s < DX12P_IN_FLIGHT) {
+		if (P.slot_submit_seq[s] == submit_seq)
+			P.slot_submit_seq[s] = 0;
+		if (P.slot_fence_val[s] > 0 && P.slot_fence_val[s] <= wait_val) {
+			P.slot_fence_val[s] = 0;
+			if (!P.recording || s != P.slot)
+				drain_retire(s);
+		}
+	}
+	finish_pending_wb();
+	CTIL_N(dx12_cmd_unlock)();
+	CTIL_N(dx12_poll_debug_messages)("wait_last");
+}
+
 void CTIL_N(host_dx12p_flush)(void)
 {
 	ID3D12CommandList *lists[1];
@@ -9108,7 +9148,7 @@ void CTIL_N(host_dx12p_flush)(void)
 	}
 	(void)lists;
 	(void)val;
-	(void)dx12_submit_closed_cl(s, P.wb_pending != 0);
+	(void)dx12_submit_closed_cl(s, 0);
 	CTIL_N(dx12_cmd_unlock)();
 }
 

@@ -678,6 +678,10 @@
   (dx12p-trace "wait")
   nil)
 
+(defhost host-dx12p-wait-last () nil
+  (dx12p-trace "wait-last")
+  nil)
+
 (defhost host-dx12p-flush () nil
   (dx12p-trace "flush")
   nil)
@@ -843,7 +847,7 @@
 (define-host-setting "DX12P_TIMELINE_STATS" "1"
   "print Direct3D 12 timeline fence ticket, wait, wait-skip, and deferred-reclaim totals on close (default 0: off)")
 
-(host-does :gpu-wait host-dx12p-wait host-dx12p-flush host-dx12p-frame-begin
+(host-does :gpu-wait host-dx12p-wait host-dx12p-wait-last host-dx12p-flush host-dx12p-frame-begin
            host-dx12p-frame-prepare host-dx12p-frame-submit host-dx12p-frame-present
            host-dx12p-frame-end host-dx12p-read-image-rect host-dx12p-read-ssbo
            host-dx12p-read-ssbo-at host-dx12p-detile-dispatch-readback
