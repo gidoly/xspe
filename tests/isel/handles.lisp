@@ -176,3 +176,57 @@
 (hnd "tex-b mask 15: rd+3 clobbered"
      (list (pt 'mov-c :rd 7 :mask 15 :cbuf-bank 2 :cbuf-offset 4)
            (pt 'tex-b :rd 4 :ra 0 :rb 7 :mask 15 :ttype 1 :lod 1)) 7)
+(hnd "tex-b mask 7: rd+2 clobbered"
+     (list (pt 'mov-c :rd 6 :mask 15 :cbuf-bank 2 :cbuf-offset 4)
+           (pt 'tex-b :rd 4 :ra 0 :rb 6 :mask 7 :ttype 1 :lod 1)) 6)
+(hnd "tex-b mask 3: rd+2 not clobbered"
+     (list (pt 'mov-c :rd 6 :mask 15 :cbuf-bank 2 :cbuf-offset 4)
+           (pt 'tex-b :rd 4 :ra 0 :rb 6 :mask 3 :ttype 1 :lod 1)) 6)
+(hnd "tex-b mask 1: rd+1 not clobbered"
+     (list (pt 'mov-c :rd 5 :mask 15 :cbuf-bank 2 :cbuf-offset 4)
+           (pt 'tex-b :rd 4 :ra 0 :rb 5 :mask 1 :ttype 1 :lod 1)) 5)
+(hnd "tex-b mask 3: rd+1 clobbered"
+     (list (pt 'mov-c :rd 5 :mask 15 :cbuf-bank 2 :cbuf-offset 4)
+           (pt 'tex-b :rd 4 :ra 0 :rb 5 :mask 3 :ttype 1 :lod 1)) 5)
+(hnd "tex-b mask 0: rd not clobbered"
+     (list (pt 'mov-c :rd 4 :mask 15 :cbuf-bank 2 :cbuf-offset 4)
+           (pt 'tex-b :rd 4 :ra 0 :rb 4 :mask 0 :ttype 1 :lod 1)) 4)
+(hnd "sel-r runtime cond writes rd: clobbered"
+     (list (pt 'mov-c :rd 7 :mask 15 :cbuf-bank 2 :cbuf-offset 4)
+           (pt 'sel-r :rd 7 :ra 7 :rb 2 :pred-s 0)) 7)
+
+;; Direct unit checks of core:static-field-form-p and core:reg-write-cond
+(let ((fields '(rd mask lc)))
+  (assert (core:static-field-form-p '(= mask 15) fields))
+  (assert (core:static-field-form-p '(and (not (= lc 1)) (>= (logcount mask) 2)) fields))
+  (assert (core:static-field-form-p '(core:bit-field rd 0 4) fields))
+  (assert (not (core:static-field-form-p '(setf rd 1) fields)))
+  (assert (not (core:static-field-form-p '(when (= rd 1) rd) fields)))
+  (assert (not (core:static-field-form-p '(progn rd) fields)))
+  (assert (not (core:static-field-form-p '(floor rd 0) fields)))
+  (assert (not (core:static-field-form-p '(mod rd 0) fields)))
+  (assert (not (core:static-field-form-p '(core:mem-read 0 4) fields)))
+  (assert (not (core:static-field-form-p '(core:undefined 32) fields)))
+  (assert (not (core:static-field-form-p '(elt rd 0) fields)))
+  (assert (not (core:static-field-form-p '(aref rd 0) fields)))
+  (assert (not (core:static-field-form-p '(core:shade-tex-query 0 rd 0) fields)))
+  (assert (not (core:static-field-form-p '(core:host-write-dec rd) fields)))
+  ;; reg-write-cond: never, negated, nested, conjunct intersection, unconditional branch, runtime cond, max-nodes
+  (assert (null (core:reg-write-cond 'rd '(:reg rd) fields)))
+  (assert (equal (core:reg-write-cond 'rd '(if (= mask 0) (:reg rd) 42) fields)
+                 '(not (= mask 0))))
+  (assert (equal (core:reg-write-cond 'rd '(if (= lc 1) (:reg rd) (if (= mask 15) 42 (:reg rd))) fields)
+                 '(and (not (= lc 1)) (= mask 15))))
+  (assert (equal (core:reg-write-cond 'rd
+                                      '(if (= rd 1)
+                                           (if (= mask 15) 1 (:reg rd))
+                                           (if (= mask 15) 2 (:reg rd)))
+                                      fields)
+                 '(= mask 15)))
+  (assert (eq (core:reg-write-cond 'rd '(if (= lc 1) 99 (if (= mask 15) 42 (:reg rd))) fields) t))
+  (assert (eq (core:reg-write-cond 'rd '(if (/= (:reg 1) 0) 99 (:reg rd)) fields) t))
+  (assert (eq (core:reg-write-cond 'rd '(if (= (+ rd (+ rd (+ rd 1))) 15) 42 (:reg rd)) fields 2) t))
+  ;; Shared DAG: memoization keeps traversal linear
+  (let ((node '(if (= mask 15) 42 (:reg rd))))
+    (dotimes (i 24) (setq node `(if (= lc ,i) ,node ,node)))
+    (assert (equal (core:reg-write-cond 'rd node fields) '(= mask 15)))))

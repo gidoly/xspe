@@ -1223,22 +1223,38 @@
                     (back text))
                   val))))))
 
-  (defun static-field-form-p (x fields)
-    "Is X determined by instruction FIELDS, constants, and pure calls (no state or array reads)?"
-    (cond ((or (integerp x) (member x '(t nil))) t)
-          ((symbolp x) (or (and (member x fields) t)
-                           (and (not (keywordp x)) (constantp x) (integerp (symbol-value x)))))
-          ((atom x) nil)
-          ((eq (car x) 'quote) t)
-          ((or (not (symbolp (car x))) (keywordp (car x)) (member (car x) '(aref svref))) nil)
-          ((member (car x) '(if and or not)) (every (lambda (a) (static-field-form-p a fields)) (cdr x)))
-          ((not (fboundp (car x))) nil)
-          (t (every (lambda (a) (static-field-form-p a fields)) (cdr x)))))
+  (defparameter *pure-total-field-ops*
+    '(+ - * logand logior logxor lognot logandc2 logbitp logcount logtest
+      ash wrap ldb dpb byte ones bit-at bit-field integer-length
+      if = /= eql < > <= >= min max
+      b2i sext zext rotl rotr bswap and or not)
+    "Pure total CL/CORE operators safe to evaluate from instruction fields alone (no state, side effects, or partial ops).")
+
+  (defun static-field-form-p (x fields &optional memo)
+    "Is X determined by instruction FIELDS, integer constants, and pure total CL/CORE operators?"
+    (let ((ht (or memo (make-hash-table :test 'eq))))
+      (labels ((walk (e)
+                 (cond ((or (integerp e) (member e '(t nil))) t)
+                       ((symbolp e) (or (and (member e fields) t)
+                                        (and (not (keywordp e)) (constantp e) (boundp e)
+                                             (integerp (symbol-value e)))))
+                       ((not (consp e)) nil)
+                       ((eq (car e) 'quote) (or (integerp (second e)) (member (second e) '(t nil))))
+                       (t (multiple-value-bind (cached found) (gethash e ht)
+                            (if found
+                                cached
+                                (setf (gethash e ht)
+                                      (and (symbolp (car e))
+                                           (member (car e) *pure-total-field-ops*)
+                                           (every #'walk (cdr e))))))))))
+        (walk x))))
 
   (defun reg-write-cond (ix val fields &optional (max-nodes 64))
     "Necessary static condition under which symbolic write VAL to (:reg IX) may differ from (:reg IX).
      Returns NIL (never writes), T (may always write), or a static Lisp predicate over FIELDS."
-    (let ((same (list :reg ix)))
+    (let ((same (list :reg ix))
+          (memo (make-hash-table :test 'eq))
+          (smemo (make-hash-table :test 'eq)))
       (labels ((nodes (y n)
                  (if (or (not (consp y)) (> n max-nodes)) n
                      (nodes (cdr y) (nodes (car y) (1+ n)))))
@@ -1246,15 +1262,21 @@
                  (if (or (member p cs :test #'equal) (> (nodes p 0) max-nodes)) cs (cons p cs)))
                ;; Returns :never, or a list of static conjuncts that must hold whenever VAL writes.
                (rec (x)
-                 (cond ((equal x same) :never)
-                       ((and (consp x) (eq (car x) 'if) (<= 3 (length x) 4)
-                             (static-field-form-p (second x) fields))
-                        (let* ((c (second x)) (ca (rec (third x))) (cb (rec (fourth x))))
-                          (cond ((and (eq ca :never) (eq cb :never)) :never)
-                                ((eq ca :never) (add `(not ,c) cb))
-                                ((eq cb :never) (add c ca))
-                                (t (remove-if-not (lambda (p) (member p cb :test #'equal)) ca)))))
-                       (t nil))))
+                 (if (not (consp x))
+                     nil
+                     (multiple-value-bind (cached found) (gethash x memo)
+                       (if found
+                           cached
+                           (setf (gethash x memo)
+                                 (cond ((equal x same) :never)
+                                       ((and (eq (car x) 'if) (<= 3 (length x) 4)
+                                             (static-field-form-p (second x) fields smemo))
+                                        (let* ((c (second x)) (ca (rec (third x))) (cb (rec (fourth x))))
+                                          (cond ((and (eq ca :never) (eq cb :never)) :never)
+                                                ((eq ca :never) (add `(not ,c) cb))
+                                                ((eq cb :never) (add c ca))
+                                                (t (remove-if-not (lambda (p) (member p cb :test #'equal)) ca)))))
+                                       (t nil))))))))
         (let ((cs (rec val)))
           (cond ((eq cs :never) nil)
                 ((null cs) t)

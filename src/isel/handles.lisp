@@ -143,29 +143,29 @@
         ((eq writes :any) '(return-from htrack-walk 0))
         ((null writes) nil)
         (t
-         (let* ((sfields (cons 'insn names))
-                (tests (loop for wr in writes
-                             for m = (reg-write-match 'reg (car wr) (cdr wr) sfields)
-                             when m collect m))
-                (values (loop for wr in writes
-                              for f = (multiple-value-bind (f k) (htrack-compile (cdr wr) names arrays walk)
-                                        (and f (htrack-tag f k)))
-                              when (and f (not (eql f 0)) (<= (htrack-nodes f) +htrack-value-nodes+))
-                                collect (list (car wr) f))))
+         (let ((sfields (cons 'insn names)) (tests nil) (clauses nil) (any-val nil))
+           (dolist (wr writes)
+             (let ((m (reg-write-match 'reg (car wr) (cdr wr) sfields)))
+               (when m
+                 (push m tests)
+                 (let* ((f (multiple-value-bind (v k) (htrack-compile (cdr wr) names arrays walk)
+                             (and v (htrack-tag v k))))
+                        (ok (and f (not (eql f 0)) (<= (htrack-nodes f) +htrack-value-nodes+))))
+                   (when ok (setq any-val t))
+                   (push (list m (if ok f 0)) clauses)))))
            (when tests
              `(let ,binds
                 (declare (ignorable insn ,@names))
-                (when (or ,@tests)
-                (let ((g (,guard-fn w)))
-                  (declare (type (unsigned-byte 64) g))
-                  (unless (and (htag-imm-p g) (= (htag-imm g) 0))
-                    (return-from htrack-walk
-                      ,(if values
-                           `(if (and (htag-imm-p g) (= (htag-imm g) 1))
-                                (cond ,@(mapcar (lambda (v) `((= reg ,(first v)) ,(second v))) values)
-                                      (t 0))
-                                0)
-                           0))))))))))))
+                (when (or ,@(nreverse tests))
+                  (let ((g (,guard-fn w)))
+                    (declare (type (unsigned-byte 64) g))
+                    (unless (and (htag-imm-p g) (= (htag-imm g) 0))
+                      (return-from htrack-walk
+                        ,(if any-val
+                             `(if (and (htag-imm-p g) (= (htag-imm g) 1))
+                                  (cond ,@(nreverse clauses) (t 0))
+                                  0)
+                             0))))))))))))
 
   (defun htrack-guard-tag (isa guard)
     "the form of the tag of the guard (GUARD insn) of ISA's instructions: an immediate 1 where the
