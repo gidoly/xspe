@@ -336,6 +336,8 @@
    :type (simple-array (unsigned-byte 8) (32)))
   (out-index (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (32)))
+  (out-default-one (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (32)))
   (out-used 0 :type u32)                ; bit i: slot i is written
   ;; uniform banks: vec4 counts (bank 0 the program's constants, bank 1 parameters)
   (bank-size (make-array 2 :element-type '(unsigned-byte 16) :initial-element 0)
@@ -391,7 +393,7 @@
         (sif-task-payload-bytes f) 0)
   (dotimes (i 32)
     (setf (aref (sif-in-kind f) i) 0 (aref (sif-in-index f) i) 0 (aref (sif-in-interp f) i) 0
-          (aref (sif-out-kind f) i) 0 (aref (sif-out-index f) i) 0))
+          (aref (sif-out-kind f) i) 0 (aref (sif-out-index f) i) 0 (aref (sif-out-default-one f) i) 0))
   (dotimes (i 2) (setf (aref (sif-bank-size f) i) 0))
   (dotimes (i 32) (setf (aref (sif-sampler-dim f) i) 0 (aref (sif-sampler-flags f) i) 0))
   nil)
@@ -427,7 +429,8 @@
           (aref (sif-in-index dst) i) (aref (sif-in-index src) i)
           (aref (sif-in-interp dst) i) (aref (sif-in-interp src) i)
           (aref (sif-out-kind dst) i) (aref (sif-out-kind src) i)
-          (aref (sif-out-index dst) i) (aref (sif-out-index src) i)))
+          (aref (sif-out-index dst) i) (aref (sif-out-index src) i)
+          (aref (sif-out-default-one dst) i) (aref (sif-out-default-one src) i)))
   (dotimes (i 2) (setf (aref (sif-bank-size dst) i) (aref (sif-bank-size src) i)))
   (dotimes (i 32)
     (setf (aref (sif-sampler-dim dst) i) (aref (sif-sampler-dim src) i)
@@ -444,7 +447,15 @@
 (defun shade-iface-output (f slot kind index)
   "slot SLOT of F's outputs carries KIND (shade-slot) INDEX"
   (declare (type shade-iface f) (type u8 slot kind index))
-  (setf (aref (sif-out-kind f) slot) kind (aref (sif-out-index f) slot) index)
+  (setf (aref (sif-out-kind f) slot) kind (aref (sif-out-index f) slot) index
+        (aref (sif-out-default-one f) slot)
+        (if (or (= kind (gfx-code shade-slot position)) (= kind (gfx-code shade-slot varying))) 8 0))
+  nil)
+
+(defun shade-iface-output-default (f slot one-mask)
+  "Set 4-bit ONE-MASK of output SLOT in F (bit k=1: unwritten component k defaults to 1.0f instead of 0)."
+  (declare (type shade-iface f) (type u8 slot one-mask))
+  (setf (aref (sif-out-default-one f) slot) (logand one-mask 15))
   nil)
 
 (defun shade-iface-clear-use (f)
@@ -883,6 +894,7 @@
 ;; the accessors of the two structs are vocabulary too
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(sif-stage sif-in-kind sif-in-index sif-in-interp sif-in-used sif-out-kind sif-out-index
+            sif-out-default-one shade-iface-output-default
             sif-out-used sif-bank-size sif-sampler-used sif-sampler-dim sif-sampler-flags sif-kills
             sif-derivatives sif-reads-color sif-early-z
             sif-gs-in-prim sif-gs-out-prim sif-gs-max-verts sif-gs-invocations sif-gs-stream-mask

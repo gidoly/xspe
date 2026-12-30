@@ -356,6 +356,7 @@
 
 (defmethod-mx :3d set-attribute-default (ch v i last)
   (declare (ignore ch i last))
+  (mx-bump-prog-gen)
   (when (mx-say-once 31)
     (say 0 "maxwell: SET_ATTRIBUTE_DEFAULT (0x584) set to 0x" (hex v 8)
          " (diffuse=" (udec (mxf :3d set-attribute-default color-front-diffuse v))
@@ -364,7 +365,7 @@
          " tex=" (udec (mxf :3d set-attribute-default fixed-fnc-texture v))
          " dx9c0=" (udec (mxf :3d set-attribute-default dx9-color0 v))
          " dx9c1=" (udec (mxf :3d set-attribute-default dx9-color1-to-color15 v))
-         "): unwritten shader outputs ignore it"))
+         ")"))
   nil)
 
 ;; The GPU keeps the texture headers and samplers that it read until a program says that they changed, or sets another pool
@@ -762,6 +763,7 @@
         ;; VertexB (pipeline slot 1) is always enabled on Maxwell/Ampere hardware; retail NVN binds its
         ;; program offset without writing SET_PIPELINE_SHADER(1)
         (reg-3d ch set-pipeline-shader 1) (mxw :3d set-pipeline-shader (enable true) (type vertex))
+        (reg-3d ch set-attribute-default) (mxw :3d set-attribute-default (generic-vector vector-0001))
         (reg-2d ch set-dst-depth) 1
         (reg-2d ch set-src-depth) 1)
   (dotimes (m +m3d-shadow-regs+) (setf (mx-r3d-shadow ch m) (mx-r3d ch m)))

@@ -337,6 +337,42 @@
           (sif-tess-point-mode f) (if (= out 0) 1 0)))
   nil)
 
+(defun mx-sph-attr-default (f out-word attr-default)
+  "Apply Maxwell SET_ATTRIBUTE_DEFAULT word ATTR-DEFAULT to varying output slots of shade-iface F using OUT-WORD."
+  (declare (type shade-iface f)
+           (type (simple-array (unsigned-byte 16) (128)) out-word)
+           (type (unsigned-byte 32) attr-default))
+  (let ((gen-m (if (/= (mxf :3d set-attribute-default generic-vector attr-default) 0) 8 0))
+        (dif-m (if (/= (mxf :3d set-attribute-default color-front-diffuse attr-default) 0) 15 8))
+        (spc-m (if (/= (mxf :3d set-attribute-default color-front-specular attr-default) 0) 8 0))
+        (tex-m (if (/= (mxf :3d set-attribute-default fixed-fnc-texture attr-default) 0) 8 0)))
+    (declare (type (unsigned-byte 8) gen-m dif-m spc-m tex-m))
+    (dotimes (sl 32)
+      (when (= (aref (sif-out-kind f) sl) (gfx-code shade-slot varying))
+        (let ((w0 (aref out-word (* 4 sl))))
+          (declare (type (unsigned-byte 32) w0))
+          (when (/= w0 0)
+            (let ((addr (* 4 (- w0 1))))
+              (declare (type (unsigned-byte 32) addr))
+              (shade-iface-output-default
+               f sl
+               (cond ((and (>= addr #x80) (< addr #x280)) gen-m)
+                     ((= addr #x280) dif-m)
+                     ((= addr #x290) spc-m)
+                     ((and (>= addr #x300) (< addr #x3A0)) tex-m)
+                     ((= addr #x2E8) 0)
+                     (t gen-m)))))))))
+  nil)
+
+(defun mx-attr-default-key (stage attr-default)
+  "Cache-key mixer for Maxwell SET_ATTRIBUTE_DEFAULT on pre-fragment stages (0 for fragment or reset default 0x04)."
+  (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 32) attr-default))
+  (let ((a (logand attr-default #xF)))
+    (declare (type (unsigned-byte 32) a))
+    (if (or (= stage (gfx-code shade-stage fragment)) (= a 4))
+        0
+        (wrap 64 (* (logior #x200000000 (the (unsigned-byte 64) a)) #x9E3779B97F4A7C15)))))
+
 (defun mx-sph-vtg-inputs (words f in-map in-scale ins)
   "Map VTG per-primitive/per-vertex inputs (primitive-id, layer, viewport-index, point-size, position,
    generics 0..31, legacy varyings 0..14, clip distances 0..7) starting at slot INS -> (values next err-kind err-addr)."

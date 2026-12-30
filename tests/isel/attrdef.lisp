@@ -1,0 +1,175 @@
+;;;; attrdef.lisp - Regression tests for Maxwell SET_ATTRIBUTE_DEFAULT (Issue #3975) on SPIR-V and DXIL.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isel)
+
+(defun ad-check (label cond)
+  (unless cond (error "isel_attr_default: FAILED ~A" label)))
+
+(define-spv-translator sm53ad-spv :isa isa.nvsass::sm53
+  :hosts (:spv-float-flush :spv-float)
+  :device-modes (:nan-preserve :denorm-preserve :denorm-flush)
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+  :combine isa.nvsass::*sm53-modifier-sets*
+  :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th :sv isa.nvsass::sv)
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 15))
+  :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::mov-c isa.nvsass::isetp-r isa.nvsass::ast))
+
+(define-dxil-translator sm53ad-dxil :isa isa.nvsass::sm53
+  :hosts (:dxil-float-flush :dxil-float)
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+  :combine isa.nvsass::*sm53-modifier-sets*
+  :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th :sv isa.nvsass::sv)
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 15))
+  :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::mov-c isa.nvsass::isetp-r isa.nvsass::ast))
+
+(defun ad-out-const (imm)
+  (let ((out-k (grv-kind-number "output"))
+        (cst-k (grv-kind-number "const"))
+        (found #xDEADDEAD))
+    (dotimes (id *grv-n* found)
+      (when (and (= (aref *grv-kind* id) out-k) (= (aref *grv-imm* id) imm))
+        (let ((v (grv-arg-of id 1)))
+          (when (= (aref *grv-kind* v) cst-k)
+            (setq found (aref *grv-imm* v))))))))
+
+(defun ad-out-select-false (imm)
+  (let ((out-k (grv-kind-number "output"))
+        (cst-k (grv-kind-number "const"))
+        (sel-k (grv-kind-number "select"))
+        (found #xDEADDEAD))
+    (dotimes (id *grv-n* found)
+      (when (and (= (aref *grv-kind* id) out-k) (= (aref *grv-imm* id) imm))
+        (let ((v (grv-arg-of id 1)))
+          (when (= (aref *grv-kind* v) sel-k)
+            (let ((fv (grv-arg-of v 2)))
+              (when (= (aref *grv-kind* fv) cst-k)
+                (setq found (aref *grv-imm* fv))))))))))
+
+(defun ad-dxbc-p (bytes n)
+  (and (>= n 32) (= (aref bytes 0) 68) (= (aref bytes 1) 88) (= (aref bytes 2) 66) (= (aref bytes 3) 67)))
+
+(defun ad-spv-p (words n)
+  (and (>= n 20) (= (aref words 0) #x07230203)))
+
+(defun ad-setup-iface (iface out-word attr-def)
+  "Configure VS iface with position (#x70), generic 0 (#x80), front diffuse (#x280),
+   front specular (#x290), and fixed-function texcoord 0 (#x300), then apply ATTR-DEF."
+  (shade-iface-reset iface (gfx-code shade-stage vertex))
+  (dotimes (i 128) (setf (aref out-word i) 0))
+  (shade-iface-output iface 0 (gfx-code shade-slot position) 0)
+  (shade-iface-output iface 1 (gfx-code shade-slot varying) 0)
+  (shade-iface-output iface 2 (gfx-code shade-slot varying) 17)
+  (shade-iface-output iface 3 (gfx-code shade-slot varying) 18)
+  (shade-iface-output iface 4 (gfx-code shade-slot varying) 22)
+  (dotimes (c 4)
+    (setf (aref out-word (+ 0 c)) (+ 1 (ash #x70 -2) c)
+          (aref out-word (+ 4 c)) (+ 1 (ash #x80 -2) c)
+          (aref out-word (+ 8 c)) (+ 1 (ash #x280 -2) c)
+          (aref out-word (+ 12 c)) (+ 1 (ash #x290 -2) c)
+          (aref out-word (+ 16 c)) (+ 1 (ash #x300 -2) c)))
+  (dev.gpu.nvgpu:mx-sph-attr-default iface out-word attr-def))
+
+;; 1. Verify unwritten outputs across SPIR-V and DXIL for SET_ATTRIBUTE_DEFAULT = #x00, #x04, #x01, #x0A
+(let* ((xs (make-sm53ad-spv-xl))
+       (xd (make-sm53ad-dxil-xl))
+       (words (isa.nvsass::sm53-program
+               '((isa.nvsass::mov32i :rd 0 :imm32 #x3F000000)
+                 (isa.nvsass::ast :rd 0 :ra 255 :rc 255 :offset #x70 :size 0)
+                 (isa.nvsass::ast :rd 0 :ra 255 :rc 255 :offset #x74 :size 0)
+                 (isa.nvsass::ast :rd 0 :ra 255 :rc 255 :offset #x78 :size 0)
+                 (isa.nvsass::ast :rd 0 :ra 255 :rc 255 :offset #x80 :size 0)
+                 (isa.nvsass::exit))))
+       (n (length words)))
+  (dotimes (i n)
+    (setf (aref (sm53ad-spv-code xs) i) (aref words i)
+          (aref (sm53ad-dxil-code xd) i) (aref words i)))
+  (setf (sm53ad-spv-stage xs) (gfx-code shade-stage vertex)
+        (sm53ad-dxil-stage xd) (gfx-code shade-stage vertex))
+  ;; Case A: attr-def = #x00 -> generic=(0,0,0,0), diffuse=(0,0,0,1), specular=(0,0,0,0), tex=(0,0,0,0), pos.w=1
+  (ad-setup-iface (sm53ad-spv-iface xs) (sm53ad-spv-out-word xs) #x00)
+  (let ((nw (sm53ad-spv-translate xs n 0 0)))
+    (ad-check "spv-attrdef-00-valid" (and (> nw 0) (= (sm53ad-spv-why xs) 0) (ad-spv-p (sm53ad-spv-words xs) nw)))
+    (ad-check "spv-attrdef-00-pos-w" (= (ad-out-const 3) #x3F800000))
+    (ad-check "spv-attrdef-00-gen-w-zero" (= (ad-out-const 7) 0))
+    (ad-check "spv-attrdef-00-dif-0001" (and (= (ad-out-const 8) 0) (= (ad-out-const 11) #x3F800000)))
+    (ad-check "spv-attrdef-00-spc-0000" (= (ad-out-const 15) 0))
+    (ad-check "spv-attrdef-00-tex-0000" (= (ad-out-const 19) 0)))
+  (ad-setup-iface (sm53ad-dxil-iface xd) (sm53ad-dxil-out-word xd) #x00)
+  (let ((nb (sm53ad-dxil-translate xd n 0 0)))
+    (ad-check "dxil-attrdef-00-valid" (and (> nb 0) (= (sm53ad-dxil-why xd) 0) (ad-dxbc-p (sm53ad-dxil-words xd) nb)))
+    (ad-check "dxil-attrdef-00-pos-w" (= (ad-out-const 3) #x3F800000))
+    (ad-check "dxil-attrdef-00-gen-w-zero" (= (ad-out-const 7) 0))
+    (ad-check "dxil-attrdef-00-dif-0001" (and (= (ad-out-const 8) 0) (= (ad-out-const 11) #x3F800000)))
+    (ad-check "dxil-attrdef-00-spc-0000" (= (ad-out-const 15) 0))
+    (ad-check "dxil-attrdef-00-tex-0000" (= (ad-out-const 19) 0)))
+  ;; Case B: attr-def = #x04 -> generic=(0,0,0,1)
+  (ad-setup-iface (sm53ad-spv-iface xs) (sm53ad-spv-out-word xs) #x04)
+  (let ((nw (sm53ad-spv-translate xs n 0 0)))
+    (ad-check "spv-attrdef-04-valid" (and (> nw 0) (= (sm53ad-spv-why xs) 0) (ad-spv-p (sm53ad-spv-words xs) nw)))
+    (ad-check "spv-attrdef-04-gen-w-one" (and (= (ad-out-const 5) 0) (= (ad-out-const 6) 0) (= (ad-out-const 7) #x3F800000))))
+  (ad-setup-iface (sm53ad-dxil-iface xd) (sm53ad-dxil-out-word xd) #x04)
+  (let ((nb (sm53ad-dxil-translate xd n 0 0)))
+    (ad-check "dxil-attrdef-04-valid" (and (> nb 0) (= (sm53ad-dxil-why xd) 0) (ad-dxbc-p (sm53ad-dxil-words xd) nb)))
+    (ad-check "dxil-attrdef-04-gen-w-one" (and (= (ad-out-const 5) 0) (= (ad-out-const 6) 0) (= (ad-out-const 7) #x3F800000))))
+  ;; Case C: attr-def = #x0B -> diffuse=(1,1,1,1), specular=(0,0,0,1), generic=(0,0,0,0), tex=(0,0,0,1)
+  (ad-setup-iface (sm53ad-spv-iface xs) (sm53ad-spv-out-word xs) #x0B)
+  (let ((nw (sm53ad-spv-translate xs n 0 0)))
+    (ad-check "spv-attrdef-0B-valid" (and (> nw 0) (= (sm53ad-spv-why xs) 0) (ad-spv-p (sm53ad-spv-words xs) nw)))
+    (ad-check "spv-attrdef-0B-dif-1111"
+              (and (= (ad-out-const 8) #x3F800000) (= (ad-out-const 9) #x3F800000)
+                   (= (ad-out-const 10) #x3F800000) (= (ad-out-const 11) #x3F800000)))
+    (ad-check "spv-attrdef-0B-spc-0001" (and (= (ad-out-const 12) 0) (= (ad-out-const 15) #x3F800000)))
+    (ad-check "spv-attrdef-0B-gen-0000" (= (ad-out-const 7) 0))
+    (ad-check "spv-attrdef-0B-tex-0001" (and (= (ad-out-const 16) 0) (= (ad-out-const 19) #x3F800000))))
+  (ad-setup-iface (sm53ad-dxil-iface xd) (sm53ad-dxil-out-word xd) #x0B)
+  (let ((nb (sm53ad-dxil-translate xd n 0 0)))
+    (ad-check "dxil-attrdef-0B-valid" (and (> nb 0) (= (sm53ad-dxil-why xd) 0) (ad-dxbc-p (sm53ad-dxil-words xd) nb)))
+    (ad-check "dxil-attrdef-0B-dif-1111"
+              (and (= (ad-out-const 8) #x3F800000) (= (ad-out-const 9) #x3F800000)
+                   (= (ad-out-const 10) #x3F800000) (= (ad-out-const 11) #x3F800000)))
+    (ad-check "dxil-attrdef-0B-spc-0001" (and (= (ad-out-const 12) 0) (= (ad-out-const 15) #x3F800000)))
+    (ad-check "dxil-attrdef-0B-gen-0000" (= (ad-out-const 7) 0))
+    (ad-check "dxil-attrdef-0B-tex-0001" (and (= (ad-out-const 16) 0) (= (ad-out-const 19) #x3F800000)))))
+
+;; 2. Predicated AST to front diffuse .x (#x280) with vector-1111 selects against STATE-INIT's 1.0f (#x3F800000)
+(let* ((xd (make-sm53ad-dxil-xl))
+       (words (isa.nvsass::sm53-program
+               '((isa.nvsass::mov-c :rd 0 :cbuf-bank 0 :cbuf-offset 0 :mask 15)
+                 (isa.nvsass::isetp-r :ra 0 :rb 255 :cmp 5 :signed 0 :pred-s 7 :pred-d 0 :pred-dn 7)
+                 (isa.nvsass::mov32i :rd 2 :imm32 #x40000000)
+                 (isa.nvsass::ast :pred 0 :rd 2 :ra 255 :rc 255 :offset #x280 :size 0)
+                 (isa.nvsass::exit))))
+       (n (length words)))
+  (dotimes (i n) (setf (aref (sm53ad-dxil-code xd) i) (aref words i)))
+  (setf (sm53ad-dxil-stage xd) (gfx-code shade-stage vertex))
+  (ad-setup-iface (sm53ad-dxil-iface xd) (sm53ad-dxil-out-word xd) #x01)
+  (let ((nb (sm53ad-dxil-translate xd n 0 0)))
+    (ad-check "dxil-pred-dif-x-1111" (and (> nb 0) (= (sm53ad-dxil-why xd) 0) (= (ad-out-select-false 8) #x3F800000))))
+  (ad-setup-iface (sm53ad-dxil-iface xd) (sm53ad-dxil-out-word xd) #x00)
+  (let ((nb (sm53ad-dxil-translate xd n 0 0)))
+    (ad-check "dxil-pred-dif-x-0001" (and (> nb 0) (= (sm53ad-dxil-why xd) 0) (= (ad-out-select-false 8) 0)))))
+
+;; 3. Shader cache key mixer: 0 for fragment or default #x04, distinct non-zero keys for non-default values
+(let ((vs (gfx-code shade-stage vertex))
+      (gs (gfx-code shade-stage geometry))
+      (fs (gfx-code shade-stage fragment)))
+  (ad-check "attr-key-fs-zero" (= (dev.gpu.nvgpu:mx-attr-default-key fs #x00) 0))
+  (ad-check "attr-key-vs-default-zero" (= (dev.gpu.nvgpu:mx-attr-default-key vs #x04) 0))
+  (ad-check "attr-key-vs-00-nonzero" (/= (dev.gpu.nvgpu:mx-attr-default-key vs #x00) 0))
+  (ad-check "attr-key-vs-distinct"
+            (/= (dev.gpu.nvgpu:mx-attr-default-key vs #x00)
+                (dev.gpu.nvgpu:mx-attr-default-key vs #x01)))
+  (ad-check "attr-key-gs-nonzero" (/= (dev.gpu.nvgpu:mx-attr-default-key gs #x00) 0)))
+
+;; 4. Maxwell 3D reset default (#x04) and method dispatch stores register value
+(let ((ch 20))
+  (dev.gpu.nvgpu::mx-3d-reset ch)
+  (ad-check "mx-3d-reset-attr-default" (= (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-attribute-default) #x04))
+  (dev.gpu.nvgpu:mx-3d-method ch (dev.gpu.nvgpu::mxr :3d dev.gpu.nvgpu::set-attribute-default) #x0B 1)
+  (ad-check "mx-3d-method-attr-default" (= (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-attribute-default) #x0B))
+  ;; Second write updates register without logging a second time
+  (dev.gpu.nvgpu:mx-3d-method ch (dev.gpu.nvgpu::mxr :3d dev.gpu.nvgpu::set-attribute-default) #x00 1)
+  (ad-check "mx-3d-method-attr-default-2" (= (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-attribute-default) #x00)))
+
+(format t "isel_attr_default: ok~%")

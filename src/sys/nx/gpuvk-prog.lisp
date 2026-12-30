@@ -74,11 +74,13 @@
   (declare (type (unsigned-byte 8) stage))
   (mx-vk-subgroup-op-ok-p stage #x08))
 
-(defun mx-vk-eff-key (key surf-formats)
-  "Combine shader-bit KEY with non-zero storage-image SURF-FORMATS into the program cache key."
-  (declare (type (unsigned-byte 64) key) (type (unsigned-byte 32) surf-formats))
-  (if (= surf-formats 0) key
-      (logxor key (wrap 64 (* (logior #x100000000 (the (unsigned-byte 64) surf-formats)) #x9E3779B97F4A7C15)))))
+(defun mx-vk-eff-key (key surf-formats &optional (stage 0) (attr-def 4))
+  "Combine shader-bit KEY with non-zero storage-image SURF-FORMATS and SET_ATTRIBUTE_DEFAULT into the program cache key."
+  (declare (type (unsigned-byte 64) key) (type (unsigned-byte 32) surf-formats attr-def) (type (unsigned-byte 8) stage))
+  (let ((k (if (= surf-formats 0) key
+               (logxor key (wrap 64 (* (logior #x100000000 (the (unsigned-byte 64) surf-formats)) #x9E3779B97F4A7C15))))))
+    (declare (type (unsigned-byte 64) k))
+    (logxor k (mx-attr-default-key stage attr-def))))
 
 (defmacro mx-define-vk-translate ()
   "Define MX-VK-TRANSLATE parameterized over the active SPVXL translator (SM86VK when loaded, else SM53 MXSPV)."
@@ -96,13 +98,13 @@
                  (error "isel lacks ~A~A" pfx name)))
            (s86 (name)
              (or (find-symbol name pkg) (error "sm86vk lacks ~A" name))))
-      `(defun mx-vk-translate (p stage a b &optional (key 0) (surf-formats 0) (eff-key 0))
+      `(defun mx-vk-translate (p stage a b &optional (key 0) (surf-formats 0) (eff-key 0) (attr-def 4))
          "the module of STAGE's program at GPU address B (A its VertexA, 0 for none), translated with KEY (cached under
           EFF-KEY) -> its cache entry, its handle 0 when it failed"
          (declare (type present:present p) (type (unsigned-byte 8) stage) (type (unsigned-byte 64) a b key eff-key)
-                  (type (unsigned-byte 32) surf-formats))
+                  (type (unsigned-byte 32) surf-formats attr-def))
          (let* ((x ,xl) (half ,(if sm86 '(if (= a 0) 4096 2048) '(if (= a 0) 8192 4096))) (h 0)
-                (cache-key (if (/= eff-key 0) eff-key (mx-vk-eff-key key surf-formats))))
+                (cache-key (if (/= eff-key 0) eff-key (mx-vk-eff-key key surf-formats stage attr-def))))
            (declare (type (unsigned-byte 32) half) (type (unsigned-byte 64) h cache-key))
            ;; set 0's units: the fragment stage's 0 .. 19, the vertex stage's 16 .. 19 (docs/shade.md)
            (multiple-value-bind (ubase ucount) (mx-vk-stage-unit-range stage)
@@ -131,6 +133,8 @@
                    (setf (sif-gs-in-prim (,(slot "IFACE") x)) (ldb (byte 8 0) key)))
                  (when (= stage (gfx-code shade-stage fragment))
                    (setf (sif-early-z (,(slot "IFACE") x)) (if (/= (gfx-ref *mx-gfx* depth early-z) 0) 1 0)))
+                 (unless (= stage (gfx-code shade-stage fragment))
+                   (mx-sph-attr-default (,(slot "IFACE") x) (,(slot "OUT-WORD") x) attr-def))
                  ;; the parts' words: VertexA's from word 0, the program's after it (or from word 0)
                  ,@(if sm86
                        `((let ((k 0))
@@ -490,10 +494,11 @@
   (declare (type present:present p) (type (unsigned-byte 32) ch surf-formats) (type (unsigned-byte 8) stage)
            (type (unsigned-byte 64) key) (ignorable ch))
   (let* ((gfx *mx-gfx*) (b (gs program stage identity)) (a (gs program stage prefix))
-         (eff-key (mx-vk-eff-key key surf-formats)))
-    (declare (type (unsigned-byte 64) b a eff-key))
+         (attr-def (logand (reg-3d ch set-attribute-default) #xF))
+         (eff-key (mx-vk-eff-key key surf-formats stage attr-def)))
+    (declare (type (unsigned-byte 64) b a eff-key) (type (unsigned-byte 32) attr-def))
     (macrolet ((unshaded (r) `(mx-vk-unshaded p ,r)))
       (present::progs-resolve b a stage eff-key mx-program-hash
-                              (mx-vk-translate p stage a b key surf-formats eff-key)
+                              (mx-vk-translate p stage a b key surf-formats eff-key attr-def)
                               *mx-vk-mask* *mx-vk-entry* (mx-sm86vk-why-form) unshaded
                               (if (and (= stage (gfx-code shade-stage fragment)) (= surf-formats 0)) 26 0)))))

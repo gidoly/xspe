@@ -2333,6 +2333,32 @@
                (t 2)))
         (t 4)))
 
+(defun grvxl-out-default-imm (f slot comp)
+  "Default 32-bit immediate for unwritten output SLOT component COMP (0..3) in shade-iface F."
+  (declare (type shade-iface f) (type u32 slot comp))
+  (if (and (< slot 32) (< comp 4)
+           (or (and (= (aref (sif-out-kind f) slot) (gfx-code shade-slot position)) (= comp 3))
+               (logbitp comp (aref (sif-out-default-one f) slot))))
+      #x3F800000 0))
+
+(defmacro grvxl-init-out-defaults (f out-word outs out-count)
+  "Initialize OUTS entries for output slot components whose shade-iface default is 1.0f (#x3F800000)."
+  (let ((fg (gensym "F")) (owg (gensym "OW")) (og (gensym "OUTS")) (cg (gensym "CNT"))
+        (sl (gensym "SL")) (m (gensym "M")) (k (gensym "K")) (pw (gensym "PW")))
+    `(let ((,fg ,f) (,owg ,out-word) (,og ,outs) (,cg ,out-count))
+       (declare (type shade-iface ,fg) (type u32 ,cg))
+       (dotimes (,sl 32)
+         (let ((,m (logior (aref (sif-out-default-one ,fg) ,sl)
+                           (if (= (aref (sif-out-kind ,fg) ,sl) (gfx-code shade-slot position)) 8 0))))
+           (declare (type u8 ,m))
+           (when (/= ,m 0)
+             (dotimes (,k 4)
+               (when (logbitp ,k ,m)
+                 (let ((,pw (aref ,owg (+ (* 4 ,sl) ,k))))
+                   (declare (type u32 ,pw))
+                   (when (and (/= ,pw 0) (<= ,pw ,cg))
+                     (setf (aref ,og (- ,pw 1)) (grv "const" :imm #x3F800000))))))))))))
+
 (defun grvxl-tex-invalid-p (what dim mode flags frag int-p full-p)
   "1 when texture operation (WHAT 0=sample,1=fetch,2=gather,3=query,4=grad,5=lod) violates rules.
    FULL-P: 1=SPIR-V (full), 2=DXIL (supports what=5 calculateLOD in fragment), 0=other backends."
@@ -2645,7 +2671,7 @@
                 grvxl-guarded-mesh-prim grvxl-guarded-task-emit grvxl-harness-copy
                 grvxl-alpha-test-kill grvxl-emit-mesh-op
                 define-grv-tables grvxl-window-load64 grvxl-window-store64 *grvxl-atomic-mem* grvxl-window-atomic64 grvxl-lds-atomic grvxl-atomic
-                grvxl-corner-coord grvxl-in-i32-p grvxl-out-slot-klim
+                grvxl-corner-coord grvxl-in-i32-p grvxl-out-slot-klim grvxl-out-default-imm grvxl-init-out-defaults
                 grvxl-tex-invalid-p grvxl-array-at-cbank
                 grv-daz-flushed-p grv-gpu-cost grv-gpu-i2f-alternatives grv-gpu-any-nan-rnd-relax
                 grv-gpu-float-kind-sig grvxl-denorm-flush-p grvxl-exact-hosts grv-gpu-soft-tiles grvxl-call-form grvxl-needs-swflush-p grvxl-host-specs

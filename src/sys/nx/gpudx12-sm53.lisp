@@ -56,8 +56,8 @@
                                (= (isel::mxdxil-setup-dual-vs x *mx-dx12-sph4-a* 0 half *mx-dx12-sph4-b* half (* 2 half)) 0))))
          0 (progn (when (= a 0) (setf (aref ent 0) 0 (aref end 0) half)) 1)))))
 
-(defun mx-dx12-translate (stage a b base-key tex-types flip-y origin-bottom depth-neg-one &optional (surf-formats 0))
-  (declare (type (unsigned-byte 8) stage flip-y origin-bottom depth-neg-one) (type (unsigned-byte 64) a b tex-types) (type (unsigned-byte 32) base-key surf-formats))
+(defun mx-dx12-translate (stage a b base-key tex-types flip-y origin-bottom depth-neg-one &optional (surf-formats 0) (attr-def 4))
+  (declare (type (unsigned-byte 8) stage flip-y origin-bottom depth-neg-one) (type (unsigned-byte 64) a b tex-types) (type (unsigned-byte 32) base-key surf-formats attr-def))
   (let* ((x *mx-dx12-xl*) (half (isel::mx-dx12-sm53 (if (= a 0) 8192 4096) (if (= a 0) 4096 2048))) (h 0))
     (declare (type (unsigned-byte 32) half) (type (unsigned-byte 64) h))
     (multiple-value-bind (ubase ucount) (mxgfx-stage-unit-range stage)
@@ -76,6 +76,8 @@
           (declare (type (unsigned-byte 8) tess-bad))
           (when (= stage (gfx-code shade-stage fragment))
             (setf (sif-early-z (isel::mxdxil-iface x)) (if (/= (gfx-ref *mx-gfx* depth early-z) 0) 1 0)))
+          (unless (= stage (gfx-code shade-stage fragment))
+            (dev.gpu.nvgpu:mx-sph-attr-default (isel::mxdxil-iface x) (isel::mxdxil-out-word x) attr-def))
           (when (= stage (gfx-code shade-stage geometry))
             (setf (sif-gs-in-prim (isel::mxdxil-iface x)) (ldb (byte 8 0) base-key)))
           (when (or (= stage (gfx-code shade-stage tess-control))
@@ -125,8 +127,9 @@
                          (if (and (= stage (gfx-code shade-stage fragment)) (/= (gfx-ref *mx-gfx* depth early-z) 0)) (ash 1 49) 0)
                          (if ts-p (ash (the (unsigned-byte 64) (ldb (byte 8 16) base-key)) 50) 0)
                          (if (= so-hash 0) 0 (ash (the (unsigned-byte 64) (+ 1 (mod so-hash 7))) 61))))
-           (key (if (= surf-formats 0) key0
-                    (logxor key0 (wrap 64 (* (logior #x100000000 (the (unsigned-byte 64) surf-formats)) #x9E3779B97F4A7C15)))))
+           (key (logxor (if (= surf-formats 0) key0
+                            (logxor key0 (wrap 64 (* (logior #x100000000 (the (unsigned-byte 64) surf-formats)) #x9E3779B97F4A7C15))))
+                        (dev.gpu.nvgpu:mx-attr-default-key stage attr-def)))
            (idx (present:present-dx12gfx-store-prog
                  b a stage key (mxgfx-program-hash b wb a wa)
                  h (logior (ldb (byte 18 0) (isel::mxdxil-bank-mask x))
@@ -155,8 +158,8 @@
                 (present::progs-set-unit-bindless idx slot (aref (isel::mxdxil-tex-bindless x) u)))))))
       idx)))
 
-(defun mx-dx12-program (stage base-key tex-types flip-y origin-bottom depth-neg-one &optional (surf-formats 0))
-  (declare (type (unsigned-byte 8) stage flip-y origin-bottom depth-neg-one) (type (unsigned-byte 32) base-key surf-formats) (type (unsigned-byte 64) tex-types))
+(defun mx-dx12-program (stage base-key tex-types flip-y origin-bottom depth-neg-one &optional (surf-formats 0) (attr-def 4))
+  (declare (type (unsigned-byte 8) stage flip-y origin-bottom depth-neg-one) (type (unsigned-byte 32) base-key surf-formats attr-def) (type (unsigned-byte 64) tex-types))
   (let* ((gfx *mx-gfx*) (b (gs program stage identity)) (a (gs program stage prefix))
          (so-hash (if (= stage (gfx-code shade-stage vertex))
                       (gfx-so-layout-hash gfx) 0))
@@ -168,11 +171,12 @@
                        (if (and (= stage (gfx-code shade-stage fragment)) (/= (gfx-ref *mx-gfx* depth early-z) 0)) (ash 1 49) 0)
                        (if ts-p (ash (the (unsigned-byte 64) (ldb (byte 8 16) base-key)) 50) 0)
                        (if (= so-hash 0) 0 (ash (the (unsigned-byte 64) (+ 1 (mod so-hash 7))) 61))))
-         (key (if (= surf-formats 0) key0
-                  (logxor key0 (wrap 64 (* (logior #x100000000 (the (unsigned-byte 64) surf-formats)) #x9E3779B97F4A7C15))))))
+         (key (logxor (if (= surf-formats 0) key0
+                          (logxor key0 (wrap 64 (* (logior #x100000000 (the (unsigned-byte 64) surf-formats)) #x9E3779B97F4A7C15))))
+                      (dev.gpu.nvgpu:mx-attr-default-key stage attr-def))))
     (declare (type (unsigned-byte 64) b a so-hash key0 key))
     (present::progs-resolve b a stage key mxgfx-program-hash
-                            (mx-dx12-translate stage a b base-key tex-types flip-y origin-bottom depth-neg-one surf-formats)
+                            (mx-dx12-translate stage a b base-key tex-types flip-y origin-bottom depth-neg-one surf-formats attr-def)
                             *mx-dx12-mask* *mx-dx12-entry* (isel::mxdxil-why *mx-dx12-xl*) mx-dx12-unshaded
                             (if (and (= stage (gfx-code shade-stage fragment)) (= surf-formats 0)) 26 0))))
 

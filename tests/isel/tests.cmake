@@ -1697,6 +1697,13 @@ set_tests_properties(isel_sm53_gs PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_eval_test(isel_dxil_refusals ${sm53dxil_lisp} ${grvdxil_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/dxil_refusals.lisp)
 xspe_ctil_opts(TESTS isel_dxil_refusals OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_dxil_refusals PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+set(sm53_attrdef_in ${sm53spv_lisp} ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_DXIL} ${XSPE_ISEL_DXIL} ${grvspv_xl_lisp}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${grvdxil_plans_exact}
+    ${CMAKE_CURRENT_LIST_DIR}/attrdef.lisp)
+list(REMOVE_DUPLICATES sm53_attrdef_in)
+xspe_eval_test(isel_attr_default ${sm53_attrdef_in})
+xspe_ctil_opts(TESTS isel_attr_default OPTS --workers ${XSPE_CTIL_WORKERS})
+set_tests_properties(isel_attr_default PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 # the ROCm host's generated translator (src/isel/grvxl.lisp -> core:grv -> src/isel/grvrdna.lisp)
 # lowered to C: its kernels' sizes and hashes and what it refuses (sm53rx.lisp, sm53rxlow.lisp)
 set(sm53rx_lisp ${sm53rdna_lisp} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp
