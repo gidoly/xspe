@@ -2511,9 +2511,11 @@
            (type (unsigned-byte 32) width height) (ignorable p))
   (present:rtcache-find-for-cpu cpu-addr width height mx-vk-valid-va-p gmmu-translate))
 
-(defun mx-vs-reads-cb0-p (ch)
-  "Conservative guard: returns T unless the active single-part vertex shader is already cached in *PROGS*
-   and proven not to read CB0, VertexId or InstanceId."
+(defun mx-vs-indirect-cb0-mode (ch)
+  "Classify active VS for GPU indirect draw:
+   0 = single-part VS cached in *PROGS*, proven not to read CB0 or VertexId/InstanceId (multi-draw safe);
+   1 = single-part VS without VertexId/InstanceId reads, but reads CB0 or uncached (single-draw GPU CB0 patch);
+   2 = two-part VS, missing VB, or reads VertexId/InstanceId (refuse GPU indirect)."
   (declare (type (unsigned-byte 32) ch))
   (let ((va (if (= (mxf :3d set-pipeline-shader enable (reg-3d ch set-pipeline-shader 0)) 1)
                 (mx-program-address ch 0)
@@ -2523,8 +2525,8 @@
         (vstage (gfx-code shade-stage vertex))
         (found nil))
     (declare (type (unsigned-byte 64) va vb) (type (unsigned-byte 8) vstage))
-    (when (or (/= va 0) (= vb 0) (null pg))
-      (return-from mx-vs-reads-cb0-p t))
+    (when (or (/= va 0) (= vb 0) (null pg) (mx-vs-reads-ids-p vb))
+      (return-from mx-vs-indirect-cb0-mode 2))
     (let ((addrs (present::pgc-address pg))
           (prefs (present::pgc-prefix pg))
           (keys (present::pgc-key pg))
@@ -2536,12 +2538,20 @@
                    (/= (aref handles i) 0) (= (present:progs-fast-hit-p i) 1))
           (setq found t)
           (when (/= (logand (aref masks i) 1) 0)
-            (return-from mx-vs-reads-cb0-p t)))))
-    (or (not found) (mx-vs-reads-ids-p vb))))
+            (return-from mx-vs-indirect-cb0-mode 1)))))
+    (if found 0 1)))
+
+(defun mx-vs-reads-cb0-p (ch)
+  "Conservative guard: returns T unless the active single-part vertex shader is already cached in *PROGS*
+   and proven not to read CB0, VertexId or InstanceId."
+  (declare (type (unsigned-byte 32) ch))
+  (/= (mx-vs-indirect-cb0-mode ch) 0))
 
 (defun mx-try-gpu-indirect (ch kind prim idx-type ind ib count-gva max-count stride)
   "GPU-native indirect draw fast path on Vulkan via core:gfx draw-indirect / draw-indirect-count.
-   Skips CPU stall & readback when indirect args are GPU-resident (gfx-win-wb) or stageable."
+   Skips CPU stall & readback when indirect args are GPU-resident (gfx-win-wb) or stageable;
+   for single-draw indirects whose VS reads CB0 BaseVertex/BaseInstance (#x640/#x644), patches
+   CB0 on GPU via present-patch-cb-from-indirect without CPU readback."
   (declare (type (unsigned-byte 32) ch kind prim idx-type max-count stride)
            (type (unsigned-byte 64) ind ib count-gva))
   (let ((p present:*present*))
@@ -2553,17 +2563,23 @@
               (= (present:host-vkp-has-draw-indirect-first-instance) 0)
               (/= (mxf :3d set-stream-output enable (reg-3d ch set-stream-output)) 0))
       (return-from mx-try-gpu-indirect nil))
-    ;; Fall back to CPU when base vertex/instance may be read from CB0 or global base regs are non-zero.
-    (when (or (/= (reg-3d ch set-global-base-vertex-index) 0)
-              (/= (reg-3d ch set-global-base-instance-index) 0)
-              (mx-vs-reads-cb0-p ch))
-      (return-from mx-try-gpu-indirect nil))
     (let* ((indexed (if (or (= kind 1) (= kind 3)) 1 0))
            (multi (if (or (= kind 2) (= kind 3)) 1 0))
+           (cb0-mode (mx-vs-indirect-cb0-mode ch))
+           (cb0-addr (aref *mx-cb-addr* (* ch 90)))
+           (cb0-sz (aref *mx-cb-size* (* ch 90)))
            (n-draws (if (= multi 1) max-count 1))
            (min-st (if (= indexed 1) 20 16))
            (step (if (> stride 0) stride min-st)))
-      (declare (type (unsigned-byte 32) indexed multi n-draws min-st step))
+      (declare (type (unsigned-byte 32) indexed multi cb0-mode cb0-sz n-draws min-st step)
+               (type (unsigned-byte 64) cb0-addr))
+      (when (or (/= (reg-3d ch set-global-base-vertex-index) 0)
+                (/= (reg-3d ch set-global-base-instance-index) 0)
+                (= cb0-mode 2)
+                (and (= cb0-mode 1)
+                     (or (/= multi 0) (= cb0-addr 0) (< cb0-sz #x648)
+                         (> (the (unsigned-byte 64) cb0-sz) (- #xFFFFFFFFFFFFFFFF cb0-addr)))))
+        (return-from mx-try-gpu-indirect nil))
       (when (= n-draws 0)
         (return-from mx-try-gpu-indirect t))
       (when (or (< step min-st) (/= (logand step 3) 0))
@@ -2626,6 +2642,13 @@
                   (return-from mx-try-gpu-indirect nil))
                 (when (/= generation (present:pr-uploads p))
                   (return-from mx-try-gpu-indirect nil))
+                (when (= cb0-mode 1)
+                  (when (= (present:present-patch-cb-from-indirect p cb0-addr #x640
+                                                                   (if (/= arg-goff #xFFFFFFFF) 1 0)
+                                                                   arg-at indexed)
+                           0)
+                    (return-from mx-try-gpu-indirect nil))
+                  (mx-bump-cb-mem-gen))
                 (let ((gpu-cond (mx-try-gpu-condition ch *mx-gfx*)))
                   (when (and (not gpu-cond) (not (mx-render-on-p ch)))
                     (setq *mx-render-off* (+ *mx-render-off* 1))

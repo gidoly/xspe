@@ -1272,6 +1272,35 @@
   (declare (type present p) (type u32 dst-off bytes) (type u64 address))
   (present-vk-merge-wb-overlaps p dst-off address bytes))
 
+(defun present-patch-cb-from-indirect (p cb-addr cb-off arg-is-wb arg-off indexed)
+  "Patch 8 bytes [BaseVertex, BaseInstance] at guest CB-ADDR + CB-OFF directly on GPU from an indirect
+   argument buffer (ARG-OFF in gfx-win-wb when ARG-IS-WB=1, else upload ring), recording the result in
+   gfx-win-wb so constant-buffer staging merges it on GPU without CPU readback -> 1 or 0."
+  (declare (type present p) (type u64 cb-addr) (type u32 cb-off arg-is-wb arg-off indexed)
+           (ignore arg-is-wb))
+  (when (or (= (pr-open p) 0) (= (pr-cb p) 0) (= cb-addr 0))
+    (return-from present-patch-cb-from-indirect 0))
+  (let ((up0 (pr-uploads p))
+        (dst-addr (wrap 64 (+ cb-addr cb-off)))
+        (dst-off (present-upload-block p 8)))
+    (declare (type u32 up0 dst-off) (type u64 dst-addr))
+    (when (or (= dst-off #xFFFFFFFF) (/= (pr-uploads p) up0) (= (pr-cb p) 0))
+      (return-from present-patch-cb-from-indirect 0))
+    (present-end-pass p)
+    (if (/= indexed 0)
+        (when (= (host-vkp-copy-ssbo dst-off (wrap 32 (+ arg-off 12)) 8) 0)
+          (return-from present-patch-cb-from-indirect 0))
+        (progn
+          (host-vkp-put32 dst-off 0)
+          (when (= (host-vkp-copy-ssbo (wrap 32 (+ dst-off 4)) (wrap 32 (+ arg-off 12)) 4) 0)
+            (return-from present-patch-cb-from-indirect 0))))
+    (gfx-win-wb-prune-covered dst-addr 8)
+    (gfx-win-wb-record dst-addr 8 dst-off)
+    (gfx-win-wb-write-gen-bump)
+    (present-cbuf-invalidate-range dst-addr 8)
+    (present-stage-invalidate-range dst-addr 8)
+    1))
+
 (defun present-stage-cbufs (p gfx va-limit max-cbuf-bytes mask0 mask1 fixed-data corner-mask win-used
                             mask2 mask3 mask4)
   "stage active constant banks of GFX (90 entries across 5 groups of 18: VS=0, TCS=1, TES=2, GS=3, FS=4 masked by

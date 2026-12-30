@@ -94,6 +94,11 @@
            (ignore p addr lo hi four-words fallback-ts))
   0)
 
+(defun present-patch-cb-from-indirect (p cb-addr cb-off arg-is-wb arg-off indexed)
+  "Stub on software presenter: GPU CB0 indirect base-vertex/base-instance patch not applicable -> 0."
+  (declare (ignore p cb-addr cb-off arg-is-wb arg-off indexed))
+  0)
+
 (define-screen-frame sw
   :max-w 2048 :max-pixels 4194304
   :direct t :notinline-picture t

@@ -106,6 +106,24 @@
              (t-check "stream-out enabled refused"
                       (mx-try-gpu-indirect ch 0 4 0 va-ind 0 0 1 16) nil)
              (setf (reg-3d ch set-stream-output) 0)
+             ;; 4b. Single-draw indirect whose VS reads CB0 (mask=1) succeeds on GPU by patching CB0+#x640/#x644
+             ;;     in gfx-win-wb without CPU readback; multi-draw with CB0 or missing CB0 still refuses.
+             (setf (aref (present::pgc-mask present:*progs*) 0) 1)
+             (setf (aref *mx-cb-addr* (* ch 90)) 0
+                   (aref *mx-cb-size* (* ch 90)) 0)
+             (t-check "cb0-reading indirect without bound cb0 refused"
+                      (mx-try-gpu-indirect ch 0 4 0 va-ind 0 0 1 16) nil)
+             (let ((va-cb0 #x10040000))
+               (setf (aref *mx-cb-addr* (* ch 90)) va-cb0
+                     (aref *mx-cb-size* (* ch 90)) #x800)
+               (t-check "cb0-reading multi-draw indirect refused"
+                        (mx-try-gpu-indirect ch 2 4 0 va-ind 0 va-cnt 2 16) nil)
+               (t-check "cb0-reading single-draw indirect succeeds on GPU"
+                        (mx-try-gpu-indirect ch 0 4 0 va-ind 0 0 1 16) t)
+               (t-check "cb0-reading single-draw bumps counter" *mx-indirect-draws-gpu* 2)
+               (t-check "cb0+#x640 patched in gfx-win-wb"
+                        (/= (present:gfx-win-wb-locate (+ va-cb0 #x640) 8) #xFFFFFFFF) t))
+             (setf (aref (present::pgc-mask present:*progs*) 0) 0)
              ;; 5. Vulkan present-draw refuses indirect draws after a 36-vertex direct draw when an active
              ;;    vertex buffer exceeds 1 MiB (not SO-resident) or has an instance divisor /= 1.
              (let ((g (core:make-gfx))

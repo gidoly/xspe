@@ -6661,6 +6661,7 @@ void CTIL_N(host_dx12p_bind_uav_u1)(uint32_t dst_off, uint32_t upload_off, uint3
 		CTIL_N(dx12_cmd_unlock)();
 		return;
 	}
+	CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
 	if (bytes > 0u) {
 		aligned = (bytes + 3u) & ~3u;
 		if ((uint64_t)dst_off + aligned <= P.limits.ssbo &&
@@ -6702,6 +6703,7 @@ int32_t CTIL_N(host_dx12p_copy_ssbo)(uint32_t dst_off, uint32_t src_off, uint32_
 		CTIL_N(dx12_cmd_unlock)();
 		return 0;
 	}
+	CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
 	if (!P.ssbo_scratch) {
 		uint64_t cap = 4u * 1024u * 1024u;
 		if (create_committed_buf(cap, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON,

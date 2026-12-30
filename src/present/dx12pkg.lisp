@@ -38,7 +38,7 @@
     #:present-rt-tmemo-invalidate #:present-rt-tmemo-lookup #:present-rt-tmemo-store
     #:present-tkind-lookup #:present-tkind-store #:present-pass-targets-invalidate
     #:*present-cbufcache* #:pcb-active #:pcb-hits #:pcb-misses #:pcb-dedups #:pcb-bind-skipped #:pcb-invalidated
-    #:present-cbuf-invalidate #:present-cbuf-invalidate-range #:present-cbuf-signal
+    #:present-cbuf-invalidate #:present-cbuf-invalidate-range #:present-cbuf-signal #:present-patch-cb-from-indirect
     #:present-emit-dynamic-state #:present-invalidate-dyn-state #:dx12-pipeline-key
     #:present-cap-dynamic-depth-bias #:present-cap-depth-bounds-test
     #:present-cap-independent-stencil-ref #:present-cap-dynamic-strip-cut

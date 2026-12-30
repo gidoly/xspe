@@ -1512,6 +1512,12 @@
     (present-frame-end p image)
     (if (/= image 0) 1 0)))
 
+(defun present-patch-cb-from-indirect (p cb-addr cb-off arg-is-wb arg-off indexed)
+  "Stub on Metal: GPU CB0 indirect base-vertex/base-instance patch not implemented -> 0."
+  (declare (type present p) (type u64 cb-addr) (type u32 cb-off arg-is-wb arg-off indexed)
+           (ignore p cb-addr cb-off arg-is-wb arg-off indexed))
+  0)
+
 (defun present-show-black ()
   (let ((p *present*))
     (when (= (pr-open p) 1)
