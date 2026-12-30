@@ -2652,7 +2652,7 @@
                 grvxl-modes grvxl-array-banks grvxl-array-cost
                 grvxl-float-op-p grvxl-f32-exact-op-p grvxl-combine-for
                 grv-gpu-int-extra-tiles grv-gpu-window-tiles grv-gpu-window64-tiles grv-gpu-mesh-tiles
-                grv-stage-input-v-p grv-stage-barrier-p grv-tcs-main-uses-ocp-p grv-tess-patch-slot-ok-p grv-stage-out-slot-ok-p)))
+                grv-stage-input-v-p grv-stage-barrier-p grv-ast-single-vertex-stage-p grv-mark-ast-out-used grv-tcs-main-uses-ocp-p grv-tess-patch-slot-ok-p grv-stage-out-slot-ok-p)))
     (export syms :core)
     (when (find-package :isel)
       (export syms :isel)))
@@ -2818,6 +2818,30 @@
   (cond ((or (= kind (gfx-code shade-slot tess-level-outer)) (= kind (gfx-code shade-slot patch-varying))) (< comp 4))
         ((= kind (gfx-code shade-slot tess-level-inner)) (< comp 2))
         (t nil)))
+
+(defun grv-ast-single-vertex-stage-p (stage)
+  "1 when STAGE has a single current output vertex (geometry, vertex) so AST rc is an output vertex handle, else 0."
+  (declare (type u8 stage))
+  (if (or (= stage (gfx-code shade-stage geometry))
+          (= stage (gfx-code shade-stage vertex)))
+      1 0))
+
+(defmacro grv-mark-ast-out-used (a out-word out-used out-wr out-count)
+  "Mark output word(s) written by single-vertex AST during dry pass -> 1."
+  (let ((av (gensym "A")) (ow (gensym "OW")) (ou (gensym "OU")) (wr (gensym "WR"))
+        (oc (gensym "OC")) (idx (gensym "IDX")) (k (gensym "K")) (w (gensym "W")))
+    `(let ((,av ,a) (,ow ,out-word) (,ou ,out-used) (,wr ,out-wr) (,oc ,out-count))
+       (declare (type u32 ,av ,oc))
+       (if (and (/= ,av 0) (grv-const-p (- ,av 1)) (< (grv-imm-of (- ,av 1)) ,oc))
+           (let ((,idx (grv-imm-of (- ,av 1))))
+             (declare (type u32 ,idx))
+             (setf (aref ,ou ,idx) 1 (aref ,wr ,idx) 1))
+           (dotimes (,k 128)
+             (let ((,w (aref ,ow ,k)))
+               (declare (type u32 ,w))
+               (when (and (/= ,w 0) (< (- ,w 1) ,oc))
+                 (setf (aref ,ou (- ,w 1)) 1 (aref ,wr (- ,w 1)) 1)))))
+       1)))
 
 (defun grv-stage-barrier-p (stage)
   "1 when shader STAGE supports execution barriers (compute, tess-control, task, mesh), else 0."

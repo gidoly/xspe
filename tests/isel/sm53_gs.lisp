@@ -161,11 +161,25 @@
   (sgs-map-out out-word #x64 1 0)
   (sgs-map-out out-word #x68 2 0))
 
-;; Run SPIR-V and DXIL translations for both GS programs
+;; ---- Program 3: Point-to-quad GS using AST with non-RZ vertex handle (rc = R0, e.g. AST.32 [0x78], R1, R0) ----
+(defparameter *sgs-ast-handle*
+  (sgs-prog
+   '((mov32i :rd 0 :imm32 0)
+     (mov32i :rd 1 :imm32 #x3F000000)
+     (mov32i :rd 2 :imm32 #x3F800000)
+     (ast :rd 1 :ra 255 :rc 0 :offset #x70 :size 0)
+     (ast :rd 1 :ra 255 :rc 0 :offset #x74 :size 0)
+     (ast :rd 1 :ra 255 :rc 0 :offset #x78 :size 0)
+     (ast :rd 2 :ra 255 :rc 0 :offset #x7C :size 0)
+     (out-i :rd 255 :ra 255 :emit 1 :cut 1 :f20w2 0)
+     (exit))))
+
+;; Run SPIR-V and DXIL translations for all GS programs
 (let ((xs (make-sm53gs-spv-xl))
       (xd (make-sm53gs-dxil-xl)))
   (dolist (spec (list (list "sm53_gs_tri_pass" *sgs-tri-pass* #'sgs-setup-tri-pass)
-                      (list "sm53_gs_point_quad" *sgs-point-quad* #'sgs-setup-point-quad)))
+                      (list "sm53_gs_point_quad" *sgs-point-quad* #'sgs-setup-point-quad)
+                      (list "sm53_gs_ast_handle" *sgs-ast-handle* #'sgs-setup-point-quad)))
     (destructuring-bind (name prog setup-fn) spec
       ;; SPIR-V
       (let ((n (sgs-load-code (sm53gs-spv-code xs) prog)))
