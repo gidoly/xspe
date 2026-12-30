@@ -96,6 +96,27 @@
                                  (find-if (lambda (h) (and (equal gw (nw (core::tf-words h))) (equal gc (nc (core::tf-channels h))))) hosts)))
               for plan = (and ok (not exact) (core::texfmt-select g (remove (core::texfmt-block-bytes g) hosts :key #'core::texfmt-block-bytes :test #'/=) :swizzle nil))
               when (or exact (and plan (eq (getf plan :transform) :copy)))
+                collect (cons (core::tf-code g) (core::tf-code (or exact (getf plan :host))))))))
+
+  (defun nvrm-3d-depth-plans (engine)
+    "((guest-code . hw-code) ...): guest :depth texfmts matching ENGINE's SET_ZT_FORMAT table without repack.
+     #xB197 (MAXWELL_B, Pascal's table) and #xC797 (AMPERE_B, Turing/Ampere/Ada's table) share the same table."
+    (flet ((nw (ws) (mapcar (lambda (w) (cons (first w) (mapcar (lambda (f) (list (symbol-name (first f)) (second f) (symbol-name (third f)))) (rest w)))) ws))
+           (nc (cs) (mapcar (lambda (c) (if (symbolp c) (symbol-name c) c)) cs)))
+      (let ((hosts (loop for (name code) in (dev.gpu.nvgpu::mx-header-values engine 'set-zt-format 'v)
+                         for words = (and (/= code 0) (dev.gpu.nvgpu::mx-name-words :zeta name))
+                         when words collect (core::make-texfmt :name (symbol-name name) :code code :words words
+                                                               :block (list 1 1 (/ (reduce #'+ (mapcar #'first words)) 8))
+                                                               :channels (if (some (lambda (w) (assoc 'dev.gpu.nvgpu::d (cdr w))) words)
+                                                                             '(dev.gpu.nvgpu::d 0 0 1) '(dev.gpu.nvgpu::s 0 0 1))
+                                                               :host t))))
+        (loop for g in core::*texfmts*
+              for ok = (and (not (core::tf-host g)) (member :depth (core::tf-usage g)) (not (core::tf-codec g)))
+              for exact = (and ok (eq (getf (core::tf-props g) :endian :big) :little)
+                               (let ((gw (nw (core::tf-words g))) (gc (nc (core::tf-channels g))))
+                                 (find-if (lambda (h) (and (equal gw (nw (core::tf-words h))) (equal gc (nc (core::tf-channels h))))) hosts)))
+              for plan = (and ok (not exact) (core::texfmt-select g (remove (core::texfmt-block-bytes g) hosts :key #'core::texfmt-block-bytes :test #'/=) :swizzle nil))
+              when (or exact (and plan (eq (getf plan :transform) :copy)))
                 collect (cons (core::tf-code g) (core::tf-code (or exact (getf plan :host)))))))))
 
 (defmacro nvrm-3d-method (name &rest idx)
@@ -152,6 +173,14 @@ integer; or a u32 form, of which the field takes its low bits."
   "Define (NAME code) mapping guest :color texfmts to #xB197's SET_COLOR_TARGET_FORMAT value (same table in #xC797)."
   (let ((by-key nil))
     (loop for (code . hw) in (nvrm-3d-color-plans '(:host #xB197))
+          do (let ((e (assoc hw by-key))) (if e (push code (cdr e)) (push (list hw code) by-key))))
+    `(defun ,name (code) (declare (type u32 code))
+       (case code ,@(loop for (hw . codes) in (sort by-key #'< :key #'first) collect `(,(sort (copy-list codes) #'<) ,hw)) (otherwise 0)))))
+
+(defmacro define-nvrm-3d-depth-key (name)
+  "Define (NAME code) mapping guest :depth texfmts to #xB197's SET_ZT_FORMAT value (same table in #xC797)."
+  (let ((by-key nil))
+    (loop for (code . hw) in (nvrm-3d-depth-plans '(:host #xB197))
           do (let ((e (assoc hw by-key))) (if e (push code (cdr e)) (push (list hw code) by-key))))
     `(defun ,name (code) (declare (type u32 code))
        (case code ,@(loop for (hw . codes) in (sort by-key #'< :key #'first) collect `(,(sort (copy-list codes) #'<) ,hw)) (otherwise 0)))))

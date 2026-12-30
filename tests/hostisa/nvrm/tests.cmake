@@ -93,6 +93,12 @@ add_test(NAME nvrm_exec_hw
 set_tests_properties(nvrm_exec_hw PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 xspe_eval_test(isel_hostisa_nvrm ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${XSPE_ISEL_HOSTISA}
     ${PROJECT_SOURCE_DIR}/src/hostisa/gpu/nvrm.lisp ${nvrm_t}/hostisa.lisp)
+# offline Pascal 3D draw refusal, refusal counters, staging and #xB197 pushbuffer words (pitch + blocklinear depth)
+set(nvrm_nv3d_in ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53}
+    ${XSPE_PRESENT_SW} ${XSPE_HOSTISA_NVRM} ${PROJECT_SOURCE_DIR}/src/isa/nvsass/gen/sidl-sm61.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/nv3d.lisp ${nvrm_t}/nv3d.lisp)
+list(REMOVE_DUPLICATES nvrm_nv3d_in)
+xspe_eval_test(nvrm_nv3d ${nvrm_nv3d_in})
 # Pascal's launches run on the ISA's executor (sm61ref.lisp)
 xspe_eval_test(nvrm_present ${XSPE_CORE} ${XSPE_NVSASS_SM61} ${XSPE_HOSTISA_NVRM} ${XSPE_HOSTISA_NVRM_SM61REF}
     ${XSPE_PRESENT_NVRM} ${PROJECT_SOURCE_DIR}/src/core/gfx/noraster.lisp
