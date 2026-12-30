@@ -2270,49 +2270,50 @@ Stores result in *VP9-MV-RES-X* and *VP9-MV-RES-Y*."
                 *vp9-b-seg* 0)
           (when (and (/= *vp9-seg-en* 0) (/= *vp9-seg-upd-map* 0))
             (setq *vp9-b-seg* (vp9-read-seg-tree buf)))
-          (setq *vp9-b-skip*
-                (if (and (/= *vp9-seg-en* 0) (/= (aref *vp9-seg-skip* *vp9-b-seg*) 0))
-                    1
-                    (let* ((c (+ a-skip l-skip))
-                           (sk (vid-bd-bit 0 buf (aref *vp9-p* (+ +vp9-p-skip+ c)))))
-                      (declare (type u32 c sk))
-                      (incf (aref *vp9-cnt-skip* (+ (* c 2) sk)))
-                      sk)))
-          ;; TX size (always coded on intra blocks when tx_mode=TX_SWITCHABLE, even if skip=1!)
-          (let ((max-tx (aref *vp9-max-tx* bs)))
-            (declare (type u32 max-tx))
-            (if (or (= *vp9-tx-mode* 4) (> *vp9-tx-mode* 3))
-                (if (> max-tx 0)
-                    (let* ((a-tx (if (/= a-skip 0) max-tx (aref *vp9-abv-tx* col)))
-                           (l-tx (if (/= l-skip 0) max-tx (aref *vp9-lft-tx* row7)))
-                           (c (cond ((and have-a have-l) (if (> (+ a-tx l-tx) max-tx) 1 0))
-                                    (have-a (if (or (/= a-skip 0) (> (* a-tx 2) max-tx)) 1 0))
-                                    (have-l (if (or (/= l-skip 0) (> (* l-tx 2) max-tx)) 1 0))
-                                    (t 1)))
-                           (tx 0))
-                      (declare (type u32 a-tx l-tx c tx))
-                      (cond ((= max-tx 1)
-                             (setq tx (vid-bd-bit 0 buf (aref *vp9-p* (+ +vp9-p-tx8+ c))))
-                             (incf (aref *vp9-cnt-tx8* (+ (* c 2) tx))))
-                            ((= max-tx 2)
-                             (let ((po (+ +vp9-p-tx16+ (* c 2))))
-                               (declare (type u32 po))
-                               (setq tx (if (= (vid-bd-bit 0 buf (aref *vp9-p* po)) 0)
-                                            0
-                                            (+ 1 (vid-bd-bit 0 buf (aref *vp9-p* (+ po 1))))))
-                               (incf (aref *vp9-cnt-tx16* (+ (* c 3) tx)))))
-                            (t
-                             (let ((po (+ +vp9-p-tx32+ (* c 3))))
-                               (declare (type u32 po))
-                               (setq tx (if (= (vid-bd-bit 0 buf (aref *vp9-p* po)) 0)
-                                            0
-                                            (if (= (vid-bd-bit 0 buf (aref *vp9-p* (+ po 1))) 0)
-                                                1
-                                                (+ 2 (vid-bd-bit 0 buf (aref *vp9-p* (+ po 2)))))))
-                               (incf (aref *vp9-cnt-tx32* (+ (* c 4) tx))))))
-                      (setq *vp9-b-tx* tx))
-                    (setq *vp9-b-tx* max-tx))
-                (setq *vp9-b-tx* (if (< *vp9-tx-mode* max-tx) *vp9-tx-mode* max-tx))))
+          (vid-with-bd0
+            (setq *vp9-b-skip*
+                  (if (and (/= *vp9-seg-en* 0) (/= (aref *vp9-seg-skip* *vp9-b-seg*) 0))
+                      1
+                      (let* ((c (+ a-skip l-skip))
+                             (sk (vid-local-bd-bit buf (aref *vp9-p* (+ +vp9-p-skip+ c)))))
+                        (declare (type u32 c sk))
+                        (incf (aref *vp9-cnt-skip* (+ (* c 2) sk)))
+                        sk)))
+            ;; TX size (always coded on intra blocks when tx_mode=TX_SWITCHABLE, even if skip=1!)
+            (let ((max-tx (aref *vp9-max-tx* bs)))
+              (declare (type u32 max-tx))
+              (if (or (= *vp9-tx-mode* 4) (> *vp9-tx-mode* 3))
+                  (if (> max-tx 0)
+                      (let* ((a-tx (if (/= a-skip 0) max-tx (aref *vp9-abv-tx* col)))
+                             (l-tx (if (/= l-skip 0) max-tx (aref *vp9-lft-tx* row7)))
+                             (c (cond ((and have-a have-l) (if (> (+ a-tx l-tx) max-tx) 1 0))
+                                      (have-a (if (or (/= a-skip 0) (> (* a-tx 2) max-tx)) 1 0))
+                                      (have-l (if (or (/= l-skip 0) (> (* l-tx 2) max-tx)) 1 0))
+                                      (t 1)))
+                             (tx 0))
+                        (declare (type u32 a-tx l-tx c tx))
+                        (cond ((= max-tx 1)
+                               (setq tx (vid-local-bd-bit buf (aref *vp9-p* (+ +vp9-p-tx8+ c))))
+                               (incf (aref *vp9-cnt-tx8* (+ (* c 2) tx))))
+                              ((= max-tx 2)
+                               (let ((po (+ +vp9-p-tx16+ (* c 2))))
+                                 (declare (type u32 po))
+                                 (setq tx (if (= (vid-local-bd-bit buf (aref *vp9-p* po)) 0)
+                                              0
+                                              (+ 1 (vid-local-bd-bit buf (aref *vp9-p* (+ po 1))))))
+                                 (incf (aref *vp9-cnt-tx16* (+ (* c 3) tx)))))
+                              (t
+                               (let ((po (+ +vp9-p-tx32+ (* c 3))))
+                                 (declare (type u32 po))
+                                 (setq tx (if (= (vid-local-bd-bit buf (aref *vp9-p* po)) 0)
+                                              0
+                                              (if (= (vid-local-bd-bit buf (aref *vp9-p* (+ po 1))) 0)
+                                                  1
+                                                  (+ 2 (vid-local-bd-bit buf (aref *vp9-p* (+ po 2)))))))
+                                 (incf (aref *vp9-cnt-tx32* (+ (* c 4) tx))))))
+                        (setq *vp9-b-tx* tx))
+                      (setq *vp9-b-tx* max-tx))
+                  (setq *vp9-b-tx* (if (< *vp9-tx-mode* max-tx) *vp9-tx-mode* max-tx)))))
           ;; Y intra mode(s)
           (if (> bs 9) ; sub-8x8 (8x4, 4x8, 4x4)
               (let ((c2 (* col 2))
@@ -2392,62 +2393,63 @@ Stores result in *VP9-MV-RES-X* and *VP9-MV-RES-Y*."
                     (setq *vp9-b-seg* (vp9-read-seg-tree buf))
                     (dotimes (i w4) (setf (aref *vp9-abv-segp* (+ col i)) 0))
                     (dotimes (i h4) (setf (aref *vp9-lft-segp* (+ row7 i)) 0))))))
-          ;; Skip flag
-          (setq *vp9-b-skip*
-                (if (and (/= *vp9-seg-en* 0) (/= (aref *vp9-seg-skip* *vp9-b-seg*) 0))
-                    1
-                    (let* ((c (+ a-skip l-skip))
-                           (sk (vid-bd-bit 0 buf (aref *vp9-p* (+ +vp9-p-skip+ c)))))
-                      (declare (type u32 c sk))
-                      (incf (aref *vp9-cnt-skip* (+ (* c 2) sk)))
-                      sk)))
-          ;; Intra vs Inter flag
-          (if (and (/= *vp9-seg-en* 0) (/= (aref *vp9-seg-ref-en* *vp9-b-seg*) 0))
-              (setq *vp9-b-intra* (if (= (aref *vp9-seg-ref-val* *vp9-b-seg*) 0) 1 0))
-              (let* ((c (cond ((and have-a have-l)
-                               (if (and (/= a-intra 0) (/= l-intra 0)) 3 (if (or (/= a-intra 0) (/= l-intra 0)) 1 0)))
-                              ((or have-a have-l)
-                               (if (/= (if have-a a-intra l-intra) 0) 2 0))
-                              (t 0)))
-                     (is-inter (vid-bd-bit 0 buf (aref *vp9-p* (+ +vp9-p-intra+ c)))))
-                (declare (type u32 c is-inter))
-                (incf (aref *vp9-cnt-intra* (+ (* c 2) is-inter)))
-                (setq *vp9-b-intra* (if (= is-inter 0) 1 0))))
-          ;; TX size ((b->intra || !b->skip) && tx_mode == TX_SWITCHABLE)
-          (let ((max-tx (aref *vp9-max-tx* bs)))
-            (declare (type u32 max-tx))
-            (if (= *vp9-tx-mode* 4)
-                (if (and (> max-tx 0) (or (/= *vp9-b-intra* 0) (= *vp9-b-skip* 0)))
-                    (let* ((a-tx (if (/= a-skip 0) max-tx (aref *vp9-abv-tx* col)))
-                           (l-tx (if (/= l-skip 0) max-tx (aref *vp9-lft-tx* row7)))
-                           (c (cond ((and have-a have-l) (if (> (+ a-tx l-tx) max-tx) 1 0))
-                                    (have-a (if (or (/= a-skip 0) (> (* a-tx 2) max-tx)) 1 0))
-                                    (have-l (if (or (/= l-skip 0) (> (* l-tx 2) max-tx)) 1 0))
-                                    (t 1)))
-                           (tx 0))
-                      (declare (type u32 a-tx l-tx c tx))
-                      (cond ((= max-tx 1)
-                             (setq tx (vid-bd-bit 0 buf (aref *vp9-p* (+ +vp9-p-tx8+ c))))
-                             (incf (aref *vp9-cnt-tx8* (+ (* c 2) tx))))
-                            ((= max-tx 2)
-                             (let ((po (+ +vp9-p-tx16+ (* c 2))))
-                               (declare (type u32 po))
-                               (setq tx (if (= (vid-bd-bit 0 buf (aref *vp9-p* po)) 0)
-                                            0
-                                            (+ 1 (vid-bd-bit 0 buf (aref *vp9-p* (+ po 1))))))
-                               (incf (aref *vp9-cnt-tx16* (+ (* c 3) tx)))))
-                            (t
-                             (let ((po (+ +vp9-p-tx32+ (* c 3))))
-                               (declare (type u32 po))
-                               (setq tx (if (= (vid-bd-bit 0 buf (aref *vp9-p* po)) 0)
-                                            0
-                                            (if (= (vid-bd-bit 0 buf (aref *vp9-p* (+ po 1))) 0)
-                                                1
-                                                (+ 2 (vid-bd-bit 0 buf (aref *vp9-p* (+ po 2)))))))
-                               (incf (aref *vp9-cnt-tx32* (+ (* c 4) tx))))))
-                      (setq *vp9-b-tx* tx))
-                    (setq *vp9-b-tx* max-tx))
-                (setq *vp9-b-tx* (if (< *vp9-tx-mode* max-tx) *vp9-tx-mode* max-tx))))
+          ;; Skip, Intra/Inter, and TX size (hoisted bd0)
+          (vid-with-bd0
+            (setq *vp9-b-skip*
+                  (if (and (/= *vp9-seg-en* 0) (/= (aref *vp9-seg-skip* *vp9-b-seg*) 0))
+                      1
+                      (let* ((c (+ a-skip l-skip))
+                             (sk (vid-local-bd-bit buf (aref *vp9-p* (+ +vp9-p-skip+ c)))))
+                        (declare (type u32 c sk))
+                        (incf (aref *vp9-cnt-skip* (+ (* c 2) sk)))
+                        sk)))
+            ;; Intra vs Inter flag
+            (if (and (/= *vp9-seg-en* 0) (/= (aref *vp9-seg-ref-en* *vp9-b-seg*) 0))
+                (setq *vp9-b-intra* (if (= (aref *vp9-seg-ref-val* *vp9-b-seg*) 0) 1 0))
+                (let* ((c (cond ((and have-a have-l)
+                                 (if (and (/= a-intra 0) (/= l-intra 0)) 3 (if (or (/= a-intra 0) (/= l-intra 0)) 1 0)))
+                                ((or have-a have-l)
+                                 (if (/= (if have-a a-intra l-intra) 0) 2 0))
+                                (t 0)))
+                       (is-inter (vid-local-bd-bit buf (aref *vp9-p* (+ +vp9-p-intra+ c)))))
+                  (declare (type u32 c is-inter))
+                  (incf (aref *vp9-cnt-intra* (+ (* c 2) is-inter)))
+                  (setq *vp9-b-intra* (if (= is-inter 0) 1 0))))
+            ;; TX size ((b->intra || !b->skip) && tx_mode == TX_SWITCHABLE)
+            (let ((max-tx (aref *vp9-max-tx* bs)))
+              (declare (type u32 max-tx))
+              (if (= *vp9-tx-mode* 4)
+                  (if (and (> max-tx 0) (or (/= *vp9-b-intra* 0) (= *vp9-b-skip* 0)))
+                      (let* ((a-tx (if (/= a-skip 0) max-tx (aref *vp9-abv-tx* col)))
+                             (l-tx (if (/= l-skip 0) max-tx (aref *vp9-lft-tx* row7)))
+                             (c (cond ((and have-a have-l) (if (> (+ a-tx l-tx) max-tx) 1 0))
+                                      (have-a (if (or (/= a-skip 0) (> (* a-tx 2) max-tx)) 1 0))
+                                      (have-l (if (or (/= l-skip 0) (> (* l-tx 2) max-tx)) 1 0))
+                                      (t 1)))
+                             (tx 0))
+                        (declare (type u32 a-tx l-tx c tx))
+                        (cond ((= max-tx 1)
+                               (setq tx (vid-local-bd-bit buf (aref *vp9-p* (+ +vp9-p-tx8+ c))))
+                               (incf (aref *vp9-cnt-tx8* (+ (* c 2) tx))))
+                              ((= max-tx 2)
+                               (let ((po (+ +vp9-p-tx16+ (* c 2))))
+                                 (declare (type u32 po))
+                                 (setq tx (if (= (vid-local-bd-bit buf (aref *vp9-p* po)) 0)
+                                              0
+                                              (+ 1 (vid-local-bd-bit buf (aref *vp9-p* (+ po 1))))))
+                                 (incf (aref *vp9-cnt-tx16* (+ (* c 3) tx)))))
+                              (t
+                               (let ((po (+ +vp9-p-tx32+ (* c 3))))
+                                 (declare (type u32 po))
+                                 (setq tx (if (= (vid-local-bd-bit buf (aref *vp9-p* po)) 0)
+                                              0
+                                              (if (= (vid-local-bd-bit buf (aref *vp9-p* (+ po 1))) 0)
+                                                  1
+                                                  (+ 2 (vid-local-bd-bit buf (aref *vp9-p* (+ po 2)))))))
+                                 (incf (aref *vp9-cnt-tx32* (+ (* c 4) tx))))))
+                        (setq *vp9-b-tx* tx))
+                      (setq *vp9-b-tx* max-tx))
+                  (setq *vp9-b-tx* (if (< *vp9-tx-mode* max-tx) *vp9-tx-mode* max-tx)))))
           ;; Decode Intra or Inter mode & MVs
           (if (/= *vp9-b-intra* 0)
               (progn
@@ -2498,7 +2500,7 @@ Stores result in *VP9-MV-RES-X* and *VP9-MV-RES-Y*."
                     (progn
                       (setq *vp9-b-comp* 0)
                       (setf (aref *vp9-b-ref* 0) (- (aref *vp9-seg-ref-val* *vp9-b-seg*) 1)))
-                    (progn
+                    (vid-with-bd0
                       ;; Compound vs single pred (exact vp9block.c:345-373)
                       (if (= *vp9-comp-mode* 2)
                           (let* ((fref (the s32 *vp9-comp-fixed-ref*))
@@ -2520,7 +2522,7 @@ Stores result in *VP9-MV-RES-X* and *VP9-MV-RES-Y*."
                                            (if (/= l-comp 0) 3
                                                (if (and (= l-intra 0) (= l-ref fref)) 1 0)))
                                           (t 1)))
-                                 (is-c (vid-bd-bit 0 buf (aref *vp9-p* (+ +vp9-p-comp+ c)))))
+                                 (is-c (vid-local-bd-bit buf (aref *vp9-p* (+ +vp9-p-comp+ c)))))
                             (declare (type s32 fref) (type u32 c is-c))
                             (incf (aref *vp9-cnt-comp* (+ (* c 2) is-c)))
                             (setq *vp9-b-comp* is-c))
@@ -2556,7 +2558,7 @@ Stores result in *VP9-MV-RES-X* and *VP9-MV-RES-Y*."
                                                  ((/= l-comp 0) (* 4 (if (/= l-ref v1) 1 0)))
                                                  (t (* 3 (if (/= l-ref v1) 1 0)))))
                                           (t 2)))
-                                 (b (vid-bd-bit 0 buf (aref *vp9-p* (+ +vp9-p-cref+ c))))
+                                 (b (vid-local-bd-bit buf (aref *vp9-p* (+ +vp9-p-cref+ c))))
                                  (fix-idx (aref *vp9-sign-bias* *vp9-comp-fixed-ref*))
                                  (var-idx (if (= fix-idx 0) 1 0)))
                             (declare (type s32 fref v0 v1) (type u32 c b fix-idx var-idx))
@@ -2584,7 +2586,7 @@ Stores result in *VP9-MV-RES-X* and *VP9-MV-RES-Y*."
                                                 (+ 1 (if (or (= *vp9-comp-fixed-ref* 0) (= l-ref 0)) 1 0))
                                                 (* 4 (if (= l-ref 0) 1 0))))
                                            (t 2)))
-                                 (b0 (vid-bd-bit 0 buf (aref *vp9-p* (+ +vp9-p-sref+ (* c0 2))))))
+                                 (b0 (vid-local-bd-bit buf (aref *vp9-p* (+ +vp9-p-sref+ (* c0 2))))))
                             (declare (type u32 c0 b0))
                             (incf (aref *vp9-cnt-sref* (+ (* c0 4) b0)))
                             (if (= b0 0)
@@ -2628,7 +2630,7 @@ Stores result in *VP9-MV-RES-X* and *VP9-MV-RES-Y*."
                                                         ((/= l-comp 0) (* 3 (if (or (= *vp9-comp-fixed-ref* 1) (= l-ref 1)) 1 0)))
                                                         (t (* 4 (if (= l-ref 1) 1 0)))))
                                                  (t 2)))
-                                       (b1 (vid-bd-bit 0 buf (aref *vp9-p* (+ +vp9-p-sref+ (* c1 2) 1)))))
+                                       (b1 (vid-local-bd-bit buf (aref *vp9-p* (+ +vp9-p-sref+ (* c1 2) 1)))))
                                   (declare (type u32 c1 b1))
                                   (incf (aref *vp9-cnt-sref* (+ (* c1 4) 2 b1)))
                                   (setf (aref *vp9-b-ref* 0) (+ 1 b1))))))))
@@ -2658,9 +2660,10 @@ Stores result in *VP9-MV-RES-X* and *VP9-MV-RES-Y*."
                                      (l-ok (aref *vp9-lft-filt* row7))
                                      (t 3)))
                            (po (+ +vp9-p-filter+ (* fc 2)))
-                           (f (if (= (vid-bd-bit 0 buf (aref *vp9-p* po)) 0)
-                                  0
-                                  (+ 1 (vid-bd-bit 0 buf (aref *vp9-p* (+ po 1)))))))
+                           (f (vid-with-bd0
+                                (if (= (vid-local-bd-bit buf (aref *vp9-p* po)) 0)
+                                    0
+                                    (+ 1 (vid-local-bd-bit buf (aref *vp9-p* (+ po 1))))))))
                       (declare (type u32 fc po f))
                       (incf (aref *vp9-cnt-filter* (+ (* fc 3) f)))
                       (setq *vp9-b-filter* f))
@@ -3509,18 +3512,20 @@ Stores result in *VP9-MV-RES-X* and *VP9-MV-RES-Y*."
     (declare (type u32 hstep row7 sh pctx poff p0 p1 p2 bp))
     (cond
       ((= bl 3)
-       (setq bp (if (= (vid-bd-bit 0 buf p0) 0)
-                    0
-                    (if (= (vid-bd-bit 0 buf p1) 0)
-                        1
-                        (+ 2 (vid-bd-bit 0 buf p2)))))
+       (setq bp (vid-with-bd0
+                  (if (= (vid-local-bd-bit buf p0) 0)
+                      0
+                      (if (= (vid-local-bd-bit buf p1) 0)
+                          1
+                          (+ 2 (vid-local-bd-bit buf p2))))))
        (vp9-decode-block buf row col 3 bp))
       ((and have-h have-v)
-       (setq bp (if (= (vid-bd-bit 0 buf p0) 0)
-                    0
-                    (if (= (vid-bd-bit 0 buf p1) 0)
-                        1
-                        (+ 2 (vid-bd-bit 0 buf p2)))))
+       (setq bp (vid-with-bd0
+                  (if (= (vid-local-bd-bit buf p0) 0)
+                      0
+                      (if (= (vid-local-bd-bit buf p1) 0)
+                          1
+                          (+ 2 (vid-local-bd-bit buf p2))))))
        (cond
          ((= bp 0) (vp9-decode-block buf row col bl 0))
          ((= bp 1)
@@ -3538,7 +3543,7 @@ Stores result in *VP9-MV-RES-X* and *VP9-MV-RES-Y*."
             (vp9-decode-sb buf (+ row hstep) (+ col hstep) nbl)))))
       (have-h
        ;; Bottom clips frame: SPLIT (p1=1) or PARTITION_H (p1=0)
-       (if (/= (vid-bd-bit 0 buf p1) 0)
+       (if (/= (vid-with-bd0 (vid-local-bd-bit buf p1)) 0)
            (let ((nbl (+ bl 1)))
              (declare (type u32 nbl))
              (setq bp 3)
@@ -3549,7 +3554,7 @@ Stores result in *VP9-MV-RES-X* and *VP9-MV-RES-Y*."
              (vp9-decode-block buf row col bl 1))))
       (have-v
        ;; Right clips frame: SPLIT (p2=1) or PARTITION_V (p2=0)
-       (if (/= (vid-bd-bit 0 buf p2) 0)
+       (if (/= (vid-with-bd0 (vid-local-bd-bit buf p2)) 0)
            (let ((nbl (+ bl 1)))
              (declare (type u32 nbl))
              (setq bp 3)
@@ -3897,7 +3902,7 @@ Returns 1 if a frame is ready to output (in *VP9-CUR-SLOT*), 0 if invisible, or 
         (setq *vp9-cur-slot* slot
               *vp9-w* (aref *vid-slot-w* slot)
               *vp9-h* (aref *vid-slot-h* slot))
-        (vid-export-slot slot)
+        (vid-set-out-slot slot)
         ;; Note: show_existing_frame does NOT alter last_keyframe / last_invisible / prev_mvs
         (return-from vp9-decode-single 1)))
     ;; Allocate output pool slot & zero loopfilter buffers
@@ -3998,10 +4003,10 @@ Returns 1 if a frame is ready to output (in *VP9-CUR-SLOT*), 0 if invisible, or 
             *vp9-ext-prob-active* 0
             *vp9-nvdec-ext-probs* 0
             *vp9-nvdec-last-inv-ovr* 2)
-      ;; Export decoded frame if visible OR in NVDEC decode-order mode
+      ;; Record active zero-copy output slot if visible OR in NVDEC decode-order mode
       (if (or (/= *vp9-show-frame* 0) (/= *vp9-nvdec-mode* 0))
           (progn
-            (vid-export-slot slot)
+            (vid-set-out-slot slot)
             1)
           0))))
 
