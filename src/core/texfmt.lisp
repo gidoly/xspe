@@ -495,8 +495,8 @@
              (gbytes (and host (texfmt-block-bytes guest)))
              (hbytes (and host (texfmt-block-bytes host))))
         (when (and host
-                   (not (eq (getf (tf-props guest) :endian) :big))
-                   (not (eq (getf (tf-props host) :endian) :big))
+                   (eq (getf (tf-props guest) :endian :big) :little)
+                   (eq (getf (tf-props host) :endian :little) :little)
                    (> gbytes 0) (>= hbytes 4) (= (logand hbytes 3) 0) (<= gbytes hbytes))
           (let ((gfields nil))
             (dolist (gw (texfmt-word-offsets guest))

@@ -1035,15 +1035,17 @@
   (dx12-texrepackgrv-pso-of)
   nil)
 
-(declaim (type u64 *dx12-idxrepack-pso* *dx12-vicgrv-pso* *dx12-vicgrv-multi-pso* *dx12-vicgrv-yuv-pso*
+(declaim (type u64 *dx12-idxrepack-pso* *dx12-idxrepack-fan-pso* *dx12-vicgrv-pso* *dx12-vicgrv-multi-pso* *dx12-vicgrv-yuv-pso*
                *present-vic-gpu-dispatches* *present-vic-zerocopy-hits*
                *dx12-rtwbgrv-pso* *present-rtwb-gpu-dispatches*
                *dx12-texrepackgrv-pso* *present-texrepack-gpu-dispatches*
                *dx12-dmagrv-pso* *present-dmagrv-dispatches*)
-         (type u32 *dx12-idxrepack-gen* *dx12-vicgrv-gen* *dx12-vicgrv-multi-gen* *dx12-vicgrv-yuv-gen*
+         (type u32 *dx12-idxrepack-gen* *dx12-idxrepack-fan-gen* *dx12-vicgrv-gen* *dx12-vicgrv-multi-gen* *dx12-vicgrv-yuv-gen*
                *dx12-rtwbgrv-gen* *dx12-texrepackgrv-gen* *dx12-dmagrv-gen*))
 (defparameter *dx12-idxrepack-pso* 0)
 (defparameter *dx12-idxrepack-gen* #xFFFFFFFF)
+(defparameter *dx12-idxrepack-fan-pso* 0)
+(defparameter *dx12-idxrepack-fan-gen* #xFFFFFFFF)
 (defparameter *dx12-vicgrv-pso* 0)
 (defparameter *dx12-vicgrv-gen* #xFFFFFFFF)
 (defparameter *dx12-vicgrv-multi-pso* 0)
@@ -1069,6 +1071,8 @@
   (setq *dx12-detile-gen* (wrap 32 (+ *dx12-detile-gen* 1))
         *dx12-idxrepack-pso* 0
         *dx12-idxrepack-gen* #xFFFFFFFF
+        *dx12-idxrepack-fan-pso* 0
+        *dx12-idxrepack-fan-gen* #xFFFFFFFF
         *dx12-vicgrv-pso* 0
         *dx12-vicgrv-gen* #xFFFFFFFF
         *dx12-vicgrv-multi-pso* 0
@@ -1097,6 +1101,15 @@
     (setq *dx12-idxrepack-pso* (detile-compile-dxil)
           *dx12-idxrepack-gen* *dx12-detile-gen*))
   *dx12-idxrepack-pso*)
+
+(defun dx12-idxrepack-fan-pso-of ()
+  "Compile and cache the DX12 grvdxil cs_6_0 PSO for shared IDXREPACK-FAN-BODY -> PSO handle or 0."
+  (when (or (= *dx12-idxrepack-fan-pso* 0) (/= *dx12-idxrepack-fan-gen* *dx12-detile-gen*))
+    (detile-begin)
+    (idxrepack-fan-body)
+    (setq *dx12-idxrepack-fan-pso* (detile-compile-dxil)
+          *dx12-idxrepack-fan-gen* *dx12-detile-gen*))
+  *dx12-idxrepack-fan-pso*)
 
 (defun dx12-vicgrv-pso-of ()
   "Compile and cache the DX12 grvdxil cs_6_0 PSO for shared VICGRV-BODY -> PSO handle or 0."
@@ -1888,7 +1901,7 @@
            (type u64 src-gva))
   (when (or (= (pr-open p) 0) (= lanes 0) (= out-bytes 0))
     (return-from present-dx12-gpu-idxrepack #xFFFFFFFF))
-  (let ((pso (dx12-idxrepack-pso-of)))
+  (let ((pso (if (= mode +idxrepack-fan+) (dx12-idxrepack-fan-pso-of) (dx12-idxrepack-pso-of))))
     (declare (type u64 pso))
     (when (= pso 0)
       (return-from present-dx12-gpu-idxrepack #xFFFFFFFF))

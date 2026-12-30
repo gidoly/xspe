@@ -1278,7 +1278,8 @@
    gfx-win-wb so constant-buffer staging merges it on GPU without CPU readback -> 1 or 0."
   (declare (type present p) (type u64 cb-addr) (type u32 cb-off arg-is-wb arg-off indexed)
            (ignore arg-is-wb))
-  (when (or (= (pr-open p) 0) (= (pr-cb p) 0) (= cb-addr 0))
+  (when (or (= (pr-open p) 0) (= (pr-cb p) 0) (= cb-addr 0)
+            (>= (gfx-win-wb-count) (+gfx-win-wb-cap+)))
     (return-from present-patch-cb-from-indirect 0))
   (let ((up0 (pr-uploads p))
         (dst-addr (wrap 64 (+ cb-addr cb-off)))

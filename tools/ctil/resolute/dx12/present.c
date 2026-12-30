@@ -7190,7 +7190,7 @@ int32_t CTIL_N(host_dx12p_read_ssbo_at)(uint32_t src_off, uint32_t dst_off, uint
 	uint64_t src_cap = is_idx ? (uint64_t)DX12P_DETILE_BYTES : P.limits.ssbo;
 	if (!P.open || !src_res || bytes == 0u || total_bytes == 0u ||
 	    (uint64_t)local_off + bytes > src_cap ||
-	    (uint64_t)dst_off + bytes > total_bytes || total_bytes > P.limits.ssbo) {
+	    (uint64_t)dst_off + bytes > total_bytes || total_bytes > src_cap) {
 		if (!is_idx && dst_off > 0u)
 			dx12p_restore_ssbo_from_copy_source();
 		return -1;
@@ -7219,7 +7219,9 @@ int32_t CTIL_N(host_dx12p_read_ssbo_at)(uint32_t src_off, uint32_t dst_off, uint
 		CTIL_N(dx12_cmd_unlock)();
 		return -1;
 	}
-	if (!P.recording || !P.cl) {
+	s = P.slot;
+	src_res = is_idx ? (s < DX12P_IN_FLIGHT ? P.idxrepack_buf[s] : NULL) : P.ssbo_buf;
+	if (!P.recording || !P.cl || !src_res) {
 		CTIL_N(dx12_cmd_unlock)();
 		return -1;
 	}

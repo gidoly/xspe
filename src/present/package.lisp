@@ -294,7 +294,7 @@
     #:depthpack-mode-of-zcode #:depthpack-bpp #:depthpack-body #:depthpack-ref-pack
     ;; host-neutral grv compute index/stride repack (idxrepackbody.lisp, detile.lisp, common.lisp)
     #:+idxrepack-widen8+ #:+idxrepack-restart16+ #:+idxrepack-restart32+ #:+idxrepack-quads+ #:+idxrepack-restride+ #:+idxrepack-fan+
-    #:idxrepack-body #:idxrepack-close #:idxrepack-reset #:present-gpu-idxrepack
+    #:idxrepack-body #:idxrepack-fan-body #:idxrepack-close #:idxrepack-reset #:present-gpu-idxrepack
     #:present-idxrepack-cache-key #:*present-idxrepack-gpu-dispatches* #:*present-idxrepack-gpu-bytes*
     #:*vk-idxrepack-gpu-threshold*
     ;; shared core:grv VIC YUV->RGBA/YUV multi-slot compute shader (vicgrv.lisp, detile.lisp)

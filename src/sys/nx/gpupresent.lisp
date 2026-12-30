@@ -2210,14 +2210,21 @@
 (in-package :dev.gpu.nvgpu)
 
 (defun mx-before-cb-write (gva bytes)
-  "Prune covered gfx-win-wb ranges (and flush any remaining partial overlap) before LOAD_CONSTANT_BUFFER /
-   mx-3d-cb-burst compares or writes [GVA, GVA + BYTES) -> 1 if any overlap was cleared, else 0."
+  "Prune covered gfx-win-wb ranges (releasing armed gpuown CWB guards and flushing any remaining
+   partial overlap) before LOAD_CONSTANT_BUFFER / mx-3d-cb-burst compares or writes [GVA, GVA + BYTES)
+   -> 1 if any overlap was cleared, else 0."
   (declare (type (unsigned-byte 64) gva bytes))
   (when (and (= mxdx12::*mx-dx12-flushing-comp-wb* 0)
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
-    (present:gfx-win-wb-prune-covered gva (the (unsigned-byte 32) (min bytes #xFFFFFFFF)))
-    (when (= (present:gfx-win-wb-overlaps-p gva bytes) 1)
-      (mxdx12::mx-dx12-flush-comp-wb-range present:*present* gva bytes 15))
+    (let ((pruned (present:gfx-win-wb-prune-covered gva (the (unsigned-byte 32) (min bytes #xFFFFFFFF)))))
+      (declare (type (unsigned-byte 32) pruned))
+      (when (> pruned 0)
+        (mx-gpuown-cwb-release-pruned-range gva bytes))
+      (mx-gpuown-prepare-writeback #xFFFFFFFF gva bytes)
+      (when (= (present:gfx-win-wb-overlaps-p gva bytes) 1)
+        (mxdx12::mx-dx12-flush-comp-wb-range present:*present* gva bytes 15)
+        (when (= (present:gfx-win-wb-overlaps-p gva bytes) 1)
+          (mxdx12::mx-dx12-flush-comp-wb present:*present* 15))))
     (return-from mx-before-cb-write 1))
   0)
 
@@ -2514,6 +2521,7 @@
                                                                  (wrap 32 arg-off) indexed)
                          0)
                   (return-from mx-try-gpu-indirect nil))
+                (mx-gpuown-cwb-try-arm (wrap 64 (+ cb0-addr #x640)) 8)
                 (mx-bump-cb-mem-gen))
               (mx-3d-derive-dirty ch topo)
               (setf (gfx-ref *mx-gfx* primitive topology) topo)
@@ -2536,9 +2544,14 @@
                     (gfx-draw-indirect *mx-gfx* dkind arg-src arg-off n-draws step))
                 (setf (gfx-ref *mx-gfx* draw upload-stamp) (+ (the u64 generation) 1))
                 (mxdx12:mx-dx12-draw p ch)
-                (when (> mxdx12::*mx-dx12-drawn* before-drawn)
-                  (setq *mx-indirect-draws-gpu* (+ *mx-indirect-draws-gpu* 1))
-                  t)))))))))
+                (if (> mxdx12::*mx-dx12-drawn* before-drawn)
+                    (progn
+                      (setq *mx-indirect-draws-gpu* (+ *mx-indirect-draws-gpu* 1))
+                      t)
+                    (progn
+                      (when (= cb0-mode 1)
+                        (mx-before-cb-write (wrap 64 (+ cb0-addr #x640)) 8))
+                      nil))))))))))
 (defun mx-try-gpu-dma (ch src dst bytes)
   "GPU-to-GPU linear DMA buffer copy on DX12 via host-dx12p-copy-ssbo (zero CPU stall/readback).
    Refuses on any dirty/occupied RT overlap or partial/non-resident gfx-win-wb window."

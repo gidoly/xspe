@@ -156,7 +156,7 @@
     #:present-mesh-supported #:present-mesh-pipeline #:present-mesh-pipeline-free #:present-draw-mesh-tasks
     #:present-dx12-expand-topology-p
     #:+idxrepack-widen8+ #:+idxrepack-restart16+ #:+idxrepack-restart32+ #:+idxrepack-quads+ #:+idxrepack-restride+ #:+idxrepack-fan+
-    #:idxrepack-body #:dx12-idxrepack-pso-of #:present-dx12-gpu-idxrepack
+    #:idxrepack-body #:idxrepack-fan-body #:dx12-idxrepack-pso-of #:dx12-idxrepack-fan-pso-of #:present-dx12-gpu-idxrepack
     #:*dx12-idxrepack-gpu-threshold* #:present-dx12-vrepack-gpu-va
     #:present-idxrepack-cache-key #:*present-idxrepack-gpu-dispatches* #:*present-idxrepack-gpu-bytes*
     #:vicgrv-body #:vicgrv-multi-body #:vicgrv-yuv-body
