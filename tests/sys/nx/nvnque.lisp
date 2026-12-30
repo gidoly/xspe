@@ -100,17 +100,17 @@
     (nvn-queue-submit-commands q 1 handles)
     (let ((wo (find (mxr :3d set-window-origin) *t-calls* :key #'third))
           (zc (find (mxr :3d set-viewport-z-clip) *t-calls* :key #'third)))
-      (t-check "post-init DeviceSetWindowOriginMode synced on submit"
-               (and wo (= (fourth wo) (mxw :3d set-window-origin (mode upper-left) (flip-y false)))) t)
+      (t-check "post-init DeviceSetWindowOriginMode keeps latched SET_WINDOW_ORIGIN"
+               (null wo) t)
       (t-check "post-init DeviceSetDepthMode synced on submit"
                (and zc (= (fourth zc) (mxv :3d set-viewport-z-clip range zero-to-positive-w))) t))
-    ;; Switching back to LOWER_LEFT sets FLIP_Y=true with MODE=UPPER_LEFT
+    ;; Switching back to LOWER_LEFT also keeps the queue's latched SET_WINDOW_ORIGIN
     (nvn-device-set-window-origin-mode dev +nvn-origin-lower-left+)
     (setq *t-calls* nil)
     (nvn-queue-submit-commands q 1 handles)
     (let ((wo (find (mxr :3d set-window-origin) *t-calls* :key #'third)))
-      (t-check "post-init LOWER_LEFT sets mode=upper-left flip-y=true"
-               (and wo (= (fourth wo) (mxw :3d set-window-origin (mode upper-left) (flip-y true)))) t))
+      (t-check "post-init LOWER_LEFT keeps latched SET_WINDOW_ORIGIN"
+               (null wo) t))
     ;; Subsequent submit with unchanged device modes emits no redundant mode methods
     (setq *t-calls* nil)
     (nvn-queue-submit-commands q 1 handles)
