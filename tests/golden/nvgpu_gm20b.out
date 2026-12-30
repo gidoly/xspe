@@ -2,5 +2,5 @@ ok model: (GM20B :GM20B NIL 45167 4294967296 6)
 ok pb/gpfifo: (1 2 291 4 268435456 64 1)
 ok syncpt: (20 1 3 T NIL 20)
 ok gob: (48 64 512)
-maxwell: SET_ATTRIBUTE_DEFAULT (0x584) set to 0x00000015 (diffuse=1 specular=0 generic=1 tex=0 dx9c0=1 dx9c1=0): unwritten shader outputs ignore it
+maxwell: SET_ATTRIBUTE_DEFAULT (0x584) set to 0x00000015 (diffuse=1 specular=0 generic=1 tex=0 dx9c0=1 dx9c1=0)
 [exit 0]
