@@ -2471,7 +2471,8 @@
                      (let ((w (,weak-call cpu)))
                        (declare (type u8 w))
                        (cond ((= w 1) (setq n (+ n 1)))
-                             ((= w 2) (return (+ n 1)))))))))))
+                             ((= w 2) (return (+ n 1)))
+                             (t (return n))))))))))
 
        ;; the reference of host-code-run (hosts.lisp): what the block's code does, by the interpreter
        (define-rec-reference-run ,state ,pc ,key-expr ,(if step-pos '(rec-step cpu 0 n) '(rec-step cpu 0)))

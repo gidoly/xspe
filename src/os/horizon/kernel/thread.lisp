@@ -751,11 +751,12 @@
 (defconstant +k-weak-svc-stride+ 16)
 (defconstant +k-weak-yield-cap+ 64)
 (declaim (type (simple-array (unsigned-byte 64) (4096)) *k-weak-calls*)
-         (type (simple-array (unsigned-byte 8) (256)) *k-hook-weak-ok*)
+         (type (simple-array (unsigned-byte 8) (256)) *k-hook-weak-ok* *k-weak-declined*)
          (type (simple-array (unsigned-byte 16) (256)) *k-weak-yield-budget*)
          (type (simple-array (unsigned-byte 64) (256)) *k-weak-heap-lo* *k-weak-heap-hi* *k-weak-vm-lo* *k-weak-vm-hi* *k-weak-vm-gen*))
 (defparameter *k-weak-calls* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *k-hook-weak-ok* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *k-weak-declined* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *k-weak-yield-budget* (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *k-weak-heap-lo* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *k-weak-heap-hi* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -763,11 +764,11 @@
 (defparameter *k-weak-vm-hi* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *k-weak-vm-gen* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
 (define-run-variables *k-weak-calls* *k-weak-yield-budget* *k-weak-heap-lo* *k-weak-heap-hi*
-                      *k-weak-vm-lo* *k-weak-vm-hi* *k-weak-vm-gen*)
+                      *k-weak-vm-lo* *k-weak-vm-hi* *k-weak-vm-gen* *k-weak-declined*)
 ;; host-a64-counter reads the host's monotonic clock directly without machine-state locks
 (lock-free-hosts host-a64-counter)
 ;; what os-call-weak may touch without the machine lock: each thread's own state and boot-frozen flags
-(weak-globals :own *k-cpu* *k-svc-pc* *k-late* *k-id* *k-tls* *k-handle* *k-weak-calls* *k-hook-weak-ok*
+(weak-globals :own *k-cpu* *k-svc-pc* *k-late* *k-id* *k-tls* *k-handle* *k-weak-calls* *k-hook-weak-ok* *k-weak-declined*
                    *k-weak-yield-budget* *k-weak-heap-lo* *k-weak-heap-hi* *k-weak-vm-lo* *k-weak-vm-hi* *k-weak-vm-gen*)
 (weak-globals :frozen *npdm-is64* *horizon-trace*)
 
@@ -799,6 +800,7 @@
    verified mapped ranges for SLOT's unlocked turn."
   (declare (type (unsigned-byte 32) slot))
   (setf (aref *k-hook-weak-ok* slot) (if (hook-weak-allow-p) 1 0)
+        (aref *k-weak-declined* slot) 0
         (aref *k-weak-yield-budget* slot)
         (if (and (sched-host-mode-p) (not (sched-host-core-waiters-p))) +k-weak-yield-cap+ 0)
         (aref *k-weak-heap-lo* slot) (aspace-heap-base)
@@ -877,7 +879,7 @@
    #x3D ChangeKernelTraceState, #x5D InvalidateProcessDataCache) and boot-frozen
    lock-free nn hooks (via hook-trap-weak) without taking sched_lock -> 0, or OS-CALL-NOT-WEAK."
   (declare (type (unsigned-byte 32) slot))
-  (when (or (proc32-p) (/= *horizon-trace* 0))
+  (when (or (proc32-p) (/= *horizon-trace* 0) (/= (aref *k-weak-declined* slot) 0))
     (return-from os-call-weak os-call-not-weak))
   (let* ((cpu (aref *k-cpu* slot))
          (pc (a64-pc cpu))
@@ -1076,17 +1078,19 @@
 
 (defun os-weak-call (cpu)
   "try a lock-free weak SVC for the running host thread's CPU -> 0 (not handled), 1 (done unlocked), 2 (strengthened)"
-  (declare (type a64 cpu) (ignorable cpu))
-  (if (or (proc32-p)
-          (not (sched-host-mode-p))
-          (/= *sched-world-stop* 0)
-          (/= *sched-stop* sched-stop-running))
+  (declare (type a64 cpu))
+  (if (or (proc32-p) (not (sched-host-mode-p)))
       0
       (let ((slot (host-sched-self)))
         (declare (type (unsigned-byte 32) slot))
         (if (and (< slot thread-max)
-                 (= (a64-exc (aref *k-cpu* slot)) +exc-syscall+))
-            (sched-host-weak-one slot)
+                 (eq cpu (aref *k-cpu* slot))
+                 (= (a64-exc cpu) +exc-syscall+))
+            (let ((w (sched-host-weak-one slot)))
+              (declare (type (unsigned-byte 8) w))
+              (when (= w 0)
+                (setf (aref *k-weak-declined* slot) 1))
+              w)
             0))))
 
 (defun os-step (slot max)
@@ -1106,8 +1110,8 @@
 (defun os-step-host (slot max)
   "run A64 or A32 code of SLOT in host mode up to an exception or MAX instructions -> how many.
    With :weak-locks, lock-free A64 SVCs run directly via SCHED-HOST-WEAK-ONE inside WITHOUT-LOCK
-   and resume OS-RUN-HOST for the remaining budget without returning to SCHED-HOST-RUN or
-   re-acquiring sched_lock, while respecting MAX, *SCHED-WORLD-STOP*, and *SCHED-STOP*."
+   and resume OS-RUN-HOST for the remaining budget (bounded by MAX <= quantum) without returning
+   to SCHED-HOST-RUN or re-acquiring sched_lock."
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) max))
   (if (proc32-p)
       (k-arm-step slot max)
@@ -1116,6 +1120,7 @@
         (declare (type a64 cpu) (type (unsigned-byte 64) total))
         (loop
           (when (>= total max) (return total))
+          (setf (aref *k-weak-declined* slot) 0)
           (let* ((rem (- max total))
                  (step-max (if (> rem #xFFFFFFFF) #xFFFFFFFF rem))
                  (n (os-run-host cpu step-max)))
@@ -1132,22 +1137,19 @@
               (declare (type (unsigned-byte 8) e))
               (cond
                 ((= e +exc-syscall+)
-                 (when (or (>= total max)
-                           (/= *sched-world-stop* 0)
-                           (/= *sched-stop* sched-stop-running))
+                 (when (or (>= total max) (/= (aref *k-weak-declined* slot) 0))
                    (return total))
                  (let ((w (sched-host-weak-one slot)))
                    (declare (type (unsigned-byte 8) w))
                    (cond
                      ((= w 1)
                       (setq total (+ total 1))
-                      (when (or (>= total max)
-                                (/= *sched-world-stop* 0)
-                                (/= *sched-stop* sched-stop-running))
+                      (when (>= total max)
                         (return total)))
                      ((= w 2)
                       (return (+ total 1)))
                      (t
+                      (setf (aref *k-weak-declined* slot) 1)
                       (return total)))))
                 ((horizon-guest-fault-p e)
                  (horizon-deliver-exception slot cpu)

@@ -1036,7 +1036,7 @@
                           (when (/= *rec-stale* 0) (rec-drop-stale))
                           (if (= *rec-enabled* 0)
                               (a64-run cpu 0 max)
-                              (,(if weak-call 'rec-run-weak 'rec-run) cpu 0 max)))))
+                              (,(if (and weak-call (not (isa.a64::a64-has :el3))) 'rec-run-weak 'rec-run) cpu 0 max)))))
                   ;; the kernel's OS-CODE-GONE (an SVC's or a service's, with the kernel's lock held): the range's blocks
                   ;; wait for the drop before the next run; size 0 drops every block
                   ,@(when gone
