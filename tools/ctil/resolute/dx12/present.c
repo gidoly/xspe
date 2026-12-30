@@ -2449,10 +2449,11 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 			D3D12_UNORDERED_ACCESS_VIEW_DESC nuav;
 			uint32_t u;
 			memset(&nuav, 0, sizeof nuav);
-			nuav.Format = DXGI_FORMAT_R32_TYPELESS;
+			nuav.Format = DXGI_FORMAT_UNKNOWN;
 			nuav.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
 			nuav.Buffer.NumElements = 1;
-			nuav.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
+			nuav.Buffer.StructureByteStride = 4u;
+			nuav.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_NONE;
 			for (u = 0; u < 16u; u++) {
 				ID3D12Device_CreateUnorderedAccessView(
 					P.dev, NULL, NULL, &nuav,
@@ -2498,11 +2499,12 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 			    P.dev, &hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COMMON, NULL,
 			    &IID_ID3D12Resource, (void **)&P.ssbo_buf)) && P.ssbo_buf) {
 			memset(&uav, 0, sizeof uav);
-			uav.Format = DXGI_FORMAT_R32_TYPELESS;
+			uav.Format = DXGI_FORMAT_UNKNOWN;
 			uav.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
 			uav.Buffer.FirstElement = 0;
 			uav.Buffer.NumElements = P.limits.ssbo / 4u;
-			uav.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
+			uav.Buffer.StructureByteStride = 4u;
+			uav.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_NONE;
 			ID3D12Device_CreateUnorderedAccessView(
 				P.dev, P.ssbo_buf, NULL, &uav,
 				heap_cpu_at(P.srv_heap, P.srv_inc, P.limits.images + P.limits.extra_srv + 1u));
@@ -5728,9 +5730,10 @@ static int32_t dx12p_bind_uavs(uint32_t mask, const uint32_t *img_ids, const uin
 	/* Populate u0..u7: u1 is P.ssbo_buf (when present), others are null raw buffer UAVs. */
 	for (i = 0; i < 8u; i++) {
 		memset(&uav, 0, sizeof uav);
-		uav.Format = DXGI_FORMAT_R32_TYPELESS;
+		uav.Format = DXGI_FORMAT_UNKNOWN;
 		uav.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
-		uav.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
+		uav.Buffer.StructureByteStride = 4u;
+		uav.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_NONE;
 		if (i == 1u && P.ssbo_buf) {
 			uav.Buffer.NumElements = P.limits.ssbo / 4u;
 			ID3D12Device_CreateUnorderedAccessView(
@@ -5821,6 +5824,7 @@ void CTIL_N(host_dx12p_bind_uav_u1)(uint32_t dst_off, uint32_t upload_off, uint3
 	if (P.ssbo_state != D3D12_RESOURCE_STATE_UNORDERED_ACCESS) {
 		queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 		P.ssbo_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+		flush_pending_barriers();
 	}
 	CTIL_N(dx12_cmd_unlock)();
 }
@@ -5889,6 +5893,7 @@ int32_t CTIL_N(host_dx12p_copy_ssbo)(uint32_t dst_off, uint32_t src_off, uint32_
 	if (P.ssbo_state != D3D12_RESOURCE_STATE_UNORDERED_ACCESS) {
 		queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 		P.ssbo_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+		flush_pending_barriers();
 	}
 	CTIL_N(dx12_cmd_unlock)();
 	return 1;
@@ -6131,6 +6136,7 @@ uint64_t CTIL_N(host_dx12p_ssbo_gpu_va)(uint32_t offset)
 	if (P.ssbo_state != D3D12_RESOURCE_STATE_GENERIC_READ) {
 		queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_GENERIC_READ);
 		P.ssbo_state = D3D12_RESOURCE_STATE_GENERIC_READ;
+		flush_pending_barriers();
 	}
 	CTIL_N(dx12_cmd_unlock)();
 	return ID3D12Resource_GetGPUVirtualAddress(P.ssbo_buf) + (uint64_t)offset;
@@ -6242,6 +6248,7 @@ int32_t CTIL_N(host_dx12p_copy_ssbo_to_cb)(uint32_t dst_off, uint32_t src_off, u
 		queue_transition_barrier(P.ssbo_buf, D3D12_RESOURCE_STATE_COPY_SOURCE,
 					 D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 		P.ssbo_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+		flush_pending_barriers();
 	}
 	CTIL_N(dx12_cmd_unlock)();
 	return 1;
@@ -8271,7 +8278,10 @@ uint32_t CTIL_N(host_dx12p_so_bind)(uint64_t b0, uint64_t b1, uint64_t b2, uint6
 		for (i = 0; i < 16u; i++) {
 			ID3D12Resource *res = NULL;
 			uint32_t ne = 1u;
-			if (i >= 8u && i < 12u && vas[i - 8u]) {
+			if (i == 1u && P.ssbo_buf) {
+				res = P.ssbo_buf;
+				ne = P.limits.ssbo / 4u;
+			} else if (i >= 8u && i < 12u && vas[i - 8u]) {
 				for (j = 0; j < PRESENT_SO_BUFS; j++)
 					if (P.so_bufs[j].res && P.so_bufs[j].gpu_va == vas[i - 8u]) {
 						res = P.so_bufs[j].res;

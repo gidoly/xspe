@@ -1197,7 +1197,39 @@
                                    (unless (and (= (present-stage-input-buffers p g vm) 1)
                                                 (= ssbo-va-calls 0))
                                      (error "dx12_compute_win: (17d) ssbo-active VB called ssbo-gpu-va (~D)" ssbo-va-calls))
-                                   (setq *present-dx12-ssbo-active* 0))))
+                                   (setq *present-dx12-ssbo-active* 0)))
+                               ;; (17e) deferred gfx-win-wb commit: staging graphics SSBOs with defer-wb=1 must not
+                               ;; self-flush a draw's own overlapping VB before draw execution; committing records wb.
+                               (present-frame p)
+                               (gfx-win-wb-reset)
+                               (gfx-win-reset)
+                               (gfx-win-add #xF50000 1024)
+                               (unless (= (present-dx12-stage-ssbos p #x10000000000 1 1) 1)
+                                 (error "dx12_compute_win: (17e) deferred stage-ssbos failed"))
+                               (unless (= (gfx-win-wb-count) 0)
+                                 (error "dx12_compute_win: (17e) defer-wb=1 recorded wb prematurely (~D)" (gfx-win-wb-count)))
+                               (let ((g (make-gfx)))
+                                 (setf (gfx-ref g draw kind) (gfx-code draw-kind direct)
+                                       (gfx-ref g draw count) 4
+                                       (gfx-ref g draw instances) 1
+                                       (gfx-ref g vertex-binding count) 1
+                                       (gfx-ref g vertex-binding 0 stride) 16
+                                       (gfx-ref g vertex-buffer 0 address) #xF50000
+                                       (gfx-ref g vertex-buffer 0 size) 64
+                                       (gfx-ref g vertex-attribute 0 enable) 1
+                                       (gfx-ref g vertex-attribute 0 binding) 0
+                                       (gfx-ref g vertex-attribute 0 format) fmt4
+                                       (gfx-ref g vertex-attribute 0 offset) 0)
+                                 (let ((vm (present-translate-vertex-formats g)))
+                                   (setq bfr-calls 0 *present-dx12-ssbo-active* 1)
+                                   (unless (and (= (present-stage-input-buffers p g vm) 1)
+                                                (= bfr-calls 0))
+                                     (error "dx12_compute_win: (17e) deferred wb self-flushed own VB (bfr=~D)" bfr-calls))
+                                   (setq *present-dx12-ssbo-active* 0)))
+                               (present-dx12-commit-ssbo-wb)
+                               (unless (and (= (gfx-win-wb-count) 1)
+                                            (= (gfx-win-wb-overlaps-p #xF50000 64) 1))
+                                 (error "dx12_compute_win: (17e) commit-ssbo-wb did not record wb (cnt=~D)" (gfx-win-wb-count))))
                           (setq *present-dx12-ssbo-active* 0 *dx12-restage* 0)
                           (setf (symbol-function 'present-before-flush-range) orig-bfr
                                 (symbol-function 'present-guest-get) orig-gg
