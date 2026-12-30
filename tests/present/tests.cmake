@@ -1048,6 +1048,14 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     # render target writeback to guest RAM (pitch, block-linear, BGRA, and mx-wrote invalidation)
     _present_mx_kit_test(present_mxwriteback mxwriteback ${PROJECT_SOURCE_DIR}/tests/golden/present_mxwriteback.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxwriteback)
+    # Batch 6: shared dmagrv compute DMA + 2D self-blit/cross-format/CWB-source blit (live Vulkan, 0 VUIDs)
+    add_test(NAME present_batch6_vk_gpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_clearint.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${present_t}/clearintfmt.lisp;${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT_VK};${present_t}/batch6_vk_gpu.lisp"
+            -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_batch6_gpu.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/batch6_vk_gpu -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_batch6_vk_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE SKIP_REGULAR_EXPRESSION "SKIP: ")
     # masked colour clears on UINT and SINT targets (UINT/SINT shader pair & Flat varyings)
     add_test(NAME present_clearint
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_clearint.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
@@ -1269,6 +1277,16 @@ if(WIN32)
             -DACCEPT=${XSPE_ACCEPT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_batch4_dx12_gpu
             ${xspe_lowcmp_cache} -P ${present_t}/dx12gpu.cmake)
     set_tests_properties(present_batch4_dx12_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE PROCESSORS ${XSPE_CTIL_WORKERS})
+    set(_batch6_dx12_in ${XSPE_CORE} ${present_t}/clearintfmt.lisp ${present_dx12_grv_lisp} ${present_t}/batch6_dx12_gpu.lisp)
+    list(REMOVE_DUPLICATES _batch6_dx12_in)
+    add_test(NAME present_batch6_dx12_gpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_dx12_grv_gpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} ${present_cc_launcher_arg}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+            "-DINPUT=${_batch6_dx12_in}"
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/present_batch6_gpu.out
+            -DACCEPT=${XSPE_ACCEPT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_batch6_dx12_gpu
+            ${xspe_lowcmp_cache} -P ${present_t}/dx12gpu.cmake)
+    set_tests_properties(present_batch6_dx12_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE PROCESSORS ${XSPE_CTIL_WORKERS})
     add_test(NAME present_batch7_dx12_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_dx12_grv_gpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} ${present_cc_launcher_arg}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
@@ -2035,6 +2053,19 @@ set(_vicgrv_in ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_DXIL}
     ${PROJECT_SOURCE_DIR}/src/present/vicgrv.lisp
     ${present_t}/vicgrv.lisp)
 list(REMOVE_DUPLICATES _vicgrv_in)
+set(_batch6grv_in ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_DXIL}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_DXIL} ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp ${PROJECT_SOURCE_DIR}/src/core/grvcbfold.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp
+    ${CMAKE_BINARY_DIR}/gen/grvspvpl.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp
+    ${CMAKE_CURRENT_BINARY_DIR}/grvdxilpl_exact.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/swpkg.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/dmagrv.lisp
+    ${present_t}/batch6grv.lisp)
+list(REMOVE_DUPLICATES _batch6grv_in)
 set(_vicgrv_dxilval "")
 if(TARGET dxilval)
     set(_vicgrv_dxilval $<TARGET_FILE:dxilval>)
@@ -2055,6 +2086,14 @@ add_test(NAME present_batch4grv
         "-DINPUT=${_batch4grv_in}" -P ${present_t}/batch4grv.cmake)
 set_tests_properties(present_batch4grv PROPERTIES LABELS "build:grvdxil_plans"
     PASS_REGULAR_EXPRESSION "PASS: present_batch4grv")
+add_test(NAME present_batch6grv
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+        -DSPIRV_VAL=${XSPE_SPIRV_VAL} -DDXC=${_vicgrv_dxc}
+        -DDXILVAL=${_vicgrv_dxilval} -DDXIL_DLL=${_vicgrv_dxil_dll}
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_batch6grv
+        "-DINPUT=${_batch6grv_in}" -P ${present_t}/batch6grv.cmake)
+set_tests_properties(present_batch6grv PROPERTIES LABELS "build:grvdxil_plans"
+    PASS_REGULAR_EXPRESSION "PASS: present_batch6grv")
 add_test(NAME present_vicgrv
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
         -DSPIRV_VAL=${XSPE_SPIRV_VAL} -DDXC=${_vicgrv_dxc}
