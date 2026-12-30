@@ -88,5 +88,29 @@ ok   a refused texture: its reason: (7 DATA UNITS)
 ok   no room for the data: (5 DATA)
 ok   each time again: not drawn: 5
 ok   after 4 times: 4
+ok   dirty bit #x080 set on program change: T
+ok   program address derived after #x080: 512
+ok   dirty bit #x100 set on vformat change: T
+ok   vformat divisor derived after #x100: 3
+ok   dirty bit #x200 set on index buffer change: T
+ok   index address derived after #x200: 4660
+ok   clean consecutive draw preserves program/vformat/index: (0 512 3 4660)
+ok   unchanged draw hits all shared continuations: (1 1 1 1)
+ok   TIC pool write bumps *mx-tex-pool-gen*: T
+ok   TIC pool write invalidates stage/unit-key/unit-bind: (0 0 0)
+ok   inline CB0 write bumps *mx-cb-mem-gen*: T
+ok   inline CB0 write invalidates all 4 continuations: (0 0 0 0)
+ok   CB rebind bumps *mx-cb-bind-gen*: T
+ok   CB rebind invalidates all 4 continuations: (0 0 0 0)
+ok   shader swap bumps *mx-prog-gen*: T
+ok   shader swap invalidates stage/unit-key/unit-bind: (0 0 0)
+ok   texture barrier bumps *mx-tex-barrier-gen*: T
+ok   texture barrier invalidates stage/unit-key/unit-bind: (0 0 0)
+ok   RT target change bumps *mx-rt-gen*: T
+ok   RT target change invalidates stage/unit-key/unit-bind: (0 0 0)
+ok   RT eviction bumps *mx-rt-gen*: T
+ok   RT eviction invalidates stage/unit-key/unit-bind: (0 0 0)
+ok   VK present-cbuf-match-p O(1) fast-hit when gens match: 1
+ok   VK present-cbuf-match-p misses fast-hit when *mx-cb-mem-gen* bumps: 0
 0 failed
 [exit 0]

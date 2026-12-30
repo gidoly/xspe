@@ -2313,6 +2313,8 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
            (present:present-cbuf-invalidate-range dbase dspan)
            (present:present-wpg-mark-range dbase dspan)
            (present:present-rt-tmemo-invalidate)
+           (mx-bump-rt-gen)
+           (mx-bump-rt-write-gen)
            1)))))
 
 ;;; ---- Shared Maxwell ZPASS_PIXEL_CNT occlusion query hooks (Vulkan & Direct3D 12) -----------------------
@@ -2399,4 +2401,353 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
 (defun mx-query-zpass-marks-reset ()
   "release all batched occlusion query marks"
   (present:present-query-marks-reset)
+  nil)
+
+;;; ---- shared Maxwell draw-state continuation caches (VK + DX12) --------------------------------------------------
+
+(declaim (type (simple-array (unsigned-byte 8) (5)) *mx-sc-valid*)
+         (type (simple-array (unsigned-byte 32) (5)) *mx-sc-ch* *mx-sc-entry* *mx-sc-corner* *mx-sc-sf*)
+         (type (simple-array (unsigned-byte 64) (5))
+               *mx-sc-base-key* *mx-sc-prog-gen* *mx-sc-cb-bind-gen* *mx-sc-cb-mem-gen*
+               *mx-sc-tex-pool-gen* *mx-sc-tex-barrier-gen* *mx-sc-rt-gen*
+               *mx-sc-sgen* *mx-sc-pass-key* *mx-sc-progs-gen* *mx-sc-wpg-now*
+               *mx-sc-jobs* *mx-sc-now* *mx-sc-handle* *mx-sc-mask* *mx-sc-tex-key*)
+         (type (unsigned-byte 64) *mx-sc-hits* *mx-sc-misses*))
+(defparameter *mx-sc-valid* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *mx-sc-ch* (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-sc-entry* (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-sc-corner* (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-sc-sf* (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-sc-base-key* (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sc-prog-gen* (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sc-cb-bind-gen* (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sc-cb-mem-gen* (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sc-tex-pool-gen* (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sc-tex-barrier-gen* (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sc-rt-gen* (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sc-sgen* (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sc-pass-key* (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sc-progs-gen* (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sc-wpg-now* (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sc-jobs* (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sc-now* (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sc-handle* (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sc-mask* (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sc-tex-key* (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sc-hits* 0)
+(defparameter *mx-sc-misses* 0)
+
+(defun mx-cb-mem-stamp ()
+  "Non-zero 64-bit stamp combining *MX-CB-MEM-GEN*, *MX-JOBS*, and *MX-NOW*."
+  (let ((h (wrap 64 (* (logxor #xCBF29CE484222325 *mx-cb-mem-gen*) #x100000001B3))))
+    (declare (type (unsigned-byte 64) h))
+    (setq h (wrap 64 (* (logxor h *mx-jobs*) #x100000001B3))
+          h (wrap 64 (* (logxor h *mx-now*) #x100000001B3)))
+    (if (= h 0) 1 h)))
+
+(defun mx-stage-cont-invalidate ()
+  "Invalidate all 5 per-stage program/stage-tex-key continuation entries."
+  (dotimes (i 5) (setf (aref *mx-sc-valid* i) 0))
+  nil)
+
+(defun mx-stage-cont-hit-p (slot ch base-key sgen pass-key progs-gen wpg-now)
+  "1 when stage SLOT's cached program + stage-tex-key continuation matches current state, else 0."
+  (declare (type (unsigned-byte 32) slot ch)
+           (type (unsigned-byte 64) base-key sgen pass-key progs-gen wpg-now))
+  (if (and (< slot 5)
+           (= (aref *mx-sc-valid* slot) 1)
+           (= (aref *mx-sc-ch* slot) ch)
+           (= (aref *mx-sc-base-key* slot) base-key)
+           (= (aref *mx-sc-prog-gen* slot) *mx-prog-gen*)
+           (= (aref *mx-sc-cb-bind-gen* slot) *mx-cb-bind-gen*)
+           (= (aref *mx-sc-cb-mem-gen* slot) *mx-cb-mem-gen*)
+           (= (aref *mx-sc-tex-pool-gen* slot) *mx-tex-pool-gen*)
+           (= (aref *mx-sc-tex-barrier-gen* slot) *mx-tex-barrier-gen*)
+           (= (aref *mx-sc-rt-gen* slot) *mx-rt-gen*)
+           (= (aref *mx-sc-sgen* slot) sgen)
+           (= (aref *mx-sc-pass-key* slot) pass-key)
+           (= (aref *mx-sc-progs-gen* slot) progs-gen)
+           (= (aref *mx-sc-wpg-now* slot) wpg-now)
+           (= (aref *mx-sc-jobs* slot) *mx-jobs*)
+           (= (aref *mx-sc-now* slot) *mx-now*)
+           (= (present:gfx-win-wb-count) 0))
+      (progn (setq *mx-sc-hits* (+ *mx-sc-hits* 1)) 1)
+      (progn (setq *mx-sc-misses* (+ *mx-sc-misses* 1)) 0)))
+
+(defun mx-stage-cont-commit (slot ch base-key sgen pass-key progs-gen wpg-now handle entry mask tex-key corner sf)
+  "Commit resolved program HANDLE/ENTRY/MASK/TEX-KEY/CORNER/SF for stage SLOT."
+  (declare (type (unsigned-byte 32) slot ch entry corner sf)
+           (type (unsigned-byte 64) base-key sgen pass-key progs-gen wpg-now handle mask tex-key))
+  (when (and (< slot 5) (/= handle 0) (= (present:gfx-win-wb-count) 0))
+    (setf (aref *mx-sc-valid* slot) 1
+          (aref *mx-sc-ch* slot) ch
+          (aref *mx-sc-base-key* slot) base-key
+          (aref *mx-sc-prog-gen* slot) *mx-prog-gen*
+          (aref *mx-sc-cb-bind-gen* slot) *mx-cb-bind-gen*
+          (aref *mx-sc-cb-mem-gen* slot) *mx-cb-mem-gen*
+          (aref *mx-sc-tex-pool-gen* slot) *mx-tex-pool-gen*
+          (aref *mx-sc-tex-barrier-gen* slot) *mx-tex-barrier-gen*
+          (aref *mx-sc-rt-gen* slot) *mx-rt-gen*
+          (aref *mx-sc-sgen* slot) sgen
+          (aref *mx-sc-pass-key* slot) pass-key
+          (aref *mx-sc-progs-gen* slot) progs-gen
+          (aref *mx-sc-wpg-now* slot) wpg-now
+          (aref *mx-sc-jobs* slot) *mx-jobs*
+          (aref *mx-sc-now* slot) *mx-now*
+          (aref *mx-sc-handle* slot) handle
+          (aref *mx-sc-entry* slot) entry
+          (aref *mx-sc-mask* slot) mask
+          (aref *mx-sc-tex-key* slot) tex-key
+          (aref *mx-sc-corner* slot) corner
+          (aref *mx-sc-sf* slot) sf))
+  nil)
+
+;;; ---- shared per-stage unit-key / unit-bind & CB-bind continuation state -----------------------------------------
+
+(declaim (type (simple-array (unsigned-byte 8) (2)) *mx-uk-valid*)
+         (type (simple-array (unsigned-byte 32) (2)) *mx-uk-ch* *mx-uk-entry* *mx-uk-corner* *mx-uk-uploads* *mx-uk-tev*)
+         (type (simple-array (unsigned-byte 64) (2))
+               *mx-uk-cb* *mx-uk-tnow* *mx-uk-pass-key* *mx-uk-wpg* *mx-uk-jobs* *mx-uk-now*
+               *mx-uk-prog-gen* *mx-uk-cb-bind-gen* *mx-uk-cb-mem-gen* *mx-uk-tex-pool-gen*
+               *mx-uk-tex-barrier-gen* *mx-uk-rt-gen* *mx-uk-key*)
+         (type (unsigned-byte 64) *mx-uk-hits* *mx-uk-misses*))
+(defparameter *mx-uk-valid* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *mx-uk-ch* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-uk-entry* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-uk-corner* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-uk-uploads* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-uk-tev* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-uk-cb* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-uk-tnow* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-uk-pass-key* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-uk-wpg* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-uk-jobs* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-uk-now* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-uk-prog-gen* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-uk-cb-bind-gen* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-uk-cb-mem-gen* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-uk-tex-pool-gen* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-uk-tex-barrier-gen* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-uk-rt-gen* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-uk-key* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-uk-hits* 0)
+(defparameter *mx-uk-misses* 0)
+
+(defun mx-unit-key-cont-invalidate ()
+  "Invalidate cached per-stage unit-key continuation slots."
+  (setf (aref *mx-uk-valid* 0) 0 (aref *mx-uk-valid* 1) 0)
+  nil)
+
+(defun mx-unit-key-cont-hit-p (slot ch entry corner cb uploads tnow tev pass-key wpg-now)
+  "1 when cached stage unit-key for SLOT (0=VS, 1=FS) is valid for current draw environment, else 0."
+  (declare (type (unsigned-byte 32) slot ch entry corner uploads tev)
+           (type (unsigned-byte 64) cb tnow pass-key wpg-now))
+  (if (and (< slot 2)
+           (= (aref *mx-uk-valid* slot) 1)
+           (/= cb 0)
+           (= (aref *mx-uk-ch* slot) ch)
+           (= (aref *mx-uk-entry* slot) entry)
+           (= (aref *mx-uk-corner* slot) corner)
+           (= (aref *mx-uk-cb* slot) cb)
+           (= (aref *mx-uk-uploads* slot) uploads)
+           (= (aref *mx-uk-tnow* slot) tnow)
+           (= (aref *mx-uk-tev* slot) tev)
+           (= (aref *mx-uk-pass-key* slot) pass-key)
+           (= (aref *mx-uk-wpg* slot) wpg-now)
+           (= (aref *mx-uk-jobs* slot) *mx-jobs*)
+           (= (aref *mx-uk-now* slot) *mx-now*)
+           (= (aref *mx-uk-prog-gen* slot) *mx-prog-gen*)
+           (= (aref *mx-uk-cb-bind-gen* slot) *mx-cb-bind-gen*)
+           (= (aref *mx-uk-cb-mem-gen* slot) *mx-cb-mem-gen*)
+           (= (aref *mx-uk-tex-pool-gen* slot) *mx-tex-pool-gen*)
+           (= (aref *mx-uk-tex-barrier-gen* slot) *mx-tex-barrier-gen*)
+           (= (aref *mx-uk-rt-gen* slot) *mx-rt-gen*)
+           (= (present:gfx-win-wb-count) 0))
+      (progn (setq *mx-uk-hits* (+ *mx-uk-hits* 1)) 1)
+      (progn (setq *mx-uk-misses* (+ *mx-uk-misses* 1)) 0)))
+
+(defun mx-unit-key-cont-commit (slot ch entry corner cb uploads tnow tev pass-key wpg-now key)
+  "Store cached stage unit-key KEY for SLOT when cacheable (KEY /= 0, CB /= 0, no pending compute WB)."
+  (declare (type (unsigned-byte 32) slot ch entry corner uploads tev)
+           (type (unsigned-byte 64) cb tnow pass-key wpg-now key))
+  (when (and (< slot 2) (/= key 0) (/= cb 0) (= (present:gfx-win-wb-count) 0))
+    (setf (aref *mx-uk-valid* slot) 1
+          (aref *mx-uk-ch* slot) ch
+          (aref *mx-uk-entry* slot) entry
+          (aref *mx-uk-corner* slot) corner
+          (aref *mx-uk-cb* slot) cb
+          (aref *mx-uk-uploads* slot) uploads
+          (aref *mx-uk-tnow* slot) tnow
+          (aref *mx-uk-tev* slot) tev
+          (aref *mx-uk-pass-key* slot) pass-key
+          (aref *mx-uk-wpg* slot) wpg-now
+          (aref *mx-uk-jobs* slot) *mx-jobs*
+          (aref *mx-uk-now* slot) *mx-now*
+          (aref *mx-uk-prog-gen* slot) *mx-prog-gen*
+          (aref *mx-uk-cb-bind-gen* slot) *mx-cb-bind-gen*
+          (aref *mx-uk-cb-mem-gen* slot) *mx-cb-mem-gen*
+          (aref *mx-uk-tex-pool-gen* slot) *mx-tex-pool-gen*
+          (aref *mx-uk-tex-barrier-gen* slot) *mx-tex-barrier-gen*
+          (aref *mx-uk-rt-gen* slot) *mx-rt-gen*
+          (aref *mx-uk-key* slot) key))
+  nil)
+
+;;; ---- shared CB-bind continuation state (DX12 present-draw-bind) -------------------------------------------------
+
+(declaim (type (unsigned-byte 8) *mx-cbb-valid*)
+         (type (unsigned-byte 32) *mx-cbb-ch* *mx-cbb-uploads*)
+         (type (unsigned-byte 64) *mx-cbb-cmd* *mx-cbb-bound-gen* *mx-cbb-m0* *mx-cbb-m1* *mx-cbb-m4*
+               *mx-cbb-bind-gen* *mx-cbb-mem-gen* *mx-cbb-wpg* *mx-cbb-jobs* *mx-cbb-now*
+               *mx-cbb-hits* *mx-cbb-misses*))
+(defparameter *mx-cbb-valid* 0)
+(defparameter *mx-cbb-ch* 0)
+(defparameter *mx-cbb-uploads* 0)
+(defparameter *mx-cbb-cmd* 0)
+(defparameter *mx-cbb-bound-gen* 0)
+(defparameter *mx-cbb-m0* 0)
+(defparameter *mx-cbb-m1* 0)
+(defparameter *mx-cbb-m4* 0)
+(defparameter *mx-cbb-bind-gen* 0)
+(defparameter *mx-cbb-mem-gen* 0)
+(defparameter *mx-cbb-wpg* 0)
+(defparameter *mx-cbb-jobs* 0)
+(defparameter *mx-cbb-now* 0)
+(defparameter *mx-cbb-hits* 0)
+(defparameter *mx-cbb-misses* 0)
+
+(defun mx-cb-bind-cont-invalidate ()
+  "Invalidate cached CB-bind continuation."
+  (setq *mx-cbb-valid* 0)
+  nil)
+
+(defun mx-cb-bind-cont-hit-p (ch cmd uploads bound-gen m0 m1 m4 wpg-now)
+  "1 when DX12 constant-buffer bindings are unchanged and still bound on CMD, else 0."
+  (declare (type (unsigned-byte 32) ch uploads)
+           (type (unsigned-byte 64) cmd bound-gen m0 m1 m4 wpg-now))
+  (if (and (= *mx-cbb-valid* 1)
+           (/= cmd 0)
+           (= *mx-cbb-ch* ch)
+           (= *mx-cbb-cmd* cmd)
+           (= *mx-cbb-uploads* uploads)
+           (= *mx-cbb-bound-gen* bound-gen)
+           (= *mx-cbb-m0* m0)
+           (= *mx-cbb-m1* m1)
+           (= *mx-cbb-m4* m4)
+           (= *mx-cbb-bind-gen* *mx-cb-bind-gen*)
+           (= *mx-cbb-mem-gen* *mx-cb-mem-gen*)
+           (= *mx-cbb-wpg* wpg-now)
+           (= *mx-cbb-jobs* *mx-jobs*)
+           (= *mx-cbb-now* *mx-now*)
+           (= (present:gfx-win-wb-count) 0))
+      (progn (setq *mx-cbb-hits* (+ *mx-cbb-hits* 1)) 1)
+      (progn (setq *mx-cbb-misses* (+ *mx-cbb-misses* 1)) 0)))
+
+(defun mx-cb-bind-cont-commit (ch cmd uploads bound-gen m0 m1 m4 wpg-now)
+  "Commit CB-bind continuation when CMD /= 0 and no pending compute writebacks."
+  (declare (type (unsigned-byte 32) ch uploads)
+           (type (unsigned-byte 64) cmd bound-gen m0 m1 m4 wpg-now))
+  (if (and (/= cmd 0) (= (present:gfx-win-wb-count) 0))
+      (setq *mx-cbb-valid* 1 *mx-cbb-ch* ch *mx-cbb-cmd* cmd *mx-cbb-uploads* uploads
+            *mx-cbb-bound-gen* bound-gen *mx-cbb-m0* m0 *mx-cbb-m1* m1 *mx-cbb-m4* m4
+            *mx-cbb-bind-gen* *mx-cb-bind-gen* *mx-cbb-mem-gen* *mx-cb-mem-gen*
+            *mx-cbb-wpg* wpg-now *mx-cbb-jobs* *mx-jobs* *mx-cbb-now* *mx-now*)
+      (setq *mx-cbb-valid* 0))
+  nil)
+
+;;; ---- shared DX12 unit-bind continuation state -------------------------------------------------------------------
+
+(declaim (type (unsigned-byte 8) *mx-ub-valid*)
+         (type (unsigned-byte 32) *mx-ub-ch* *mx-ub-uploads* *mx-ub-tev* *mx-ub-e0* *mx-ub-e1* *mx-ub-e4* *mx-ub-pin-count*)
+         (type (unsigned-byte 64) *mx-ub-cmd* *mx-ub-sgen* *mx-ub-pass-key* *mx-ub-tnow* *mx-ub-pgen*
+               *mx-ub-ugen* *mx-ub-wpg* *mx-ub-jobs* *mx-ub-now* *mx-ub-snap-used*
+               *mx-ub-prog-gen* *mx-ub-cb-bind-gen* *mx-ub-cb-mem-gen* *mx-ub-tex-pool-gen*
+               *mx-ub-tex-barrier-gen* *mx-ub-rt-gen* *mx-ub-hits* *mx-ub-misses*)
+         (type (simple-array (unsigned-byte 32) (32)) *mx-ub-pins*))
+(defparameter *mx-ub-valid* 0)
+(defparameter *mx-ub-ch* 0)
+(defparameter *mx-ub-uploads* 0)
+(defparameter *mx-ub-tev* 0)
+(defparameter *mx-ub-e0* 0)
+(defparameter *mx-ub-e1* 0)
+(defparameter *mx-ub-e4* 0)
+(defparameter *mx-ub-pin-count* 0)
+(defparameter *mx-ub-cmd* 0)
+(defparameter *mx-ub-sgen* 0)
+(defparameter *mx-ub-pass-key* 0)
+(defparameter *mx-ub-tnow* 0)
+(defparameter *mx-ub-pgen* 0)
+(defparameter *mx-ub-ugen* 0)
+(defparameter *mx-ub-wpg* 0)
+(defparameter *mx-ub-jobs* 0)
+(defparameter *mx-ub-now* 0)
+(defparameter *mx-ub-snap-used* 0)
+(defparameter *mx-ub-prog-gen* 0)
+(defparameter *mx-ub-cb-bind-gen* 0)
+(defparameter *mx-ub-cb-mem-gen* 0)
+(defparameter *mx-ub-tex-pool-gen* 0)
+(defparameter *mx-ub-tex-barrier-gen* 0)
+(defparameter *mx-ub-rt-gen* 0)
+(defparameter *mx-ub-hits* 0)
+(defparameter *mx-ub-misses* 0)
+(defparameter *mx-ub-pins* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun mx-unit-bind-cont-invalidate ()
+  "Invalidate cached DX12 unit-bind continuation."
+  (setq *mx-ub-valid* 0 *mx-ub-pin-count* 0)
+  nil)
+
+(defun mx-unit-bind-cont-hit-p (ch cmd uploads sgen pass-key tnow tev pgen ugen e0 e1 e4 wpg-now uav-mask)
+  "1 when DX12 texture-unit bindings match current draw environment and UAV-MASK == 0, else 0."
+  (declare (type (unsigned-byte 32) ch uploads tev e0 e1 e4 uav-mask)
+           (type (unsigned-byte 64) cmd sgen pass-key tnow pgen ugen wpg-now))
+  (if (and (= *mx-ub-valid* 1)
+           (/= cmd 0)
+           (= uav-mask 0)
+           (= *mx-ub-ch* ch)
+           (= *mx-ub-cmd* cmd)
+           (= *mx-ub-uploads* uploads)
+           (= *mx-ub-sgen* sgen)
+           (= *mx-ub-pass-key* pass-key)
+           (= *mx-ub-tnow* tnow)
+           (= *mx-ub-tev* tev)
+           (= *mx-ub-pgen* pgen)
+           (= *mx-ub-ugen* ugen)
+           (= *mx-ub-e0* e0)
+           (= *mx-ub-e1* e1)
+           (= *mx-ub-e4* e4)
+           (= *mx-ub-wpg* wpg-now)
+           (= *mx-ub-jobs* *mx-jobs*)
+           (= *mx-ub-now* *mx-now*)
+           (= *mx-ub-prog-gen* *mx-prog-gen*)
+           (= *mx-ub-cb-bind-gen* *mx-cb-bind-gen*)
+           (= *mx-ub-cb-mem-gen* *mx-cb-mem-gen*)
+           (= *mx-ub-tex-pool-gen* *mx-tex-pool-gen*)
+           (= *mx-ub-tex-barrier-gen* *mx-tex-barrier-gen*)
+           (= *mx-ub-rt-gen* *mx-rt-gen*)
+           (= (present:gfx-win-wb-count) 0))
+      (progn (setq *mx-ub-hits* (+ *mx-ub-hits* 1)) 1)
+      (progn (setq *mx-ub-misses* (+ *mx-ub-misses* 1)) 0)))
+
+(defun mx-unit-bind-cont-commit (ch cmd uploads sgen pass-key tnow tev pgen ugen e0 e1 e4 wpg-now snap-used pin-count)
+  "Commit DX12 unit-bind continuation when CMD /= 0 and no pending compute writebacks."
+  (declare (type (unsigned-byte 32) ch uploads tev e0 e1 e4 pin-count)
+           (type (unsigned-byte 64) cmd sgen pass-key tnow pgen ugen wpg-now snap-used))
+  (if (and (/= cmd 0) (= (present:gfx-win-wb-count) 0))
+      (setq *mx-ub-valid* 1 *mx-ub-ch* ch *mx-ub-cmd* cmd *mx-ub-uploads* uploads
+            *mx-ub-sgen* sgen *mx-ub-pass-key* pass-key *mx-ub-tnow* tnow *mx-ub-tev* tev
+            *mx-ub-pgen* pgen *mx-ub-ugen* ugen *mx-ub-e0* e0 *mx-ub-e1* e1 *mx-ub-e4* e4
+            *mx-ub-wpg* wpg-now *mx-ub-jobs* *mx-jobs* *mx-ub-now* *mx-now*
+            *mx-ub-snap-used* snap-used *mx-ub-pin-count* pin-count
+            *mx-ub-prog-gen* *mx-prog-gen* *mx-ub-cb-bind-gen* *mx-cb-bind-gen*
+            *mx-ub-cb-mem-gen* *mx-cb-mem-gen* *mx-ub-tex-pool-gen* *mx-tex-pool-gen*
+            *mx-ub-tex-barrier-gen* *mx-tex-barrier-gen* *mx-ub-rt-gen* *mx-rt-gen*)
+      (setq *mx-ub-valid* 0 *mx-ub-pin-count* 0))
+  nil)
+
+(defun mx-cont-invalidate-all ()
+  "Invalidate all shared Maxwell draw-state continuation caches."
+  (mx-stage-cont-invalidate)
+  (mx-unit-key-cont-invalidate)
+  (mx-cb-bind-cont-invalidate)
+  (mx-unit-bind-cont-invalidate)
   nil)

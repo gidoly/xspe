@@ -84,7 +84,50 @@
       (multiple-value-bind (why img) (present-draw p g 0 0)
         (check "mid-unit flush re-binds pipeline and completes draw"
                (list why img *test-units-calls* *test-bind-calls* (- (pr-draws p) d0))
-               '(1 0 1 1 1)))))
+               '(1 0 1 1 1))))
+    ;; 5. DX12 pr-kept-* PSO continuation + invalidation + units-gen / cbuf-bound-gen soundness
+    (let ((g (make-test-draw-gfx 0 0 0)))
+      (present-pso-dirty-hint-set 1)
+      (let ((pso1 (present-pipeline g))
+            (h0 (pr-kept-hits p)))
+        (declare (type u64 pso1 h0))
+        (check "initial present-pipeline populates pr-kept-valid"
+               (list (/= pso1 0) (pr-kept-valid p) (= (pr-kept-pso p) pso1))
+               '(t 1 t))
+        (present-pso-dirty-hint-set 0)
+        (let ((pso2 (present-pipeline g)))
+          (declare (type u64 pso2))
+          (check "clean pso-dirty-hint hits pr-kept-* continuation"
+                 (list (= pso2 pso1) (> (pr-kept-hits p) h0))
+                 '(t t)))
+        ;; Flush invalidates pr-kept-valid, bumps units-gen and cbuf-bound-gen
+        (let ((ug0 (present-dx12-units-gen))
+              (bg0 (present-dx12-cbuf-bound-gen)))
+          (present-flush p)
+          (check "present-flush invalidates pr-kept-valid and bumps units-gen + cbuf-bound-gen"
+                 (list (pr-kept-valid p) (> (present-dx12-units-gen) ug0) (> (present-dx12-cbuf-bound-gen) bg0))
+                 '(0 t t)))
+        (present-frame p)
+        (present-pso-dirty-hint-reset))
+      ;; present-units-reset, present-srvs-drop, and present-dx12-snap-invalidate bump units-gen
+      (let ((ug1 (present-dx12-units-gen)))
+        (present-units-reset)
+        (check "present-units-reset bumps units-gen" (> (present-dx12-units-gen) ug1) t))
+      (let ((ug2 (present-dx12-units-gen)))
+        (present-srvs-drop 1)
+        (check "present-srvs-drop bumps units-gen" (> (present-dx12-units-gen) ug2) t))
+      (let ((ug3 (present-dx12-units-gen)))
+        (present-dx12-snap-invalidate 1)
+        (check "present-dx12-snap-invalidate bumps units-gen" (> (present-dx12-units-gen) ug3) t))
+      ;; present-bind-units elides redundant host-dx12p-bind-textures on same cmd when unchanged
+      (present-unit-bind 0 513 1)
+      (present-dx12-trace-reset t)
+      (present-bind-units)
+      (let ((n1 (count-if (lambda (e) (and (consp e) (equal (car e) "bind-textures"))) *present-dx12-trace*)))
+        (present-bind-units)
+        (let ((n2 (count-if (lambda (e) (and (consp e) (equal (car e) "bind-textures"))) *present-dx12-trace*)))
+          (check "present-bind-units skips redundant bind-textures on unchanged units"
+                 (list n1 n2) '(1 1))))))
   (present-close))
 
 (run-dx12-skip-units-test)

@@ -148,6 +148,7 @@
             (aref (pr-shader-len p) i) 0
             (aref (pr-shader-owned p) i) 0)))
   (present-failed-pso-drop-shader mod)
+  (setf (pr-kept-valid p) 0)
   (present-retire-shader-with p mod present-drain-retired))
 
 (defun present-register-shader (ptr len &optional (owned t))
@@ -277,6 +278,7 @@
   (staged-draw (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (512)))
   (bound-cmd 0 :type u64)
+  (bound-gen 1 :type u64)
   (bound-valid (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (32)))
   (bound-off (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -293,10 +295,19 @@
 (defun present-cbuf-reset-bound ()
   "Clear cached root-slot CBV bindings (required whenever cmd list or root signature changes)."
   (let ((cc *present-cbufcache*))
-    (setf (pcb-bound-cmd cc) 0)
+    (setf (pcb-bound-cmd cc) 0
+          (pcb-bound-gen cc) (wrap 64 (+ (pcb-bound-gen cc) 1)))
     (dotimes (i 32)
       (setf (aref (pcb-bound-valid cc) i) 0)))
+  (let ((c *present-units*))
+    (setf (pu-bound-valid c) 0
+          (pu-bound-cmd c) 0
+          (pu-bound-mask c) 0))
   nil)
+
+(defun present-dx12-cbuf-bound-gen ()
+  "Monotonic generation bumped whenever DX12 graphics root CBV bindings are reset."
+  (pcb-bound-gen *present-cbufcache*))
 
 (defun present-cbuf-invalidate ()
   "Invalidate all cached staged constant-buffer entries and root-slot bindings in *PRESENT-CBUFCACHE*."
@@ -475,7 +486,8 @@
               (aref (pr-shader-len p) i) 0
               (aref (pr-shader-owned p) i) 0))
       (setf (pr-shader-count p) 0 (pr-shader-next p) 0)
-      (setf (pr-pipeline p) 0 (pr-pipe-count p) 0 (pr-pipe-next p) 0)
+      (setf (pr-pipeline p) 0 (pr-pipe-count p) 0 (pr-pipe-next p) 0
+            (pr-kept-valid p) 0 (pr-kept-pso p) 0)
       (present-pipe-ht-reset p)
       (present-failed-pso-clear)
       (when (/= (pr-pic-image p) 0)
@@ -545,9 +557,11 @@
   (declare (type present p))
   (setf (pr-cmd p) 0
         (pr-pipeline p) 0
+        (pr-kept-valid p) 0
         (pr-slot p) (logand (mod (+ (pr-slot p) 1) (max 1 (host-dx12p-in-flight))) #xFF))
   (present-invalidate-dyn-state p)
   (present-cbuf-reset-bound)
+  (present-dx12-bump-units-gen)
   (present-pass-targets-invalidate)
   (present-rt-tmemo-invalidate)
   nil)
@@ -2488,6 +2502,8 @@
        (unit-srvs (make-array ,+present-tex-units+ :element-type 'u32 :initial-element 0) :type (simple-array u32 (,+present-tex-units+)))
        (unit-smps (make-array ,+present-tex-units+ :element-type 'u32 :initial-element 0) :type (simple-array u32 (,+present-tex-units+)))
        (unit-mask 0 :type u32)
+       (units-gen 1 :type u64)
+       (bound-valid 0 :type u1)
        (bound-cmd 0 :type u64)
        (bound-mask 0 :type u32)
        (bound-srvs (make-array ,+present-tex-units+ :element-type 'u32 :initial-element 0) :type (simple-array u32 (,+present-tex-units+)))
@@ -2510,6 +2526,19 @@
 (define-present-units-struct)
 (declaim (type present-units *present-units*))
 (defparameter *present-units* (make-present-units))
+
+(defun present-dx12-units-gen ()
+  "Monotonic generation bumped whenever DX12 SRV/sampler/snapshot/unit state is invalidated."
+  (pu-units-gen *present-units*))
+
+(defun present-dx12-bump-units-gen ()
+  "Bump DX12 unit generation and clear cached bound-unit table validity."
+  (let ((c *present-units*))
+    (setf (pu-units-gen c) (wrap 64 (+ (pu-units-gen c) 1))
+          (pu-bound-valid c) 0
+          (pu-bound-cmd c) 0
+          (pu-bound-mask c) 0))
+  nil)
 (declaim (type (simple-array u32 (7)) *present-dx12-geom-buf*))
 (defparameter *present-dx12-geom-buf* (make-array 7 :element-type 'u32 :initial-element 0))
 (declaim (type u64 *present-uav-snap-epoch*))
@@ -2647,6 +2676,7 @@
     (gfx-zero-table i +present-tex-units+ ((aref (pu-unit-srvs c) i) (aref (pu-unit-smps c) i))))
   (present-dx12-snaps-close)
   (present-dx12-null-reset)
+  (present-dx12-bump-units-gen)
   (present-tmemo-invalidate)
   (present-units-bind-invalidate)
   nil)
@@ -2807,7 +2837,7 @@
         (setf (aref (pu-srv-id c) i) 0 (aref (pu-srv-image c) i) 0 (aref (pu-srv-key c) i) 0
               (aref (pu-srv-fmt c) i) 0 (aref (pu-srv-vtype c) i) 0
               (aref (pu-srv-map c) i) 0 (aref (pu-srv-levels c) i) 0))))
-  (present-units-bind-invalidate)
+  (present-dx12-bump-units-gen)
   (present-tmemo-invalidate)
   (present-units-bind-invalidate)
   nil)
@@ -2839,6 +2869,7 @@
           (pu-srv-ht-remove c slot (aref (pu-srv-image c) slot) (aref (pu-srv-key c) slot))
           (host-dx12p-srv-free (aref (pu-srv-id c) slot))
           ;; its number is the next view's: who remembers it would sample another texture
+          (present-dx12-bump-units-gen)
           (present-tmemo-invalidate)
           (present-units-bind-invalidate))
         (setf (aref (pu-srv-image c) slot) image (aref (pu-srv-key c) slot) key (aref (pu-srv-id c) slot) id
@@ -2881,6 +2912,7 @@
           (unless (= (aref (pu-smp-id c) slot) 0)
             (pu-smp-ht-remove c slot (aref (pu-smp-key c) slot))
             (host-dx12p-sampler-free (aref (pu-smp-id c) slot))
+            (present-dx12-bump-units-gen)
             (present-tmemo-invalidate)
             (present-units-bind-invalidate))
           (setf (aref (pu-smp-key c) slot) key (aref (pu-smp-id c) slot) id
@@ -3773,11 +3805,15 @@
           (when (and (/= tm 0) (/= sm 0))
             (present-dx12-snap-used-reset)
             (when (= (present-uav-srv-resolve sm) 0)
-              (setf (pr-pipeline p) 0)
+              (setf (pr-pipeline p) 0 (pr-kept-valid p) 0)
+              (present-cbuf-reset-bound)
+              (present-dx12-bump-units-gen)
               (return-from present-compute-dispatch 0)))
           (host-dx12p-cs-bind-textures tm (pu-unit-srvs c) (pu-unit-smps c))
           (when (and (/= sm 0) (= (host-dx12p-cs-bind-uavs sm *present-cs-uav-imgs* *present-cs-uav-dims*) 0))
-            (setf (pr-pipeline p) 0)
+            (setf (pr-pipeline p) 0 (pr-kept-valid p) 0)
+            (present-cbuf-reset-bound)
+            (present-dx12-bump-units-gen)
             (return-from present-compute-dispatch 0)))
         (host-dx12-cmd-dispatch cmd gx gy gz)
         (when (or (/= sto-mask 0) (/= sto-written 0) (and (/= has-ssbo 0) (/= (present-dx12-barrier-mask 0 0 1) 0)))
@@ -3787,7 +3823,9 @@
             (when (logbitp s sto-mask)
               (present-dx12-snap-invalidate (aref *present-cs-uav-imgs* s))))
           (present-rt-tmemo-invalidate))
-        (setf (pr-pipeline p) 0)
+        (setf (pr-pipeline p) 0 (pr-kept-valid p) 0)
+        (present-cbuf-reset-bound)
+        (present-dx12-bump-units-gen)
         (maybe-prof-dispatch)
         (gfx-win-wb-note-dispatch (if (and (/= has-ssbo 0) (/= win-written 0)) 1 0))
         1))))
@@ -3814,7 +3852,7 @@
   (when (or (= (pr-open p) 0) (= (pr-pass-open p) 0) (= pso 0) (= gx 0) (= gy 0) (= gz 0))
     (return-from present-draw-mesh-tasks 0))
   (host-dx12p-dispatch-mesh pso gx gy gz)
-  (setf (pr-pipeline p) 0)
+  (setf (pr-pipeline p) 0 (pr-kept-valid p) 0)
   1)
 
 (defun present-unit-bind (u srv smp)
@@ -3823,13 +3861,15 @@
   (when (< u +present-tex-units+)
     (let ((c *present-units*))
       (setf (aref (pu-unit-srvs c) u) srv (aref (pu-unit-smps c) u) smp
+            (pu-bound-valid c) 0
             (pu-unit-mask c) (if (= srv 0) (logand (pu-unit-mask c) (lognot (ash 1 u))) (logior (pu-unit-mask c) (ash 1 u))))))
   nil)
 
 (defun present-units-bind-invalidate ()
   "Invalidate cached graphics texture-unit root bindings so the next draw re-emits host-dx12p-bind-textures."
   (let ((c *present-units*))
-    (setf (pu-bound-cmd c) 0
+    (setf (pu-bound-valid c) 0
+          (pu-bound-cmd c) 0
           (pu-bound-mask c) 0))
   nil)
 
@@ -3844,9 +3884,10 @@
              (smps (pu-unit-smps c))
              (bsrvs (pu-bound-srvs c))
              (bsmps (pu-bound-smps c))
-             (same (if (and (/= cmd 0) (= cmd (pu-bound-cmd c)) (= mask (pu-bound-mask c))) 1 0)))
+             (fast-same (and (= (pu-bound-valid c) 1) (/= cmd 0) (= cmd (pu-bound-cmd c)) (= mask (pu-bound-mask c))))
+             (same (if (or fast-same (and (/= cmd 0) (= cmd (pu-bound-cmd c)) (= mask (pu-bound-mask c)))) 1 0)))
         (declare (type u64 cmd) (type u8 same))
-        (when (= same 1)
+        (when (and (= same 1) (not fast-same))
           (let ((m mask) (u 0))
             (declare (type u32 m u))
             (loop while (/= m 0) do
@@ -3856,17 +3897,20 @@
                   (setq same 0)
                   (return)))
               (setq m (ash m -1) u (+ u 1)))))
-        (when (= same 0)
-          (host-dx12p-bind-textures mask srvs smps)
-          (let ((m mask) (u 0))
-            (declare (type u32 m u))
-            (loop while (/= m 0) do
-              (when (/= (logand m 1) 0)
-                (setf (aref bsrvs u) (aref srvs u)
-                      (aref bsmps u) (aref smps u)))
-              (setq m (ash m -1) u (+ u 1))))
-          (setf (pu-bound-cmd c) cmd
-                (pu-bound-mask c) mask)))))
+        (if (= same 1)
+            (setf (pu-bound-valid c) 1)
+            (progn
+              (host-dx12p-bind-textures mask srvs smps)
+              (let ((m mask) (u 0))
+                (declare (type u32 m u))
+                (loop while (/= m 0) do
+                  (when (/= (logand m 1) 0)
+                    (setf (aref bsrvs u) (aref srvs u)
+                          (aref bsmps u) (aref smps u)))
+                  (setq m (ash m -1) u (+ u 1))))
+              (setf (pu-bound-cmd c) cmd
+                    (pu-bound-mask c) mask
+                    (pu-bound-valid c) (if (/= cmd 0) 1 0)))))))
   nil)
 
 (defun present-dx12-snaps-reset ()
@@ -3964,7 +4008,8 @@
                      (aref (pu-snap-gen c) i) 0))
               ((or (> (aref (pu-snap-layers c) i) 1)
                    (> (aref (pu-snap-levels c) i) 1))
-               (setf (aref (pu-snap-gen c) i) 0))))))
+               (setf (aref (pu-snap-gen c) i) 0)))))
+    (present-dx12-bump-units-gen))
   nil)
 
 (defun present-dx12-uav-snapshot (img &optional (epoch 0))
@@ -4024,6 +4069,7 @@
                           (declare (type u32 new-sv))
                           (when (= new-sv 0) (return-from present-uav-srv-resolve 0))
                           (setf (aref (pu-unit-srvs c) u) new-sv)
+                          (present-dx12-bump-units-gen)
                           (present-units-bind-invalidate))))))))))))
     1))
 
@@ -4065,7 +4111,9 @@
 
 (defun present-units-unbind ()
   "every texture unit of the next draw unbound"
-  (setf (pu-unit-mask *present-units*) 0)
+  (let ((c *present-units*))
+    (setf (pu-unit-mask c) 0
+          (pu-bound-valid c) 0))
   nil)
 
 ;;; ---- a texture's upload: its levels' texels staged in batches and copied into its image ------------------------
@@ -4915,6 +4963,37 @@
           (setq h (wrap 64 (* (logxor h (the u64 sc)) #x100000001B3))))))
     h))
 
+(declaim (type u32 *present-pso-dirty-hint*))
+(defparameter *present-pso-dirty-hint* 1)
+
+(defun present-pso-dirty-hint-set (dirty)
+  "Inform DX12 PRESENT-PIPELINE whether PSO-relevant draw state changed since the last draw (0=clean)."
+  (declare (type u32 dirty))
+  (setq *present-pso-dirty-hint* dirty)
+  nil)
+
+(defun present-pso-dirty-hint-reset ()
+  "Reset DX12 PSO dirty hint to conservative dirty (1)."
+  (setq *present-pso-dirty-hint* 1)
+  nil)
+
+(defun present-pso-dirty-hint-get ()
+  *present-pso-dirty-hint*)
+
+(defun dx12-pass-rt-fmt-key (g)
+  "Compact 64-bit key over pass RT count/formats, depth format, topology, raster-discard, and stream-out enable."
+  (declare (type core:gfx g))
+  (let* ((n (min 8 (gfx-ref g color-target count)))
+         (h (logior (the u64 n)
+                    (ash (the u64 (gfx-ref g depth-target format)) 8)
+                    (ash (the u64 (gfx-primitive-topology g)) 24)
+                    (ash (the u64 (gfx-ref g raster discard)) 32)
+                    (ash (the u64 (gfx-ref g stream-out enable)) 33))))
+    (declare (type u32 n) (type u64 h))
+    (dotimes (i n)
+      (setq h (wrap 64 (* (logxor h (the u64 (gfx-ref g color-target i format))) #x100000001B3))))
+    h))
+
 (defun present-pipeline (g)
   "Ensure shaders in G and bind a cached D3D12 graphics PSO matching G."
   (declare (type core:gfx g))
@@ -4939,95 +5018,122 @@
         (setf (gfx-ref g program 0 identity) (pr-vs-ptr p)))
       (when (and (not ps-none) (= (gfx-ref g program 1 identity) 0))
         (setf (gfx-ref g program 1 identity) (pr-ps-ptr p)))
-      (let* ((key (dx12-pipeline-key g))
-             (pso (present-pipeline-find p key)))
-        (declare (type (unsigned-byte 64) key pso))
-        (when (= pso 0)
-          (when (present-failed-pso-p key)
-            (present-skip p 4)
-            (return-from present-pipeline 0))
-          (unless (present-pipeline-room-p p)
-            (present-skip p 4)
-            (return-from present-pipeline 0))
-          (let ((vs-sz (present-shader-size p (gfx-ref g program 0 identity)))
-                (hs-sz (let ((hp (gfx-ref g program (gfx-code shade-stage tess-control) identity)))
-                         (if (/= hp 0) (present-shader-size p hp) 0)))
-                (ds-sz (let ((dp (gfx-ref g program (gfx-code shade-stage tess-eval) identity)))
-                         (if (/= dp 0) (present-shader-size p dp) 0)))
-                (gs-sz (let ((gp (gfx-ref g program (gfx-code shade-stage geometry) identity)))
-                         (if (/= gp 0) (present-shader-size p gp) 0)))
-                (saved-ps (gfx-ref g program 1 identity))
-                (saved-rt (gfx-ref g color-target count))
-                (saved-dfmt (gfx-ref g depth-target format))
-                (saved-dtest (gfx-ref g depth test))
-                (saved-dwrite (gfx-ref g depth write))
-                (saved-stest (gfx-ref g stencil test))
-                (saved-wmasks 0)
-                (ps-sz 0)
-                (saved-samples (gfx-multisample-samples g))
-                (saved-db-en (gfx-depth-bias-enable g))
-                (saved-restart (gfx-primitive-restart g)))
-            (declare (type u32 vs-sz hs-sz ds-sz gs-sz ps-sz saved-dfmt saved-wmasks) (type u64 saved-ps)
-                     (type u8 saved-rt saved-dtest saved-dwrite saved-stest saved-samples saved-db-en saved-restart))
-            (unless ps-none
-              (setq ps-sz (present-shader-size p saved-ps)))
-            (when (= vs-sz 0)
+      (let* ((cur-vs (gfx-ref g program 0 identity))
+             (cur-ps (gfx-ref g program 1 identity))
+             (cur-hs (gfx-ref g program (gfx-code shade-stage tess-control) identity))
+             (cur-ds (gfx-ref g program (gfx-code shade-stage tess-eval) identity))
+             (cur-gs (gfx-ref g program (gfx-code shade-stage geometry) identity))
+             (rt-key (dx12-pass-rt-fmt-key g)))
+        (declare (type u64 cur-vs cur-ps cur-hs cur-ds cur-gs rt-key))
+        ;; Single-entry PSO continuation fast-hit: when pipeline dirty bits are 0 and shaders + RT formats match,
+        ;; skip dx12-pipeline-key hashing and present-pipeline-find hash-table lookup entirely.
+        (when (and (= *present-pso-dirty-hint* 0)
+                   (= (pr-kept-valid p) 1)
+                   (= (pr-kept-cmd p) cmd)
+                   (= (pr-kept-pso p) (pr-pipeline p))
+                   (/= (pr-kept-pso p) 0)
+                   (= (pr-kept-vs p) cur-vs) (= (pr-kept-ps p) cur-ps)
+                   (= (pr-kept-hs p) cur-hs) (= (pr-kept-ds p) cur-ds) (= (pr-kept-gs p) cur-gs)
+                   (= (pr-kept-rt-key p) rt-key))
+          (setf (pr-kept-hits p) (+ (pr-kept-hits p) 1))
+          (return-from present-pipeline (pr-kept-pso p)))
+        (let* ((key (dx12-pipeline-key g))
+               (pso (if (and (= (pr-kept-valid p) 1)
+                             (= (pr-kept-key p) key)
+                             (/= (pr-kept-pso p) 0)
+                             (= (pr-kept-vs p) cur-vs) (= (pr-kept-ps p) cur-ps)
+                             (= (pr-kept-hs p) cur-hs) (= (pr-kept-ds p) cur-ds) (= (pr-kept-gs p) cur-gs))
+                        (progn
+                          (setf (pr-kept-hits p) (+ (pr-kept-hits p) 1))
+                          (pr-kept-pso p))
+                        (present-pipeline-find p key))))
+          (declare (type (unsigned-byte 64) key pso))
+          (when (= pso 0)
+            (when (present-failed-pso-p key)
               (present-skip p 4)
               (return-from present-pipeline 0))
-            (when ps-only-none
-              (setf (gfx-ref g program 1 identity) 0
-                    (gfx-ref g color-target count) 0
-                    (gfx-ref g depth-target format) 0
-                    (gfx-ref g depth test) 0
-                    (gfx-ref g depth write) 0
-                    (gfx-ref g stencil test) 0))
-            (when depth-no-ps
-              (dotimes (i 8)
-                (setq saved-wmasks (logior saved-wmasks (ash (logand (gfx-ref g blend i write-mask) #xF) (* i 4))))
-                (setf (gfx-ref g blend i write-mask) 0)))
-            (setf (gfx-multisample-samples g) 1)
-            (when (/= (present-cap-dynamic-depth-bias) 0)
-              (setf (gfx-depth-bias-enable g) 0))
-            (when (/= (present-cap-dynamic-strip-cut) 0)
-              (setf (gfx-primitive-restart g) 0))
-            (setq pso (dx12-emit-graphics-pipeline ar (pr-device p) (pr-root-sig p) g vs-sz ps-sz hs-sz ds-sz gs-sz))
-            (dx12a-reset ar)
-            (when depth-no-ps
-              (dotimes (i 8)
-                (setf (gfx-ref g blend i write-mask) (logand (ash saved-wmasks (- (* i 4))) #xF))))
-            (setf (gfx-multisample-samples g) saved-samples
-                  (gfx-depth-bias-enable g) saved-db-en
-                  (gfx-primitive-restart g) saved-restart
-                  (gfx-ref g program 1 identity) saved-ps
-                  (gfx-ref g color-target count) saved-rt
-                  (gfx-ref g depth-target format) saved-dfmt
-                  (gfx-ref g depth test) saved-dtest
-                  (gfx-ref g depth write) saved-dwrite
-                  (gfx-ref g stencil test) saved-stest))
-        (when (= pso 0)
-          (present-failed-pso-add key
-                                  (gfx-ref g program 0 identity)
-                                  (gfx-ref g program 1 identity)
-                                  (gfx-ref g program (gfx-code shade-stage tess-control) identity)
-                                  (gfx-ref g program (gfx-code shade-stage tess-eval) identity)
-                                  (gfx-ref g program (gfx-code shade-stage geometry) identity))
-          (present-skip p 4)
-          (return-from present-pipeline 0))
-        (present-pipeline-store p key pso
-                                (gfx-ref g program 0 identity)
-                                (gfx-ref g program 1 identity)
-                                (gfx-ref g program (gfx-code shade-stage tess-control) identity)
-                                (gfx-ref g program (gfx-code shade-stage tess-eval) identity)
-                                (gfx-ref g program (gfx-code shade-stage geometry) identity)))
-      (unless (= pso (pr-pipeline p))
-        (setf (pr-pipeline p) pso
-              (pr-dyn-dbias-valid p) 0
-              (pr-dyn-strip-cut-valid p) 0)
-        (present-cbuf-reset-bound)
-        (present-units-bind-invalidate)
-        (host-dx12-cmd-set-graphics-root-signature cmd (pr-root-sig p))
-        (host-dx12-cmd-set-pipeline-state cmd pso))
-      pso))))
+            (unless (present-pipeline-room-p p)
+              (present-skip p 4)
+              (return-from present-pipeline 0))
+            (let ((vs-sz (present-shader-size p (gfx-ref g program 0 identity)))
+                  (hs-sz (let ((hp (gfx-ref g program (gfx-code shade-stage tess-control) identity)))
+                           (if (/= hp 0) (present-shader-size p hp) 0)))
+                  (ds-sz (let ((dp (gfx-ref g program (gfx-code shade-stage tess-eval) identity)))
+                           (if (/= dp 0) (present-shader-size p dp) 0)))
+                  (gs-sz (let ((gp (gfx-ref g program (gfx-code shade-stage geometry) identity)))
+                           (if (/= gp 0) (present-shader-size p gp) 0)))
+                  (saved-ps (gfx-ref g program 1 identity))
+                  (saved-rt (gfx-ref g color-target count))
+                  (saved-dfmt (gfx-ref g depth-target format))
+                  (saved-dtest (gfx-ref g depth test))
+                  (saved-dwrite (gfx-ref g depth write))
+                  (saved-stest (gfx-ref g stencil test))
+                  (saved-wmasks 0)
+                  (ps-sz 0)
+                  (saved-samples (gfx-multisample-samples g))
+                  (saved-db-en (gfx-depth-bias-enable g))
+                  (saved-restart (gfx-primitive-restart g)))
+              (declare (type u32 vs-sz hs-sz ds-sz gs-sz ps-sz saved-dfmt saved-wmasks) (type u64 saved-ps)
+                       (type u8 saved-rt saved-dtest saved-dwrite saved-stest saved-samples saved-db-en saved-restart))
+              (unless ps-none
+                (setq ps-sz (present-shader-size p saved-ps)))
+              (when (= vs-sz 0)
+                (present-skip p 4)
+                (return-from present-pipeline 0))
+              (when ps-only-none
+                (setf (gfx-ref g program 1 identity) 0
+                      (gfx-ref g color-target count) 0
+                      (gfx-ref g depth-target format) 0
+                      (gfx-ref g depth test) 0
+                      (gfx-ref g depth write) 0
+                      (gfx-ref g stencil test) 0))
+              (when depth-no-ps
+                (dotimes (i 8)
+                  (setq saved-wmasks (logior saved-wmasks (ash (logand (gfx-ref g blend i write-mask) #xF) (* i 4))))
+                  (setf (gfx-ref g blend i write-mask) 0)))
+              (setf (gfx-multisample-samples g) 1)
+              (when (/= (present-cap-dynamic-depth-bias) 0)
+                (setf (gfx-depth-bias-enable g) 0))
+              (when (/= (present-cap-dynamic-strip-cut) 0)
+                (setf (gfx-primitive-restart g) 0))
+              (setq pso (dx12-emit-graphics-pipeline ar (pr-device p) (pr-root-sig p) g vs-sz ps-sz hs-sz ds-sz gs-sz))
+              (dx12a-reset ar)
+              (when depth-no-ps
+                (dotimes (i 8)
+                  (setf (gfx-ref g blend i write-mask) (logand (ash saved-wmasks (- (* i 4))) #xF))))
+              (setf (gfx-multisample-samples g) saved-samples
+                    (gfx-depth-bias-enable g) saved-db-en
+                    (gfx-primitive-restart g) saved-restart
+                    (gfx-ref g program 1 identity) saved-ps
+                    (gfx-ref g color-target count) saved-rt
+                    (gfx-ref g depth-target format) saved-dfmt
+                    (gfx-ref g depth test) saved-dtest
+                    (gfx-ref g depth write) saved-dwrite
+                    (gfx-ref g stencil test) saved-stest))
+            (when (= pso 0)
+              (present-failed-pso-add key cur-vs cur-ps cur-hs cur-ds cur-gs)
+              (present-skip p 4)
+              (return-from present-pipeline 0))
+            (present-pipeline-store p key pso cur-vs cur-ps cur-hs cur-ds cur-gs))
+          (setf (pr-kept-valid p) 1
+                (pr-kept-cmd p) cmd
+                (pr-kept-key p) key
+                (pr-kept-vs p) cur-vs
+                (pr-kept-ps p) cur-ps
+                (pr-kept-hs p) cur-hs
+                (pr-kept-ds p) cur-ds
+                (pr-kept-gs p) cur-gs
+                (pr-kept-rt-key p) rt-key
+                (pr-kept-pso p) pso)
+          (unless (= pso (pr-pipeline p))
+            (setf (pr-pipeline p) pso
+                  (pr-dyn-dbias-valid p) 0
+                  (pr-dyn-strip-cut-valid p) 0)
+            (present-cbuf-reset-bound)
+            (present-units-bind-invalidate)
+            (host-dx12-cmd-set-graphics-root-signature cmd (pr-root-sig p))
+            (host-dx12-cmd-set-pipeline-state cmd pso))
+          pso)))))
 
 (defun present-draw-call (g vertex-count instance-count first-vertex base-instance indexed index-count first-index base-vertex
                           &optional (pso 0) (skip-views 0))

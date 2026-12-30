@@ -498,6 +498,152 @@
               (symbol-function 'present:present-texpart-invalidate) forget))))
   nil)
 
+(defun draw-state-dirty-skip-coherency ()
+  "Verify widened u16 *mx-3d-dirty* bits, all 6 generation counters, shared stage/unit-key/cb-bind/unit-bind
+   continuations, and VK present-cbuf-match-p O(1) fast-hit invalidate on every state mutation with zero stale state."
+  (let ((p present:*present*) (gfx *mx-gfx*))
+    (mx-3d-reset 0)
+    (mx-3d-derive-dirty 0 (gfx-code topology triangle-list))
+    ;; (a) u16 dirty bits: program (#x080), vformat (#x100), vbuf/index (#x200), strip-cut (#x400)
+    (setf (aref *mx-3d-dirty* 0) 0)
+    (mxm (mxi set-pipeline-program 1) #x200)
+    (check "dirty bit #x080 set on program change" (/= (logand (aref *mx-3d-dirty* 0) #x080) 0) t)
+    (mx-3d-derive-dirty 0 (gfx-code topology triangle-list))
+    (check "program address derived after #x080" (gs program (gfx-code shade-stage vertex) identity) #x200)
+    (setf (aref *mx-3d-dirty* 0) 0)
+    (mxm (mxi set-vertex-stream-a-frequency 0) 3)
+    (check "dirty bit #x100 set on vformat change" (/= (logand (aref *mx-3d-dirty* 0) #x100) 0) t)
+    (mx-3d-derive-dirty 0 (gfx-code topology triangle-list))
+    (check "vformat divisor derived after #x100" (gs vertex-binding 0 divisor) 3)
+    (setf (aref *mx-3d-dirty* 0) 0)
+    (mxm (mxi set-index-buffer-b) #x1234)
+    (check "dirty bit #x200 set on index buffer change" (/= (logand (aref *mx-3d-dirty* 0) #x200) 0) t)
+    (mx-3d-derive-dirty 0 (gfx-code topology triangle-list))
+    (check "index address derived after #x200" (gs index address) #x1234)
+    ;; Consecutive draw with no method writes leaves dirty=0 and keeps derived state intact
+    (mx-3d-derive-dirty 0 (gfx-code topology triangle-list))
+    (check "clean consecutive draw preserves program/vformat/index"
+           (list (aref *mx-3d-dirty* 0) (gs program (gfx-code shade-stage vertex) identity)
+                 (gs vertex-binding 0 divisor) (gs index address))
+           '(0 #x200 3 #x1234))
+    ;; (b) Shared stage + unit-key + DX12 unit-bind + CB-bind continuations across all 6 invalidation domains
+    (present:gfx-win-wb-reset)
+    (mx-cont-invalidate-all)
+    (let* ((sgen 11) (pk #x55AA) (pgen (present:progs-gen)) (wpg (present:present-wpg-now))
+           (cb #x1001) (ups 7) (tnow 9) (tev 2))
+      (flet ((seed ()
+               (mx-stage-cont-commit 0 0 #x11 sgen pk pgen wpg #xABCD 3 #x5 #x22 0 0)
+               (mx-unit-key-cont-commit 1 0 3 0 cb ups tnow tev pk wpg #x777)
+               (mx-unit-bind-cont-commit 0 cb ups sgen pk tnow tev pgen 5 1 2 3 wpg 0 0)
+               (mx-cb-bind-cont-commit 0 cb ups 5 #x1 #x1 0 wpg))
+             (all-hit ()
+               (list (mx-stage-cont-hit-p 0 0 #x11 sgen pk pgen wpg)
+                     (mx-unit-key-cont-hit-p 1 0 3 0 cb ups tnow tev pk wpg)
+                     (mx-unit-bind-cont-hit-p 0 cb ups sgen pk tnow tev pgen 5 1 2 3 wpg 0)
+                     (mx-cb-bind-cont-hit-p 0 cb ups 5 #x1 #x1 0 wpg))))
+        ;; Unchanged draw -> all 4 continuations hit
+        (seed)
+        (check "unchanged draw hits all shared continuations" (all-hit) '(1 1 1 1))
+        ;; 1. TIC/TSC pool write -> *mx-tex-pool-gen* bumps -> stage/unit-key/unit-bind miss
+        (seed)
+        (let ((g0 *mx-tex-pool-gen*))
+          (mxm (mxi set-tex-header-pool-b) #x80000)
+          (check "TIC pool write bumps *mx-tex-pool-gen*" (> *mx-tex-pool-gen* g0) t)
+          (check "TIC pool write invalidates stage/unit-key/unit-bind"
+                 (subseq (all-hit) 0 3) '(0 0 0)))
+        ;; 2. Inline CB0 handle update -> *mx-cb-mem-gen* bumps -> all 4 miss
+        (seed)
+        (let ((g0 *mx-cb-mem-gen*))
+          (gmmu-map #x780000 #x2000780000 #x1000 0)
+          (mxm (mxi set-constant-buffer-selector-a) #x100)
+          (mxm (mxi set-constant-buffer-selector-b) 0)
+          (mxm (mxi set-constant-buffer-selector-c) #x780000)
+          (mxm (mxi load-constant-buffer-offset) 0)
+          (mxm (mxi load-constant-buffer 0) #xDEADBEEF)
+          (check "inline CB0 write bumps *mx-cb-mem-gen*" (> *mx-cb-mem-gen* g0) t)
+          (check "inline CB0 write invalidates all 4 continuations" (all-hit) '(0 0 0 0))
+          (gmmu-unmap #x780000 #x1000 0 0))
+        ;; 3. CB0-15 rebind -> *mx-cb-bind-gen* bumps -> all 4 miss
+        (seed)
+        (let ((g0 *mx-cb-bind-gen*))
+          (mxm (mxi set-constant-buffer-selector-a) #x200)
+          (mxm (mxi set-constant-buffer-selector-b) 0)
+          (mxm (mxi set-constant-buffer-selector-c) #x790000)
+          (mxm (mxi bind-group-constant-buffer 0) (mxw :3d bind-group-constant-buffer (valid true) (shader-slot 2)))
+          (check "CB rebind bumps *mx-cb-bind-gen*" (> *mx-cb-bind-gen* g0) t)
+          (check "CB rebind invalidates all 4 continuations" (all-hit) '(0 0 0 0)))
+        ;; 4. Shader stage swap -> *mx-prog-gen* bumps -> stage/unit-key/unit-bind miss
+        (seed)
+        (let ((g0 *mx-prog-gen*))
+          (mxm (mxi set-pipeline-program 1) #x400)
+          (check "shader swap bumps *mx-prog-gen*" (> *mx-prog-gen* g0) t)
+          (check "shader swap invalidates stage/unit-key/unit-bind"
+                 (subseq (all-hit) 0 3) '(0 0 0)))
+        ;; 5. Texture barrier -> *mx-tex-barrier-gen* bumps -> stage/unit-key/unit-bind miss
+        (seed)
+        (let ((g0 *mx-tex-barrier-gen*))
+          (mxm (mxi invalidate-texture-data-cache-no-wfi) 0)
+          (check "texture barrier bumps *mx-tex-barrier-gen*" (> *mx-tex-barrier-gen* g0) t)
+          (check "texture barrier invalidates stage/unit-key/unit-bind"
+                 (subseq (all-hit) 0 3) '(0 0 0)))
+        ;; 6. RT aliasing / eviction -> *mx-rt-gen* bumps -> stage/unit-key/unit-bind miss
+        (seed)
+        (let ((g0 *mx-rt-gen*))
+          (mxm (mxi set-color-target-b 0) #x500000)
+          (check "RT target change bumps *mx-rt-gen*" (> *mx-rt-gen* g0) t)
+          (check "RT target change invalidates stage/unit-key/unit-bind"
+                 (subseq (all-hit) 0 3) '(0 0 0)))
+        (seed)
+        (let ((g0 *mx-rt-gen*))
+          (present::present-target-evicted p 0 #x9999000)
+          (check "RT eviction bumps *mx-rt-gen*" (> *mx-rt-gen* g0) t)
+          (check "RT eviction invalidates stage/unit-key/unit-bind"
+                 (subseq (all-hit) 0 3) '(0 0 0)))))
+    ;; (c) VK present-cbuf-match-p O(1) fast-hit + invalidation on cb-bind-gen / cb-mem-gen
+    (let ((cc present::*present-cbufcache*)
+          (old-cb (present:pr-cb p))
+          (old-up (present:pr-uploads p))
+          (old-u (present:pr-upload p)))
+      (unwind-protect
+           (progn
+             (setf (present:pr-cb p) #x2222
+                   (present:pr-uploads p) 12
+                   (present:pr-upload p) 1024
+                   (present::pcb-valid cc) 1
+                   (present::pcb-cb cc) #x2222
+                   (present::pcb-uploads cc) 12
+                   (present::pcb-last-upload cc) 512
+                   (present::pcb-mask0 cc) 1
+                   (present::pcb-mask1 cc) 1
+                   (present::pcb-fixed-data cc) 0
+                   (present::pcb-corner-mask cc) 0
+                   (present::pcb-win-used cc) 0
+                   (present::pcb-bank-count cc) 2
+                   (present::pcb-wseen cc) (max 1 (present:present-wpg-now))
+                   (present::pcb-fast-bind-gen cc) *mx-cb-bind-gen*
+                   (present::pcb-fast-mem-gen cc) (mx-cb-mem-stamp))
+             (let ((wnow (present:present-wpg-now)))
+               (when (= wnow 0)
+                 (present:present-wpg-mark-range #x1000 4)
+                 (setf (present::pcb-wseen cc) (present:present-wpg-now))))
+             (present:present-cbuf-gen-hint-set *mx-cb-bind-gen* (mx-cb-mem-stamp))
+             (check "VK present-cbuf-match-p O(1) fast-hit when gens match"
+                    (present::present-cbuf-match-p cc p *mx-gfx* +gmmu-va-limit+ #x10000 1 1 0 0 0 0 0)
+                    1)
+             (mx-bump-cb-mem-gen)
+             (present:present-cbuf-gen-hint-set *mx-cb-bind-gen* (mx-cb-mem-stamp))
+             (check "VK present-cbuf-match-p misses fast-hit when *mx-cb-mem-gen* bumps"
+                    (present::present-cbuf-match-p cc p *mx-gfx* +gmmu-va-limit+ #x10000 1 1 0 0 0 0 0)
+                    0)
+             (present:present-cbuf-gen-hint-reset))
+        (present:present-cbuf-gen-hint-reset)
+        (setf (present::pcb-valid cc) 0
+              (present:pr-cb p) old-cb
+              (present:pr-uploads p) old-up
+              (present:pr-upload p) old-u)))
+    (mx-cont-invalidate-all))
+  nil)
+
 (stale-texture)
 (stale-units)
 (stale-tmemo-coherency)
@@ -508,5 +654,6 @@
 (depth-target)
 (cb-table-and-wpg)
 (data-and-units)
+(draw-state-dirty-skip-coherency)
 (format t "~D failed~%" *failed*)
 (unless (= *failed* 0) (error "something old stays"))

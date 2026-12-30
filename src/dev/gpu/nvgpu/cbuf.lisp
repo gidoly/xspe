@@ -80,8 +80,11 @@
       (let ((idx (+ (* ch +mx-root-stride+) (* tbl +mx-root-words+) (ash off -2))))
         (declare (type (unsigned-byte 32) idx))
         (if (= compute-p 0)
-            (setf (aref *mx-root-3d* idx) v
-                  (aref *mx-root-off-3d* ch) (+ off 4))
+            (progn
+              (unless (= (aref *mx-root-3d* idx) v)
+                (setf (aref *mx-root-3d* idx) v)
+                (mx-bump-cb-bind-gen))
+              (setf (aref *mx-root-off-3d* ch) (+ off 4)))
             (setf (aref *mx-root-comp* idx) v
                   (aref *mx-root-off-comp* ch) (+ off 4))))))
   nil)
@@ -101,6 +104,7 @@
   (declare (type (unsigned-byte 32) ch))
   (dotimes (i 90) (setf (aref *mx-cb-addr* (+ (* ch 90) i)) 0 (aref *mx-cb-size* (+ (* ch 90) i)) 0))
   (mx-root-reset ch)
+  (mx-bump-cb-bind-gen)
   nil)
 
 (defun mx-cb-bind (ch s v)
@@ -109,15 +113,22 @@
   (let ((k (mxf :3d bind-group-constant-buffer shader-slot v)))
     (declare (type (unsigned-byte 32) k))
     (when (< k +mx-cb-slots+)
-      (if (mx-is :3d bind-group-constant-buffer valid true v)
-          (setf (aref *mx-cb-addr* (mx-cb-at ch s k))
-                (logior (ash (mxf :3d set-constant-buffer-selector-b address-upper
-                                  (reg-3d ch set-constant-buffer-selector-b))
-                             32)
-                        (reg-3d ch set-constant-buffer-selector-c))
-                (aref *mx-cb-size* (mx-cb-at ch s k))
-                (mxf :3d set-constant-buffer-selector-a size (reg-3d ch set-constant-buffer-selector-a)))
-          (setf (aref *mx-cb-addr* (mx-cb-at ch s k)) 0 (aref *mx-cb-size* (mx-cb-at ch s k)) 0))))
+      (let* ((idx (mx-cb-at ch s k))
+             (new-a (if (mx-is :3d bind-group-constant-buffer valid true v)
+                        (logior (ash (mxf :3d set-constant-buffer-selector-b address-upper
+                                          (reg-3d ch set-constant-buffer-selector-b))
+                                     32)
+                                (reg-3d ch set-constant-buffer-selector-c))
+                        0))
+             (new-s (if (mx-is :3d bind-group-constant-buffer valid true v)
+                        (mxf :3d set-constant-buffer-selector-a size (reg-3d ch set-constant-buffer-selector-a))
+                        0)))
+        (declare (type (unsigned-byte 32) idx new-s) (type (unsigned-byte 64) new-a))
+        (when (or (/= (aref *mx-cb-addr* idx) new-a)
+                  (/= (aref *mx-cb-size* idx) new-s))
+          (setf (aref *mx-cb-addr* idx) new-a
+                (aref *mx-cb-size* idx) new-s)
+          (mx-bump-cb-bind-gen)))))
   nil)
 
 (defmacro define-mx-cb-binds ()

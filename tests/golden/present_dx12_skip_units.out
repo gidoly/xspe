@@ -3,4 +3,11 @@ ok skip on target refusal does not call present-draw-units
 ok skip on pipeline refusal does not call present-draw-units
 ok unit refusal returns reason and skips draw-bind
 ok mid-unit flush re-binds pipeline and completes draw
+ok initial present-pipeline populates pr-kept-valid
+ok clean pso-dirty-hint hits pr-kept-* continuation
+ok present-flush invalidates pr-kept-valid and bumps units-gen + cbuf-bound-gen
+ok present-units-reset bumps units-gen
+ok present-srvs-drop bumps units-gen
+ok present-dx12-snap-invalidate bumps units-gen
+ok present-bind-units skips redundant bind-textures on unchanged units
 [exit 0]

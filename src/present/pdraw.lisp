@@ -781,6 +781,9 @@
                                 (gfx-ref gfx program (gfx-code shade-stage geometry) identity)))
       handle)))
 
+(declaim (type u8 *present-draw-mutated-vfmt*))
+(defparameter *present-draw-mutated-vfmt* 0)
+
 (defun present-draw-expand-divisors (p gfx)
   "emulate per-instance vertex-binding divisor != 1 by expanding each binding's staged elements in the upload buffer"
   (declare (type present p) (type gfx gfx))
@@ -993,6 +996,7 @@
                                 (gfx-ref gfx vertex-buffer dst-b buffer) (present-upload-buffer-of p out)
                                 (gfx-ref gfx vertex-buffer dst-b offset) (present-upload-local p out)
                                 (aref (pr-vb-staged p) dst-b) dst-bytes)
+                          (setq *present-draw-mutated-vfmt* 1)
                           (when (>= dst-b (gfx-ref gfx vertex-binding count))
                             (setf (gfx-ref gfx vertex-binding count) (+ dst-b 1)))))
                       (let* ((elem-cnt (if (< vsize (+ (the u64 src-off) sbytes))
@@ -1043,6 +1047,7 @@
                                     (gfx-ref gfx vertex-buffer dst-b buffer) (present-upload-buffer-of p out)
                                     (gfx-ref gfx vertex-buffer dst-b offset) (present-upload-local p out)
                                     (aref (pr-vb-staged p) dst-b) dst-bytes)
+                              (setq *present-draw-mutated-vfmt* 1)
                               (when (>= dst-b (gfx-ref gfx vertex-binding count))
                                 (setf (gfx-ref gfx vertex-binding count) (+ dst-b 1)))))))))))))))))
 
@@ -1093,6 +1098,7 @@
                 (declare (type u64 shift))
                 (setf (gfx-ref gfx vertex-buffer b offset) (+ (gfx-ref gfx vertex-buffer b offset) shift)
                       (aref (pr-vb-staged p) b) (- vsize shift))
+                (setq *present-draw-mutated-vfmt* 1)
                 (dotimes (i 16)
                   (when (and (= (gfx-ref gfx vertex-attribute i enable) 1)
                              (= (gfx-ref gfx vertex-attribute i binding) b))
@@ -1182,6 +1188,7 @@
                           (= dkind (gfx-code draw-kind indexed-indirect))) 1 0))
          (at #xFFFFFFFF))
     (declare (type u8 dkind indirect indexed) (type u32 up-gen at))
+    (setq *present-draw-mutated-vfmt* 0)
     ;; Argument/count offsets cannot survive a flush, even on a retry in a fresh frame.
     (when (and (= indirect 1) (/= (gfx-ref gfx draw upload-stamp) 0)
                (/= (gfx-ref gfx draw upload-stamp) (+ (the u64 up-gen) 1)))

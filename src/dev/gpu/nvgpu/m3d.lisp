@@ -145,7 +145,8 @@
                  (reg-3d ch load-constant-buffer-offset))))
     (declare (type (unsigned-byte 64) addr))
     (unless (= (mx-read32 addr) v)
-      (mx-write32 addr v)))
+      (mx-write32 addr v)
+      (mx-bump-cb-mem-gen)))
   (setf (reg-3d ch load-constant-buffer-offset) (wrap 32 (+ (reg-3d ch load-constant-buffer-offset) 4))))
 
 (defun mx-3d-cb-burst (ch m mode use-pool pool-idx src-pa n)
@@ -269,7 +270,8 @@
         (setf (mx-r3d ch m) last-v))
       (setf (reg-3d ch load-constant-buffer-offset) (wrap 32 (+ cb-off (* 4 done))))
       (when (/= dirty-act 0)
-        (mx-wrote dirty-lo (- dirty-hi dirty-lo))))
+        (mx-wrote dirty-lo (- dirty-hi dirty-lo))
+        (mx-bump-cb-mem-gen)))
     done))
 
 (defun mx-mme-flush (ch)
@@ -339,18 +341,20 @@
 (defmethod-mx :3d invalidate-shader-caches-no-wfi (ch v i last)
   (declare (ignore ch i last))
   (when (/= (mxf :3d invalidate-shader-caches-no-wfi instruction v) 0)
+    (mx-bump-prog-gen)
     (mx-invalidate-shader-cache))
   nil)
 
 (defmethod-mx :3d invalidate-shader-caches (ch v i last)
   (declare (ignore ch i last))
   (when (/= (mxf :3d invalidate-shader-caches instruction v) 0)
+    (mx-bump-prog-gen)
     (mx-invalidate-shader-cache))
   nil)
 
 ;; The GPU keeps the texture headers and samplers that it read until a program says that they changed, or sets another pool
 (defmacro define-mx-tex-units-forget (&rest methods)
-  `(progn ,@(mapcar (lambda (m) `(defmethod-mx :3d ,m (ch v i last) (declare (ignore ch v i last)) (mx-tex-units-forget 0) nil)) methods)))
+  `(progn ,@(mapcar (lambda (m) `(defmethod-mx :3d ,m (ch v i last) (declare (ignore ch v i last)) (mx-bump-tex-pool-gen) (mx-tex-units-forget 0) nil)) methods)))
 (define-mx-tex-units-forget invalidate-texture-header-cache invalidate-texture-header-cache-no-wfi
                             invalidate-sampler-cache invalidate-sampler-cache-no-wfi)
 (mx-model-case (:ga10f nil)
@@ -368,6 +372,7 @@
                                (declare (type (unsigned-byte 64) now))
                                (unless (= (aref *mx-pools-seen* ,k) now)
                                  (setf (aref *mx-pools-seen* ,k) now)
+                                 (mx-bump-tex-pool-gen)
                                  (mx-tex-units-forget 0)))
                              ,@(unless (eq m 'set-sampler-binding)
                                  '((mx-tic-tsc-pool-note-3d ch)))
@@ -389,7 +394,7 @@
   (draw-texture-src-x0 #x42A () ((v 31 0))) (draw-texture-src-y0 #x42B () ((v 31 0)))
   (texture-data-cache-3dd #x3DD () ((v 31 0))) (tiled-cache-barrier #x3DF () ((v 31 0))))
 (defmacro define-mx-tex-barrier (&rest methods)
-  `(progn ,@(mapcar (lambda (m) `(defmethod-mx :3d ,m (ch v i last) (declare (ignore ch v i last)) (mx-texture-barrier) nil)) methods)))
+  `(progn ,@(mapcar (lambda (m) `(defmethod-mx :3d ,m (ch v i last) (declare (ignore ch v i last)) (mx-bump-tex-barrier-gen) (mx-texture-barrier) nil)) methods)))
 (define-mx-tex-barrier invalidate-texture-data-cache invalidate-texture-data-cache-no-wfi
                        texture-data-cache-3dd tiled-cache-barrier)
 ;; AMPERE_B (0xC797, clc797.h) omits 0x982 (0x2608) from the header while retaining the bindless texture bank
@@ -424,32 +429,61 @@
        (mx-model-case (:ga10f (/= m (mxr :3d load-root-table))) (t t))
        (not (and (>= m (mxr :3d load-constant-buffer 0)) (<= m (mxr :3d load-constant-buffer 15))))))
 
-(declaim (type (simple-array (unsigned-byte 8) (128)) *mx-3d-dirty*)
-         (type (simple-array (unsigned-byte 8) (4096)) *mx-3d-dirty-lut*)
+(declaim (type (simple-array (unsigned-byte 16) (128)) *mx-3d-dirty*)
+         (type (simple-array (unsigned-byte 16) (4096)) *mx-3d-dirty-lut*)
          (type (unsigned-byte 8) *mx-3d-dirty-lut-ready*)
-         (type (unsigned-byte 32) *mx-3d-last-ch* *mx-3d-dyn-dirty* *mx-3d-last-topology*))
-(defparameter *mx-3d-dirty* (make-array 128 :element-type '(unsigned-byte 8) :initial-element #xFF))
-(defparameter *mx-3d-dirty-lut* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element #xFF))
+         (type (unsigned-byte 32) *mx-3d-last-ch* *mx-3d-dyn-dirty* *mx-3d-pso-dirty* *mx-3d-last-topology*)
+         (type (unsigned-byte 64) *mx-prog-gen* *mx-cb-bind-gen* *mx-cb-mem-gen*
+               *mx-tex-pool-gen* *mx-tex-barrier-gen* *mx-rt-gen* *mx-rt-write-gen*))
+(defparameter *mx-3d-dirty* (make-array 128 :element-type '(unsigned-byte 16) :initial-element #xFFFF))
+(defparameter *mx-3d-dirty-lut* (make-array 4096 :element-type '(unsigned-byte 16) :initial-element #xFFFF))
 (defparameter *mx-3d-dirty-lut-ready* 0)
 (defparameter *mx-3d-last-ch* #xFFFFFFFF)
 (defparameter *mx-3d-dyn-dirty* 63)
+(defparameter *mx-3d-pso-dirty* 1)
 (defparameter *mx-3d-last-topology* #xFFFFFFFF)
+(defparameter *mx-prog-gen* 1)
+(defparameter *mx-cb-bind-gen* 1)
+(defparameter *mx-cb-mem-gen* 1)
+(defparameter *mx-tex-pool-gen* 1)
+(defparameter *mx-tex-barrier-gen* 1)
+(defparameter *mx-rt-gen* 1)
+(defparameter *mx-rt-write-gen* 1)
+
+(defun mx-bump-prog-gen () (setq *mx-prog-gen* (wrap 64 (+ *mx-prog-gen* 1))) nil)
+(defun mx-bump-cb-bind-gen () (setq *mx-cb-bind-gen* (wrap 64 (+ *mx-cb-bind-gen* 1))) nil)
+(defun mx-bump-cb-mem-gen () (setq *mx-cb-mem-gen* (wrap 64 (+ *mx-cb-mem-gen* 1))) nil)
+(defun mx-bump-tex-pool-gen () (setq *mx-tex-pool-gen* (wrap 64 (+ *mx-tex-pool-gen* 1))) nil)
+(defun mx-bump-tex-barrier-gen () (setq *mx-tex-barrier-gen* (wrap 64 (+ *mx-tex-barrier-gen* 1))) nil)
+(defun mx-bump-rt-gen () (setq *mx-rt-gen* (wrap 64 (+ *mx-rt-gen* 1))) nil)
+(defun mx-bump-rt-write-gen () (setq *mx-rt-write-gen* (wrap 64 (+ *mx-rt-write-gen* 1))) nil)
+(defun mx-bump-all-gens ()
+  (mx-bump-prog-gen)
+  (mx-bump-cb-bind-gen)
+  (mx-bump-cb-mem-gen)
+  (mx-bump-tex-pool-gen)
+  (mx-bump-tex-barrier-gen)
+  (mx-bump-rt-gen)
+  (mx-bump-rt-write-gen)
+  nil)
 
 (defun mx-3d-dirty-lut-init ()
   "Populate 4096-entry O(1) per-group dirty-bit lookup table for 3D engine methods once:
-   bit 0 (#x01) targets, bit 1 (#x02) viewports/scissors, bit 2 (#x04) raster,
-   bit 3 (#x08) tests (depth/stencil/alpha), bit 4 (#x10) blend/colour,
-   bit 5 (#x20) stream-out, bit 6 (#x40) constants; unclassified methods default to #xFF."
-  (dotimes (m 4096) (setf (aref *mx-3d-dirty-lut* m) #xFF))
+   bit 0 (#x001) targets, bit 1 (#x002) viewports/scissors, bit 2 (#x004) raster,
+   bit 3 (#x008) tests (depth/stencil/alpha), bit 4 (#x010) blend/colour,
+   bit 5 (#x020) stream-out, bit 6 (#x040) constants, bit 7 (#x080) programs,
+   bit 8 (#x100) vformat, bit 9 (#x200) vbuf/index, bit 10 (#x400) strip-cut/index-type;
+   unclassified methods default to #xFFFF."
+  (dotimes (m 4096) (setf (aref *mx-3d-dirty-lut* m) #xFFFF))
   (macrolet ((set-bit (m-form bit)
                `(let ((m-idx ,m-form))
                   (declare (type (unsigned-byte 32) m-idx))
                   (when (< m-idx 4096)
                     (setf (aref *mx-3d-dirty-lut* m-idx)
-                          (if (= (aref *mx-3d-dirty-lut* m-idx) #xFF)
+                          (if (= (aref *mx-3d-dirty-lut* m-idx) #xFFFF)
                               ,bit
                               (logior (aref *mx-3d-dirty-lut* m-idx) ,bit)))))))
-    ;; Known draw, vertex-input, index, CB-load, MME, shader-program, and TIC/TSC methods: bit 0
+    ;; Known draw, CB-load, MME, and TIC/TSC pool methods: bit 0 (no *MX-GFX* state group)
     (dotimes (m 4096)
       (when (or (>= m (mxr :3d call-mme-macro))
                 (and (>= m (mxr :3d load-constant-buffer 0)) (<= m (mxr :3d load-constant-buffer 15)))
@@ -462,14 +496,10 @@
                 (= m (mxr :3d set-reserved-sw-method00))
                 (= m (mxr :3d set-vertex-array-start))
                 (= m (mxr :3d draw-vertex-array))
-                (= m (mxr :3d set-index-buffer-a)) (= m (mxr :3d set-index-buffer-b))
-                (mx-model-case
-                 (:ga10f (or (= m (mxr :3d set-index-buffer-size-a)) (= m (mxr :3d set-index-buffer-size-b))))
-                 (t (or (= m (mxr :3d set-index-buffer-c)) (= m (mxr :3d set-index-buffer-d)))))
-                (= m (mxr :3d set-index-buffer-e))
-                (and (>= m (mxr :3d set-vertex-attribute-a 0)) (<= m (mxr :3d set-vertex-attribute-a 31)))
-                (and (>= m (mxr :3d set-vertex-stream-a-format 0)) (<= m (mxr :3d set-vertex-stream-a-frequency 15)))
-                (and (>= m (mxr :3d set-vertex-stream-instance-a 0)) (<= m (mxr :3d set-vertex-stream-instance-a 15))))
+                (= m (mxr :3d set-tex-header-pool-a)) (= m (mxr :3d set-tex-header-pool-b)) (= m (mxr :3d set-tex-header-pool-c))
+                (= m (mxr :3d set-tex-sampler-pool-a)) (= m (mxr :3d set-tex-sampler-pool-b)) (= m (mxr :3d set-tex-sampler-pool-c))
+                (= m (mxr :3d set-sampler-binding))
+                (= m (mxr :3d set-bindless-texture)))
         (setf (aref *mx-3d-dirty-lut* m) 0)))
     ;; #x01: targets
     (set-bit (mxr :3d set-ct-select) #x01)
@@ -542,14 +572,66 @@
     (set-bit (mxr :3d set-constant-buffer-selector-a) #x40)
     (set-bit (mxr :3d set-constant-buffer-selector-b) #x40)
     (set-bit (mxr :3d set-constant-buffer-selector-c) #x40)
-    (dotimes (s 5) (set-bit (mxr :3d bind-group-constant-buffer s) #x40)))
+    (dotimes (s 5) (set-bit (mxr :3d bind-group-constant-buffer s) #x40))
+    ;; #x080: shader programs
+    (dotimes (i 6)
+      (set-bit (mxr :3d set-pipeline-shader i) #x080)
+      (mx-model-case
+       (:ga10f
+        (set-bit (mxr :3d set-pipeline-program-address-a i) #x080)
+        (set-bit (mxr :3d set-pipeline-program-address-b i) #x080))
+       (t
+        (set-bit (mxr :3d set-pipeline-program i) #x080))))
+    (mx-model-case
+     (:ga10f nil)
+     (t
+      (set-bit (mxr :3d set-program-region-a) #x080)
+      (set-bit (mxr :3d set-program-region-b) #x080)))
+    ;; #x100: vertex format (attributes, stream format/enable/stride/frequency/instance)
+    (dotimes (i 32)
+      (set-bit (mxr :3d set-vertex-attribute-a i) #x100))
+    (dotimes (s 16)
+      ;; stream-a-format enable also gates vertex-buffer address/size -> #x100 | #x200
+      (set-bit (mxr :3d set-vertex-stream-a-format s) (logior #x100 #x200))
+      (set-bit (mxr :3d set-vertex-stream-a-frequency s) #x100)
+      (set-bit (mxr :3d set-vertex-stream-instance-a s) #x100)
+      ;; #x200: vertex buffer locations/limits
+      (set-bit (mxr :3d set-vertex-stream-a-location-a s) #x200)
+      (set-bit (mxr :3d set-vertex-stream-a-location-b s) #x200)
+      (mx-model-case
+       (:ga10f
+        (set-bit (mxr :3d set-vertex-stream-size-a s) #x200)
+        (set-bit (mxr :3d set-vertex-stream-size-b s) #x200))
+       (t
+        (set-bit (mxr :3d set-vertex-stream-limit-a-a s) #x200)
+        (set-bit (mxr :3d set-vertex-stream-limit-a-b s) #x200))))
+    ;; #x200 (and #x400 for strip-cut/index-type): index buffer, primitive restart, patch/tess levels
+    (set-bit (mxr :3d set-index-buffer-a) #x200)
+    (set-bit (mxr :3d set-index-buffer-b) #x200)
+    (mx-model-case
+     (:ga10f
+      (set-bit (mxr :3d set-index-buffer-size-a) #x200)
+      (set-bit (mxr :3d set-index-buffer-size-b) #x200))
+     (t
+      (set-bit (mxr :3d set-index-buffer-c) #x200)
+      (set-bit (mxr :3d set-index-buffer-d) #x200)))
+    (set-bit (mxr :3d set-index-buffer-e) (logior #x200 #x400))
+    (set-bit (mxr :3d set-da-primitive-restart) (logior #x200 #x400))
+    (set-bit (mxr :3d set-da-primitive-restart-index) (logior #x200 #x400))
+    (set-bit (mxr :3d set-patch) #x200)
+    (set-bit (mxr :3d set-tessellation-lod-u0-or-density) #x200)
+    (set-bit (mxr :3d set-tessellation-lod-v0-or-detail) #x200)
+    (set-bit (mxr :3d set-tessellation-lod-u1-or-w0) #x200)
+    (set-bit (mxr :3d set-tessellation-lod-v1) #x200)
+    (set-bit (mxr :3d set-tg-lod-interior-u) #x200)
+    (set-bit (mxr :3d set-tg-lod-interior-v) #x200))
   (setq *mx-3d-dirty-lut-ready* 1)
   nil)
 
 (defun mx-3d-method-dirty-bits (m)
-  "Dirty group bitmask for 3D method M (O(1) lookup via *MX-3D-DIRTY-LUT*; #xFF when M >= 4096)."
+  "Dirty group bitmask for 3D method M (O(1) lookup via *MX-3D-DIRTY-LUT*; #xFFFF when M >= 4096)."
   (declare (type (unsigned-byte 32) m))
-  (when (>= m 4096) (return-from mx-3d-method-dirty-bits #xFF))
+  (when (>= m 4096) (return-from mx-3d-method-dirty-bits #xFFFF))
   (when (= *mx-3d-dirty-lut-ready* 0) (mx-3d-dirty-lut-init))
   (aref *mx-3d-dirty-lut* m))
 
@@ -564,11 +646,17 @@
         (declare (type (unsigned-byte 8) mode))
         (cond ((= mode 3) (setq v (mx-r3d-shadow ch m)))
               ((<= mode 1) (setf (mx-r3d-shadow ch m) v)))))
-    (let ((bits (aref *mx-3d-dirty-lut* m)))
-      (declare (type (unsigned-byte 8) bits))
+    (let ((bits (aref *mx-3d-dirty-lut* m))
+          (changed (/= (mx-r3d ch m) v)))
+      (declare (type (unsigned-byte 16) bits))
+      (when (and (= m (mxr :3d set-bindless-texture)) changed)
+        (mx-bump-tex-pool-gen))
       (when (and (/= bits 0)
-                 (or (= bits #x40) (/= (mx-r3d ch m) v)))
-        (setf (aref *mx-3d-dirty* ch) (logior (aref *mx-3d-dirty* ch) bits))))
+                 (or (= bits #x40) changed))
+        (setf (aref *mx-3d-dirty* ch) (logior (aref *mx-3d-dirty* ch) bits))
+        (when changed
+          (when (/= (logand bits #x080) 0) (mx-bump-prog-gen))
+          (when (/= (logand bits #x001) 0) (mx-bump-rt-gen)))))
     (mx-3d-dispatch ch m v last))
   nil)
 
@@ -599,9 +687,11 @@
   (mx-tic-cache-reset)
   (mx-invalidate-shader-cache)
   (setf (aref *mx-xfb-reload* ch) 0
-        (aref *mx-3d-dirty* ch) #xFF
+        (aref *mx-3d-dirty* ch) #xFFFF
         *mx-3d-dyn-dirty* 63
+        *mx-3d-pso-dirty* 1
         *mx-3d-last-topology* #xFFFFFFFF)
+  (mx-bump-all-gens)
   (dotimes (i 16)
     (setf (reg-3d ch set-viewport-clip-max-z i) +mx-f32-one+
           (reg-3d ch set-viewport-coordinate-swizzle i)

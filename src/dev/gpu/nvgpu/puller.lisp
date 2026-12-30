@@ -396,6 +396,7 @@
   (when (> bytes 0)
     ;; a texture that no target's page touches is remembered (MX-VK-UNIT, MX-DX12-UNIT): not when one comes to it
     (when (= (mx-bloom-set-range *mx-rt-gva-bloom* gva bytes) 1)
+      (mx-bump-rt-gen)
       (mx-tex-units-forget 0))
     (setq *mx-rt-bloom-n* (wrap 32 (+ *mx-rt-bloom-n* 1))))
   nil)
@@ -484,6 +485,8 @@
 (declaim (notinline mx-engines-reset mx-3d-reset mx-launch-channel-reset mx-macro-channel-reset
                     mx-counts-reset mx-draw-reset mx-report-reset mx-blit-reset mx-launch-reset
                     mx-i2m-flush-all mx-tic-cache-reset mx-tic-tsc-bounds-reset mx-tic-tsc-pool-note-3d
+                    mx-bump-prog-gen mx-bump-cb-bind-gen mx-bump-cb-mem-gen mx-bump-tex-pool-gen
+                    mx-bump-tex-barrier-gen mx-bump-rt-gen mx-bump-rt-write-gen mx-bump-all-gens
                     maxwell-method mx-burst-pool mx-burst-pa))
 
 (defun mx-engines-reset (ch)
@@ -511,6 +514,14 @@
 (defun mx-tic-cache-reset () nil)
 (defun mx-tic-tsc-bounds-reset () nil)
 (defun mx-tic-tsc-pool-note-3d (ch) (declare (type (unsigned-byte 32) ch) (ignore ch)) nil)
+(defun mx-bump-prog-gen () nil)
+(defun mx-bump-cb-bind-gen () nil)
+(defun mx-bump-cb-mem-gen () nil)
+(defun mx-bump-tex-pool-gen () nil)
+(defun mx-bump-tex-barrier-gen () nil)
+(defun mx-bump-rt-gen () nil)
+(defun mx-bump-rt-write-gen () nil)
+(defun mx-bump-all-gens () nil)
 
 (defun maxwell-method (ch sub class method value last)
   (declare (type (unsigned-byte 32) ch sub class method value) (type (unsigned-byte 8) last)

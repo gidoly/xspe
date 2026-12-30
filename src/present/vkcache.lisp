@@ -952,6 +952,8 @@
   (ps-bits 0 :type (unsigned-byte 32))
   (aref-bits 0 :type (unsigned-byte 32))
   (wseen 0 :type (unsigned-byte 64))
+  (fast-bind-gen 0 :type (unsigned-byte 64))
+  (fast-mem-gen 0 :type (unsigned-byte 64))
   ;; per-upload-epoch 512-entry fixed-offset constant-buffer table (set 1 binding 3, header bit 31 = 1)
   (tcb-uploads #xFFFFFFFF :type (unsigned-byte 32))
   (tcb-used 0 :type (unsigned-byte 32))
@@ -1107,6 +1109,23 @@
         (present-pbm-clear (pcb-tcb-pbm cc)))))
   nil)
 
+(declaim (type u64 *present-cbuf-hint-bind-gen* *present-cbuf-hint-mem-gen*))
+(defparameter *present-cbuf-hint-bind-gen* 0)
+(defparameter *present-cbuf-hint-mem-gen* 0)
+
+(defun present-cbuf-gen-hint-set (bind-gen mem-gen)
+  "Set optional caller CB bind/mem generation stamps for PRESENT-CBUF-MATCH-P O(1) fast-hit."
+  (declare (type u64 bind-gen mem-gen))
+  (setq *present-cbuf-hint-bind-gen* bind-gen
+        *present-cbuf-hint-mem-gen* mem-gen)
+  nil)
+
+(defun present-cbuf-gen-hint-reset ()
+  "Clear optional caller CB bind/mem generation stamps."
+  (setq *present-cbuf-hint-bind-gen* 0
+        *present-cbuf-hint-mem-gen* 0)
+  nil)
+
 (defun present-cbuf-match-p (cc p gfx va-limit max-cbuf-bytes mask0 mask1 fixed-data corner-mask ps-bits aref-bits win-used)
   "1 when *PRESENT-CBUFCACHE* matches the current command buffer, upload epoch, active constant banks, and read-only SSBO windows"
   (declare (type present-cbufcache cc) (type present p) (type gfx gfx)
@@ -1129,8 +1148,18 @@
   (let* ((n (pcb-bank-count cc))
          (wseen (present-wseen-clock (pcb-wseen cc)))
          (check-wpg (if (or (= wseen 0) (/= (present-wpg-now) wseen)) 1 0))
+         (cb-bind-gen *present-cbuf-hint-bind-gen*)
+         (cb-mem-gen *present-cbuf-hint-mem-gen*)
          (idx 0))
-    (declare (type u32 n check-wpg idx) (type u64 wseen))
+    (declare (type u32 n check-wpg idx) (type u64 wseen cb-bind-gen cb-mem-gen))
+    ;; O(1) generation fast-hit: when caller supplies non-zero CB bind/mem gens that match,
+    ;; CPU watch pages haven't advanced, no SSBO windows are active, and no compute writebacks are pending,
+    ;; skip the 36-bank scan.
+    (when (and (/= cb-bind-gen 0) (/= cb-mem-gen 0)
+               (= win-used 0) (= check-wpg 0) (= (gfx-win-wb-count) 0)
+               (= (pcb-fast-bind-gen cc) cb-bind-gen)
+               (= (pcb-fast-mem-gen cc) cb-mem-gen))
+      (return-from present-cbuf-match-p 1))
     (dotimes (g 2)
       (let ((base (if (= g 0) 0 72))
             (mask (if (= g 0) mask0 mask1)))
@@ -1646,6 +1675,8 @@
                     (pcb-wseen cc) (if (/= stage-intrajob 0)
                                        (logior (+present-wseen-intrajob+) (present-wseen-clock stage-wseen))
                                        (present-wseen-clock stage-wseen))
+                    (pcb-fast-bind-gen cc) *present-cbuf-hint-bind-gen*
+                    (pcb-fast-mem-gen cc) *present-cbuf-hint-mem-gen*
                     (pcb-bank-count cc) bank-n
                     (pcb-bank-pbm-all cc) 0)
               (present-pbm-clear (pcb-bank-pbm cc))

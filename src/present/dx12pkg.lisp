@@ -19,6 +19,9 @@
     #:+present-dyn-vp+ #:+present-dyn-sc+ #:+present-dyn-depth+ #:+present-dyn-raster+
     #:+present-dyn-stencil+ #:+present-dyn-blend+ #:+present-dyn-all+
     #:present-dyn-hint-set #:present-dyn-hint-reset #:present-dyn-hint-get
+    #:present-pso-dirty-hint-set #:present-pso-dirty-hint-reset #:present-pso-dirty-hint-get
+    #:present-dx12-units-gen #:present-dx12-cbuf-bound-gen
+    #:pr-kept-valid #:pr-kept-hits #:pr-kept-pso
     #:*present-input-hits* #:*present-bufcache* #:pbc-active #:pbc-hits #:pbc-misses #:pbc-invalidated #:pbc-evicts
     #:*present-ro-ssbo* #:pros-active #:pros-hits #:pros-misses #:pros-invalidated
     #:present-ro-ssbo-reset #:present-ro-ssbo-lookup #:present-ro-ssbo-store
@@ -42,6 +45,7 @@
     #:pr-arena #:pr-shader-arena #:pr-vs-ptr #:pr-vs-len #:pr-ps-ptr #:pr-ps-len
     #:pr-clear-vs-ptr #:pr-clear-ps-u-ptr #:pr-clear-ps-i-ptr #:pr-clear-ps-f-ptr #:pr-tex-vs-ptr
     #:pr-pipeline #:pr-upload #:pr-upload-size #:pr-slot #:pr-pic-image #:pr-pic-width #:pr-pic-height
+    #:pr-target-count #:pr-target-next #:dgx-sync-gen
     ;; presenter lifecycle & run-layer interface
     #:present-open #:present-close #:present-poll #:present-video-mode #:present-fit-rect #:present-shot
     #:present-gpu-open #:present-gpu-close #:present-pair-reset

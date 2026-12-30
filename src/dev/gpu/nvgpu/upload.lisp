@@ -99,6 +99,7 @@
             (aref *mx-i2m-whi* ch) 0)
       (when (> *mx-i2m-pending* 0)
         (setq *mx-i2m-pending* (- *mx-i2m-pending* 1)))
+      (mx-bump-cb-mem-gen)
       (mx-wrote lo span)))
   nil)
 
