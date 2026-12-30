@@ -295,6 +295,8 @@ static struct {
 	/* Compute/shader storage window UAV buffer (u1, 64 MiB raw RWByteAddressBuffer) */
 	ID3D12Resource *ssbo_buf;
 	D3D12_RESOURCE_STATES ssbo_state;
+	uint32_t ssbo_dirty_lo;
+	uint32_t ssbo_dirty_hi;
 	/* Persistent GPU detile UAV scratch buffer (P.limits.detile_bytes DEFAULT heap) + 3-param RootSig (b0 CBV + u1 UAV + u2 LUT/scratch) */
 	ID3D12Resource *detile_buf;
 	uint64_t detile_gpu_va;
@@ -1367,6 +1369,10 @@ static void queue_transition_barrier(ID3D12Resource *res, D3D12_RESOURCE_STATES 
 	uint32_t i;
 	if (!P.recording || !P.cl || !res || before == after)
 		return;
+	if (res == P.ssbo_buf && before == D3D12_RESOURCE_STATE_COPY_DEST) {
+		P.ssbo_dirty_lo = 0u;
+		P.ssbo_dirty_hi = 0u;
+	}
 	if (P.pending_barrier_n >= DX12P_BARRIER_BATCH_MAX) {
 		flush_pending_barriers();
 	} else {
@@ -6770,14 +6776,36 @@ void CTIL_N(host_dx12p_bind_uav_u1)(uint32_t dst_off, uint32_t upload_off, uint3
 		aligned = (bytes + 3u) & ~3u;
 		if ((uint64_t)dst_off + aligned <= P.limits.ssbo &&
 		    (uint64_t)upload_off + aligned <= P.upload_size) {
-			/* Stay in COPY_DEST across consecutive uploads; COPY_DEST -> UAV is deferred
-			   until dispatch / draw / readback (dx12p_flush_barriers_for_cmd / consumers). */
+			uint32_t end_off = dst_off + aligned;
+			/* Stay in COPY_DEST across consecutive disjoint uploads; COPY_DEST -> UAV is
+			   deferred until dispatch / draw / readback (dx12p_flush_barriers_for_cmd /
+			   consumers). Emit a WAW sync barrier only if a subsequent upload overlaps
+			   the dirty COPY_DEST span [ssbo_dirty_lo, ssbo_dirty_hi). */
 			if (P.ssbo_state != D3D12_RESOURCE_STATE_COPY_DEST) {
 				queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_COPY_DEST);
 				P.ssbo_state = D3D12_RESOURCE_STATE_COPY_DEST;
+				P.ssbo_dirty_lo = 0u;
+				P.ssbo_dirty_hi = 0u;
 				flush_pending_barriers();
+			} else if (P.ssbo_dirty_lo < P.ssbo_dirty_hi &&
+				   dst_off < P.ssbo_dirty_hi && end_off > P.ssbo_dirty_lo) {
+				queue_transition_barrier(P.ssbo_buf, D3D12_RESOURCE_STATE_COPY_DEST,
+							 D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+				flush_pending_barriers();
+				queue_transition_barrier(P.ssbo_buf, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+							 D3D12_RESOURCE_STATE_COPY_DEST);
+				flush_pending_barriers();
+				P.ssbo_dirty_lo = 0u;
+				P.ssbo_dirty_hi = 0u;
 			}
 			ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.ssbo_buf, dst_off, P.upload_buf, upload_off, aligned);
+			if (P.ssbo_dirty_lo >= P.ssbo_dirty_hi) {
+				P.ssbo_dirty_lo = dst_off;
+				P.ssbo_dirty_hi = end_off;
+			} else {
+				if (dst_off < P.ssbo_dirty_lo) P.ssbo_dirty_lo = dst_off;
+				if (end_off > P.ssbo_dirty_hi) P.ssbo_dirty_hi = end_off;
+			}
 		}
 	} else if (P.ssbo_state != D3D12_RESOURCE_STATE_UNORDERED_ACCESS) {
 		queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -7668,6 +7696,8 @@ uint64_t CTIL_N(host_dx12p_frame_begin)(void)
 	P.so_uav_used[P.slot] = 0;
 	P.so_last_valid[P.slot] = 0;
 	P.cs_uav_used[P.slot] = 0;
+	P.ssbo_dirty_lo = 0u;
+	P.ssbo_dirty_hi = 0u;
 	P.cs_uav_last_valid[P.slot] = 0;
 	memset(P.cs_uav_cache_valid[P.slot], 0, sizeof P.cs_uav_cache_valid[P.slot]);
 	P.idxrepack_used[P.slot] = 0u;
@@ -9082,6 +9112,7 @@ void CTIL_N(host_dx12p_wait)(void)
 void CTIL_N(host_dx12p_wait_last)(void)
 {
 	uint32_t s = P.last_submit_slot;
+	uint32_t k;
 	uint64_t wait_val = 0;
 	uint64_t submit_seq = 0;
 	if (!P.open || !P.fence)
@@ -9099,13 +9130,14 @@ void CTIL_N(host_dx12p_wait_last)(void)
 	if (wait_val > 0)
 		wait_fence_value(wait_val);
 	CTIL_N(dx12_cmd_lock)();
-	if (s < DX12P_IN_FLIGHT) {
-		if (P.slot_submit_seq[s] == submit_seq)
-			P.slot_submit_seq[s] = 0;
-		if (P.slot_fence_val[s] > 0 && P.slot_fence_val[s] <= wait_val) {
-			P.slot_fence_val[s] = 0;
-			if (!P.recording || s != P.slot)
-				drain_retire(s);
+	if (s < DX12P_IN_FLIGHT && P.slot_submit_seq[s] == submit_seq)
+		P.slot_submit_seq[s] = 0;
+	for (k = 0; k < DX12P_IN_FLIGHT; k++) {
+		if (P.slot_fence_val[k] > 0 && P.slot_fence_val[k] <= wait_val) {
+			P.slot_submit_seq[k] = 0;
+			P.slot_fence_val[k] = 0;
+			if (!P.recording || k != P.slot)
+				drain_retire(k);
 		}
 	}
 	finish_pending_wb();
