@@ -332,6 +332,7 @@ struct meddx12_stream {
 	/* Staging input buffer */
 	uint8_t *in;
 	uint32_t in_cap;
+	uint8_t nvdec_order;    /* align == 1: emit each picture immediately in decode order */
 };
 
 static struct meddx12_stream meddx12_st[CTIL_MEDIA_MAX];
@@ -881,6 +882,10 @@ static int32_t meddx12_h264_decode(uint32_t h, struct meddx12_stream *s, uint32_
 	if (pr > 0) {
 		if (meddx12_h264_submit(s, s->in) < 0)
 			return CTIL_MEDIA_INVALID;
+		if (s->nvdec_order && s->h264.work.cur_slot >= 0) {
+			meddx12_publish_gpu_slot(h, s, s->h264.work.cur_slot);
+			return 1;
+		}
 	}
 	out_i = meddx12_h264_next_out(&s->h264, 0);
 	if (out_i >= 0) {
@@ -961,7 +966,6 @@ int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, ui
 	int r;
 	(void)extra;
 	(void)n;
-	(void)align;
 	(void)channels;
 	(void)rate;
 	if (!ce || !ce->open)
@@ -971,6 +975,7 @@ int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, ui
 	memset(s, 0, sizeof *s);
 	s->ops = ce;
 	s->out_slot = -1;
+	s->nvdec_order = (align == 1) ? 1u : 0u;
 	r = ce->open(s);
 	if (r < 0) {
 		if (ce->close)

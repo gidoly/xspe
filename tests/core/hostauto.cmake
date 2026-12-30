@@ -40,7 +40,7 @@ endif()
 if(DEFINED TEST_KIT_CC)
     set(XSPE_KIT_CC \"\${TEST_KIT_CC}\")
 endif()
-if(TEST_NO_SYS_SDL)
+if(TEST_NO_SYS_SDL OR TEST_NO_SYS_VK)
     set(CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH OFF)
     set(CMAKE_FIND_USE_CMAKE_SYSTEM_PATH OFF)
     set(CMAKE_IGNORE_PATH
@@ -64,7 +64,7 @@ macro(check_hosts name args want)
     set(dir ${OUT}/${name})
     file(REMOVE_RECURSE ${dir})
     file(MAKE_DIRECTORY ${dir})
-    execute_process(COMMAND ${CMAKE_COMMAND} -E env --unset=DISPLAY --unset=WAYLAND_DISPLAY
+    execute_process(COMMAND ${CMAKE_COMMAND} -E env --unset=DISPLAY --unset=WAYLAND_DISPLAY --unset=VULKAN_SDK
             ${CMAKE_COMMAND} -S ${proj} -B ${dir} -DXSPE_SRC=${SRC} ${args}
         OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
     set(all "${out}${err}")
@@ -83,7 +83,7 @@ macro(check_refused name args want)
     set(dir ${OUT}/${name})
     file(REMOVE_RECURSE ${dir})
     file(MAKE_DIRECTORY ${dir})
-    execute_process(COMMAND ${CMAKE_COMMAND} -E env --unset=DISPLAY --unset=WAYLAND_DISPLAY
+    execute_process(COMMAND ${CMAKE_COMMAND} -E env --unset=DISPLAY --unset=WAYLAND_DISPLAY --unset=VULKAN_SDK
             ${CMAKE_COMMAND} -S ${proj} -B ${dir} -DXSPE_SRC=${SRC} ${args}
         OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
     string(REGEX REPLACE "[ \n]+" " " all "${out}${err}")
@@ -110,6 +110,11 @@ file(MAKE_DIRECTORY ${OUT}/wl)
 file(WRITE ${fake_wl_lib} "")
 set(no_wl "-DXSPE_WAYLAND_CLIENT_LIB=XSPE_WAYLAND_CLIENT_LIB-NOTFOUND")
 set(yes_wl "-DXSPE_WAYLAND_CLIENT_LIB=${fake_wl_lib}")
+set(fake_vkvideo_inc ${OUT}/vkvideo/include)
+file(MAKE_DIRECTORY ${fake_vkvideo_inc}/vk_video)
+file(WRITE ${fake_vkvideo_inc}/vk_video/vulkan_video_codec_h264std.h "")
+set(no_vkvideo "-DXSPE_VKVIDEO_INCLUDE=XSPE_VKVIDEO_INCLUDE-NOTFOUND;-DTEST_NO_SYS_VK=ON")
+set(yes_vkvideo "-DXSPE_VKVIDEO_INCLUDE=${fake_vkvideo_inc}")
 
 # FreeBSD native (raw GPU: x11_raw + x11_raw_xi2 + oss + kevent, even when SDL3/Wayland are installed)
 check_hosts(fbsd-native
@@ -118,12 +123,17 @@ check_hosts(fbsd-native
 
 # FreeBSD native with Vulkan: raw wire protocol (x11_raw, zero-copy dma-buf without WSI) ahead of x11_xcb/x11_xlib/sdl3
 check_hosts(fbsd-native-vk
-    "-DTEST_SYS=FreeBSD;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl}"
+    "-DTEST_SYS=FreeBSD;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};${no_vkvideo}"
     "HOSTS: win=x11_raw in=x11_raw_xi2 aud=oss med=lisp net=sockets file=mmap wait=kevent")
+
+# FreeBSD native with Vulkan + vk_video headers: auto selects vkvideo ahead of lisp
+check_hosts(fbsd-native-vk-vkvideo
+    "-DTEST_SYS=FreeBSD;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};${yes_vkvideo}"
+    "HOSTS: win=x11_raw in=x11_raw_xi2 aud=oss med=vkvideo net=sockets file=mmap wait=kevent")
 
 # FreeBSD CI (dynamic): sdl3 window+input when SDL3 exists, oss audio (universal on FreeBSD)
 check_hosts(fbsd-ci-sdl
-    "-DTEST_SYS=FreeBSD;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${yes_sdl}"
+    "-DTEST_SYS=FreeBSD;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${yes_sdl};${no_vkvideo}"
     "HOSTS: win=sdl3 in=sdl3 aud=oss med=lisp net=sockets file=mmap wait=kevent")
 
 # Linux native default (XSPE_WITH_SDL3 defaults to OFF on Linux): prioritizes wayland_raw + wayland_raw_hidraw + native audio
@@ -143,12 +153,17 @@ check_hosts(linux-native-i915
 
 # Linux native with Vulkan and Wayland present (even with XSPE_WITH_SDL3=ON): puts wayland_raw ahead of x11_raw and sdl3
 check_hosts(linux-native-vk
-    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DXSPE_WITH_SDL3=ON;${yes_sdl};${yes_wl}"
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DXSPE_WITH_SDL3=ON;${yes_sdl};${yes_wl};${no_vkvideo}"
     "HOSTS: win=wayland_raw in=(wayland_raw_hidraw|wayland_raw_evdev|wayland_raw|hidraw|evdev|none) aud=(pipewire|alsa|tinyalsa|pulse|oss|none) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
+
+# Linux native with Vulkan + vk_video headers: auto selects vkvideo ahead of lisp
+check_hosts(linux-native-vk-vkvideo
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DXSPE_WITH_SDL3=ON;${yes_sdl};${yes_wl};${yes_vkvideo}"
+    "HOSTS: win=wayland_raw in=(wayland_raw_hidraw|wayland_raw_evdev|wayland_raw|hidraw|evdev|none) aud=(pipewire|alsa|tinyalsa|pulse|oss|none) med=vkvideo net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
 
 # Linux native with Vulkan without Wayland: puts x11_raw ahead of x11_xcb/x11_xlib/sdl3 (zero-copy dma-buf, no WSI)
 check_hosts(linux-native-vk-nowayland
-    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DXSPE_WITH_SDL3=ON;${yes_sdl};${no_wl}"
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DXSPE_WITH_SDL3=ON;${yes_sdl};${no_wl};${no_vkvideo}"
     "HOSTS: win=x11_raw in=(x11_raw_hidraw|x11_raw_evdev|x11_raw_xi2|x11_raw) aud=(pipewire|alsa|tinyalsa|pulse|oss|none) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
 
 # Linux in a pure X11 session (DISPLAY set, WAYLAND_DISPLAY unset, libwayland-client installed):
@@ -166,17 +181,17 @@ endif()
 
 # Linux CI (dynamic) even with XSPE_WITH_SDL3=ON: native-first Linux defaults pick raw hosts ahead of sdl3
 check_hosts(linux-ci-sdl
-    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DXSPE_WITH_SDL3=ON;${yes_sdl};${no_wl}"
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DXSPE_WITH_SDL3=ON;${yes_sdl};${no_wl};${no_vkvideo}"
     "HOSTS: win=x11_raw in=(x11_raw_hidraw|x11_raw_evdev|x11_raw) aud=(pipewire|alsa|tinyalsa|pulse|oss|sdl3|none) med=lisp net=sockets file=mmap wait=poll")
 
 # Linux CI (dynamic) without SDL3: falls back cleanly to raw X11 host ahead of x11_xcb/x11_xlib
 check_hosts(linux-ci-nosdl
-    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${no_sdl};${no_wl}"
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${no_sdl};${no_wl};${no_vkvideo}"
     "HOSTS: win=x11_raw in=(x11_raw_hidraw|x11_raw_evdev|x11_raw) aud=(pipewire|alsa|tinyalsa|pulse|oss|none) med=lisp net=sockets file=mmap wait=poll")
 
 # Linux CI (dynamic) without SDL3 with Wayland present: picks wayland_raw ahead of x11_raw
 check_hosts(linux-ci-nosdl-wl
-    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${no_sdl};${yes_wl}"
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${no_sdl};${yes_wl};${no_vkvideo}"
     "HOSTS: win=wayland_raw in=(wayland_raw_hidraw|wayland_raw_evdev|wayland_raw|hidraw|evdev|none) aud=(pipewire|alsa|tinyalsa|pulse|oss|none) med=lisp net=sockets file=mmap wait=poll")
 
 # Explicit linux_kms with Vulkan on Linux: pairs with evdev/hidraw/none, refused on non-Linux and with sdl3 input
@@ -198,22 +213,22 @@ check_refused(linux-kms-sdl-in
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DXSPE_WINDOW_HOST=linux_kms;-DXSPE_INPUT_HOST=sdl3;-DXSPE_WITH_SDL3=ON;${yes_sdl}"
     "XSPE_INPUT_HOST=sdl3 with XSPE_WINDOW_HOST=linux_kms")
 
-# Windows native (dx12) default (XSPE_WITH_SDL3 defaults to OFF on Windows): raw Win32 window + rawinput_hid_xinput + wasapi + iocp + wsapoll
+# Windows native (dx12) default (XSPE_WITH_SDL3 defaults to OFF on Windows): raw Win32 window + rawinput_hid_xinput + wasapi + d3d12video + iocp + wsapoll
 check_hosts(win-native-dx12
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sys_sdl}"
-    "SDL 3: disabled .XSPE_WITH_SDL3=OFF..*HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
+    "SDL 3: disabled .XSPE_WITH_SDL3=OFF..*HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=d3d12video net=wsapoll file=iocp wait=native")
 
-# Windows native (dx12) WITH SDL3 explicitly enabled: Win32-first auto still picks win_raw + rawinput_hid_xinput + wasapi ahead of sdl3
+# Windows native (dx12) WITH SDL3 explicitly enabled: Win32-first auto still picks win_raw + rawinput_hid_xinput + wasapi + d3d12video ahead of sdl3
 check_hosts(win-native-dx12-with-sdl
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DXSPE_WITH_SDL3=ON;${yes_sdl}"
-    "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
+    "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=d3d12video net=wsapoll file=iocp wait=native")
 
-# Windows native (dx12) with SDL 3 present and disabled (XSPE_WITH_SDL3=OFF): native WASAPI + win_raw + rawinput_hid_xinput
+# Windows native (dx12) with SDL 3 present and disabled (XSPE_WITH_SDL3=OFF): native WASAPI + win_raw + rawinput_hid_xinput + d3d12video
 check_hosts(win-native-dx12-sdl-off
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};-DXSPE_WITH_SDL3=OFF"
-    "SDL 3: disabled .XSPE_WITH_SDL3=OFF..*HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
+    "SDL 3: disabled .XSPE_WITH_SDL3=OFF..*HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=d3d12video net=wsapoll file=iocp wait=native")
 
-# Windows native (dx12) with xcc as kit compiler: native Win32 hosts (zero SDL 3)
+# Windows native (dx12) with xcc as kit compiler: native Win32 hosts, pure-Lisp media (d3d12video unavailable on xcc)
 check_hosts(win-native-dx12-xcc
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};-DXSPE_KIT_CC=xcc"
     "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
@@ -223,9 +238,19 @@ check_hosts(win-native-sw-bundle
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DXSPE_WITH_SDL3=ON;${no_sys_sdl};-DXSPE_SDL3_BUNDLE=${fake_bundle}"
     "SDL 3 .archive.:.*HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
 
-# Windows CI (vk, dynamic) with SDL 3 present: native-first Win32 defaults (win_raw + rawinput_hid_xinput + wasapi)
+# Windows CI (vk, dynamic) without vk_video headers: falls back cleanly to lisp
 check_hosts(win-ci-vk-sdl
-    "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DXSPE_WITH_SDL3=ON;${yes_sdl}"
+    "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DXSPE_WITH_SDL3=ON;${yes_sdl};${no_vkvideo}"
+    "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
+
+# Windows CI (vk, dynamic) with vk_video headers: selects vkvideo
+check_hosts(win-ci-vk-vkvideo
+    "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DXSPE_WITH_SDL3=ON;${yes_sdl};${yes_vkvideo}"
+    "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=vkvideo net=wsapoll file=iocp wait=native")
+
+# Windows CI (vk, xcc) even with vk_video headers: xcc forces pure-Lisp media
+check_hosts(win-ci-vk-xcc
+    "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DXSPE_KIT_CC=xcc;${yes_sdl};${yes_vkvideo}"
     "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
 
 check_refused(linux-cocoa

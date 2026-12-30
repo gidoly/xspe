@@ -67,9 +67,84 @@
 
 ;; a decoder of CODEC (MEDIA-) -> its handle, or a negative HOST-MEDIA- code.
 ;; When built with XSPE_MEDIA_HOST=lisp (:media-lisp), src/lib/media/backend.lisp defines
-;; HOST-MEDIA-* directly as pure static Lisp functions; otherwise they are host calls.
+;; HOST-MEDIA-* directly as pure static Lisp functions. When built with a hardware video backend
+;; (:media-hw: vkvideo, d3d12video, i915, vt), HOST-MEDIA-HW-* are the C hardware host calls and
+;; src/lib/media/backend.lisp defines HOST-MEDIA-* to try HW first and fall back to MEDIA-LISP-*.
+;; Otherwise (ffmpeg, none), HOST-MEDIA-* are direct host calls.
 (build-case
   (:media-lisp nil)
+  (:media-hw
+   (defhost host-media-hw-open ((codec u32)) s32
+     (if (= codec media-h264)
+         (if (< *ref-media-open* 16)
+             (progn (setq *ref-media-open* (+ *ref-media-open* 1)) (- *ref-media-open* 1))
+             host-media-full)
+         host-media-unbuilt))
+
+   (defhost host-media-hw-close ((h u32)) nil
+     (when (and (< h 16) (> *ref-media-open* 0))
+       (setq *ref-media-open* (- *ref-media-open* 1)))
+     nil)
+
+   (defhost host-media-hw-open-config ((codec u32) (ea u32) (n u32) (align u32) (channels u32) (rate u32)) s32
+     (declare (ignore ea n align channels rate))
+     (if (= codec media-h264)
+         (if (< *ref-media-open* 16)
+             (progn (setq *ref-media-open* (+ *ref-media-open* 1)) (- *ref-media-open* 1))
+             host-media-full)
+         host-media-unbuilt))
+
+   (defhost host-media-hw-put ((h u32) (i u32) (b u32)) nil
+     (declare (ignore h))
+     (when (< i 8192) (setf (aref *ref-media-in* i) (logand b #xFF)))
+     nil)
+
+   (defhost host-media-hw-input ((h u32) (ea u32) (n u32)) s32
+     (declare (ignore h))
+     (if (> n 8192)
+         host-media-invalid
+         (progn (dotimes (i n) (setf (aref *ref-media-in* i) (mem-read 8 (+ ea i)))) n)))
+
+   (defhost host-media-hw-decode ((h u32) (n u32)) s32
+     (declare (ignore h))
+     (if (< n 4) host-media-invalid 1))
+
+   (defhost host-media-hw-flush ((h u32)) s32
+     (declare (ignore h))
+     0)
+
+   (defhost host-media-hw-channels ((h u32)) u32
+     (declare (ignore h))
+     0)
+
+   (defhost host-media-hw-sample ((h u32) (ch u32) (i u32)) s32
+     (declare (ignore h))
+     (+ (aref *ref-media-in* (logand i 8191)) ch))
+
+   (defhost host-media-hw-width ((h u32)) u32
+     (declare (ignore h))
+     16)
+
+   (defhost host-media-hw-height ((h u32)) u32
+     (declare (ignore h))
+     16)
+
+   (defhost host-media-hw-components ((h u32)) u32
+     (declare (ignore h))
+     3)
+
+   (defhost host-media-hw-color ((h u32)) u32
+     (declare (ignore h))
+     media-color-ycbcr)
+
+   (defhost host-media-hw-image ((h u32) (ea u32) (pitch u32) (format u32)) s32
+     (declare (ignore h ea pitch))
+     (if (or (< format media-pixel-argb) (> format media-pixel-grey))
+         host-media-invalid
+         0))
+
+   (host-does :media host-media-hw-open host-media-hw-open-config host-media-hw-close
+              host-media-hw-decode host-media-hw-flush))
   (t
    (defhost host-media-open ((codec u32)) s32
      (if (or (= codec media-mp3) (= codec media-jpeg))

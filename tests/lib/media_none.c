@@ -29,14 +29,20 @@ int main(void)
 		return 1;
 	for (c = 0; c <= CTIL_MEDIA_CODECS; c++) {
 		int32_t r = CTIL_N(host_media_open)(c), q = CTIL_N(host_media_open_config)(c, 0x100, 12, 0, 2, 48000);
-		if (r != CTIL_MEDIA_UNBUILT || q != CTIL_MEDIA_UNBUILT) {
-			printf("FAIL codec %u: open %d, open-config %d, want -1 (unbuilt)\n", c, (int)r, (int)q);
+		int32_t rh = CTIL_N(host_media_hw_open)(c), qh = CTIL_N(host_media_hw_open_config)(c, 0x100, 12, 0, 2, 48000);
+		if (r != CTIL_MEDIA_UNBUILT || q != CTIL_MEDIA_UNBUILT || rh != CTIL_MEDIA_UNBUILT || qh != CTIL_MEDIA_UNBUILT) {
+			printf("FAIL codec %u: open %d/%d, open-config %d/%d, want -1 (unbuilt)\n", c, (int)r, (int)rh, (int)q, (int)qh);
 			bad++;
 		}
 	}
 	if (CTIL_N(host_media_input)(0, 0x100, 16) != CTIL_MEDIA_INVALID || CTIL_N(host_media_decode)(0, 16) != CTIL_MEDIA_INVALID ||
 	    CTIL_N(host_media_image)(0, 0x100, 64, 1) != CTIL_MEDIA_INVALID || CTIL_N(host_media_width)(0) != 0 ||
-	    CTIL_N(host_media_channels)(0) != 0 || CTIL_N(host_media_flush)(0) != CTIL_MEDIA_INVALID) {
+	    CTIL_N(host_media_channels)(0) != 0 || CTIL_N(host_media_flush)(0) != CTIL_MEDIA_INVALID ||
+	    CTIL_N(host_media_hw_input)(0, 0x100, 16) != CTIL_MEDIA_INVALID || CTIL_N(host_media_hw_decode)(0, 16) != CTIL_MEDIA_INVALID ||
+	    CTIL_N(host_media_hw_image)(0, 0x100, 64, 1) != CTIL_MEDIA_INVALID || CTIL_N(host_media_hw_width)(0) != 0 ||
+	    CTIL_N(host_media_hw_height)(0) != 0 || CTIL_N(host_media_hw_components)(0) != 0 ||
+	    CTIL_N(host_media_hw_color)(0) != 0 || CTIL_N(host_media_hw_channels)(0) != 0 ||
+	    CTIL_N(host_media_hw_sample)(0, 0, 0) != 0 || CTIL_N(host_media_hw_flush)(0) != CTIL_MEDIA_INVALID) {
 		printf("FAIL: handle 0, never made, was taken\n");
 		bad++;
 	}

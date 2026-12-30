@@ -863,25 +863,53 @@ elseif(NOT APPLE OR NOT XSPE_PLATFORM STREQUAL "unix")
     set(XSPE_HOST_AVAIL_XSPE_MEDIA_HOST_vt OFF)
     set(XSPE_HOST_WHY_XSPE_MEDIA_HOST_vt "an Apple macOS/iOS unix build")
 endif()
-# auto: native HW MGFX (i915 when building for an i915 GPU) -> pure-Lisp lisp (none on MS-DOS) -> none;
+# Direct3D 12 Video HW decode (Windows non-xcc unix builds; runtime falls back to pure-Lisp for unsupported codecs/GPUs)
+if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
+    set(XSPE_HOST_AVAIL_XSPE_MEDIA_HOST_d3d12video OFF)
+    set(XSPE_HOST_WHY_XSPE_MEDIA_HOST_d3d12video "Direct3D 12 Video COM headers and d3d12.lib (not available with xcc)")
+elseif(NOT WIN32 OR NOT XSPE_PLATFORM STREQUAL "unix")
+    set(XSPE_HOST_AVAIL_XSPE_MEDIA_HOST_d3d12video OFF)
+    set(XSPE_HOST_WHY_XSPE_MEDIA_HOST_d3d12video "a Windows unix build")
+endif()
+# Vulkan Video HW decode (non-Apple, non-xcc builds with vk_video/vulkan_video_codec_h264std.h; runtime falls back to pure-Lisp)
+find_path(XSPE_VKVIDEO_INCLUDE vk_video/vulkan_video_codec_h264std.h
+    HINTS "${XSPE_VULKAN_INCLUDE}" "$ENV{VULKAN_SDK}/Include"
+    /usr/include /usr/local/include /opt/homebrew/include)
+mark_as_advanced(XSPE_VKVIDEO_INCLUDE)
+if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
+    set(XSPE_HOST_AVAIL_XSPE_MEDIA_HOST_vkvideo OFF)
+    set(XSPE_HOST_WHY_XSPE_MEDIA_HOST_vkvideo "Vulkan Video headers (not available with xcc)")
+elseif(APPLE)
+    set(XSPE_HOST_AVAIL_XSPE_MEDIA_HOST_vkvideo OFF)
+    set(XSPE_HOST_WHY_XSPE_MEDIA_HOST_vkvideo "a non-Apple platform (Vulkan Video is not available on Apple)")
+elseif(NOT XSPE_VKVIDEO_INCLUDE)
+    set(XSPE_HOST_AVAIL_XSPE_MEDIA_HOST_vkvideo OFF)
+    set(XSPE_HOST_WHY_XSPE_MEDIA_HOST_vkvideo "Vulkan Video headers (vk_video/vulkan_video_codec_h264std.h)")
+endif()
+# auto: native GPU HW video decode (i915 on Intel GPU, d3d12video on Windows DX12, vkvideo on Vulkan with vk_video headers)
+# with transparent pure-Lisp fallback for unsupported codecs/GPUs -> pure-Lisp lisp (none on MS-DOS) -> none;
 # ffmpeg and vt are kept strictly as explicit opt-in (-DXSPE_MEDIA_HOST=ffmpeg or vt).
 if(XSPE_PLATFORM STREQUAL "dos")
     set(xspe_media_auto =none)
 elseif(XSPE_GPU STREQUAL "i915" AND XSPE_PLATFORM STREQUAL "unix")
     set(xspe_media_auto =i915,lisp,none)
+elseif(XSPE_GPU STREQUAL "dx12" AND XSPE_PLATFORM STREQUAL "unix" AND WIN32)
+    set(xspe_media_auto =d3d12video,lisp,none)
+elseif(XSPE_GPU STREQUAL "vk")
+    set(xspe_media_auto =vkvideo,lisp,none)
 else()
     set(xspe_media_auto =lisp,none)
 endif()
 xspe_host_option(XSPE_MEDIA_HOST auto
-    "the media host (the default: auto, i915 on Intel GPU else pure-Lisp lisp, ffmpeg and vt are explicit opt-in)"
+    "the media host (the default: auto, GPU HW decode with pure-Lisp fallback where available else pure-Lisp lisp; ffmpeg and vt are explicit opt-in)"
     ROWS
-    "auto|${xspe_media_auto}|the platform's default media host (i915 when building for an i915 GPU, else pure-Lisp lisp, none on DOS, never ffmpeg)"
+    "auto|${xspe_media_auto}|the platform's default media host (i915 on Intel GPU, d3d12video on Windows DX12, vkvideo on Vulkan when headers are present, else pure-Lisp lisp, none on DOS, never ffmpeg)"
     "lisp|unix,dos,android,win32,lv2,horizon|pure static Lisp decoders (JPEG/MJPEG, MP3, YUV->RGB), no external library (src/lib/media/, docs/media.md)"
     "ffmpeg|unix|FFmpeg's libavcodec decoders and libswscale's conversions, built from cpmfile.json's release (media/medffm.c, cmake/ffmpeg.cmake, explicit opt-in for oracle/benchmarking)"
-    "i915|unix|H.264 and JPEG on the Intel GPU's video engine (MFX), command streams of our own, no library, every other codec answering HOST-MEDIA-UNBUILT (media/medmfx.c, docs/media.md)"
-    "d3d12video|unix:Windows|H.264 hardware decode on Direct3D 12 Video (ID3D12VideoDevice / ID3D12VideoDecoder) with GPU-resident NV12 output and zero FFmpeg required, unsupported codecs answering HOST-MEDIA-UNBUILT (media/meddx12.c)"
-    "vkvideo|unix,win32|H.264 on the host GPU's Vulkan Video decode engine (VK_KHR_video_decode_h264), no FFmpeg, every other codec answering HOST-MEDIA-UNBUILT (media/medvk.c, docs/media.md)"
-    "vt|unix|Apple VideoToolbox HW decode (H.264) -> Metal CVMetalTextureCache NV12, zero FFmpeg, explicit opt-in on Apple (media/medvt.m, UNVERIFIED on Apple Silicon HW)"
+    "i915|unix|H.264 and JPEG on the Intel GPU's video engine (MFX), command streams of our own, no library, with pure-Lisp fallback for other codecs (media/medmfx.c, docs/media.md)"
+    "d3d12video|unix:Windows|H.264 hardware decode on Direct3D 12 Video (ID3D12VideoDevice / ID3D12VideoDecoder) with GPU-resident NV12 output and pure-Lisp fallback for other codecs/GPUs (media/meddx12.c)"
+    "vkvideo|unix,win32|H.264 on the host GPU's Vulkan Video decode engine (VK_KHR_video_decode_h264), no FFmpeg, with pure-Lisp fallback for other codecs/GPUs (media/medvk.c, docs/media.md)"
+    "vt|unix|Apple VideoToolbox HW decode (H.264) -> Metal CVMetalTextureCache NV12, zero FFmpeg, explicit opt-in on Apple, with pure-Lisp fallback for other codecs (media/medvt.m, UNVERIFIED on Apple Silicon HW)"
     "none|unix,dos,android,win32,lv2,horizon|no decoder: every open answers HOST-MEDIA-UNBUILT (media/media.c's own, or the dos resolute's)")
 foreach(xspe_mh ${XSPE_MEDIA_HOST_NAMES})
     string(TOUPPER ${xspe_mh} xspe_mh_u)
@@ -891,8 +919,15 @@ foreach(xspe_mh ${XSPE_MEDIA_HOST_NAMES})
         set(XSPE_MEDIA_${xspe_mh_u} OFF)
     endif()
 endforeach()
+if(XSPE_MEDIA_HOST_IS MATCHES "^(vkvideo|d3d12video|i915|vt)$")
+    set(XSPE_MEDIA_HW ON)
+else()
+    set(XSPE_MEDIA_HW OFF)
+endif()
 xspe_switch(media-lisp VAR XSPE_MEDIA_LISP
     DOC "the media host is the pure-Lisp codec back end (XSPE_MEDIA_HOST=lisp, src/lib/media/)")
+xspe_switch(media-hw VAR XSPE_MEDIA_HW
+    DOC "the media host is a hardware video decode back end with pure-Lisp fallback (XSPE_MEDIA_HOST=vkvideo, d3d12video, i915, or vt)")
 xspe_switch(media-d3d12video VAR XSPE_MEDIA_D3D12VIDEO
     DOC "the media host is the Direct3D 12 Video hardware decode back end (XSPE_MEDIA_HOST=d3d12video, Windows)")
 # pictures decoded straight into the guest's memory for every codec, references included (docs/media.md, "Decoding

@@ -38,6 +38,12 @@ xspe_lower_run(lower_lib_media_vp lib_media_vp ${lib_media_vp})
 set(lib_media_h264 ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/media_h264.lisp)
 xspe_eval_test(lib_media_h264 ${lib_media_h264} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_media_h264 lib_media_h264 ${lib_media_h264})
+# Hybrid :media-hw + :media-lisp fallback dispatcher (src/lib/media.lisp, src/lib/media/backend.lisp):
+# H.264 HW (0..15) + VP8/VP9/JPEG/audio Lisp fallback (16..31) in eval, runtime UNBUILT -> Lisp fallback
+# in lowered C, negative-error guard, and handle range isolation.
+set(lib_media_hw ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/lower/mediahw.lisp ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/media_hw.lisp)
+xspe_eval_test(lib_media_hw ${lib_media_hw} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_media_hw lib_media_hw NO_ECL ${lib_media_hw})
 # Still pictures (src/lib/media/{bmp,pnm,xpm}.lisp): BMP, PBM, PGM, PPM and XPM files that imgref.py makes from known
 # pixels, each length and each changed byte of them, and files refused by name; evaluated and lowered
 include(${PROJECT_SOURCE_DIR}/src/lib/media/files.cmake)

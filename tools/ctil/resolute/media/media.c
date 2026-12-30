@@ -520,3 +520,78 @@ uint32_t CTIL_N(host_media_pitch)(uint32_t h, uint32_t p)
 {
 	return media_live(h) && p < CTIL_MEDIA_PLANES && CTIL_N(media).pitch[p][h] > 0 ? (uint32_t)CTIL_N(media).pitch[p][h] : 0;
 }
+
+/* Thin forwarding entry points for the hybrid :media-hw + :media-lisp Lisp dispatcher (src/lib/media/backend.lisp):
+ * HW handles live strictly in 0..CTIL_MEDIA_MAX-1 (<= 15) while pure-Lisp fallback handles live in 16..31. */
+typedef char ctil_media_hw_max_check[(CTIL_MEDIA_MAX <= 16) ? 1 : -1];
+
+int32_t CTIL_N(host_media_hw_open)(uint32_t codec)
+{
+	return CTIL_N(host_media_open)(codec);
+}
+
+int32_t CTIL_N(host_media_hw_open_config)(uint32_t codec, uint32_t ea, uint32_t n, uint32_t align,
+					  uint32_t channels, uint32_t rate)
+{
+	return CTIL_N(host_media_open_config)(codec, ea, n, align, channels, rate);
+}
+
+void CTIL_N(host_media_hw_close)(uint32_t h)
+{
+	CTIL_N(host_media_close)(h);
+}
+
+void CTIL_N(host_media_hw_put)(uint32_t h, uint32_t i, uint32_t b)
+{
+	CTIL_N(host_media_put)(h, i, b);
+}
+
+int32_t CTIL_N(host_media_hw_input)(uint32_t h, uint32_t ea, uint32_t n)
+{
+	return CTIL_N(host_media_input)(h, ea, n);
+}
+
+int32_t CTIL_N(host_media_hw_decode)(uint32_t h, uint32_t n)
+{
+	return CTIL_N(host_media_decode)(h, n);
+}
+
+int32_t CTIL_N(host_media_hw_flush)(uint32_t h)
+{
+	return CTIL_N(host_media_flush)(h);
+}
+
+uint32_t CTIL_N(host_media_hw_channels)(uint32_t h)
+{
+	return CTIL_N(host_media_channels)(h);
+}
+
+int32_t CTIL_N(host_media_hw_sample)(uint32_t h, uint32_t ch, uint32_t i)
+{
+	return CTIL_N(host_media_sample)(h, ch, i);
+}
+
+uint32_t CTIL_N(host_media_hw_width)(uint32_t h)
+{
+	return CTIL_N(host_media_width)(h);
+}
+
+uint32_t CTIL_N(host_media_hw_height)(uint32_t h)
+{
+	return CTIL_N(host_media_height)(h);
+}
+
+uint32_t CTIL_N(host_media_hw_components)(uint32_t h)
+{
+	return CTIL_N(host_media_components)(h);
+}
+
+uint32_t CTIL_N(host_media_hw_color)(uint32_t h)
+{
+	return CTIL_N(host_media_color)(h);
+}
+
+int32_t CTIL_N(host_media_hw_image)(uint32_t h, uint32_t ea, uint32_t pitch, uint32_t format)
+{
+	return CTIL_N(host_media_image)(h, ea, pitch, format);
+}
