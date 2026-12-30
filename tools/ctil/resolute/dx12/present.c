@@ -4811,69 +4811,88 @@ uint32_t CTIL_N(host_dx12p_texdec_dispatch_to_tex)(uint64_t detile_pso, uint64_t
 	t = &P.img[image - 1u];
 	if (t->is_depth)
 		return 0;
-	d = depth ? depth : 1u;
-	format_block_info(t->fmt, &bw, &bh, &bbytes);
-	row_blocks = (width + bw - 1u) / bw;
-	row_count = (height + bh - 1u) / bh;
-	src_row_bytes = row_blocks * bbytes;
-	dst_row_pitch = (src_row_bytes + 255u) & ~255u;
-	total_bytes = dst_row_pitch * row_count * d;
-	if ((uint64_t)dst_byte_off + total_bytes > DX12P_DETILE_BYTES)
-		return 0;
-	fp_w = (bw > 1u) ? (row_blocks * bw) : width;
-	fp_h = (bh > 1u) ? (row_count * bh) : height;
+	{
+		int is_3d = (t->flags & 2u) != 0 || t->d > 1u;
+		uint32_t t_levels = t->levels ? t->levels : 1u;
+		uint32_t t_layers = t->layers ? t->layers : 1u;
+		uint32_t mip_w = (t->w >> level) ? (t->w >> level) : 1u;
+		uint32_t mip_h = (t->h >> level) ? (t->h >> level) : 1u;
+		uint32_t mip_d = is_3d ? ((t->d >> level) ? (t->d >> level) : 1u) : 1u;
+		uint32_t dst_layer = is_3d ? 0u : (layer + z);
+		uint32_t dst_z = is_3d ? z : 0u;
+		d = depth ? depth : 1u;
+		if (level >= t_levels || x + width > mip_w || y + height > mip_h)
+			return 0;
+		if (is_3d) {
+			if (layer != 0u || dst_z + d > mip_d)
+				return 0;
+		} else {
+			if (dst_layer >= t_layers || d != 1u)
+				return 0;
+		}
+		format_block_info(t->fmt, &bw, &bh, &bbytes);
+		row_blocks = (width + bw - 1u) / bw;
+		row_count = (height + bh - 1u) / bh;
+		src_row_bytes = row_blocks * bbytes;
+		dst_row_pitch = (src_row_bytes + 255u) & ~255u;
+		total_bytes = dst_row_pitch * row_count * d;
+		if ((uint64_t)dst_byte_off + total_bytes > DX12P_DETILE_BYTES)
+			return 0;
+		fp_w = (bw > 1u) ? (row_blocks * bw) : width;
+		fp_h = (bh > 1u) ? (row_count * bh) : height;
 
-	CTIL_N(dx12_cmd_lock)();
-	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
-		CTIL_N(dx12_cmd_unlock)();
-		return 0;
-	}
-	transition_detile_buf(D3D12_RESOURCE_STATE_COPY_DEST);
-	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.detile_buf, 0, P.upload_buf, upload_off, src_total_bytes);
-	if (detile_pso != 0)
-		ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.detile_buf, dec_hdr_uav_off, P.upload_buf,
-							   dec_hdr_up_off, 64u);
-	transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-	ID3D12GraphicsCommandList_SetComputeRootSignature(P.cl, P.detile_rs);
-	ID3D12GraphicsCommandList_SetComputeRootUnorderedAccessView(P.cl, 1, P.detile_gpu_va);
-	ID3D12GraphicsCommandList_SetComputeRootUnorderedAccessView(P.cl, 2, P.texdec_gpu_va);
-	if (detile_pso != 0) {
-		CTIL_N(dx12_cmd_set_pso_locked)(P.cl, detile_pso);
-		ID3D12GraphicsCommandList_SetComputeRootConstantBufferView(P.cl, 0, P.upload_gpu_va + detile_cbv_off);
-		ID3D12GraphicsCommandList_Dispatch(P.cl, detile_gx, detile_gy, 1);
-		memset(&uav_b[0], 0, sizeof uav_b[0]);
+		CTIL_N(dx12_cmd_lock)();
+		if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
+			CTIL_N(dx12_cmd_unlock)();
+			return 0;
+		}
+		transition_detile_buf(D3D12_RESOURCE_STATE_COPY_DEST);
+		ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.detile_buf, 0, P.upload_buf, upload_off, src_total_bytes);
+		if (detile_pso != 0)
+			ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.detile_buf, dec_hdr_uav_off, P.upload_buf,
+								   dec_hdr_up_off, 64u);
+		transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+		ID3D12GraphicsCommandList_SetComputeRootSignature(P.cl, P.detile_rs);
+		ID3D12GraphicsCommandList_SetComputeRootUnorderedAccessView(P.cl, 1, P.detile_gpu_va);
+		ID3D12GraphicsCommandList_SetComputeRootUnorderedAccessView(P.cl, 2, P.texdec_gpu_va);
+		if (detile_pso != 0) {
+			CTIL_N(dx12_cmd_set_pso_locked)(P.cl, detile_pso);
+			ID3D12GraphicsCommandList_SetComputeRootConstantBufferView(P.cl, 0, P.upload_gpu_va + detile_cbv_off);
+			ID3D12GraphicsCommandList_Dispatch(P.cl, detile_gx, detile_gy, 1);
+			memset(&uav_b[0], 0, sizeof uav_b[0]);
+			uav_b[0].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+			uav_b[0].UAV.pResource = P.detile_buf;
+			ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &uav_b[0]);
+		}
+		CTIL_N(dx12_cmd_set_pso_locked)(P.cl, dec_pso);
+		ID3D12GraphicsCommandList_SetComputeRootConstantBufferView(P.cl, 0, P.upload_gpu_va + dec_cbv_off);
+		ID3D12GraphicsCommandList_Dispatch(P.cl, dec_gx, dec_gy, 1);
+		memset(uav_b, 0, sizeof uav_b);
 		uav_b[0].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
 		uav_b[0].UAV.pResource = P.detile_buf;
-		ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &uav_b[0]);
+		uav_b[1].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+		uav_b[1].UAV.pResource = P.texdec_buf;
+		ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 2, uav_b);
+		transition_detile_buf(D3D12_RESOURCE_STATE_COPY_SOURCE);
+		CTIL_N(host_dx12p_image_use)(image, 3);
+		flush_pending_barriers();
+		memset(&dst, 0, sizeof dst);
+		dst.pResource = t->res;
+		dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+		dst.SubresourceIndex = is_3d ? level : (level + dst_layer * t_levels);
+		memset(&src, 0, sizeof src);
+		src.pResource = P.detile_buf;
+		src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+		src.PlacedFootprint.Offset = dst_byte_off;
+		src.PlacedFootprint.Footprint.Format = t->fmt;
+		src.PlacedFootprint.Footprint.Width = fp_w;
+		src.PlacedFootprint.Footprint.Height = fp_h;
+		src.PlacedFootprint.Footprint.Depth = d;
+		src.PlacedFootprint.Footprint.RowPitch = dst_row_pitch;
+		ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dst, x, y, dst_z, &src, NULL);
+		transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+		CTIL_N(dx12_cmd_unlock)();
 	}
-	CTIL_N(dx12_cmd_set_pso_locked)(P.cl, dec_pso);
-	ID3D12GraphicsCommandList_SetComputeRootConstantBufferView(P.cl, 0, P.upload_gpu_va + dec_cbv_off);
-	ID3D12GraphicsCommandList_Dispatch(P.cl, dec_gx, dec_gy, 1);
-	memset(uav_b, 0, sizeof uav_b);
-	uav_b[0].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
-	uav_b[0].UAV.pResource = P.detile_buf;
-	uav_b[1].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
-	uav_b[1].UAV.pResource = P.texdec_buf;
-	ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 2, uav_b);
-	transition_detile_buf(D3D12_RESOURCE_STATE_COPY_SOURCE);
-	CTIL_N(host_dx12p_image_use)(image, 3);
-	flush_pending_barriers();
-	memset(&dst, 0, sizeof dst);
-	dst.pResource = t->res;
-	dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-	dst.SubresourceIndex = level + layer * t->levels;
-	memset(&src, 0, sizeof src);
-	src.pResource = P.detile_buf;
-	src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-	src.PlacedFootprint.Offset = dst_byte_off;
-	src.PlacedFootprint.Footprint.Format = t->fmt;
-	src.PlacedFootprint.Footprint.Width = fp_w;
-	src.PlacedFootprint.Footprint.Height = fp_h;
-	src.PlacedFootprint.Footprint.Depth = d;
-	src.PlacedFootprint.Footprint.RowPitch = dst_row_pitch;
-	ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dst, x, y, z, &src, NULL);
-	transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-	CTIL_N(dx12_cmd_unlock)();
 	return 1;
 }
 
@@ -8418,81 +8437,91 @@ int32_t CTIL_N(host_dx12p_read_image_rect)(uint32_t image, uint32_t x, uint32_t 
 	if ((uint64_t)offset + (uint64_t)width * height * texel_bytes > P.limits.writeback)
 		return -1;
 	t = &P.img[image - 1u];
-	rd = ID3D12Resource_GetDesc(t->res);
-	tile_rd = rd;
-	tile_rd.Width = width;
-	tile_rd.Height = height;
-	tile_rd.DepthOrArraySize = 1;
-	tile_rd.MipLevels = 1;
-	ID3D12Device_GetCopyableFootprints(P.dev, &tile_rd, plane ? 1u : 0u, 1, 0, &fp, &num_rows, &row_bytes,
-					   &total_bytes);
-	if (total_bytes == 0)
-		return -1;
-
-	if (P.wb_pending && P.wb_fence_val > 0) {
-		wait_fence_value(P.wb_fence_val);
-		finish_pending_wb();
-	}
-	stage_off = (P.wb_pending && P.wb_fence_val == 0)
-		? ((P.wb_stage_used + D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT - 1ull) &
-		   ~(D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT - 1ull)) : 0ull;
-	if (P.wb_pending && P.wb_fence_val == 0 &&
-	    (P.wb_count >= 32u || stage_off + total_bytes > P.wb_staging_cap)) {
-		CTIL_N(host_dx12p_flush)();
-		if (P.wb_fence_val > 0)
-			wait_fence_value(P.wb_fence_val);
-		finish_pending_wb();
-		if (P.wb_direct_ssbo && P.wb_mapped && P.wb_ptr &&
-		    P.wb_entries[0].off + P.wb_entries[0].total_bytes <= P.wb_ptr_cap) {
-			memcpy(P.wb_ptr + P.wb_entries[0].off, P.wb_mapped,
-			       (size_t)P.wb_entries[0].total_bytes);
-			P.wb_direct_ssbo = 0;
-		}
-		stage_off = 0;
-	}
-	if (stage_off == 0) {
-		need_cap = total_bytes > P.limits.writeback ? total_bytes : P.limits.writeback;
-		if (ensure_wb_staging(need_cap) != 0)
+	{
+		int is_3d = !t->is_depth && ((t->flags & 2u) != 0 || t->d > 1u);
+		uint32_t t_levels = t->levels ? t->levels : 1u;
+		uint32_t t_layers = t->layers ? t->layers : 1u;
+		uint32_t t_depth = t->d ? t->d : 1u;
+		uint32_t src_sub = t->is_depth ? (plane ? 1u : 0u) : (is_3d ? 0u : plane * t_levels);
+		uint32_t src_z = is_3d ? plane : 0u;
+		if (!t->is_depth && ((is_3d && plane >= t_depth) || (!is_3d && plane >= t_layers)))
 			return -1;
-	}
-	CTIL_N(dx12_cmd_lock)();
-	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
-		CTIL_N(dx12_cmd_unlock)();
-		return -1;
-	}
-	prev = t->state;
-	transition_target(t, D3D12_RESOURCE_STATE_COPY_SOURCE);
-	memset(&dst_loc, 0, sizeof dst_loc);
-	dst_loc.pResource = P.wb_staging;
-	dst_loc.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-	dst_loc.PlacedFootprint = fp;
-	dst_loc.PlacedFootprint.Offset = stage_off;
-	memset(&src_loc, 0, sizeof src_loc);
-	src_loc.pResource = t->res;
-	src_loc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-	src_loc.SubresourceIndex = plane ? 1u : 0u;
-	box.left = x;
-	box.top = y;
-	box.front = 0;
-	box.right = x + width;
-	box.bottom = y + height;
-	box.back = 1;
-	flush_pending_barriers();
-	P.wb_direct_ssbo = 0;
-	ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dst_loc, 0, 0, 0, &src_loc, &box);
-	transition_target(t, prev);
+		rd = ID3D12Resource_GetDesc(t->res);
+		tile_rd = rd;
+		tile_rd.Width = width;
+		tile_rd.Height = height;
+		tile_rd.DepthOrArraySize = 1;
+		tile_rd.MipLevels = 1;
+		ID3D12Device_GetCopyableFootprints(P.dev, &tile_rd, t->is_depth ? (plane ? 1u : 0u) : 0u, 1, 0, &fp,
+						   &num_rows, &row_bytes, &total_bytes);
+		if (total_bytes == 0)
+			return -1;
 
-	P.wb_entries[P.wb_count].fp_off = stage_off;
-	P.wb_entries[P.wb_count].total_bytes = total_bytes;
-	P.wb_entries[P.wb_count].off = offset;
-	P.wb_entries[P.wb_count].w = width;
-	P.wb_entries[P.wb_count].h = height;
-	P.wb_entries[P.wb_count].texel_bytes = texel_bytes;
-	P.wb_entries[P.wb_count].pitch = fp.Footprint.RowPitch;
-	P.wb_count++;
-	P.wb_stage_used = stage_off + total_bytes;
-	P.wb_pending = 1;
-	CTIL_N(dx12_cmd_unlock)();
+		if (P.wb_pending && P.wb_fence_val > 0) {
+			wait_fence_value(P.wb_fence_val);
+			finish_pending_wb();
+		}
+		stage_off = (P.wb_pending && P.wb_fence_val == 0)
+			? ((P.wb_stage_used + D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT - 1ull) &
+			   ~(D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT - 1ull)) : 0ull;
+		if (P.wb_pending && P.wb_fence_val == 0 &&
+		    (P.wb_count >= 32u || stage_off + total_bytes > P.wb_staging_cap)) {
+			CTIL_N(host_dx12p_flush)();
+			if (P.wb_fence_val > 0)
+				wait_fence_value(P.wb_fence_val);
+			finish_pending_wb();
+			if (P.wb_direct_ssbo && P.wb_mapped && P.wb_ptr &&
+			    P.wb_entries[0].off + P.wb_entries[0].total_bytes <= P.wb_ptr_cap) {
+				memcpy(P.wb_ptr + P.wb_entries[0].off, P.wb_mapped,
+				       (size_t)P.wb_entries[0].total_bytes);
+				P.wb_direct_ssbo = 0;
+			}
+			stage_off = 0;
+		}
+		if (stage_off == 0) {
+			need_cap = total_bytes > P.limits.writeback ? total_bytes : P.limits.writeback;
+			if (ensure_wb_staging(need_cap) != 0)
+				return -1;
+		}
+		CTIL_N(dx12_cmd_lock)();
+		if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
+			CTIL_N(dx12_cmd_unlock)();
+			return -1;
+		}
+		prev = t->state;
+		transition_target(t, D3D12_RESOURCE_STATE_COPY_SOURCE);
+		memset(&dst_loc, 0, sizeof dst_loc);
+		dst_loc.pResource = P.wb_staging;
+		dst_loc.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+		dst_loc.PlacedFootprint = fp;
+		dst_loc.PlacedFootprint.Offset = stage_off;
+		memset(&src_loc, 0, sizeof src_loc);
+		src_loc.pResource = t->res;
+		src_loc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+		src_loc.SubresourceIndex = src_sub;
+		box.left = x;
+		box.top = y;
+		box.front = src_z;
+		box.right = x + width;
+		box.bottom = y + height;
+		box.back = src_z + 1u;
+		flush_pending_barriers();
+		P.wb_direct_ssbo = 0;
+		ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dst_loc, 0, 0, 0, &src_loc, &box);
+		transition_target(t, prev);
+
+		P.wb_entries[P.wb_count].fp_off = stage_off;
+		P.wb_entries[P.wb_count].total_bytes = total_bytes;
+		P.wb_entries[P.wb_count].off = offset;
+		P.wb_entries[P.wb_count].w = width;
+		P.wb_entries[P.wb_count].h = height;
+		P.wb_entries[P.wb_count].texel_bytes = texel_bytes;
+		P.wb_entries[P.wb_count].pitch = fp.Footprint.RowPitch;
+		P.wb_count++;
+		P.wb_stage_used = stage_off + total_bytes;
+		P.wb_pending = 1;
+		CTIL_N(dx12_cmd_unlock)();
+	}
 	return 0;
 }
 

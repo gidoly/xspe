@@ -1086,48 +1086,121 @@
 
 (present:define-dx12-detile mx-dx12-bl-detile dev.gpu.nvgpu:mx-bl-offset 4 t)
 
+(defun mx-dx12-no-unmap (va)
+  (declare (type (unsigned-byte 64) va) (ignore va))
+  nil)
+
+(defun mx-dx12-guest-put (dst-at gva bytes)
+  (declare (type (unsigned-byte 32) dst-at bytes) (type (unsigned-byte 64) gva))
+  (present:present-paged-put-wmem dst-at gva bytes
+                                  dev.gpu.nvgpu:gmmu-translate mx-dx12-no-unmap 39 dev.gpu.nvgpu:gmmu-translate-run))
+
 (defun present::present-texture-gpu-detile (p image level layer lw lh ld)
   "Offload Tegra block-linear detile and/or ASTC/ETC2/EAC/E5B9G9R9 decode onto DX12 GPU compute via grvdxil -> 1/0."
   (declare (type present:present p) (type (unsigned-byte 32) image level layer lw lh ld))
   (let ((x *mx-dx12-tex*))
     (when (or (/= (mxt-xfm x) 0) (/= (mxt-ds-repack x) 0) (= image 0) (= lw 0) (= lh 0) (= ld 0))
       (return-from present::present-texture-gpu-detile 0))
-    ;; Path A: Compressed codec decode (ASTC / ETC2 / EAC / E5B9G9R9), pitch-linear or fused block-linear.
+    ;; Path A: Compressed codec decode (ASTC / ETC2 / EAC / E5B9G9R9), pitch-linear or fused block-linear,
+    ;; including 3D / 2D-array multi-slice (ld > 1) and large-mip Y-band tiling when a slice exceeds scratch.
     (when (/= (mxt-dec-kind x) 0)
-      (when (> ld 1) (return-from present::present-texture-gpu-detile 0))
       (let* ((kind (mxt-dec-kind x)) (bw (mxt-dec-bw x)) (bh (mxt-dec-bh x)) (out-bpp (mxt-copy-bpp x))
              (flags (logior (if (and (= kind present:+texdec-astc+) (/= (mxt-dec-srgb x) 0)) 1 0)
                             (if (present:present-dx12-astc-bc7-p kind) 4 0)))
              (bl (/= (mxt-bl x) 0))
              (lwb (mxt-lwb x)) (lrows (mxt-lrows x)) (lbh (mxt-lbh x)) (lbd (mxt-lbd x))
              (lpitch (mxt-lpitch x))
-             (src-bytes64 (if bl (dev.gpu.nvgpu:mx-bl-size lwb lrows 1 lbh lbd) (* (the (unsigned-byte 64) lwb) lrows))))
+             (slice-bytes64 (if bl (dev.gpu.nvgpu:mx-bl-size lwb lrows 1 lbh 0) (* (the (unsigned-byte 64) lwb) lrows))))
         (declare (type (unsigned-byte 32) kind bw bh out-bpp flags lwb lrows lbh lbd lpitch)
-                 (type (unsigned-byte 64) src-bytes64))
-        (when (or (= lwb 0) (= lrows 0) (= src-bytes64 0) (> src-bytes64 present:+dx12-detile-window+))
+                 (type (unsigned-byte 64) slice-bytes64))
+        (when (or (= lwb 0) (= lrows 0) (= slice-bytes64 0))
           (return-from present::present-texture-gpu-detile 0))
-        (let* ((det-pso (if bl (mx-dx12-bl-detile-pso) 0))
-               (src-bytes (wrap 32 src-bytes64))
-               (src-total (logand (+ 64 src-bytes 3) (lognot 3))))
-          (declare (type (unsigned-byte 64) det-pso) (type (unsigned-byte 32) src-bytes src-total))
-          (when (or (and bl (= det-pso 0))
-                    (= (present:dx12-texdec-prepare p det-pso kind src-bytes lwb lrows lw lh bw bh out-bpp flags) 0))
+        (let ((det-pso (if bl (mx-dx12-bl-detile-pso) 0)))
+          (declare (type (unsigned-byte 64) det-pso))
+          (when (and bl (= det-pso 0))
             (return-from present::present-texture-gpu-detile 0))
-          (let ((at (present:present-reserve-upload p src-total 256 1)))
-            (declare (type (unsigned-byte 32) at))
-            (when (= at #xFFFFFFFF)
+          ;; Fast path: whole slice fits within +dx12-detile-window+ and +dx12-texdec-buf-bytes+ -> dispatch per Z-slice.
+          (when (and (<= slice-bytes64 present:+dx12-detile-window+)
+                     (/= (present:dx12-texdec-prepare p det-pso kind (wrap 32 slice-bytes64)
+                                                      lwb lrows lw lh bw bh out-bpp flags) 0))
+            (let* ((src-bytes (wrap 32 slice-bytes64))
+                   (src-total (logand (+ 64 src-bytes 3) (lognot 3)))
+                   (pitch-slice (* (the (unsigned-byte 64) lpitch) lrows)))
+              (declare (type (unsigned-byte 32) src-bytes src-total)
+                       (type (unsigned-byte 64) pitch-slice))
+              (dotimes (zi ld)
+                (let ((at (present:present-reserve-upload p src-total 256 1)))
+                  (declare (type (unsigned-byte 32) at))
+                  (when (= at #xFFFFFFFF)
+                    (return-from present::present-texture-gpu-detile 0))
+                  (cond ((and bl (= ld 1) (= lbd 0))
+                         (mx-dx12-guest-put (wrap 32 (+ at 64)) (mxt-level-gva x) src-bytes))
+                        (bl
+                         (dev.gpu.nvgpu:mx-stage-bl-slice mx-dx12-guest-put (wrap 32 (+ at 64)) (mxt-level-gva x)
+                                                          slice-bytes64 lwb lrows lbh lbd zi))
+                        ((= lpitch lwb)
+                         (mx-dx12-guest-put (wrap 32 (+ at 64))
+                                            (wrap 64 (+ (mxt-level-gva x) (* (the (unsigned-byte 64) zi) pitch-slice)))
+                                            src-bytes))
+                        (t
+                         (let ((slice-gva (wrap 64 (+ (mxt-level-gva x) (* (the (unsigned-byte 64) zi) pitch-slice)))))
+                           (declare (type (unsigned-byte 64) slice-gva))
+                           (dotimes (y lrows)
+                             (mx-dx12-guest-put (wrap 32 (+ at 64 (* y lwb)))
+                                                (wrap 64 (+ slice-gva (* (the (unsigned-byte 64) y) lpitch)))
+                                                lwb)))))
+                  (when (= (present:dx12-texdec-dispatch p det-pso kind at src-bytes lwb lrows lbh 0
+                                                         lw lh bw bh out-bpp flags image level layer zi 0) 0)
+                    (return-from present::present-texture-gpu-detile 0))))
+              (return-from present::present-texture-gpu-detile 1)))
+          ;; Y-band GPU decode path: tile large compressed mip in block-row-aligned horizontal bands.
+          (when (and bl (/= lbd 0))
+            (return-from present::present-texture-gpu-detile 0))
+          (let ((step-rows (present:dx12-texdec-band-rows p det-pso kind lwb lrows lw lh bw bh out-bpp flags
+                                                         (if bl 8 1))))
+            (declare (type (unsigned-byte 32) step-rows))
+            (when (= step-rows 0)
               (return-from present::present-texture-gpu-detile 0))
-            (flet ((no-unmap (va) (declare (type (unsigned-byte 64) va) (ignore va)) nil))
-              (if (or bl (= lpitch lwb))
-                  (present:present-paged-put-wmem (wrap 32 (+ at 64)) (mxt-level-gva x) src-bytes
-                                                  dev.gpu.nvgpu:gmmu-translate no-unmap 39 dev.gpu.nvgpu:gmmu-translate-run)
-                  (dotimes (y lrows)
-                    (present:present-paged-put-wmem (wrap 32 (+ at 64 (* y lwb)))
-                                                    (wrap 64 (+ (mxt-level-gva x) (* (the (unsigned-byte 64) y) lpitch)))
-                                                    lwb dev.gpu.nvgpu:gmmu-translate no-unmap 39 dev.gpu.nvgpu:gmmu-translate-run))))
-            (return-from present::present-texture-gpu-detile
-              (present:dx12-texdec-dispatch p det-pso kind at src-bytes lwb lrows lbh lbd
-                                            lw lh bw bh out-bpp flags image level layer 0))))))
+            (let ((slice-stride (if bl slice-bytes64 (* (the (unsigned-byte 64) lpitch) lrows))))
+              (declare (type (unsigned-byte 64) slice-stride))
+              (dotimes (zi ld)
+                (let ((slice-gva (wrap 64 (+ (mxt-level-gva x) (* (the (unsigned-byte 64) zi) slice-stride))))
+                      (cur-row 0))
+                  (declare (type (unsigned-byte 64) slice-gva) (type (unsigned-byte 32) cur-row))
+                  (loop while (< cur-row lrows)
+                        do (let* ((cur-y (* cur-row bh))
+                                  (band-rows (min step-rows (- lrows cur-row)))
+                                  (band-h (min (- lh cur-y) (* band-rows bh)))
+                                  (band-src-bytes (if bl
+                                                      (wrap 32 (dev.gpu.nvgpu:mx-bl-size lwb band-rows 1 0 0))
+                                                      (wrap 32 (* (the (unsigned-byte 64) lwb) band-rows))))
+                                  (band-src-total (logand (+ 64 band-src-bytes 3) (lognot 3)))
+                                  (at (present:present-reserve-upload p band-src-total 256 1)))
+                             (declare (type (unsigned-byte 32) cur-y band-rows band-h band-src-bytes band-src-total at))
+                             (when (= at #xFFFFFFFF)
+                               (return-from present::present-texture-gpu-detile 0))
+                             (cond (bl
+                                    (dev.gpu.nvgpu:mx-stage-bl-gob-rows
+                                     mx-dx12-guest-put (wrap 32 (+ at 64)) slice-gva lwb lbh
+                                     (ash cur-row -3) (floor (+ band-rows 7) 8)))
+                                   ((= lpitch lwb)
+                                    (mx-dx12-guest-put
+                                     (wrap 32 (+ at 64))
+                                     (wrap 64 (+ slice-gva (* (the (unsigned-byte 64) cur-row) lpitch)))
+                                     band-src-bytes))
+                                   (t
+                                    (let ((band-gva (wrap 64 (+ slice-gva (* (the (unsigned-byte 64) cur-row) lpitch)))))
+                                      (declare (type (unsigned-byte 64) band-gva))
+                                      (dotimes (r band-rows)
+                                        (mx-dx12-guest-put
+                                         (wrap 32 (+ at 64 (* r lwb)))
+                                         (wrap 64 (+ band-gva (* (the (unsigned-byte 64) r) lpitch)))
+                                         lwb)))))
+                             (when (= (present:dx12-texdec-dispatch p det-pso kind at band-src-bytes lwb band-rows 0 0
+                                                                    lw band-h bw bh out-bpp flags image level layer zi cur-y) 0)
+                               (return-from present::present-texture-gpu-detile 0))
+                             (setq cur-row (+ cur-row band-rows)))))))
+            (return-from present::present-texture-gpu-detile 1)))))
     ;; Path B: Uncompressed Tegra block-linear detile.
     (when (= (mxt-bl x) 0)
       (return-from present::present-texture-gpu-detile 0))
@@ -1148,9 +1221,7 @@
         (declare (type (unsigned-byte 32) src-bytes src-total at))
         (when (= at #xFFFFFFFF)
           (return-from present::present-texture-gpu-detile 0))
-        (flet ((no-unmap (va) (declare (type (unsigned-byte 64) va) (ignore va)) nil))
-          (present:present-paged-put-wmem (wrap 32 (+ at 64)) (mxt-level-gva x) src-bytes
-                                          dev.gpu.nvgpu:gmmu-translate no-unmap 39 dev.gpu.nvgpu:gmmu-translate-run))
+        (mx-dx12-guest-put (wrap 32 (+ at 64)) (mxt-level-gva x) src-bytes)
         (mx-dx12-bl-detile p at src-bytes lwb lrows ld image level layer 0 0 0 lw lh ld
                            (if (= (logand lwb 3) 0) 1 0) lwb lrows lbh lbd)))))
 

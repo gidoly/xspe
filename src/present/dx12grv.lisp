@@ -15,7 +15,8 @@
             dx12-query-pred-compile-dxil dx12-query-cmp-compile-dxil dx12-xfb-indirect-compile-dxil
             dx12-detile-dispatch dx12-detile-dispatch-ssbo define-dx12-detile
             *dx12-detile-dispatches* present-dx12-detile-reset
-            dx12-texdec-ensure-pool dx12-texdec-pso-of dx12-texdec-prepare dx12-texdec-dispatch *dx12-texdec-dispatches*)))
+            dx12-texdec-ensure-pool dx12-texdec-pso-of dx12-texdec-prepare dx12-texdec-band-rows
+            dx12-texdec-dispatch *dx12-texdec-dispatches*)))
 
 (defconstant +dx12-gx-cache+ 64 "cached DXIL pixel shaders for GX TEV configurations")
 
@@ -599,11 +600,58 @@
           0
           1))))
 
+(defun dx12-texdec-band-rows (p detile-pso kind lin-wb lin-rows width height bw bh out-bpp flags
+                              &optional (row-align 1))
+  "Return the largest compressed block-row band height (multiple of ROW-ALIGN and BC7 block alignment)
+   that fits within +DX12-TEXDEC-BUF-BYTES+ and +DX12-DETILE-WINDOW+, or 0 if even 1 band cannot fit.
+   Aligns Y-band texel height to an exact multiple of BH (including NPOT ASTC 5/6/10/12) so block rows never split."
+  (declare (type present p) (type u64 detile-pso)
+           (type u32 kind lin-wb lin-rows width height bw bh out-bpp flags row-align))
+  (when (or (= (pr-open p) 0) (= lin-wb 0) (= lin-rows 0) (= width 0) (= height 0) (= bw 0) (= bh 0) (= out-bpp 0))
+    (return-from dx12-texdec-band-rows 0))
+  (let* ((bc7 (and (= kind +texdec-astc+) (/= (logand flags 4) 0)))
+         (bc7-align (cond ((not bc7) 1)
+                          ((= (logand bh 3) 0) 1)
+                          ((= (logand bh 1) 0) 2)
+                          (t 4)))
+         (eff-align (max (max 1 row-align) bc7-align))
+         (gobs-x (if (/= detile-pso 0) (floor (+ lin-wb 63) 64) 0))
+         (max-k (floor lin-rows eff-align)))
+    (declare (type u32 bc7-align eff-align gobs-x max-k))
+    ;; If total block rows <= eff-align, only a single full-mip dispatch is possible.
+    (when (<= max-k 1)
+      (let* ((src64 (if (/= detile-pso 0)
+                        (* (the (unsigned-byte 64) gobs-x) (floor (+ lin-rows 7) 8) 512)
+                        (* (the (unsigned-byte 64) lin-wb) lin-rows))))
+        (declare (type (unsigned-byte 64) src64))
+        (return-from dx12-texdec-band-rows
+          (if (and (<= src64 +dx12-detile-window+)
+                   (/= (dx12-texdec-prepare p detile-pso kind (wrap 32 src64) lin-wb lin-rows
+                                            width height bw bh out-bpp flags) 0))
+              lin-rows 0))))
+    ;; Binary search on k in [1, max-k] for largest band of r = k * eff-align block rows.
+    (let ((lo 1) (hi max-k) (best 0))
+      (declare (type u32 lo hi best))
+      (loop while (<= lo hi)
+            do (let* ((mid (ash (+ lo hi) -1))
+                      (r (* mid eff-align))
+                      (band-h (min height (* r bh)))
+                      (src64 (if (/= detile-pso 0)
+                                 (* (the (unsigned-byte 64) gobs-x) (floor (+ r 7) 8) 512)
+                                 (* (the (unsigned-byte 64) lin-wb) r))))
+                 (declare (type u32 mid r band-h) (type (unsigned-byte 64) src64))
+                 (if (and (<= src64 +dx12-detile-window+)
+                          (/= (dx12-texdec-prepare p detile-pso kind (wrap 32 src64) lin-wb r
+                                                   width band-h bw bh out-bpp flags) 0))
+                     (setq best r lo (+ mid 1))
+                     (setq hi (- mid 1)))))
+      best)))
+
 (defun dx12-texdec-dispatch (p detile-pso kind at src-bytes lin-wb lin-rows bl-bh bl-bd
-                             width height bw bh out-bpp flags image level layer z)
+                             width height bw bh out-bpp flags image level layer z &optional (y 0))
   "Dispatch GPU texdecg decode (optionally fused with block-linear detile when DETILE-PSO != 0) into IMAGE -> 1/0."
   (declare (type present p) (type u64 detile-pso)
-           (type u32 kind at src-bytes lin-wb lin-rows bl-bh bl-bd width height bw bh out-bpp flags image level layer z))
+           (type u32 kind at src-bytes lin-wb lin-rows bl-bh bl-bd width height bw bh out-bpp flags image level layer z y))
   (when (or (= (pr-open p) 0) (= src-bytes 0) (= width 0) (= height 0) (= bw 0) (= bh 0) (= out-bpp 0))
     (return-from dx12-texdec-dispatch 0))
   ;; Odd-width R16 (2 texels/word) falls back cleanly to CPU so rows stay word-aligned.
@@ -725,7 +773,7 @@
         (present-put32 (+ dec-cbv 28) dec-inv-row)
         (let ((ok (host-dx12p-texdec-dispatch-to-tex
                    detile-pso dec-pso at src-total det-cbv dec-cbv dec-hdr-up dec-hdr-uav-off
-                   det-gx det-gy dec-gx dec-gy dst-byte-off image level layer 0 0 z width height 1)))
+                   det-gx det-gy dec-gx dec-gy dst-byte-off image level layer 0 y z width height 1)))
           (declare (type u32 ok))
           (setf (pr-pipeline p) 0)
           (when (/= ok 0)
