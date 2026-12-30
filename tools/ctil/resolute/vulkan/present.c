@@ -853,14 +853,15 @@ static int make_upload(void)
 
 static int is_depth(uint32_t format)
 {
-	return format == VK_FORMAT_D16_UNORM || format == VK_FORMAT_D24_UNORM_S8_UINT ||
-		format == VK_FORMAT_D32_SFLOAT || format == VK_FORMAT_D32_SFLOAT_S8_UINT ||
-		format == VK_FORMAT_X8_D24_UNORM_PACK32;
+	return format == VK_FORMAT_D16_UNORM || format == VK_FORMAT_D16_UNORM_S8_UINT ||
+		format == VK_FORMAT_D24_UNORM_S8_UINT || format == VK_FORMAT_D32_SFLOAT ||
+		format == VK_FORMAT_D32_SFLOAT_S8_UINT || format == VK_FORMAT_X8_D24_UNORM_PACK32;
 }
 
 static int has_stencil(uint32_t format)
 {
-	return format == VK_FORMAT_D24_UNORM_S8_UINT || format == VK_FORMAT_D32_SFLOAT_S8_UINT;
+	return format == VK_FORMAT_D24_UNORM_S8_UINT || format == VK_FORMAT_D32_SFLOAT_S8_UINT ||
+		format == VK_FORMAT_D16_UNORM_S8_UINT;
 }
 
 static VkImageAspectFlags aspects(uint32_t format)

@@ -5,6 +5,7 @@
 
 (defvar *t-fail* 0)
 (defvar *t-before-reads* 0)
+(defvar *t-br-hits* nil)
 
 (defun t-check (name got want)
   (unless (equal got want)
@@ -27,6 +28,7 @@
   (setf (symbol-function 'mx-before-read)
         (lambda (gva bytes)
           (setq *t-before-reads* (+ *t-before-reads* 1))
+          (push (cons gva bytes) *t-br-hits*)
           (funcall orig-br gva bytes))))
 
 (defun t-setup-2d-blit (ch sbase dbase sfmt dfmt sp dp sbh dbh spitch dpitch sw sh dsw dsh
@@ -307,6 +309,110 @@
       (t-check "non-contiguous PA span refused gpu" *mx-blits-gpu* 7)
       (t-check "non-contiguous PA span fell back" (> *t-before-reads* 0) t)
       (core::rtcache-clear-slot rc 5))
+
+    ;; 10. Regression (a): ds >= 9 bloom registration must use mx-rt-bloom-add (not 3D slot-indexed mx-rt-bloom-note).
+    (let ((va-blm #x10140000) (pa-blm #x101400000))
+      (gmmu-map va-blm pa-blm #x10000 0)
+      (mx-bloom-reset)
+      (setf (aref *mx-rt-last-addr* 0) #xDEAD0000)
+      (core:rtcache-record 12 20 1 va-blm w h 1 code-rgba8 (gfx-code texture-layout linear) pitch 0 span 0)
+      (present:rtcache-mark-dirty 10)
+      (t-check "ds>=9 bloom miss before blit" (mx-rt-bloom-hit-p va-blm span) 0)
+      (setq *t-before-reads* 0 *t-br-hits* nil)
+      (t-setup-2d-blit ch va-a va-blm fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                       0 0 w h 0 0 #x100000000 #x100000000 0 1)
+      (t-check "ds>=9 blit offloaded" *mx-blits-gpu* 8)
+      (t-check "ds>=9 zero stalls" *t-before-reads* 0)
+      (t-check "ds>=9 bloom hit after blit" (mx-rt-bloom-hit-p va-blm span) 1)
+      (t-check "ds>=9 did not clobber 3D slot 0" (aref *mx-rt-last-addr* 0) #xDEAD0000)
+      (core::rtcache-clear-slot rc 12))
+
+    ;; 11. Regression (c): dynamic-res resize writeback (shrinking + unsupported host blit) and layout/pitch change.
+    (let* ((va-dyn #x10180000) (pa-dyn #x101800000)
+           (big-w 64) (big-h 32) (big-pitch (* big-w 4)) (big-span (* big-pitch big-h))
+           (sm-w 16) (sm-h 8) (sm-pitch (* sm-w 4)) (sm-span (* sm-pitch sm-h)))
+      (gmmu-map va-dyn pa-dyn #x20000 0)
+      ;; 11a. Shrinking resize (old-span 8192 > dspan 2048) on dirty ds0 MUST write back [va-dyn, va-dyn+8192).
+      (core:rtcache-record 13 21 1 va-dyn big-w big-h 1 code-rgba8 (gfx-code texture-layout linear) big-pitch 0 big-span 0)
+      (present:rtcache-mark-dirty 21)
+      (present:rtcache-mark-dirty 10)
+      (setq *t-before-reads* 0 *t-br-hits* nil)
+      (t-setup-2d-blit ch va-a va-dyn fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                       0 0 w h 0 0 #x100000000 #x100000000 0 1)
+      (t-check "shrink-resize wrote back old span" (not (null (member (cons va-dyn big-span) *t-br-hits* :test #'equal))) t)
+      (t-check "shrink-resize offloaded after wb" *mx-blits-gpu* 9)
+      ;; 11b. Unsupported host blit on dirty ds0 (old-span 512 <= dspan 2048, bilinear != copy-1to1):
+      ;;      MUST write back old ds0 BEFORE reallocating so CPU fallback never reads stale guest RAM.
+      (let ((cur (present:rtcache-at va-dyn)))
+        (when (/= cur 0) (core::rtcache-clear-slot rc (present:rtcache-slot-of cur))))
+      (core:rtcache-record 13 22 1 va-dyn sm-w sm-h 1 code-rgba8 (gfx-code texture-layout linear) sm-pitch 0 sm-span 0)
+      (present:rtcache-mark-dirty 22)
+      (present:rtcache-mark-dirty 10)
+      (setq *t-before-reads* 0 *t-br-hits* nil)
+      (let ((orig-copy #'present:present-copy-image-rect))
+        (unwind-protect
+             (progn
+               (setf (symbol-function 'present:present-copy-image-rect) (lambda (pr g) (declare (ignore pr g)) 0))
+               (t-setup-2d-blit ch va-a va-dyn fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                                0 0 w h 0 0 #x100000000 #x100000000 1 0))
+          (setf (symbol-function 'present:present-copy-image-rect) orig-copy)))
+      (t-check "unsup-resize wrote back old dirty ds0" (not (null (member (cons va-dyn sm-span) *t-br-hits* :test #'equal))) t)
+      (t-check "unsup-resize fell back cleanly" *mx-blits-gpu* 9)
+      ;; 11c. Pitch change at identical dims/format (32x16 linear pitch 256 -> 128) reallocates and offloads.
+      (let ((cur (present:rtcache-at va-dyn)))
+        (when (/= cur 0) (core::rtcache-clear-slot rc (present:rtcache-slot-of cur))))
+      (core:rtcache-record 13 23 1 va-dyn w h 1 code-rgba8 (gfx-code texture-layout linear) (* pitch 2) 0 (* span 2) 0)
+      (present:rtcache-mark-dirty 10)
+      (setq *t-before-reads* 0 *t-br-hits* nil)
+      (t-setup-2d-blit ch va-a va-dyn fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                       0 0 w h 0 0 #x100000000 #x100000000 0 1)
+      (t-check "pitch-change-resize offloaded" *mx-blits-gpu* 10)
+      (t-check "pitch-change-resize zero stalls" *t-before-reads* 0)
+      (let* ((new-img (present:rtcache-at va-dyn))
+             (new-slot (present:rtcache-slot-of new-img)))
+        (t-check "pitch-change-resize updated pitch"
+                 (if (< new-slot (present:+rtcache-entries+)) (aref (present:rtc-pitch rc) new-slot) 0)
+                 pitch)))
+
+    ;; 12. Regression (b): dirty *rtcache* slot eviction writeback in present-ensure-{color,depth}-target.
+    (core:rtcache-reset)
+    (let ((n (present:+rtcache-entries+))
+          (evicted-n 0)
+          (orig-ev (symbol-function 'present::present-target-evicted))
+          (has-cb nil)
+          (code-d32 (mx-zeta-texfmt #x0A)))
+      (dotimes (i n)
+        (let ((va-i (+ #x20000000 (* i #x10000)))
+              (img-i (+ 100 i)))
+          (core:rtcache-record i img-i 1 va-i w h 1 code-rgba8 (gfx-code texture-layout linear) pitch 0 span 0)
+          (present:rtcache-mark-dirty img-i)))
+      (unwind-protect
+           (progn
+             (setf (symbol-function 'present::present-target-evicted)
+                   (lambda (pr slot addr)
+                     (declare (ignore slot addr))
+                     (setq evicted-n (+ evicted-n 1))
+                     ;; Simulate a writeback flushing the active VK command buffer (pr-cb -> 0).
+                     (when has-cb
+                       (setf (present::pr-cb pr) 0))
+                     nil))
+             (when (fboundp 'present::pr-cb)
+               (present:present-frame p)
+               (setq has-cb (/= (present::pr-cb p) 0)))
+             (let ((cimg (present:present-ensure-color-target p #x30000000 w h code-rgba8
+                                                              (gfx-code texture-layout linear) pitch 0 span)))
+               (t-check "ensure-color evicted dirty slot" evicted-n 1)
+               (t-check "ensure-color allocated image" (/= cimg 0) t)
+               (when has-cb
+                 (t-check "ensure-color reopened pr-cb after flush" (/= (present::pr-cb p) 0) t)))
+             (when has-cb (present:present-frame p))
+             (let ((dimg (present:present-ensure-depth-target p #x30040000 w h code-d32
+                                                              (gfx-code texture-layout linear) pitch 0 span)))
+               (t-check "ensure-depth evicted dirty slot" evicted-n 2)
+               (t-check "ensure-depth allocated image" (/= dimg 0) t)
+               (when has-cb
+                 (t-check "ensure-depth reopened pr-cb after flush" (/= (present::pr-cb p) 0) t))))
+        (setf (symbol-function 'present::present-target-evicted) orig-ev)))
 
     (present:present-close)
     (if (= *t-fail* 0)
