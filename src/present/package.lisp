@@ -21,7 +21,7 @@
     #:present-emit-rewritten-draw #:present-readback-compute-buffers #:present-compute-dispatch
     #:present-mesh-supported #:present-mesh-pipeline #:present-mesh-pipeline-free #:present-draw-mesh-tasks
     #:+gfx-win-cap+ #:+gfx-win-wb-cap+ #:gfx-win-reset #:gfx-win-add #:gfx-win-count #:gfx-win-addr #:gfx-win-size
-    #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-locate #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word
+    #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-locate #:gfx-win-wb-span-from #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word
     #:gfx-win-wb-record #:gfx-win-wb-prune-covered #:gfx-win-wb-count #:gfx-win-wb-gen #:gfx-win-wb-write-gen #:gfx-win-wb-write-gen-bump #:gfx-win-wb-addr #:gfx-win-wb-size #:gfx-win-wb-off #:gfx-win-wb-set-off
     #:gfx-win-wb-span #:gfx-win-wb-span-range #:gfx-win-wb-extract-range
     #:gfx-win-wb-mark-clear #:gfx-win-wb-mark-set #:gfx-win-wb-close-marks #:gfx-win-wb-extract-marked
@@ -264,7 +264,7 @@
     #:host-vkp-raster-barrier #:host-vkp-raster-dispatch #:host-vkp-raster-dispatch-recs #:host-vkp-raster-upload #:host-vkp-raster-read #:host-vkp-raster-read-runs #:host-vkp-raster-output
     #:host-vkp-shader-int64 #:host-vkp-shader-float64 #:host-vkp-image-cube-array #:host-vkp-tess-ok #:host-vkp-geom-ok #:host-vkp-raster-data-range
     #:host-vkp-compute-pipeline #:host-vkp-compute-dispatch
-    #:host-vkp-has-draw-indirect-count #:host-vkp-has-draw-indirect-first-instance
+    #:host-vkp-has-draw-indirect-count #:host-vkp-has-draw-indirect-first-instance #:host-vkp-has-multi-draw-indirect
     #:host-vk-cmd-draw-indirect #:host-vk-cmd-draw-indexed-indirect
     #:host-vk-cmd-draw-indirect-count #:host-vk-cmd-draw-indexed-indirect-count
     #:host-vkp-upload-to-guest

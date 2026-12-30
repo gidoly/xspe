@@ -89,6 +89,7 @@
   (when (/= *gpuchan-as* +gpuchan-no-as+) (setq *gpuchan-stale* 1))
   (dev.gpu.nvgpu::mx-tic-cache-reset)
   (dev.gpu.nvgpu::mx-gpu-resident-reset)
+  (dev.gpu.nvgpu:mx-pool-range-reset)
   (dev.gpu.nvgpu::mx-bloom-reset)
   (dotimes (i 128) (setf (aref dev.gpu.nvgpu:*mx-3d-dirty* i) #xFFFF))
   (setq dev.gpu.nvgpu::*mx-3d-last-ch* #xFFFFFFFF

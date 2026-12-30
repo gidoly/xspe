@@ -510,6 +510,8 @@
 
 (defhost host-vkp-has-draw-indirect-first-instance () u32 1)
 
+(defhost host-vkp-has-multi-draw-indirect () u32 1)
+
 (defhost host-vk-cmd-draw-indirect ((command-buffer u64) (buffer u64) (offset u64) (draw-count u32) (stride u32)) nil
   (declare (ignore command-buffer buffer))
   (present-ref-trace "draw-indirect" (wrap 32 offset) draw-count stride)

@@ -304,6 +304,55 @@
             (setq lo (+ mid 1)))))
     (if (and (< lo n) (<= (aref bases lo) gva) (<= end (aref ends lo))) 1 0)))
 
+;; Active mapped NVN memory pool GPU VA ranges (base + pool size) for indexed indirect IB span resolution.
+(declaim (type gfx-ranges *mx-pool-ranges*))
+(defparameter *mx-pool-ranges* (make-gfx-ranges))
+
+(defun mx-pool-range-reset ()
+  "Clear all tracked NVN memory pool GPU VA ranges."
+  (gfx-ranges-clear *mx-pool-ranges*)
+  nil)
+
+(defun mx-pool-range-add (gva size)
+  "Record mapped memory pool span [GVA, GVA + SIZE) for indirect index-buffer span queries."
+  (declare (type (unsigned-byte 64) gva size))
+  (when (and (> size 0) (/= (mx-valid-va-p gva) 0))
+    (let ((end (wrap 64 (+ gva size))))
+      (declare (type (unsigned-byte 64) end))
+      (when (> end gva)
+        (gfx-ranges-add *mx-pool-ranges* gva end))))
+  nil)
+
+(defun mx-pool-range-remove (gva size)
+  "Remove or trim [GVA, GVA + SIZE) from the tracked memory pool range table."
+  (declare (type (unsigned-byte 64) gva size))
+  (when (> size 0)
+    (let ((end (wrap 64 (+ gva size))))
+      (declare (type (unsigned-byte 64) end))
+      (when (> end gva)
+        (gfx-ranges-remove *mx-pool-ranges* gva end))))
+  nil)
+
+(defun mx-pool-span-from (gva)
+  "Remaining contiguous mapped byte span from GVA to the end of its tracked memory pool range, or 0."
+  (declare (type (unsigned-byte 64) gva))
+  (when (= gva 0) (return-from mx-pool-span-from 0))
+  (let* ((n (grs-n *mx-pool-ranges*))
+         (bases (grs-base *mx-pool-ranges*))
+         (ends (grs-end *mx-pool-ranges*))
+         (lo 0)
+         (hi n))
+    (declare (type (unsigned-byte 32) n lo hi))
+    (loop while (< lo hi) do
+      (let ((mid (ash (+ lo hi) -1)))
+        (declare (type (unsigned-byte 32) mid))
+        (if (> (aref ends mid) gva)
+            (setq hi mid)
+            (setq lo (+ mid 1)))))
+    (if (and (< lo n) (<= (aref bases lo) gva) (< gva (aref ends lo)))
+        (- (aref ends lo) gva)
+        0)))
+
 ;;; ---- page-bloom filters for mx-wrote fast-path rejection ---------------------------------------------------------
 
 (defconstant +mx-bloom-words+ 4096)
@@ -598,6 +647,7 @@
   (mx-tic-tsc-bounds-reset)
   (mx-stream-reset)
   (mx-gpu-resident-reset)
+  (mx-pool-range-reset)
   (mx-bloom-reset)
   nil)
 

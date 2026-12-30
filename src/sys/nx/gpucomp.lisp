@@ -100,26 +100,42 @@
                (tg (mx-tic-canon-type (ldb (byte 3 10) w0)))
                (tb (mx-tic-canon-type (ldb (byte 3 13) w0)))
                (ta (mx-tic-canon-type (ldb (byte 3 16) w0)))
+               (xsrc (ldb (byte 3 19) w0))
+               (zsrc (ldb (byte 3 25) w0))
+               (bgra-p (and (= xsrc (mxtv :tic-bl x-source in-b))
+                            (= zsrc (mxtv :tic-bl z-source in-r))))
                (t-fl (mxtv :tic-bl r-data-type num-float))
                (t-un (mxtv :tic-bl r-data-type num-unorm))
                (t-sn (mxtv :tic-bl r-data-type num-snorm))
                (t-ui (mxtv :tic-bl r-data-type num-uint))
                (t-si (mxtv :tic-bl r-data-type num-sint)))
-          (declare (type (unsigned-byte 32) w0 comps tr tg tb ta t-fl t-un t-sn t-ui t-si))
+          (declare (type (unsigned-byte 32) w0 comps tr tg tb ta xsrc zsrc t-fl t-un t-sn t-ui t-si))
           (cond ((and (= comps 1) (= tr t-fl) (= tg t-fl) (= tb t-fl) (= ta t-fl)) 1)   ; R32G32B32A32_FLOAT -> Rgba32f
                 ((and (= comps 3) (= tr t-fl) (= tg t-fl) (= tb t-fl) (= ta t-fl)) 2)   ; R16G16B16A16_FLOAT -> Rgba16f
                 ((and (= comps #xF) (= tr t-fl)) 3)                                     ; R32_FLOAT -> R32f
-                ((and (= comps 8) (= tr t-un) (= tg t-un) (= tb t-un) (= ta t-un)) 4)   ; R8G8B8A8_UNORM / SRGB -> Rgba8
-                ((and (= comps 8) (= tr t-sn) (= tg t-sn) (= tb t-sn) (= ta t-sn)) 5)   ; R8G8B8A8_SNORM -> Rgba8Snorm
+                ((and (not bgra-p)
+                      (or (and (= comps 8) (= tr t-un) (= tg t-un) (= tb t-un) (= ta t-un))
+                          (and (= comps 7) (= tr t-un) (= tg t-un) (= tb t-un))))
+                 4)                                                                     ; R8G8B8{A,X}8_UNORM / SRGB -> Rgba8
+                ((and (not bgra-p)
+                      (or (and (= comps 8) (= tr t-sn) (= tg t-sn) (= tb t-sn) (= ta t-sn))
+                          (and (= comps 7) (= tr t-sn) (= tg t-sn) (= tb t-sn))))
+                 5)                                                                     ; R8G8B8{A,X}8_SNORM -> Rgba8Snorm
                 ((and (= comps #xF) (= tr t-ui)) 6)                                     ; R32_UINT -> R32ui
                 ((and (= comps #xF) (= tr t-si)) 7)                                     ; R32_SINT -> R32i
                 ((and (= comps 1) (= tr t-ui) (= tg t-ui) (= tb t-ui) (= ta t-ui)) 8)   ; R32G32B32A32_UINT -> Rgba32ui
                 ((and (= comps 1) (= tr t-si) (= tg t-si) (= tb t-si) (= ta t-si)) 9)   ; R32G32B32A32_SINT -> Rgba32i
                 ((and (= comps 3) (= tr t-ui) (= tg t-ui) (= tb t-ui) (= ta t-ui)) 10)  ; R16G16B16A16_UINT -> Rgba16ui
-                ((and (= comps 8) (= tr t-ui) (= tg t-ui) (= tb t-ui) (= ta t-ui)) 11)  ; R8G8B8A8_UINT -> Rgba8ui
+                ((and (not bgra-p)
+                      (or (and (= comps 8) (= tr t-ui) (= tg t-ui) (= tb t-ui) (= ta t-ui))
+                          (and (= comps 7) (= tr t-ui) (= tg t-ui) (= tb t-ui))))
+                 11)                                                                    ; R8G8B8{A,X}8_UINT -> Rgba8ui
                 ((= (present:present-storage-fmtless-ok) 0) 0)
                 ;; Format-less storage-image kinds: 12 float/norm, 13 uint, 14 sint
-                ((or (and (= comps #x21) (= tr t-fl) (= tg t-fl) (= tb t-fl))           ; R11G11B10_FLOAT
+                ((or (and bgra-p
+                          (or (and (= comps 8) (= tr t-un) (= tg t-un) (= tb t-un) (= ta t-un))
+                              (and (= comps 7) (= tr t-un) (= tg t-un) (= tb t-un))))   ; B8G8R8{A,X}8_UNORM / SRGB
+                     (and (= comps #x21) (= tr t-fl) (= tg t-fl) (= tb t-fl))           ; R11G11B10_FLOAT
                      (and (= comps #x09) (= tr t-un) (= tg t-un) (= tb t-un) (= ta t-un)) ; R10G10B10A2_UNORM
                      (and (= comps 3) (or (and (= tr t-un) (= tg t-un) (= tb t-un) (= ta t-un))
                                           (and (= tr t-sn) (= tg t-sn) (= tb t-sn) (= ta t-sn))))
@@ -140,7 +156,8 @@
                      (and (= comps #x1D) (= tr t-ui)))
                  13)
                 ((or (and (= comps 3) (= tr t-si) (= tg t-si) (= tb t-si) (= ta t-si))
-                     (and (= comps 8) (= tr t-si) (= tg t-si) (= tb t-si) (= ta t-si))
+                     (and (not bgra-p) (= comps 8) (= tr t-si) (= tg t-si) (= tb t-si) (= ta t-si))
+                     (and (not bgra-p) (= comps 7) (= tr t-si) (= tg t-si) (= tb t-si))
                      (and (= comps #x04) (= tr t-si) (= tg t-si))
                      (and (= comps #x0C) (= tr t-si) (= tg t-si))
                      (and (= comps #x1B) (= tr t-si))

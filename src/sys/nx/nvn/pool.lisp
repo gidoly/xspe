@@ -46,6 +46,7 @@
                    (declare (type (unsigned-byte 64) dst-va))
                    (nv-gpu-wait-idle)
                    (mx-gpu-resident-remove dst-va size)
+                   (mx-pool-range-remove dst-va size)
                    (gmmu-unmap dst-va size 0 0)))
                 ((= phys 0)
                  (when (nvn-say-once 28)
@@ -58,6 +59,7 @@
                    (nv-gpu-wait-idle)
                    (gmmu-map dst-va (wrap 64 (+ phys (nr64 (+ r +mapreq-physical-offset+)))) size
                              +gmmu-kind-pitch+)
+                   (mx-pool-range-add dst-va size)
                    (if (nvn-pool-flags-gpu-resident-p (nr32 (+ physical +mp-flags+)))
                        (mx-gpu-resident-add dst-va size)
                        (mx-gpu-resident-remove dst-va size))))))))

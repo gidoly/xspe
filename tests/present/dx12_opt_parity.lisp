@@ -1205,6 +1205,8 @@
                   (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R32G32B32A32_SINT")) 9)
                   (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R16G16B16A16_UINT")) 10)
                   (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R8G8B8A8_UINT")) 11)
+                  (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_B8G8R8A8_UNORM")) 12)
+                  (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_B8G8R8A8_UNORM_SRGB")) 12)
                   (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R11G11B10_FLOAT")) 12)
                   (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R10G10B10A2_UNORM")) 12)
                   (= (present-dx12-storage-format (dx12-value "DXGI_FORMAT_R16G16_UINT")) 13)

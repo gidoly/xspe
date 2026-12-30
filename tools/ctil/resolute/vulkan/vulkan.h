@@ -264,6 +264,7 @@ void CTIL_N(host_vkp_cmd_draw_mesh_tasks)(uint64_t cb, uint32_t gx, uint32_t gy,
 
 uint32_t CTIL_N(host_vkp_has_draw_indirect_count)(void);
 uint32_t CTIL_N(host_vkp_has_draw_indirect_first_instance)(void);
+uint32_t CTIL_N(host_vkp_has_multi_draw_indirect)(void);
 uint32_t CTIL_N(host_vkp_pbuf_supported_p)(void);
 uint64_t CTIL_N(host_vkp_pbuf_alloc)(uint32_t bytes);
 void CTIL_N(host_vkp_pbuf_free)(uint64_t handle);

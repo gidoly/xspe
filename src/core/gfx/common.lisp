@@ -2166,6 +2166,30 @@ or clock (bit 63 = 0) when HW-watched across signals."
             ((and (< addr we) (< wa end))
              (return-from gfx-win-wb-locate #xFFFFFFFF))))))))
 
+(defun gfx-win-wb-span-from (addr)
+  "Return the maximal contiguous byte span starting at ADDR that lies inside a pending GPU-resident compute
+   storage window without crossing a newer overlapping window (so gfx-win-wb-locate succeeds), or 0."
+  (declare (type u64 addr))
+  (let ((n *gfx-win-wb-count*)
+        (cap #xFFFFFFFFFFFFFFFF))
+    (declare (type u32 n) (type u64 cap))
+    (when (or (= n 0) (= addr 0))
+      (return-from gfx-win-wb-span-from 0))
+    (dotimes (step n 0)
+      (let* ((i (- (- n 1) step))
+             (wa (aref *gfx-win-wb-addr* i))
+             (ws (the u64 (aref *gfx-win-wb-size* i)))
+             (we (present-u64-end wa ws)))
+        (declare (type u32 i) (type u64 wa ws we))
+        (cond
+          ((and (>= addr wa) (< addr we))
+           (let ((hi (if (< cap we) cap we)))
+             (declare (type u64 hi))
+             (return-from gfx-win-wb-span-from
+               (if (> hi addr) (wrap 32 (min (- hi addr) #xFFFFFFFF)) 0))))
+          ((and (> wa addr) (< wa cap))
+           (setq cap wa)))))))
+
 (defun gfx-win-wb-prune-covered (addr size)
   "Remove any pending writeback windows completely contained inside [ADDR, ADDR + SIZE), preserving order."
   (declare (type u64 addr) (type u32 size))

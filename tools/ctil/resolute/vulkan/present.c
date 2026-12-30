@@ -466,6 +466,7 @@ static struct {
 	PFN_vkCmdDrawIndirectCount cmd_draw_indirect_count;
 	PFN_vkCmdDrawIndexedIndirectCount cmd_draw_indexed_indirect_count;
 	uint32_t draw_indirect_first_instance;
+	uint32_t multi_draw_indirect;
 	uint32_t cond_render;
 	uint32_t cond_active;
 #if defined(VK_EXT_conditional_rendering)
@@ -1211,7 +1212,8 @@ static int make_layered_image(struct target *t, uint32_t width, uint32_t height,
 	memset(&ii, 0, sizeof ii);
 	ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
 	ii.flags = (is_depth(format) ? 0 : VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) |
-		   (((usage & VK_IMAGE_USAGE_STORAGE_BIT) && format == VK_FORMAT_R8G8B8A8_SRGB)
+		   (((usage & VK_IMAGE_USAGE_STORAGE_BIT) &&
+		     (format == VK_FORMAT_R8G8B8A8_SRGB || format == VK_FORMAT_B8G8R8A8_SRGB))
 			    ? VK_IMAGE_CREATE_EXTENDED_USAGE_BIT
 			    : 0);
 	ii.imageType = VK_IMAGE_TYPE_2D;
@@ -1257,7 +1259,8 @@ static int make_layered_image(struct target *t, uint32_t width, uint32_t height,
 	vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
 	{
 		VkImageViewUsageCreateInfo vu;
-		if (format == VK_FORMAT_R8G8B8A8_SRGB && (usage & VK_IMAGE_USAGE_STORAGE_BIT)) {
+		if ((format == VK_FORMAT_R8G8B8A8_SRGB || format == VK_FORMAT_B8G8R8A8_SRGB) &&
+		    (usage & VK_IMAGE_USAGE_STORAGE_BIT)) {
 			memset(&vu, 0, sizeof vu);
 			vu.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO;
 			vu.usage = usage & ~VK_IMAGE_USAGE_STORAGE_BIT;
@@ -1756,7 +1759,11 @@ static VkImageLayout attachment_layout(uint32_t format)
 /* the device can make storage images of FORMAT (optimal tiling) */
 static uint32_t storage_linear_format(uint32_t format)
 {
-	return format == VK_FORMAT_R8G8B8A8_SRGB ? (uint32_t)VK_FORMAT_R8G8B8A8_UNORM : format;
+	if (format == VK_FORMAT_R8G8B8A8_SRGB)
+		return (uint32_t)VK_FORMAT_R8G8B8A8_UNORM;
+	if (format == VK_FORMAT_B8G8R8A8_SRGB)
+		return (uint32_t)VK_FORMAT_B8G8R8A8_UNORM;
+	return format;
 }
 
 static int storage_ok(uint32_t format)
@@ -2751,6 +2758,8 @@ static int make_device(void)
 	f12.drawIndirectCount = has12.drawIndirectCount;
 	f2.features.drawIndirectFirstInstance = has.drawIndirectFirstInstance;
 	P.draw_indirect_first_instance = has.drawIndirectFirstInstance == VK_TRUE;
+	f2.features.multiDrawIndirect = has.multiDrawIndirect;
+	P.multi_draw_indirect = has.multiDrawIndirect == VK_TRUE;
 	f2.features.multiViewport = has.multiViewport;
 	f2.features.shaderClipDistance = KIT_VK_FEATURE_SHADER_CLIP_DISTANCE && has.shaderClipDistance ? VK_TRUE : VK_FALSE; /* translated vertex programs */
 	/* the GS's rasterizer (raster.lisp's 32-bit memory) needs it; asked of this device, not the build's */
@@ -4336,7 +4345,7 @@ uint64_t CTIL_N(host_vkp_image_layer_view)(uint32_t image, uint32_t layer)
 	vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
 	{
 		VkImageViewUsageCreateInfo vu;
-		if (t->format == VK_FORMAT_R8G8B8A8_SRGB) {
+		if (t->format == VK_FORMAT_R8G8B8A8_SRGB || t->format == VK_FORMAT_B8G8R8A8_SRGB) {
 			memset(&vu, 0, sizeof vu);
 			vu.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO;
 			vu.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
@@ -6589,7 +6598,7 @@ uint32_t CTIL_N(host_vkp_texture)(uint32_t width, uint32_t height, uint32_t dept
 	/* a compute program may store to a non-cube texture (sRGB / mutable aliases via EXTENDED_USAGE) */
 	if (!(flags & 1) && storage_ok(storage_linear_format(format))) {
 		ii.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
-		if (format == VK_FORMAT_R8G8B8A8_SRGB || (flags & 4))
+		if (storage_linear_format(format) != format || (flags & 4))
 			ii.flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT | VK_IMAGE_CREATE_EXTENDED_USAGE_BIT;
 	}
 #if defined(VK_EXT_host_image_copy)
@@ -9065,6 +9074,11 @@ uint32_t CTIL_N(host_vkp_has_draw_indirect_count)(void)
 uint32_t CTIL_N(host_vkp_has_draw_indirect_first_instance)(void)
 {
 	return (P.open && P.draw_indirect_first_instance) ? 1u : 0u;
+}
+
+uint32_t CTIL_N(host_vkp_has_multi_draw_indirect)(void)
+{
+	return (P.open && P.multi_draw_indirect) ? 1u : 0u;
 }
 
 void CTIL_N(host_vk_cmd_draw_indirect_count)(uint64_t command_buffer, uint64_t buffer, uint64_t offset,

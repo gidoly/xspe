@@ -95,4 +95,47 @@
         (mx-flush-targets)
         (show-u64 "dirty after remove+flush" (present:rtcache-dirty-p))
         (show "ram after remove+flush" (gget #x100000))
+
+        ;; 5. mx-vk-sync-rt-before-read flushes dirty RT even when gfx-win-wb also holds a record at the address
+        (gfill #x100000 256 #xA5A5A5A5)
+        (clear-target #x100000 16 16 #xD5 (ash 1 12) 64 1.0 0.0 0.0 1.0)
+        (present:gfx-win-wb-reset)
+        (present:gfx-win-wb-record #x100000 #x400 256)
+        (dev.gpu.nvgpu::mx-vk-sync-rt-before-read #x100000 #x400)
+        (show-u64 "dirty after wb-hit sync-rt" (present:rtcache-dirty-p))
+        (show "ram after wb-hit sync-rt" (gget #x100000))
+        (present:gfx-win-wb-reset)
+
+        ;; 6. Active pool span + gfx-win-wb-span-from tracking for indexed indirect draws
+        (mx-pool-range-reset)
+        (mx-pool-range-add #x100000 #x20000)
+        (show-u64 "pool span at base+0x1000" (mx-pool-span-from #x101000))
+        (mx-pool-range-remove #x100000 #x20000)
+        (show-u64 "pool span after remove" (mx-pool-span-from #x101000))
+        (present:gfx-win-wb-reset)
+        (present:gfx-win-wb-record #x100000 #x1000 0)
+        (present:gfx-win-wb-record #x100800 #x400 4096)
+        (show-u64 "wb span clamped before overlap" (present:gfx-win-wb-span-from #x100200))
+        (show-u64 "wb span in newer window" (present:gfx-win-wb-span-from #x100800))
+        (present:gfx-win-wb-reset)
+
+        ;; 7. mx-comp-tic-surf-fmt covers X8B8G8R8 (#x07) and B8G8R8A8 swizzle (format-less 12)
+        (let ((pa (gmmu-translate #x100000)))
+          (declare (type (unsigned-byte 64) pa))
+          (setq dev.gpu.nvgpu::*mx-launch-tex-pool* #x100000
+                dev.gpu.nvgpu::*mx-launch-tex-max* 8)
+          ;; TIC 0: RGBX8_UNORM (comps=#x07, unorm, RGBA swizzle) -> 4
+          (wmem-write 32 pa #x58D24907)
+          ;; TIC 1: BGRX8_UNORM (comps=#x07, unorm, BGRA swizzle: x=in-b=4, y=in-g=3, z=in-r=2, w=in-a=5) -> 12
+          (wmem-write 32 (+ pa 32) #x54E24907)
+          ;; TIC 2: B8G8R8A8_UNORM (comps=#x08, unorm, BGRA swizzle) -> 12
+          (wmem-write 32 (+ pa 64) #x54E24908)
+          ;; TIC 3: RGBX8_UINT (comps=#x07, uint, RGBA swizzle) -> 11
+          (wmem-write 32 (+ pa 96) #x58D49207)
+          (show-u64 "tic fmt rgbx8_unorm" (dev.gpu.nvgpu::mx-comp-tic-surf-fmt 0 0))
+          (show-u64 "tic fmt bgrx8_unorm" (dev.gpu.nvgpu::mx-comp-tic-surf-fmt 0 1))
+          (show-u64 "tic fmt bgra8_unorm" (dev.gpu.nvgpu::mx-comp-tic-surf-fmt 0 2))
+          (show-u64 "tic fmt rgbx8_uint" (dev.gpu.nvgpu::mx-comp-tic-surf-fmt 0 3))
+          (setq dev.gpu.nvgpu::*mx-launch-tex-pool* 0
+                dev.gpu.nvgpu::*mx-launch-tex-max* 0))
         (present:present-close))))

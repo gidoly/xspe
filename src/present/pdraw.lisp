@@ -1411,7 +1411,9 @@
               (declare (type u64 ibuf ioff) (type u32 isz first-idx) (type (signed-byte 32) voff) (type u8 itype))
               (setf (pr-ib-binds p) (+ (pr-ib-binds p) 1))
               (if (and (= (pr-ib-cb p) cb) (= (pr-ib-buf p) ibuf) (= (pr-ib-type p) itype)
-                       (>= ioff (pr-ib-off p)) (= (mod (- ioff (pr-ib-off p)) isz) 0))
+                       (if (= indirect 1)
+                           (= ioff (pr-ib-off p))
+                           (and (>= ioff (pr-ib-off p)) (= (mod (- ioff (pr-ib-off p)) isz) 0))))
                   (progn
                     (setq first-idx (floor (- ioff (pr-ib-off p)) isz))
                     (setf (pr-ib-kept p) (+ (pr-ib-kept p) 1)))

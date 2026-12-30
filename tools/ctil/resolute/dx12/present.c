@@ -3012,6 +3012,8 @@ static int dx12p_uav_ok(DXGI_FORMAT fmt)
 	case DXGI_FORMAT_R8_UINT:
 	case DXGI_FORMAT_R8_SINT:
 	case DXGI_FORMAT_R8G8B8A8_SINT:
+	case DXGI_FORMAT_B8G8R8A8_UNORM:
+	case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
 		return 1;
 	default:
 		return 0;
@@ -3020,12 +3022,20 @@ static int dx12p_uav_ok(DXGI_FORMAT fmt)
 
 static DXGI_FORMAT dx12p_uav_format(DXGI_FORMAT fmt)
 {
-	return fmt == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB ? DXGI_FORMAT_R8G8B8A8_UNORM : fmt;
+	if (fmt == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB)
+		return DXGI_FORMAT_R8G8B8A8_UNORM;
+	if (fmt == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB)
+		return DXGI_FORMAT_B8G8R8A8_UNORM;
+	return fmt;
 }
 
 static DXGI_FORMAT dx12p_uav_res_format(DXGI_FORMAT fmt)
 {
-	return fmt == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB ? DXGI_FORMAT_R8G8B8A8_TYPELESS : fmt;
+	if (fmt == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB)
+		return DXGI_FORMAT_R8G8B8A8_TYPELESS;
+	if (fmt == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB)
+		return DXGI_FORMAT_B8G8R8A8_TYPELESS;
+	return fmt;
 }
 
 static uint32_t dx12p_register_image_slot(uint32_t idx, ID3D12Resource *res, uint32_t width, uint32_t height,

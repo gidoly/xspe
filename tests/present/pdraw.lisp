@@ -1811,6 +1811,8 @@
                       (= (present-vk-storage-format (vk-value VK_FORMAT_R32G32B32A32_SINT)) 9)
                       (= (present-vk-storage-format (vk-value VK_FORMAT_R16G16B16A16_UINT)) 10)
                       (= (present-vk-storage-format (vk-value VK_FORMAT_R8G8B8A8_UINT)) 11)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_B8G8R8A8_UNORM)) 12)
+                      (= (present-vk-storage-format (vk-value VK_FORMAT_B8G8R8A8_SRGB)) 12)
                       (= (present-vk-storage-format (vk-value VK_FORMAT_B10G11R11_UFLOAT_PACK32)) 12)
                       (= (present-vk-storage-format (vk-value VK_FORMAT_A2B10G10R10_UNORM_PACK32)) 12)
                       (= (present-vk-storage-format (vk-value VK_FORMAT_R16G16_SFLOAT)) 12)

@@ -7,3 +7,13 @@ dirty after flush-all 0
 ram after flush-all FF00FF00
 dirty after remove+flush 0
 ram after remove+flush FFFF0000
+dirty after wb-hit sync-rt 0
+ram after wb-hit sync-rt FF0000FF
+pool span at base+0x1000 126976
+pool span after remove 0
+wb span clamped before overlap 1536
+wb span in newer window 1024
+tic fmt rgbx8_unorm 4
+tic fmt bgrx8_unorm 12
+tic fmt bgra8_unorm 12
+tic fmt rgbx8_uint 11
