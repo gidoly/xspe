@@ -247,6 +247,9 @@
         (setf (sm53dxr-tex-types x) 1)
         (run-sm53 "sm53-dxil-ps-suld-2d-raw" (gfx-code shade-stage fragment) raw nil)
         (run-sm53 "sm53-dxil-vs-suld-2d-raw" (gfx-code shade-stage vertex) raw nil)
+        (run-sm53 "sm53-dxil-ps-suld-1d-raw" (gfx-code shade-stage fragment) '((suld :rd 16 :ra 18 :mask 4 :dim 1 :bound 1 :raw 1 :offset 8) (exit)) nil)
+        (run-sm53 "sm53-dxil-ps-suld-2darr-raw" (gfx-code shade-stage fragment) '((suld :rd 16 :ra 18 :mask 4 :dim 4 :bound 1 :raw 1 :offset 8) (exit)) nil)
+        (run-sm53 "sm53-dxil-ps-suld-3d-raw" (gfx-code shade-stage fragment) '((suld :rd 16 :ra 18 :mask 4 :dim 5 :bound 1 :raw 1 :offset 8) (exit)) nil)
         (setf (sm53dxr-tex-types x) 0 (sm53dxr-stage x) (gfx-code shade-stage fragment))
         (refused "sm53-dxil-ps-suld-2d-raw-bad-mask" '((suld :rd 16 :ra 18 :mask 5 :dim 3 :bound 1 :raw 1 :offset 8) (exit)) +gpuxl-why-plan+)
         ;; the image on the register of the guest memory's buffer

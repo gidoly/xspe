@@ -589,7 +589,7 @@
          (declare (type (unsigned-byte 32) h tx ty))
          (cond ((= raw 1)
                 (if (/= mask 4) (raise :not-described)
-                    (set-reg gpr rd (shade-tex-fetch 0 h 1 16 tx ty 0 0))))
+                    (set-reg gpr rd (shade-surf-load 0 h 3 1 tx ty 0))))
                (t (let* ((c0 (shade-surf-load 0 h 3 0 tx ty 0)) (c1 (shade-surf-load 1 h 3 0 tx ty 0))
                          (c2 (shade-surf-load 2 h 3 0 tx ty 0)) (c3 (shade-surf-load 3 h 3 0 tx ty 0)))
                     (declare (type (unsigned-byte 32) c0 c1 c2 c3))
@@ -603,9 +603,9 @@
              (if (= raw 1)
                  (set-reg gpr rd
                           (case dim
-                            (1 (shade-tex-fetch 0 h 0 16 tx 0 0 0))
-                            (4 (shade-tex-fetch 0 h 1 20 tx ty tz 0))
-                            (t (shade-tex-fetch 0 h 2 16 tx ty tz 0))))
+                            (1 (shade-surf-load 0 h 1 1 tx 0 0))
+                            (4 (shade-surf-load 0 h 4 1 tx ty tz))
+                            (t (shade-surf-load 0 h 5 1 tx ty tz))))
                  (let* ((c0 (shade-surf-load 0 h dim 0 tx ty tz)) (c1 (shade-surf-load 1 h dim 0 tx ty tz))
                         (c2 (shade-surf-load 2 h dim 0 tx ty tz)) (c3 (shade-surf-load 3 h dim 0 tx ty tz)))
                    (declare (type (unsigned-byte 32) c0 c1 c2 c3))

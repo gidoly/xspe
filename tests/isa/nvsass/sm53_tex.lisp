@@ -409,6 +409,11 @@
              (unless (and (= (aref (sm53-r l0) 0) #xCAFE1234)
                           (= (aref (sm53-r l0) 1) 1))
                (error "1D buffer R32_UINT SULD/SUST failed: r0=#x~X r1=~D" (aref (sm53-r l0) 0) (aref (sm53-r l0) 1))))
+           (let ((l0 (run-surf-insn
+                      (list 'suld :rd 0 :ra 10 :raw 1 :bound 1 :offset 72 :dim 1 :mask 4)
+                      (lambda (l0) (setf (aref (sm53-r l0) 10) 5)))))
+             (unless (= (aref (sm53-r l0) 0) #xCAFE1234)
+               (error "1D buffer R32_UINT SULD raw=1 failed: got #x~8,'0X" (aref (sm53-r l0) 0))))
            ;; Block-linear 2D RGBA16F (handle 2, ver=3, bh=0, bd=0, #x40000)
            (setf (cbuf 2 (* 73 4)) 2)
            (write-tic-entry pool 2 (logior swz (ash 7 7) 3) #x40000 3 0 1 8 8 1)
@@ -439,6 +444,12 @@
                         (setf (aref (sm53-r l0) 10) 2 (aref (sm53-r l0) 11) 3 (aref (sm53-r l0) 12) #x20001)))))
              (unless (and (= (aref (sm53-r l0) 0) #x40400000) (= (aref (sm53-r l0) 1) #x3F800000))
                (error "BL 2D_ARRAY mip=1 failed: ~X ~X" (aref (sm53-r l0) 0) (aref (sm53-r l0) 1))))
+           (let ((l0 (run-surf-insn
+                      (list 'suld :rd 0 :ra 10 :raw 1 :bound 1 :offset 74 :dim 4 :mask 4)
+                      (lambda (l0)
+                        (setf (aref (sm53-r l0) 10) 2 (aref (sm53-r l0) 11) 3 (aref (sm53-r l0) 12) #x20001)))))
+             (unless (= (aref (sm53-r l0) 0) #x40400000)
+               (error "BL 2D_ARRAY SULD raw=1 failed: got #x~8,'0X" (aref (sm53-r l0) 0))))
            ;; Block-linear 3D R8_UINT (ttype=2, ver=3, bd=1, handle 4, #x80000) + OOB check
            (setf (cbuf 2 (* 75 4)) 4)
            (write-tic-entry pool 4 (logior swz (ash 4 7) #x1D) #x80000 3 (ash 1 6) 2 8 8 4)
@@ -452,6 +463,11 @@
                       (lambda (l0) (setf (aref (sm53-r l0) 10) 1 (aref (sm53-r l0) 11) 2 (aref (sm53-r l0) 12) 2)))))
              (unless (and (= (aref (sm53-r l0) 0) #x5A) (= (aref (sm53-r l0) 1) 1))
                (error "BL 3D R8_UINT failed: ~X ~X" (aref (sm53-r l0) 0) (aref (sm53-r l0) 1))))
+           (let ((l0 (run-surf-insn
+                      (list 'suld :rd 0 :ra 10 :raw 1 :bound 1 :offset 75 :dim 5 :mask 4)
+                      (lambda (l0) (setf (aref (sm53-r l0) 10) 1 (aref (sm53-r l0) 11) 2 (aref (sm53-r l0) 12) 2)))))
+             (unless (= (aref (sm53-r l0) 0) #x5A)
+               (error "BL 3D R8_UINT SULD raw=1 failed: got #x~8,'0X" (aref (sm53-r l0) 0))))
            ;; Pitch RG11B10F (#x21 FLOAT), RGB10A2_UNORM (#x09 UNORM), RGBA8_SNORM (#x08 SNORM)
            (setf (cbuf 2 (* 76 4)) 5)
            (write-tic-entry pool 5 (logior swz (ash 7 7) #x21) #x90000 2 1 1 4 4 1)
