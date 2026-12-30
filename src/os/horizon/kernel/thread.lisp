@@ -989,8 +989,13 @@
 ;; A thread's A64 code: until an exception, a jump to 0 or MAX instructions -> how many ran. The
 ;; interpreter runs them; the recompiler (src/rec/a64x86.lisp, loaded after this) redefines it to run
 ;; blocks of recompiled code, with the same contract.
-(declaim (notinline os-run))
+(declaim (notinline os-run os-run-host))
 (defun os-run (cpu max)
+  (declare (type a64 cpu) (type (unsigned-byte 32) max))
+  (a64-run cpu 0 max))
+
+(defun os-run-host (cpu max)
+  "host-mode A64 run (redefined by src/rec/a64.lisp to REC-RUN-WEAK when :weak-call is wired)"
   (declare (type a64 cpu) (type (unsigned-byte 32) max))
   (a64-run cpu 0 max))
 
@@ -1069,8 +1074,23 @@
           1)
         0)))
 
+(defun os-weak-call (cpu)
+  "try a lock-free weak SVC for the running host thread's CPU -> 0 (not handled), 1 (done unlocked), 2 (strengthened)"
+  (declare (type a64 cpu) (ignorable cpu))
+  (if (or (proc32-p)
+          (not (sched-host-mode-p))
+          (/= *sched-world-stop* 0)
+          (/= *sched-stop* sched-stop-running))
+      0
+      (let ((slot (host-sched-self)))
+        (declare (type (unsigned-byte 32) slot))
+        (if (and (< slot thread-max)
+                 (= (a64-exc (aref *k-cpu* slot)) +exc-syscall+))
+            (sched-host-weak-one slot)
+            0))))
+
 (defun os-step (slot max)
-  "run A64 or A32 code of SLOT up to an exception or MAX instructions -> how many"
+  "run A64 or A32 code of SLOT up to an exception or MAX instructions -> how many (deterministic path)"
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) max))
   (if (proc32-p)
       (k-arm-step slot max)
@@ -1082,6 +1102,58 @@
           (when (horizon-guest-fault-p e)
             (horizon-deliver-exception slot cpu)))
         n)))
+
+(defun os-step-host (slot max)
+  "run A64 or A32 code of SLOT in host mode up to an exception or MAX instructions -> how many.
+   With :weak-locks, lock-free A64 SVCs run directly via SCHED-HOST-WEAK-ONE inside WITHOUT-LOCK
+   and resume OS-RUN-HOST for the remaining budget without returning to SCHED-HOST-RUN or
+   re-acquiring sched_lock, while respecting MAX, *SCHED-WORLD-STOP*, and *SCHED-STOP*."
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) max))
+  (if (proc32-p)
+      (k-arm-step slot max)
+      (let ((cpu (aref *k-cpu* slot))
+            (total 0))
+        (declare (type a64 cpu) (type (unsigned-byte 64) total))
+        (loop
+          (when (>= total max) (return total))
+          (let* ((rem (- max total))
+                 (step-max (if (> rem #xFFFFFFFF) #xFFFFFFFF rem))
+                 (n (os-run-host cpu step-max)))
+            (declare (type (unsigned-byte 64) rem step-max) (type (unsigned-byte 32) n))
+            (setq total (+ total n))
+            ;; a weak call inside os-run-host/rec-run-weak that took the lock (STRONGLY) or returned
+            ;; a stop code already counted itself in n; exit immediately so sched-host-run returns
+            (when (sched-weak-held-p slot)
+              (return total))
+            ;; a jump to 0 (a thread that returned from its entry) stops a64-run at once
+            (when (and (= n 0) (= (a64-exc cpu) 0))
+              (setf (a64-exc cpu) +exc-illegal+))
+            (let ((e (a64-exc cpu)))
+              (declare (type (unsigned-byte 8) e))
+              (cond
+                ((= e +exc-syscall+)
+                 (when (or (>= total max)
+                           (/= *sched-world-stop* 0)
+                           (/= *sched-stop* sched-stop-running))
+                   (return total))
+                 (let ((w (sched-host-weak-one slot)))
+                   (declare (type (unsigned-byte 8) w))
+                   (cond
+                     ((= w 1)
+                      (setq total (+ total 1))
+                      (when (or (>= total max)
+                                (/= *sched-world-stop* 0)
+                                (/= *sched-stop* sched-stop-running))
+                        (return total)))
+                     ((= w 2)
+                      (return (+ total 1)))
+                     (t
+                      (return total)))))
+                ((horizon-guest-fault-p e)
+                 (horizon-deliver-exception slot cpu)
+                 (return total))
+                (t
+                 (return total)))))))))
 
 (defun os-fault-p (slot)
   (declare (type (unsigned-byte 32) slot))

@@ -45,7 +45,7 @@
     ;; the words of mutexes and condition variables and their waits (thread.lisp, sync.lisp)
     #:+hook-trap+ #:hook-trap #:hook-trap-weak #:hook-weak-allow-p #:hook-install #:hook-restore
     #:hook-suspend-save #:hook-suspend-restore #:ipc-suspend-save #:ipc-suspend-restore #:*k-todo*
-    #:nn-audio-tick #:nn-audio-next-deadline #:os-run #:*k-handle* #:*k-svc-pc* #:+handle-wait+
+    #:nn-audio-tick #:nn-audio-next-deadline #:os-run #:os-run-host #:os-weak-call #:*k-handle* #:*k-svc-pc* #:+handle-wait+
     #:word-cas #:mutex-wait #:mutex-hand-on #:mutex-hand-on-word #:cv-take-mutex #:lock-tag-live-p #:say-lock-taken
     #:thread-object #:addr-wake #:addr-signal #:cv-signal #:ns-usec #:wait-sleep #:wait-lock #:wait-cv #:wait-addr #:+cores+
     ;; a request that waits in the kernel (thread.lisp): the services park it, IPC writes no reply then

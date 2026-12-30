@@ -88,7 +88,7 @@
 
 (in-package :sched)
 
-(declaim (notinline os-setup os-call-p os-call os-call-weak os-weak-allow-p os-step os-fault-p os-set-result os-timeout os-pick os-tick
+(declaim (notinline os-setup os-call-p os-call os-call-weak os-weak-allow-p os-step os-step-host os-fault-p os-set-result os-timeout os-pick os-tick
                     os-expire os-next-deadline os-slice-begin os-slice-done os-slice-stop-p os-slice-usec os-host-tick os-exit-p os-busy-p os-idle-run
                     os-units-dispatch os-unit-ready-p os-unit-recheck os-unit-begin os-unit-run os-unit-end os-unit-role
                     os-unit-worker-init os-unit-urgent-p os-unit-urgent-run
@@ -103,6 +103,10 @@
 (defun os-step (slot max)
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) max) (ignorable slot max))
   1)
+(defun os-step-host (slot max)
+  "host-mode unlocked guest step (defaults to OS-STEP); may invoke SCHED-HOST-WEAK-ONE directly"
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) max))
+  (os-step slot max))
 (defun os-fault-p (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
 (defun os-set-result (slot result)
   (declare (type (unsigned-byte 32) slot result) (ignorable slot result))

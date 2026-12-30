@@ -1,0 +1,19 @@
+full_quantum
+stop 00000006
+err_sum 00000000
+tid_sum_ok 00000001
+mutex_final 00000000
+weak_tick 00000032
+weak_tid 00000032
+weak_alock 00000032
+weak_aunlock 00000032
+lock_calls_low 00000001
+tight_quantum
+stop 00000006
+err_sum 00000000
+tid_sum_ok 00000001
+mutex_final 00000000
+weak_tick 00000032
+weak_tid 00000032
+weak_alock 00000032
+weak_aunlock 00000032

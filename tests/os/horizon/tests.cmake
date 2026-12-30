@@ -299,6 +299,13 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
             -DNAME=horizon_kernel_weak -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_horizon_kernel_weak.out ${xspe_golden_args}
             ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(lower_horizon_kernel_weak PROPERTIES LABELS golden TIMEOUT 300 FIXTURES_REQUIRED horizon_fix)
+    add_test(NAME lower_horizon_weak_direct
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_horizon_weak_direct.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_BINARY_DIR}/tests/lower
+            "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/sched/hostweak.lisp;${XSPE_LIB};${XSPE_A64_EL0};${hz_area_svc};${hz_kernel};${hz_t}/weakdirect.lisp;${xspe_word_wait_layer}" ${xspe_word_wait_h}
+            -DNAME=horizon_weak_direct -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_horizon_weak_direct.out ${xspe_golden_args}
+            ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(lower_horizon_weak_direct PROPERTIES LABELS golden TIMEOUT 300)
     add_test(NAME lower_horizon_nn_weak
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_horizon_nn_weak.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_BINARY_DIR}/tests/lower

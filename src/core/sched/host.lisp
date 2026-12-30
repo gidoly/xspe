@@ -618,7 +618,7 @@
                    (when (or (sched-weak-held-p slot) (= w 0)) (return)))))
             (t (return)))
           (progn
-            (setq n (+ n (without-lock (machine) (os-step slot (- q n)))))
+            (setq n (+ n (without-lock (machine) (os-step-host slot (- q n)))))
             (when (sched-weak-held-p slot) (return)))))
     n))
 
