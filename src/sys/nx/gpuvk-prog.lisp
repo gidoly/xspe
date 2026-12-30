@@ -382,9 +382,11 @@
            (let* ((gx (aref *mx-launch-grid* 0)) (gy (aref *mx-launch-grid* 1)) (gz (aref *mx-launch-grid* 2))
                   (tx (aref *mx-launch-block* 0)) (ty (aref *mx-launch-block* 1)) (tz (aref *mx-launch-block* 2))
                   (code *mx-launch-code*)
+                  (ind-addr *mx-launch-indirect-addr*)
                   (lds-dw (floor (+ *mx-launch-shared* 3) 4)))
-             (declare (type (unsigned-byte 32) gx gy gz tx ty tz lds-dw) (type (unsigned-byte 64) code))
-             (when (or (= (present:pr-open p) 0) (= gx 0) (= gy 0) (= gz 0) (= code 0)
+             (declare (type (unsigned-byte 32) gx gy gz tx ty tz lds-dw) (type (unsigned-byte 64) code ind-addr))
+             (when (or (= (present:pr-open p) 0) (= code 0)
+                       (and (= ind-addr 0) (or (= gx 0) (= gy 0) (= gz 0)))
                        (= (mx-vk-comp-limits-ok-p tx ty tz lds-dw) 0))
                (return-from mx-vk-comp-dispatch 0))
              (mx-stage-look)
@@ -475,8 +477,13 @@
                          (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p wa ws) 0))
                            (mx-zpass-flush))
                          (mx-vk-sync-rt-before-read wa ws))))
-                   (let ((ok (present:present-compute-dispatch p h gx gy gz cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
-                                                               +gmmu-va-limit+ has-ssbo tex-mask win-written surf-used surf-written)))
+                   (let ((ok (if (/= ind-addr 0)
+                                 (progn
+                                   (gfx-dispatch-indirect *mx-gfx* 0 ind-addr)
+                                   (present:present-dispatch-indirect p *mx-gfx* h cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
+                                                                      +gmmu-va-limit+ has-ssbo tex-mask win-written surf-used surf-written))
+                                 (present:present-compute-dispatch p h gx gy gz cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
+                                                                   +gmmu-va-limit+ has-ssbo tex-mask win-written surf-used surf-written))))
                      (declare (type (unsigned-byte 32) ok))
                      (when (and (/= ok 0) (/= surf-written 0))
                        (let ((pc (if present::*vkgfx* (present::vgx-pc present::*vkgfx*) present::*present-vk-cs-pc*)))

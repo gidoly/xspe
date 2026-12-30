@@ -370,9 +370,11 @@
   (let* ((gx (aref *mx-launch-grid* 0)) (gy (aref *mx-launch-grid* 1)) (gz (aref *mx-launch-grid* 2))
          (tx (aref *mx-launch-block* 0)) (ty (aref *mx-launch-block* 1)) (tz (aref *mx-launch-block* 2))
          (code *mx-launch-code*)
+         (ind-addr *mx-launch-indirect-addr*)
          (lds-dw (floor (+ *mx-launch-shared* 3) 4)))
-    (declare (type (unsigned-byte 32) gx gy gz tx ty tz lds-dw) (type (unsigned-byte 64) code))
-    (when (or (= (present:pr-open p) 0) (= gx 0) (= gy 0) (= gz 0) (= code 0)
+    (declare (type (unsigned-byte 32) gx gy gz tx ty tz lds-dw) (type (unsigned-byte 64) code ind-addr))
+    (when (or (= (present:pr-open p) 0) (= code 0)
+              (and (= ind-addr 0) (or (= gx 0) (= gy 0) (= gz 0)))
               (= (mx-dx12-comp-limits-ok-p tx ty tz lds-dw) 0))
       (return-from mx-dx12-comp-dispatch 0))
     (dev.gpu.nvgpu::mx-stage-look)
@@ -462,8 +464,13 @@
             (present:gfx-win-reset)
             (dev.gpu.nvgpu::mx-comp-collect-ssbos present:gfx-win-add)
             (mx-dx12-sync-collected-ssbos))
-          (let ((ok (present:present-compute-dispatch p h gx gy gz cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
-                                                      dev.gpu.nvgpu::+gmmu-va-limit+ has-ssbo has-tex win-written surf-used surf-written)))
+          (let ((ok (if (/= ind-addr 0)
+                        (progn
+                          (gfx-dispatch-indirect *mx-gfx* 0 ind-addr)
+                          (present:present-dispatch-indirect p *mx-gfx* h cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
+                                                             dev.gpu.nvgpu::+gmmu-va-limit+ has-ssbo has-tex win-written surf-used surf-written))
+                        (present:present-compute-dispatch p h gx gy gz cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
+                                                          dev.gpu.nvgpu::+gmmu-va-limit+ has-ssbo has-tex win-written surf-used surf-written))))
             (declare (type (unsigned-byte 32) ok))
             ;; If staging failed (u1/wb overflow or upload ring full), flush pending writebacks / upload ring once and retry.
             (when (= ok 0)
@@ -471,8 +478,13 @@
                   (mx-dx12-flush-comp-wb p 8)
                   (present:present-flush p))
               (present:present-frame p)
-              (setq ok (present:present-compute-dispatch p h gx gy gz cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
-                                                         dev.gpu.nvgpu::+gmmu-va-limit+ has-ssbo has-tex win-written surf-used surf-written)))
+              (setq ok (if (/= ind-addr 0)
+                           (progn
+                             (gfx-dispatch-indirect *mx-gfx* 0 ind-addr)
+                             (present:present-dispatch-indirect p *mx-gfx* h cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
+                                                                dev.gpu.nvgpu::+gmmu-va-limit+ has-ssbo has-tex win-written surf-used surf-written))
+                           (present:present-compute-dispatch p h gx gy gz cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
+                                                             dev.gpu.nvgpu::+gmmu-va-limit+ has-ssbo has-tex win-written surf-used surf-written))))
             (when (and (/= ok 0) (/= surf-written 0))
               (dotimes (s 8)
                 (when (logbitp s surf-written)

@@ -6449,6 +6449,8 @@ uint32_t CTIL_N(host_dx12p_execute_indirect)(uint32_t kind, uint32_t arg_src, ui
 		CTIL_N(dx12_cmd_unlock)();
 		return 0u;
 	}
+	if (kind == 2u)
+		CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
 	if (arg_src == 1u) {
 		arg_res = P.upload_buf;
 		arg_limit = P.upload_size;

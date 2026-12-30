@@ -540,6 +540,10 @@
   (present-ref-trace "compute-dispatch" offset n gx gy gz)
   1)
 
+(defhost host-vkp-compute-dispatch-indirect ((pipeline u64) (offset u32) (n u32) (writes u64) (arg-src u32) (arg-off u64)) s32
+  (present-ref-trace "compute-dispatch-indirect" offset n arg-src (wrap 32 arg-off))
+  1)
+
 (defhost host-vkp-has-draw-indirect-count () u32 1)
 
 (defhost host-vkp-has-draw-indirect-first-instance () u32 1)

@@ -253,6 +253,20 @@
   "overridden by swgrvraster.lisp to settle in-flight ring slots and reset tracker state on close"
   nil)
 
+(defun present-compute-dispatch-indirect (p cs-handle arg-src arg-off cb-mask cb-addrs cb-sizes va-limit
+                                          has-ssbo has-tex &optional (win-written 0) (sto-mask 0) (sto-written 0))
+  "Stub for GPU-native compute indirect dispatch on SW presenter (falls back cleanly to 0)."
+  (declare (ignore p cs-handle arg-src arg-off cb-mask cb-addrs cb-sizes va-limit
+                   has-ssbo has-tex win-written sto-mask sto-written))
+  0)
+
+(defun present-dispatch-indirect (p gfx cs-handle cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex
+                                  &optional (win-written 0) (sto-mask 0) (sto-written 0))
+  "Stub for core:gfx DISPATCH-INDIRECT on SW presenter (falls back cleanly to 0)."
+  (declare (ignore p gfx cs-handle cb-mask cb-addrs cb-sizes va-limit
+                   has-ssbo has-tex win-written sto-mask sto-written))
+  0)
+
 (defun present-close ()
   "the summary; the screen closed"
   (when (= *sw-open* 1)

@@ -123,7 +123,7 @@
          (type (simple-array (unsigned-byte 8) (2560)) *mx-c0-rec*)
          (type (simple-array (unsigned-byte 64) (128)) *mx-c0-dst*)
          (type (simple-array (unsigned-byte 32) (540)) *mx-launch-c0*)
-         (type (unsigned-byte 64) *mx-launch-code* *mx-launches* *mx-launch-unscheduled*)
+         (type (unsigned-byte 64) *mx-launch-code* *mx-launch-indirect-addr* *mx-launches* *mx-launch-unscheduled*)
          (type (unsigned-byte 32) *mx-launch-shared* *mx-launch-cb-on* *mx-launch-tex-bank* *mx-qmd-wait-n* *mx-launch-c0-size*))
 (defparameter *mx-qmd* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)) ; QMD 1.7, 3.0: 256 bytes
 (defparameter *mx-qmd-wait-n* 0)
@@ -134,6 +134,7 @@
 (defparameter *mx-launch-c0* (make-array 540 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-launch-c0-size* 0)
 (defparameter *mx-launch-code* 0)       ; the program's GPU address
+(defparameter *mx-launch-indirect-addr* 0) ; non-zero: GPU VA of 12-byte {gx, gy, gz} indirect compute args
 (defparameter *mx-launch-grid* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))  ; blocks
 (defparameter *mx-launch-block* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0)) ; threads
 (defparameter *mx-launch-shared* 0)     ; shared memory bytes
@@ -410,6 +411,16 @@
     (mx-model-case (:ga10f (mx-qmd-complete ch q))))
   nil)
 
+(defun mx-launch-indirect (ch at ind-gva)
+  "Launch QMD at AT on channel CH using GPU-resident 12-byte {gx, gy, gz} indirect args at IND-GVA."
+  (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) at ind-gva))
+  (let ((prev *mx-launch-indirect-addr*))
+    (declare (type (unsigned-byte 64) prev))
+    (setq *mx-launch-indirect-addr* ind-gva)
+    (mx-launch-at ch at)
+    (setq *mx-launch-indirect-addr* prev))
+  nil)
+
 (defun mx-qmd-schedule (ch at)
   "schedule the QMD at AT on channel CH: launch now if ready, else park until dependence-counter hits 0"
   (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) at))
@@ -488,7 +499,7 @@
 (defun mx-launch-reset ()
   "the launches' counts as at power on (maxwell-reset)"
   (setq *mx-launches* 0 *mx-launch-unscheduled* 0 *mx-pcas-unrun* 0 *mx-dep-refused* 0
-        *mx-qmd-wait-n* 0 *mx-launch-c0-size* 0)
+        *mx-qmd-wait-n* 0 *mx-launch-c0-size* 0 *mx-launch-indirect-addr* 0)
   nil)
 
 (defmacro define-mx-compute-tex-units-forget (&rest methods)

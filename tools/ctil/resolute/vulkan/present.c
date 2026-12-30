@@ -3825,7 +3825,8 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	P.ssbo_size = 0;
 	if (P.cap.ssbo > 0 && P.cap.ssbo < 0x80000000u &&
 	    make_buffer_in(P.cap.ssbo,
-		    VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+		    VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+		    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
 		    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.ssbo_buf, &P.ssbo_mem, NULL) == 0)
 		P.ssbo_size = P.cap.ssbo;
 	P.depth_copy_buf = VK_NULL_HANDLE;
@@ -9046,18 +9047,17 @@ uint64_t CTIL_N(host_vkp_compute_pipeline)(uint64_t module)
 	return (uint64_t)(uintptr_t)pipe;
 }
 
-/* in the frame, outside a rendering: PIPELINE over GX x GY x GZ workgroups; set 0 written by the N
-   writes at WRITES (VkWriteDescriptorSet, their set filled in here), the data at OFFSET (set 1,
-   binding 2). A barrier after: what it stored is seen by the commands that follow */
-int32_t CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, uint32_t n, uint64_t writes,
-	uint32_t gx, uint32_t gy, uint32_t gz)
+static int32_t vkp_compute_dispatch_impl(uint64_t pipeline, uint32_t offset, uint32_t n, uint64_t writes,
+	int indirect, uint32_t gx, uint32_t gy, uint32_t gz, VkBuffer ind_buf, VkDeviceSize ind_off)
 {
 	VkWriteDescriptorSet *w = (VkWriteDescriptorSet *)(uintptr_t)writes;
 	VkDescriptorSetAllocateInfo ai;
 	VkDescriptorSet set;
 	VkMemoryBarrier mb;
 	uint32_t offsets[3], end, i;
-	if (!P.open || !P.comp_layout || !pipeline || gx == 0 || gy == 0 || gz == 0 ||
+	if (!P.open || !P.comp_layout || !pipeline ||
+	    (!indirect && (gx == 0 || gy == 0 || gz == 0)) ||
+	    (indirect && !ind_buf) ||
 	    (n > 0 && !w) || n > TEXTURE_BINDINGS + P.comp_sto_bindings ||
 	    P.up_chunk == 0 || (offset / P.up_chunk) >= P.up_n ||
 	    (uint64_t)(offset % P.up_chunk) + (uint64_t)gcn_data_bytes() > (uint64_t)P.up_chunk)
@@ -9128,7 +9128,10 @@ int32_t CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, ui
 	if (end > P.up_gpu_end)
 		P.up_gpu_end = end;
 	flush_img_barriers(P.cb[P.slot]);
-	vkCmdDispatch(P.cb[P.slot], gx, gy, gz);
+	if (indirect)
+		vkCmdDispatchIndirect(P.cb[P.slot], ind_buf, ind_off);
+	else
+		vkCmdDispatch(P.cb[P.slot], gx, gy, gz);
 	memset(&mb, 0, sizeof mb);
 	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
 	mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -9155,6 +9158,44 @@ int32_t CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, ui
 			0, 1, &mb, 0, NULL, 0, NULL);
 	}
 	return 1;
+}
+
+/* in the frame, outside a rendering: PIPELINE over GX x GY x GZ workgroups; set 0 written by the N
+   writes at WRITES (VkWriteDescriptorSet, their set filled in here), the data at OFFSET (set 1,
+   binding 2). A barrier after: what it stored is seen by the commands that follow */
+int32_t CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, uint32_t n, uint64_t writes,
+	uint32_t gx, uint32_t gy, uint32_t gz)
+{
+	return vkp_compute_dispatch_impl(pipeline, offset, n, writes, 0, gx, gy, gz, VK_NULL_HANDLE, 0);
+}
+
+/* Indirect compute dispatch reading {gx, gy, gz} from upload ring (ARG_SRC=1) or persistent SSBO (ARG_SRC=2). */
+int32_t CTIL_N(host_vkp_compute_dispatch_indirect)(uint64_t pipeline, uint32_t offset, uint32_t n, uint64_t writes,
+	uint32_t arg_src, uint64_t arg_off)
+{
+	VkBuffer ind_buf = VK_NULL_HANDLE;
+	VkDeviceSize ind_off = 0;
+	if (!P.open || (arg_off & 3u) != 0u)
+		return 0;
+	if (arg_src == 1u) {
+		uint64_t chunk, loc;
+		if (P.up_chunk == 0u)
+			return 0;
+		chunk = arg_off / (uint64_t)P.up_chunk;
+		loc = arg_off % (uint64_t)P.up_chunk;
+		if (chunk >= (uint64_t)P.up_n || !P.up_buf[chunk] || loc + 12u > (uint64_t)P.up_chunk)
+			return 0;
+		ind_buf = P.up_buf[chunk];
+		ind_off = (VkDeviceSize)loc;
+	} else if (arg_src == 2u) {
+		if (!P.ssbo_buf || arg_off + 12u > (uint64_t)P.ssbo_size)
+			return 0;
+		ind_buf = P.ssbo_buf;
+		ind_off = (VkDeviceSize)arg_off;
+	} else {
+		return 0;
+	}
+	return vkp_compute_dispatch_impl(pipeline, offset, n, writes, 1, 0, 0, 0, ind_buf, ind_off);
 }
 
 uint32_t CTIL_N(host_vkp_has_draw_indirect_count)(void)

@@ -19,6 +19,7 @@
     #:present-read-target-at
     #:present-clear-pass-rect #:present-reset-vertex-input #:present-reset-blend-default
     #:present-emit-rewritten-draw #:present-readback-compute-buffers #:present-compute-dispatch
+    #:present-compute-dispatch-indirect #:present-dispatch-indirect
     #:present-mesh-supported #:present-mesh-pipeline #:present-mesh-pipeline-free #:present-draw-mesh-tasks
     #:+gfx-win-cap+ #:+gfx-win-wb-cap+ #:gfx-win-reset #:gfx-win-add #:gfx-win-count #:gfx-win-addr #:gfx-win-size
     #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-locate #:gfx-win-wb-span-from #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word
@@ -265,7 +266,7 @@
     #:host-vkp-raster-open #:host-vkp-recs-open #:host-vkp-recs-put32 #:host-vkp-recs-put-span #:host-vkp-raster-pipeline
     #:host-vkp-raster-barrier #:host-vkp-raster-dispatch #:host-vkp-raster-dispatch-recs #:host-vkp-raster-upload #:host-vkp-raster-read #:host-vkp-raster-read-runs #:host-vkp-raster-output
     #:host-vkp-shader-int64 #:host-vkp-shader-float64 #:host-vkp-image-cube-array #:host-vkp-tess-ok #:host-vkp-geom-ok #:host-vkp-raster-data-range
-    #:host-vkp-compute-pipeline #:host-vkp-compute-dispatch
+    #:host-vkp-compute-pipeline #:host-vkp-compute-dispatch #:host-vkp-compute-dispatch-indirect
     #:host-vkp-has-draw-indirect-count #:host-vkp-has-draw-indirect-first-instance #:host-vkp-has-multi-draw-indirect
     #:host-vkp-max-vertex-attrib-divisor #:host-vkp-has-vertex-attrib-zero-divisor #:present-vk-divisor-hw-p
     #:host-vk-cmd-draw-indirect #:host-vk-cmd-draw-indexed-indirect

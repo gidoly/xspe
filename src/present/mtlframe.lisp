@@ -1445,6 +1445,20 @@
     (gfx-win-wb-note-dispatch (if (/= win-written 0) 1 0))
     1))
 
+(defun present-compute-dispatch-indirect (p cs-handle arg-src arg-off cb-mask cb-addrs cb-sizes va-limit
+                                          has-ssbo has-tex &optional (win-written 0) (sto-mask 0) (sto-written 0))
+  "Stub for GPU-native compute indirect dispatch on Metal (falls back cleanly to 0)."
+  (declare (ignore p cs-handle arg-src arg-off cb-mask cb-addrs cb-sizes va-limit
+                   has-ssbo has-tex win-written sto-mask sto-written))
+  0)
+
+(defun present-dispatch-indirect (p gfx cs-handle cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex
+                                  &optional (win-written 0) (sto-mask 0) (sto-written 0))
+  "Stub for core:gfx DISPATCH-INDIRECT on Metal (falls back cleanly to 0)."
+  (declare (ignore p gfx cs-handle cb-mask cb-addrs cb-sizes va-limit
+                   has-ssbo has-tex win-written sto-mask sto-written))
+  0)
+
 (defun present-copy-image-rect (p g)
   "Execute the active core:gfx COPY-IMAGE op on Metal via host-mtlp-blit-image-rect -> 1 if recorded, 0 to fall back."
   (declare (type present p) (type core:gfx g))
