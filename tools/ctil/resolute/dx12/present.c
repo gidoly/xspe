@@ -329,6 +329,11 @@ static struct {
 	/* Per-frame GPU-resident constant-buffer staging ring for compute/graphics CBs overlapping u1 writebacks */
 	ID3D12Resource *cs_cb_buf[PRESENT_DX_SLOTS];
 	D3D12_RESOURCE_STATES cs_cb_state[PRESENT_DX_SLOTS];
+	/* Per-frame GPU-resident output ring for shared grv idxrepack compute dispatches */
+	ID3D12Resource *idxrepack_buf[PRESENT_DX_SLOTS];
+	uint64_t idxrepack_gpu_va[PRESENT_DX_SLOTS];
+	D3D12_RESOURCE_STATES idxrepack_state[PRESENT_DX_SLOTS];
+	uint32_t idxrepack_used[PRESENT_DX_SLOTS];
 	/* Per-slot occlusion query heap + readback buffer + mark tracking */
 	ID3D12QueryHeap *qheap[PRESENT_DX_SLOTS];
 	ID3D12Resource *qrb[PRESENT_DX_SLOTS];
@@ -2626,6 +2631,13 @@ void CTIL_N(host_dx12p_close)(void)
 			P.cs_cb_buf[i] = NULL;
 		}
 		P.cs_cb_state[i] = D3D12_RESOURCE_STATE_COMMON;
+		if (P.idxrepack_buf[i]) {
+			ID3D12Resource_Release(P.idxrepack_buf[i]);
+			P.idxrepack_buf[i] = NULL;
+		}
+		P.idxrepack_gpu_va[i] = 0ull;
+		P.idxrepack_state[i] = D3D12_RESOURCE_STATE_COMMON;
+		P.idxrepack_used[i] = 0u;
 		if (P.qrb[i]) {
 			ID3D12Resource_Release(P.qrb[i]);
 			P.qrb[i] = NULL;
@@ -4482,6 +4494,101 @@ uint32_t CTIL_N(host_dx12p_detile_dispatch_readback)(uint64_t pso, uint32_t uplo
 	P.wb_fence_val = 0;
 	CTIL_N(dx12_cmd_unlock)();
 	return 1;
+}
+
+static int dx12p_ensure_idxrepack_locked(uint32_t slot)
+{
+	if (slot >= DX12P_IN_FLIGHT)
+		return 0;
+	if (!P.idxrepack_buf[slot]) {
+		if (create_committed_buf(DX12P_DETILE_BYTES, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON,
+					 &P.idxrepack_buf[slot]) != 0)
+			return 0;
+		P.idxrepack_gpu_va[slot] = ID3D12Resource_GetGPUVirtualAddress(P.idxrepack_buf[slot]);
+		P.idxrepack_state[slot] = D3D12_RESOURCE_STATE_COMMON;
+		P.idxrepack_used[slot] = 0u;
+	}
+	return 1;
+}
+
+uint32_t CTIL_N(host_dx12p_idxrepack_dispatch)(uint64_t pso, uint32_t upload_off, uint32_t src_total_bytes,
+	uint32_t cbv_off, uint32_t dst_byte_off, uint32_t out_bytes, uint32_t gx, uint32_t gy)
+{
+	D3D12_RESOURCE_BARRIER uav_b;
+	uint32_t s, ring_off;
+	if (!P.open || !pso || !P.detile_buf || !P.detile_rs || !P.upload_buf ||
+	    out_bytes == 0u || gx == 0u || gy == 0u || src_total_bytes < 64u ||
+	    (cbv_off & 255u) != 0u || (dst_byte_off & 15u) != 0u ||
+	    (uint64_t)upload_off + (uint64_t)src_total_bytes > P.upload_size ||
+	    (uint64_t)cbv_off + 256u > P.upload_size ||
+	    (uint64_t)src_total_bytes > (uint64_t)dst_byte_off ||
+	    (uint64_t)dst_byte_off + (uint64_t)out_bytes > DX12P_DETILE_BYTES)
+		return 0xFFFFFFFFu;
+
+	CTIL_N(dx12_cmd_lock)();
+	if (!P.open || !P.detile_buf || !P.upload_buf) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0xFFFFFFFFu;
+	}
+	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0xFFFFFFFFu;
+	}
+	if (!P.cl) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0xFFFFFFFFu;
+	}
+	s = P.slot;
+	if (!dx12p_ensure_idxrepack_locked(s)) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0xFFFFFFFFu;
+	}
+	ring_off = (P.idxrepack_used[s] + 15u) & ~15u;
+	if ((uint64_t)ring_off + (uint64_t)out_bytes > DX12P_DETILE_BYTES || ring_off >= 0x80000000u) {
+		uint32_t rc = P.idxrepack_used[s] > 0u ? 0xFFFFFFFEu : 0xFFFFFFFFu;
+		CTIL_N(dx12_cmd_unlock)();
+		return rc;
+	}
+	CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
+	/* Copy 64B header + optional guest source bytes from upload ring into detile UAV scratch */
+	transition_detile_buf(D3D12_RESOURCE_STATE_COPY_DEST);
+	flush_pending_barriers();
+	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.detile_buf, 0, P.upload_buf, upload_off, src_total_bytes);
+	/* Dispatch shared grvdxil idxrepack compute shader on detile scratch */
+	transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	ID3D12GraphicsCommandList_SetComputeRootSignature(P.cl, P.detile_rs);
+	CTIL_N(dx12_cmd_set_pso_locked)(P.cl, pso);
+	ID3D12GraphicsCommandList_SetComputeRootConstantBufferView(P.cl, 0, P.upload_gpu_va + cbv_off);
+	ID3D12GraphicsCommandList_SetComputeRootUnorderedAccessView(P.cl, 1, P.detile_gpu_va);
+	ID3D12GraphicsCommandList_Dispatch(P.cl, gx, gy, 1);
+	memset(&uav_b, 0, sizeof uav_b);
+	uav_b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+	uav_b.UAV.pResource = P.detile_buf;
+	ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &uav_b);
+	/* Copy repacked indices into per-slot GPU-resident index ring and transition to GENERIC_READ */
+	transition_detile_buf(D3D12_RESOURCE_STATE_COPY_SOURCE);
+	if (P.idxrepack_state[s] != D3D12_RESOURCE_STATE_COPY_DEST) {
+		queue_transition_barrier(P.idxrepack_buf[s], P.idxrepack_state[s], D3D12_RESOURCE_STATE_COPY_DEST);
+		P.idxrepack_state[s] = D3D12_RESOURCE_STATE_COPY_DEST;
+	}
+	flush_pending_barriers();
+	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.idxrepack_buf[s], ring_off, P.detile_buf, dst_byte_off,
+		out_bytes);
+	transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	queue_transition_barrier(P.idxrepack_buf[s], P.idxrepack_state[s], D3D12_RESOURCE_STATE_GENERIC_READ);
+	P.idxrepack_state[s] = D3D12_RESOURCE_STATE_GENERIC_READ;
+	flush_pending_barriers();
+	P.idxrepack_used[s] = ring_off + out_bytes;
+	CTIL_N(dx12_cmd_unlock)();
+	return ring_off;
+}
+
+uint64_t CTIL_N(host_dx12p_idxrepack_gpu_va)(uint32_t offset)
+{
+	uint32_t s = P.slot;
+	if (!P.open || s >= DX12P_IN_FLIGHT || !P.idxrepack_buf[s] || offset >= DX12P_DETILE_BYTES)
+		return 0ull;
+	return P.idxrepack_gpu_va[s] + (uint64_t)offset;
 }
 
 static int ensure_texdec_buf(void)
@@ -6521,6 +6628,7 @@ uint64_t CTIL_N(host_dx12p_frame_begin)(void)
 	P.so_uav_used[P.slot] = 0;
 	P.so_last_valid[P.slot] = 0;
 	P.cs_uav_used[P.slot] = 0;
+	P.idxrepack_used[P.slot] = 0u;
 	memset(P.cs_uav_res, 0, sizeof P.cs_uav_res);
 	memset(P.cs_uav_img, 0, sizeof P.cs_uav_img);
 

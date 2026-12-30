@@ -358,6 +358,16 @@
                gx gy preserve-dst dst-up-off)
   (if (or (= pso 0) (= src-total-bytes 0) (= dst-bytes 0) (= gx 0) (= gy 0)) 0 1))
 
+(defhost host-dx12p-idxrepack-dispatch ((pso u64) (upload-off u32) (src-total-bytes u32)
+                                        (cbv-off u32) (dst-byte-off u32) (out-bytes u32)
+                                        (gx u32) (gy u32)) u32
+  (dx12p-trace "idxrepack-dispatch" pso upload-off src-total-bytes cbv-off dst-byte-off out-bytes gx gy)
+  #xFFFFFFFF)
+
+(defhost host-dx12p-idxrepack-gpu-va ((offset u32)) u64
+  (declare (ignore offset))
+  0)
+
 (defhost host-dx12p-texdec-init-pool ((upload-off u32) (pool-bytes u32)) u32
   (dx12p-trace "texdec-init-pool" upload-off pool-bytes)
   (if (= pool-bytes 0) 0 (logand (+ pool-bytes 255) (lognot 255))))

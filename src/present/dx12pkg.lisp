@@ -154,7 +154,8 @@
     #:present-mesh-supported #:present-mesh-pipeline #:present-mesh-pipeline-free #:present-draw-mesh-tasks
     #:present-dx12-expand-topology-p
     #:+idxrepack-widen8+ #:+idxrepack-restart16+ #:+idxrepack-restart32+ #:+idxrepack-quads+ #:+idxrepack-restride+
-    #:idxrepack-body #:dx12-idxrepack-pso-of
+    #:idxrepack-body #:dx12-idxrepack-pso-of #:present-dx12-gpu-idxrepack
+    #:*dx12-idxrepack-gpu-threshold* #:present-dx12-vrepack-gpu-va
     #:present-idxrepack-cache-key #:*present-idxrepack-gpu-dispatches* #:*present-idxrepack-gpu-bytes*
     #:vicgrv-body #:dx12-vicgrv-pso-of #:present-gpu-vic #:*present-vic-gpu-dispatches*
     #:pvr-hits #:pvr-misses
@@ -267,6 +268,7 @@
     #:host-dx12p-copy-image-slice #:host-dx12p-copy-image-mip #:host-dx12p-image-geom #:host-dx12p-copy-image-all #:host-dx12p-tex-stage-used
     #:host-dx12p-tex-cpu-begin #:host-dx12p-tex-cpu-end #:host-dx12p-detile-pso #:host-dx12p-detile-dispatch-to-tex
     #:host-dx12p-detile-dispatch-ssbo #:host-dx12p-detile-dispatch-readback
+    #:host-dx12p-idxrepack-dispatch #:host-dx12p-idxrepack-gpu-va
     #:host-dx12p-texdec-init-pool #:host-dx12p-texdec-dispatch-to-tex
     #:present-texture-gpu-detile #:present-dx12-detile-reset #:present-reserve-upload
     #:+texdec-astc+ #:+texdec-etc2-rgb+ #:+texdec-etc2-rgba+ #:+texdec-etc2-punch+
