@@ -58,6 +58,9 @@
   (defvar *rec-guest-hooked* nil
     "((guest . t-or-nil) ...): does one of GUEST's instructions call the HLE's hooks (DEFINE-REC-GUEST's
      :hook-p)? A fact of its ISA, which DEFINE-REC-RUN-LOOPS reads")
+  (defvar *rec-guest-weak-call* nil
+    "((guest . fn-or-nil) ...): optional host-neutral :syscall weak-call callback (DEFINE-REC-GUEST's
+     :weak-call), which DEFINE-REC-RUN-LOOPS invokes from REC-RUN on :syscall without exiting to OS-STEP")
 
   (defun rec-guest-name (prefix suffix)
     (intern (concatenate 'string (symbol-name prefix) "-" suffix) :rec))
@@ -1800,7 +1803,8 @@
 
 (defmacro define-rec-guest (guest &key isa prefix decode fetch plans ends-block-p hook-p step step-default
                                        (table :address) chain chain-guard no-chain-p call-hook call-hook-if stop-p asm
-                                       probe keyed step-pos link-ctx emit-mem no-probe-in-p prelink-attach mode)
+                                       probe keyed step-pos link-ctx emit-mem no-probe-in-p prelink-attach mode
+                                       weak-call)
   "GUEST's interface for the recompiler (the file's header). In a build with the explore switch, the guest of
    block.lisp's table gets the explorer's translator and tables too (explore.lisp): ASM, a form evaluated at
    build time, gives its assembler's entries (nil: it has none in the kit). PROBE, with CHAIN on the address
@@ -1861,6 +1865,7 @@
                              :carried-width (and carried (getf carried :width))
                              :addr-bits (or (getf (find-control state) :addr-width) 32)))))
     (setq *rec-guest-hooked* (acons guest (and (some (lambda (i) (funcall hook-p i)) insns) t) *rec-guest-hooked*))
+    (setq *rec-guest-weak-call* (acons guest weak-call *rec-guest-weak-call*))
     (when mode-key
       (when (or (not (eq table :address)) keyed pred)
         (error "define-rec-guest: ~S's :mode ~S needs the address table with no other key" guest fields))
@@ -2214,7 +2219,7 @@
                   (rec-need-temps ,temps)
                   t))))))
 
-(defmacro define-rec-run-loops (guest &key step (run-chain 'host-code-run-chain) no-block-at key-fn ib-override step-pos fastmem)
+(defmacro define-rec-run-loops (guest &key step (run-chain 'host-code-run-chain) no-block-at key-fn ib-override step-pos fastmem weak-call)
   "GUEST's run loops and their reference (above)"
   (let* ((c (guest-context guest))
          (state (getf c :state))
@@ -2223,6 +2228,10 @@
          (npc (rec-guest-place (getf (find-control state) :npc) "npc (DEFCONTROL :npc)" guest))
          (exc (rec-guest-place (core::exct-place (find-exceptions state)) "exception (DEFEXCEPTIONS :place)" guest))
          (hooked (assoc guest *rec-guest-hooked*))
+         (weak-call (or weak-call (cdr (assoc guest *rec-guest-weak-call*))))
+         (exc-tbl (and weak-call (find-exceptions state nil)))
+         (syscall-exc (and exc-tbl (assoc :syscall (core::exct-kinds exc-tbl))
+                           (core::exception-code exc-tbl :syscall nil)))
          (mode (cdr (assoc guest *rec-guest-mode*)))
          (key-fn (or key-fn mode))
          (key-expr (if key-fn `(,key-fn cpu) 'pc))
@@ -2253,6 +2262,9 @@
       (error "define-rec-run-loops: ~S has no DEFINE-REC-GUEST before it" guest))
     (unless (and (integerp ib) step)
       (error "define-rec-run-loops: ~S needs a fixed instruction size (DEFCONTROL :insn-bytes ~S) and :step" guest ib))
+    (when (and weak-call (null syscall-exc))
+      (error "define-rec-run-loops: ~S has :weak-call ~S but ~S has no :syscall in DEFEXCEPTIONS"
+             guest weak-call state))
     `(progn
        (define-rec-switch)
        ,@(when fm-on
@@ -2442,6 +2454,24 @@
              (if (= *rec-enabled* 0)
                  (progn (,step cpu) (setq n (+ n 1)))
                  (setq n (+ n (rec-run-one cpu stop (- max n))))))))
+
+       ,@(when weak-call
+           `((defun rec-run-weak (cpu stop max)
+               "host-mode REC-RUN with direct :WEAK-CALL dispatch on :syscall without exiting to OS-STEP"
+               (declare (type ,state cpu) (type u64 stop) (type u32 max))
+               (let ((n 0))
+                 (declare (type u32 n))
+                 (loop
+                   (when (or (= ,pc stop) (/= ,exc 0) (>= n max)) (return n))
+                   (when (/= *rec-stale* 0) (rec-drop-stale))
+                   (if (= *rec-enabled* 0)
+                       (progn (,step cpu) (setq n (+ n 1)))
+                       (setq n (+ n (rec-run-one cpu stop (- max n)))))
+                   (when (and (= ,exc ,syscall-exc) (< n max))
+                     (let ((w (,weak-call cpu)))
+                       (declare (type u8 w))
+                       (cond ((= w 1) (setq n (+ n 1)))
+                             ((= w 2) (return (+ n 1)))))))))))
 
        ;; the reference of host-code-run (hosts.lisp): what the block's code does, by the interpreter
        (define-rec-reference-run ,state ,pc ,key-expr ,(if step-pos '(rec-step cpu 0 n) '(rec-step cpu 0)))

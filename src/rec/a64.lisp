@@ -361,9 +361,12 @@
            :stop-p rec-stop-p :keyed t :step-pos t
            :chain ,(not (rec-i386-p)) :probe ,(rec-links-host-p)
            :link-ctx isa.a64::link-ctx))
-      '(define-rec-guest :a64 :isa a64 :prefix rec :decode a64-decode :fetch rec-fetch
-         :plans (rec-host-tilings 'a64 'a64) :ends-block-p a64-ends-block-p :hook-p a64-hook-p
-         :step a64-step-body :step-default rec-step :chain t :probe t)))
+      (let ((weak-call (and (find-package :os.horizon.kernel)
+                            (find-symbol "OS-WEAK-CALL" :os.horizon.kernel))))
+        `(define-rec-guest :a64 :isa a64 :prefix rec :decode a64-decode :fetch rec-fetch
+           :plans (rec-host-tilings 'a64 'a64) :ends-block-p a64-ends-block-p :hook-p a64-hook-p
+           :step a64-step-body :step-default rec-step :chain t :probe t
+           ,@(when weak-call `(:weak-call ,weak-call))))))
 (define-a64-guest)
 
 ;;; ---- run loops ------------------------------------------------------------------------
@@ -1009,6 +1012,8 @@
          ;; recompiled, so that build is refused. Stale-code drops use *REC-STALE* and REC-DROP-STALE (block.lisp).
          (defmacro define-os-run ()
            (let ((name (and (find-package :os.horizon.kernel) (find-symbol "OS-RUN" :os.horizon.kernel)))
+                 (host-name (and (find-package :os.horizon.kernel) (find-symbol "OS-RUN-HOST" :os.horizon.kernel)))
+                 (weak-call (and (find-package :os.horizon.kernel) (find-symbol "OS-WEAK-CALL" :os.horizon.kernel)))
                  (gone (and (find-package :os.horizon.kernel) (find-symbol "OS-CODE-GONE" :os.horizon.kernel)))
                  (ios  (and (find-package :sys.ios) (find-symbol "IOS-STEPS" :sys.ios))))
              (unless (or name ios)
@@ -1025,6 +1030,13 @@
                     (if (= *rec-enabled* 0)
                         (a64-run cpu 0 max)
                         (rec-run cpu 0 max)))
+                  ,@(when host-name
+                      `((defun ,host-name (cpu max)
+                          (declare (type a64 cpu) (type u32 max))
+                          (when (/= *rec-stale* 0) (rec-drop-stale))
+                          (if (= *rec-enabled* 0)
+                              (a64-run cpu 0 max)
+                              (,(if weak-call 'rec-run-weak 'rec-run) cpu 0 max)))))
                   ;; the kernel's OS-CODE-GONE (an SVC's or a service's, with the kernel's lock held): the range's blocks
                   ;; wait for the drop before the next run; size 0 drops every block
                   ,@(when gone

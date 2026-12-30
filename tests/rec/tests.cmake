@@ -933,6 +933,22 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
     set_tests_properties(rec_a64hot PROPERTIES LABELS golden ${xspe_rec_props})
     set_property(GLOBAL PROPERTY xspe_input_rec_a64hot "${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/a64hot.lisp")
     xspe_ctil_opts(TESTS rec_a64hot OPTS --workers ${xspe_rec_workers})
+    # Host-neutral :weak-call in DEFINE-REC-GUEST / REC-RUN (A64 -> x86-64):
+    # lock-free SVC chaining without exiting rec-run, non-weak exit, strengthened exit, and budget boundary
+    set(rec_a64_weak_call_lisp ${rec_a64_x86_lisp})
+    list(FIND rec_a64_weak_call_lisp ${PROJECT_SOURCE_DIR}/src/rec/a64.lisp wc_at)
+    if(wc_at LESS 0)
+        message(FATAL_ERROR "rec_a64_weak_call: rec_a64_x86's files have no src/rec/a64.lisp")
+    endif()
+    list(INSERT rec_a64_weak_call_lisp ${wc_at} ${CMAKE_CURRENT_LIST_DIR}/a64weakhook.lisp)
+    add_test(NAME rec_a64_weak_call
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_a64_weak_call.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_a64_weak_call_lisp};${CMAKE_CURRENT_LIST_DIR}/a64weakcall.lisp" -DNAME=rec_a64_weak_call
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_a64_weak_call.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_a64_weak_call PROPERTIES LABELS golden ${xspe_rec_props})
+    set_property(GLOBAL PROPERTY xspe_input_rec_a64_weak_call "${rec_a64_weak_call_lisp};${CMAKE_CURRENT_LIST_DIR}/a64weakcall.lisp")
+    xspe_ctil_opts(TESTS rec_a64_weak_call OPTS --workers ${xspe_rec_workers})
     # Host-neutral FastMem mid-block fault recovery (A64 :hle :space 64 -> x86-64):
     # direct/chained/self-loop out-of-range loads & stores, guarded-page retry precedence, hot GPR/NZCV/V128 parity
     set(rec_fastmem_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/a64hle.lisp ${XSPE_A64_EL0}
