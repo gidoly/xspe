@@ -438,6 +438,35 @@
     (sched-lock-leave))
   nil)
 
+(defun sched-quiesce-unlocked ()
+  "under sched_lock: wait until no other host thread is running unlocked (guest code, weak SVC, or unit),
+   holding a world-stop until SCHED-UNQUIESCE-UNLOCKED -> 1 if this call took the stop, 0 if already held
+   by this thread or outside host-thread mode"
+  (if (not (sched-host-mode-p))
+      0
+      (let ((me (host-sched-self))
+            (saved *thr-current*))
+        (declare (type (unsigned-byte 32) me saved))
+        (if (and (= *sched-world-stop* 1) (= *sched-world-who* me))
+            0
+            (progn
+              (loop (when (= *sched-world-stop* 0) (return))
+                    (sched-park-world-wait me +sched-lc-world+))
+              (setq *sched-world-stop* 1 *sched-world-who* me)
+              (when (> *sched-unlocked* 0) (sched-lock-broadcast))
+              (loop (when (= *sched-unlocked* 0) (return))
+                    (sched-lock-wait me 0 +sched-lc-world+))
+              (setq *thr-current* saved)
+              1)))))
+
+(defun sched-unquiesce-unlocked (held)
+  "under sched_lock: release a world-stop taken by SCHED-QUIESCE-UNLOCKED when HELD is 1"
+  (declare (type (unsigned-byte 32) held))
+  (when (and (= held 1) (sched-host-mode-p))
+    (setq *sched-world-stop* 0)
+    (sched-wmask-wake-all *sched-world-parked-mask*))
+  nil)
+
 (defmacro sched-weak-held-p (slot)
   "T when thread SLOT is in a call that began without the machine lock and
    took it on the way; NIL, a constant, in a build that does not weaken it"

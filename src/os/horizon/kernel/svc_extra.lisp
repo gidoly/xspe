@@ -85,10 +85,12 @@
     (declare (type (unsigned-byte 32) r))
     (cond ((/= r rc-ok) r)
           ((not (vm-range-ok address size ms-normal 0 perm-rw ma-all 0)) rc-invalid-current-memory)
-          ((= (vm-change address size 7 ms-free perm-none ma-all 0) 0) rc-out-of-resource)
-          (t (host-wmem-zero address size)
-             (setq *phys-unsafe-mapped* (if (>= *phys-unsafe-mapped* size) (- *phys-unsafe-mapped* size) 0))
-             rc-ok))))
+          (t (with-vm-unmap-quiesce
+               (if (= (vm-change address size 7 ms-free perm-none ma-all 0) 0)
+                   rc-out-of-resource
+                   (progn (host-wmem-zero address size)
+                          (setq *phys-unsafe-mapped* (if (>= *phys-unsafe-mapped* size) (- *phys-unsafe-mapped* size) 0))
+                          rc-ok)))))))
 
 ;; svcMapInsecureMemory (0x90)
 (defsvc map-insecure-memory
@@ -105,8 +107,10 @@
     (declare (type (unsigned-byte 32) r))
     (cond ((/= r rc-ok) r)
           ((not (vm-range-ok address size ms-normal 0 perm-rw ma-all 0)) rc-invalid-current-memory)
-          ((= (vm-change address size 7 ms-free perm-none ma-all 0) 0) rc-out-of-resource)
-          (t (host-wmem-zero address size) rc-ok))))
+          (t (with-vm-unmap-quiesce
+               (if (= (vm-change address size 7 ms-free perm-none ma-all 0) 0)
+                   rc-out-of-resource
+                   (progn (host-wmem-zero address size) rc-ok)))))))
 
 ;; svcQueryProcessMemory (0x76)
 (defsvc query-process-memory

@@ -721,6 +721,10 @@ xspe_eval_test(horizon_kernopt ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_are
     ${hz_t}/kernopt.lisp ${hz_t}/kernoptr.lisp)
 xspe_lower_run(lower_horizon_kernopt horizon_kernopt ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc}
     ${hz_kernel} ${hz_nn} ${hz_t}/kernopt.lisp)
+xspe_eval_test(horizon_svc_fastpath ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostweak.lisp
+    ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel} ${hz_t}/svc_fastpath.lisp ${hz_t}/svc_fastpathr.lisp)
+xspe_lower_run(lower_horizon_svc_fastpath horizon_svc_fastpath ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostweak.lisp
+    ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel} ${hz_t}/svc_fastpath.lisp NO_ECL)
 # the SVC table (src/os/horizon/gen/svc.lisp) against a fresh run of its generator: horizon_svc_regen
 # (tools/isagen/sources.cmake)
 set(XSPE_HORIZON_PARAMS ${hz_params_build})

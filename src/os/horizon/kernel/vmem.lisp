@@ -180,7 +180,7 @@
               (type (simple-array (unsigned-byte 32) (,vm-max)) *vm-state*)
               (type (simple-array (unsigned-byte 8) (,vm-max)) *vm-perm* *vm-attr*)
               (type (unsigned-byte 32) *vm-count* *vm-said-full*)
-              (type (unsigned-byte 64) *vm-code* *vm-stack* *vm-heap* *vm-phys*))
+              (type (unsigned-byte 64) *vm-code* *vm-stack* *vm-heap* *vm-phys* *vm-unmap-gen*))
      (defparameter *vm-addr* (make-array ,vm-max :element-type '(unsigned-byte 64) :initial-element 0))
      (defparameter *vm-state* (make-array ,vm-max :element-type '(unsigned-byte 32) :initial-element 0))
      (defparameter *vm-perm* (make-array ,vm-max :element-type '(unsigned-byte 8) :initial-element 0))
@@ -192,11 +192,51 @@
 (defparameter *vm-stack* 0)      ; the main thread's stack
 (defparameter *vm-heap* 0)       ; the heap's size (SetHeapSize)
 (defparameter *vm-phys* 0)       ; the pages MapPhysicalMemory mapped (mem.c's g_phys_mapped)
+(defparameter *vm-unmap-gen* 0)  ; bumped whenever any VM block becomes free or inaccessible
+(define-run-variables *vm-unmap-gen*)
+
+(defmacro with-vm-unmap-quiesce (&body body)
+  "Under sched_lock: quiesce unlocked host threads (including weak SVCs) across VM unmap/zeroing."
+  (let ((held (gensym "HELD"))
+        (res (gensym "RES")))
+    `(let* ((,held (sched-quiesce-unlocked))
+            (,res (progn ,@body)))
+       (declare (type (unsigned-byte 32) ,held))
+       (sched-unquiesce-unlocked ,held)
+       ,res)))
+
+(defun vm-unmap-gen ()
+  "generation counter incremented whenever a VM range becomes free or inaccessible"
+  *vm-unmap-gen*)
+
+(defun vm-heap-end ()
+  "upper bound of the mapped heap region when the entire heap is ms-normal + perm-rw, else 0"
+  (let ((hbase (aspace-heap-base)))
+    (declare (type (unsigned-byte 64) hbase))
+    (if (and (> *vm-heap* 0)
+             (vm-range-ok hbase *vm-heap* ms-normal 0 perm-rw 0 0))
+        (+ hbase *vm-heap*)
+        0)))
+
+(defun vm-record-mapped (slot a)
+  "cache the mapped writable VM block containing A for SLOT's lock-free weak SVC checks"
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) a))
+  (let ((i (vm-index a)))
+    (declare (type (unsigned-byte 32) i))
+    (when (and (< i *vm-count*)
+               (/= (aref *vm-state* i) ms-free)
+               (/= (aref *vm-state* i) ms-inaccessible)
+               (= (logand (aref *vm-perm* i) perm-rw) perm-rw))
+      (setf (aref *k-weak-vm-lo* slot) (aref *vm-addr* i)
+            (aref *k-weak-vm-hi* slot) (vm-end i)
+            (aref *k-weak-vm-gen* slot) *vm-unmap-gen*)))
+  nil)
 
 (defun vm-reset ()
   "the whole space one free block, the account empty"
   (setf (aref *vm-addr* 0) 0 (aref *vm-state* 0) ms-free (aref *vm-perm* 0) perm-none (aref *vm-attr* 0) 0)
-  (setq *vm-count* 1 *vm-code* 0 *vm-stack* 0 *vm-heap* 0 *vm-phys* 0 *vm-said-full* 0)
+  (setq *vm-count* 1 *vm-code* 0 *vm-stack* 0 *vm-heap* 0 *vm-phys* 0 *vm-said-full* 0
+        *vm-unmap-gen* (wrap 64 (+ *vm-unmap-gen* 1)))
   nil)
 
 (defun vm-limit ()
@@ -291,7 +331,11 @@
                    " (a limit of xspe, not of the console): a change of " (hex size 1) " bytes at " (hex a 10)
                    " needs " (udec need) " more, OutOfResource")))
         0)
-      (progn
+      (let ((unmap-p (or (and (logbitp 0 what) (or (= state ms-free) (= state ms-inaccessible)))
+                         (and (logbitp 1 what) (/= (logand perm perm-rw) perm-rw))))
+            (held 0))
+        (declare (type (unsigned-byte 32) held))
+        (when unmap-p (setq held (sched-quiesce-unlocked)))
         (vm-split a)
         (when (< end as-end) (vm-split end))
         (let* ((i0 (vm-index a)) (i i0))
@@ -303,7 +347,10 @@
               (setf (aref *vm-attr* i) (logior (logand (aref *vm-attr* i) (logand (lognot mask) ma-all))
                                                (logand attr mask))))
             (setq i (+ i 1)))
-          (vm-merge-range (if (> i0 0) (- i0 1) 0) (if (< i *vm-count*) (+ i 1) *vm-count*)))
+          (vm-merge-range (if (> i0 0) (- i0 1) 0) (if (< i *vm-count*) (+ i 1) *vm-count*))
+          (when unmap-p
+            (setq *vm-unmap-gen* (wrap 64 (+ *vm-unmap-gen* 1)))))
+        (when unmap-p (sched-unquiesce-unlocked held))
         1))))
 
 (defun vm-range-ok (a size state flag perm mask attr)
@@ -456,8 +503,10 @@
            (let ((a (+ hbase size)) (n (- cur size)))
              (declare (type (unsigned-byte 64) a n))
              (cond ((not (vm-range-ok a n ms-normal 0 perm-rw ma-all 0)) rc-invalid-current-memory)
-                   ((= (vm-change a n 7 ms-free perm-none ma-all 0) 0) rc-out-of-resource)
-                   (t (host-wmem-zero a n) (setq *vm-heap* size) rc-ok)))))))
+                   (t (with-vm-unmap-quiesce
+                        (if (= (vm-change a n 7 ms-free perm-none ma-all 0) 0)
+                            rc-out-of-resource
+                            (progn (host-wmem-zero a n) (setq *vm-heap* size) rc-ok))))))))))
 
 ;; The end of a run: the heap the program set, and what lies beside it. An
 ;; SDK program sets its heap to nearly all that GetInfo tells it (VM-TOTAL,
@@ -679,10 +728,11 @@
                (not (vm-range-ok dst-address size state 0 perm-any ma-locked 0)))
            rc-invalid-current-memory)
           ((= (vm-change src-address size 6 0 perm-rw ma-locked 0) 0) rc-out-of-resource)
-          ((= (vm-change dst-address size 7 ms-free perm-none ma-all 0) 0)
-           (vm-change src-address size 6 0 perm-none ma-locked ma-locked)
-           rc-out-of-resource)
-          (t (vm-copy dst-address src-address size) (host-wmem-zero dst-address size) rc-ok))))
+          (t (with-vm-unmap-quiesce
+               (if (= (vm-change dst-address size 7 ms-free perm-none ma-all 0) 0)
+                   (progn (vm-change src-address size 6 0 perm-none ma-locked ma-locked)
+                          rc-out-of-resource)
+                   (progn (vm-copy dst-address src-address size) (host-wmem-zero dst-address size) rc-ok)))))))
 
 ;; a view of [SRC, SRC + SIZE) at DST, which must be free: the state STATE and the permission PERM, its bytes a copy
 ;; of SRC's, as ScarletNX's mem.c (mem_alias_map) makes it without its alias pool -> the result
@@ -702,19 +752,21 @@
 ;; VM-ALIAS's view goes: DST is free and reads as zero, SRC keeps its bytes -> the result
 (defun vm-unalias (dst size)
   (declare (type (unsigned-byte 64) dst size))
-  (if (= (vm-change dst size 7 ms-free perm-none ma-all 0) 0)
-      rc-out-of-resource
-      (progn (host-wmem-unalias dst size) rc-ok)))
+  (with-vm-unmap-quiesce
+    (if (= (vm-change dst size 7 ms-free perm-none ma-all 0) 0)
+        rc-out-of-resource
+        (progn (host-wmem-unalias dst size) rc-ok))))
 
 ;; the view at [DST, DST + SIZE) goes: its bytes to BACK first (0: nowhere), then DST is free and reads as zero
 ;; (mem.c's mem_alias_unmap) -> the result
 (defun vm-unview (dst size back)
   (declare (type (unsigned-byte 64) dst size back))
-  (if (= (vm-change dst size 7 ms-free perm-none ma-all 0) 0)
-      rc-out-of-resource
-      (progn (when (/= back 0) (vm-copy dst back size))
-             (host-wmem-zero dst size)
-             rc-ok)))
+  (with-vm-unmap-quiesce
+    (if (= (vm-change dst size 7 ms-free perm-none ma-all 0) 0)
+        rc-out-of-resource
+        (progn (when (/= back 0) (vm-copy dst back size))
+               (host-wmem-zero dst size)
+               rc-ok))))
 
 ;;; ---- physical memory ---------------------------------------------------------------------------
 
@@ -784,18 +836,19 @@
             (setq i (+ i 1)))
           (cond ((/= r rc-ok) r)
                 (t
-                 ;; the mapped pages read as zero once they go; the free ones do already
-                 (let ((at address))
-                   (declare (type (unsigned-byte 64) at))
-                   (loop while (< at end) do
-                     (let* ((k (vm-index at)) (hi (min end (vm-end k))))
-                       (declare (type (unsigned-byte 32) k) (type (unsigned-byte 64) hi))
-                       (unless (= (aref *vm-state* k) ms-free) (host-wmem-zero at (- hi at)))
-                       (setq at hi))))
-                 (if (= (vm-change address size 7 ms-free perm-none ma-all 0) 0)
-                     rc-out-of-resource
-                     (progn (setq *vm-phys* (if (< freed *vm-phys*) (- *vm-phys* freed) 0))
-                            rc-ok))))))))
+                 (with-vm-unmap-quiesce
+                   ;; the mapped pages read as zero once they go; the free ones do already
+                   (let ((at address))
+                     (declare (type (unsigned-byte 64) at))
+                     (loop while (< at end) do
+                       (let* ((k (vm-index at)) (hi (min end (vm-end k))))
+                         (declare (type (unsigned-byte 32) k) (type (unsigned-byte 64) hi))
+                         (unless (= (aref *vm-state* k) ms-free) (host-wmem-zero at (- hi at)))
+                         (setq at hi))))
+                   (if (= (vm-change address size 7 ms-free perm-none ma-all 0) 0)
+                       rc-out-of-resource
+                       (progn (setq *vm-phys* (if (< freed *vm-phys*) (- *vm-phys* freed) 0))
+                              rc-ok)))))))))
 
 ;;; ---- the GPU's attributes ----------------------------------------------------------------------
 
@@ -876,10 +929,11 @@
     (when (= (aref *tmem-refs* m) 0)
       (when (/= (aref *tmem-mapped-addr* m) 0)
         (let ((dst (aref *tmem-mapped-addr* m)) (sz (aref *tmem-size* m)))
-          (vm-copy dst (aref *tmem-addr* m) sz)
-          (vm-change dst sz 7 ms-free perm-none ma-all 0)
-          (host-wmem-zero dst sz)
-          (setf (aref *tmem-mapped-addr* m) 0)))
+          (with-vm-unmap-quiesce
+            (vm-copy dst (aref *tmem-addr* m) sz)
+            (vm-change dst sz 7 ms-free perm-none ma-all 0)
+            (host-wmem-zero dst sz)
+            (setf (aref *tmem-mapped-addr* m) 0))))
       (vm-change (aref *tmem-addr* m) (aref *tmem-size* m) 6 0 perm-rw ma-locked 0)))
   nil)
 
@@ -946,13 +1000,14 @@
              (cond ((/= r rc-ok) r)
                    ((or (/= address (aref *tmem-mapped-addr* m)) (/= size (aref *tmem-size* m)))
                     rc-invalid-current-memory)
-                   (t (cond ((= (vm-change address size 7 ms-free perm-none ma-all 0) 0)
-                             rc-out-of-resource)
-                            (t (vm-copy address (aref *tmem-addr* m) size)
-                               (host-wmem-zero address size)
-                               (setf (aref *tmem-mapped-addr* m) 0)
-                               (tmem-unref m)
-                               rc-ok))))))
+                   (t (with-vm-unmap-quiesce
+                        (cond ((= (vm-change address size 7 ms-free perm-none ma-all 0) 0)
+                               rc-out-of-resource)
+                              (t (vm-copy address (aref *tmem-addr* m) size)
+                                 (host-wmem-zero address size)
+                                 (setf (aref *tmem-mapped-addr* m) 0)
+                                 (tmem-unref m)
+                                 rc-ok)))))))
           (t
            (when (= *tmem-said* 0)
              (setq *tmem-said* 1)

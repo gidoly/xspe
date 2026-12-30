@@ -45,7 +45,7 @@
     #:*sched-until* #:*sched-run-on* #:*sched-rest* #:*sched-end* #:sched-rest #:sched-stop-thread #:sched-reset #:sched-expire #:sched-next-deadline #:sched-budget #:sched-slice
     #:sched-loop #:sched-wait-inside #:*sched-in* #:*sched-inside* #:sched-in-code #:sched-in-call
     #:sched-host-mode-p #:sched-host-set #:*sched-host* #:sched-host-tick #:sched-unit-wake #:sched-unit-locked #:sched-stop-world
-    #:sched-resume-world #:*thr-held-core* #:*thr-core-grant* #:sched-host-core-waiters-p #:sched-host-core-keep-p #:sched-host-quantum #:sched-host-spawn #:sched-host-spawn-unlocked
+    #:sched-resume-world #:sched-quiesce-unlocked #:sched-unquiesce-unlocked #:*thr-held-core* #:*thr-core-grant* #:sched-host-core-waiters-p #:sched-host-core-keep-p #:sched-host-quantum #:sched-host-spawn #:sched-host-spawn-unlocked
     #:*sched-spawn-pending* #:sched-spawn-arm #:sched-host-start-needed-p #:sched-ready-p
     #:sched-host-need-yield-p #:sched-host-unlock-step #:sched-host-relock-step #:sched-host-away #:sched-host-away-wait
     #:sched-host-yield-wait

@@ -62,7 +62,7 @@
 
 (in-package :os.horizon.kernel)
 
-(defconstant +handle-wait+ #x40000000)
+;; +handle-wait+ is defined in thread.lisp (loaded before sync.lisp) for os-call-weak too.
 
 ;; the word at A: 32 bits of the wide space
 (defmacro word (a) `(wr32 ,a))
@@ -236,22 +236,24 @@
     (when (= r rc-ok) (setq r (check-mapped address 4)))
     (if (/= r rc-ok)
         r
-        (let ((w (word address)))
-          (declare (type (unsigned-byte 32) w))
-          (cond ((and (/= w 0) (not (lock-tag-live-p w)))
-                 (say-lock-taken address w "arbitrate-lock" (k-lr *thr-current*))
-                 rc-ok)                                                           ; the guest's own tag: take it
-                ((/= w (logior thread-handle +handle-wait+)) rc-ok)               ; unlocked meanwhile: the guest tries again
-                (t (let ((owner (thread-object thread-handle)))
-                     (declare (type (unsigned-byte 32) owner))
-                     (if (= owner thread-max)
-                         rc-invalid-handle
-                         (let ((me *thr-current*))
-                           (declare (type (unsigned-byte 32) me))
-                           (sched-block me wait-lock address 0)
-                           (setf (aref *thr-warg1* me) tag)
-                           (mutex-wait me owner)
-                           rc-ok)))))))))
+        (progn
+          (vm-record-mapped *thr-current* address)
+          (let ((w (word address)))
+            (declare (type (unsigned-byte 32) w))
+            (cond ((and (/= w 0) (not (lock-tag-live-p w)))
+                   (say-lock-taken address w "arbitrate-lock" (k-lr *thr-current*))
+                   rc-ok)                                                           ; the guest's own tag: take it
+                  ((/= w (logior thread-handle +handle-wait+)) rc-ok)               ; unlocked meanwhile: the guest tries again
+                  (t (let ((owner (thread-object thread-handle)))
+                       (declare (type (unsigned-byte 32) owner))
+                       (if (= owner thread-max)
+                           rc-invalid-handle
+                           (let ((me *thr-current*))
+                             (declare (type (unsigned-byte 32) me))
+                             (sched-block me wait-lock address 0)
+                             (setf (aref *thr-warg1* me) tag)
+                             (mutex-wait me owner)
+                             rc-ok))))))))))
 
 (defsvc arbitrate-unlock
   (let ((r (check-word address)))
@@ -260,6 +262,7 @@
         r
         (let ((mr (check-mapped address 4)))
           (declare (type (unsigned-byte 32) mr))
+          (when (= mr rc-ok) (vm-record-mapped *thr-current* address))
           ;; the next owner has the mutex whether the word can be written or not ([SCARLETNX] sync.c)
           (mutex-hand-on-word address (if (= mr rc-ok) 1 0))
           mr))))

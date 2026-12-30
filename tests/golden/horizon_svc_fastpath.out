@@ -1,0 +1,19 @@
+GetSystemTick weak host: PASS
+GetSystemTick det fallback: PASS
+SleepThread(0) weak: PASS
+SleepThread fallbacks: PASS
+SleepThread(0) core-waiter fallback: PASS
+ArbitrateLock unmapped fallback: PASS
+ArbitrateLock uncontended weak: PASS
+ArbitrateLock contended blocks: PASS
+ArbitrateUnlock contended wakes waiter: PASS
+ArbitrateUnlock uncontended weak CAS: PASS
+ArbitrateLock unmap invalidation: PASS
+Heap mutex weak lock+unlock: PASS
+Heap-lo rejects below aspace-heap-base: PASS
+ArbitrateLock atomic CAS preserves non-zero: PASS
+Read-only page not cached for weak CAS: PASS
+Permission downgrade invalidates non-heap cache: PASS
+Partially-reprotected heap disables whole-heap range: PASS
+Heap shrink quiesce and invalidation: PASS
+[exit 0]

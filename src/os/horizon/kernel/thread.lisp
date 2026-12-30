@@ -629,7 +629,9 @@
           (aref *k-cancel* i) 0 (aref *k-id* i) 0 (aref *k-base-prio* i) 0 (aref *k-lock-owner* i) thread-max
           (aref *k-suspended* i) 0 (aref *k-wait-seq* i) 0
           (aref *k-in-exc* i) 0 (aref *k-exc-ctx* i) 0 (aref *k-svc-pc* i) 0
-          (aref *k-hook-weak-ok* i) 0))
+          (aref *k-hook-weak-ok* i) 0 (aref *k-weak-yield-budget* i) 0
+          (aref *k-weak-heap-lo* i) 0 (aref *k-weak-heap-hi* i) 0
+          (aref *k-weak-vm-lo* i) 0 (aref *k-weak-vm-hi* i) 0 (aref *k-weak-vm-gen* i) 0))
   (dotimes (i (* thread-max +wait-handles-max+)) (setf (aref *k-wait-objs* i) #xFFFFFFFF))
   (dotimes (i (* thread-max +k-weak-svc-stride+)) (setf (aref *k-weak-calls* i) 0))
   (dotimes (i (* thread-max 21)) (setf (aref *k-exc-regs* i) 0))
@@ -742,20 +744,35 @@
   nil)
 (defun nn-audio-next-deadline () no-deadline)
 
+(defconstant +handle-wait+ #x40000000)
 (defconstant +tls-interrupt-flag+ #x102)
-(defconstant +k-weak-svc-count+ 6)
-;; 8 u64s (64 bytes, one cache line) per thread slot so neighbouring threads do not false-share counters
-(defconstant +k-weak-svc-stride+ 8)
-(declaim (type (simple-array (unsigned-byte 64) (2048)) *k-weak-calls*)
-         (type (simple-array (unsigned-byte 8) (256)) *k-hook-weak-ok*))
-(defparameter *k-weak-calls* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
+(defconstant +k-weak-svc-count+ 10)
+;; 16 u64s (128 bytes, two cache lines) per thread slot so neighbouring threads do not false-share counters
+(defconstant +k-weak-svc-stride+ 16)
+(defconstant +k-weak-yield-cap+ 64)
+(declaim (type (simple-array (unsigned-byte 64) (4096)) *k-weak-calls*)
+         (type (simple-array (unsigned-byte 8) (256)) *k-hook-weak-ok*)
+         (type (simple-array (unsigned-byte 16) (256)) *k-weak-yield-budget*)
+         (type (simple-array (unsigned-byte 64) (256)) *k-weak-heap-lo* *k-weak-heap-hi* *k-weak-vm-lo* *k-weak-vm-hi* *k-weak-vm-gen*))
+(defparameter *k-weak-calls* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *k-hook-weak-ok* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *k-weak-yield-budget* (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *k-weak-heap-lo* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-weak-heap-hi* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-weak-vm-lo* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-weak-vm-hi* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-weak-vm-gen* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(define-run-variables *k-weak-calls* *k-weak-yield-budget* *k-weak-heap-lo* *k-weak-heap-hi*
+                      *k-weak-vm-lo* *k-weak-vm-hi* *k-weak-vm-gen*)
+;; host-a64-counter reads the host's monotonic clock directly without machine-state locks
+(lock-free-hosts host-a64-counter)
 ;; what os-call-weak may touch without the machine lock: each thread's own state and boot-frozen flags
-(weak-globals :own *k-cpu* *k-svc-pc* *k-late* *k-id* *k-tls* *k-handle* *k-weak-calls* *k-hook-weak-ok*)
+(weak-globals :own *k-cpu* *k-svc-pc* *k-late* *k-id* *k-tls* *k-handle* *k-weak-calls* *k-hook-weak-ok*
+                   *k-weak-yield-budget* *k-weak-heap-lo* *k-weak-heap-hi* *k-weak-vm-lo* *k-weak-vm-hi* *k-weak-vm-gen*)
 (weak-globals :frozen *npdm-is64* *horizon-trace*)
 
 (defun k-weak-svc-count (which)
-  "weak calls completed without the machine lock for Horizon weak SVC slot WHICH (0..5)"
+  "weak calls completed without the machine lock for Horizon weak SVC slot WHICH (0..9)"
   (declare (type (unsigned-byte 32) which))
   (let ((n 0))
     (declare (type (unsigned-byte 64) n))
@@ -763,7 +780,7 @@
       (setq n (wrap 64 (+ n (aref *k-weak-calls* (+ (* slot +k-weak-svc-stride+) which))))))))
 
 (defun k-weak-svc-kinds ()
-  "how many of the 6 weakened Horizon A64 SVCs ran at least once without the machine lock"
+  "how many of the weakened Horizon A64 SVCs ran at least once without the machine lock"
   (let ((n 0))
     (declare (type (unsigned-byte 32) n))
     (dotimes (k +k-weak-svc-count+ n)
@@ -778,9 +795,20 @@
 
 (defun os-weak-allow-p (slot)
   "under sched_lock before an unlocked turn: disable weak dispatch when SetThreadActivity paused SLOT,
-   and snapshot whether boot-frozen nn hook sites are clean for SLOT's unlocked turn."
+   and snapshot whether boot-frozen nn hook sites are clean, the per-turn weak yield budget, and
+   verified mapped ranges for SLOT's unlocked turn."
   (declare (type (unsigned-byte 32) slot))
-  (setf (aref *k-hook-weak-ok* slot) (if (hook-weak-allow-p) 1 0))
+  (setf (aref *k-hook-weak-ok* slot) (if (hook-weak-allow-p) 1 0)
+        (aref *k-weak-yield-budget* slot)
+        (if (and (sched-host-mode-p) (not (sched-host-core-waiters-p))) +k-weak-yield-cap+ 0)
+        (aref *k-weak-heap-lo* slot) (aspace-heap-base)
+        (aref *k-weak-heap-hi* slot) (vm-heap-end))
+  (let ((gen (vm-unmap-gen)))
+    (declare (type (unsigned-byte 64) gen))
+    (when (/= (aref *k-weak-vm-gen* slot) gen)
+      (setf (aref *k-weak-vm-lo* slot) 0
+            (aref *k-weak-vm-hi* slot) 0
+            (aref *k-weak-vm-gen* slot) gen)))
   (= (aref *k-suspended* slot) 0))
 
 ;; What an SVC leaves of the registers that a function need not keep [AMS, kern_svc_handlers_asm.s at 3e89150,
@@ -829,10 +857,24 @@
   (dotimes (i (- 18 keep)) (setf (aref (a64-x cpu) (+ keep i)) 0))
   0)
 
+(declaim (inline k-weak-addr-mapped-p))
+(defun k-weak-addr-mapped-p (slot addr)
+  "T when [ADDR, ADDR + 4) lies inside SLOT's snapshotted mapped heap or verified VM block"
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) addr))
+  (let ((hlo (aref *k-weak-heap-lo* slot))
+        (hhi (aref *k-weak-heap-hi* slot))
+        (vlo (aref *k-weak-vm-lo* slot))
+        (vhi (aref *k-weak-vm-hi* slot)))
+    (declare (type (unsigned-byte 64) hlo hhi vlo vhi))
+    (or (and (> hhi hlo) (>= addr hlo) (<= (+ addr 4) hhi))
+        (and (> vhi vlo) (>= addr vlo) (<= (+ addr 4) vhi)))))
+
 (defun os-call-weak (slot)
-  "thread SLOT, on its host thread without the machine lock, is at an A64 SVC: handle pure and
-   per-thread SVCs (#x10 GetCurrentProcessorNumber, #x25 GetThreadId(self), #x36 SynchronizePreemptionState,
-   #x3C KernelDebug, #x3D ChangeKernelTraceState, #x5D InvalidateProcessDataCache) and boot-frozen
+  "thread SLOT, on its host thread without the machine lock, is at an A64 SVC: handle pure,
+   per-thread, and uncontended fast-path SVCs (#x0B SleepThread(0), #x10 GetCurrentProcessorNumber,
+   #x1A ArbitrateLock(unlocked), #x1B ArbitrateUnlock(uncontended), #x1E GetSystemTick,
+   #x25 GetThreadId(self), #x36 SynchronizePreemptionState, #x3C KernelDebug,
+   #x3D ChangeKernelTraceState, #x5D InvalidateProcessDataCache) and boot-frozen
    lock-free nn hooks (via hook-trap-weak) without taking sched_lock -> 0, or OS-CALL-NOT-WEAK."
   (declare (type (unsigned-byte 32) slot))
   (when (or (proc32-p) (/= *horizon-trace* 0))
@@ -848,6 +890,13 @@
             (hook-trap-weak slot cpu pc n)
             os-call-not-weak)))
     (case n
+      (#x0B ; svcSleepThread(0): yield when no ready peer is parked for a virtual core (bounded per turn)
+       (let ((ns (sext 64 (aref (a64-x cpu) 0)))
+             (rem (aref *k-weak-yield-budget* slot)))
+         (declare (type (signed-byte 64) ns) (type (unsigned-byte 16) rem))
+         (cond ((or (/= ns 0) (= rem 0) (not (sched-host-mode-p))) os-call-not-weak)
+               (t (setf (aref *k-weak-yield-budget* slot) (- rem 1))
+                  (os-call-weak-done slot cpu pc base 7 0)))))
       (#x10 ; svcGetCurrentProcessorNumber: reads the thread's held virtual core. After another thread
             ; changes this thread's core mask with SetThreadCoreMask, this thread may observe its old
             ; core until the current unlocked turn ends (one turn at most), when sched-host-core-keep-p
@@ -856,6 +905,39 @@
          (declare (type (signed-byte 32) core))
          (cond ((< core 0) os-call-not-weak)
                (t (setf (aref (a64-x cpu) 0) (wrap 64 core)) (os-call-weak-done slot cpu pc base 0 1)))))
+      (#x1A ; svcArbitrateLock: uncontended fast path when mapped mutex word is already 0 (atomic CAS 0->0)
+       (let ((addr (aref (a64-x cpu) 1)))
+         (declare (type (unsigned-byte 64) addr))
+         (if (and (sched-host-mode-p)
+                  (= (logand addr 3) 0)
+                  (<= addr (- (aspace-end) 4))
+                  (k-weak-addr-mapped-p slot addr)
+                  (= (wmem-cas 32 (ldb (byte +aspace-bits+ 0) addr) 0 0) 1))
+             (progn
+               (setf (aref (a64-x cpu) 0) rc-ok)
+               (os-call-weak-done slot cpu pc base 8 1))
+             os-call-not-weak)))
+      (#x1B ; svcArbitrateUnlock: uncontended atomic CAS (own tag without +handle-wait+ -> 0)
+       (let ((addr (aref (a64-x cpu) 0))
+             (tag (aref *k-handle* slot)))
+         (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) tag))
+         (if (and (sched-host-mode-p)
+                  (/= tag 0)
+                  (= (logand tag +handle-wait+) 0)
+                  (= (logand addr 3) 0)
+                  (<= addr (- (aspace-end) 4))
+                  (k-weak-addr-mapped-p slot addr)
+                  (= (wmem-cas 32 (ldb (byte +aspace-bits+ 0) addr) tag 0) 1))
+             (progn
+               (setf (aref (a64-x cpu) 0) rc-ok)
+               (os-call-weak-done slot cpu pc base 9 1))
+             os-call-not-weak)))
+      (#x1E ; svcGetSystemTick: host monotonic 19.2 MHz counter (lock-free)
+       (if (not (sched-host-mode-p))
+           os-call-not-weak
+           (progn
+             (setf (aref (a64-x cpu) 0) (host-a64-counter +a64-cntfrq+))
+             (os-call-weak-done slot cpu pc base 6 1))))
       (#x25 ; svcGetThreadId(+pseudo-thread+)
        (cond ((/= (wrap 32 (aref (a64-x cpu) 1)) +pseudo-thread+) os-call-not-weak)
              (t (setf (aref (a64-x cpu) 0) rc-ok (aref (a64-x cpu) 1) (aref *k-id* slot))
