@@ -33,7 +33,7 @@
           isa.nvsass::tex isa.nvsass::tex-b
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::tmml isa.nvsass::tmml-b
           isa.nvsass::txd isa.nvsass::txd-b
-          isa.nvsass::hadd2-r isa.nvsass::hmul2-r isa.nvsass::hfma2-r isa.nvsass::hfma2-cr
+          isa.nvsass::hadd2-r isa.nvsass::hmul2-r isa.nvsass::hfma2-r isa.nvsass::hfma2-cr isa.nvsass::al2p
           isa.nvsass::vadd isa.nvsass::vmnmx isa.nvsass::vmad
           isa.nvsass::vshl isa.nvsass::vshr))
 
@@ -112,7 +112,8 @@
                 (exit))
               1 0)
     (dolist (spec '(("hadd2-r-absab-negab" #x5D149800F0270602)
-                    ("hfma2-cr-negb-sat" #x71F5010C00A7100B)))
+                    ("hfma2-cr-negb-sat" #x71F5010C00A7100B)
+                    ("al2p-pred-d" #xEFA010000A07060B)))
       (destructuring-bind (name word) spec
         (setf (aref (sm53ldg-code x) 0) 0
               (aref (sm53ldg-code x) 1) word

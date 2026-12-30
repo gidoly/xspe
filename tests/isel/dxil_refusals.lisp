@@ -145,7 +145,7 @@
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::mov-c isa.nvsass::isetp-i isa.nvsass::fadd-r isa.nvsass::f2i-r
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::sust isa.nvsass::suatom isa.nvsass::sured isa.nvsass::tex isa.nvsass::tld isa.nvsass::txd isa.nvsass::ast
-          isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::iadd3-r isa.nvsass::vmnmx isa.nvsass::tld4 isa.nvsass::tld4s isa.nvsass::hadd2-r isa.nvsass::hfma2-cr isa.nvsass::tmml
+          isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::iadd3-r isa.nvsass::vmnmx isa.nvsass::tld4 isa.nvsass::tld4s isa.nvsass::hadd2-r isa.nvsass::hfma2-cr isa.nvsass::al2p isa.nvsass::tmml
           isa.nvsass::shfl isa.nvsass::vote isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::texs isa.nvsass::ipa isa.nvsass::f2f-r isa.nvsass::pixld isa.nvsass::ldc
           isa.nvsass::isetp-r isa.nvsass::bra
           isa.nvsass::atom isa.nvsass::red isa.nvsass::atom-cas isa.nvsass::atoms isa.nvsass::atoms-cas))
@@ -515,6 +515,7 @@
                     ("sm53-dxil-ps-hadd2-r-mrg1-neg" #x5D130800AFF72B2B)
                     ("sm53-dxil-ps-hadd2-r-absab-negab" #x5D149800F0270602)
                     ("sm53-dxil-ps-hfma2-cr-negb-sat" #x71F5010C00A7100B)
+                    ("sm53-dxil-ps-al2p-pred-d" #xEFA010000A07060B)
                     ("sm53-dxil-ps-tld4s-aoffi" #xDF0A008020270C06)
                     ("sm53-dxil-ps-stl-rz-1" #xEF5400000007FF1B)
                     ("sm53-dxil-ps-stl-rz-2" #xEF5400000007FF10)))

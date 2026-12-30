@@ -572,8 +572,10 @@
     (setr 12 #x100)
     (run1 cpu 'al2p :rd 13 :ra 12 :f20w11 #x40 :pred-d 7)
     (want "al2p #x100 + #x40" (r 13) #x140)
-    (run1 cpu 'al2p :rd 13 :ra 12 :f20w11 0 :pred-d 0)
-    (want "al2p pred-d 0: refused" (sm53-exc cpu) 3)
+    (setf (sm53-pr cpu) 1)
+    (run1 cpu 'al2p :rd 13 :ra 12 :f20w11 #x20 :pred-d 0)
+    (want "al2p pred-d 0: addr" (r 13) #x120)
+    (want "al2p pred-d 0: pr" (logand (sm53-pr cpu) 1) 0)
     ;; ATOMS on core:*shade-shared*
     (setf (aref core:*shade-shared* 4) 10 (aref core:*shade-shared* 5) #x22334455)
     (setr 6 5)

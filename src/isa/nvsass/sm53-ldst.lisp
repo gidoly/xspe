@@ -152,12 +152,13 @@
 (defsm53 cctll (:doc "CCTLL: cache control line hint") nil)
 
 ;;; ---- AL2P ([SCARLETNX] sm53_io.sail execute_AL2P) --------------------------
-;; Attribute byte address: Ra + zero-extended 11-bit offset. The range predicate
-;; pred-d (44-46) is not described when written ([SCARLETNX] forms.c)
+;; Attribute byte address: Ra + zero-extended 11-bit offset.
+;; Range predicate pred-d (44-46): NVN emits AL2P with P0..P6 for an unseen
+;; range check ([SCARLETNX] dataflow.c, forms.c); cleared to 0 (in-bounds).
+;; UNVERIFIED: hardware OOB threshold on pred-d is not documented.
 (defsm53 al2p (:doc "AL2P: attribute address")
-  (if (/= pred-d 7)
-      (raise :not-described)
-      (set-reg gpr rd (wrap 32 (+ (reg gpr ra) f20w11)))))
+  (set-reg gpr rd (wrap 32 (+ (reg gpr ra) f20w11)))
+  (set-pred pred-d 0))
 
 ;;; ---- shared and global atomics ([SCARLETNX] sm53_memory.sail) --------------
 

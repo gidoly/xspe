@@ -299,7 +299,8 @@ membar.cta: ok                   00000000
 cctl: ok                         00000000
 cctll: ok                        00000000
 al2p #x100 + #x40                00000140
-al2p pred-d 0: refused           00000003
+al2p pred-d 0: addr              00000120
+al2p pred-d 0: pr                00000000
 atoms.add old                    0000000A
 atoms.add mem                    0000000F
 atoms.min.s32 mem                FFFFFFFE
