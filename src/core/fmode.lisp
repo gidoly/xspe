@@ -1644,27 +1644,69 @@
             collect (list :exact t :rkind (second b)
                           :params (second (third b)) :body (third (third b)))))
 
+  (defun fp-seed-covers-bit-zero-p (guards slot bit)
+    "T when GUARDS contains a (CORE:SEED s pos width val) covering bit BIT of SLOT with value 0."
+    (some (lambda (g)
+            (and (consp g) (eq (car g) 'seed) (= (length g) 5)
+                 (symbolp (second g)) (same-name-p (second g) slot)
+                 (integerp (third g)) (integerp (fourth g)) (integerp (fifth g))
+                 (<= (third g) bit (+ (third g) (fourth g) -1))
+                 (= (ldb (byte 1 (- bit (third g))) (fifth g)) 0)))
+          guards))
+
+  (defun fp-variant-seeded-trap-p (v)
+    "T when variant V is a (:trap) fast-path variant whose CORE:SEED guards seed BOTH
+     (float-mode-ftz-daz-field isa) = 0 AND (float-mode-dn-bit isa) = 0 on the same
+     control slot for a declared DEFFLOAT-MODE in *FLOAT-MODES*, so keeping it lets
+     dynamic FTZ+DAZ strip DN=1 without affecting ISAs that lack a combined FTZ+DN mode."
+    (and (consp v) (consp (cdr v)) (consp (cddr v))
+         (assoc '(:trap) (third v) :test #'equal)
+         (let ((guards (second v)))
+           (some (lambda (m)
+                   (multiple-value-bind (fz-slot fz-pos) (float-mode-ftz-daz-field (first m) (second m))
+                     (when (and fz-slot (integerp fz-pos))
+                       (multiple-value-bind (dn-slot dn-pos) (float-mode-dn-bit (first m) (second m))
+                         (and dn-slot (integerp dn-pos)
+                              (same-name-p fz-slot dn-slot)
+                              (fp-seed-covers-bit-zero-p guards fz-slot fz-pos)
+                              (fp-seed-covers-bit-zero-p guards dn-slot dn-pos))))))
+                 *float-modes*))
+         t))
+
+  (defun fp-logior-nan-p (e mag inf)
+    "T when E is a LOGIOR expression containing an integer constant with all INF exponent bits
+     set and a non-zero significand (guaranteeing the result is always a NaN in that format)."
+    (and (consp e) (eq (car e) 'logior)
+         (some (lambda (k)
+                 (or (and (integerp k) (= (logand k inf) inf) (> (logand k mag) inf))
+                     (fp-logior-nan-p k mag inf)))
+               (cdr e))))
+
   (defun fp-cheaper-variants (fast exact)
-    "Keep variants in FAST that are strictly cheaper than the matching guard variant in EXACT."
+    "Keep variants in FAST that are strictly cheaper than the matching guard variant in EXACT,
+     or are seeded (:trap) NaN-fast variants (whose un-CSE'd plan-cost double-charges the shared FP op
+     and which enable dynamic FTZ+DAZ DN=1 stripping)."
     (when (and (listp fast) (listp exact))
       (loop for v in fast
             for e = (and (consp v) (find (second v) exact :key #'second :test #'equal))
-            when (and (consp v) (integerp (first v)) (or (null e) (< (first v) (first e))))
+            when (and (consp v) (integerp (first v))
+                      (or (null e) (< (first v) (first e)) (fp-variant-seeded-trap-p v)))
               collect v)))
 
   (defun fp-static-if-test-p (x)
-    "T when X is a pure static predicate (e.g. (= ftype 0) or (eql ftype '0)) with no runtime state or FP class ops."
+    "T when X is a pure static predicate (e.g. (= ftype 0) or (if (= ftype 0) (= opc 1) nil)) with no runtime state or FP class ops."
     (cond ((or (integerp x) (symbolp x)) t)
           ((and (consp x) (eq (car x) 'quote) (= (length x) 2)) (integerp (second x)))
           ((consp x)
-           (and (member (car x) '(= /= eql < <= > >= and or not bit-field bit-at logand))
+           (and (member (car x) '(= /= eql < <= > >= and or not if bit-field bit-at logand))
                 (every #'fp-static-if-test-p (cdr x))))
           (t nil)))
 
   (defun fp-scalar-nan-fast-expr (expr exact-scalar-fn simp-fn)
-    "Lower a scalar FP expression EXPR (single :f32/:f64 fadd/fsub/fmul/fdiv/fsqrt/ffma under a
-     FP-NAN-TEST-P guard, or per-arm inside static IF cases) to (values fast-expr trap-expr matched-p).
-     ONLY matches true host exact scalar tiles (so ffma only matches fused FMA, never unfused mul+add)."
+    "Lower a scalar FP expression EXPR (single :f32/:f64 fadd/fsub/fmul/fdiv/fsqrt/ffma, fround-int,
+     fcvt between :f32/:f64, or fmax/fmin under a FP-NAN-TEST-P guard, or per-arm inside static IF cases)
+     to (values fast-expr trap-expr matched-p). ONLY matches true host exact scalar tiles for arithmetic
+     (so ffma only matches fused FMA, never unfused mul+add)."
     (cond
       ((and (consp expr) (eq (car expr) 'if) (= (length expr) 4)
             (fp-static-if-test-p (second expr)))
@@ -1683,23 +1725,73 @@
               (fmts (if wrap-w
                         (list (cons wrap-w (if (= wrap-w 32) :f32 :f64)))
                         '((32 . :f32) (64 . :f64)))))
+         ;; FCVT between :f32 and :f64 under (if (fnan-p FROM A) NAN-ARM (fcvt TO FROM RM A))
+         (when (and (consp inner) (eq (car inner) 'if) (= (length inner) 4)
+                    (consp (second inner)) (eq (car (second inner)) 'fnan-p) (= (length (second inner)) 3)
+                    (member (second (second inner)) '(:f32 :f64)))
+           (let* ((from (second (second inner)))
+                  (a (third (second inner)))
+                  (tail (fourth inner))
+                  (tail-unw (if (and (consp tail) (eq (car tail) 'wrap) (= (length tail) 3)
+                                     (member (second tail) '(32 64)))
+                                (third tail) tail)))
+             (when (and (consp tail-unw) (eq (car tail-unw) 'fcvt) (= (length tail-unw) 5)
+                        (member (second tail-unw) '(:f32 :f64))
+                        (eq (third tail-unw) from) (not (eq (second tail-unw) from))
+                        (equal (fifth tail-unw) a))
+               (let* ((to (second tail-unw))
+                      (rm0 (fourth tail-unw))
+                      (rm (if (keywordp rm0) rm0 (fp-rm-keyword rm0))))
+                 (when (keywordp rm)
+                   (destructuring-bind (to-mag to-inf to-quiet) (fp-fmt-bits to)
+                     (declare (ignore to-quiet))
+                     (when (fp-logior-nan-p (third inner) to-mag to-inf)
+                       (let* ((y0 (funcall simp-fn inner))
+                              (y (if wrap-w `(wrap ,wrap-w ,y0) y0)))
+                         (return-from fp-scalar-nan-fast-expr
+                           (values (funcall simp-fn y)
+                                   `(b2i (> (logand ,y0 ,to-mag) ,to-inf))
+                                   t))))))))))
          (dolist (pair fmts (values expr 0 nil))
            (let ((lw (car pair)) (fmt (cdr pair)))
              (multiple-value-bind (cur outer guarded) (fp-nan-fast-core inner lw fmt)
-               (when (and guarded (consp cur) (member (car cur) '(fadd fsub fmul fdiv fsqrt ffma))
-                          (eq (second cur) fmt))
-                 (let* ((rm0 (third cur))
-                        (rm (if (keywordp rm0) rm0 (fp-rm-keyword rm0)))
-                        (x (and (keywordp rm) (funcall exact-scalar-fn (car cur) fmt rm (cdddr cur)))))
-                   (when x
-                     (destructuring-bind (mag inf quiet) (fp-fmt-bits fmt)
-                       (declare (ignore quiet))
-                       (let ((y x))
-                         (dolist (f (reverse outer)) (setq y (funcall f y)))
-                         (when wrap-w (setq y `(wrap ,wrap-w ,y)))
-                         (return (values (funcall simp-fn y)
-                                         `(b2i (> (logand ,x ,mag) ,inf))
-                                         t))))))))))))))
+               (when (and guarded (consp cur))
+                 (destructuring-bind (mag inf quiet) (fp-fmt-bits fmt)
+                   (declare (ignore quiet))
+                   (cond
+                     ((and (member (car cur) '(fadd fsub fmul fdiv fsqrt ffma))
+                           (eq (second cur) fmt))
+                      (let* ((rm0 (third cur))
+                             (rm (if (keywordp rm0) rm0 (fp-rm-keyword rm0)))
+                             (x (and (keywordp rm) (funcall exact-scalar-fn (car cur) fmt rm (cdddr cur)))))
+                        (when x
+                          (let ((y x))
+                            (dolist (f (reverse outer)) (setq y (funcall f y)))
+                            (when wrap-w (setq y `(wrap ,wrap-w ,y)))
+                            (return (values (funcall simp-fn y)
+                                            `(b2i (> (logand ,x ,mag) ,inf))
+                                            t))))))
+                     ((and (eq (car cur) 'fround-int) (= (length cur) 4) (eq (second cur) fmt))
+                      (let* ((rm0 (third cur))
+                             (rm (if (keywordp rm0) rm0 (fp-rm-keyword rm0)))
+                             (a (fourth cur)))
+                        (when (member rm '(:rne :rdn :rup :rtz))
+                          (let* ((x (funcall simp-fn `(if (fnan-p ,fmt ,a) (fquiet ,fmt ,a) (fround-int ,fmt ,rm ,a))))
+                                 (y x))
+                            (dolist (f (reverse outer)) (setq y (funcall f y)))
+                            (when wrap-w (setq y `(wrap ,wrap-w ,y)))
+                            (return (values (funcall simp-fn y)
+                                            `(b2i (> (logand ,x ,mag) ,inf))
+                                            t))))))
+                     ((and (member (car cur) '(fmax fmin)) (= (length cur) 4) (eq (second cur) fmt))
+                      (let* ((a (third cur)) (b (fourth cur))
+                             (x (funcall simp-fn (ieee-minmax-join (car cur) fmt a b)))
+                             (y x))
+                        (dolist (f (reverse outer)) (setq y (funcall f y)))
+                        (when wrap-w (setq y `(wrap ,wrap-w ,y)))
+                        (return (values (funcall simp-fn y)
+                                        `(funord ,fmt ,a ,b)
+                                        t))))))))))))))
 
   (defun fp-nan-fast-guard-writes (writes isa exact-lane-fn simp-fn &optional exact-scalar-fn)
     "when WRITES is a single :v128 VMAP or scalar FP write under a guest NaN rule (:snan-first, :default,

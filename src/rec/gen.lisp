@@ -4040,21 +4040,37 @@
                   (first non-const)))))))))
 
   (defun ftz-scalar-fp-fmt-p (p fmt)
-    "T iff plan node P is a scalar (non-VMAP, non-int-convert) :fp op of matching format FMT (:f32 or :f64)
-     and matching scalar result width."
-    (when (and (consp p) (eq (car p) :op) (eq (ftz-tile-equivariant-kind (second p)) :fp))
+    "T iff plan node P is a scalar (non-VMAP, non-int-convert) :fp op whose output format matches FMT
+     (:f32 or :f64) and matching scalar result width, including FCVT (to-fmt in second arg)."
+    (when (and (consp p) (eq (car p) :op) (eq (ftz-tile-equivariant-kind (second p)) :fp)
+               (member fmt '(:f32 :f64)))
       (let* ((tl (and (fboundp 'tile-lookup) (tile-lookup (second p))))
              (bd (and tl (getf tl :body)))
              (rk (and tl (getf tl :rkind)))
              (rw (and tl (getf tl :rwidth)))
-             (want-w (if (eq fmt :f32) 32 64))
-             (other (if (eq fmt :f32) "F64" "F32")))
-        (and bd
-             (or (eq rk fmt)
-                 (and (eq rk :i64) (eql rw want-w)))
-             (not (ftz-body-has-sym-p bd '("VMAP" "PACK-LANES" "FCVT-TO-INT" "IEEE-TO-INT")))
-             (ftz-body-has-sym-p bd (list (symbol-name fmt)))
-             (not (ftz-body-has-sym-p bd (list other)))))))
+             (want-w (if (eq fmt :f32) 32 64)))
+        (when (and bd
+                   (or (eq rk fmt)
+                       (and (eq rk :i64) (eql rw want-w)))
+                   (not (ftz-body-has-sym-p bd '("VMAP" "PACK-LANES" "FCVT-TO-INT" "IEEE-TO-INT"))))
+          (let ((seen-match nil) (seen-mismatch nil))
+            (labels ((walk (e)
+                       (when (consp e)
+                         (let ((hd (car e)))
+                           (when (and (symbolp hd)
+                                      (member (symbol-name hd)
+                                              '("FADD" "FSUB" "FMUL" "FDIV" "FSQRT" "FFMA"
+                                                "FCVT" "INT-TO-F" "FROUND-INT"
+                                                "IEEE-ADD" "IEEE-SUB" "IEEE-MUL" "IEEE-DIV" "IEEE-SQRT"
+                                                "IEEE-FMA" "IEEE-CVT" "IEEE-FROM-INT" "IEEE-ROUND-INT")
+                                              :test #'string-equal)
+                                      (consp (cdr e)))
+                             (if (eq (second e) fmt)
+                                 (setq seen-match t)
+                                 (setq seen-mismatch t))))
+                         (dolist (c (cdr e)) (walk c)))))
+              (walk bd))
+            (and seen-match (not seen-mismatch)))))))
 
   (defun ftz-nan-mag-cmp-info (bd params args)
     "If stripped comparison expression BD over PARAMS/ARGS is a NaN-only magnitude test (|x| > Inf or
@@ -4190,10 +4206,11 @@
           (values nil nil))))
 
   (defun ftz-nan-trap-covers-p (trap-plan target-plan)
-    "T iff TRAP-PLAN is an unordered-NaN self-check or scalar NaN magnitude test covering every arm of TARGET-PLAN."
+    "T iff TRAP-PLAN is an unordered-NaN self-check or scalar NaN magnitude test covering every reachable arm of TARGET-PLAN."
     (let ((tu (ftz-unwrap-move trap-plan))
           (gu (ftz-unwrap-move target-plan)))
       (cond
+        ((and (null gu) (eql (ftz-const-int tu) 0)) t)
         ((and (consp tu) (eq (car tu) :static) (consp gu) (eq (car gu) :static)
               (equal (second tu) (second gu)))
          (and (ftz-nan-trap-covers-p (third tu) (third gu))
