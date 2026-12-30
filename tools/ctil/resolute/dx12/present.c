@@ -4591,11 +4591,50 @@ uint32_t CTIL_N(host_dx12p_blit_image_rect)(uint32_t dst_image, uint32_t src_ima
 	src = &P.img[src_image - 1u];
 	slayers = src->layers ? src->layers : 1u;
 	dlayers = dst->layers ? dst->layers : 1u;
-	if (!dst->res || !src->res || dst->is_depth || src->is_depth ||
+	if (!dst->res || !src->res || dst->is_depth != src->is_depth ||
 	    src_layer >= slayers || dst_layer >= dlayers ||
 	    sx > src->w || sw > src->w - sx || sy > src->h || sh > src->h - sy ||
 	    dx > dst->w || dw > dst->w - dx || dy > dst->h || dh > dst->h - dy)
 		return 0;
+	if (src->is_depth) {
+		uint32_t slevels = src->levels ? src->levels : 1u;
+		uint32_t dlevels = dst->levels ? dst->levels : 1u;
+		int has_st = (src->fmt == DXGI_FORMAT_D24_UNORM_S8_UINT || src->fmt == DXGI_FORMAT_D32_FLOAT_S8X24_UINT);
+		/* D3D12 CopyTextureRegion on depth-stencil formats requires full-subresource 1:1 copy with pSrcBox == NULL. */
+		if (dst->fmt != src->fmt || linear != 0 ||
+		    sx != 0 || sy != 0 || dx != 0 || dy != 0 ||
+		    sw != src->w || sh != src->h || dw != dst->w || dh != dst->h ||
+		    dw != sw || dh != sh)
+			return 0;
+		CTIL_N(dx12_cmd_lock)();
+		if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
+			CTIL_N(dx12_cmd_unlock)();
+			return 0;
+		}
+		prev_dst = dst->state;
+		prev_src = src->state;
+		transition_target(dst, D3D12_RESOURCE_STATE_COPY_DEST);
+		transition_target(src, D3D12_RESOURCE_STATE_COPY_SOURCE);
+		flush_pending_barriers();
+		memset(&dloc, 0, sizeof dloc);
+		dloc.pResource = dst->res;
+		dloc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+		dloc.SubresourceIndex = dst_layer * dlevels;
+		memset(&sloc, 0, sizeof sloc);
+		sloc.pResource = src->res;
+		sloc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+		sloc.SubresourceIndex = src_layer * slevels;
+		ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dloc, 0, 0, 0, &sloc, NULL);
+		if (has_st) {
+			dloc.SubresourceIndex = dlayers * dlevels + dst_layer * dlevels;
+			sloc.SubresourceIndex = slayers * slevels + src_layer * slevels;
+			ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dloc, 0, 0, 0, &sloc, NULL);
+		}
+		transition_target(dst, prev_dst);
+		transition_target(src, prev_src);
+		CTIL_N(dx12_cmd_unlock)();
+		return 1;
+	}
 	if (dst->fmt != src->fmt || dw != sw || dh != sh || linear != 0) {
 		/* Full-source scaled/bilinear/format-converting 2D non-array color RT-to-RT blit via shared grvdxil blit PSO.
 		   Require persistent SRV on src and RTV on dst (avoids per-slot SRV overwrite race), refuse integer formats

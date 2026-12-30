@@ -308,3 +308,6 @@
 (defmacro present-ensure-color-target (p address width height guest-fmt layout pitch tile-mode span)
   (declare (ignore p address width height guest-fmt layout pitch tile-mode span))
   0)
+(defmacro present-ensure-depth-target (p address width height guest-fmt layout pitch tile-mode span)
+  (declare (ignore p address width height guest-fmt layout pitch tile-mode span))
+  0)

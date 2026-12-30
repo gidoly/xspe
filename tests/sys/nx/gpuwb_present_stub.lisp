@@ -112,3 +112,8 @@
   "Standalone test stub: no on-demand colour target."
   (declare (ignore p address width height guest-fmt layout pitch tile-mode span))
   0)
+
+(defun present-ensure-depth-target (p address width height guest-fmt layout pitch tile-mode span)
+  "Standalone test stub: no on-demand depth target."
+  (declare (ignore p address width height guest-fmt layout pitch tile-mode span))
+  0)
