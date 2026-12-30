@@ -102,3 +102,4 @@
   (declare (ignore id))
   0)
 (defmacro present-query-marks-reset () nil)
+(defmacro present-storage-fmtless-ok () 0)

@@ -49,4 +49,4 @@
     #:host-scr-open #:host-scr-begin #:host-scr-put #:host-scr-show #:host-scr-poll #:host-scr-dump #:host-scr-close
     ;; what the run layer's title reads (vdhosts.lisp + nvframe.lisp)
     #:host-vkp-title #:host-vkp-title-fact #:present #:*present*
-    #:pr-open #:pr-frames #:pr-draws #:pr-skipped #:pr-uploads))
+    #:pr-open #:pr-frames #:pr-draws #:pr-skipped #:pr-uploads #:present-storage-fmtless-ok))

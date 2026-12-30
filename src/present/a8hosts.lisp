@@ -304,3 +304,4 @@
 
 (declaim (notinline present-pair-reset))
 (defun present-pair-reset () nil)
+(defmacro present-storage-fmtless-ok () 0)

@@ -291,3 +291,4 @@
 (host-does :gpu-wait host-mtlp-wait host-mtlp-flush host-mtlp-frame-begin host-mtlp-frame-end
            host-mtlp-read-image host-mtlp-read-texture)
 (host-does :compile host-mtlp-compute-pipeline host-mtlp-library-function)
+(defmacro present-storage-fmtless-ok () 0)

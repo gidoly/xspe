@@ -83,7 +83,7 @@
         (logxor base (wrap 64 (* (logior #x100000000 (the (unsigned-byte 64) surf-formats)) #x9E3779B97F4A7C15))))))
 
 (defun mx-comp-tic-surf-fmt (ch handle &optional (stage (gfx-code shade-stage compute)))
-  "Map TIC header at HANDLE's low 20-bit index to storage-image format id (1..11), or 0 if unsupported."
+  "Map TIC header at HANDLE's low 20-bit index to storage-image format id (1..14), or 0 if unsupported."
   (declare (type (unsigned-byte 32) ch handle) (type (unsigned-byte 8) stage))
   (let* ((idx (logand handle #xFFFFF))
          (use-comp (and (= stage (gfx-code shade-stage compute)) (/= *mx-launch-tex-pool* 0)))

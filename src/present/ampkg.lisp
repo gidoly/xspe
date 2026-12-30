@@ -61,4 +61,5 @@
     #:host-scr-scanout-get #:host-scr-scanout-info #:host-scr-scanout-show
     #:host-scr-dmabuf-import #:host-scr-dmabuf-show #:host-scr-dmabuf-idle
     ;; what the run layer's title reads (vdhosts.lisp)
-    #:host-vkp-title #:host-vkp-title-fact #:*present* #:pr-open #:pr-frames))
+    #:host-vkp-title #:host-vkp-title-fact #:*present* #:pr-open #:pr-frames
+    #:present-storage-fmtless-ok))

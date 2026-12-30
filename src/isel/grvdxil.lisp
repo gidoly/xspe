@@ -394,7 +394,7 @@
     (cond ((and (or (= (grv-p-atomic-kind-p gk) 1) (= gk (grv-kind "image-atomic")) (= gk (grv-kind "bar-red"))) (= (grv-imm-of x) 0))
            (setf (aref *gd-id* x) (gd-val g)))
           ((= gk (grv-kind "image-load4"))
-           (let ((c (logand (grv-imm-of x) 3)) (int-p (> (logand (ash (grv-imm-of g) -8) #xFF) 5))) (declare (type u32 c))
+           (let ((c (logand (grv-imm-of x) 3)) (int-p (/= (grv-storage-fmt-kind (logand (ash (grv-imm-of g) -8) #xFF)) 0))) (declare (type u32 c))
              (setf (aref *gd-id* x) (if int-p (isa.dxil:dxil-emit-extractval *gd-m* isa.dxil:+ty-i32+ (gd-val g) c)
                                         (gd-bitcast isa.dxil:+ty-i32+ (isa.dxil:dxil-emit-extractval *gd-m* isa.dxil:+ty-f32+ (gd-val g) c))))))
           ((= gk (grv-kind "sample"))

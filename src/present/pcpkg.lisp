@@ -23,4 +23,4 @@
     ;; what the run layer reads of the presenter (its window's title, its frames: vdhosts.lisp)
     #:*present* #:pr-open #:pr-frames #:pr-zpass-count #:host-vkp-title #:host-vkp-title-fact
     #:present-pair-reset #:present-gpu-wait #:present-query-clear #:present-query-room
-    #:present-query-mark #:present-query-mark-read #:present-query-marks-reset))
+    #:present-query-mark #:present-query-mark-read #:present-query-marks-reset #:present-storage-fmtless-ok))

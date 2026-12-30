@@ -113,4 +113,4 @@
     #:host-mtlp-host-mem-import-align #:present-host-mem-import-align #:present-cap-host-mem-import
     #:host-vkp-title #:host-vkp-title-fact
     #:*present-mtl-trace* #:present-mtl-trace-reset #:*ref-title* #:*ref-surface-size*
-    #:present-mtl-rt-3d-comp-plan))
+    #:present-mtl-rt-3d-comp-plan #:present-storage-fmtless-ok))
