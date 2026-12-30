@@ -514,9 +514,13 @@
              (setq *nv-stage-njobs* rem *nv-stage-nent* new-ent)))))
   nil)
 
+(defun nv-gpu-sched-held-p ()
+  "T when host-thread mode is active AND the calling host thread currently holds sched_lock."
+  (and (sched-host-mode-p) (/= (host-sched-held) 0)))
+
 (defun nv-gpu-wait-busy ()
   "Under sched_lock: wait until any in-flight unlocked maxwell-run or world-stop completes (does not drain staged jobs)."
-  (when (sched-host-mode-p)
+  (when (nv-gpu-sched-held-p)
     (let ((me (host-sched-self)))
       (declare (type u32 me))
       (when (or (/= *nv-gpu-busy* 0)
@@ -547,7 +551,7 @@
 
 (defun nv-h1x-wait-idle ()
   "Under sched_lock: wait until any in-flight h1x-submit releases *nv-d* ownership."
-  (when (sched-host-mode-p)
+  (when (nv-gpu-sched-held-p)
     (let ((me (host-sched-self)))
       (declare (type u32 me))
       (when (or (/= *nv-h1x-active* 0)
@@ -581,7 +585,7 @@
    strictly when its host worker is running (prevents direct-submit / NVN HLE mailbox deadlocks)."
   (build-case
    (:gpu-thread
-    (when (/= (sched-conc-units-default-p) 0)
+    (when (and (nv-gpu-sched-held-p) (/= (sched-conc-units-default-p) 0))
       (let ((w (aref sched::*unit-worker* +nv-gpu-unit+)))
         (declare (type u32 w))
         (when (and (= (aref sched::*unit-host* w) 0)
@@ -604,7 +608,7 @@
 (defun nv-gpu-run-unlocked (now)
   "Drain staged GPFIFO batches and run Maxwell channels at NOW, releasing sched_lock in host-thread mode."
   (declare (type u64 now))
-  (when (sched-host-mode-p) (nv-gpu-ensure-mbox-armed))
+  (when (nv-gpu-sched-held-p) (nv-gpu-ensure-mbox-armed))
   (loop
     (nv-gpu-wait-busy)
     (let ((prev-stage *nv-stage-njobs*))
@@ -615,7 +619,7 @@
             (prev-mx-words *mx-words*))
         (declare (type u32 drained prev-mx-njobs) (type u64 prev-mx-words))
         (setq *nv-gpu-kick* 0)
-        (if (sched-host-mode-p)
+        (if (nv-gpu-sched-held-p)
             (let ((me (host-sched-self))
                   (saved-cur *thr-current*)
                   (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
@@ -716,10 +720,10 @@
   "Invoke MX-TRY-GPU-INDIRECT without holding the MACHINE lock (matching NV-GPU-RUN-UNLOCKED)."
   (declare (type u32 ch kind prim idx-type max-count stride)
            (type u64 ind ib count-gva))
-  (when (sched-host-mode-p) (nv-gpu-ensure-mbox-armed))
+  (when (nv-gpu-sched-held-p) (nv-gpu-ensure-mbox-armed))
   (nv-gpu-wait-busy)
   (let ((ok nil))
-    (if (sched-host-mode-p)
+    (if (nv-gpu-sched-held-p)
         (let ((me (host-sched-self))
               (saved-cur *thr-current*)
               (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
@@ -760,9 +764,9 @@
   (declare (type u64 cpu-va bytes) (type u8 before-p))
   (when (or (= cpu-va 0) (= bytes 0))
     (return-from nv-gpu-cpu-mem-sync-unlocked nil))
-  (when (sched-host-mode-p) (nv-gpu-ensure-mbox-armed))
+  (when (nv-gpu-sched-held-p) (nv-gpu-ensure-mbox-armed))
   (nv-gpu-wait-busy)
-  (if (sched-host-mode-p)
+  (if (nv-gpu-sched-held-p)
       (let ((me (host-sched-self))
             (saved-cur *thr-current*)
             (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
@@ -811,11 +815,11 @@
            (type u32 w h src-y-lim src-uv-lim dst-lim y-pitch uv-pitch dst-pitch src-bh dst-bh flags
                  sx0 sy0 dx0 dy0 mat-en msh alpha8 clo chi
                  m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23 preserve-dst))
-  (when (sched-host-mode-p) (nv-gpu-ensure-mbox-armed))
+  (when (nv-gpu-sched-held-p) (nv-gpu-ensure-mbox-armed))
   (nv-gpu-wait-busy)
   (let ((ok 0))
     (declare (type u32 ok))
-    (if (sched-host-mode-p)
+    (if (nv-gpu-sched-held-p)
         (let ((me (host-sched-self))
               (saved-cur *thr-current*)
               (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
@@ -897,11 +901,11 @@
   (declare (type u64 dst-y-ea dst-uv-ea)
            (type u32 tx0 ty0 tx1 ty1 dst-y-lim dst-uv-lim dst-y-pitch dst-uv-pitch dst-bh flags
                  bg0 bg1 bg2 bg3 preserve-dst))
-  (when (sched-host-mode-p) (nv-gpu-ensure-mbox-armed))
+  (when (nv-gpu-sched-held-p) (nv-gpu-ensure-mbox-armed))
   (nv-gpu-wait-busy)
   (let ((ok 0))
     (declare (type u32 ok))
-    (if (sched-host-mode-p)
+    (if (nv-gpu-sched-held-p)
         (let ((me (host-sched-self))
               (saved-cur *thr-current*)
               (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
@@ -948,11 +952,11 @@
            (type u32 luma-lim chroma-lim y-pitch uv-pitch bh ch))
   (when (or (= luma-ea 0) (= chroma-ea 0) (= luma-lim 0) (= chroma-lim 0))
     (return-from nv-gpu-nvdec-publish-unlocked 0))
-  (when (sched-host-mode-p) (nv-gpu-ensure-mbox-armed))
+  (when (nv-gpu-sched-held-p) (nv-gpu-ensure-mbox-armed))
   (nv-gpu-wait-busy)
   (let ((sl 0))
     (declare (type u32 sl))
-    (if (sched-host-mode-p)
+    (if (nv-gpu-sched-held-p)
         (let ((me (host-sched-self))
               (saved-cur *thr-current*)
               (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
@@ -991,9 +995,9 @@
 (defun nv-gpu-nvdec-invalidate-ch-unlocked (ch)
   "Invoke MX-NVDEC-INVALIDATE-CH after genuinely releasing sched_lock (zero new lock-allow entries)."
   (declare (type u32 ch))
-  (when (sched-host-mode-p) (nv-gpu-ensure-mbox-armed))
+  (when (nv-gpu-sched-held-p) (nv-gpu-ensure-mbox-armed))
   (nv-gpu-wait-busy)
-  (if (sched-host-mode-p)
+  (if (nv-gpu-sched-held-p)
       (let ((me (host-sched-self))
             (saved-cur *thr-current*)
             (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))

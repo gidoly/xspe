@@ -143,4 +143,10 @@ ok: nvhost-ctrl MODULE_MUTEX (0x17) & REGRDWR (0x18)
 ok: nvmap FREE clears host1x IOVA table
 maxwell: all 108 channels are open (NVIDIA's stream library has room for 128 syncpoint ids): a channel is not opened
 ok: each channel its own syncpoint, 20 to 127, then none
+
+---- host-thread mode: nvdrv-reset without sched_lock must not leak lock
+ok: sched_lock starts unheld in host mode
+ok: nv-gpu-nvdec-invalidate-ch-unlocked leaves sched_lock unheld
+ok: nvdrv-reset leaves sched_lock unheld
+ok: subsequent host-sched-lock/invalidate/wait/unlock succeeds cleanly
 [exit 0]

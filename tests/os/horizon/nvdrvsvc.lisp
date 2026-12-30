@@ -930,3 +930,24 @@
 (check "each channel its own syncpoint, 20 to 127, then none"
        (list (count-if (lambda (id) (<= 20 id 127)) *taken*) (count 0 *taken*) (length (remove-duplicates *taken*)))
        '(106 14 107))
+
+(format t "~%---- host-thread mode: nvdrv-reset without sched_lock must not leak lock~%")
+(let ((saved-host sched:*sched-host*))
+  (setq sched:*sched-host* 1)
+  (sched:host-sched-unlock)
+  (check "sched_lock starts unheld in host mode" (sched:host-sched-held) 0)
+  (os.horizon.service::nv-gpu-nvdec-invalidate-ch-unlocked 0)
+  (check "nv-gpu-nvdec-invalidate-ch-unlocked leaves sched_lock unheld"
+         (sched:host-sched-held) 0)
+  (os.horizon.service::nvdrv-reset)
+  (check "nvdrv-reset leaves sched_lock unheld"
+         (sched:host-sched-held) 0)
+  (sched:host-sched-lock)
+  (let ((held-locked (sched:host-sched-held)))
+    (os.horizon.service::nv-gpu-nvdec-invalidate-ch-unlocked 0)
+    (let ((held-after-held-call (sched:host-sched-held)))
+      (sched:host-sched-wait 0 0)
+      (sched:host-sched-unlock)
+      (check "subsequent host-sched-lock/invalidate/wait/unlock succeeds cleanly"
+             (list held-locked held-after-held-call (sched:host-sched-held)) '(1 1 0))))
+  (setq sched:*sched-host* saved-host))
