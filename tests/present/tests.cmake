@@ -1546,6 +1546,10 @@ xspe_eval_test(present_gsalone ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GS} ${PROJECT_SOU
 xspe_eval_test(present_nxsw ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
     ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53} ${XSPE_PRESENT_SW}
     ${PROJECT_SOURCE_DIR}/src/sys/nx/swshow.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/raster.lisp ${present_t}/nxsw.lisp)
+# Switch swraster varying interpolation modes (perspective, screen-linear, constant; #4337, no GPU needed)
+xspe_eval_test(present_nxinterp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
+    ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53} ${XSPE_PRESENT_SW}
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/swshow.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/raster.lisp ${present_t}/nxinterp.lisp)
 # the Switch 2's neutral events (src/sys/nx/presentgen.lisp) on the hosts whose draws swraster takes: a clear in the
 # surface, a DRAW_TEXTURE counted; on the CPU, on the i915 over its reference kernel, and on nvrm without a device
 # (no GPU needed)

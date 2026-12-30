@@ -1,0 +1,6 @@
+maxwell: a compare function 0x0000 is no value the class header names: using always
+persp-mul-w: pixels 105 ok 1
+persp-raw: pixels 105 ok 1
+nopersp: pixels 105 ok 1
+const: pixels 105 ok 1
+[exit 0]
