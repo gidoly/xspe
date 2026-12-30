@@ -13,7 +13,7 @@
             present-dx12-grv-why present-dx12-grv-bytes
             +dx12-detile-window+ +dx12-texdec-buf-bytes+ detile-begin detile-compile-dxil
             dx12-query-pred-compile-dxil dx12-query-cmp-compile-dxil dx12-xfb-indirect-compile-dxil
-            dx12-detile-dispatch dx12-detile-dispatch-ssbo define-dx12-detile
+            dx12-detile-reserve-upload dx12-detile-dispatch dx12-detile-dispatch-ssbo define-dx12-detile
             *dx12-detile-dispatches* present-dx12-detile-reset
             dx12-texdec-ensure-pool dx12-texdec-pso-of dx12-texdec-prepare dx12-texdec-band-rows
             dx12-texdec-reserve-upload dx12-texdec-dispatch *dx12-texdec-dispatches*)))
@@ -346,13 +346,25 @@
   (xfb-indirect-body)
   (detile-compile-dxil))
 
+(defun dx12-detile-reserve-upload (p src-total)
+  "Reserve SRC-TOTAL (256B-aligned) plus 256B CBV tail in a single upload-ring reservation -> offset or #xFFFFFFFF."
+  (declare (type present p) (type u32 src-total))
+  (let* ((al-src (gfx-align-up-u32 src-total 256))
+         (need (wrap 32 (+ al-src 256))))
+    (declare (type u32 al-src need))
+    (if (or (< al-src src-total) (< need al-src))
+        #xFFFFFFFF
+        (present-reserve-upload p need 256 1))))
+
 (defun dx12-detile-dispatch (p pso at src-bytes row-bytes rows d image level layer x y z width height depth word)
-  "Write detile header + 256B-aligned CBV and dispatch PSO -> CopyTextureRegion into IMAGE -> 1 on GPU, 0 fallback."
+  "Write detile header + 256B-aligned tail CBV (reserved by dx12-detile-reserve-upload) and dispatch PSO -> CopyTextureRegion into IMAGE -> 1 on GPU, 0 fallback."
   (declare (type present p) (type u64 pso)
            (type u32 at src-bytes row-bytes rows d image level layer x y z width height depth word))
   (when (or (= pso 0) (= (pr-open p) 0) (= src-bytes 0) (= row-bytes 0) (= rows 0) (= d 0))
     (return-from dx12-detile-dispatch 0))
   (let* ((src-total (logand (+ 64 src-bytes 3) (lognot 3)))
+         (al-src (gfx-align-up-u32 src-total 256))
+         (cbv-off (wrap 32 (+ at al-src)))
          (dst-byte-off (logand (+ src-total 511) (lognot 511)))
          (dst-word (ash dst-byte-off -2))
          (out-pitch (logand (+ row-bytes 255) (lognot 255)))
@@ -364,40 +376,36 @@
          (gx (min groups 32768))
          (gy (floor (+ groups gx -1) gx))
          (inv-row (* 64 gx)))
-    (declare (type u32 src-total dst-byte-off dst-word out-pitch out-bytes out-words src-words last-src-word
+    (declare (type u32 src-total al-src cbv-off dst-byte-off dst-word out-pitch out-bytes out-words src-words last-src-word
                    groups gx gy inv-row))
-    (when (> (+ dst-byte-off out-bytes) +dx12-detile-window+)
+    (when (or (< al-src src-total) (< cbv-off at) (> (+ dst-byte-off out-bytes) +dx12-detile-window+))
       (return-from dx12-detile-dispatch 0))
-    (let ((cbv-off (present-reserve-upload p 256 256 1)))
-      (declare (type u32 cbv-off))
-      (when (= cbv-off #xFFFFFFFF)
-        (return-from dx12-detile-dispatch 0))
-      ;; Header words in UAV block (copied from upload ring at AT): words 0..7 + word 14 (out-pitch)
-      (present-put32 at out-words)
-      (present-put32 (+ at 4) 16)
-      (present-put32 (+ at 8) dst-word)
-      (present-put32 (+ at 12) row-bytes)
-      (present-put32 (+ at 16) rows)
-      (present-put32 (+ at 20) last-src-word)
-      (present-put32 (+ at 24) inv-row)
-      (present-put32 (+ at 28) word)
-      (present-put32 (+ at 56) out-pitch)
-      ;; CBV b0 (8 words: param 0 = base byte offset 0, params 1..7 = header words 0..6)
-      (present-put32 cbv-off 0)
-      (present-put32 (+ cbv-off 4) out-words)
-      (present-put32 (+ cbv-off 8) 16)
-      (present-put32 (+ cbv-off 12) dst-word)
-      (present-put32 (+ cbv-off 16) row-bytes)
-      (present-put32 (+ cbv-off 20) rows)
-      (present-put32 (+ cbv-off 24) last-src-word)
-      (present-put32 (+ cbv-off 28) inv-row)
-      (let ((ok (host-dx12p-detile-dispatch-to-tex pso at src-total cbv-off dst-byte-off gx gy
-                                                   image level layer x y z width height depth)))
-        (declare (type u32 ok))
-        (setf (pr-pipeline p) 0)
-        (when (/= ok 0)
-          (setq *dx12-detile-dispatches* (+ *dx12-detile-dispatches* 1)))
-        ok))))
+    ;; Header words in UAV block (copied from upload ring at AT): words 0..7 + word 14 (out-pitch)
+    (present-put32 at out-words)
+    (present-put32 (+ at 4) 16)
+    (present-put32 (+ at 8) dst-word)
+    (present-put32 (+ at 12) row-bytes)
+    (present-put32 (+ at 16) rows)
+    (present-put32 (+ at 20) last-src-word)
+    (present-put32 (+ at 24) inv-row)
+    (present-put32 (+ at 28) word)
+    (present-put32 (+ at 56) out-pitch)
+    ;; CBV b0 (8 words: param 0 = base byte offset 0, params 1..7 = header words 0..6)
+    (present-put32 cbv-off 0)
+    (present-put32 (+ cbv-off 4) out-words)
+    (present-put32 (+ cbv-off 8) 16)
+    (present-put32 (+ cbv-off 12) dst-word)
+    (present-put32 (+ cbv-off 16) row-bytes)
+    (present-put32 (+ cbv-off 20) rows)
+    (present-put32 (+ cbv-off 24) last-src-word)
+    (present-put32 (+ cbv-off 28) inv-row)
+    (let ((ok (host-dx12p-detile-dispatch-to-tex pso at src-total cbv-off dst-byte-off gx gy
+                                                 image level layer x y z width height depth)))
+      (declare (type u32 ok))
+      (setf (pr-pipeline p) 0)
+      (when (/= ok 0)
+        (setq *dx12-detile-dispatches* (+ *dx12-detile-dispatches* 1)))
+      ok)))
 
 (defun dx12-detile-dispatch-ssbo (p pso src-goff src-bytes dst-goff dst-bytes row-bytes rows pitch mode preserve-dst
                                   w8 w9 w10 w11)

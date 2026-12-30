@@ -1320,7 +1320,7 @@
         (return-from present::present-texture-gpu-detile 0))
       (let* ((src-bytes (wrap 32 src-bytes64))
              (src-total (wrap 32 src-total64))
-             (at (present:present-reserve-upload p src-total 256 1)))
+             (at (present:dx12-detile-reserve-upload p src-total)))
         (declare (type (unsigned-byte 32) src-bytes src-total at))
         (when (= at #xFFFFFFFF)
           (return-from present::present-texture-gpu-detile 0))
