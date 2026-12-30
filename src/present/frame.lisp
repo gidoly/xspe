@@ -2541,6 +2541,36 @@
       (when (< dst-img (present-max-images)) (setf (aref (pr-sampled p) dst-img) 0)))
     rc))
 
+(defun present-stage-cwb-image (p gva scode bpp w h pitch goff)
+  "Stage a pitch-linear GPU-resident compute-WB source at GOFF into a transient Vulkan image -> image handle or 0."
+  (declare (type present p) (type u64 gva) (type u32 scode bpp w h pitch goff) (ignore gva))
+  (when (or (= (pr-open p) 0) (= w 0) (= h 0) (> w 16384) (> h 16384)
+            (= bpp 0) (= scode 0) (= goff #xFFFFFFFF) (/= (logand goff #x80000000) 0))
+    (return-from present-stage-cwb-image 0))
+  (let* ((vkf (vk-format-of scode :color))
+         (row-bytes (* (the u64 w) bpp)))
+    (declare (type u32 vkf) (type u64 row-bytes))
+    (when (or (= vkf 0) (< (the u64 pitch) row-bytes) (/= (mod pitch bpp) 0))
+      (return-from present-stage-cwb-image 0))
+    (let ((row-texels (floor pitch bpp)))
+      (declare (type u32 row-texels))
+      (present-end-pass p)
+      (present-frame p)
+      (let ((img (host-vkp-image w h vkf)))
+        (declare (type u32 img))
+        (when (= img 0) (return-from present-stage-cwb-image 0))
+        (when (= (host-vkp-copy-ssbo-to-tex img 0 0 w h 1 goff row-texels bpp) 0)
+          (host-vkp-image-free img)
+          (return-from present-stage-cwb-image 0))
+        img))))
+
+(defun present-free-cwb-image (p img)
+  "Deferred-retire a transient CWB-staged Vulkan image allocated by PRESENT-STAGE-CWB-IMAGE."
+  (declare (type present p) (type u32 img) (ignore p))
+  (when (/= img 0)
+    (host-vkp-image-free img))
+  nil)
+
 (defun present-refresh-crop (p rt-image crop w h tb)
   "Copy render target RT-IMAGE (W x H) into cropped image CROP on GPU via host-vkp-copy-image-slice, falling back to readback+upload."
   (declare (type present p) (type u32 rt-image crop w h tb))

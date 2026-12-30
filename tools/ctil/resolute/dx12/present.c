@@ -5670,7 +5670,7 @@ uint32_t CTIL_N(host_dx12p_blit_image_rect)(uint32_t dst_image, uint32_t src_ima
 	uint8_t flip_v = (flags & 4u) != 0u;
 	uint32_t flip_mask = (flip_v ? 1u : 0u) | (flip_h ? 2u : 0u);
 	if (!P.open || dst_image == 0 || dst_image > P.nimg || src_image == 0 || src_image > P.nimg ||
-	    dst_image == src_image || dw == 0 || dh == 0 || sw == 0 || sh == 0)
+	    dw == 0 || dh == 0 || sw == 0 || sh == 0)
 		return 0;
 	dst = &P.img[dst_image - 1u];
 	src = &P.img[src_image - 1u];
@@ -5681,6 +5681,29 @@ uint32_t CTIL_N(host_dx12p_blit_image_rect)(uint32_t dst_image, uint32_t src_ima
 	    sx > src->w || sw > src->w - sx || sy > src->h || sh > src->h - sy ||
 	    dx > dst->w || dw > dst->w - dx || dy > dst->h || dh > dst->h - dy)
 		return 0;
+	if (dst_image == src_image) {
+		if (src->is_depth) {
+			if (linear == 0 && !flip_h && !flip_v && sx == 0 && sy == 0 && dx == 0 && dy == 0 &&
+			    sw == src->w && sh == src->h && dw == dst->w && dh == dst->h &&
+			    src_layer == dst_layer)
+				return 1;
+			return 0;
+		}
+		{
+			uint32_t sfmt = src->fmt;
+			uint32_t tmp = CTIL_N(host_dx12p_image)(sw, sh, sfmt);
+			uint32_t ok;
+			if (!tmp)
+				return 0;
+			ok = CTIL_N(host_dx12p_blit_image_rect)(tmp, src_image, 0, 0, sw, sh, sx, sy, sw, sh, 0,
+				src_layer, 0);
+			if (ok)
+				ok = CTIL_N(host_dx12p_blit_image_rect)(dst_image, tmp, dx, dy, dw, dh, 0, 0, sw, sh,
+					dst_layer, 0, flags);
+			CTIL_N(host_dx12p_image_free)(tmp);
+			return ok;
+		}
+	}
 	if (src->is_depth) {
 		uint32_t slevels = src->levels ? src->levels : 1u;
 		uint32_t dlevels = dst->levels ? dst->levels : 1u;
@@ -5697,6 +5720,7 @@ uint32_t CTIL_N(host_dx12p_blit_image_rect)(uint32_t dst_image, uint32_t src_ima
 				CTIL_N(dx12_cmd_unlock)();
 				return 0;
 			}
+			CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
 			prev_dst = dst->state;
 			prev_src = src->state;
 			transition_target(dst, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -5730,13 +5754,30 @@ uint32_t CTIL_N(host_dx12p_blit_image_rect)(uint32_t dst_image, uint32_t src_ima
 		return 0;
 	}
 	if (dst->fmt != src->fmt || dw != sw || dh != sh || linear || flip_h || flip_v) {
-		/* Full-source scaled/flipped/bilinear/nearest/format-converting 2D non-array color RT-to-RT blit via shared grvdxil blit PSO.
-		   Uses src's persistent SRV (preserving sRGB on typeless-backed sRGB targets) and point or linear static sampler. */
+		/* Scaled/flipped/bilinear/nearest/format-converting 2D non-array color RT-to-RT blit via shared grvdxil blit PSO.
+		   Uses src's persistent SRV (preserving sRGB on typeless-backed sRGB targets) and point or linear static sampler.
+		   Sub-rect sources stage via a deferred-retire scratch texture so full-source shader UV mapping stays exact. */
 		if (slayers == 1u && dlayers == 1u && src->d <= 1u && dst->d <= 1u &&
-		    src->has_srv && dst->has_rtv &&
-		    sx == 0 && sy == 0 && sw == src->w && sh == src->h && src_layer == 0 && dst_layer == 0 &&
-		    !dx12p_fmt_is_int(src->fmt) && !dx12p_fmt_is_int(dst->fmt))
-			return dx12p_blit_image_ex(src_image, dst_image, dx, dy, dw, dh, flip_mask, linear ? 0u : 1u, 1u) == 0 ? 1u : 0u;
+		    dst->has_rtv && src_layer == 0 && dst_layer == 0 &&
+		    !dx12p_fmt_is_int(src->fmt) && !dx12p_fmt_is_int(dst->fmt)) {
+			if (src->has_srv && sx == 0 && sy == 0 && sw == src->w && sh == src->h)
+				return dx12p_blit_image_ex(src_image, dst_image, dx, dy, dw, dh, flip_mask,
+					linear ? 0u : 1u, 1u) == 0 ? 1u : 0u;
+			{
+				uint32_t sfmt = src->fmt;
+				uint32_t tmp = CTIL_N(host_dx12p_image)(sw, sh, sfmt);
+				uint32_t ok;
+				if (!tmp)
+					return 0;
+				ok = CTIL_N(host_dx12p_blit_image_rect)(tmp, src_image, 0, 0, sw, sh, sx, sy, sw, sh,
+					0, 0, 0);
+				if (ok)
+					ok = (dx12p_blit_image_ex(tmp, dst_image, dx, dy, dw, dh, flip_mask,
+						linear ? 0u : 1u, 1u) == 0) ? 1u : 0u;
+				CTIL_N(host_dx12p_image_free)(tmp);
+				return ok;
+			}
+		}
 		return 0;
 	}
 	CTIL_N(dx12_cmd_lock)();
@@ -5744,6 +5785,7 @@ uint32_t CTIL_N(host_dx12p_blit_image_rect)(uint32_t dst_image, uint32_t src_ima
 		CTIL_N(dx12_cmd_unlock)();
 		return 0;
 	}
+	CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
 	prev_dst = dst->state;
 	prev_src = src->state;
 	transition_target(dst, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -8212,19 +8254,34 @@ static int dx12p_blit_to_rtv(struct dx12p_target *src, D3D12_CPU_DESCRIPTOR_HAND
 	prev_state = src->state;
 	transition_target(src, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 	flush_pending_barriers();
-	/* Reuse src's persistent SRV descriptor when format & 2D non-array layout match, avoiding
-	   per-slot descriptor overwrite races across multiple mid-frame blits and swapchain present. */
-	if (src->has_srv && srv_fmt == src->fmt && src >= P.img && src < P.img + P.nimg &&
-	    src->d <= 1u && (src->layers ? src->layers : 1u) == 1u) {
-		desc_idx = (uint32_t)(src - P.img);
-	} else {
-		desc_idx = P.blit_srv_base + (slot % DX12P_IN_FLIGHT);
-		memset(&srv, 0, sizeof srv);
-		srv.Format = srv_fmt;
-		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-		srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-		srv.Texture2D.MipLevels = 1;
-		ID3D12Device_CreateShaderResourceView(P.dev, src->res, &srv, heap_cpu_at(P.srv_heap, P.srv_inc, desc_idx));
+	/* Allocate an immutable per-slot SRV descriptor so freeing/reusing a transient scratch or CWB
+	   image slot in the same frame never overwrites the SRV referenced by this recorded blit draw. */
+	{
+		uint32_t s = slot % DX12P_IN_FLIGHT;
+		if (P.srv_tbl_used[s] < DX12P_SRV_TABLES_PER_SLOT) {
+			desc_idx = P.limits.images + s * (P.limits.extra_srv / DX12P_IN_FLIGHT) +
+				   P.srv_tbl_used[s] * DX12P_TEX_UNITS;
+			P.srv_tbl_used[s]++;
+			memset(&srv, 0, sizeof srv);
+			srv.Format = srv_fmt;
+			srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+			srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+			srv.Texture2D.MipLevels = 1;
+			ID3D12Device_CreateShaderResourceView(P.dev, src->res, &srv,
+							      heap_cpu_at(P.srv_heap, P.srv_inc, desc_idx));
+		} else if (src->has_srv && srv_fmt == src->fmt && src >= P.img && src < P.img + P.nimg &&
+			   src->d <= 1u && (src->layers ? src->layers : 1u) == 1u) {
+			desc_idx = (uint32_t)(src - P.img);
+		} else {
+			desc_idx = P.blit_srv_base + s;
+			memset(&srv, 0, sizeof srv);
+			srv.Format = srv_fmt;
+			srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+			srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+			srv.Texture2D.MipLevels = 1;
+			ID3D12Device_CreateShaderResourceView(P.dev, src->res, &srv,
+							      heap_cpu_at(P.srv_heap, P.srv_inc, desc_idx));
+		}
 	}
 	vp.TopLeftX = (float)dx;
 	vp.TopLeftY = (float)dy;

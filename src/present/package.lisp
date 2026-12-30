@@ -48,6 +48,7 @@
     #:present-target-touch #:present-target-touch-image #:present-target-active-p #:present-target-check-lost
     #:present-refresh-crop #:present-copy-image-rect #:present-ensure-color-target #:present-ensure-depth-target
     #:present-image-layers #:present-color-direct-p #:present-put-wmem #:present-upload-2d-begin #:present-upload-2d-end
+    #:present-stage-cwb-image #:present-free-cwb-image
     #:host-vkp-blit-image-rect #:host-vkp-image-geom #:host-vkp-copy-image-all #:present-show-target
     #:present-invalidate-targets #:present-note-target-writes
     #:+texcache-entries+ #:+texcache-recheck-max-bytes+ #:texcache-evict-lru #:texcache-pin-reset #:texcache-pin-image #:texcache-pinned-p #:texcache-hash #:texcache-set-hash #:texcache-check-serial

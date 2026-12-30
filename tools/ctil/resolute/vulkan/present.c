@@ -7463,8 +7463,10 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 	uint8_t linear = (flags & 1u) != 0u;
 	uint8_t flip_h = (flags & 2u) != 0u;
 	uint8_t flip_v = (flags & 4u) != 0u;
+	int same_img;
+	VkImageLayout src_lay, dst_lay;
 	if (!P.open || !P.recording || src == 0 || src > P.nimg || !P.img[src - 1].image ||
-	    dst == 0 || dst > P.nimg || !P.img[dst - 1].image || src == dst ||
+	    dst == 0 || dst > P.nimg || !P.img[dst - 1].image ||
 	    dw == 0 || dh == 0 || sw == 0 || sh == 0)
 		return 0;
 	s = &P.img[src - 1];
@@ -7475,6 +7477,26 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 	    sx > s->width || sw > s->width - sx || sy > s->height || sh > s->height - sy ||
 	    dx > d->width || dw > d->width - dx || dy > d->height || dh > d->height - dy)
 		return 0;
+	same_img = (src == dst);
+	if (same_img) {
+		int overlap = (src_layer == dst_layer) &&
+			(sx < dx + dw) && (dx < sx + sw) && (sy < dy + dh) && (dy < sy + sh);
+		if (overlap) {
+			uint32_t sfmt = s->format;
+			uint32_t tmp = CTIL_N(host_vkp_image)(sw, sh, sfmt);
+			uint32_t ok;
+			if (!tmp)
+				return 0;
+			ok = CTIL_N(host_vkp_blit_image_rect)(tmp, src, 0, 0, sw, sh, sx, sy, sw, sh, 0, src_layer, 0);
+			if (ok)
+				ok = CTIL_N(host_vkp_blit_image_rect)(dst, tmp, dx, dy, dw, dh, 0, 0, sw, sh, dst_layer,
+					0, flags);
+			CTIL_N(host_vkp_image_free)(tmp);
+			return ok;
+		}
+	}
+	src_lay = same_img ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+	dst_lay = same_img ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 	if (s->depth) {
 		VkImageAspectFlags aspect;
 		if (s->format != d->format || linear != 0)
@@ -7482,11 +7504,15 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 		aspect = VK_IMAGE_ASPECT_DEPTH_BIT | (has_stencil(s->format) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
 		if (dw == sw && dh == sh && !flip_h && !flip_v) {
 			VkImageCopy c;
-			if (d->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-				barrier(P.cb[P.slot], d->image, d->format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-					VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-			CTIL_N(host_vkp_image_use)(src, 2);
-			CTIL_N(host_vkp_image_use)(dst, 3);
+			if (same_img) {
+				CTIL_N(host_vkp_image_use)(src, 4);
+			} else {
+				if (d->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+					barrier(P.cb[P.slot], d->image, d->format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+						VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+				CTIL_N(host_vkp_image_use)(src, 2);
+				CTIL_N(host_vkp_image_use)(dst, 3);
+			}
 			flush_img_barriers(P.cb[P.slot]);
 			memset(&c, 0, sizeof c);
 			c.srcSubresource.aspectMask = aspect;
@@ -7502,8 +7528,7 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 			c.extent.width = dw;
 			c.extent.height = dh;
 			c.extent.depth = 1;
-			vkCmdCopyImage(P.cb[P.slot], s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, d->image,
-				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+			vkCmdCopyImage(P.cb[P.slot], s->image, src_lay, d->image, dst_lay, 1, &c);
 			return 1;
 		}
 		{
@@ -7513,11 +7538,15 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 			if (!(sp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) ||
 			    !(sp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT))
 				return 0;
-			if (d->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-				barrier(P.cb[P.slot], d->image, d->format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-					VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-			CTIL_N(host_vkp_image_use)(src, 2);
-			CTIL_N(host_vkp_image_use)(dst, 3);
+			if (same_img) {
+				CTIL_N(host_vkp_image_use)(src, 4);
+			} else {
+				if (d->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+					barrier(P.cb[P.slot], d->image, d->format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+						VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+				CTIL_N(host_vkp_image_use)(src, 2);
+				CTIL_N(host_vkp_image_use)(dst, 3);
+			}
 			flush_img_barriers(P.cb[P.slot]);
 			memset(&b, 0, sizeof b);
 			b.srcSubresource.aspectMask = aspect;
@@ -7536,18 +7565,21 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 			b.dstOffsets[1].x = (int32_t)(dx + dw);
 			b.dstOffsets[1].y = (int32_t)(dy + dh);
 			b.dstOffsets[1].z = 1;
-			vkCmdBlitImage(P.cb[P.slot], s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, d->image,
-				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_NEAREST);
+			vkCmdBlitImage(P.cb[P.slot], s->image, src_lay, d->image, dst_lay, 1, &b, VK_FILTER_NEAREST);
 			return 1;
 		}
 	}
 	if (s->format == d->format && dw == sw && dh == sh && !linear && !flip_h && !flip_v) {
 		VkImageCopy c;
-		if (d->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-			barrier(P.cb[P.slot], d->image, d->format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-		CTIL_N(host_vkp_image_use)(src, 2);
-		CTIL_N(host_vkp_image_use)(dst, 3);
+		if (same_img) {
+			CTIL_N(host_vkp_image_use)(src, 4);
+		} else {
+			if (d->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+				barrier(P.cb[P.slot], d->image, d->format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+					VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+			CTIL_N(host_vkp_image_use)(src, 2);
+			CTIL_N(host_vkp_image_use)(dst, 3);
+		}
 		flush_img_barriers(P.cb[P.slot]);
 		memset(&c, 0, sizeof c);
 		c.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -7563,8 +7595,7 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 		c.extent.width = dw;
 		c.extent.height = dh;
 		c.extent.depth = 1;
-		vkCmdCopyImage(P.cb[P.slot], s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, d->image,
-			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+		vkCmdCopyImage(P.cb[P.slot], s->image, src_lay, d->image, dst_lay, 1, &c);
 		return 1;
 	}
 	{
@@ -7579,11 +7610,15 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 		    !(dp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) ||
 		    (linear && !(sp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)))
 			return 0;
-		if (d->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-			barrier(P.cb[P.slot], d->image, d->format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-		CTIL_N(host_vkp_image_use)(src, 2);
-		CTIL_N(host_vkp_image_use)(dst, 3);
+		if (same_img) {
+			CTIL_N(host_vkp_image_use)(src, 4);
+		} else {
+			if (d->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+				barrier(P.cb[P.slot], d->image, d->format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+					VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+			CTIL_N(host_vkp_image_use)(src, 2);
+			CTIL_N(host_vkp_image_use)(dst, 3);
+		}
 		flush_img_barriers(P.cb[P.slot]);
 		memset(&b, 0, sizeof b);
 		b.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -7602,8 +7637,8 @@ uint32_t CTIL_N(host_vkp_blit_image_rect)(uint32_t dst, uint32_t src, uint32_t d
 		b.dstOffsets[1].x = (int32_t)(dx + dw);
 		b.dstOffsets[1].y = (int32_t)(dy + dh);
 		b.dstOffsets[1].z = 1;
-		vkCmdBlitImage(P.cb[P.slot], s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, d->image,
-			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
+		vkCmdBlitImage(P.cb[P.slot], s->image, src_lay, d->image, dst_lay, 1, &b,
+			linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
 		return 1;
 	}
 }

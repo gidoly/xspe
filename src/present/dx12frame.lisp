@@ -932,6 +932,35 @@
   (maybe-prof-upload bytes)
   nil)
 
+(defun present-stage-cwb-image (p gva scode bpp w h pitch goff)
+  "Stage a pitch-linear GPU-resident compute-WB source at GOFF into a transient DX12 image -> image handle or 0."
+  (declare (type present p) (type u64 gva) (type u32 scode bpp w h pitch goff) (ignore gva))
+  (when (or (= (pr-open p) 0) (= w 0) (= h 0) (> w 16384) (> h 16384)
+            (= bpp 0) (= scode 0) (= goff #xFFFFFFFF)
+            (/= (logand goff 511) 0) (/= (logand pitch 255) 0))
+    (return-from present-stage-cwb-image 0))
+  (let* ((dxf (if (= (dx12-format-transform scode :color) 1) 0 (dx12-format-of scode :color)))
+         (row-bytes (* (the u64 w) bpp)))
+    (declare (type u32 dxf) (type u64 row-bytes))
+    (when (or (= dxf 0) (< (the u64 pitch) row-bytes))
+      (return-from present-stage-cwb-image 0))
+    (present-frame p)
+    (when (= (pr-cmd p) 0) (return-from present-stage-cwb-image 0))
+    (let ((img (host-dx12p-image w h dxf)))
+      (declare (type u32 img))
+      (when (= img 0) (return-from present-stage-cwb-image 0))
+      (when (= (host-dx12p-copy-ssbo-to-tex img 0 0 w h 1 goff pitch) 0)
+        (host-dx12p-image-free img)
+        (return-from present-stage-cwb-image 0))
+      img)))
+
+(defun present-free-cwb-image (p img)
+  "Deferred-retire a transient CWB-staged DX12 image allocated by PRESENT-STAGE-CWB-IMAGE."
+  (declare (type present p) (type u32 img) (ignore p))
+  (when (/= img 0)
+    (host-dx12p-image-free img))
+  nil)
+
 (defun present-dx12-evict-covered (p g img)
   "Evict unattached cached RTs provably overwritten by cleared single-slice RT IMG and free their host images."
   (declare (type present p) (type gfx g) (type u32 img) (ignorable p))

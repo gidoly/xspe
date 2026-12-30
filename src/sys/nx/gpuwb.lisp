@@ -2757,24 +2757,29 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
   `(defun mx-try-gpu-blit (sbase dbase daddr sspan dspan sfmt dfmt sp dp sbh dbh spitch dpitch sw sh dsw dsh
                            dx dy dw dh sx sy sw-r sh-r dlayer linear flip-h flip-v)
      "Try to execute a 2D engine blit GPU-to-GPU via core:gfx COPY-IMAGE + present-copy-image-rect -> 1 if handled, 0 to fall back.
-      Supports dirty rtcache or clean texcache sources, flipped blits, clean-dst subrect WMEM seeding, and bounded dlayer slices."
+      Supports dirty rtcache, clean texcache, or pitch-linear CWB sources, self-blits, cross-format color blits,
+      flipped blits, clean-dst subrect WMEM seeding, and bounded dlayer slices."
      (declare (type (unsigned-byte 64) sbase dbase daddr sspan dspan)
               (type (unsigned-byte 32) sfmt dfmt sp dp sbh dbh spitch dpitch sw sh dsw dsh dx dy dw dh sx sy sw-r sh-r dlayer)
               (type (unsigned-byte 8) linear flip-h flip-v))
-     (let ((p present:*present*))
-       (when (or (null p) (= (present:pr-open p) 0) (= sbase 0) (= dbase 0) (= sbase dbase)
+     (let ((p present:*present*)
+           (self-blit (and (= sbase dbase) (= dlayer 0) (= sspan dspan) (= sfmt dfmt) (= sp dp)
+                           (= sw dsw) (= sh dsh)
+                           (if (= sp 1) (= spitch dpitch) (= sbh dbh)))))
+       (when (or (null p) (= (present:pr-open p) 0) (= sbase 0) (= dbase 0)
+                 (and (= sbase dbase) (not self-blit))
                  (= sspan 0) (= dspan 0) (= dw 0) (= dh 0) (= sw-r 0) (= sh-r 0))
          (return-from mx-try-gpu-blit 0))
-       ;; Refuse any pending GPU compute writeback overlap (let CPU fallback flush cleanly).
-       (when (or (/= (present:gfx-win-wb-overlaps-p sbase sspan) 0)
-                 (/= (present:gfx-win-wb-overlaps-p dbase dspan) 0))
+       ;; Refuse any pending GPU compute writeback overlap on destination (let CPU fallback flush cleanly).
+       (when (/= (present:gfx-win-wb-overlaps-p dbase dspan) 0)
          (return-from mx-try-gpu-blit 0))
-       ;; Verify every 4 KiB page in both spans is mapped & physically contiguous, and refuse any PA overlap.
+       ;; Verify every 4 KiB page in both spans is mapped & physically contiguous, and refuse PA overlap unless self-blit.
        (let ((spa (mx-blit-pa-span-contiguous sbase sspan))
              (dpa (mx-blit-pa-span-contiguous dbase dspan)))
          (declare (type (unsigned-byte 64) spa dpa))
          (when (or (= spa 0) (= dpa 0)
-                   (and (< spa (wrap 64 (+ dpa dspan))) (< dpa (wrap 64 (+ spa sspan)))))
+                   (and (not self-blit)
+                        (< spa (wrap 64 (+ dpa dspan))) (< dpa (wrap 64 (+ spa sspan)))))
            (return-from mx-try-gpu-blit 0))
          (let* ((scode (mx-color-texfmt sfmt))
                 (dcode (mx-color-texfmt dfmt))
@@ -2784,59 +2789,80 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                 (dlay (if (= dp 1) (gfx-code texture-layout linear) (gfx-code texture-layout block-linear)))
                 (full-dst (and (= dx 0) (= dy 0) (= dw dsw) (= dh dsh)))
                 (src-from-tex 0)
+                (cwb-src-img 0)
                 (ss (present:+rtcache-entries+))
                 (src-dp 0)
                 (src-gfmt scode)
                 (dst-img 0)
                 (eff-dlayer 0))
-           (declare (type (unsigned-byte 32) scode dcode src-img slay dlay ss src-gfmt dst-img eff-dlayer)
+           (declare (type (unsigned-byte 32) scode dcode src-img slay dlay cwb-src-img ss src-gfmt dst-img eff-dlayer)
                     (type (unsigned-byte 8) src-from-tex src-dp))
            (when (or (= scode 0) (= dcode 0)
                      (= dsw 0) (= dsh 0) (> dsw 16384) (> dsh 16384)
                      (> sx sw) (> sw-r (- sw sx)) (> sy sh) (> sh-r (- sh sy))
                      (> dx dsw) (> dw (- dsw dx)) (> dy dsh) (> dh (- dsh dy)))
              (return-from mx-try-gpu-blit 0))
-           ;; Resolve source: dirty *rtcache* target at sbase, or valid resident *texcache* texture when no dirty RT overlaps.
-           (let ((rt-ss (if (/= src-img 0) (present:rtcache-slot-of src-img) (present:+rtcache-entries+))))
-             (declare (type (unsigned-byte 32) rt-ss))
-             (if (and (< rt-ss (present:+rtcache-entries+))
-                      (= (aref (present:rtc-dirty rc) rt-ss) 1))
-                 (progn
-                   (setq ss rt-ss
-                         src-dp (aref (present:rtc-depth-p rc) ss)
-                         src-gfmt (aref (present:rtc-guest-fmt rc) ss))
-                   (unless (and (if (= src-dp 0)
-                                    (= src-gfmt scode)
-                                    (and (= sfmt dfmt) (= linear 0)
-                                         (= (mx-color-bytes sfmt) (isel:mxgfx-depth-bpp src-gfmt))))
-                                (= (aref (present:rtc-width rc) ss) sw)
-                                (= (aref (present:rtc-height rc) ss) sh)
-                                (= (aref (present:rtc-layout rc) ss) slay)
-                                (if (= sp 1) (= (aref (present:rtc-pitch rc) ss) spitch) (= (aref (present:rtc-tile-mode rc) ss) sbh)))
+           ;; Resolve source: pitch-linear CWB source in gfx-win-wb, dirty *rtcache* target, or valid resident *texcache* texture.
+           (if (/= (present:gfx-win-wb-overlaps-p sbase sspan) 0)
+               (progn
+                 (when (or self-blit (/= sp 1) (> sspan #xFFFFFFFF)
+                           (/= (core:rtcache-dirty-overlaps-p sbase sspan) 0))
+                   (return-from mx-try-gpu-blit 0))
+                 (present:present-frame p)
+                 (let ((sgoff (present:gfx-win-wb-locate sbase (wrap 32 sspan))))
+                   (declare (type (unsigned-byte 32) sgoff))
+                   (when (= sgoff #xFFFFFFFF)
                      (return-from mx-try-gpu-blit 0))
-                   ;; Refuse if any OTHER dirty rtcache entry overlaps source span.
-                   (present:do-rtcache-overlapping (slot sbase sspan :dirty-only t)
-                     (unless (= slot ss) (return-from mx-try-gpu-blit 0))))
-                 (progn
-                   ;; Source is not a dirty RT: refuse if any dirty RT overlaps source span, then probe *texcache*.
-                   (when (/= (core:rtcache-dirty-overlaps-p sbase sspan) 0)
+                   (setq cwb-src-img (present:present-stage-cwb-image p sbase scode (mx-color-bytes sfmt) sw sh spitch sgoff))
+                   (when (= cwb-src-img 0)
                      (return-from mx-try-gpu-blit 0))
-                   (let* ((st-tile (if (= sp 1) 0 sbh))
-                          (st-pitch (if (= sp 1) spitch 0))
-                          (ti (present:texcache-probe sbase scode sw sh 1 1 slay st-tile st-pitch sspan)))
-                     (declare (type (unsigned-byte 32) st-tile st-pitch ti))
-                     (unless (and (< ti (present:+texcache-entries+))
-                                  (/= (present:texcache-image ti) 0)
-                                  (= (present:texcache-valid ti) 1))
-                       (return-from mx-try-gpu-blit 0))
-                     (setq src-img (present:texcache-image ti)
-                           src-from-tex 1
-                           ss (present:+rtcache-entries+)
-                           src-dp 0
-                           src-gfmt scode)))))
+                   (setq src-img cwb-src-img
+                         src-from-tex 1
+                         ss (present:+rtcache-entries+)
+                         src-dp 0
+                         src-gfmt scode)))
+               (let ((rt-ss (if (/= src-img 0) (present:rtcache-slot-of src-img) (present:+rtcache-entries+))))
+                 (declare (type (unsigned-byte 32) rt-ss))
+                 (if (and (< rt-ss (present:+rtcache-entries+))
+                          (= (aref (present:rtc-dirty rc) rt-ss) 1))
+                     (progn
+                       (setq ss rt-ss
+                             src-dp (aref (present:rtc-depth-p rc) ss)
+                             src-gfmt (aref (present:rtc-guest-fmt rc) ss))
+                       (unless (and (if (= src-dp 0)
+                                        (= src-gfmt scode)
+                                        (and (= sfmt dfmt) (= linear 0)
+                                             (= (mx-color-bytes sfmt) (isel:mxgfx-depth-bpp src-gfmt))))
+                                    (= (aref (present:rtc-width rc) ss) sw)
+                                    (= (aref (present:rtc-height rc) ss) sh)
+                                    (= (aref (present:rtc-layout rc) ss) slay)
+                                    (if (= sp 1) (= (aref (present:rtc-pitch rc) ss) spitch) (= (aref (present:rtc-tile-mode rc) ss) sbh)))
+                         (return-from mx-try-gpu-blit 0))
+                       ;; Refuse if any OTHER dirty rtcache entry overlaps source span.
+                       (present:do-rtcache-overlapping (slot sbase sspan :dirty-only t)
+                         (unless (= slot ss) (return-from mx-try-gpu-blit 0))))
+                     (progn
+                       (when self-blit (return-from mx-try-gpu-blit 0))
+                       ;; Source is not a dirty RT: refuse if any dirty RT overlaps source span, then probe *texcache*.
+                       (when (/= (core:rtcache-dirty-overlaps-p sbase sspan) 0)
+                         (return-from mx-try-gpu-blit 0))
+                       (let* ((st-tile (if (= sp 1) 0 sbh))
+                              (st-pitch (if (= sp 1) spitch 0))
+                              (ti (present:texcache-probe sbase scode sw sh 1 1 slay st-tile st-pitch sspan)))
+                         (declare (type (unsigned-byte 32) st-tile st-pitch ti))
+                         (unless (and (< ti (present:+texcache-entries+))
+                                      (/= (present:texcache-image ti) 0)
+                                      (= (present:texcache-valid ti) 1))
+                           (return-from mx-try-gpu-blit 0))
+                         (setq src-img (present:texcache-image ti)
+                               src-from-tex 1
+                               ss (present:+rtcache-entries+)
+                               src-dp 0
+                               src-gfmt scode))))))
            (let ((want-dcode (if (= src-dp 1) src-gfmt dcode)))
              (declare (type (unsigned-byte 32) want-dcode))
              (when (= want-dcode 0)
+               (when (/= cwb-src-img 0) (present:present-free-cwb-image p cwb-src-img))
                (return-from mx-try-gpu-blit 0))
              ;; Resolve destination: support bounded non-zero dlayer array slices at daddr, or single-slice RT at dbase.
              (if (/= dlayer 0)
@@ -2846,19 +2872,22 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                        (let ((dlayers (present:present-image-layers p arr-img)))
                          (declare (type (unsigned-byte 32) dlayers))
                          (when (>= dlayer dlayers)
+                           (when (/= cwb-src-img 0) (present:present-free-cwb-image p cwb-src-img))
                            (return-from mx-try-gpu-blit 0))
                          (setq dst-img arr-img eff-dlayer dlayer))
                        (let ((sl-img (present:rtcache-at dbase)))
                          (declare (type (unsigned-byte 32) sl-img))
                          (when (= sl-img 0)
+                           (when (/= cwb-src-img 0) (present:present-free-cwb-image p cwb-src-img))
                            (return-from mx-try-gpu-blit 0))
                          (setq dst-img sl-img eff-dlayer 0))))
                  (setq dst-img (present:rtcache-at dbase) eff-dlayer 0))
-             (when (= src-img dst-img)
+             (when (and (= src-img dst-img) (not self-blit))
+               (when (/= cwb-src-img 0) (present:present-free-cwb-image p cwb-src-img))
                (return-from mx-try-gpu-blit 0))
-             ;; Determine if dst-img needs on-demand allocation or full-surface reallocation (single-slice layer 0 only).
-             (let ((need-alloc (and (= eff-dlayer 0) (= dst-img 0))))
-               (when (and (= eff-dlayer 0) (not need-alloc) full-dst)
+             ;; Determine if dst-img needs on-demand allocation or full-surface reallocation (single-slice layer 0 only; skipped for self-blit).
+             (let ((need-alloc (and (not self-blit) (= eff-dlayer 0) (= dst-img 0))))
+               (when (and (not self-blit) (= eff-dlayer 0) (not need-alloc) full-dst)
                  (let ((ds0 (present:rtcache-slot-of dst-img)))
                    (declare (type (unsigned-byte 32) ds0))
                    (when (or (>= ds0 (present:+rtcache-entries+))
@@ -2872,7 +2901,9 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                                  (/= (aref (present:rtc-tile-mode rc) ds0) dbh)))
                      ;; Only reallocate when no OTHER dirty RT overlaps destination span.
                      (present:do-rtcache-overlapping (slot dbase dspan :dirty-only t)
-                       (unless (= slot ds0) (return-from mx-try-gpu-blit 0)))
+                       (unless (= slot ds0)
+                         (when (/= cwb-src-img 0) (present:present-free-cwb-image p cwb-src-img))
+                         (return-from mx-try-gpu-blit 0)))
                      ;; If ds0 is dirty, write it back before replacing when shrinking (so [dbase+dspan, dbase+old-span)
                      ;; is never lost) or when host blit support is not guaranteed (so CPU fallback never reads stale RAM).
                      (when (and (< ds0 (present:+rtcache-entries+))
@@ -2894,14 +2925,17 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                (when need-alloc
                  (unless (or full-dst
                              (and (= src-dp 0) (= (present:present-color-direct-p want-dcode) 1)))
+                   (when (/= cwb-src-img 0) (present:present-free-cwb-image p cwb-src-img))
                    (return-from mx-try-gpu-blit 0))
                  (when (= dst-img 0)
                    (when (/= (core:rtcache-dirty-overlaps-p dbase dspan) 0)
+                     (when (/= cwb-src-img 0) (present:present-free-cwb-image p cwb-src-img))
                      (return-from mx-try-gpu-blit 0)))
                  (setq dst-img (if (= src-dp 1)
                                    (present:present-ensure-depth-target p dbase dsw dsh want-dcode dlay dpitch dbh dspan)
                                    (present:present-ensure-color-target p dbase dsw dsh want-dcode dlay dpitch dbh dspan)))
                  (when (or (= dst-img 0) (= dst-img src-img))
+                   (when (/= cwb-src-img 0) (present:present-free-cwb-image p cwb-src-img))
                    (return-from mx-try-gpu-blit 0))
                  ;; Re-verify source RT slot survived any LRU eviction triggered by allocating dst-img.
                  (when (= src-from-tex 0)
@@ -2912,7 +2946,9 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                      (return-from mx-try-gpu-blit 0)))))
              (let ((ds (present:rtcache-slot-of dst-img)))
                (declare (type (unsigned-byte 32) ds))
-               (when (or (>= ds (present:+rtcache-entries+)) (and (= src-from-tex 0) (= ss ds)))
+               (when (or (>= ds (present:+rtcache-entries+))
+                         (and (= src-from-tex 0) (= ss ds) (not self-blit)))
+                 (when (/= cwb-src-img 0) (present:present-free-cwb-image p cwb-src-img))
                  (return-from mx-try-gpu-blit 0))
                ;; Verify exact destination format/sRGB/depth, dimensions, layout, and pitch/block-height.
                (unless (and (= (aref (present:rtc-depth-p rc) ds) src-dp)
@@ -2921,15 +2957,19 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                             (= (aref (present:rtc-height rc) ds) dsh)
                             (= (aref (present:rtc-layout rc) ds) dlay)
                             (if (= dp 1) (= (aref (present:rtc-pitch rc) ds) dpitch) (= (aref (present:rtc-tile-mode rc) ds) dbh)))
+                 (when (/= cwb-src-img 0) (present:present-free-cwb-image p cwb-src-img))
                  (return-from mx-try-gpu-blit 0))
                ;; Refuse if any OTHER dirty rtcache entry overlaps destination span.
                (present:do-rtcache-overlapping (slot dbase dspan :dirty-only t)
-                 (unless (= slot ds) (return-from mx-try-gpu-blit 0)))
+                 (unless (= slot ds)
+                   (when (/= cwb-src-img 0) (present:present-free-cwb-image p cwb-src-img))
+                   (return-from mx-try-gpu-blit 0)))
                ;; Clean destination handling:
                ;; - Array slices (eff-dlayer != 0) require the array RT to already be dirty/resident.
                ;; - Single-slice subrect blits upload existing guest WMEM into dst-img FIRST so outside pixels are preserved.
                (when (= (aref (present:rtc-dirty rc) ds) 0)
                  (when (/= eff-dlayer 0)
+                   (when (/= cwb-src-img 0) (present:present-free-cwb-image p cwb-src-img))
                    (return-from mx-try-gpu-blit 0))
                  (unless full-dst
                    (let* ((bd (mx-color-bytes dfmt))
@@ -2938,11 +2978,13 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                      (declare (type (unsigned-byte 32) bd row-bytes) (type (unsigned-byte 64) up-bytes64))
                      (when (or (/= src-dp 0) (= bd 0) (= up-bytes64 0) (> up-bytes64 #x7FFFFFFF)
                                (= (present:present-color-direct-p want-dcode) 0))
+                       (when (/= cwb-src-img 0) (present:present-free-cwb-image p cwb-src-img))
                        (return-from mx-try-gpu-blit 0))
                      (let* ((up-bytes (wrap 32 up-bytes64))
                             (at (present:present-upload-2d-begin p dst-img 0 dsw dsh row-bytes up-bytes)))
                        (declare (type (unsigned-byte 32) up-bytes at))
                        (when (= at #xFFFFFFFF)
+                         (when (/= cwb-src-img 0) (present:present-free-cwb-image p cwb-src-img))
                          (return-from mx-try-gpu-blit 0))
                        (if (= dp 1)
                            (if (= dpitch row-bytes)
@@ -2968,8 +3010,11 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                (core:gfx-copy-image *mx-gfx* src-img dst-img dx dy dw dh sx sy sw-r sh-r eff-dlayer 0
                                     (if (/= linear 0) (gfx-code filter linear) (gfx-code filter nearest))
                                     flip-h flip-v)
-               (when (= (present:present-copy-image-rect p *mx-gfx*) 0)
-                 (return-from mx-try-gpu-blit 0))
+               (let ((ok (present:present-copy-image-rect p *mx-gfx*)))
+                 (declare (type (unsigned-byte 32) ok))
+                 (when (/= cwb-src-img 0) (present:present-free-cwb-image p cwb-src-img))
+                 (when (= ok 0)
+                   (return-from mx-try-gpu-blit 0)))
                ;; Airtight coherency: mark destination RT dirty/resident and invalidate stale texcache/stage/cbuf/tmemo.
                (when (= src-from-tex 0)
                  (present:rtcache-touch src-img))

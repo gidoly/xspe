@@ -156,3 +156,13 @@
   "Standalone test stub: no-op."
   (declare (ignore ch))
   nil)
+
+(defun present-stage-cwb-image (p gva scode bpp w h pitch goff)
+  "Standalone test stub: no CWB staging image."
+  (declare (ignore p gva scode bpp w h pitch goff))
+  0)
+
+(defun present-free-cwb-image (p img)
+  "Standalone test stub: no-op."
+  (declare (ignore p img))
+  nil)
