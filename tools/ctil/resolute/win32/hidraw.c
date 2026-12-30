@@ -39,6 +39,9 @@
 #endif
 
 #include "../hid/hid.h"
+#ifdef CTIL_RAWINPUT_HID
+#include "../hid/hidpad.h"
+#endif
 #include "../window/window.h"
 #include "../dos/hidset1.h"
 #include "hidwin.h"
@@ -96,6 +99,7 @@ struct rawhid_dev {
 	HIDP_CAPS caps;
 	USAGE button_page;
 	uint16_t button_count;
+	uint8_t button_order;                   /* CTIL_HID_ORDER_* */
 	struct rawhid_axis axis[6];             /* 0=lx, 1=ly, 2=rx, 3=ry, 4=lt, 5=rt */
 	struct rawhid_hat hat;
 	uint32_t seq;                           /* seqlock: odd while pump thread writes */
@@ -191,29 +195,42 @@ static uint32_t rawhid_map_hat(uint32_t raw, int32_t lmin, int32_t lmax)
 	return 0;
 }
 
-static uint32_t rawhid_map_buttons(uint16_t vid, const USAGE *usages, ULONG count)
+static uint32_t rawhid_map_buttons(int order, const USAGE *usages, ULONG count)
 {
-	static const uint32_t map_generic[14] = {
-		CTIL_HID_SOUTH, CTIL_HID_EAST, CTIL_HID_WEST, CTIL_HID_NORTH,
-		CTIL_HID_L1, CTIL_HID_R1, CTIL_HID_L2, CTIL_HID_R2,
-		CTIL_HID_SELECT, CTIL_HID_START, CTIL_HID_L3, CTIL_HID_R3,
-		CTIL_HID_HOME, CTIL_HID_MISC1,
-	};
-	static const uint32_t map_sony[14] = {
-		CTIL_HID_WEST, CTIL_HID_SOUTH, CTIL_HID_EAST, CTIL_HID_NORTH,
-		CTIL_HID_L1, CTIL_HID_R1, CTIL_HID_L2, CTIL_HID_R2,
-		CTIL_HID_SELECT, CTIL_HID_START, CTIL_HID_L3, CTIL_HID_R3,
-		CTIL_HID_HOME, CTIL_HID_MISC1,
-	};
-	const uint32_t *tab = (vid == 0x054Cu) ? map_sony : map_generic;
 	uint32_t d = 0;
 	ULONG i;
-	for (i = 0; i < count; i++) {
-		USAGE u = usages[i];
-		if (u >= 1 && u <= 14)
-			d |= tab[u - 1];
-	}
+	for (i = 0; i < count; i++)
+		d |= ctil_hid_button_mask(order, HID_USAGE_PAGE_BUTTON, usages[i]);
 	return d;
+}
+
+static void rawhid_classify_button_caps(struct rawhid_dev *dev, const HIDP_BUTTON_CAPS *bcaps, USHORT nb)
+{
+	int gamepad = dev->caps.UsagePage == HID_USAGE_PAGE_GENERIC && dev->caps.Usage == HID_USAGE_GENERIC_GAMEPAD;
+	uint16_t seen = 0;
+	USHORT j;
+
+	dev->button_page = 0;
+	dev->button_count = 0;
+	for (j = 0; j < nb; j++) {
+		const HIDP_BUTTON_CAPS *bc = &bcaps[j];
+		USAGE umin = bc->IsRange ? bc->Range.UsageMin : bc->NotRange.Usage;
+		USAGE umax = bc->IsRange ? bc->Range.UsageMax : bc->NotRange.Usage;
+		USAGE u;
+		if (bc->UsagePage == HID_USAGE_PAGE_BUTTON) {
+			uint16_t cnt = (bc->IsRange && umax >= umin) ? (uint16_t)(umax - umin + 1u) : 1u;
+			dev->button_page = bc->UsagePage;
+			dev->button_count = (uint16_t)(dev->button_count + cnt);
+		}
+		if (umax < umin)
+			continue;
+		for (u = umin; u <= umax; u++) {
+			seen = ctil_hid_button_seen(seen, bc->UsagePage, u);
+			if (u == 0xFFFFu)
+				break;
+		}
+	}
+	dev->button_order = (uint8_t)ctil_hid_button_order(dev->vid, gamepad, seen);
 }
 
 static void rawhid_set_axis(struct rawhid_axis *dst, const HIDP_VALUE_CAPS *vc, USAGE usage)
@@ -390,23 +407,14 @@ static struct rawhid_dev *rawhid_lookup(HANDLE hdev)
 
 	dev->preparsed = ppd;
 	dev->caps = caps;
+	dev->button_order = (uint8_t)ctil_hid_button_order(dev->vid, 0, 0);
 
 	nb = caps.NumberInputButtonCaps;
 	if (nb > 0) {
 		HIDP_BUTTON_CAPS *bcaps = (HIDP_BUTTON_CAPS *)malloc((size_t)nb * sizeof *bcaps);
 		if (bcaps) {
-			if (HidP_GetButtonCaps(HidP_Input, bcaps, &nb, ppd) == HIDP_STATUS_SUCCESS) {
-				USHORT j;
-				for (j = 0; j < nb; j++) {
-					if (bcaps[j].UsagePage == HID_USAGE_PAGE_BUTTON) {
-						uint16_t cnt = bcaps[j].IsRange
-							? (uint16_t)(bcaps[j].Range.UsageMax - bcaps[j].Range.UsageMin + 1)
-							: 1;
-						dev->button_page = bcaps[j].UsagePage;
-						dev->button_count = (uint16_t)(dev->button_count + cnt);
-					}
-				}
-			}
+			if (HidP_GetButtonCaps(HidP_Input, bcaps, &nb, ppd) == HIDP_STATUS_SUCCESS)
+				rawhid_classify_button_caps(dev, bcaps, nb);
 			free(bcaps);
 		}
 	}
@@ -437,7 +445,7 @@ static void rawhid_parse_report(struct rawhid_dev *dev, const uint8_t *report, u
 		ULONG ulen = dev->button_count < RAWHID_MAX_BUTTONS ? dev->button_count : RAWHID_MAX_BUTTONS;
 		if (HidP_GetUsages(HidP_Input, dev->button_page, 0, usages, &ulen, dev->preparsed,
 				   (PCHAR)(uintptr_t)report, (ULONG)report_len) == HIDP_STATUS_SUCCESS)
-			digital |= rawhid_map_buttons(dev->vid, usages, ulen);
+			digital |= rawhid_map_buttons(dev->button_order, usages, ulen);
 	}
 
 	for (i = 0; i < 6; i++) {

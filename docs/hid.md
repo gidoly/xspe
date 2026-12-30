@@ -416,7 +416,7 @@ tools/ctil/resolute/unix/hidraw.c (`XSPE_INPUT_HOST=hidraw`, and pad-only under 
   offsets, Gamepad/Joystick/Multi-axis and Keyboard collections). Supports Sony DualSense/DS4 (`VID 0x054C`),
   Switch Pro, and generic DirectInput HID pads (sticks, triggers, 4-way/8-way hats, buttons, Consumer Home/Back)
   plus USB HID boot and variable-bitmap keyboards (with `ErrorRollOver` handling).
-- **The buttons' order** (`ctil_hid_button_order`, `hid/hidpad.h`, shared with `unix/iokit.c`): Button usages have no
+- **The buttons' order** (`ctil_hid_button_order`, `hid/hidpad.h`, shared with `unix/iokit.c` and `win32/hidraw.c`): Button usages have no
   names, so the descriptor and the vendor decide. Sony's vendor id has Sony's order. A Game Pad (01h:05h) that declares
   exactly the usages 1 to 15 has Android's: A B C X Y Z L1 R1 L2 R2 SELECT START MODE L3 R3 [ANDROID-KL]
   [ANDROID-CDD]; C and Z have no control. Every other pad has the generic order (bottom, right, left, top, L1 ..). The
@@ -425,8 +425,7 @@ tools/ctil/resolute/unix/hidraw.c (`XSPE_INPUT_HOST=hidraw`, and pad-only under 
     and the ones between and after are shifted. That would be a pad of the generic order with one button more (a share
     or capture button), of a vendor other than Sony. No option picks the order by hand.
   - A kit that reads only event nodes (`evdev.c` without `hidraw.c`) has no descriptor and takes the codes by place, so
-    such a pad has X and Y exchanged there. Raw input on Windows (`win32/hidraw.c`) has its own two tables and does not
-    use this rule yet; winmm sees no descriptor.
+    such a pad has X and Y exchanged there. winmm on Windows sees no descriptor.
 - **Watch**: when built with `XSPE_WAIT_HOST=io_uring` (`CTIL_WAIT_IO_URING`), arms one-shot `IORING_OP_POLL_ADD`
   requests on a private `io_uring` (`unix/uring.h`) so idle pumps perform zero syscalls; otherwise watches all
   opened descriptors in one non-blocking `epoll_wait(..., 0)` call. `hidraw_fd()` exposes the single watch fd.

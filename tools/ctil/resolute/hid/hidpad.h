@@ -1,8 +1,9 @@
 /* hidpad.h - shared USB HID 1.11 gamepad axis, trigger, hat, and button mapping helpers [HID-111] [HID-UT].
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Shared by raw HID input back ends across operating systems (Linux unix/hidraw.c and macOS unix/iokit.c)
- * so vendor button layouts, hat switch decoding, and signed/unsigned axis scaling live in one place.
+ * Shared by raw HID input back ends across operating systems (Linux unix/hidraw.c, macOS unix/iokit.c,
+ * and Windows win32/hidraw.c) so vendor button layouts, hat switch decoding, and signed/unsigned axis
+ * scaling live in one place.
  */
 #ifndef CTIL_HIDPAD_H
 #define CTIL_HIDPAD_H

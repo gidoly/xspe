@@ -164,6 +164,27 @@ static HIDP_VALUE_CAPS make_vcap(USAGE page, USAGE usage, LONG lmin, LONG lmax, 
 	return vc;
 }
 
+static HIDP_BUTTON_CAPS make_bcap_range(USAGE page, USAGE umin, USAGE umax)
+{
+	HIDP_BUTTON_CAPS bc;
+	memset(&bc, 0, sizeof bc);
+	bc.UsagePage = page;
+	bc.IsRange = TRUE;
+	bc.Range.UsageMin = umin;
+	bc.Range.UsageMax = umax;
+	return bc;
+}
+
+static HIDP_BUTTON_CAPS make_bcap_single(USAGE page, USAGE usage)
+{
+	HIDP_BUTTON_CAPS bc;
+	memset(&bc, 0, sizeof bc);
+	bc.UsagePage = page;
+	bc.IsRange = FALSE;
+	bc.NotRange.Usage = usage;
+	return bc;
+}
+
 int main(void)
 {
 	uint32_t d = 0;
@@ -208,16 +229,97 @@ int main(void)
 	CHECK(rawhid_map_hat(1, 1, 8) == CTIL_HID_UP && rawhid_map_hat(0, 1, 8) == 0, "hat8 1..8");
 	CHECK(rawhid_map_hat(0, 0, 3) == CTIL_HID_UP && rawhid_map_hat(2, 0, 3) == CTIL_HID_DOWN, "hat4");
 
-	/* Button mapping: Sony DualSense (0x054C) vs Switch Pro / Generic (0x057E). */
+	/* Button order & mapping via shared hidpad.h: Sony (0x054C), 14-button generic, 15-button Android Game Pad,
+	   16-button generic, and 15-button Joystick (stays generic). */
 	{
+		struct rawhid_dev dev;
+		HIDP_BUTTON_CAPS bc14[1] = { make_bcap_range(HID_USAGE_PAGE_BUTTON, 1, 14) };
+		HIDP_BUTTON_CAPS bc15[1] = { make_bcap_range(HID_USAGE_PAGE_BUTTON, 1, 15) };
+		HIDP_BUTTON_CAPS bc15_split[2] = {
+			make_bcap_range(HID_USAGE_PAGE_BUTTON, 1, 14),
+			make_bcap_single(HID_USAGE_PAGE_BUTTON, 15),
+		};
+		HIDP_BUTTON_CAPS bc16[1] = { make_bcap_range(HID_USAGE_PAGE_BUTTON, 1, 16) };
 		USAGE sony_u[] = {1, 2, 13, 14}; /* Square, Cross, PS, Touchpad */
 		USAGE nint_u[] = {1, 2, 9, 10};  /* B, A, Minus, Plus */
-		CHECK(rawhid_map_buttons(0x054Cu, sony_u, 4) ==
+		USAGE andr_u[] = {4, 12, 15};    /* X, START, R3 */
+		USAGE andr_cz[] = {3, 6};        /* C, Z -> unmapped (0) */
+		static const uint32_t android_want[15] = {
+			CTIL_HID_SOUTH, CTIL_HID_EAST, 0, CTIL_HID_WEST, CTIL_HID_NORTH, 0,
+			CTIL_HID_L1, CTIL_HID_R1, CTIL_HID_L2, CTIL_HID_R2,
+			CTIL_HID_SELECT, CTIL_HID_START, CTIL_HID_HOME, CTIL_HID_L3, CTIL_HID_R3,
+		};
+		USAGE u;
+
+		/* Sony DualSense (0x054C): stays Sony order even with 15 buttons. */
+		memset(&dev, 0, sizeof dev);
+		dev.vid = 0x054Cu;
+		dev.caps.UsagePage = HID_USAGE_PAGE_GENERIC;
+		dev.caps.Usage = HID_USAGE_GENERIC_GAMEPAD;
+		rawhid_classify_button_caps(&dev, bc15, 1);
+		CHECK(dev.button_order == CTIL_HID_ORDER_SONY && dev.button_count == 15,
+		      "sony 15-btn order=%u cnt=%u", dev.button_order, dev.button_count);
+		CHECK(rawhid_map_buttons(dev.button_order, sony_u, 4) ==
 		      (CTIL_HID_WEST | CTIL_HID_SOUTH | CTIL_HID_HOME | CTIL_HID_MISC1),
-		      "sony button map got 0x%x", rawhid_map_buttons(0x054Cu, sony_u, 4));
-		CHECK(rawhid_map_buttons(0x057Eu, nint_u, 4) ==
+		      "sony button map got 0x%x", rawhid_map_buttons(dev.button_order, sony_u, 4));
+
+		/* Standard 14-button Game Pad (e.g. Switch Pro 0x057E): generic order. */
+		memset(&dev, 0, sizeof dev);
+		dev.vid = 0x057Eu;
+		dev.caps.UsagePage = HID_USAGE_PAGE_GENERIC;
+		dev.caps.Usage = HID_USAGE_GENERIC_GAMEPAD;
+		rawhid_classify_button_caps(&dev, bc14, 1);
+		CHECK(dev.button_order == CTIL_HID_ORDER_GENERIC && dev.button_count == 14,
+		      "14-btn gamepad order=%u cnt=%u", dev.button_order, dev.button_count);
+		CHECK(rawhid_map_buttons(dev.button_order, nint_u, 4) ==
 		      (CTIL_HID_SOUTH | CTIL_HID_EAST | CTIL_HID_SELECT | CTIL_HID_START),
-		      "switch pro button map got 0x%x", rawhid_map_buttons(0x057Eu, nint_u, 4));
+		      "switch pro button map got 0x%x", rawhid_map_buttons(dev.button_order, nint_u, 4));
+
+		/* 15-button Game Pad (Android order, single range 1..15). */
+		memset(&dev, 0, sizeof dev);
+		dev.vid = 0x2DC8u;
+		dev.caps.UsagePage = HID_USAGE_PAGE_GENERIC;
+		dev.caps.Usage = HID_USAGE_GENERIC_GAMEPAD;
+		rawhid_classify_button_caps(&dev, bc15, 1);
+		CHECK(dev.button_order == CTIL_HID_ORDER_ANDROID && dev.button_count == 15,
+		      "15-btn gamepad order=%u cnt=%u", dev.button_order, dev.button_count);
+		for (u = 1; u <= 15; u++) {
+			uint32_t got = rawhid_map_buttons(dev.button_order, &u, 1);
+			CHECK(got == android_want[u - 1], "android btn %u got 0x%x, want 0x%x",
+			      (unsigned)u, got, android_want[u - 1]);
+		}
+		CHECK(rawhid_map_buttons(dev.button_order, andr_u, 3) ==
+		      (CTIL_HID_WEST | CTIL_HID_START | CTIL_HID_R3),
+		      "android chord got 0x%x", rawhid_map_buttons(dev.button_order, andr_u, 3));
+		CHECK(rawhid_map_buttons(dev.button_order, andr_cz, 2) == 0u,
+		      "android C/Z mapped to 0x%x", rawhid_map_buttons(dev.button_order, andr_cz, 2));
+
+		/* 15-button Game Pad split across range 1..14 + single usage 15: also Android order. */
+		memset(&dev, 0, sizeof dev);
+		dev.vid = 0x2DC8u;
+		dev.caps.UsagePage = HID_USAGE_PAGE_GENERIC;
+		dev.caps.Usage = HID_USAGE_GENERIC_GAMEPAD;
+		rawhid_classify_button_caps(&dev, bc15_split, 2);
+		CHECK(dev.button_order == CTIL_HID_ORDER_ANDROID && dev.button_count == 15,
+		      "15-btn split gamepad order=%u cnt=%u", dev.button_order, dev.button_count);
+
+		/* 16-button Game Pad: stays generic order. */
+		memset(&dev, 0, sizeof dev);
+		dev.vid = 0x2DC8u;
+		dev.caps.UsagePage = HID_USAGE_PAGE_GENERIC;
+		dev.caps.Usage = HID_USAGE_GENERIC_GAMEPAD;
+		rawhid_classify_button_caps(&dev, bc16, 1);
+		CHECK(dev.button_order == CTIL_HID_ORDER_GENERIC && dev.button_count == 16,
+		      "16-btn gamepad order=%u cnt=%u", dev.button_order, dev.button_count);
+
+		/* 15-button Joystick (01h:04h, not Game Pad 01h:05h): stays generic order. */
+		memset(&dev, 0, sizeof dev);
+		dev.vid = 0x2DC8u;
+		dev.caps.UsagePage = HID_USAGE_PAGE_GENERIC;
+		dev.caps.Usage = HID_USAGE_GENERIC_JOYSTICK;
+		rawhid_classify_button_caps(&dev, bc15, 1);
+		CHECK(dev.button_order == CTIL_HID_ORDER_GENERIC && dev.button_count == 15,
+		      "15-btn joystick order=%u cnt=%u", dev.button_order, dev.button_count);
 	}
 
 	/* Value-cap classification: DualSense (X/Y, Z/Rz, Rx/Ry, Hat), Sim triggers, and DirectInput (X/Y, Z/Rz). */
