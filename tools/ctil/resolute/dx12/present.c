@@ -4904,6 +4904,39 @@ uint32_t CTIL_N(host_dx12p_copy_image_mip)(uint32_t dst_image, uint32_t dst_leve
 		CTIL_N(dx12_cmd_unlock)();
 		return 1u;
 	}
+	if (dst->d > 1u && !src->is_depth && !dst->is_depth) {
+		uint32_t dd = (dst->d >> lv) ? (dst->d >> lv) : 1u;
+		DXGI_FORMAT sf = dxgi_typeless_family(src->fmt);
+		int color_alias = sf != DXGI_FORMAT_UNKNOWN && sf == dxgi_typeless_family(dst->fmt);
+		if (ly >= dd || width > dw || height > dh || (!color_alias && src->fmt != dst->fmt))
+			return 0u;
+		CTIL_N(dx12_cmd_lock)();
+		if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
+			CTIL_N(dx12_cmd_unlock)();
+			return 0u;
+		}
+		prev_dst = dst->state;
+		prev_src = src->state;
+		CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
+		transition_target(dst, D3D12_RESOURCE_STATE_COPY_DEST);
+		transition_target(src, D3D12_RESOURCE_STATE_COPY_SOURCE);
+		memset(&dloc, 0, sizeof dloc);
+		dloc.pResource = dst->res;
+		dloc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+		dloc.SubresourceIndex = lv;
+		memset(&sloc, 0, sizeof sloc);
+		sloc.pResource = src->res;
+		sloc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+		sloc.SubresourceIndex = 0u;
+		box.left = 0u; box.top = 0u; box.front = 0u;
+		box.right = width; box.bottom = height; box.back = 1u;
+		flush_pending_barriers();
+		ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dloc, 0u, 0u, ly, &sloc, &box);
+		transition_target(dst, prev_dst);
+		transition_target(src, prev_src);
+		CTIL_N(dx12_cmd_unlock)();
+		return 1u;
+	}
 	if (ly >= dst_layers || width > dw || height > dh)
 		return 0u;
 	{

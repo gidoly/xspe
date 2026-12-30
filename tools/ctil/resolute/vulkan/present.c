@@ -7595,6 +7595,37 @@ uint32_t CTIL_N(host_vkp_copy_image_mip)(uint32_t dst, uint32_t dst_level, uint3
 		}
 		return 1;
 	}
+	if (d->extent > 1u && !s->depth && !d->depth) {
+		uint32_t dd = (d->extent >> lv) ? (d->extent >> lv) : 1u;
+		uint32_t sbpp = vkp_uncomp_bpp(s->format);
+		uint32_t dbpp = vkp_uncomp_bpp(d->format);
+		VkImageLayout prev_s = s->layout;
+		if (ly >= dd || width > dw || height > dh || sbpp == 0u || sbpp != dbpp)
+			return 0;
+		CTIL_N(host_vkp_image_use)(src, 2);
+		CTIL_N(host_vkp_image_use)(dst, 3);
+		flush_img_barriers(P.cb[P.slot]);
+		memset(&c, 0, sizeof c);
+		c.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		c.srcSubresource.mipLevel = 0;
+		c.srcSubresource.baseArrayLayer = 0;
+		c.srcSubresource.layerCount = 1;
+		c.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		c.dstSubresource.mipLevel = lv;
+		c.dstSubresource.baseArrayLayer = 0;
+		c.dstSubresource.layerCount = 1;
+		c.dstOffset.z = (int32_t)ly;
+		c.extent.width = width;
+		c.extent.height = height;
+		c.extent.depth = 1;
+		vkCmdCopyImage(P.cb[P.slot], s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, d->image,
+			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+		if (prev_s != VK_IMAGE_LAYOUT_UNDEFINED && prev_s != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL) {
+			barrier(P.cb[P.slot], s->image, s->format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, prev_s);
+			s->layout = prev_s;
+		}
+		return 1;
+	}
 	if (ly >= (d->layers ? d->layers : 1u) || width > dw || height > dh)
 		return 0;
 	if (s->depth && !d->depth &&
