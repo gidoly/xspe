@@ -3980,6 +3980,9 @@
         (declare (type u32 span live))
         (when (= (present-dx12-wb-windows-fit-p live 0) 0)
           (return-from present-dx12-flush-win-wb #xFFFFFFFF))
+        (present-frame p)
+        (when (= (pr-cmd p) 0)
+          (return-from present-dx12-flush-win-wb #xFFFFFFFF))
         (if (or (<= span live) (<= (- span live) 4096))
             (if (= (host-dx12p-read-ssbo lo span) 0)
                 (progn
@@ -4005,6 +4008,19 @@
                   (progn (present-flush p) (present-wait caller) 0)
                   #xFFFFFFFF)))))))
 
+(defun present-dx12-flush-win-wb-single (p off sz &optional (caller 1))
+  "Read back a single pending compute storage window [OFF, OFF + SZ) into P.wb_ptr -> 0 on success or -1."
+  (declare (type present p) (type u32 off sz caller))
+  (when (= sz 0) (return-from present-dx12-flush-win-wb-single -1))
+  (present-frame p)
+  (when (= (pr-cmd p) 0)
+    (return-from present-dx12-flush-win-wb-single -1))
+  (let ((rc (host-dx12p-read-ssbo off sz)))
+    (declare (type s32 rc))
+    (present-flush p)
+    (present-wait caller)
+    rc))
+
 (defun present-dx12-enqueue-win-wb-marked (p)
   "Enqueue GPU-to-writeback copy commands for windows marked in *GFX-WIN-SEL-MARK* (plus downward-in-age
    transitive overlap closure) into P.wb_staging without flushing or waiting -> (values base wb-tail) or (values #xFFFFFFFF 0)."
@@ -4023,6 +4039,8 @@
         (when (= (present-dx12-wb-windows-fit-p live 1) 0)
           (return-from present-dx12-enqueue-win-wb-marked (values #xFFFFFFFF 0)))
         (present-frame p)
+        (when (= (pr-cmd p) 0)
+          (return-from present-dx12-enqueue-win-wb-marked (values #xFFFFFFFF 0)))
         (if (or (<= span live) (<= (- span live) 4096))
             (if (= (host-dx12p-read-ssbo lo span) 0)
                 (let ((sel 0))

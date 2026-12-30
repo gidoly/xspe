@@ -176,11 +176,13 @@
   (dotimes (b 4) (setf (aref *mx-dx12-so-last-va* b) 0))
   (setq *mx-dx12-last-image* 0 *mx-dx12-root-sig* (present:present-dx12gfx-close-root-sig p)) nil)
 
-(declaim (type (unsigned-byte 8) *mx-dx12-flushing-comp-wb*))
+(declaim (type (unsigned-byte 8) *mx-dx12-flushing-comp-wb* *mx-dx12-wb-fallback-said*))
 (defparameter *mx-dx12-flushing-comp-wb* 0)
+(defparameter *mx-dx12-wb-fallback-said* 0)
 
 (defun mx-dx12-flush-comp-wb (p &optional (caller 10))
-  "Flush pending GPU-resident compute storage windows back to guest WMEM in one coalesced readback."
+  "Flush pending GPU-resident compute storage windows back to guest WMEM in one coalesced readback
+   (falling back to per-window readback if the batch read fails)."
   (declare (type present:present p) (type (unsigned-byte 32) caller))
   (let ((n (present:gfx-win-wb-count)))
     (declare (type (unsigned-byte 32) n))
@@ -191,20 +193,45 @@
         ;; the backing arrays *gfx-win-wb-{addr,size,off}* remain valid for indices 0..n-1.
         (present:gfx-win-wb-reset)
         (dev.gpu.nvgpu::mx-gpuown-cwb-release-all)
-        (unless (= lo #xFFFFFFFF)
-          (setq *mx-dx12-flushing-comp-wb* 1)
-          (dotimes (i n)
-            (let ((gva (present:gfx-win-wb-addr i))
-                  (sz (present:gfx-win-wb-size i))
-                  (rel (present:gfx-win-wb-pack-off i)))
-              (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
-              (dev.gpu.nvgpu::mx-gpuown-cwb-release-range gva (the (unsigned-byte 64) sz))
-              (present:gfx-paged-wb-wmem gva rel sz dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
-                                         present:present-wb-to-wmem)
-              (present:present-stage-invalidate-range gva sz)
-              (present:present-cbuf-invalidate-range gva sz)
-              (dev.gpu.nvgpu::mx-wrote gva sz)))
-          (setq *mx-dx12-flushing-comp-wb* 0)))))
+        (if (/= lo #xFFFFFFFF)
+            (progn
+              (setq *mx-dx12-flushing-comp-wb* 1)
+              ;; Pass 1: drain all windows out of P.wb_staging before any invalidation/callback can reuse it.
+              (dotimes (i n)
+                (let ((gva (present:gfx-win-wb-addr i))
+                      (sz (present:gfx-win-wb-size i))
+                      (rel (present:gfx-win-wb-pack-off i)))
+                  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
+                  (dev.gpu.nvgpu::mx-gpuown-cwb-release-range gva (the (unsigned-byte 64) sz))
+                  (present:gfx-paged-wb-wmem gva rel sz dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
+                                             present:present-wb-to-wmem)))
+              ;; Pass 2: invalidate caches and notify mx-wrote after all bytes are safely in guest WMEM.
+              (dotimes (i n)
+                (let ((gva (present:gfx-win-wb-addr i))
+                      (sz (present:gfx-win-wb-size i)))
+                  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz))
+                  (present:present-stage-invalidate-range gva sz)
+                  (present:present-cbuf-invalidate-range gva sz)
+                  (dev.gpu.nvgpu::mx-wrote gva sz)))
+              (setq *mx-dx12-flushing-comp-wb* 0))
+            (progn
+              (when (= *mx-dx12-wb-fallback-said* 0)
+                (setq *mx-dx12-wb-fallback-said* 1)
+                (say 0 "maxwell: coalesced DX12 compute writeback read failed; falling back to per-window readback"))
+              (setq *mx-dx12-flushing-comp-wb* 1)
+              (dotimes (i n)
+                (let ((gva (present:gfx-win-wb-addr i))
+                      (sz (present:gfx-win-wb-size i))
+                      (off (present:gfx-win-wb-off i)))
+                  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz off))
+                  (when (= (present:present-dx12-flush-win-wb-single p off sz caller) 0)
+                    (dev.gpu.nvgpu::mx-gpuown-cwb-release-range gva (the (unsigned-byte 64) sz))
+                    (present:gfx-paged-wb-wmem gva 0 sz dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
+                                               present:present-wb-to-wmem)
+                    (present:present-stage-invalidate-range gva sz)
+                    (present:present-cbuf-invalidate-range gva sz)
+                    (dev.gpu.nvgpu::mx-wrote gva sz))))
+              (setq *mx-dx12-flushing-comp-wb* 0))))))
   nil)
 
 (defun mx-dx12-flush-comp-wb-range (p addr bytes &optional (caller 10))

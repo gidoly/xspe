@@ -6319,11 +6319,16 @@ int32_t CTIL_N(host_dx12p_read_ssbo_at)(uint32_t src_off, uint32_t dst_off, uint
 		CTIL_N(dx12_cmd_unlock)();
 		return -1;
 	}
+	if (!P.recording || !P.cl) {
+		CTIL_N(dx12_cmd_unlock)();
+		return -1;
+	}
 	if (P.ssbo_state != D3D12_RESOURCE_STATE_COPY_SOURCE) {
 		queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
 		P.ssbo_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
 	}
 	flush_pending_barriers();
+	CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
 	P.wb_direct_ssbo = 0;
 	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.wb_staging, dst_off, P.ssbo_buf, src_off, bytes);
 	if (dst_off + bytes == total_bytes) {
