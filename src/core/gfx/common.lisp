@@ -1671,6 +1671,7 @@ or clock (bit 63 = 0) when HW-watched across signals."
 (defconstant +idxrepack-restart32+ 2)
 (defconstant +idxrepack-quads+ 3)
 (defconstant +idxrepack-restride+ 4)
+(defconstant +idxrepack-fan+ 5)
 
 (defun present-idxrepack-cache-key (mode topo idx-type restart provoking &optional (line-poly 0))
   "Lossless *PRESENT-VREPACK* code key for index rewrite/expansion (disjoint from vertex formats < #x80000000

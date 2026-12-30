@@ -115,7 +115,8 @@
     (declare (type u32 saved-thresh))
     (setq *dx12-idxrepack-gpu-threshold* 0
           *present-idxrepack-gpu-dispatches* 0)
-    ;; Seed guest index buffers at #x100 (u16 quad), #x200 (u8 strip+restart), #x300 (u16 restart16), #x400 (u32 restart32).
+    ;; Seed guest index buffers at #x100 (u16 quad), #x200 (u8 strip+restart), #x300 (u16 restart16),
+    ;; #x400 (u32 restart32), #x500 (u16 fan+restart #xFFFF), and unaligned stride=34 VB at #x600.
     (dx12-grv-guest-u16 #x100 0) (dx12-grv-guest-u16 #x102 1)
     (dx12-grv-guest-u16 #x104 2) (dx12-grv-guest-u16 #x106 3)
     (dx12-grv-guest-u8 #x200 0) (dx12-grv-guest-u8 #x201 1) (dx12-grv-guest-u8 #x202 3)
@@ -127,7 +128,28 @@
     (dx12-grv-guest-u32 #x400 0) (dx12-grv-guest-u32 #x404 1) (dx12-grv-guest-u32 #x408 3)
     (dx12-grv-guest-u32 #x40C #xDEADBEEF)
     (dx12-grv-guest-u32 #x410 4) (dx12-grv-guest-u32 #x414 5) (dx12-grv-guest-u32 #x418 6)
-    (dotimes (case-i 4)
+    ;; u16 triangle-fan with restart #xFFFF: fan 0 = (0,1,2,3), restart, fan 1 = (4,5,6)
+    (dx12-grv-guest-u16 #x500 0) (dx12-grv-guest-u16 #x502 1)
+    (dx12-grv-guest-u16 #x504 2) (dx12-grv-guest-u16 #x506 3)
+    (dx12-grv-guest-u16 #x508 #xFFFF)
+    (dx12-grv-guest-u16 #x50A 4) (dx12-grv-guest-u16 #x50C 5) (dx12-grv-guest-u16 #x50E 6)
+    ;; Unaligned stride=34 VB at #x600 (3 vertices of left quad v0,v1,v2, each 32B data + 2B pad)
+    (dx12-grv-guest-u32 #x600 #xBF666666) (dx12-grv-guest-u32 #x604 #xBF4CCCCD)
+    (dx12-grv-guest-u32 #x608 0) (dx12-grv-guest-u32 #x60C #x3F800000)
+    (dx12-grv-guest-u32 #x610 #x3F800000) (dx12-grv-guest-u32 #x614 0)
+    (dx12-grv-guest-u32 #x618 0) (dx12-grv-guest-u32 #x61C #x3F800000)
+    (dx12-grv-guest-u16 #x620 0)
+    (dx12-grv-guest-u32 #x622 #xBDCCCCCD) (dx12-grv-guest-u32 #x626 #xBF4CCCCD)
+    (dx12-grv-guest-u32 #x62A 0) (dx12-grv-guest-u32 #x62E #x3F800000)
+    (dx12-grv-guest-u32 #x632 #x3F800000) (dx12-grv-guest-u32 #x636 0)
+    (dx12-grv-guest-u32 #x63A 0) (dx12-grv-guest-u32 #x63E #x3F800000)
+    (dx12-grv-guest-u16 #x642 0)
+    (dx12-grv-guest-u32 #x644 #xBF666666) (dx12-grv-guest-u32 #x648 #x3F4CCCCD)
+    (dx12-grv-guest-u32 #x64C 0) (dx12-grv-guest-u32 #x650 #x3F800000)
+    (dx12-grv-guest-u32 #x654 #x3F800000) (dx12-grv-guest-u32 #x658 0)
+    (dx12-grv-guest-u32 #x65C 0) (dx12-grv-guest-u32 #x660 #x3F800000)
+    (dx12-grv-guest-u16 #x664 0)
+    (dotimes (case-i 7)
       (present-frame p)
       (let ((vb-off (present-upload 224 16))
             (d0 *present-idxrepack-gpu-dispatches*))
@@ -179,7 +201,7 @@
                  (gfx-ref g index type) (gfx-code index-type uint16)
                  (gfx-ref g index address) #x300
                  (gfx-ref g index size) 14))
-          (t
+          ((= case-i 3)
            ;; u32 triangle-strip with custom restart #xDEADBEEF -> #xFFFFFFFF (GPU +idxrepack-restart32+)
            (setf (gfx-ref g primitive topology) (gfx-code topology triangle-strip)
                  (gfx-ref g primitive restart) 1
@@ -188,23 +210,67 @@
                  (gfx-ref g draw count) 7
                  (gfx-ref g index type) (gfx-code index-type uint32)
                  (gfx-ref g index address) #x400
-                 (gfx-ref g index size) 28)))
+                 (gfx-ref g index size) 28))
+          ((= case-i 4)
+           ;; Indexed u16 triangle-fan with restart #xFFFF (GPU +idxrepack-fan+)
+           (setf (gfx-ref g primitive topology) (gfx-code topology triangle-fan)
+                 (gfx-ref g primitive restart) 1
+                 (gfx-ref g primitive restart-index) #xFFFF
+                 (gfx-ref g draw kind) (gfx-code draw-kind indexed)
+                 (gfx-ref g draw count) 8
+                 (gfx-ref g index type) (gfx-code index-type uint16)
+                 (gfx-ref g index address) #x500
+                 (gfx-ref g index size) 16))
+          ((= case-i 5)
+           ;; Non-indexed polygon (GPU +idxrepack-fan+)
+           (setf (gfx-ref g primitive topology) (gfx-code topology polygon)
+                 (gfx-ref g primitive restart) 0
+                 (gfx-ref g primitive restart-index) 0
+                 (gfx-ref g draw kind) (gfx-code draw-kind direct)
+                 (gfx-ref g draw count) 4
+                 (gfx-ref g index address) 0
+                 (gfx-ref g index size) 0))
+          (t
+           ;; Unaligned vertex stride=34 -> 36 via GPU +idxrepack-restride+ (vpad)
+           (setf (gfx-ref g primitive topology) (gfx-code topology triangle-list)
+                 (gfx-ref g primitive restart) 0
+                 (gfx-ref g primitive restart-index) 0
+                 (gfx-ref g draw kind) (gfx-code draw-kind direct)
+                 (gfx-ref g draw count) 3
+                 (gfx-ref g index address) 0
+                 (gfx-ref g index size) 0
+                 (gfx-ref g vertex-binding 0 stride) 34
+                 (gfx-ref g vertex-buffer 0 address) #x600
+                 (gfx-ref g vertex-buffer 0 size) 102)))
         (present-clear-images img 0 0.0 0.0 0.0 1.0 1.0 0 0 0 64 64 1)
-        (let ((ok (present-stage-input-buffers p g 0)))
+        (let ((ok (if (= case-i 6)
+                      (progn
+                        (setf (aref *dx12-vpad-src-stride* 0) 34
+                              (aref *dx12-vpad-dst-stride* 0) 36
+                              (aref *dx12-vpad-src-addr* 0) #x600
+                              (aref *dx12-vpad-src-sz* 0) 102
+                              *dx12-vpad-mask* 1
+                              (gfx-ref g vertex-binding 0 stride) 36)
+                        (present-pad-vertex-buffers p g 3))
+                      (present-stage-input-buffers p g 0))))
           (declare (type u32 ok))
           (when (= ok 0)
             (host-write-string "FAIL: dx12 gpu idxrepack stage failed case=") (host-write-dec case-i) (host-newline))
-          (setf (gfx-ref g vertex-buffer 0 address) (present-upload-gpu-va vb-off)
-                (gfx-ref g vertex-buffer 0 size) 224)
+          (unless (= case-i 6)
+            (setf (gfx-ref g vertex-buffer 0 address) (present-upload-gpu-va vb-off)
+                  (gfx-ref g vertex-buffer 0 size) 224))
           (present-pass-views g)
           (present-pipeline g)
-          (present-draw-call g (gfx-ref g draw count) 1 0 0 1 (gfx-ref g draw count) 0 0 (pr-pipeline p) 1))
+          (present-draw-call g (gfx-ref g draw count) 1 0 0 (if (= case-i 6) 0 1) (gfx-ref g draw count) 0 0 (pr-pipeline p) 1))
+        (when (= case-i 6)
+          (setf *dx12-vpad-mask* 0
+                (gfx-ref g vertex-binding 0 stride) 32))
         (let ((end-rc (present-frame-end p img))
               (errs (present-debug-errors))
               (p-left (present-pixel 12 48))
               (p-mid (present-pixel 32 48))
               (p-right (present-pixel 48 48))
-              (want-right (if (= case-i 0) #x000000FF #x00FF00FF)))
+              (want-right (if (or (= case-i 0) (= case-i 5) (= case-i 6)) #x000000FF #x00FF00FF)))
           (declare (type s32 end-rc errs) (type u32 p-left p-mid p-right want-right))
           (when (or (/= end-rc 0) (/= errs 0)
                     (<= *present-idxrepack-gpu-dispatches* d0)

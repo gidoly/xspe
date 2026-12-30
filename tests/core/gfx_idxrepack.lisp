@@ -37,6 +37,18 @@
              (b (logand (aref bytes i) #xFF)))
         (setf (aref *ir-mem* w) (logior (aref *ir-mem* w) (ash b sh)))))))
 
+(defun ir-put-u16s (base-word vals)
+  (let ((n (length vals)))
+    (dotimes (i n)
+      (let* ((w (+ base-word (ash i -1)))
+             (sh (* 16 (logand i 1)))
+             (v (logand (aref vals i) #xFFFF)))
+        (setf (aref *ir-mem* w) (logior (aref *ir-mem* w) (ash v sh)))))))
+
+(defun ir-put-u32s (base-word vals)
+  (dotimes (i (length vals))
+    (setf (aref *ir-mem* (+ base-word i)) (aref vals i))))
+
 (defun ir-dispatch (lanes src-word dst-word mode flags last-src const-a aux)
   (setf (aref *ir-mem* 0) lanes
         (aref *ir-mem* 1) src-word
@@ -170,6 +182,38 @@
   (ir-check "vrepack rgb32 const w2" (aref *ir-mem* 26) 3)
   (ir-check "vrepack rgb32 const w3" (aref *ir-mem* 27) 0))
 
+(defun ir-test-fan ()
+  ;; Non-indexed triangle-fan: first=10, count=5 -> 3 triangles: (10,11,12), (10,12,13), (10,13,14)
+  (ir-clear-mem)
+  (ir-dispatch 3 16 24 +idxrepack-fan+ 0 16 10 5)
+  (ir-check "fan non-indexed" (loop for k below 9 collect (aref *ir-mem* (+ 24 k)))
+            '(10 11 12  10 12 13  10 13 14))
+  ;; Indexed u16 triangle-fan without restart: [5, 8, 9, 12, 15] -> (5,8,9), (5,9,12), (5,12,15)
+  (ir-clear-mem)
+  (ir-put-u16s 16 #(5 8 9 12 15))
+  (ir-dispatch 3 16 24 +idxrepack-fan+ (ash 2 1) 18 0 5)
+  (ir-check "fan u16 no-restart" (loop for k below 9 collect (aref *ir-mem* (+ 24 k)))
+            '(5 8 9  5 9 12  5 12 15))
+  ;; Indexed u16 triangle-fan WITH restart #xFFFF: [0, 1, 2, 3, #xFFFF, 4, 5, 6]
+  ;; Expected: (0,1,2), (0,2,3), (0,0,0), (0,0,0), (0,0,0), (4,5,6)
+  (ir-clear-mem)
+  (ir-put-u16s 16 #(0 1 2 3 #xFFFF 4 5 6))
+  (ir-dispatch 6 16 24 +idxrepack-fan+ (logior 1 (ash 2 1)) 19 #xFFFF 8)
+  (ir-check "fan u16 restart" (loop for k below 18 collect (aref *ir-mem* (+ 24 k)))
+            '(0 1 2  0 2 3  0 0 0  0 0 0  0 0 0  4 5 6))
+  ;; Indexed u8 polygon WITH restart #xFE: [10, 11, 12, #xFE, 20, 21, 22, 23]
+  (ir-clear-mem)
+  (ir-put-bytes 16 #(10 11 12 #xFE 20 21 22 23))
+  (ir-dispatch 6 16 24 +idxrepack-fan+ (logior 1 (ash 1 1)) 17 #xFE 8)
+  (ir-check "fan u8 restart" (loop for k below 18 collect (aref *ir-mem* (+ 24 k)))
+            '(10 11 12  0 0 0  0 0 0  0 0 0  20 21 22  20 22 23))
+  ;; Indexed u32 triangle-fan WITH restart #xDEADBEEF: [100, 101, 102, #xDEADBEEF, 200, 201, 202]
+  (ir-clear-mem)
+  (ir-put-u32s 16 #(100 101 102 #xDEADBEEF 200 201 202))
+  (ir-dispatch 5 16 24 +idxrepack-fan+ (logior 1 (ash 4 1)) 22 #xDEADBEEF 7)
+  (ir-check "fan u32 restart" (loop for k below 15 collect (aref *ir-mem* (+ 24 k)))
+            '(100 101 102  0 0 0  0 0 0  0 0 0  200 201 202)))
+
 (defun ir-test-cache-keys ()
   ;; Verify present-idxrepack-cache-key injectivity across (mode, topo, idx-type, restart, provoking)
   (let ((k1 (present-idxrepack-cache-key +idxrepack-quads+ 7 1 0 0 0))
@@ -243,6 +287,7 @@
   (ir-test-restart32)
   (ir-test-quads)
   (ir-test-restride)
+  (ir-test-fan)
   (ir-test-cache-keys)
   (if (= *ir-fail* 0)
       (progn (host-write-string "core_gfx_idxrepack: ok") (host-newline))
