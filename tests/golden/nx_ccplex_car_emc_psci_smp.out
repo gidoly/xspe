@@ -1,5 +1,7 @@
 nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: TrustZone TZDRAM/carveout write denied at 0080100000 (cpu 0)
+nx soc: TrustZone TZDRAM/carveout read denied at 0080100000 (cpu 0)
 nx soc: CCPLEX core 1 out of reset at 007C010400
 nx ccplex: core 1 starts at EL3 at 007C010400
 nx soc: CCPLEX core 2 out of reset at 007C010400
