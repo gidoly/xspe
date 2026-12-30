@@ -16,7 +16,7 @@
             dx12-detile-dispatch dx12-detile-dispatch-ssbo define-dx12-detile
             *dx12-detile-dispatches* present-dx12-detile-reset
             dx12-texdec-ensure-pool dx12-texdec-pso-of dx12-texdec-prepare dx12-texdec-band-rows
-            dx12-texdec-dispatch *dx12-texdec-dispatches*)))
+            dx12-texdec-reserve-upload dx12-texdec-dispatch *dx12-texdec-dispatches*)))
 
 (defconstant +dx12-gx-cache+ 64 "cached DXIL pixel shaders for GX TEV configurations")
 
@@ -646,6 +646,25 @@
                      (setq best r lo (+ mid 1))
                      (setq hi (- mid 1)))))
       best)))
+
+(defun dx12-texdec-reserve-upload (p src-total)
+  "Reserve SRC-TOTAL (256B-aligned) in P's current upload slice, ensuring 576B of aligned CBV/header headroom remain for dx12-texdec-dispatch (flushing first if needed) -> offset or #xFFFFFFFF."
+  (declare (type present p) (type u32 src-total))
+  (let* ((slice (present-upload-slice))
+         (al-src (gfx-align-up-u32 src-total 256))
+         (need (wrap 32 (+ al-src 576))))
+    (declare (type u32 slice al-src need))
+    (when (or (< al-src src-total) (< need al-src) (and (> slice 0) (> need slice)))
+      (return-from dx12-texdec-reserve-upload #xFFFFFFFF))
+    (when (> slice 0)
+      (let* ((off (gfx-align-up-u32 (pr-upload p) 256))
+             (slot-base (wrap 32 (* (pr-slot p) slice)))
+             (slot-end (wrap 32 (+ slot-base slice))))
+        (declare (type u32 off slot-base slot-end))
+        (unless (and (>= off slot-base) (>= (+ off need) off) (<= (+ off need) slot-end))
+          (present-flush p)
+          (present-frame p))))
+    (present-reserve-upload p src-total 256 1)))
 
 (defun dx12-texdec-dispatch (p detile-pso kind at src-bytes lin-wb lin-rows bl-bh bl-bd
                              width height bw bh out-bpp flags image level layer z &optional (y 0))

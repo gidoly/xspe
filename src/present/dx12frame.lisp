@@ -1033,9 +1033,13 @@
 
 (defun present-upload-2d-end (p image layer w h at bytes)
   "Finish a 2D upload staged at AT into DX12 IMAGE (level 0, LAYER, W x H)."
-  (declare (type present p) (type u32 image layer w h at bytes) (ignore p))
+  (declare (type present p) (type u32 image layer w h at bytes))
   (host-dx12p-texture-copy image 0 layer w h 1 at)
   (host-dx12p-tex-cpu-end)
+  (setf (pr-pipeline p) 0)
+  (present-invalidate-dyn-state p)
+  (present-cbuf-reset-bound)
+  (present-pass-targets-invalidate)
   (maybe-prof-upload bytes)
   nil)
 
