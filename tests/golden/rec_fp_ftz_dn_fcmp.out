@@ -1,3 +1,5 @@
 fpcr=03000000: fcmp=(lt=8,eq=6,gt=2,un=3,pm0=6,daz=6,z0=6) ok=1
 fpcr=01000000: fcmp=(lt=8,eq=6,gt=2,un=3,pm0=6,daz=6,z0=6) ok=1
+dn1-seed: ok=1
+inline-trap: ok=1
 failures: 0

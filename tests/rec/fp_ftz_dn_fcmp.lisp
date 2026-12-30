@@ -99,13 +99,24 @@
                                                addps
                                                (dn-op 'isa.x86::maxps.xmm.xmm/m128 rn rm)))))
       (unless (and (= fz 0) (= word 0) (= dn 0))
-        (error "fp_ftz_dn_fcmp: :STATIC with maxps arm was not rejected"))))
+        (error "fp_ftz_dn_fcmp: :STATIC with maxps arm was not rejected")))
+    ;; 10. Real DN=1 seed (expect=#x02000000) -> fz=#x1000000, word=#x9FC0, dn=#x2000000, eff-expect=0
+    (let ((dn1-grp (list (list (cons 'isel::fpcr 0) #x03C00000 #x02000000))))
+      (multiple-value-bind (fz word dn)
+          (seeded-dyn-ftz-info 'isa.a64::a64 dn1-grp
+                               (list (cons '(:rf isel::vreg isa.a64::rd) mulps)
+                                     (cons '(:trap) mul-trap)))
+        (let ((eff-expect (logand #x02000000 (lognot (logior fz dn)))))
+          (unless (and (= fz #x01000000) (= word #x9FC0) (= dn #x02000000) (= eff-expect 0))
+            (error "fp_ftz_dn_fcmp: DN=1 seed got fz=#x~X word=#x~X dn=#x~X eff-expect=#x~X"
+                   fz word dn eff-expect))))))
 
   (defparameter *dn-fcmp-plans*
     (let* ((rn '(:leaf (:rf isel::vreg isa.a64::rn)))
            (rm '(:leaf (:rf isel::vreg isa.a64::rm)))
            (addps (dn-op 'isa.x86::addps.xmm.xmm/m128 rn rm))
            (addpd (dn-op 'isa.x86::addpd.xmm.xmm/m128 rn rm))
+           (subps (dn-op 'isa.x86::subps.xmm.xmm/m128 rn rm))
            (mulps (dn-op 'isa.x86::mulps.xmm.xmm/m128 rn rm)))
       (list
        ;; FADD.4S/2D (Q=1): :STATIC + (:TRAP) unordered-NaN self-check
@@ -120,6 +131,15 @@
                                (list :static '(= isa.a64::sz 0)
                                      (dn-op 'isa.x86::cmpps.xmm.xmm/m128.imm8 addps addps '(:leaf 3))
                                      (dn-op 'isa.x86::cmppd.xmm.xmm/m128.imm8 addpd addpd '(:leaf 3)))))
+                   nil))
+       ;; FSUB.4S (Q=1, sz=0): real DN=1 seed (expect bit 25 = 1) + (:TRAP) unordered-NaN self-check
+       (list 'isa.a64::fsub-advsimd
+             (list 1 '((= isa.a64::q 1) (= isa.a64::sz 0)
+                       (core:seed isel::fpcr 24 1 0)
+                       (core:seed isel::fpcr 25 1 1)
+                       (core:seed isel::fpcr 22 2 0))
+                   (list (cons '(:rf isel::vreg isa.a64::rd) subps)
+                         (cons '(:trap) (dn-op 'isa.x86::cmpps.xmm.xmm/m128.imm8 subps subps '(:leaf 3))))
                    nil))
        ;; FMUL.4S (Q=1, sz=0): (:TRAP) unordered-NaN self-check
        (list 'isa.a64::fmul-advsimd-vec
@@ -210,6 +230,10 @@
   (declare (type u32 rd rn rm))
   (logior #x4E20D400 (ash rm 16) (ash rn 5) rd))
 
+(defun make-fsub-4s (rd rn rm)
+  (declare (type u32 rd rn rm))
+  (logior #x4EA0D400 (ash rm 16) (ash rn 5) rd))
+
 (defun make-fmul-4s (rd rn rm)
   (declare (type u32 rd rn rm))
   (logior #x6E20DC00 (ash rm 16) (ash rn 5) rd))
@@ -294,19 +318,21 @@
 
 (defun run-tests ()
   (let* ((fadd-insn (make-fadd-4s 3 1 2))
+         (fsub-insn (make-fsub-4s 3 1 2))
          (fmul-insn (make-fmul-4s 3 1 2))
          (fcmp-reg-insn (make-fcmp-s 1 2))
          (fcmp-zero-insn (make-fcmp-s-zero 1))
          (fcmpe-reg-insn (make-fcmpe-s 1 2))
          (fcmpe-zero-insn (make-fcmpe-s-zero 1))
          (e-fadd (compile-one fadd-insn))
+         (e-fsub (compile-one fsub-insn))
          (e-fmul (compile-one fmul-insn))
          (e-fcmp-reg (compile-one fcmp-reg-insn))
          (e-fcmp-zero (compile-one fcmp-zero-insn))
          (e-fcmpe-reg (compile-one fcmpe-reg-insn))
          (e-fcmpe-zero (compile-one fcmpe-zero-insn)))
-    (declare (type u32 fadd-insn fmul-insn fcmp-reg-insn fcmp-zero-insn fcmpe-reg-insn fcmpe-zero-insn
-                   e-fadd e-fmul e-fcmp-reg e-fcmp-zero e-fcmpe-reg e-fcmpe-zero))
+    (declare (type u32 fadd-insn fsub-insn fmul-insn fcmp-reg-insn fcmp-zero-insn fcmpe-reg-insn fcmpe-zero-insn
+                   e-fadd e-fsub e-fmul e-fcmp-reg e-fcmp-zero e-fcmpe-reg e-fcmpe-zero))
     ;; Test both FPCR = #x03000000 (DN=1|FZ=1) and FPCR = #x01000000 (DN=0|FZ=1)
     (dotimes (mode 2)
       (let ((fpcr (if (= mode 0) #x03000000 #x01000000)))
@@ -380,7 +406,54 @@
           (host-write-string ",pm0=") (host-write-hex n-pm 1)
           (host-write-string ",daz=") (host-write-hex n-dz 1)
           (host-write-string ",z0=") (host-write-hex n-z0 1)
-          (host-write-string ") ok=1") (host-newline)))))
+          (host-write-string ") ok=1") (host-newline))))
+
+    ;; 8. Real DN=1 seed (fsub-advsimd with expect bit 25 = 1): 0 traps on non-NaN, 1 trap on Inf-Inf
+    (let ((v-norm (diff-vec e-fsub fsub-insn #x03000000
+                            (pack4 #x40700000 #x40000000 #x3F800000 #x40400000)
+                            (pack4 #x3FC00000 #x3F800000 #x3F800000 #x40000000)
+                            0 "dn1-seed fsub normal"))
+          (v-daz (diff-vec e-fsub fsub-insn #x03000000
+                           (pack4 #x00400000 #x80400000 #x00000001 #x80000001)
+                           (pack4 #x80200000 #x00200000 #x00000001 #x80000001)
+                           0 "dn1-seed fsub DAZ"))
+          (v-nan (diff-vec e-fsub fsub-insn #x03000000
+                           (pack4 #x7F800000 #x3F800000 #x3F800000 #x3F800000)
+                           (pack4 #x7F800000 #x3F800000 #x3F800000 #x3F800000)
+                           1 "dn1-seed fsub Inf-Inf traps")))
+      (declare (type u128 v-norm v-daz v-nan))
+      (dn-check (and (= (fp-lane v-norm 0) #x40100000)
+                     (= (fp-lane v-daz 0) #x00000000)
+                     (= (fp-lane v-daz 1) #x80000000)
+                     (= (fp-lane v-nan 0) #x7FC00000))
+                "dn1-seed fsub bits")
+      (host-write-string "dn1-seed: ok=1") (host-newline))
+
+    ;; 9. Inline trap mode (*rec-tcold-on* = 0) under FPCR = DN=1|FZ=1: DAZ/FTZ stays live on fast path,
+    ;;    and NaN slow path restores reset MXCSR before calling interpreter
+    (setq *rec-tcold-on* 0)
+    (let* ((e-fadd-in (compile-one fadd-insn))
+           (e-fmul-in (compile-one fmul-insn)))
+      (declare (type u32 e-fadd-in e-fmul-in))
+      (setq *rec-tcold-on* 1)
+      (let ((v-daz (diff-vec e-fadd-in fadd-insn #x03000000
+                             (pack4 #x00400000 #x80400000 #x00000001 #x80000001)
+                             (pack4 #x00200000 #x80200000 #x00000001 #x80000001)
+                             0 "inline-trap fadd DAZ"))
+            (v-ftz (diff-vec e-fmul-in fmul-insn #x03000000
+                             (pack4 #x00800000 #x80800000 #x00800000 #x80800000)
+                             (pack4 #x3F000000 #x3F000000 #x3E800000 #x3E800000)
+                             0 "inline-trap fmul FTZ"))
+            (v-nan (diff-vec e-fmul-in fmul-insn #x03000000
+                             (pack4 #x00000000 #x3F800000 #x40000000 #x40400000)
+                             (pack4 #x7F800000 #x3F800000 #x40000000 #x40400000)
+                             1 "inline-trap fmul 0*Inf traps")))
+        (declare (type u128 v-daz v-ftz v-nan))
+        (dn-check (and (= (fp-lane v-daz 0) #x00000000) (= (fp-lane v-daz 1) #x80000000)
+                       (= (fp-lane v-ftz 0) #x00000000) (= (fp-lane v-ftz 1) #x80000000)
+                       (= (fp-lane v-nan 0) #x7FC00000))
+                  "inline-trap DAZ/FTZ/NaN bits")
+        (host-write-string "inline-trap: ok=1") (host-newline))))
   nil)
 
 (define-entry main "main" ()

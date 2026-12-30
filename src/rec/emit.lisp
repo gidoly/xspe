@@ -293,7 +293,7 @@
 (defconstant +rec-fp-reset+ #xFFFFFFFF "host reset FP control mode (no non-reset chain mode active)")
 (defconstant +rec-fp-dyn-ftz+ #xFFFFFFFE "dynamic host FP mode: reset when guest FZ=0, FTZ+DAZ when guest FZ=1")
 (define-tls *rec-fp-chain-word* *rec-fp-cur-word* *rec-fp-dyn-off* *rec-fp-dyn-bit* *rec-fp-dyn-word*
-            *rec-tcold-n* *rec-tcold-on*
+            *rec-join-slow-restore* *rec-tcold-n* *rec-tcold-on*
             *rec-tcold-jmp* *rec-tcold-ret* *rec-tcold-idx* *rec-tcold-nbefore*
             *rec-tcold-vdirty* *rec-tcold-post-vdirty* *rec-tcold-pre-fp* *rec-tcold-post-fp*
             *rec-tcold-pc* *rec-tcold-insn* *rec-tcold-step* *rec-tcold-dirty* *rec-tcold-post-dirty*
@@ -303,6 +303,8 @@
 (defparameter *rec-fp-dyn-off* 0 "context byte offset of guest FP control dword for +REC-FP-DYN-FTZ+")
 (defparameter *rec-fp-dyn-bit* 0 "single-bit mask of guest FZ flag inside context dword for +REC-FP-DYN-FTZ+")
 (defparameter *rec-fp-dyn-word* 0 "host FTZ+DAZ control word loaded when guest FZ bit is 1")
+(declaim (type u8 *rec-join-slow-restore*))
+(defparameter *rec-join-slow-restore* 0 "1: REC-TRAP-JOIN's slow branch entered with +REC-FP-DYN-FTZ+ live")
 (defparameter *rec-chain* 0 "1: the guest's blocks link their normal exits (hosts.lisp)")
 (defparameter *rec-link-ways* 1 "link cells per exit: 2 for two-way inline link cache, 1 for single-way")
 (defparameter *rec-cell-now* 0 "the link cell of the block being written (a local table's: its first)")
@@ -1544,12 +1546,10 @@
    an instruction")
 
 (defun rec-trap-begin ()
-  "before a variant with trap conditions: every alias stored and dynamic FTZ+DAZ left,
-   as the interpreter's way needs the state and reset FP control"
+  "before a variant with trap conditions: every alias stored, as the interpreter's way needs the state.
+   Dynamic FTZ+DAZ stays live for the native FP op; REC-TRAP-JOIN restores chain FP mode on the slow branch."
   (setq *rec-blk-inline-flush* 1 *rec-seed-ok-n* 0)
   (rec-flush-dirty)
-  (when (= *rec-fp-cur-word* +rec-fp-dyn-ftz+)
-    (rec-fp-restore-chain))
   nil)
 
 (defun rec-trap-join (slow insn step)
@@ -1557,6 +1557,7 @@
    interpreter's way (SLOW, REC-TRAP-CHECK's jump, lands there; STEP its
    entry), joined as a seed's is"
   (declare (type u32 slow) (type u64 insn step))
+  (setq *rec-join-slow-restore* (if (= *rec-fp-cur-word* +rec-fp-dyn-ftz+) 1 0))
   (rec-seed-join slow insn step))
 
 (defun rec-trap-queue (slow insn step pre-dirty pre-vdirty pre-fp kind)
@@ -2209,7 +2210,12 @@
         (let ((done *rec-pos*) (kept *rec-br-kept*))
           (declare (type u32 done) (type u8 kept))
           (rec-patch-rel32 slow)
-          (setq *rec-fp-cur-word* *rec-fp-chain-word*)
+          (if (/= *rec-join-slow-restore* 0)
+              (progn
+                (setq *rec-join-slow-restore* 0
+                      *rec-fp-cur-word* +rec-fp-dyn-ftz+)
+                (rec-fp-restore-chain))
+              (setq *rec-fp-cur-word* *rec-fp-chain-word*))
           (when (= *rec-slot-exit* 1)
             (rec-emit-slot-state)
             (setq *rec-no-sync* 1))
