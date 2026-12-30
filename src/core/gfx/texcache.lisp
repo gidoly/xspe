@@ -1210,11 +1210,11 @@
   (export '(texcache-rt-3d-comp-plan) :present))
 
 (defun texcache-rt-3d-comp-plan (iv gfx base host-fmt w h d levels bw bh bpb bl-bh bl-bd total-bytes look-gen compat0 compat1)
-  "Side-effect-free validator for block-compressed 3D texture slice composition from block-sized 2D render targets
-   (e.g. RG32UI/RGBA16UI 8B/block or RGBA32UI 16B/block rendered a texel per block). Walks block-linear 3D mip/Z
-   slice offsets, matches active 2D RTs whose format is COMPAT0 or COMPAT1 and whose dimensions cover ceil(tw/bw) x
-   ceil(th/bh), and records matched slice copies in *TEXCACHE-RT-OV-* (sub = (logior lv (ash z 8))) ->
-   (values matched gh any-attached), or (values 0 0 0) on mismatch."
+  "Side-effect-free validator for 3D texture slice composition from active 2D render targets — both uncompressed
+   (bw=1, bh=1, bpb in {1,2,4,8,16}) and block-compressed (bw>1, bh>1, bpb in {8,16}, e.g. RG32UI/RGBA16UI or
+   RGBA32UI rendered a texel per block). Walks block-linear 3D mip/Z slice offsets, matches active 2D RTs whose
+   format is COMPAT0 or COMPAT1 and whose dimensions cover ceil(tw/bw) x ceil(th/bh), and records matched slice
+   copies in *TEXCACHE-RT-OV-* (sub = (logior lv (ash z 8))) -> (values matched gh any-attached), or (values 0 0 0)."
   (declare (type (unsigned-byte 32) iv host-fmt w h d levels bw bh bpb bl-bh bl-bd compat0 compat1)
            (type core:gfx gfx)
            (type (unsigned-byte 64) base total-bytes look-gen))
@@ -1259,9 +1259,11 @@
                (slab-size (* (the (unsigned-byte 64) gobs-x)
                              (the (unsigned-byte 64) blocks-y)
                              (the (unsigned-byte 64) block-size)))
-               (level-size (* slab-size (the (unsigned-byte 64) td)))
+               (bd-mask (- (ash 1 lbd) 1))
+               (td-pad (logand (+ td bd-mask) (lognot bd-mask)))
+               (level-size (* slab-size (the (unsigned-byte 64) td-pad)))
                (lbase (wrap 64 (+ base level-off))))
-          (declare (type (unsigned-byte 32) gobs-x blocks-y block-size)
+          (declare (type (unsigned-byte 32) gobs-x blocks-y block-size bd-mask td-pad)
                    (type (unsigned-byte 64) slab-size level-size lbase))
           (when (and (/= lbd 0) (or (> gobs-x 1) (> blocks-y 1)))
             (return-from texcache-rt-3d-comp-plan (values 0 0 0)))
@@ -1278,35 +1280,39 @@
                   (let* ((rc *rtcache*)
                          (rslot (rtcache-slot-of rtm))
                          (rspan (if (< rslot (+rtcache-entries+)) (aref (rtc-span-bytes rc) rslot) 0))
-                         (rstop (wrap 64 (+ sbase rspan))))
+                         (rtile (if (< rslot (+rtcache-entries+)) (aref (rtc-tile-mode rc) rslot) 0))
+                         (rt-bh (logand rtile 15))
+                         (rt-bd (ash rtile -4))
+                         (eff-rspan (if (and (= gobs-x 1) (= blocks-y 1) (> rt-bd 0)
+                                             (= rspan (ash slab-size rt-bd)))
+                                        slab-size
+                                        rspan))
+                         (rstop (wrap 64 (+ sbase eff-rspan))))
                     (declare (type (unsigned-byte 32) rslot)
-                             (type (unsigned-byte 64) rspan rstop))
+                             (type (unsigned-byte 8) rtile rt-bh rt-bd)
+                             (type (unsigned-byte 64) rspan eff-rspan rstop))
                     (when (or (>= matched 128) (>= rslot (+rtcache-entries+))
-                              (= rspan 0) (> rspan slab-size) (<= rstop sbase) (> rstop tex-end)
+                              (= eff-rspan 0) (> eff-rspan slab-size) (<= rstop sbase) (> rstop tex-end)
                               (/= (aref (rtc-depth-p rc) rslot) 0)
                               (/= (aref (rtc-layout rc) rslot) (core:gfx-code texture-layout block-linear)))
                       (return-from texcache-rt-3d-comp-plan (values 0 0 0)))
-                    (let* ((rtile (aref (rtc-tile-mode rc) rslot))
-                           (rt-bh (logand rtile 15))
-                           (rt-bd (ash rtile -4)))
-                      (declare (type (unsigned-byte 8) rtile rt-bh rt-bd))
-                      (multiple-value-bind (mw mh mfmt) (rtcache-dims rtm)
-                        (declare (type (unsigned-byte 32) mw mh mfmt))
-                        (unless (and (or (and (/= compat0 0) (= mfmt compat0))
-                                         (and (/= compat1 0) (= mfmt compat1)))
-                                     (>= mw blk-w) (>= mh blk-h)
-                                     (or (= rt-bd 0) (and (= gobs-x 1) (= blocks-y 1)))
-                                     (= (core:gfx-bl-level-bh mh rt-bh) lbh)
-                                     (= (ash (+ (* mw bpb) 63) -6) gobs-x))
-                          (return-from texcache-rt-3d-comp-plan (values 0 0 0)))
-                        (setf (aref *texcache-rt-ov-img* matched) rtm
-                              (aref *texcache-rt-ov-sub* matched) sub
-                              (aref *texcache-rt-ov-w* matched) blk-w
-                              (aref *texcache-rt-ov-h* matched) blk-h
-                              (aref *texcache-rt-ov-alias* matched) 2
-                              (aref *texcache-rt-ov-addr* matched) sbase
-                              (aref *texcache-rt-ov-end* matched) rstop)
-                        (setq matched (+ matched 1))))
+                    (multiple-value-bind (mw mh mfmt) (rtcache-dims rtm)
+                      (declare (type (unsigned-byte 32) mw mh mfmt))
+                      (unless (and (or (and (/= compat0 0) (= mfmt compat0))
+                                       (and (/= compat1 0) (= mfmt compat1)))
+                                   (>= mw blk-w) (>= mh blk-h)
+                                   (or (= rt-bd 0) (and (= gobs-x 1) (= blocks-y 1)))
+                                   (= (core:gfx-bl-level-bh mh rt-bh) lbh)
+                                   (= (ash (+ (* mw bpb) 63) -6) gobs-x))
+                        (return-from texcache-rt-3d-comp-plan (values 0 0 0)))
+                      (setf (aref *texcache-rt-ov-img* matched) rtm
+                            (aref *texcache-rt-ov-sub* matched) sub
+                            (aref *texcache-rt-ov-w* matched) blk-w
+                            (aref *texcache-rt-ov-h* matched) blk-h
+                            (aref *texcache-rt-ov-alias* matched) 2
+                            (aref *texcache-rt-ov-addr* matched) sbase
+                            (aref *texcache-rt-ov-end* matched) rstop)
+                      (setq matched (+ matched 1)))
                     (rtcache-touch-slot *rtcache* rslot)
                     (when (rtcache-attached-p gfx rtm nil)
                       (setq any-attached 1))

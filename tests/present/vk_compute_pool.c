@@ -165,6 +165,42 @@ void CTIL_N(main)(void)
 		CTIL_N(host_vkp_image_free)(cwb_tex);
 	}
 
+	/* 5. Live uncompressed 2D-RT -> 3D Z-slice overlay: vkp_uncomp_bpp + host_vkp_copy_image_mip (4B RGBA8, 0 VUIDs). */
+	{
+		uint32_t src_rt, src_8b, dst_3d, dst_3d_srgb;
+		CHECK(vkp_uncomp_bpp((uint32_t)VK_FORMAT_R8_UNORM) == 1u);
+		CHECK(vkp_uncomp_bpp((uint32_t)VK_FORMAT_R16_SFLOAT) == 2u);
+		CHECK(vkp_uncomp_bpp((uint32_t)VK_FORMAT_R8G8B8A8_UNORM) == 4u);
+		CHECK(vkp_uncomp_bpp((uint32_t)VK_FORMAT_R8G8B8A8_SRGB) == 4u);
+		CHECK(vkp_uncomp_bpp((uint32_t)VK_FORMAT_B8G8R8A8_UNORM) == 4u);
+		CHECK(vkp_uncomp_bpp((uint32_t)VK_FORMAT_R32_SFLOAT) == 4u);
+		CHECK(vkp_uncomp_bpp((uint32_t)VK_FORMAT_A2B10G10R10_UNORM_PACK32) == 4u);
+		CHECK(vkp_uncomp_bpp((uint32_t)VK_FORMAT_R16G16B16A16_SFLOAT) == 8u);
+		CHECK(vkp_uncomp_bpp((uint32_t)VK_FORMAT_R32G32B32A32_SFLOAT) == 16u);
+		CHECK(vkp_uncomp_bpp((uint32_t)VK_FORMAT_D24_UNORM_S8_UINT) == 0u);
+		CHECK(vkp_uncomp_bpp((uint32_t)VK_FORMAT_BC1_RGBA_UNORM_BLOCK) == 0u);
+
+		src_rt = CTIL_N(host_vkp_image_layers)(16u, 16u, (uint32_t)VK_FORMAT_R8G8B8A8_UNORM, 1u);
+		src_8b = CTIL_N(host_vkp_image_layers)(16u, 16u, (uint32_t)VK_FORMAT_R16G16B16A16_SFLOAT, 1u);
+		dst_3d = CTIL_N(host_vkp_texture)(16u, 16u, 4u, 1u, 1u, (uint32_t)VK_FORMAT_R8G8B8A8_UNORM, 2u);
+		dst_3d_srgb = CTIL_N(host_vkp_texture)(16u, 16u, 4u, 1u, 1u, (uint32_t)VK_FORMAT_R8G8B8A8_SRGB, 2u);
+		CHECK(src_rt != 0u && src_8b != 0u && dst_3d != 0u && dst_3d_srgb != 0u);
+		CHECK(CTIL_N(host_vkp_frame_begin)() != 0u);
+		CTIL_N(host_vkp_image_use)(src_rt, 1u);
+		CTIL_N(host_vkp_image_use)(src_8b, 1u);
+		/* Positive: 4B RGBA8_UNORM 2D RT -> Z-slice 2 of 3D RGBA8_UNORM and Z-slice 1 of 3D RGBA8_SRGB. */
+		CHECK(CTIL_N(host_vkp_copy_image_mip)(dst_3d, (2u << 8) | 0u, src_rt, 16u, 16u) == 1u);
+		CHECK(CTIL_N(host_vkp_copy_image_mip)(dst_3d_srgb, (1u << 8) | 0u, src_rt, 16u, 16u) == 1u);
+		/* Negative gates: out-of-range Z slice and mismatched bpp (8B -> 4B). */
+		CHECK(CTIL_N(host_vkp_copy_image_mip)(dst_3d, (4u << 8) | 0u, src_rt, 16u, 16u) == 0u);
+		CHECK(CTIL_N(host_vkp_copy_image_mip)(dst_3d, (0u << 8) | 0u, src_8b, 16u, 16u) == 0u);
+		CHECK(CTIL_N(host_vkp_frame_end)(0) >= 0);
+		CTIL_N(host_vkp_image_free)(dst_3d_srgb);
+		CTIL_N(host_vkp_image_free)(dst_3d);
+		CTIL_N(host_vkp_image_free)(src_8b);
+		CTIL_N(host_vkp_image_free)(src_rt);
+	}
+
 	vkp_wait_slot_submit(0);
 	vkp_wait_slot_submit(1);
 	device_wait_idle();

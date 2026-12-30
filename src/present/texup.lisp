@@ -591,8 +591,8 @@
 
 (defun present-tex-rt-3d-comp-overlay (p gfx taddr code w h d levels bw bh bpb bl-bh bl-bd
                                        layout tile-key pitch total-bytes host-vkf look-gen)
-  "Compose a block-compressed 3D Vulkan texture's Z slices from active block-sized 2D render targets
-   (RG32UI/RGBA16UI 8B/block or RGBA32UI 16B/block) -> (values 1 image) or (values 0 0)."
+  "Compose a 3D Vulkan texture's Z slices from active 2D render targets — both uncompressed (bw=1, bh=1,
+   bpb in {1,2,4,8,16}) and block-compressed (RG32UI/RGBA16UI 8B/block or RGBA32UI 16B/block) -> (values 1 image) or (values 0 0)."
   (declare (type present p) (type gfx gfx) (type u64 taddr total-bytes look-gen)
            (type u32 code w h d levels bw bh bpb bl-bh bl-bd tile-key pitch host-vkf) (type u8 layout))
   (setq *texcache-rt-ov-attached* 0)
@@ -606,11 +606,19 @@
         (let ((dst (texcache-image iv)))
           (declare (type u32 dst))
           (when (/= dst 0)
-            (let ((c0 (if (and (= bw 1) (= bh 1)) host-vkf
-                          (if (= bpb 8) (vk-value VK_FORMAT_R32G32_UINT) (vk-value VK_FORMAT_R32G32B32A32_UINT))))
-                  (c1 (if (and (= bw 1) (= bh 1)) (vk-srgb-format host-vkf)
-                          (if (= bpb 8) (vk-value VK_FORMAT_R16G16B16A16_UINT) 0))))
-              (declare (type u32 c0 c1))
+            (let* ((c0 (if (and (= bw 1) (= bh 1)) host-vkf
+                           (if (= bpb 8) (vk-value VK_FORMAT_R32G32_UINT) (vk-value VK_FORMAT_R32G32B32A32_UINT))))
+                   (srgb-alt (if (and (= bw 1) (= bh 1)) (vk-srgb-format host-vkf) 0))
+                   (c1 (if (and (= bw 1) (= bh 1))
+                           (if (/= srgb-alt 0) srgb-alt
+                               (cond ((= host-vkf (vk-value VK_FORMAT_R8G8B8A8_SRGB)) (vk-value VK_FORMAT_R8G8B8A8_UNORM))
+                                     ((= host-vkf (vk-value VK_FORMAT_B8G8R8A8_SRGB)) (vk-value VK_FORMAT_B8G8R8A8_UNORM))
+                                     ((= host-vkf (vk-value VK_FORMAT_A8B8G8R8_SRGB_PACK32)) (vk-value VK_FORMAT_A8B8G8R8_UNORM_PACK32))
+                                     ((= host-vkf (vk-value VK_FORMAT_R8_SRGB)) (vk-value VK_FORMAT_R8_UNORM))
+                                     ((= host-vkf (vk-value VK_FORMAT_R8G8_SRGB)) (vk-value VK_FORMAT_R8G8_UNORM))
+                                     (t 0)))
+                           (if (= bpb 8) (vk-value VK_FORMAT_R16G16B16A16_UINT) 0))))
+              (declare (type u32 c0 srgb-alt c1))
               (multiple-value-bind (n gh any-attached)
                   (texcache-rt-3d-comp-plan iv gfx taddr host-vkf w h d levels bw bh bpb bl-bh bl-bd
                                             total-bytes look-gen c0 c1)

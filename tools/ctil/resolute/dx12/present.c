@@ -4904,7 +4904,7 @@ uint32_t CTIL_N(host_dx12p_copy_image_mip)(uint32_t dst_image, uint32_t dst_leve
 		CTIL_N(dx12_cmd_unlock)();
 		return 1u;
 	}
-	if (dst->d > 1u && !src->is_depth && !dst->is_depth) {
+	if (dst->d > 1u && !src->is_depth && !dst->is_depth && !dx12p_block_fmt_info(dst->fmt, &dbw, &dbh, &dbpb)) {
 		uint32_t dd = (dst->d >> lv) ? (dst->d >> lv) : 1u;
 		DXGI_FORMAT sf = dxgi_typeless_family(src->fmt);
 		int color_alias = sf != DXGI_FORMAT_UNKNOWN && sf == dxgi_typeless_family(dst->fmt);

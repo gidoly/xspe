@@ -7407,15 +7407,23 @@ static int vkp_block_fmt_info(uint32_t fmt, uint32_t *bw, uint32_t *bh, uint32_t
 
 static uint32_t vkp_uncomp_bpp(uint32_t fmt)
 {
-	switch (fmt) {
-	case 101u: case 102u: case 103u:            /* R32G32 UINT/SINT/SFLOAT */
-	case 91u: case 92u: case 95u: case 96u: case 97u: /* R16G16B16A16 UNORM/SNORM/UINT/SINT/SFLOAT */
+	/* Uncompressed Vulkan color formats only (depth/stencil 124..130 and compressed 131+ return 0). */
+	if (fmt >= 9u && fmt <= 15u) return 1u;             /* R8 UNORM..SRGB */
+	if ((fmt >= 4u && fmt <= 8u) ||                     /* R4G4B4A4/B4G4R4A4/R5G6B5/B5G6R5/R5G5B5A1 */
+	    (fmt >= 16u && fmt <= 22u) ||                   /* R8G8 UNORM..SRGB */
+	    (fmt >= 70u && fmt <= 76u))                     /* R16 UNORM..SFLOAT */
+		return 2u;
+	if ((fmt >= 37u && fmt <= 69u) ||                   /* R8G8B8A8/B8G8R8A8/A8B8G8R8/A2R10G10B10/A2B10G10R10 */
+	    (fmt >= 77u && fmt <= 83u) ||                   /* R16G16 UNORM..SFLOAT */
+	    (fmt >= 98u && fmt <= 100u) ||                  /* R32 UINT/SINT/SFLOAT */
+	    fmt == 122u || fmt == 123u)                     /* B10G11R11_UFLOAT / E5B9G9R9_UFLOAT */
+		return 4u;
+	if ((fmt >= 91u && fmt <= 97u) ||                   /* R16G16B16A16 UNORM..SFLOAT */
+	    (fmt >= 101u && fmt <= 103u))                   /* R32G32 UINT/SINT/SFLOAT */
 		return 8u;
-	case 107u: case 108u: case 109u:            /* R32G32B32A32 UINT/SINT/SFLOAT */
+	if (fmt >= 107u && fmt <= 109u)                     /* R32G32B32A32 UINT/SINT/SFLOAT */
 		return 16u;
-	default:
-		return 0u;
-	}
+	return 0u;
 }
 
 uint32_t CTIL_N(host_vkp_image_geom)(uint32_t image, uint32_t *out)

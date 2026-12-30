@@ -323,8 +323,8 @@
 
 (defun present-dx12gfx-rt-3d-comp-overlay (p gfx gva code w h d levels bw bh bpb bl-bh bl-bd
                                            layout key pitch size host-dxf look-gen)
-  "Compose a block-compressed 3D DX12 texture's Z slices from active block-sized 2D render targets
-   (RG32UI/RGBA16UI 8B/block or RGBA32UI 16B/block) -> image or 0."
+  "Compose a 3D DX12 texture's Z slices from active 2D render targets — both uncompressed (bw=1, bh=1,
+   bpb in {1,2,4,8,16}) and block-compressed (RG32UI/RGBA16UI 8B/block or RGBA32UI 16B/block) -> image or 0."
   (declare (type present p) (type gfx gfx) (type u64 gva size look-gen)
            (type u32 code w h d levels bw bh bpb bl-bh bl-bd key pitch host-dxf) (type u8 layout))
   (setq *texcache-rt-ov-attached* 0)
@@ -338,11 +338,17 @@
         (let ((dst (texcache-image iv)))
           (declare (type u32 dst))
           (when (/= dst 0)
-            (let ((c0 (if (and (= bw 1) (= bh 1)) host-dxf
-                          (if (= bpb 8) (dx12-value "DXGI_FORMAT_R32G32_UINT") (dx12-value "DXGI_FORMAT_R32G32B32A32_UINT"))))
-                  (c1 (if (and (= bw 1) (= bh 1)) (dx12-srgb-format host-dxf)
-                          (if (= bpb 8) (dx12-value "DXGI_FORMAT_R16G16B16A16_UINT") 0))))
-              (declare (type u32 c0 c1))
+            (let* ((c0 (if (and (= bw 1) (= bh 1)) host-dxf
+                           (if (= bpb 8) (dx12-value "DXGI_FORMAT_R32G32_UINT") (dx12-value "DXGI_FORMAT_R32G32B32A32_UINT"))))
+                   (srgb-alt (if (and (= bw 1) (= bh 1)) (dx12-srgb-format host-dxf) 0))
+                   (c1 (if (and (= bw 1) (= bh 1))
+                           (if (/= srgb-alt 0) srgb-alt
+                               (cond ((= host-dxf (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM_SRGB")) (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM"))
+                                     ((= host-dxf (dx12-value "DXGI_FORMAT_B8G8R8A8_UNORM_SRGB")) (dx12-value "DXGI_FORMAT_B8G8R8A8_UNORM"))
+                                     ((= host-dxf (dx12-value "DXGI_FORMAT_B8G8R8X8_UNORM_SRGB")) (dx12-value "DXGI_FORMAT_B8G8R8X8_UNORM"))
+                                     (t 0)))
+                           (if (= bpb 8) (dx12-value "DXGI_FORMAT_R16G16B16A16_UINT") 0))))
+              (declare (type u32 c0 srgb-alt c1))
               (multiple-value-bind (n gh any-attached)
                   (texcache-rt-3d-comp-plan iv gfx gva host-dxf w h d levels bw bh bpb bl-bh bl-bd
                                             size look-gen c0 c1)
