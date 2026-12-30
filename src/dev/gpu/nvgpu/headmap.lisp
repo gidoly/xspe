@@ -92,3 +92,31 @@
                             for (nil lo) = (mx-tex-find kind f)
                             collect `(setf (aref ,words ,(floor lo 32))
                                            (logior (aref ,words ,(floor lo 32)) (wrap 32 (ash ,form ,(mod lo 32))))))))))
+
+(defun mx-tic-canon-type (ty)
+  "Canonicalize FORCE_FP16 data types to their plain SNORM/UNORM equivalents."
+  (declare (type (unsigned-byte 32) ty))
+  (cond ((= ty (mxtv :tic-bl r-data-type num-snorm-force-fp16)) (mxtv :tic-bl r-data-type num-snorm))
+        ((= ty (mxtv :tic-bl r-data-type num-unorm-force-fp16)) (mxtv :tic-bl r-data-type num-unorm))
+        (t ty)))
+
+(defun mx-tic-int-p (ty)
+  "is the data type TY one of the integers?"
+  (declare (type (unsigned-byte 32) ty))
+  (or (= ty (mxtv :tic-bl r-data-type num-uint)) (= ty (mxtv :tic-bl r-data-type num-sint))))
+
+(defun mx-tic-srgb-mask (comps rt)
+  "the channels (1 r, 2 g, 4 b) of COMPONENTS and R_DATA_TYPE that the texture unit turns from sRGB into linear light. It
+   has the switch in every header, and it works for UNORM colours of 8 bits a channel at most, BC1 to BC3 and BC7: every
+   other plain format, BC4 to BC6H and E5B9G9R9 stay as they are, and so does the second channel of G8R8 (seen on a GTX
+   1050 and a GTX 1060, nvrm_nxcard3d_hw). ASTC and ETC2, which those cards lack, have sRGB forms of their own in NVN and
+   deko3d"
+  (declare (type (unsigned-byte 32) comps rt))
+  (macrolet ((one-of (&rest names) `(or ,@(loop for n in names collect `(= comps (mxtv :tic-bl components ,n))))))
+    (if (or (one-of sizes-dxt1 sizes-dxt23 sizes-dxt45 sizes-bc7u sizes-etc2-rgb sizes-etc2-rgb-pta sizes-etc2-rgba)
+        (<= (mxtv :tic-bl components sizes-astc-2d-4x4) comps (mxtv :tic-bl components sizes-astc-2d-10x6))
+        (and (= (mx-tic-canon-type rt) (mxtv :tic-bl r-data-type num-unorm))
+             (one-of sizes-a8b8g8r8 sizes-x8b8g8r8 sizes-a4b4g4r4 sizes-a5b5g5r1 sizes-a1b5g5r5 sizes-b5g6r5 sizes-b6g5r5 sizes-g8r8 sizes-r8
+                     sizes-g4r4)))
+        (if (one-of sizes-g8r8) 1 7)
+        0)))

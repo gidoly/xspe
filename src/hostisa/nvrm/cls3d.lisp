@@ -187,6 +187,30 @@ integer; or a u32 form, of which the field takes its low bits."
     `(defun ,name (code) (declare (type u32 code))
        (case code ,@(loop for (hw . codes) in (sort by-key #'< :key #'first) collect `(,(sort (copy-list codes) #'<) ,hw)) (otherwise 0)))))
 
+(defmacro define-nvrm-3d-texture-key (name)
+  "Define (NAME code) mapping guest texfmts to Pascal/Maxwell TIC format key (declarative via dev.gpu.nvgpu)."
+  `(dev.gpu.nvgpu::define-mx-texture-key ,name))
+
+(defun nvrm-3d-texture-refusal (gfx u key va)
+  "Refusal code (0 = ok) for texture unit U of GFX at card GPU VA with TIC format KEY."
+  (declare (type gfx gfx) (type u32 u key) (type u64 va))
+  (dev.gpu.nvgpu::mx-texture-refusal gfx u key va))
+
+(defun nvrm-3d-texture-head (gfx u key va words)
+  "Encode 8-word TIC descriptor for texture unit U of GFX at VA into WORDS -> 0 or refusal."
+  (declare (type gfx gfx) (type u32 u key) (type u64 va) (type (simple-array u32 (8)) words))
+  (dev.gpu.nvgpu::mx-texture-head gfx u key va words))
+
+(defun nvrm-3d-sampler-refusal (gfx u)
+  "Refusal code (0 = ok) for sampler unit U of GFX."
+  (declare (type gfx gfx) (type u32 u))
+  (dev.gpu.nvgpu::mx-sampler-refusal gfx u))
+
+(defun nvrm-3d-sampler-head (gfx u words)
+  "Encode 8-word TSC descriptor for sampler unit U of GFX into WORDS -> 0 or refusal."
+  (declare (type gfx gfx) (type u32 u) (type (simple-array u32 (8)) words))
+  (dev.gpu.nvgpu::mx-sampler-head gfx u words))
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun nvrm-3d-sph-scalar (kind field)
     "(word width bit-in-word) of scalar SPH FIELD in KIND (:vtg, :ps, or :common checked equal in both)."

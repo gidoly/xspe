@@ -62,7 +62,7 @@ set_tests_properties(nvrm_after3d_hw PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: "
 # a Switch's draws by the card, with the guest's own programs, and by the processor (nxcard3d.lisp): one picture
 set(nvrm_nxcard ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53}
     ${XSPE_PRESENT_SW} ${PROJECT_SOURCE_DIR}/src/sys/nx/swshow.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/raster.lisp ${XSPE_HOSTISA_NVRM}
-    ${nvgpu_s}/texture3d.lisp ${PROJECT_SOURCE_DIR}/src/isa/nvsass/gen/sidl-sm61.lisp ${PROJECT_SOURCE_DIR}/src/present/nv3d.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/nvsass/gen/sidl-sm61.lisp ${PROJECT_SOURCE_DIR}/src/present/nv3d.lisp
     ${nvrm_t}/draw3d.lisp ${nvrm_t}/nxprog3d.lisp ${nvrm_t}/nxcard3d.lisp ${nvrm_t}/nxtex3d.lisp)
 list(REMOVE_DUPLICATES nvrm_nxcard)
 add_test(NAME nvrm_nxcard3d_hw

@@ -90,7 +90,7 @@
                                                     (core::texfmt-fields h)))
                                  hosts)))
       (loop for g in core::*texfmts*
-            for own = (and (not (core::tf-host g)) (find (core::tf-code g) *mx-gfx-texfmts* :key #'first))
+            for own = (and (boundp '*mx-gfx-texfmts*) (not (core::tf-host g)) (find (core::tf-code g) *mx-gfx-texfmts* :key #'first))
             for plan = (cond ((core::tf-host g) nil)
                              ;; a console's own texture format is itself, and its channels are the header's own
                              ((and own (eq (second own) :texture))

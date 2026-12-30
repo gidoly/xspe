@@ -146,36 +146,6 @@
     (unless v (error "the QMD field ~A has no value ~A" name value))
     (second v)))
 
-;; the fields of the texture header (TIC) and the sampler (TSC), as tools/isagen/mx.lisp --tex writes them (gen/tex.lisp):
-;; KIND (:tic-bl, :tic-pitch, :tic-1d, :tsc) and NAME -> (hi lo () (value n)...), bits of the descriptor's 8 words
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *mx-tex-fields* (make-hash-table :test 'equal))
-  (defun mx-tex-find (kind name)
-    (or (gethash (list (symbol-name kind) (symbol-name name)) *mx-tex-fields*)
-        (error "the ~A descriptor has no field ~A (gen/tex.lisp)" kind name)))
-  (defun mx-tex-header-values (name)
-    "the ((value n) ...) of field NAME of the block linear texture header"
-    (cdddr (mx-tex-find :tic-bl name))))
-
-(defmacro define-mx-tex (kind header prefix &rest fields)
-  "a texture header's or the sampler's fields, as tools/isagen/mx.lisp --tex writes them from NVIDIA's header (gen/tex.lisp)"
-  (declare (ignore header prefix))
-  `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (dolist (f ',fields) (setf (gethash (list ,(symbol-name kind) (symbol-name (first f))) *mx-tex-fields*) (rest f)))))
-
-(defmacro mxt (kind words name)
-  "field NAME of a descriptor of KIND in WORDS, a (simple-array (unsigned-byte 32) (8))"
-  (destructuring-bind (hi lo strides &rest values) (mx-tex-find kind name)
-    (declare (ignore strides values))
-    `(ldb (byte ,(+ 1 (- hi lo)) ,(mod lo 32)) (aref ,words ,(floor lo 32)))))
-
-(defmacro mxtv (kind name value)
-  "the value VALUE of the field NAME of a descriptor of KIND"
-  (let ((v (find (symbol-name value) (cdddr (mx-tex-find kind name)) :key (lambda (x) (symbol-name (first x)))
-                 :test #'string=)))
-    (unless v (error "the ~A field ~A has no value ~A" kind name value))
-    (second v)))
-
 ;; a register of channel CH by its method's name: (reg-3d ch load-constant-buffer-offset), (reg-3d ch
 ;; set-color-target-format rt); places for SETF
 (defmacro reg-3d (ch name &rest idx) `(mx-r3d ,ch (mxr :3d ,name ,@idx)))

@@ -51,9 +51,15 @@ set(XSPE_NVGPU_HOST_CLASSES
     ${xspe_nvhost_src}/dev/gpu/nvgpu/package.lisp
     ${xspe_nvhost_src}/dev/gpu/nvgpu/errata.lisp
     ${xspe_nvhost_src}/dev/gpu/nvgpu/mxcls.lisp
+    ${xspe_nvhost_src}/dev/gpu/nvgpu/fmtdef.lisp
+    ${xspe_nvhost_src}/dev/gpu/nvgpu/gen/formats.lisp
+    ${xspe_nvhost_src}/dev/gpu/nvgpu/format.lisp
     ${xspe_nvhost_src}/dev/gpu/nvgpu/gen/sph.lisp
+    ${xspe_nvhost_src}/dev/gpu/nvgpu/gen/tex.lisp
     ${xspe_nvhost_b197}
     ${xspe_nvhost_c797}
     ${xspe_nvhost_src}/dev/gpu/nvgpu/fmtname.lisp
     ${xspe_nvhost_src}/dev/gpu/nvgpu/state3d.lisp
-    ${xspe_nvhost_src}/dev/gpu/nvgpu/input3d.lisp)
+    ${xspe_nvhost_src}/dev/gpu/nvgpu/headmap.lisp
+    ${xspe_nvhost_src}/dev/gpu/nvgpu/input3d.lisp
+    ${xspe_nvhost_src}/dev/gpu/nvgpu/texture3d.lisp)
