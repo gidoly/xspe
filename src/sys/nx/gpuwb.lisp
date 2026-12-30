@@ -1614,6 +1614,17 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
         (logand sz64 #xFFFFFFFF)
         0)))
 
+(defun mx-rtwb-unpadded-p (w h bpp wb bh linear-p)
+  "Non-nil when every byte in 0..dst-bytes-1 of an RT writeback is an active pixel (no pitch or block-linear padding)."
+  (declare (type (unsigned-byte 32) w h bpp wb bh linear-p))
+  (let ((row-bytes (* (the (unsigned-byte 64) w) (the (unsigned-byte 64) bpp))))
+    (declare (type (unsigned-byte 64) row-bytes))
+    (if (= linear-p 1)
+        (= (the (unsigned-byte 64) wb) row-bytes)
+        (and (= (logand row-bytes 63) 0)
+             (= (the (unsigned-byte 64) wb) row-bytes)
+             (= (logand h (- (ash 8 (logand bh 7)) 1)) 0)))))
+
 (defmacro mx-wb-copy-contiguous-to-wmem (gva dst-bytes wb-to-wmem-fn)
   "Copy DST-BYTES from readback buffer offset 0 into guest virtual address GVA via contiguous GMMU page runs."
   `(let ((va ,gva)

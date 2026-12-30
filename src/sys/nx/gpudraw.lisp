@@ -696,7 +696,8 @@
     :read8-fn isel:mxgfx-read8 :read16-fn isel:mxgfx-read16
     :read32-fn isel:mxgfx-read32 :read64-fn isel:mxgfx-read64
     :bswap-fn isel:mxgfx-bswap-copy :stencil-read8-fn mx-gmmu-read8
-    :stencil-slice-fn mx-vk-put-stencil-slice))
+    :stencil-slice-fn mx-vk-put-stencil-slice
+    :t239 (mx-model-case (:ga10f 1) (t 0))))
 
 (defun mx-vk-texture-at (p ch u handle corner &optional (raw-p 0))
   "texture and sampler unit U of *MX-GFX* from HANDLE through channel CH's pools; when CORNER is 1, a sub-rect
@@ -1000,6 +1001,7 @@
                                    (the (unsigned-byte 64) (mx-bl-size wb h 1 bh 0))))
                  (rtwb-flags (logior (if d32f 1 0) (mx-model-case (:ga10f 2) (t 0))))
                  (gpu-ok (if (and (= bd 0) (/= rtwb-mode #xFFFFFFFF) (> d-hbpp 0)
+                                  (mx-rtwb-unpadded-p w h bpp wb bh linear-p)
                                   (> rtwb-bytes64 0) (<= rtwb-bytes64 #x7FFFFFFF)
                                   (= (logand rtwb-bytes64 3) 0))
                              (present:present-gpu-rtwb p img w h d-hbpp s-hbpp wb rtwb-bh (* w bpp)
@@ -1138,6 +1140,7 @@
                                    (the (unsigned-byte 64) (mx-bl-size wb h 1 bh 0))))
                  (rtwb-flags (mx-model-case (:ga10f 2) (t 0)))
                  (gpu-ok (if (and (= bd 0) (/= rtwb-mode #xFFFFFFFF)
+                                  (mx-rtwb-unpadded-p w h bpp wb bh linear-p)
                                   (> rtwb-bytes64 0) (<= rtwb-bytes64 #x7FFFFFFF)
                                   (= (logand rtwb-bytes64 3) 0))
                              (present:present-gpu-rtwb p img w h host-bpp 0 wb rtwb-bh (* w bpp)

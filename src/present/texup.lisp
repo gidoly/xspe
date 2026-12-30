@@ -820,7 +820,8 @@
       wb rows full-rows bl bh bd pitch srgb-astc st-off has-ds-stencil
       can-flush gather-slice gather-band band-gy0 band-ngobs &optional (slot '(+texcache-entries+)))
      &key offset-fn detile-fn stage-band-fn stage-slice-fn
-          read8-fn read16-fn read32-fn read64-fn bswap-fn stencil-read8-fn stencil-slice-fn)
+          read8-fn read16-fn read32-fn read64-fn bswap-fn stencil-read8-fn stencil-slice-fn
+          (t239 0))
   "Generic Vulkan texture sub-region upload body parameterized by guest tiling and memory-read callbacks."
   `(block present-upload-region
      (multiple-value-bind (at hdr-bytes lin-words)
@@ -838,11 +839,12 @@
             (let* ((tr-mode (cond ((and (= ,tx-mode 4) (= ,bpp 4) (= ,host-bpp 4)) +texrepack-bswap32+)
                                   ((and (= ,tx-mode 2) (= ,bpp 2) (= ,host-bpp 2) (= (logand ,w 1) 0)) +texrepack-bswap16+)
                                   (t #xFFFFFFFF)))
-                   (tr-dst-off (logand (+ 64 (wrap 32 ,reg-size) 15) (lognot 15)))
+                   (tr-src-bytes (wrap 32 (if (= ,bl 1) ,reg-size ,lin-bytes)))
+                   (tr-dst-off (logand (+ 64 tr-src-bytes 15) (lognot 15)))
                    (tr-end (+ (the u64 tr-dst-off) (the u64 ,repack-bytes)))
                    (tr-pw (if (= tr-mode +texrepack-bswap16+) (ash ,w -1) ,w))
                    (tr-done 0))
-              (declare (type u32 tr-mode tr-dst-off tr-pw) (type u64 tr-end) (type u8 tr-done))
+              (declare (type u32 tr-mode tr-src-bytes tr-dst-off tr-pw) (type u64 tr-end) (type u8 tr-done))
               (when (and (/= tr-mode #xFFFFFFFF) (= ,gather-band 0) (= ,gather-slice 0)
                          (= ,z-base 0) (/= *texrepackgrv-pipe* 0)
                          (<= tr-end (the u64 (present-detile-window))))
@@ -850,12 +852,13 @@
                   (declare (type u32 tr-at))
                   (unless (or (= tr-at #xFFFFFFFF) (= (pr-cb ,p) 0))
                     (if (= ,bl 1)
-                        (present-guest-put (+ tr-at 64) ,gva (wrap 32 ,reg-size))
+                        (present-guest-put (+ tr-at 64) ,gva tr-src-bytes)
                         (present-vk-tex-pitch-stage ,gva tr-at 64 ,wb ,pitch ,rows ,d-slice 0 ,lin-bytes))
-                    (when (/= (present-gpu-texrepack ,p tr-at (wrap 32 (if (= ,bl 1) ,reg-size ,lin-bytes))
-                                                     tr-dst-off ,w ,h ,d-slice (if (= ,bl 1) ,wb ,wb) ,full-rows
+                    (when (/= (present-gpu-texrepack ,p tr-at tr-src-bytes
+                                                     tr-dst-off ,w ,h ,d-slice ,wb
+                                                     (if (= ,bl 1) ,full-rows ,rows)
                                                      (if (= ,bl 1) ,bh 255) (if (= ,bl 1) ,bd 0)
-                                                     tr-mode 0 tr-pw) 0)
+                                                     tr-mode (logand ,t239 1) tr-pw) 0)
                       (setf (pr-upload ,p) (+ tr-at (wrap 32 tr-end)))
                       (setq dst (+ tr-at tr-dst-off)
                             tr-done 1)))))
@@ -943,10 +946,10 @@
                          (present-guest-put (+ st-at 64) ,gva st-src-bytes)
                          (present-vk-tex-pitch-stage ,gva st-at 64 ,wb ,pitch ,rows ,d-slice 0 ,lin-bytes))
                      (when (/= (present-gpu-texrepack ,p st-at st-src-bytes st-dst-off
-                                                      ,w ,h ,d-slice ,wb ,full-rows
+                                                      ,w ,h ,d-slice ,wb (if (= ,bl 1) ,full-rows ,rows)
                                                       (if (= ,bl 1) ,bh 255) (if (= ,bl 1) ,bd 0)
                                                       (if (= ,bpp 4) +texrepack-stencil4+ +texrepack-stencil8+)
-                                                      (ash (logand ,st-off 15) 8)
+                                                      (logior (logand ,t239 1) (ash (logand ,st-off 15) 8))
                                                       (ash ,w -2)) 0)
                        (setf (pr-upload ,p) (+ st-at (wrap 32 st-end)))
                        (host-vkp-texture-copy-box img ,level ,layer 0 ,y-base ,z-base ,w ,h ,d-slice

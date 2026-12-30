@@ -180,8 +180,6 @@
   "Return the last grvdxil emitted DXBC byte length."
   isel:*gd-bytes*)
 
-(defconstant +dx12-detile-window+ #x1000000
-  "16 MiB minimum DX12 UAV detile scratch floor guaranteed by present_dx_limits (detile_bytes)")
 (defconstant +dx12-texdec-buf-bytes+ #x4000000
   "64 MiB minimum DX12 UAV codec LUT + scratch floor guaranteed by present_dx_limits (texdec_bytes)")
 
@@ -1195,6 +1193,10 @@
   (when (or (= (pr-open p) 0) (= img 0) (= w 0) (= h 0) (= d-hbpp 0) (= dst-bytes 0)
             (/= (logand dst-bytes 3) 0)
             (> dst-bytes *gfx-writeback-limit*))
+    (return-from present-gpu-rtwb 0))
+  ;; When pending compute writebacks exist, defer to the standard readback path so we never
+  ;; prematurely flush gfx-win-wb over guest RAM or collide with P.wb_staging during present-flush.
+  (when (> (gfx-win-wb-count) 0)
     (return-from present-gpu-rtwb 0))
   ;; Flush and drain any active command list / pending writeback on the Lisp side first.
   (when (/= (pr-cmd p) 0)

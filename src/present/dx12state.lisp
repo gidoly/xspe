@@ -4,6 +4,8 @@
 (in-package :present)
 
 (defconstant +dx12p-pic-max-pixels+ 4194304) ; up to 16 MiB RGBA8 display/picture upload (covers 1080p)
+(defconstant +dx12-detile-window+ #x1000000
+  "16 MiB persistent GPU UAV scratch window in tools/ctil/resolute/dx12/present.c (DX12P_DETILE_BYTES)")
 (defmacro +dx12p-max-shaders+ () 1024)
 (defmacro +dx12p-max-cs-psos+ () 256)
 

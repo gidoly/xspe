@@ -4522,9 +4522,9 @@ uint32_t CTIL_N(host_dx12p_detile_ssbo_to_tex)(uint64_t pso, uint32_t hdr_up_off
 {
 	struct dx12p_target *t;
 	DXGI_FORMAT copy_fmt;
-	uint32_t d, bw = 1, bh = 1, bbytes = 4, row_blocks, row_count, src_row_bytes, dst_row_pitch, total_bytes;
+	uint32_t d, bw = 1, bh = 1, bbytes = 4, row_blocks, row_count, src_row_bytes, dst_row_pitch;
 	uint32_t fp_w, fp_h;
-	uint64_t src_total;
+	uint64_t src_total, total_bytes;
 	D3D12_RESOURCE_BARRIER uav_b;
 	D3D12_TEXTURE_COPY_LOCATION dst, src;
 	if (!P.open || !pso || !P.detile_buf || !P.detile_rs || !P.upload_buf || !P.ssbo_buf ||
@@ -4571,8 +4571,8 @@ uint32_t CTIL_N(host_dx12p_detile_ssbo_to_tex)(uint64_t pso, uint32_t hdr_up_off
 	row_count = (height + bh - 1u) / bh;
 	src_row_bytes = row_blocks * bbytes;
 	dst_row_pitch = (src_row_bytes + 255u) & ~255u;
-	total_bytes = dst_row_pitch * row_count * d;
-	if ((uint64_t)dst_byte_off + (uint64_t)total_bytes > DX12P_DETILE_BYTES)
+	total_bytes = (uint64_t)dst_row_pitch * (uint64_t)row_count * (uint64_t)d;
+	if ((uint64_t)dst_byte_off + total_bytes > DX12P_DETILE_BYTES)
 		return 0;
 	fp_w = (bw > 1u) ? (row_blocks * bw) : width;
 	fp_h = (bh > 1u) ? (row_count * bh) : height;
