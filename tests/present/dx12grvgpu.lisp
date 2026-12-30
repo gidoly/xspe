@@ -183,6 +183,12 @@
                 (present-target-free u3)
                 (present-target-free u2)
                 (present-target-free u1)))
+            ;; Verify typeless-backed BGRA8_UNORM_SRGB target creates explicit RTV/SRV descs with 0 D3D12 debug errors.
+            (let ((bgra-srgb (present-target 16 16 (dx12-value "DXGI_FORMAT_B8G8R8A8_UNORM_SRGB"))))
+              (declare (type u32 bgra-srgb))
+              (when (or (= bgra-srgb 0) (/= (present-debug-errors) 0))
+                (host-write-string "FAIL: bgra8_srgb typeless target/debug mismatch") (host-newline))
+              (when (/= bgra-srgb 0) (present-target-free bgra-srgb)))
             (present-target-free img)
             (present-close)
             (when (or (/= end-rc 0) (/= errs 0) (/= bg #x000000FF) (/= tri #x00FF00FF))

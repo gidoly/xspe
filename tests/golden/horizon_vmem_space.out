@@ -261,6 +261,7 @@ the peak values, the same: 1108000 1 0
 GetSystemTick twice: the second not less: T
 Break with bit 31: the process goes on: 0
 nx: svcBreak, reason 00000000, info 0007FFE100, 16 bytes
+nx:   thread 80, pc FFFFFFFFFFFFFFFC (none), lr 0000000000 (none)
 nx:   info: an assert's text
 Break with reason 0: the process ends: 1
 nx: ReturnFromException 0000CAFE with no exception handler: the process ends

@@ -2999,43 +2999,36 @@ static uint32_t dx12p_register_image_slot(uint32_t idx, ID3D12Resource *res, uin
 	t->is_depth = depth;
 
 	if (depth) {
-		D3D12_DEPTH_STENCIL_VIEW_DESC dsv;
-		D3D12_SHADER_RESOURCE_VIEW_DESC srv;
-		memset(&dsv, 0, sizeof dsv);
-		dsv.Format = fmt;
-		dsv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+		D3D12_DEPTH_STENCIL_VIEW_DESC dsv = { .Format = fmt, .ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D };
+		D3D12_SHADER_RESOURCE_VIEW_DESC srv = { .Format = srv_format_for_depth(fmt), .ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D,
+			.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, .Texture2D = { .MipLevels = 1 } };
 		ID3D12Device_CreateDepthStencilView(P.dev, res, &dsv, heap_cpu_at(P.dsv_heap, P.dsv_inc, idx));
-		t->has_dsv = 1;
-		memset(&srv, 0, sizeof srv);
-		srv.Format = srv_format_for_depth(fmt);
-		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-		srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-		srv.Texture2D.MipLevels = 1;
 		ID3D12Device_CreateShaderResourceView(P.dev, res, &srv, heap_cpu_at(P.srv_heap, P.srv_inc, idx));
 		ID3D12Device_CreateShaderResourceView(P.dev, res, &srv, heap_cpu_at(P.srv_cpu_heap, P.srv_inc, idx));
-		t->has_srv = 1;
-	} else if (fmt == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB) {
-		D3D12_RENDER_TARGET_VIEW_DESC rtv;
-		D3D12_SHADER_RESOURCE_VIEW_DESC srv;
-		memset(&rtv, 0, sizeof rtv);
-		rtv.Format = fmt;
-		rtv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
-		ID3D12Device_CreateRenderTargetView(P.dev, res, &rtv, heap_cpu_at(P.rtv_heap, P.rtv_inc, idx));
-		t->has_rtv = 1;
-		memset(&srv, 0, sizeof srv);
-		srv.Format = fmt;
-		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-		srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-		srv.Texture2D.MipLevels = 1;
-		ID3D12Device_CreateShaderResourceView(P.dev, res, &srv, heap_cpu_at(P.srv_heap, P.srv_inc, idx));
-		ID3D12Device_CreateShaderResourceView(P.dev, res, &srv, heap_cpu_at(P.srv_cpu_heap, P.srv_inc, idx));
-		t->has_srv = 1;
+		t->has_dsv = 1; t->has_srv = 1;
 	} else {
-		ID3D12Device_CreateRenderTargetView(P.dev, res, NULL, heap_cpu_at(P.rtv_heap, P.rtv_inc, idx));
-		t->has_rtv = 1;
-		ID3D12Device_CreateShaderResourceView(P.dev, res, NULL, heap_cpu_at(P.srv_heap, P.srv_inc, idx));
-		ID3D12Device_CreateShaderResourceView(P.dev, res, NULL, heap_cpu_at(P.srv_cpu_heap, P.srv_inc, idx));
-		t->has_srv = 1;
+		D3D12_RESOURCE_DESC rd = ID3D12Resource_GetDesc(res);
+		D3D12_RENDER_TARGET_VIEW_DESC rtv = { .Format = fmt };
+		D3D12_SHADER_RESOURCE_VIEW_DESC srv = { .Format = fmt, .Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING };
+		UINT mips = rd.MipLevels ? rd.MipLevels : 1u, arr = rd.DepthOrArraySize;
+		if (rd.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D) {
+			rtv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE3D; rtv.Texture3D.WSize = (UINT)-1;
+			srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D; srv.Texture3D.MipLevels = mips;
+		} else if (rd.SampleDesc.Count > 1u) {
+			rtv.ViewDimension = arr > 1u ? D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY : D3D12_RTV_DIMENSION_TEXTURE2DMS;
+			srv.ViewDimension = arr > 1u ? D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY : D3D12_SRV_DIMENSION_TEXTURE2DMS;
+			if (arr > 1u) { rtv.Texture2DMSArray.ArraySize = arr; srv.Texture2DMSArray.ArraySize = arr; }
+		} else if (arr > 1u) {
+			rtv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2DARRAY; rtv.Texture2DArray.ArraySize = arr;
+			srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY; srv.Texture2DArray.MipLevels = mips; srv.Texture2DArray.ArraySize = arr;
+		} else {
+			rtv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
+			srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D; srv.Texture2D.MipLevels = mips;
+		}
+		ID3D12Device_CreateRenderTargetView(P.dev, res, &rtv, heap_cpu_at(P.rtv_heap, P.rtv_inc, idx));
+		ID3D12Device_CreateShaderResourceView(P.dev, res, &srv, heap_cpu_at(P.srv_heap, P.srv_inc, idx));
+		ID3D12Device_CreateShaderResourceView(P.dev, res, &srv, heap_cpu_at(P.srv_cpu_heap, P.srv_inc, idx));
+		t->has_rtv = 1; t->has_srv = 1;
 	}
 	CTIL_N(dx12_poll_debug_messages)("host_dx12p_image_views");
 	return idx + 1u;

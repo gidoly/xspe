@@ -70,5 +70,6 @@ nx: [trace]   lr in none
 nx: [trace]   +00: 20212223 24252627 28292A2B 2C2D2E2F
 nx: [trace]   +10: 30313233 34353637 38393A3B 3C3D3E3F
 nx: svcBreak, reason 00000000, info 0006100FE0, 256 bytes
+nx:   thread 0, pc 0008000100 (none), lr 0008000204 (none)
 nx:   info:  !"#$%&'()*+,-./0123456789:;<=>?
 [exit 0]
