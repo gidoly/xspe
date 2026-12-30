@@ -168,7 +168,52 @@
                                (list (cons '(:rf isel::vreg isa.a64::rd) elt-mul)
                                      (cons '(:trap) elt-trap)))
         (unless (and (= fz #x01000000) (= word #x9FC0) (= dn #x02000000))
-          (error "fp_ftz_dn_fcmp: fmul-advsimd-elt got fz=#x~X word=#x~X dn=#x~X" fz word dn)))))
+          (error "fp_ftz_dn_fcmp: fmul-advsimd-elt got fz=#x~X word=#x~X dn=#x~X" fz word dn))))
+    ;; 14. Review-hardening negative checks:
+    ;; (a) 1-op upper-lane BIT-FIELD / non-zero LDB must NOT pass ftz-unwrap-move-body-ok-p
+    (when (or (ftz-unwrap-move-body-ok-p '(bit-field src 32 32))
+              (ftz-unwrap-move-body-ok-p '(ldb (byte 32 32) src))
+              (not (ftz-unwrap-move-body-ok-p '(wrap 32 src)))
+              (not (ftz-unwrap-move-body-ok-p '(ldb (byte 32 0) src))))
+      (error "fp_ftz_dn_fcmp: ftz-unwrap-move-body-ok-p failed BIT-FIELD/LDB check"))
+    ;; (b) Mixed :leaf + :cmp 2-op DPB :move (movss) into :comb MUST be rejected
+    (let* ((feq (dn-op '(:xmm isa.x86::cmpss.xmm.xmm/m32.imm8) rn rm '(:leaf 0)))
+           (mixed-move (dn-op 'isa.x86::movss.xmm.xmm rn feq))
+           (bad-comb (dn-op 'isa.x86::or.r/m64.r64 mixed-move '(:leaf 1))))
+      (multiple-value-bind (fz word dn)
+          (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp (list (cons '(:slot isel::nzcv 4) bad-comb)))
+        (unless (and (= fz 0) (= word 0) (= dn 0))
+          (error "fp_ftz_dn_fcmp: mixed :leaf+:cmp DPB :move into :comb was not rejected"))))
+    ;; (c) Narrow 32-bit cmp/and on :f64 addsd MUST be rejected
+    (let* ((addsd (dn-op '(:xmm isa.x86::addsd.xmm.xmm/m64) rn rm))
+           (abs64 (dn-op 'isa.x86::and.r/m64.r64 addsd '(:leaf #x7FFFFFFFFFFFFFFF)))
+           (narrow-cmp (dn-op '(:cc isa.x86::cmp.r/m32.r32 isa.x86::seta.r/m8) abs64 '(:leaf #x7FF0000000000000)))
+           (narrow-and (dn-op 'isa.x86::and.r/m32.r32 addsd '(:leaf #x7FFFFFFFFFFFFFFF)))
+           (wide-cmp-narrow-and (dn-op '(:cc isa.x86::cmp.r/m64.r64 isa.x86::seta.r/m8) narrow-and '(:leaf #x7FF0000000000000))))
+      (dolist (pair (list (cons "narrow-cmp-on-f64" narrow-cmp)
+                          (cons "narrow-and-on-f64" wide-cmp-narrow-and)))
+        (multiple-value-bind (fz word dn)
+            (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp
+                                 (list (cons '(:rf isel::vreg isa.a64::rd) addsd)
+                                       (cons '(:trap) (cdr pair))))
+          (unless (and (= fz 0) (= word 0) (= dn 0))
+            (error "fp_ftz_dn_fcmp: ~A was not rejected: fz=#x~X word=#x~X dn=#x~X" (car pair) fz word dn)))))
+    ;; (d) cvttss2si / vcvttss2si (FCVT-TO-INT) with f32 or f64 mag-trap MUST be rejected
+    (let* ((cvtt-tl (or (find-if (lambda (tl) (ftz-body-has-sym-p (getf tl :body) '("FCVT-TO-INT" "IEEE-TO-INT")))
+                                 (isel::x86-scalar-gpr-tiles))
+                        (error "fp_ftz_dn_fcmp: no FCVT-TO-INT tile in x86-scalar-gpr-tiles")))
+           (cvtt (dn-op (getf cvtt-tl :op) rn))
+           (cvtt-trap32 (make-scalar-f32-nan-trap cvtt))
+           (cvtt-trap64 (dn-op '(:cc isa.x86::cmp.r/m64.r64 isa.x86::seta.r/m8)
+                               (dn-op 'isa.x86::and.r/m64.r64 cvtt '(:leaf #x7FFFFFFFFFFFFFFF))
+                               '(:leaf #x7FF0000000000000))))
+      (dolist (tr (list cvtt-trap32 cvtt-trap64))
+        (multiple-value-bind (fz word dn)
+            (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp
+                                 (list (cons '(:rf isel::vreg isa.a64::rd) cvtt)
+                                       (cons '(:trap) tr)))
+          (unless (and (= fz 0) (= word 0) (= dn 0))
+            (error "fp_ftz_dn_fcmp: cvttss2si mag-trap was not rejected: fz=#x~X word=#x~X dn=#x~X" fz word dn))))))
 
   (defparameter *dn-fcmp-plans*
     (let* ((rn '(:leaf (:rf isel::vreg isa.a64::rn)))
