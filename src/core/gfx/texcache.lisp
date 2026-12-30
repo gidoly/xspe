@@ -1212,9 +1212,11 @@
 (defun texcache-rt-3d-comp-plan (iv gfx base host-fmt w h d levels bw bh bpb bl-bh bl-bd total-bytes look-gen compat0 compat1)
   "Side-effect-free validator for 3D texture slice composition from active 2D render targets — both uncompressed
    (bw=1, bh=1, bpb in {1,2,4,8,16}) and block-compressed (bw>1, bh>1, bpb in {8,16}, e.g. RG32UI/RGBA16UI or
-   RGBA32UI rendered a texel per block). Walks block-linear 3D mip/Z slice offsets, matches active 2D RTs whose
-   format is COMPAT0 or COMPAT1 and whose dimensions cover ceil(tw/bw) x ceil(th/bh), and records matched slice
-   copies in *TEXCACHE-RT-OV-* (sub = (logior lv (ash z 8))) -> (values matched gh any-attached), or (values 0 0 0)."
+   RGBA32UI rendered a texel per block), including both contiguous (lbd=0 or 1x1-block XY) and interleaved-Z
+   (lbd>0, gobs-x>1 or blocks-y>1, matching rt-bd=lbd) block-linear 3D layouts. Walks mip/Z slice offsets,
+   matches active 2D RTs whose format is COMPAT0 or COMPAT1 and whose dimensions cover ceil(tw/bw) x ceil(th/bh),
+   and records matched slice copies in *TEXCACHE-RT-OV-* (sub = (logior lv (ash z 8))) -> (values matched gh any-attached),
+   or (values 0 0 0)."
   (declare (type (unsigned-byte 32) iv host-fmt w h d levels bw bh bpb bl-bh bl-bd compat0 compat1)
            (type core:gfx gfx)
            (type (unsigned-byte 64) base total-bytes look-gen))
@@ -1260,17 +1262,21 @@
                              (the (unsigned-byte 64) blocks-y)
                              (the (unsigned-byte 64) block-size)))
                (bd-mask (- (ash 1 lbd) 1))
+               (zslab-size (ash slab-size lbd))
+               (interleaved-p (and (> lbd 0) (or (> gobs-x 1) (> blocks-y 1))))
+               (slice-reach (- zslab-size (* (the (unsigned-byte 64) bd-mask)
+                                             (the (unsigned-byte 64) block-size))))
                (td-pad (logand (+ td bd-mask) (lognot bd-mask)))
                (level-size (* slab-size (the (unsigned-byte 64) td-pad)))
                (lbase (wrap 64 (+ base level-off))))
           (declare (type (unsigned-byte 32) gobs-x blocks-y block-size bd-mask td-pad)
-                   (type (unsigned-byte 64) slab-size level-size lbase))
-          (when (and (/= lbd 0) (or (> gobs-x 1) (> blocks-y 1)))
-            (return-from texcache-rt-3d-comp-plan (values 0 0 0)))
+                   (type (unsigned-byte 64) slab-size zslab-size slice-reach level-size lbase))
           (when (or (= level-size 0) (> level-size (- total-bytes level-off)))
             (return-from texcache-rt-3d-comp-plan (values 0 0 0)))
           (dotimes (z td)
-            (let* ((zoff (* (the (unsigned-byte 64) z) slab-size))
+            (let* ((zoff (+ (* (the (unsigned-byte 64) (ash z (- lbd))) zslab-size)
+                            (* (the (unsigned-byte 64) (logand z bd-mask))
+                               (the (unsigned-byte 64) block-size))))
                    (sbase (wrap 64 (+ lbase zoff)))
                    (rtm (rtcache-at sbase))
                    (sub (logior lv (ash z 8))))
@@ -1283,16 +1289,20 @@
                          (rtile (if (< rslot (+rtcache-entries+)) (aref (rtc-tile-mode rc) rslot) 0))
                          (rt-bh (logand rtile 15))
                          (rt-bd (ash rtile -4))
-                         (eff-rspan (if (and (= gobs-x 1) (= blocks-y 1) (> rt-bd 0)
-                                             (= rspan (ash slab-size rt-bd)))
-                                        slab-size
-                                        rspan))
+                         (eff-rspan (cond (interleaved-p
+                                           (if (and (= rt-bd lbd) (= rspan zslab-size))
+                                               slice-reach
+                                               0))
+                                          ((and (= gobs-x 1) (= blocks-y 1) (> rt-bd 0)
+                                                (= rspan (ash slab-size rt-bd)))
+                                           slab-size)
+                                          (t rspan)))
                          (rstop (wrap 64 (+ sbase eff-rspan))))
                     (declare (type (unsigned-byte 32) rslot)
                              (type (unsigned-byte 8) rtile rt-bh rt-bd)
                              (type (unsigned-byte 64) rspan eff-rspan rstop))
                     (when (or (>= matched 128) (>= rslot (+rtcache-entries+))
-                              (= eff-rspan 0) (> eff-rspan slab-size) (<= rstop sbase) (> rstop tex-end)
+                              (= eff-rspan 0) (> eff-rspan slice-reach) (<= rstop sbase) (> rstop tex-end)
                               (/= (aref (rtc-depth-p rc) rslot) 0)
                               (/= (aref (rtc-layout rc) rslot) (core:gfx-code texture-layout block-linear)))
                       (return-from texcache-rt-3d-comp-plan (values 0 0 0)))
@@ -1301,7 +1311,9 @@
                       (unless (and (or (and (/= compat0 0) (= mfmt compat0))
                                        (and (/= compat1 0) (= mfmt compat1)))
                                    (>= mw blk-w) (>= mh blk-h)
-                                   (or (= rt-bd 0) (and (= gobs-x 1) (= blocks-y 1)))
+                                   (if interleaved-p
+                                       (= rt-bd lbd)
+                                       (or (= rt-bd 0) (and (= gobs-x 1) (= blocks-y 1))))
                                    (= (core:gfx-bl-level-bh mh rt-bh) lbh)
                                    (= (ash (+ (* mw bpb) 63) -6) gobs-x))
                         (return-from texcache-rt-3d-comp-plan (values 0 0 0)))
@@ -1320,7 +1332,7 @@
                     (setq gh (logxor (wrap 64 (* gh #x100000001B3)) (the (unsigned-byte 64) rtm)))
                     (setq gh (logxor (wrap 64 (* gh #x100000001B3)) (rtcache-epoch rtm)))
                     (setq gh (logxor (wrap 64 (* gh #x100000001B3)) (wrap 64 (+ 1 (rtcache-write-gen rtm))))))
-                  (let* ((slen (min slab-size (- tex-end sbase))))
+                  (let* ((slen (min slice-reach (- tex-end sbase))))
                     (declare (type (unsigned-byte 64) slen))
                     (when (or (>= nonrt 128) (= slen 0)
                               (and has-dirty (< dlo (wrap 64 (+ sbase slen))) (< sbase dhi))
