@@ -36,4 +36,7 @@ lop3-r 0xd8: bitwise mux with 0xfff00000: A60000000A200082
 lop3-r 0xca: bitwise mux with 0xfffff: A60000000A200082
 lop3-r 0xb8: bitwise mux with 0xfff00000: A60000000A200082
 lop3-r all immediates (lut 0x96 = a^b^c): B000000E2CB00000
+tex-b mask 7: rd+3 not clobbered: 9000000000000082
+tex-b mask 2: rd+3 not clobbered: 9000000000000082
+tex-b mask 15: rd+3 clobbered: 0000000000000000
 [exit 0]

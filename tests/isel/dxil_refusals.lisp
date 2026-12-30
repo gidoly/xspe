@@ -144,7 +144,7 @@
   :track-handle sm53-dxr-htrack
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::mov-c isa.nvsass::isetp-i isa.nvsass::fadd-r isa.nvsass::f2i-r
-          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::sust isa.nvsass::suatom isa.nvsass::sured isa.nvsass::tex isa.nvsass::tld isa.nvsass::txd isa.nvsass::ast
+          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::sust isa.nvsass::suatom isa.nvsass::sured isa.nvsass::tex isa.nvsass::tex-b isa.nvsass::tld isa.nvsass::txd isa.nvsass::ast
           isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::iadd3-r isa.nvsass::vmnmx isa.nvsass::tld4 isa.nvsass::tld4s isa.nvsass::hadd2-r isa.nvsass::hfma2-cr isa.nvsass::al2p isa.nvsass::tmml
           isa.nvsass::shfl isa.nvsass::vote isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::texs isa.nvsass::ipa isa.nvsass::f2f-r isa.nvsass::pixld isa.nvsass::ldc
           isa.nvsass::isetp-r isa.nvsass::bra
@@ -1598,5 +1598,24 @@
     (grv-root s))
   (let ((n (grvdxil-compile-iface isa.dxil:+dxil-stage-ps+ f 0 0 0 0 65536)))
     (dxr-check "dxil-ps-early-z-depth-suppressed" (and (> n 0) (= (isa.dxil::dxm-early-z *gd-m*) 0)))))
+
+;; 22. Bindless TEX.B with mask=7 does not clobber rd+3 during handle tracking on DXIL
+(let* ((x (make-sm53dxr-xl))
+       (words (isa.nvsass::sm53-program
+               '((isa.nvsass::mov-c :rd 7 :cbuf-bank 2 :cbuf-offset 4 :mask 15)
+                 (isa.nvsass::tex-b :rd 4 :ra 0 :rb 7 :mask 7 :ttype 1 :lod 1)
+                 (isa.nvsass::tex-b :rd 0 :ra 0 :rb 7 :mask 7 :ttype 1 :lod 1)
+                 (isa.nvsass::exit))))
+       (n (length words)))
+  (shade-iface-reset (sm53dxr-iface x) (gfx-code shade-stage fragment))
+  (shade-iface-output (sm53dxr-iface x) 0 (gfx-code shade-slot color) 0)
+  (setf (sm53dxr-stage x) (gfx-code shade-stage fragment)
+        (sm53dxr-unit-base x) 0
+        (sm53dxr-unit-count x) 16
+        (aref (sm53dxr-out-reg x) 0) 1)
+  (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+  (let ((nb (sm53dxr-translate x n 0 0)))
+    (dxr-check "sm53-dxil-tex-b-mask7-rd3-handle"
+               (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb)))))
 
 (format t "isel_dxil_refusals: ok~%")

@@ -19,22 +19,8 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
   (defun htrack-static-p (x fields)
-    "is X known from the instruction's word alone: built of FIELDS, INSN, numbers, constants and quoted
-     data by functions of CL and core?"
-    (cond ((integerp x) t)
-          ((member x '(t nil)) t)
-          ((eq x 'insn) t)
-          ((symbolp x) (or (and (member x fields) t)
-                           (and (not (keywordp x)) (constantp x) (integerp (symbol-value x)))))
-          ((atom x) nil)
-          ((eq (car x) 'quote) t)
-          ((not (symbolp (car x))) nil)
-          ((keywordp (car x)) nil)
-          ((member (car x) '(aref svref)) nil)
-          ;; a choice and the logic of tests, as symexec leaves them (CL's OR and AND expand to IF)
-          ((member (car x) '(if and or not)) (every (lambda (a) (htrack-static-p a fields)) (cdr x)))
-          ((not (fboundp (car x))) nil)
-          (t (every (lambda (a) (htrack-static-p a fields)) (cdr x)))))
+    "is X known from the instruction's word alone (FIELDS, INSN, constants, pure calls)?"
+    (static-field-form-p x (cons 'insn fields)))
 
   (defun htrack-tag (form kind)
     "FORM (of KIND :int or :tag) as a form of a tag"
@@ -157,14 +143,19 @@
         ((eq writes :any) '(return-from htrack-walk 0))
         ((null writes) nil)
         (t
-         (let ((values (loop for wr in writes
-                             for f = (multiple-value-bind (f k) (htrack-compile (cdr wr) names arrays walk)
-                                       (and f (htrack-tag f k)))
-                             when (and f (not (eql f 0)) (<= (htrack-nodes f) +htrack-value-nodes+))
-                               collect (list (car wr) f))))
-           `(let ,binds
-              (declare (ignorable insn ,@names))
-              (when (or ,@(mapcar (lambda (wr) `(= reg ,(car wr))) writes))
+         (let* ((sfields (cons 'insn names))
+                (tests (loop for wr in writes
+                             for m = (reg-write-match 'reg (car wr) (cdr wr) sfields)
+                             when m collect m))
+                (values (loop for wr in writes
+                              for f = (multiple-value-bind (f k) (htrack-compile (cdr wr) names arrays walk)
+                                        (and f (htrack-tag f k)))
+                              when (and f (not (eql f 0)) (<= (htrack-nodes f) +htrack-value-nodes+))
+                                collect (list (car wr) f))))
+           (when tests
+             `(let ,binds
+                (declare (ignorable insn ,@names))
+                (when (or ,@tests)
                 (let ((g (,guard-fn w)))
                   (declare (type (unsigned-byte 64) g))
                   (unless (and (htag-imm-p g) (= (htag-imm g) 0))
@@ -174,7 +165,7 @@
                                 (cond ,@(mapcar (lambda (v) `((= reg ,(first v)) ,(second v))) values)
                                       (t 0))
                                 0)
-                           0)))))))))))
+                           0))))))))))))
 
   (defun htrack-guard-tag (isa guard)
     "the form of the tag of the guard (GUARD insn) of ISA's instructions: an immediate 1 where the
@@ -186,7 +177,7 @@
           (multiple-value-bind (f k) (htrack-compile v nil nil (lambda (r) (declare (ignore r)) 0))
             (if f (htrack-tag f k) 0))))))
 
-(core:defmacro-cached define-handle-tracker "htrack:v1" (name &key isa decode guard skip arrays (code-words 4096) (zero 255))
+(core:defmacro-cached define-handle-tracker "htrack:v2" (name &key isa decode guard skip arrays (code-words 4096) (zero 255))
   "(NAME code i-block b-start b-end i-term i-a exitb pc reg) -> the tag of the value of general register
    REG at the instruction at word PC of the program CODE, 0 when not resolved (the header). ISA: the
    GPU ISA; DECODE: its decoder (word -> instruction index); GUARD: the macro of an instruction's guard

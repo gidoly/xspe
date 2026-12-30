@@ -166,6 +166,12 @@
                 (bra :pred 0 :target (:to :loop))
                 (exit))
               1 0)
+    (run-case "tex-b-mask7-rd3-handle"
+              '((mov-c :rd 7 :cbuf-bank 2 :cbuf-offset 4 :mask 15)
+                (tex-b :rd 4 :ra 0 :rb 7 :mask 7 :ttype 1 :lod 1)
+                (tex-b :rd 0 :ra 0 :rb 7 :mask 7 :ttype 1 :lod 1)
+                (exit))
+              1 0)
     ;; Verify unwritten SV_Position.w defaults to 1.0f (#x3F800000) on SPIR-V
     (let* ((words (isa.nvsass::sm53-program
                    '((isa.nvsass::mov32i :rd 0 :imm32 #x3F000000)

@@ -1223,6 +1223,53 @@
                     (back text))
                   val))))))
 
+  (defun static-field-form-p (x fields)
+    "Is X determined by instruction FIELDS, constants, and pure calls (no state or array reads)?"
+    (cond ((or (integerp x) (member x '(t nil))) t)
+          ((symbolp x) (or (and (member x fields) t)
+                           (and (not (keywordp x)) (constantp x) (integerp (symbol-value x)))))
+          ((atom x) nil)
+          ((eq (car x) 'quote) t)
+          ((or (not (symbolp (car x))) (keywordp (car x)) (member (car x) '(aref svref))) nil)
+          ((member (car x) '(if and or not)) (every (lambda (a) (static-field-form-p a fields)) (cdr x)))
+          ((not (fboundp (car x))) nil)
+          (t (every (lambda (a) (static-field-form-p a fields)) (cdr x)))))
+
+  (defun reg-write-cond (ix val fields &optional (max-nodes 64))
+    "Necessary static condition under which symbolic write VAL to (:reg IX) may differ from (:reg IX).
+     Returns NIL (never writes), T (may always write), or a static Lisp predicate over FIELDS."
+    (let ((same (list :reg ix)))
+      (labels ((nodes (y n)
+                 (if (or (not (consp y)) (> n max-nodes)) n
+                     (nodes (cdr y) (nodes (car y) (1+ n)))))
+               (add (p cs)
+                 (if (or (member p cs :test #'equal) (> (nodes p 0) max-nodes)) cs (cons p cs)))
+               ;; Returns :never, or a list of static conjuncts that must hold whenever VAL writes.
+               (rec (x)
+                 (cond ((equal x same) :never)
+                       ((and (consp x) (eq (car x) 'if) (<= 3 (length x) 4)
+                             (static-field-form-p (second x) fields))
+                        (let* ((c (second x)) (ca (rec (third x))) (cb (rec (fourth x))))
+                          (cond ((and (eq ca :never) (eq cb :never)) :never)
+                                ((eq ca :never) (add `(not ,c) cb))
+                                ((eq cb :never) (add c ca))
+                                (t (remove-if-not (lambda (p) (member p cb :test #'equal)) ca)))))
+                       (t nil))))
+        (let ((cs (rec val)))
+          (cond ((eq cs :never) nil)
+                ((null cs) t)
+                ((null (cdr cs)) (car cs))
+                (t `(and ,@cs)))))))
+
+  (defun reg-write-match (reg-var ix val fields)
+    "Predicate form testing whether REG-VAR equals IX and a write VAL to (:reg IX) may modify it; NIL if never."
+    (let ((c (reg-write-cond ix val fields)))
+      (cond ((null c) nil)
+            ((eq c t) `(= ,reg-var ,ix))
+            (t `(and (= ,reg-var ,ix) ,c)))))
+
+  (export '(static-field-form-p reg-write-cond reg-write-match) :core)
+
   (defmacro defmacro-cached (name tag lambda-list &body body)
     "Like DEFMACRO, caching the returned expansion form in search-cache under
      ctil's %INPUT-DIGEST of TAG, the current package name, and the call's arguments. A body that begins with

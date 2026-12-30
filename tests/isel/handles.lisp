@@ -167,3 +167,12 @@
            (pt 'mov32i :rd 2 :imm32 #x00FF)
            (pt 'mov32i :rd 3 :imm32 #xF000)
            (pt 'lop3-r :rd 4 :ra 1 :rb 2 :rc 3 :lut #x96)) 4)
+(hnd "tex-b mask 7: rd+3 not clobbered"
+     (list (pt 'mov-c :rd 7 :mask 15 :cbuf-bank 2 :cbuf-offset 4)
+           (pt 'tex-b :rd 4 :ra 0 :rb 7 :mask 7 :ttype 1 :lod 1)) 7)
+(hnd "tex-b mask 2: rd+3 not clobbered"
+     (list (pt 'mov-c :rd 14 :mask 15 :cbuf-bank 2 :cbuf-offset 4)
+           (pt 'tex-b :rd 11 :ra 0 :rb 14 :mask 2 :ttype 1 :lod 1)) 14)
+(hnd "tex-b mask 15: rd+3 clobbered"
+     (list (pt 'mov-c :rd 7 :mask 15 :cbuf-bank 2 :cbuf-offset 4)
+           (pt 'tex-b :rd 4 :ra 0 :rb 7 :mask 15 :ttype 1 :lod 1)) 7)
