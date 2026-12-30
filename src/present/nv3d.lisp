@@ -13,6 +13,7 @@
 (defconstant +nv3d-cb-slots+ 18)     (defconstant +nv3d-cb-vs+ 0)         (defconstant +nv3d-cb-fs+ 4)
 (defconstant +nv3d-sub-bytes+ 16)    (defconstant +nv3d-max-bundles+ 1024) (defconstant +nv3d-no-op+ #xFFFFFFFF)
 (defconstant +nv3d-tex-pool-slots+ 33) (defconstant +nv3d-tex-pool-bytes+ (* 33 32)) ; slot 0 zero + units 0..31 at u+1
+(defconstant +nv3d-max-mip-levels+ 16) (defconstant +nv3d-max-gob-log+ 5)
 ;; Safe upper bound for SET_PIPELINE_REGISTER_COUNT (clb197.h bits 7:0; SM53/SM60/SM61 R0..R254, RZ=255):
 ;; no SM53 GPR scanner exists in the tree yet.
 (defconstant +nv3d-max-gprs+ 255)
@@ -233,7 +234,7 @@
                (bd-log (ash tiles -4))
                (layer-bytes 0))
           (declare (type u8 kind) (type u32 nlayers levels depth tiles bh-log bd-log) (type u64 layer-bytes))
-          (when (or (= levels 0) (> levels 16) (> bh-log 5) (> bd-log 5))
+          (when (or (= levels 0) (> levels +nv3d-max-mip-levels+) (> bh-log +nv3d-max-gob-log+) (> bd-log +nv3d-max-gob-log+))
             (return-from nv3d-tex-bytes 0))
           (dotimes (l levels)
             (let* ((lw (max 1 (ash w (- l))))

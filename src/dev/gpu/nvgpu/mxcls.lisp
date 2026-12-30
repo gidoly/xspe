@@ -164,7 +164,7 @@
     (cdddr (mx-tex-find :tic-bl name))))
 
 (defmacro define-mx-tex (kind header prefix &rest fields)
-  "a texture header's or the sampler's fields, as tools/isagen/mx.lisp --tex writes them from NVIDIA's header (gen/tex.lisp)"
+  "a texture header's or the sampler's fields, as tools/isagen/mx.lisp --tex writes them from the class header (gen/tex.lisp)"
   (declare (ignore header prefix))
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (dolist (f ',fields) (setf (gethash (list ,(symbol-name kind) (symbol-name (first f))) *mx-tex-fields*) (rest f)))))
