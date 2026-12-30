@@ -25,8 +25,7 @@ ok cap indirect-dispatch-align: 4
 ok cap q-compute-min: 16384
 ok cap q-compute-default: 262144
 ok cap pool-page-size: 65536
-nvn: memory pool initialize refused: size 0 given, need at least 4096
-ok pool size=0 refused: 0
+ok pool size=0 allowed: 1
 ok storage pool cpu gva: 68720525312
 ok vpool init: 1
 ok vpool gva past 39-bit: T

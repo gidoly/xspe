@@ -101,6 +101,7 @@
 (#x568 #x1)
 (#x569 #x207)
 (#x56E #x1)
+(#x584 #x4)
 (#x647 #x900)
 (#x648 #x405)
 (#x680 #x1111)
@@ -160,5 +161,5 @@
 (#x7BD #x2)
 (#x7BE #x1)
 (#x810 #x11)
-words 162, shadow RAM words that differ 0, 2D depths 1 1
+words 163, shadow RAM words that differ 0, 2D depths 1 1
 [exit 0]

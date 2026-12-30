@@ -67,7 +67,8 @@
   (nvn-memory-pool-builder-set-defaults zmpb)
   (nvn-memory-pool-builder-set-device zmpb dev)
   (nvn-memory-pool-builder-set-storage zmpb +t-pool-mem+ 0)
-  (t-check "pool size=0 refused" (nvn-memory-pool-initialize zmp zmpb) 0)
+  ;; Zero-size placeholder pools are allowed (#6211 / cef7e0dd10)
+  (t-check "pool size=0 allowed" (nvn-memory-pool-initialize zmp zmpb) 1)
   (t-check "storage pool cpu gva" (nvn-memory-pool-get-buffer-address mp) +t-pool-mem+)
 
   (nvn-memory-pool-builder-set-defaults vmpb)
