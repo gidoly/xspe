@@ -1620,6 +1620,38 @@ cleanup:
 				return 1;
 			}
 		}
+		/* Non-debug open exercises dx12_try_enable_unsigned_dxil() safely whether Developer Mode is on or off */
+		{
+			const char *prev_dbg = t_dx12_debug;
+			uint8_t signed_dxbc[32];
+			uint64_t sh;
+			memset(signed_dxbc, 0, sizeof signed_dxbc);
+			memcpy(signed_dxbc, "DXBC", 4);
+			signed_dxbc[4] = 0x5Au;
+			t_dx12_debug = "0";
+			if (CTIL_N(host_dx12p_open)(64, 64, 2) != 0) {
+				t_dx12_debug = prev_dbg;
+				fprintf(stderr, "non-debug host_dx12p_open failed\n");
+				return 1;
+			}
+			if (CTIL_N(host_dx12_debug_active)() != 0u) {
+				CTIL_N(host_dx12p_close)();
+				t_dx12_debug = prev_dbg;
+				fprintf(stderr, "expected debug layer inactive when --dx12-debug 0\n");
+				return 1;
+			}
+			sh = CTIL_N(host_dx12p_shader_make)(signed_dxbc, (uint32_t)sizeof signed_dxbc);
+			if (!sh || ((const uint8_t *)(uintptr_t)sh)[4] != 0x5Au) {
+				CTIL_N(host_dx12p_shader_free)(sh);
+				CTIL_N(host_dx12p_close)();
+				t_dx12_debug = prev_dbg;
+				fprintf(stderr, "host_dx12p_shader_make pre-signed DXBC check failed\n");
+				return 1;
+			}
+			CTIL_N(host_dx12p_shader_free)(sh);
+			CTIL_N(host_dx12p_close)();
+			t_dx12_debug = prev_dbg;
+		}
 		printf("dx12_resolute ok (0 debug errors/warnings)\n");
 	}
 	return rc;

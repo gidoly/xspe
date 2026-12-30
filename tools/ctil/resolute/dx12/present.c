@@ -5979,6 +5979,7 @@ uint64_t CTIL_N(host_dx12p_shader_make)(const uint8_t *bytes, uint32_t len)
 	if (!buf)
 		return 0;
 	memcpy(buf, bytes, len);
+	(void)CTIL_N(dx12_sign_dxil_inplace)(buf, (uint64_t)len);
 	for (i = 0; i < P.nshaders; i++) {
 		if (!P.shaders[i]) {
 			P.shaders[i] = buf;
@@ -6340,6 +6341,9 @@ int32_t CTIL_N(host_dx12p_set_present_blit)(uint64_t vs0, uint32_t vs0_len, uint
 	memcpy(b0, (const void *)(uintptr_t)vs0, vs0_len);
 	memcpy(b1, (const void *)(uintptr_t)vs1, vs1_len);
 	memcpy(bp, (const void *)(uintptr_t)ps, ps_len);
+	(void)CTIL_N(dx12_sign_dxil_inplace)(b0, (uint64_t)vs0_len);
+	(void)CTIL_N(dx12_sign_dxil_inplace)(b1, (uint64_t)vs1_len);
+	(void)CTIL_N(dx12_sign_dxil_inplace)(bp, (uint64_t)ps_len);
 	CTIL_N(dx12_cmd_lock)();
 	dx12p_release_blit_psos();
 	free(P.blit_vs[0]);

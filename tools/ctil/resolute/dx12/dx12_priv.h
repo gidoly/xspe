@@ -202,5 +202,6 @@ void CTIL_N(dx12p_flush_barriers_for_cmd)(ID3D12GraphicsCommandList *cl);
 int CTIL_N(dx12p_rtv_handle_live)(uint64_t handle);
 int CTIL_N(dx12p_dsv_handle_live)(uint64_t handle);
 const void *CTIL_N(dx12_sign_dxil)(const void *src, uint64_t size, void **owned_out);
+int CTIL_N(dx12_sign_dxil_inplace)(void *buf, uint64_t size);
 
 #endif

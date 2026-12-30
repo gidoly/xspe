@@ -726,6 +726,30 @@ struct Dx12DxcValidator {
 
 static Dx12DxcValidator *g_dxil_validator = NULL;
 static int g_dxil_validator_tried = 0;
+static int g_dxil_unsigned_ok = 0;
+static int g_dxil_unsigned_tried = 0;
+
+static void dx12_try_enable_unsigned_dxil(void)
+{
+	typedef HRESULT (WINAPI *enable_exp_fn)(UINT, const GUID *, void *, UINT *);
+	static const GUID exp_sm = {
+		0x76f5573eu, 0xf13au, 0x40f5u, { 0xb2u, 0x97u, 0x81u, 0xceu, 0x9eu, 0x18u, 0x93u, 0x3fu }
+	};
+	HMODULE d3d12;
+	FARPROC fp;
+	enable_exp_fn fn;
+	if (g_debug_enabled || g_dxil_unsigned_tried)
+		return;
+	g_dxil_unsigned_tried = 1;
+	d3d12 = GetModuleHandleA("d3d12.dll");
+	if (!d3d12)
+		d3d12 = LoadLibraryA("d3d12.dll");
+	fp = d3d12 ? GetProcAddress(d3d12, "D3D12EnableExperimentalFeatures") : NULL;
+	if (!fp)
+		return;
+	memcpy(&fn, &fp, sizeof fn);
+	g_dxil_unsigned_ok = SUCCEEDED(fn(1u, &exp_sm, NULL, NULL)) ? 1 : 0;
+}
 
 static HMODULE dx12_load_dxil_dll(void)
 {
@@ -788,37 +812,33 @@ static Dx12DxcValidator *dx12_get_dxil_validator(void)
 	return g_dxil_validator;
 }
 
-static const void *dx12_prepare_dxil(const void *src, uint64_t size, void **owned_out)
+static int dx12_dxil_needs_sign(const void *buf, uint64_t size)
 {
-	const uint8_t *b = (const uint8_t *)src;
-	int zero_digest = 1;
+	const uint8_t *b = (const uint8_t *)buf;
 	uint32_t i;
-	void *copy;
+	if ((g_dxil_unsigned_ok && !g_debug_enabled) || !buf || size < 32u || memcmp(b, "DXBC", 4) != 0)
+		return 0;
+	for (i = 4u; i < 20u; i++) {
+		if (b[i] != 0)
+			return 0;
+	}
+	return 1;
+}
+
+int CTIL_N(dx12_sign_dxil_inplace)(void *buf, uint64_t size)
+{
 	Dx12DxcValidator *val;
 	Dx12DxilBlob blob;
 	Dx12DxcOpResult *res = NULL;
 	HRESULT hr, status = E_FAIL;
 
-	*owned_out = NULL;
-	if (!src || size < 32u || memcmp(b, "DXBC", 4) != 0)
-		return src;
-	for (i = 4u; i < 20u; i++) {
-		if (b[i] != 0) {
-			zero_digest = 0;
-			break;
-		}
-	}
-	if (!zero_digest)
-		return src;
+	if (!dx12_dxil_needs_sign(buf, size))
+		return 0;
 	val = dx12_get_dxil_validator();
 	if (!val)
-		return src;
-	copy = malloc((size_t)size);
-	if (!copy)
-		return src;
-	memcpy(copy, src, (size_t)size);
+		return 0;
 	blob.vtbl = &g_dx12_blob_vtbl;
-	blob.data = copy;
+	blob.data = buf;
 	blob.size = (SIZE_T)size;
 	hr = val->vtbl->Validate(val, &blob, 1u, &res);
 	if (res) {
@@ -834,7 +854,21 @@ static const void *dx12_prepare_dxil(const void *src, uint64_t size, void **owne
 		}
 		res->vtbl->Release(res);
 	}
-	if (FAILED(hr) || FAILED(status)) {
+	return (FAILED(hr) || FAILED(status)) ? -1 : 0;
+}
+
+static const void *dx12_prepare_dxil(const void *src, uint64_t size, void **owned_out)
+{
+	void *copy;
+
+	*owned_out = NULL;
+	if (!dx12_dxil_needs_sign(src, size) || !dx12_get_dxil_validator())
+		return src;
+	copy = malloc((size_t)size);
+	if (!copy)
+		return src;
+	memcpy(copy, src, (size_t)size);
+	if (CTIL_N(dx12_sign_dxil_inplace)(copy, size) != 0) {
 		free(copy);
 		return src;
 	}
@@ -941,9 +975,10 @@ int32_t CTIL_N(dx12_poll_debug_messages)(const char *context)
 {
 	UINT64 count, i;
 	int32_t batch = 0;
-	const char *show_info = CTIL_N(setting)("DX12_DEBUG_INFO");
+	const char *show_info;
 	if (!g_info_queue)
 		return 0;
+	show_info = CTIL_N(setting)("DX12_DEBUG_INFO");
 	count = ID3D12InfoQueue_GetNumStoredMessages(g_info_queue);
 	for (i = 0; i < count; i++) {
 		SIZE_T len = 0;
@@ -961,13 +996,11 @@ int32_t CTIL_N(dx12_poll_debug_messages)(const char *context)
 			if (is_err) {
 				batch++;
 				g_debug_errors++;
+			}
+			if (is_err || (show_info && show_info[0] && show_info[0] != '0')) {
 				fprintf(stderr, CTIL_NAME ": D3D12 %s [%s id=%d]: %s\n",
 					severity_label(msg->Severity), context ? context : "d3d12", (int)msg->ID,
-					msg->pDescription ? msg->pDescription : "(no description)");
-			} else if (show_info && show_info[0] && show_info[0] != '0') {
-				fprintf(stderr, CTIL_NAME ": D3D12 %s [%s id=%d]: %s\n",
-					severity_label(msg->Severity), context ? context : "d3d12", (int)msg->ID,
-					msg->pDescription ? msg->pDescription : "");
+					msg->pDescription ? msg->pDescription : (is_err ? "(no description)" : ""));
 			}
 		}
 		free(msg);
@@ -1040,6 +1073,8 @@ int CTIL_N(dx12_select_adapter)(IDXGIFactory4 **out_factory, IDXGIAdapter1 **out
 	if (name_buf && name_cap > 0)
 		name_buf[0] = '\0';
 
+	dx12_try_enable_unsigned_dxil();
+
 	hr = CreateDXGIFactory2(flags, &IID_IDXGIFactory4, (void **)&factory);
 	if (FAILED(hr) && flags != 0)
 		hr = CreateDXGIFactory2(0, &IID_IDXGIFactory4, (void **)&factory);
@@ -1067,29 +1102,18 @@ int CTIL_N(dx12_select_adapter)(IDXGIFactory4 **out_factory, IDXGIAdapter1 **out
 		}
 	} else {
 		IDXGIAdapter1 *ad = NULL;
-		/* First pass: discrete / hardware adapter (skip software WARP) */
-		for (i = 0; IDXGIFactory4_EnumAdapters1(factory, i, &ad) != DXGI_ERROR_NOT_FOUND; i++) {
-			DXGI_ADAPTER_DESC1 desc;
-			IDXGIAdapter1_GetDesc1(ad, &desc);
-			if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) {
-				IDXGIAdapter1_Release(ad);
-				continue;
-			}
-			if (SUCCEEDED(D3D12CreateDevice((IUnknown *)ad, D3D_FEATURE_LEVEL_11_0, &IID_ID3D12Device,
-							NULL))) {
-				chosen = ad;
-				chosen_desc = desc;
-				break;
-			}
-			IDXGIAdapter1_Release(ad);
-		}
-		/* Second pass: allow WARP software adapter if no hardware adapter succeeded */
-		if (!chosen) {
+		int pass;
+		/* Pass 0: hardware adapter (skip software WARP); pass 1: allow WARP fallback */
+		for (pass = 0; pass < 2 && !chosen; pass++) {
 			for (i = 0; IDXGIFactory4_EnumAdapters1(factory, i, &ad) != DXGI_ERROR_NOT_FOUND; i++) {
 				DXGI_ADAPTER_DESC1 desc;
 				IDXGIAdapter1_GetDesc1(ad, &desc);
-				if (SUCCEEDED(D3D12CreateDevice((IUnknown *)ad, D3D_FEATURE_LEVEL_11_0, &IID_ID3D12Device,
-								NULL))) {
+				if (pass == 0 && (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) {
+					IDXGIAdapter1_Release(ad);
+					continue;
+				}
+				if (SUCCEEDED(D3D12CreateDevice((IUnknown *)ad, D3D_FEATURE_LEVEL_11_0,
+								&IID_ID3D12Device, NULL))) {
 					chosen = ad;
 					chosen_desc = desc;
 					break;
@@ -1433,6 +1457,17 @@ static void dx12_note_guard_drop(const char *op, const char *reason)
 			op, reason);
 	}
 	g_dx12_guard_drops++;
+}
+
+static int dx12_cmd_lock_open(const char *op)
+{
+	CTIL_N(dx12_cmd_lock)();
+	if (g_dx12_state_closed) {
+		dx12_note_guard_drop(op, "command list closed");
+		CTIL_N(dx12_cmd_unlock)();
+		return 0;
+	}
+	return 1;
 }
 
 void CTIL_N(dx12_cmd_state_reset)(uint64_t cmd_list)
@@ -3265,12 +3300,8 @@ void CTIL_N(host_dx12_cmd_om_set_front_and_back_stencil_ref)(uint64_t cmd_list, 
 		CTIL_N(host_dx12_cmd_om_set_stencil_ref)(cmd_list, front_ref);
 		return;
 	}
-	CTIL_N(dx12_cmd_lock)();
-	if (g_dx12_state_closed) {
-		dx12_note_guard_drop("OMSetFrontAndBackStencilRef", "command list closed");
-		CTIL_N(dx12_cmd_unlock)();
+	if (!dx12_cmd_lock_open("OMSetFrontAndBackStencilRef"))
 		return;
-	}
 	st = dx12_state_for(cmd_list);
 	if (st->stencil_valid && st->stencil_back_valid && st->stencil_ref == front_ref &&
 	    st->stencil_back_ref == back_ref) {
@@ -3306,12 +3337,8 @@ void CTIL_N(host_dx12_cmd_om_set_depth_bounds)(uint64_t cmd_list, float depth_mi
 	if (!CTIL_N(host_dx12_on)(dx12_cap_hash("depth-bounds-test")) ||
 	    !CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList1::OMSetDepthBounds")))
 		return;
-	CTIL_N(dx12_cmd_lock)();
-	if (g_dx12_state_closed) {
-		dx12_note_guard_drop("OMSetDepthBounds", "command list closed");
-		CTIL_N(dx12_cmd_unlock)();
+	if (!dx12_cmd_lock_open("OMSetDepthBounds"))
 		return;
-	}
 	st = dx12_state_for(cmd_list);
 	if (st->depth_bounds_valid &&
 	    memcmp(&st->depth_bounds_min, &depth_min, sizeof depth_min) == 0 &&
@@ -3342,12 +3369,8 @@ void CTIL_N(host_dx12_cmd_rs_set_depth_bias)(uint64_t cmd_list, float depth_bias
 	if (!CTIL_N(host_dx12_on)(dx12_cap_hash("dynamic-depth-bias")) ||
 	    !CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList9::RSSetDepthBias")))
 		return;
-	CTIL_N(dx12_cmd_lock)();
-	if (g_dx12_state_closed) {
-		dx12_note_guard_drop("RSSetDepthBias", "command list closed");
-		CTIL_N(dx12_cmd_unlock)();
+	if (!dx12_cmd_lock_open("RSSetDepthBias"))
 		return;
-	}
 	st = dx12_state_for(cmd_list);
 	if (st->depth_bias_valid &&
 	    memcmp(&st->depth_bias, &depth_bias, sizeof depth_bias) == 0 &&
@@ -3375,12 +3398,8 @@ void CTIL_N(host_dx12_cmd_ia_set_primitive_topology)(uint64_t cmd_list, uint32_t
 	struct dx12_cmd_state *st;
 	if (!cl)
 		return;
-	CTIL_N(dx12_cmd_lock)();
-	if (g_dx12_state_closed) {
-		dx12_note_guard_drop("IASetPrimitiveTopology", "command list closed");
-		CTIL_N(dx12_cmd_unlock)();
+	if (!dx12_cmd_lock_open("IASetPrimitiveTopology"))
 		return;
-	}
 	st = dx12_state_for(cmd_list);
 	if (st->topology_valid && st->topology == topology) {
 		CTIL_N(dx12_cmd_unlock)();
@@ -3398,12 +3417,10 @@ void CTIL_N(host_dx12_cmd_ia_set_vertex_buffers)(uint64_t cmd_list, uint32_t sta
 	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
 	if (!cl)
 		return;
-	CTIL_N(dx12_cmd_lock)();
-	if (!g_dx12_state_closed)
-		ID3D12GraphicsCommandList_IASetVertexBuffers(cl, start_slot, count,
-							     (const D3D12_VERTEX_BUFFER_VIEW *)(uintptr_t)p_views);
-	else
-		dx12_note_guard_drop("IASetVertexBuffers", "command list closed");
+	if (!dx12_cmd_lock_open("IASetVertexBuffers"))
+		return;
+	ID3D12GraphicsCommandList_IASetVertexBuffers(cl, start_slot, count,
+						     (const D3D12_VERTEX_BUFFER_VIEW *)(uintptr_t)p_views);
 	CTIL_N(dx12_cmd_unlock)();
 }
 
@@ -3412,11 +3429,9 @@ void CTIL_N(host_dx12_cmd_ia_set_index_buffer)(uint64_t cmd_list, uint64_t p_vie
 	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
 	if (!cl)
 		return;
-	CTIL_N(dx12_cmd_lock)();
-	if (!g_dx12_state_closed)
-		ID3D12GraphicsCommandList_IASetIndexBuffer(cl, (const D3D12_INDEX_BUFFER_VIEW *)(uintptr_t)p_view);
-	else
-		dx12_note_guard_drop("IASetIndexBuffer", "command list closed");
+	if (!dx12_cmd_lock_open("IASetIndexBuffer"))
+		return;
+	ID3D12GraphicsCommandList_IASetIndexBuffer(cl, (const D3D12_INDEX_BUFFER_VIEW *)(uintptr_t)p_view);
 	CTIL_N(dx12_cmd_unlock)();
 }
 
@@ -3432,12 +3447,8 @@ void CTIL_N(host_dx12_cmd_ia_set_index_buffer_strip_cut_value)(uint64_t cmd_list
 		return;
 	if (strip_cut_value > 2u)
 		strip_cut_value = (uint32_t)D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED;
-	CTIL_N(dx12_cmd_lock)();
-	if (g_dx12_state_closed) {
-		dx12_note_guard_drop("IASetIndexBufferStripCutValue", "command list closed");
-		CTIL_N(dx12_cmd_unlock)();
+	if (!dx12_cmd_lock_open("IASetIndexBufferStripCutValue"))
 		return;
-	}
 	st = dx12_state_for(cmd_list);
 	if (st->strip_cut_valid && st->strip_cut_value == strip_cut_value) {
 		CTIL_N(dx12_cmd_unlock)();
@@ -3470,14 +3481,11 @@ void CTIL_N(host_dx12_cmd_set_predication)(uint64_t cmd_list, uint64_t buffer, u
 	} else if (operation > (uint32_t)D3D12_PREDICATION_OP_NOT_EQUAL_ZERO) {
 		operation = (uint32_t)D3D12_PREDICATION_OP_EQUAL_ZERO;
 	}
-	CTIL_N(dx12_cmd_lock)();
-	if (!g_dx12_state_closed) {
-		CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
-		ID3D12GraphicsCommandList_SetPredication(cl, (ID3D12Resource *)(uintptr_t)buffer,
-							 aligned_buffer_offset, (D3D12_PREDICATION_OP)operation);
-	} else {
-		dx12_note_guard_drop("SetPredication", "command list closed");
-	}
+	if (!dx12_cmd_lock_open("SetPredication"))
+		return;
+	CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
+	ID3D12GraphicsCommandList_SetPredication(cl, (ID3D12Resource *)(uintptr_t)buffer,
+						 aligned_buffer_offset, (D3D12_PREDICATION_OP)operation);
 	CTIL_N(dx12_cmd_unlock)();
 }
 
@@ -3489,14 +3497,11 @@ void CTIL_N(host_dx12_cmd_clear_render_target_view)(uint64_t cmd_list, uint64_t 
 	if (!cl || !p_rgba)
 		return;
 	h.ptr = (SIZE_T)rtv_cpu;
-	CTIL_N(dx12_cmd_lock)();
-	if (!g_dx12_state_closed) {
-		CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
-		ID3D12GraphicsCommandList_ClearRenderTargetView(cl, h, (const FLOAT *)(uintptr_t)p_rgba, rect_count,
-								(const D3D12_RECT *)(uintptr_t)p_rects);
-	} else {
-		dx12_note_guard_drop("ClearRenderTargetView", "command list closed");
-	}
+	if (!dx12_cmd_lock_open("ClearRenderTargetView"))
+		return;
+	CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
+	ID3D12GraphicsCommandList_ClearRenderTargetView(cl, h, (const FLOAT *)(uintptr_t)p_rgba, rect_count,
+							(const D3D12_RECT *)(uintptr_t)p_rects);
 	CTIL_N(dx12_cmd_unlock)();
 }
 
@@ -3508,14 +3513,11 @@ void CTIL_N(host_dx12_cmd_clear_depth_stencil_view)(uint64_t cmd_list, uint64_t 
 	if (!cl)
 		return;
 	h.ptr = (SIZE_T)dsv_cpu;
-	CTIL_N(dx12_cmd_lock)();
-	if (!g_dx12_state_closed) {
-		CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
-		ID3D12GraphicsCommandList_ClearDepthStencilView(cl, h, (D3D12_CLEAR_FLAGS)flags, depth, stencil,
-								rect_count, (const D3D12_RECT *)(uintptr_t)p_rects);
-	} else {
-		dx12_note_guard_drop("ClearDepthStencilView", "command list closed");
-	}
+	if (!dx12_cmd_lock_open("ClearDepthStencilView"))
+		return;
+	CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
+	ID3D12GraphicsCommandList_ClearDepthStencilView(cl, h, (D3D12_CLEAR_FLAGS)flags, depth, stencil,
+							rect_count, (const D3D12_RECT *)(uintptr_t)p_rects);
 	CTIL_N(dx12_cmd_unlock)();
 }
 
@@ -3533,13 +3535,10 @@ void CTIL_N(host_dx12_cmd_resource_barrier_transition)(uint64_t cmd_list, uint64
 	b.Transition.Subresource = subresource;
 	b.Transition.StateBefore = (D3D12_RESOURCE_STATES)state_before;
 	b.Transition.StateAfter = (D3D12_RESOURCE_STATES)state_after;
-	CTIL_N(dx12_cmd_lock)();
-	if (!g_dx12_state_closed) {
-		CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
-		ID3D12GraphicsCommandList_ResourceBarrier(cl, 1, &b);
-	} else {
-		dx12_note_guard_drop("ResourceBarrier(transition)", "command list closed");
-	}
+	if (!dx12_cmd_lock_open("ResourceBarrier(transition)"))
+		return;
+	CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
+	ID3D12GraphicsCommandList_ResourceBarrier(cl, 1, &b);
 	CTIL_N(dx12_cmd_unlock)();
 }
 
@@ -3553,13 +3552,10 @@ void CTIL_N(host_dx12_cmd_resource_barrier_uav)(uint64_t cmd_list, uint64_t reso
 	b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
 	b.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
 	b.UAV.pResource = (ID3D12Resource *)(uintptr_t)resource;
-	CTIL_N(dx12_cmd_lock)();
-	if (!g_dx12_state_closed) {
-		CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
-		ID3D12GraphicsCommandList_ResourceBarrier(cl, 1, &b);
-	} else {
-		dx12_note_guard_drop("ResourceBarrier(uav)", "command list closed");
-	}
+	if (!dx12_cmd_lock_open("ResourceBarrier(uav)"))
+		return;
+	CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
+	ID3D12GraphicsCommandList_ResourceBarrier(cl, 1, &b);
 	CTIL_N(dx12_cmd_unlock)();
 }
 
@@ -3615,19 +3611,16 @@ void CTIL_N(host_dx12_cmd_barrier_global)(uint64_t cmd_list, uint32_t sync_befor
 	grp.Type = D3D12_BARRIER_TYPE_GLOBAL;
 	grp.NumBarriers = 1u;
 	grp.pGlobalBarriers = &gb;
-	CTIL_N(dx12_cmd_lock)();
-	if (!g_dx12_state_closed) {
-		CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
-		if (!CTIL_N(dx12_cmd_emit_enhanced_barriers)(cl, 1u, &grp)) {
-			D3D12_RESOURCE_BARRIER lb;
-			memset(&lb, 0, sizeof lb);
-			lb.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
-			lb.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
-			lb.UAV.pResource = NULL;
-			ID3D12GraphicsCommandList_ResourceBarrier(cl, 1u, &lb);
-		}
-	} else {
-		dx12_note_guard_drop("Barrier(global)", "command list closed");
+	if (!dx12_cmd_lock_open("Barrier(global)"))
+		return;
+	CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
+	if (!CTIL_N(dx12_cmd_emit_enhanced_barriers)(cl, 1u, &grp)) {
+		D3D12_RESOURCE_BARRIER lb;
+		memset(&lb, 0, sizeof lb);
+		lb.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+		lb.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+		lb.UAV.pResource = NULL;
+		ID3D12GraphicsCommandList_ResourceBarrier(cl, 1u, &lb);
 	}
 	CTIL_N(dx12_cmd_unlock)();
 }
@@ -3652,22 +3645,19 @@ void CTIL_N(host_dx12_cmd_barrier_buffer)(uint64_t cmd_list, uint64_t resource, 
 	grp.Type = D3D12_BARRIER_TYPE_BUFFER;
 	grp.NumBarriers = 1u;
 	grp.pBufferBarriers = &bb;
-	CTIL_N(dx12_cmd_lock)();
-	if (!g_dx12_state_closed) {
-		CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
-		if (!CTIL_N(dx12_cmd_emit_enhanced_barriers)(cl, 1u, &grp)) {
-			D3D12_RESOURCE_BARRIER lb;
-			memset(&lb, 0, sizeof lb);
-			lb.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
-			lb.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
-			lb.UAV.pResource = ((access_before & DX12_BARRIER_ACCESS_UNORDERED_ACCESS) &&
-					    (access_after & DX12_BARRIER_ACCESS_UNORDERED_ACCESS))
-						   ? (ID3D12Resource *)(uintptr_t)resource
-						   : NULL;
-			ID3D12GraphicsCommandList_ResourceBarrier(cl, 1u, &lb);
-		}
-	} else {
-		dx12_note_guard_drop("Barrier(buffer)", "command list closed");
+	if (!dx12_cmd_lock_open("Barrier(buffer)"))
+		return;
+	CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
+	if (!CTIL_N(dx12_cmd_emit_enhanced_barriers)(cl, 1u, &grp)) {
+		D3D12_RESOURCE_BARRIER lb;
+		memset(&lb, 0, sizeof lb);
+		lb.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+		lb.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+		lb.UAV.pResource = ((access_before & DX12_BARRIER_ACCESS_UNORDERED_ACCESS) &&
+				    (access_after & DX12_BARRIER_ACCESS_UNORDERED_ACCESS))
+					   ? (ID3D12Resource *)(uintptr_t)resource
+					   : NULL;
+		ID3D12GraphicsCommandList_ResourceBarrier(cl, 1u, &lb);
 	}
 	CTIL_N(dx12_cmd_unlock)();
 }
