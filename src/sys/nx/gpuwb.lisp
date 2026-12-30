@@ -59,8 +59,7 @@
                       *mx-gpuown-evict-gva* *mx-gpuown-evict-span*)
                 (type (simple-array (unsigned-byte 64) (256))
                       *mx-gpuown-cwb-gva* *mx-gpuown-cwb-span* *mx-gpuown-cwb-pa*
-                      *mx-gpuown-cwb-win-gva* *mx-gpuown-cwb-win-span*)
-                (type (simple-array (unsigned-byte 64) (64))
+                      *mx-gpuown-cwb-win-gva* *mx-gpuown-cwb-win-span*
                       *mx-gpuown-land-win-gva* *mx-gpuown-land-win-span*)
                 (type (simple-array (unsigned-byte 64) (128))
                       *mx-gpuown-cwb-run-gva* *mx-gpuown-cwb-run-span* *mx-gpuown-cwb-run-pa*)
@@ -81,8 +80,8 @@
        (defparameter *mx-gpuown-cwb-pa*        (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
        (defparameter *mx-gpuown-cwb-win-gva*   (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
        (defparameter *mx-gpuown-cwb-win-span*  (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
-       (defparameter *mx-gpuown-land-win-gva*  (make-array 64  :element-type '(unsigned-byte 64) :initial-element 0))
-       (defparameter *mx-gpuown-land-win-span* (make-array 64  :element-type '(unsigned-byte 64) :initial-element 0))
+       (defparameter *mx-gpuown-land-win-gva*  (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+       (defparameter *mx-gpuown-land-win-span* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
        (defparameter *mx-gpuown-cwb-run-gva*   (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
        (defparameter *mx-gpuown-cwb-run-span*  (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
        (defparameter *mx-gpuown-cwb-run-pa*    (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -1002,6 +1001,30 @@ contiguous runs) for non-contiguous virtual-mapped GMMU spans. Returns 1 if full
           (mx-gpuown-prepare-writeback #xFFFFFFFF gva bytes)))))
   nil)
 
+(defun mx-gpuown-cwb-release-pruned-range (gva bytes)
+  "Release compute-WB gpuown slots overlapping [GVA, GVA + BYTES) after a full-RT clear prune,
+ONLY when no remaining pending gfx-win-wb window overlaps that slot's rounded host-page span
+(protecting both shared-host-page neighbors and merged CWB slots)."
+  (declare (type (unsigned-byte 64) gva bytes))
+  (when (and (> gva 0) (> bytes 0) (> (core:go-owners-active core:*gpuown*) 0))
+    (let* ((ps (mx-gpuown-page-size))
+           (pmask (logxor #xFFFFFFFFFFFFFFFF (- ps 1))))
+      (declare (type (unsigned-byte 64) ps pmask))
+      (dotimes (c +mx-gpuown-cwb-cap+)
+        (when (> (aref *mx-gpuown-cwb-pa* c) 0)
+          (let ((cgva (aref *mx-gpuown-cwb-gva* c))
+                (cspan (aref *mx-gpuown-cwb-span* c)))
+            (declare (type (unsigned-byte 64) cgva cspan))
+            (when (and (> cspan 0)
+                       (if (>= gva cgva) (< (- gva cgva) cspan) (< (- cgva gva) bytes)))
+              (let ((pg-lo (logand cgva pmask))
+                    (pg-hi (logand (wrap 64 (+ cgva cspan (- ps 1))) pmask)))
+                (declare (type (unsigned-byte 64) pg-lo pg-hi))
+                (when (and (> pg-hi pg-lo)
+                           (= (present:gfx-win-wb-overlaps-p pg-lo (- pg-hi pg-lo)) 0))
+                  (mx-gpuown-release-slot (+ +mx-gpuown-cwb-base+ c))))))))))
+  nil)
+
 (defun mx-gpuown-release-all ()
   "Lower all active wide-memory guards and reset core:*gpuown* (on presenter close)."
   (let ((o core:*gpuown*)
@@ -1177,7 +1200,8 @@ padding prevents proving a contiguous prefix."
        (let ((bh (logand tile 15))
              (bd (ash tile -4)))
          (declare (type (unsigned-byte 32) bh bd))
-         (if (and (= bd 0) (<= bh 5) (= (logand row-bytes 63) 0))
+         (if (and (or (= pitch 0) (= pitch row-bytes))
+                  (= bd 0) (<= bh 5) (= (logand row-bytes 63) 0))
              (let* ((blk-h (ash 8 bh))
                     (full-blk-rows (floor h blk-h))
                     (gobs-x (ash row-bytes -6))
@@ -1198,9 +1222,12 @@ their CWB gpuown slots (0 GPU fence waits if no partial overlap remains), fallin
 FLUSH-RANGE-FORM (with ADDR-SYM and SPAN-SYM bound) only if a partial overlap remains or the
 clear is scissored/masked/partial."
   (let ((g (gensym "GFX")) (pw (gensym "PW")) (ph (gensym "PH")) (layers (gensym "LAY"))
-        (aspects (gensym "ASP")) (att (gensym "ATT")) (cmask (gensym "CM")) (smask (gensym "SM"))
+        (aspects (gensym "ASP")) (att (gensym "ATT")) (clayer (gensym "CLAY"))
+        (cmask (gensym "CM")) (smask (gensym "SM"))
         (rx (gensym "RX")) (ry (gensym "RY")) (cx (gensym "CX")) (cy (gensym "CY"))
-        (rw (gensym "RW")) (rh (gensym "RH")) (rem-w (gensym "REMW")) (rem-h (gensym "REMH"))
+        (rw (gensym "RW")) (rh (gensym "RH")) (sw (gensym "SW")) (sh (gensym "SH"))
+        (aw (gensym "AW")) (ah (gensym "AH"))
+        (rem-w (gensym "REMW")) (rem-h (gensym "REMH"))
         (cw (gensym "CW")) (ch (gensym "CH")) (full-rect (gensym "FULL"))
         (c (gensym "C")) (addr (gensym "A")) (fmt (gensym "F")) (bpp (gensym "BPP"))
         (pitch (gensym "PT")) (layout (gensym "LO")) (tile (gensym "TL")) (span (gensym "SP"))
@@ -1215,6 +1242,7 @@ clear is scissored/masked/partial."
               (,layers (max 1 (core:gfx-ref ,g pass layers)))
               (,aspects (core:gfx-ref ,g clear aspects))
               (,att (core:gfx-ref ,g clear attachment))
+              (,clayer (core:gfx-ref ,g clear layer))
               (,cmask (logand (core:gfx-ref ,g clear write-mask) #xF))
               (,smask (logand (core:gfx-ref ,g clear stencil-mask) #xFF))
               (,rx (core:gfx-ref ,g clear x))
@@ -1223,13 +1251,24 @@ clear is scissored/masked/partial."
               (,cy (if (< ,ry 0) 0 (if (> ,ry (the (signed-byte 32) ,ph)) (the (signed-byte 32) ,ph) ,ry)))
               (,rw (core:gfx-ref ,g clear width))
               (,rh (core:gfx-ref ,g clear height))
+              (,aw (if (< ,rx 0)
+                       (let ((,sw (+ (the (signed-byte 64) ,rw) (the (signed-byte 64) ,rx))))
+                         (declare (type (signed-byte 64) ,sw))
+                         (if (> ,sw 0) (the (unsigned-byte 32) ,sw) 0))
+                       ,rw))
+              (,ah (if (< ,ry 0)
+                       (let ((,sh (+ (the (signed-byte 64) ,rh) (the (signed-byte 64) ,ry))))
+                         (declare (type (signed-byte 64) ,sh))
+                         (if (> ,sh 0) (the (unsigned-byte 32) ,sh) 0))
+                       ,rh))
               (,rem-w (- ,pw (the (unsigned-byte 32) ,cx)))
               (,rem-h (- ,ph (the (unsigned-byte 32) ,cy)))
-              (,cw (if (< ,rw ,rem-w) ,rw ,rem-w))
-              (,ch (if (< ,rh ,rem-h) ,rh ,rem-h))
-              (,full-rect (if (and (= ,layers 1) (= ,cx 0) (= ,cy 0) (>= ,cw ,pw) (>= ,ch ,ph)) 1 0)))
+              (,cw (if (< ,aw ,rem-w) ,aw ,rem-w))
+              (,ch (if (< ,ah ,rem-h) ,ah ,rem-h))
+              (,full-rect (if (and (= ,layers 1) (= ,clayer 0) (= ,cx 0) (= ,cy 0) (>= ,cw ,pw) (>= ,ch ,ph)) 1 0)))
          (declare (type core:gfx ,g)
-                  (type (unsigned-byte 32) ,pw ,ph ,layers ,aspects ,att ,cmask ,smask ,rw ,rh ,rem-w ,rem-h ,cw ,ch)
+                  (type (unsigned-byte 32) ,pw ,ph ,layers ,aspects ,att ,cmask ,smask ,rw ,rh ,aw ,ah ,rem-w ,rem-h ,cw ,ch)
+                  (type (unsigned-byte 16) ,clayer)
                   (type (signed-byte 32) ,rx ,ry ,cx ,cy)
                   (type (unsigned-byte 8) ,full-rect))
          (dotimes (,c (min 8 (core:gfx-ref ,g color-target count)))
@@ -1255,7 +1294,7 @@ clear is scissored/masked/partial."
                                              ,addr (the (unsigned-byte 32) (min ,cov #xFFFFFFFF)))))
                                (declare (type (unsigned-byte 32) ,pruned))
                                (when (and (> ,pruned 0) (= (present:gfx-win-wb-overlaps-p ,addr ,span) 0))
-                                 (dev.gpu.nvgpu::mx-gpuown-cwb-release-range ,addr ,cov 0))))))
+                                 (dev.gpu.nvgpu::mx-gpuown-cwb-release-pruned-range ,addr ,cov))))))
                        (when (= (present:gfx-win-wb-overlaps-p ,addr ,span) 1)
                          (let ((,addr-sym ,addr) (,span-sym ,span))
                            (declare (type (unsigned-byte 64) ,addr-sym ,span-sym))
@@ -1285,7 +1324,7 @@ clear is scissored/masked/partial."
                                               ,daddr (the (unsigned-byte 32) (min ,dcov #xFFFFFFFF)))))
                                (declare (type (unsigned-byte 32) ,dpruned))
                                (when (and (> ,dpruned 0) (= (present:gfx-win-wb-overlaps-p ,daddr ,dspan) 0))
-                                 (dev.gpu.nvgpu::mx-gpuown-cwb-release-range ,daddr ,dcov 0)))))))
+                                 (dev.gpu.nvgpu::mx-gpuown-cwb-release-pruned-range ,daddr ,dcov)))))))
                      (when (= (present:gfx-win-wb-overlaps-p ,daddr ,dspan) 1)
                        (let ((,addr-sym ,daddr) (,span-sym ,dspan))
                          (declare (type (unsigned-byte 64) ,addr-sym ,span-sym))
@@ -1300,7 +1339,7 @@ clear is scissored/masked/partial."
       (when (and (= (aref *mx-gpuown-land-win-gva* i) wgva)
                  (= (aref *mx-gpuown-land-win-span* i) wspan))
         (return-from mx-gpuown-land-record-win nil)))
-    (when (< *mx-gpuown-land-win-n* 64)
+    (when (< *mx-gpuown-land-win-n* +mx-gpuown-cwb-cap+)
       (setf (aref *mx-gpuown-land-win-gva* *mx-gpuown-land-win-n*) wgva
             (aref *mx-gpuown-land-win-span* *mx-gpuown-land-win-n*) wspan
             *mx-gpuown-land-win-n* (+ *mx-gpuown-land-win-n* 1))))
@@ -1430,7 +1469,8 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
       ;; Burst-fault batch-drain guard: on >=2 CWB faults in one frame, release all remaining
       ;; currently armed CWB slots without poisoning their cooldowns and drain in 1 flush.
       (when (/= *mx-gpuown-land-hit-cwb* 0)
-        (setq *mx-gpuown-cwb-faults-this-frame* (+ *mx-gpuown-cwb-faults-this-frame* 1))
+        (when (< *mx-gpuown-cwb-faults-this-frame* #xFFFFFFFF)
+          (setq *mx-gpuown-cwb-faults-this-frame* (+ *mx-gpuown-cwb-faults-this-frame* 1)))
         (when (>= *mx-gpuown-cwb-faults-this-frame* 2)
           (setq batch-drain 1)
           (dotimes (c +mx-gpuown-cwb-cap+)
@@ -1444,12 +1484,16 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
                       (aref *mx-gpuown-cwb-pa* c) 0
                       (aref *mx-gpuown-cwb-win-gva* c) 0
                       (aref *mx-gpuown-cwb-win-span* c) 0)
-                (when (< nsnap core:+gpuown-max+)
-                  (setf (aref *mx-gpuown-snap-base* nsnap) cpa
-                        (aref *mx-gpuown-snap-size* nsnap) cspan
-                        (aref *mx-gpuown-snap-gva* nsnap) 0
-                        (aref *mx-gpuown-snap-span* nsnap) 0)
-                  (setq nsnap (+ nsnap 1))))))))
+                (if (< nsnap core:+gpuown-max+)
+                    (progn
+                      (setf (aref *mx-gpuown-snap-base* nsnap) cpa
+                            (aref *mx-gpuown-snap-size* nsnap) cspan
+                            (aref *mx-gpuown-snap-gva* nsnap) 0
+                            (aref *mx-gpuown-snap-span* nsnap) 0)
+                      (setq nsnap (+ nsnap 1)))
+                    (progn
+                      (mx-gpuown-unguard-span cpa cspan)
+                      (mx-gpuown-note-landed cpa cspan))))))))
       ;; Unguard all landed spans (now guaranteed untrapped) before calling mx-before-read.
       (dotimes (i nsnap)
         (let ((sb (aref *mx-gpuown-snap-base* i))

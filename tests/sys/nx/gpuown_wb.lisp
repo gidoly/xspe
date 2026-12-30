@@ -1043,7 +1043,130 @@
                  :addr-sym fa :span-sym fs
                  :flush-range-form (when (and (> fa 0) (> fs 0)) (setq flush-waits (+ flush-waits 1))))
                (unless (and (= wb-cnt 1) (= flush-waits 1))
-                 (error "nx_gpuown_wb: (m5) depth-only clear on D24S8 did not fall back wb=~D waits=~D" wb-cnt flush-waits))))
+                 (error "nx_gpuown_wb: (m5) depth-only clear on D24S8 did not fall back wb=~D waits=~D" wb-cnt flush-waits))
+               ;; (m6) Shared-host-page and merged CWB slot clear prune must NOT release CWB slot
+               ;;      when an unpruned sibling gfx-win-wb window shares the slot's rounded host page(s).
+               ;; (m6a) Shared 4 KiB page: clear covers [#x54000000, #x54000400), W1 pruned, W2 at [#x54000800, #x54000C00)
+               (mx-gpuown-release-all)
+               (unless (and (= (mx-gpuown-cwb-try-arm #x54000000 #x400) 1)
+                            (= (mx-gpuown-cwb-try-arm #x54000800 #x400) 1))
+                 (error "nx_gpuown_wb: (m6a) shared-page CWB arm failed"))
+               (setf (core:gfx-ref gfx pass width) 64
+                     (core:gfx-ref gfx pass height) 4
+                     (core:gfx-ref gfx pass layers) 1
+                     (core:gfx-ref gfx color-target count) 1
+                     (core:gfx-ref gfx attachment 0 address) #x54000000
+                     (core:gfx-ref gfx attachment 0 layout) (core:gfx-code texture-layout linear)
+                     (core:gfx-ref gfx attachment 0 pitch) 256
+                     (core:gfx-ref gfx attachment 0 tile-mode) 0
+                     (core:gfx-ref gfx color-target 0 format) cfmt
+                     (core:gfx-ref gfx depth-attachment address) 0
+                     (core:gfx-ref gfx depth-target format) 0
+                     (core:gfx-ref gfx depth-target stencil-format) 0
+                     (core:gfx-ref gfx clear attachment) 0
+                     (core:gfx-ref gfx clear layer) 0
+                     (core:gfx-ref gfx clear aspects) 1
+                     (core:gfx-ref gfx clear write-mask) #xF
+                     (core:gfx-ref gfx clear x) 0
+                     (core:gfx-ref gfx clear y) 0
+                     (core:gfx-ref gfx clear width) 64
+                     (core:gfx-ref gfx clear height) 4
+                     (aref wb-addrs 0) #x54000000 (aref wb-sizes 0) #x400
+                     (aref wb-addrs 1) #x54000800 (aref wb-sizes 1) #x400
+                     wb-cnt 2 flush-waits 0)
+               (mx-reconcile-comp-wb-for-clear gfx
+                 :addr-sym fa :span-sym fs
+                 :flush-range-form (when (and (> fa 0) (> fs 0)) (setq flush-waits (+ flush-waits 1))))
+               (unless (and (= wb-cnt 1) (= (aref wb-addrs 0) #x54000800) (= flush-waits 0)
+                            (< (core:gpuown-lookup core:*gpuown* #x280000000 #x400) core:+gpuown-max+)
+                            (< (core:gpuown-lookup core:*gpuown* #x280000800 #x400) core:+gpuown-max+))
+                 (error "nx_gpuown_wb: (m6a) shared-page clear prune released CWB slot wb=~D waits=~D" wb-cnt flush-waits))
+               ;; (m6b) Merged CWB slot [#x54000000, #x54002000): clear covers [#x54000000, #x54001000), W1 pruned, W2 remains
+               (mx-gpuown-release-all)
+               (unless (= (mx-gpuown-cwb-try-arm #x54000000 #x2000) 1)
+                 (error "nx_gpuown_wb: (m6b) merged CWB arm failed"))
+               (setf (core:gfx-ref gfx pass height) 16
+                     (core:gfx-ref gfx clear height) 16
+                     (aref wb-addrs 0) #x54000000 (aref wb-sizes 0) #x1000
+                     (aref wb-addrs 1) #x54001000 (aref wb-sizes 1) #x1000
+                     wb-cnt 2 flush-waits 0)
+               (mx-reconcile-comp-wb-for-clear gfx
+                 :addr-sym fa :span-sym fs
+                 :flush-range-form (when (and (> fa 0) (> fs 0)) (setq flush-waits (+ flush-waits 1))))
+               (unless (and (= wb-cnt 1) (= (aref wb-addrs 0) #x54001000) (= flush-waits 0)
+                            (< (core:gpuown-lookup core:*gpuown* #x280000000 #x1000) core:+gpuown-max+)
+                            (< (core:gpuown-lookup core:*gpuown* #x280001000 #x1000) core:+gpuown-max+))
+                 (error "nx_gpuown_wb: (m6b) merged CWB slot was released while sibling W2 remained wb=~D waits=~D"
+                        wb-cnt flush-waits))
+               ;; (m7) block-linear pitch > row-bytes must return 0 covered span and NOT prune
+               (let ((bl-code (core:gfx-code texture-layout block-linear)))
+                 (unless (and (= (mx-clear-covered-span 64 64 4 bl-code 512 0 #x8000) 0)
+                              (= (mx-clear-covered-span 64 64 4 bl-code 0 0 #x4000) #x4000)
+                              (= (mx-clear-covered-span 64 64 4 bl-code 256 0 #x4000) #x4000))
+                   (error "nx_gpuown_wb: (m7) block-linear pitch guard mismatch"))
+                 (setf (core:gfx-ref gfx pass width) 64
+                       (core:gfx-ref gfx pass height) 64
+                       (core:gfx-ref gfx attachment 0 layout) bl-code
+                       (core:gfx-ref gfx attachment 0 pitch) 512
+                       (core:gfx-ref gfx attachment 0 tile-mode) 0
+                       (core:gfx-ref gfx clear width) 64
+                       (core:gfx-ref gfx clear height) 64
+                       (aref wb-addrs 0) #x54001000 (aref wb-sizes 0) #x1000
+                       wb-cnt 1 flush-waits 0)
+                 (mx-reconcile-comp-wb-for-clear gfx
+                   :addr-sym fa :span-sym fs
+                   :flush-range-form (when (and (> fa 0) (> fs 0)) (setq flush-waits (+ flush-waits 1))))
+                 (unless (and (= wb-cnt 1) (= flush-waits 1))
+                   (error "nx_gpuown_wb: (m7) block-linear pitch > row-bytes pruned wb=~D waits=~D" wb-cnt flush-waits)))
+               ;; (m8) Negative clear x/y reduces effective cw/ch before full-rect check
+               (setf (core:gfx-ref gfx attachment 0 layout) (core:gfx-code texture-layout linear)
+                     (core:gfx-ref gfx attachment 0 pitch) 256
+                     (core:gfx-ref gfx clear x) -8
+                     (core:gfx-ref gfx clear y) 0
+                     (core:gfx-ref gfx clear width) 64
+                     (core:gfx-ref gfx clear height) 64
+                     (aref wb-addrs 0) #x54001000 (aref wb-sizes 0) #x1000
+                     wb-cnt 1 flush-waits 0)
+               (mx-reconcile-comp-wb-for-clear gfx
+                 :addr-sym fa :span-sym fs
+                 :flush-range-form (when (and (> fa 0) (> fs 0)) (setq flush-waits (+ flush-waits 1))))
+               (unless (and (= wb-cnt 1) (= flush-waits 1))
+                 (error "nx_gpuown_wb: (m8) negative clear x did not reduce cw wb=~D waits=~D" wb-cnt flush-waits))
+               (setf (core:gfx-ref gfx clear x) 0
+                     (core:gfx-ref gfx clear y) -8
+                     (aref wb-addrs 0) #x54001000 (aref wb-sizes 0) #x1000
+                     wb-cnt 1 flush-waits 0)
+               (mx-reconcile-comp-wb-for-clear gfx
+                 :addr-sym fa :span-sym fs
+                 :flush-range-form (when (and (> fa 0) (> fs 0)) (setq flush-waits (+ flush-waits 1))))
+               (unless (and (= wb-cnt 1) (= flush-waits 1))
+                 (error "nx_gpuown_wb: (m8) negative clear y did not reduce ch wb=~D waits=~D" wb-cnt flush-waits))
+               (setf (core:gfx-ref gfx clear x) -8
+                     (core:gfx-ref gfx clear y) -8
+                     (core:gfx-ref gfx clear width) 72
+                     (core:gfx-ref gfx clear height) 72
+                     (aref wb-addrs 0) #x54001000 (aref wb-sizes 0) #x1000
+                     wb-cnt 1 flush-waits 0)
+               (mx-reconcile-comp-wb-for-clear gfx
+                 :addr-sym fa :span-sym fs
+                 :flush-range-form (when (and (> fa 0) (> fs 0)) (setq flush-waits (+ flush-waits 1))))
+               (unless (and (= wb-cnt 0) (= flush-waits 0))
+                 (error "nx_gpuown_wb: (m8) negative clear x/y covering full RT failed prune wb=~D waits=~D"
+                        wb-cnt flush-waits))
+               ;; (m9) clear layer != 0 must NOT prune
+               (setf (core:gfx-ref gfx clear x) 0
+                     (core:gfx-ref gfx clear y) 0
+                     (core:gfx-ref gfx clear width) 64
+                     (core:gfx-ref gfx clear height) 64
+                     (core:gfx-ref gfx clear layer) 1
+                     (aref wb-addrs 0) #x54001000 (aref wb-sizes 0) #x1000
+                     wb-cnt 1 flush-waits 0)
+               (mx-reconcile-comp-wb-for-clear gfx
+                 :addr-sym fa :span-sym fs
+                 :flush-range-form (when (and (> fa 0) (> fs 0)) (setq flush-waits (+ flush-waits 1))))
+               (unless (and (= wb-cnt 1) (= flush-waits 1))
+                 (error "nx_gpuown_wb: (m9) non-zero clear layer pruned wb=~D waits=~D" wb-cnt flush-waits))
+               (setf (core:gfx-ref gfx clear layer) 0)))
            ;; (n) Slice B: whole-window cooldown on multi-run CWB fault + burst-fault batch-drain guard
            ;; (n1) Multi-run CWB fault on run 0 cools ALL sibling runs of parent window via core:gpuown-touch
            ;;      and flushes parent [win-gva, win-span) once; re-arm on run 1 returns 0 during cooldown.
