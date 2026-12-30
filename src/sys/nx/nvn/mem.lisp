@@ -58,14 +58,14 @@
            (logtest flags +nvn-pool-cpu-cached+))))
 
 (defun nvn-memory-pool-initialize (pool builder)
-  "map the builder's guest memory into Maxwell's GMMU and initialize NVNmemoryPool -> 1 (or 0 on invalid size)"
+  "map the builder's guest memory into Maxwell's GMMU and initialize NVNmemoryPool -> 1"
   (declare (type (unsigned-byte 64) pool builder))
   (let ((mem (nr64 (+ builder +mpb-memory+)))
         (size (nr64 (+ builder +mpb-size+)))
         (flags (nr32 (+ builder +mpb-flags+)))
         (native (nr32 (+ builder +mpb-native+))))
     (declare (type (unsigned-byte 64) mem size) (type (unsigned-byte 32) flags native))
-    ;; NvRm native-image memory pool (nvnMemoryPoolBuilderSetNativeHandleNVX, used by GameChat / native video):
+    ;; NvRm native-image memory pool (nvnMemoryPoolBuilderSetNativeHandleNVX, used by native video):
     ;; SetNativeHandleNVX clears storage/size to 0. Resolve backing memory/size from gsv when available, else
     ;; reserve a page-aligned GPU VA span (+gmmu-page+) so Initialize succeeds (UNVERIFIED on retail hardware).
     (when (and (= size 0) (/= native 0))
@@ -75,33 +75,33 @@
         (if (> nsz 0)
             (setq mem ncpu size nsz)
             (setq size +gmmu-page+))))
-    (if (= size 0)
-        (progn
-          (when (nvn-refuse 5)
-            (say 0 "nvn: memory pool initialize refused: size 0 given, need at least " (udec +gmmu-page+)))
-          0)
-        (let* ((lead (logand mem #xFFF))
-               (page-mem (- mem lead))
-               (aligned (logand (+ lead size (- +gmmu-page+ 1)) (lognot (- +gmmu-page+ 1))))
-               (virt (logtest flags +nvn-pool-virtual+))
-               (use-cpu (and (= os.horizon:+nvn-pool-cpu-gva+ 1) (/= mem 0) (not virt)
-                             (< (+ page-mem aligned) (ash 1 +gmmu-va-bits+))))
-               (gva-base (if use-cpu page-mem *nvn-gva-next*))
-               (gva (+ gva-base lead)))
-          (declare (type (unsigned-byte 64) lead page-mem aligned gva-base gva))
-          (unless use-cpu
-            (setq *nvn-gva-next* (+ gva-base aligned)))
-          (nv-gpu-wait-idle)
-          (when (/= mem 0)
-            (gmmu-map gva-base page-mem aligned +gmmu-kind-pitch+))
-          (when (and (> aligned 0) (nvn-pool-flags-gpu-resident-p flags))
-            (mx-gpu-resident-add gva-base aligned))
-          (nw32 (+ pool +mp-magic+) +nvn-magic-pol+)
-          (nw32 (+ pool +mp-flags+) flags)
-          (nw64 (+ pool +mp-memory+) mem)
-          (nw64 (+ pool +mp-size+) size)
-          (nw64 (+ pool +mp-gpu+) gva)
-          1))))
+    (let* ((lead (logand mem #xFFF))
+           (page-mem (- mem lead))
+           ;; Zero-size pools still reserve one page of GPU VA so GetBufferAddress is non-zero and unique
+           ;; (matching ScarletNX nvn_object.c), without mapping 0 bytes into the GMMU.
+           (aligned (if (= size 0)
+                        +gmmu-page+
+                        (logand (+ lead size (- +gmmu-page+ 1)) (lognot (- +gmmu-page+ 1)))))
+           (virt (logtest flags +nvn-pool-virtual+))
+           (use-cpu (and (= os.horizon:+nvn-pool-cpu-gva+ 1) (/= mem 0) (> size 0) (not virt)
+                         (< (+ page-mem aligned) (ash 1 +gmmu-va-bits+))))
+           (gva-base (if use-cpu page-mem *nvn-gva-next*))
+           (gva (+ gva-base lead)))
+      (declare (type (unsigned-byte 64) lead page-mem aligned gva-base gva))
+      (unless use-cpu
+        (setq *nvn-gva-next* (+ gva-base aligned)))
+      (when (> size 0)
+        (nv-gpu-wait-idle)
+        (when (/= mem 0)
+          (gmmu-map gva-base page-mem aligned +gmmu-kind-pitch+))
+        (when (and (> aligned 0) (nvn-pool-flags-gpu-resident-p flags))
+          (mx-gpu-resident-add gva-base aligned)))
+      (nw32 (+ pool +mp-magic+) +nvn-magic-pol+)
+      (nw32 (+ pool +mp-flags+) flags)
+      (nw64 (+ pool +mp-memory+) mem)
+      (nw64 (+ pool +mp-size+) size)
+      (nw64 (+ pool +mp-gpu+) gva)
+      1)))
 
 (defun nvn-memory-pool-finalize (pool)
   (declare (type (unsigned-byte 64) pool))

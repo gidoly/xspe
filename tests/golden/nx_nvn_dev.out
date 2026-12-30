@@ -18,22 +18,32 @@ ok texture handle: 4566548743
 ok separate tex handle: 4294967333
 ok separate smp handle: 18874368
 ok image handle: 7
-nvn: memory pool initialize refused: size 0 given, need at least 4096
-ok zero-size pool refused: 0
+ok zero-size pool (mem/=0) init: 1
+ok zero-size pool (mem/=0) non-zero gpu addr: T
+ok zero-size pool (mem/=0) size 0: 0
+ok zero-size pool (mem/=0) map: 68720525312
+ok zero-size pool (mem/=0) not mapped in GMMU: 0
+ok zero-size pool (mem/=0) finalize clears magic: 0
+ok zero-size pool (mem=0) init: 1
+ok zero-size pool (mem=0) non-zero gpu addr: T
+ok zero-size pool (mem=0) size 0: 0
+ok zero-size pool (mem=0) map 0: 0
+ok zero-size pool (mem=0) not mapped in GMMU: 0
+ok zero-size pool (mem=0) finalize clears magic: 0
 ok pool init: 1
 ok pool readable via Maxwell GMMU: 3405691582
 ok pool size: 65536
 ok pool flags: 36
 ok pool map: 68720525312
 ok buffer init: 1
-ok buffer gpu addr: 268435968
+ok buffer gpu addr: 268444160
 ok buffer size: 1024
 ok buffer map: 68720525824
 ok tex align BL: 512
 ok tex size BL: 8192
 ok tex init: 1
 ok tex dims: (64 32 37)
-ok tex gpu addr: 268439552
+ok tex gpu addr: 268447744
 ok timestamp advances with virtual clock: 1000000
 ok large timestamp no overflow: 117281240296106666
 ok null device init refused: 0
