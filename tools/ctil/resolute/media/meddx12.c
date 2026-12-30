@@ -30,14 +30,21 @@
 #include "media.h"
 #include "meddx12_h264.h"
 #include "med_hevc.h"
+#include "med_av1.h"
+#include "med_vp8.h"
 
-/* Verify meddx12_h264.h and med_hevc.h structs match <dxva.h> ABI byte-for-byte. */
+/* Verify meddx12_h264.h, med_hevc.h, med_av1.h, and med_vp8.h structs match <dxva.h> ABI byte-for-byte. */
 typedef char meddx12_abi_pp[sizeof(struct meddx12_h264_pic_params) == sizeof(DXVA_PicParams_H264) ? 1 : -1];
 typedef char meddx12_abi_qm[sizeof(struct meddx12_h264_qmatrix) == sizeof(DXVA_Qmatrix_H264) ? 1 : -1];
 typedef char meddx12_abi_sl[sizeof(struct meddx12_h264_slice_short) == sizeof(DXVA_Slice_H264_Short) ? 1 : -1];
 typedef char meddx12_abi_hevc_pp[sizeof(struct med_hevc_dxva_pic_params) == sizeof(DXVA_PicParams_HEVC) ? 1 : -1];
 typedef char meddx12_abi_hevc_qm[sizeof(struct med_hevc_dxva_qmatrix) == sizeof(DXVA_Qmatrix_HEVC) ? 1 : -1];
 typedef char meddx12_abi_hevc_sl[sizeof(struct med_hevc_dxva_slice_short) == sizeof(DXVA_Slice_HEVC_Short) ? 1 : -1];
+typedef char meddx12_abi_av1_pe[sizeof(struct med_av1_pic_entry) == sizeof(DXVA_PicEntry_AV1) ? 1 : -1];
+typedef char meddx12_abi_av1_pp[sizeof(struct med_av1_pic_params) == sizeof(DXVA_PicParams_AV1) ? 1 : -1];
+typedef char meddx12_abi_av1_tl[sizeof(struct med_av1_tile) == sizeof(DXVA_Tile_AV1) ? 1 : -1];
+typedef char meddx12_abi_vp8_pp[sizeof(struct med_vp8_pic_params) == sizeof(DXVA_PicParams_VP8) ? 1 : -1];
+typedef char meddx12_abi_vp8_sl[sizeof(struct med_vp8_slice_short) == sizeof(DXVA_Slice_VPx_Short) ? 1 : -1];
 
 /* Local GUID constants so standalone builds never depend on -luuid or INITGUID collisions. */
 static const GUID meddx12_IID_ID3D12Device =
@@ -266,8 +273,46 @@ int CTIL_N(meddx12_support_ok)(uint32_t support_flags, uint32_t decode_tier, uin
 static int meddx12_check_profile(const GUID *profile, uint32_t w, uint32_t h,
 				 D3D12_VIDEO_DECODE_CONFIGURATION_FLAGS *cfg_flags)
 {
+	struct {
+		UINT NodeIndex;
+		UINT ProfileCount;
+	} pc;
+	struct {
+		UINT NodeIndex;
+		UINT ProfileCount;
+		GUID *pProfiles;
+	} ps;
 	D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT sup;
+	GUID *guids;
+	UINT i;
+	int found = 0;
 	HRESULT hr;
+
+	memset(&pc, 0, sizeof pc);
+	hr = ID3D12VideoDevice_CheckFeatureSupport(meddx12_g.vdev, D3D12_FEATURE_VIDEO_DECODE_PROFILE_COUNT,
+						   &pc, sizeof pc);
+	if (FAILED(hr) || pc.ProfileCount == 0)
+		return -1;
+	guids = (GUID *)malloc((size_t)pc.ProfileCount * sizeof(GUID));
+	if (!guids)
+		return -1;
+	memset(&ps, 0, sizeof ps);
+	ps.ProfileCount = pc.ProfileCount;
+	ps.pProfiles = guids;
+	hr = ID3D12VideoDevice_CheckFeatureSupport(meddx12_g.vdev, D3D12_FEATURE_VIDEO_DECODE_PROFILES,
+						   &ps, sizeof ps);
+	if (SUCCEEDED(hr)) {
+		for (i = 0; i < pc.ProfileCount; i++) {
+			if (memcmp(&guids[i], profile, sizeof(GUID)) == 0) {
+				found = 1;
+				break;
+			}
+		}
+	}
+	free(guids);
+	if (!found)
+		return -1;
+
 	memset(&sup, 0, sizeof sup);
 	sup.Configuration.DecodeProfile = *profile;
 	sup.Configuration.BitstreamEncryption = D3D12_BITSTREAM_ENCRYPTION_TYPE_NONE;
@@ -305,9 +350,11 @@ struct meddx12_stream {
 	const struct meddx12_codec_entry *ops;
 	D3D12_VIDEO_DECODE_CONFIGURATION_FLAGS cfg_flags;
 
-	/* H.264 & H.265 parser & DPB state */
+	/* H.264, H.265, AV1 & VP8 parser & DPB state */
 	struct meddx12_h264_ctx h264;
 	struct med_hevc_ctx hevc;
+	struct med_av1_ctx av1;
+	struct med_vp8_ctx vp8;
 
 	/* D3D12 Video decode objects */
 	ID3D12VideoDecoder *decoder;
@@ -1208,15 +1255,484 @@ static int32_t meddx12_hevc_flush(uint32_t h, struct meddx12_stream *s)
 	return 0;
 }
 
-/* Extensible codec dispatch table: H.264 (Slice 1) and H.265/HEVC Main (Slice 2) active; VP9/VP8/AV1 reserved. */
+/* ---- AV1 D3D12Video codec ops (Profile 0, 8-bit 4:2:0) */
+
+static void meddx12_av1_publish(uint32_t h, struct meddx12_stream *s, int sl_idx)
+{
+	struct ctil_media_state *ms = &CTIL_N(media);
+	const struct med_av1_slot *sl = &s->av1.slot[sl_idx];
+	uint8_t mat = CTIL_MEDIA_MATRIX_UNKNOWN;
+	int p;
+	if (sl->color_matrix == 1u)
+		mat = CTIL_MEDIA_MATRIX_BT709;
+	else if (sl->color_matrix == 5u || sl->color_matrix == 6u)
+		mat = CTIL_MEDIA_MATRIX_BT601;
+	else if (sl->color_matrix == 9u || sl->color_matrix == 10u)
+		mat = CTIL_MEDIA_MATRIX_BT2020;
+
+	s->out_slot = sl_idx;
+	s->out_crop_x = 0;
+	s->out_crop_y = 0;
+	s->av1.pinned_slot = sl_idx;
+	s->rb_valid = 0;
+
+	ms->layout[h] = CTIL_ML_NV12;
+	ms->width[h] = sl->width;
+	ms->height[h] = sl->height;
+	ms->components[h] = 3;
+	ms->color[h] = 2; /* MEDIA-COLOR-YCBCR */
+	ms->siting[h] = sl->chroma_pos == 1u ? CTIL_MEDIA_SITING_LEFT
+		      : sl->chroma_pos == 2u ? CTIL_MEDIA_SITING_TOPLEFT : CTIL_MEDIA_SITING_LEFT;
+	ms->range[h] = sl->color_range ? CTIL_MEDIA_RANGE_FULL : CTIL_MEDIA_RANGE_LIMITED;
+	ms->matrix[h] = mat;
+	ms->pts[h] = sl->pts;
+
+	ms->gpu_tex[h] = s->slot_tex[sl_idx];
+	ms->gpu_subres[h] = 0;
+	ms->gpu_fence_val[h] = s->slot_fence[sl_idx];
+	for (p = 0; p < CTIL_MEDIA_PLANES; p++) {
+		ms->plane[p][h] = NULL;
+		ms->pitch[p][h] = 0;
+		ms->out_ea[p][h] = 0;
+	}
+}
+
+static int meddx12_av1_open(struct meddx12_stream *s)
+{
+	HRESULT hr;
+	if (meddx12_check_profile(&meddx12_PROFILE_AV1_PROFILE0, 1280, 720, &s->cfg_flags) < 0)
+		return CTIL_MEDIA_UNBUILT;
+	med_av1_init(&s->av1, MED_AV1_MAX_SLOTS);
+	s->out_slot = -1;
+	hr = ID3D12Device_CreateCommandAllocator(meddx12_g.dev, D3D12_COMMAND_LIST_TYPE_VIDEO_DECODE,
+						 &meddx12_IID_ID3D12CommandAllocator, (void **)&s->vd_alloc);
+	if (FAILED(hr))
+		return CTIL_MEDIA_UNBUILT;
+	hr = ID3D12Device_CreateCommandList(meddx12_g.dev, 0, D3D12_COMMAND_LIST_TYPE_VIDEO_DECODE, s->vd_alloc, NULL,
+					    &meddx12_IID_ID3D12VideoDecodeCommandList, (void **)&s->vd_list);
+	if (FAILED(hr))
+		return CTIL_MEDIA_UNBUILT;
+	hr = ID3D12VideoDecodeCommandList_Close(s->vd_list);
+	if (FAILED(hr))
+		return CTIL_MEDIA_UNBUILT;
+	return 0;
+}
+
+static int meddx12_av1_submit(struct meddx12_stream *s, const uint8_t *tu_data)
+{
+	struct med_av1_work *w = &s->av1.work;
+	uint64_t bs_size = ((uint64_t)w->bitstream_bytes + 255ull) & ~255ull;
+	D3D12_RESOURCE_BARRIER bars[MED_AV1_MAX_SLOTS];
+	UINT nbars = 0;
+	ID3D12Resource *ref_tex[MED_AV1_MAX_SLOTS];
+	UINT ref_sub[MED_AV1_MAX_SLOTS];
+	ID3D12VideoDecoderHeap *ref_heaps[MED_AV1_MAX_SLOTS];
+	uint8_t ref_used[MED_AV1_MAX_SLOTS];
+	UINT max_ref = 0;
+	uint32_t i, pos = 0;
+	int any_ref = 0;
+	D3D12_VIDEO_DECODE_INPUT_STREAM_ARGUMENTS in_args;
+	D3D12_VIDEO_DECODE_OUTPUT_STREAM_ARGUMENTS out_args;
+	ID3D12CommandList *cl;
+	HRESULT hr;
+
+	if (bs_size == 0)
+		return -1;
+	{
+		uint32_t prev_w = s->tex_w, prev_h = s->tex_h;
+		if (meddx12_ensure_surfaces(s, &meddx12_PROFILE_AV1_PROFILE0,
+					    (w->coded_w + 1u) & ~1u, (w->coded_h + 1u) & ~1u) < 0)
+			return -1;
+		if (prev_w && (prev_w != s->tex_w || prev_h != s->tex_h))
+			med_av1_reset_dpb(&s->av1);
+	}
+	if (meddx12_ensure_bitstream_buf(s, bs_size) < 0)
+		return -1;
+	if (meddx12_g.fence_val && meddx12_wait_fence(meddx12_g.fence_val) < 0)
+		return -1;
+
+	for (i = 0; i < w->ntiles; i++) {
+		memcpy(s->bs_map + pos, tu_data + w->tile_src_off[i], w->tile_src_len[i]);
+		pos += w->tile_src_len[i];
+	}
+	if (bs_size > pos)
+		memset(s->bs_map + pos, 0, (size_t)(bs_size - pos));
+
+	memset(ref_tex, 0, sizeof ref_tex);
+	memset(ref_sub, 0, sizeof ref_sub);
+	memset(ref_heaps, 0, sizeof ref_heaps);
+	memset(ref_used, 0, sizeof ref_used);
+
+	for (i = 0; i < MED_AV1_REFS; i++) {
+		uint8_t rs = w->pp.RefFrameMapTextureIndex[i];
+		if (rs < MED_AV1_MAX_SLOTS && s->slot_tex[rs]) {
+			ref_tex[rs] = s->slot_tex[rs];
+			ref_sub[rs] = 0;
+			ref_heaps[rs] = s->heap;
+			ref_used[rs] = 1;
+			any_ref = 1;
+			if ((UINT)(rs + 1u) > max_ref)
+				max_ref = (UINT)(rs + 1u);
+		}
+	}
+
+	hr = ID3D12CommandAllocator_Reset(s->vd_alloc);
+	if (FAILED(hr))
+		return -1;
+	hr = ID3D12VideoDecodeCommandList_Reset(s->vd_list, s->vd_alloc);
+	if (FAILED(hr))
+		return -1;
+
+	if (s->slot_state[w->cur_slot] != D3D12_RESOURCE_STATE_VIDEO_DECODE_WRITE) {
+		memset(&bars[nbars], 0, sizeof bars[nbars]);
+		bars[nbars].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+		bars[nbars].Transition.pResource = s->slot_tex[w->cur_slot];
+		bars[nbars].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+		bars[nbars].Transition.StateBefore = s->slot_state[w->cur_slot];
+		bars[nbars].Transition.StateAfter = D3D12_RESOURCE_STATE_VIDEO_DECODE_WRITE;
+		s->slot_state[w->cur_slot] = D3D12_RESOURCE_STATE_VIDEO_DECODE_WRITE;
+		nbars++;
+	}
+	for (i = 0; i < MED_AV1_MAX_SLOTS; i++) {
+		if (ref_used[i] && (int)i != w->cur_slot &&
+		    s->slot_state[i] != D3D12_RESOURCE_STATE_VIDEO_DECODE_READ) {
+			memset(&bars[nbars], 0, sizeof bars[nbars]);
+			bars[nbars].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+			bars[nbars].Transition.pResource = s->slot_tex[i];
+			bars[nbars].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+			bars[nbars].Transition.StateBefore = s->slot_state[i];
+			bars[nbars].Transition.StateAfter = D3D12_RESOURCE_STATE_VIDEO_DECODE_READ;
+			s->slot_state[i] = D3D12_RESOURCE_STATE_VIDEO_DECODE_READ;
+			nbars++;
+		}
+	}
+	if (nbars)
+		ID3D12VideoDecodeCommandList_ResourceBarrier(s->vd_list, nbars, bars);
+
+	memset(&in_args, 0, sizeof in_args);
+	in_args.NumFrameArguments = 2;
+	in_args.FrameArguments[0].Type = D3D12_VIDEO_DECODE_ARGUMENT_TYPE_PICTURE_PARAMETERS;
+	in_args.FrameArguments[0].Size = sizeof(w->pp);
+	in_args.FrameArguments[0].pData = &w->pp;
+	in_args.FrameArguments[1].Type = D3D12_VIDEO_DECODE_ARGUMENT_TYPE_SLICE_CONTROL;
+	in_args.FrameArguments[1].Size = w->ntiles * (UINT)sizeof(w->tiles[0]);
+	in_args.FrameArguments[1].pData = w->tiles;
+	if (any_ref) {
+		in_args.ReferenceFrames.NumTexture2Ds = max_ref;
+		in_args.ReferenceFrames.ppTexture2Ds = ref_tex;
+		in_args.ReferenceFrames.pSubresources = ref_sub;
+		in_args.ReferenceFrames.ppHeaps = ref_heaps;
+	}
+	in_args.CompressedBitstream.pBuffer = s->bs_buf;
+	in_args.CompressedBitstream.Offset = 0;
+	in_args.CompressedBitstream.Size = bs_size;
+	in_args.pHeap = s->heap;
+
+	memset(&out_args, 0, sizeof out_args);
+	out_args.pOutputTexture2D = s->slot_tex[w->cur_slot];
+	out_args.OutputSubresource = 0;
+	out_args.ConversionArguments.Enable = FALSE;
+
+	ID3D12VideoDecodeCommandList_DecodeFrame(s->vd_list, s->decoder, &out_args, &in_args);
+
+	nbars = 0;
+	memset(&bars[nbars], 0, sizeof bars[nbars]);
+	bars[nbars].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+	bars[nbars].Transition.pResource = s->slot_tex[w->cur_slot];
+	bars[nbars].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+	bars[nbars].Transition.StateBefore = D3D12_RESOURCE_STATE_VIDEO_DECODE_WRITE;
+	bars[nbars].Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
+	s->slot_state[w->cur_slot] = D3D12_RESOURCE_STATE_COMMON;
+	nbars++;
+	for (i = 0; i < MED_AV1_MAX_SLOTS; i++) {
+		if (ref_used[i] && (int)i != w->cur_slot) {
+			memset(&bars[nbars], 0, sizeof bars[nbars]);
+			bars[nbars].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+			bars[nbars].Transition.pResource = s->slot_tex[i];
+			bars[nbars].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+			bars[nbars].Transition.StateBefore = D3D12_RESOURCE_STATE_VIDEO_DECODE_READ;
+			bars[nbars].Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
+			s->slot_state[i] = D3D12_RESOURCE_STATE_COMMON;
+			nbars++;
+		}
+	}
+	ID3D12VideoDecodeCommandList_ResourceBarrier(s->vd_list, nbars, bars);
+
+	hr = ID3D12VideoDecodeCommandList_Close(s->vd_list);
+	if (FAILED(hr))
+		return -1;
+	cl = (ID3D12CommandList *)s->vd_list;
+	ID3D12CommandQueue_ExecuteCommandLists(meddx12_g.vd_queue, 1, &cl);
+	{
+		uint64_t next_val = meddx12_g.fence_val + 1;
+		hr = ID3D12CommandQueue_Signal(meddx12_g.vd_queue, meddx12_g.fence, next_val);
+		if (FAILED(hr))
+			return -1;
+		meddx12_g.fence_val = next_val;
+	}
+	s->slot_fence[w->cur_slot] = meddx12_g.fence_val;
+	return 0;
+}
+
+static int32_t meddx12_av1_decode(uint32_t h, struct meddx12_stream *s, uint32_t n)
+{
+	uint32_t cursor = 0;
+	int emitted = 0;
+	while (cursor < n) {
+		int pr = med_av1_parse_next_frame(&s->av1, s->in, n, &cursor);
+		if (pr == MED_AV1_ERR_UNSUPPORTED)
+			return CTIL_MEDIA_UNBUILT;
+		if (pr < 0)
+			return CTIL_MEDIA_INVALID;
+		if (pr == 0)
+			break;
+		if (s->av1.work.has_decode) {
+			if (meddx12_av1_submit(s, s->in) < 0)
+				return CTIL_MEDIA_INVALID;
+			med_av1_commit_dpb(&s->av1);
+		}
+		if (s->av1.work.out_slot >= 0) {
+			meddx12_av1_publish(h, s, s->av1.work.out_slot);
+			emitted = 1;
+		}
+	}
+	return emitted;
+}
+
+static int32_t meddx12_av1_flush(uint32_t h, struct meddx12_stream *s)
+{
+	(void)h;
+	med_av1_init(&s->av1, MED_AV1_MAX_SLOTS);
+	s->out_slot = -1;
+	s->rb_valid = 0;
+	return 0;
+}
+
+/* ---- VP8 D3D12Video codec ops (active only when host GPU advertises D3D12_VIDEO_DECODE_PROFILE_VP8) */
+
+static int meddx12_vp8_open(struct meddx12_stream *s)
+{
+	HRESULT hr;
+	if (meddx12_check_profile(&meddx12_PROFILE_VP8, 1280, 720, &s->cfg_flags) < 0)
+		return CTIL_MEDIA_UNBUILT;
+	med_vp8_init(&s->vp8);
+	s->out_slot = -1;
+	hr = ID3D12Device_CreateCommandAllocator(meddx12_g.dev, D3D12_COMMAND_LIST_TYPE_VIDEO_DECODE,
+						 &meddx12_IID_ID3D12CommandAllocator, (void **)&s->vd_alloc);
+	if (FAILED(hr))
+		return CTIL_MEDIA_UNBUILT;
+	hr = ID3D12Device_CreateCommandList(meddx12_g.dev, 0, D3D12_COMMAND_LIST_TYPE_VIDEO_DECODE, s->vd_alloc, NULL,
+					    &meddx12_IID_ID3D12VideoDecodeCommandList, (void **)&s->vd_list);
+	if (FAILED(hr))
+		return CTIL_MEDIA_UNBUILT;
+	hr = ID3D12VideoDecodeCommandList_Close(s->vd_list);
+	if (FAILED(hr))
+		return CTIL_MEDIA_UNBUILT;
+	return 0;
+}
+
+static int meddx12_vp8_submit(struct meddx12_stream *s, const uint8_t *frame_data, uint32_t n)
+{
+	struct med_vp8_ctx *v = &s->vp8;
+	uint64_t bs_size = ((uint64_t)n + 255ull) & ~255ull;
+	D3D12_RESOURCE_BARRIER bars[MED_VP8_SLOTS];
+	UINT nbars = 0;
+	ID3D12Resource *ref_tex[MED_VP8_SLOTS];
+	UINT ref_sub[MED_VP8_SLOTS];
+	ID3D12VideoDecoderHeap *ref_heaps[MED_VP8_SLOTS];
+	uint8_t ref_used[MED_VP8_SLOTS];
+	UINT max_ref = 0;
+	uint8_t refs[3];
+	int i, any_ref = 0;
+	D3D12_VIDEO_DECODE_INPUT_STREAM_ARGUMENTS in_args;
+	D3D12_VIDEO_DECODE_OUTPUT_STREAM_ARGUMENTS out_args;
+	ID3D12CommandList *cl;
+	HRESULT hr;
+
+	if (meddx12_ensure_surfaces(s, &meddx12_PROFILE_VP8,
+				    (v->width + 15u) & ~15u, (v->height + 15u) & ~15u) < 0)
+		return -1;
+	if (meddx12_ensure_bitstream_buf(s, bs_size) < 0)
+		return -1;
+	if (meddx12_g.fence_val && meddx12_wait_fence(meddx12_g.fence_val) < 0)
+		return -1;
+
+	memcpy(s->bs_map, frame_data, n);
+	if (bs_size > n)
+		memset(s->bs_map + n, 0, (size_t)(bs_size - n));
+
+	memset(ref_tex, 0, sizeof ref_tex);
+	memset(ref_sub, 0, sizeof ref_sub);
+	memset(ref_heaps, 0, sizeof ref_heaps);
+	memset(ref_used, 0, sizeof ref_used);
+
+	refs[0] = v->pp.lst_fb_idx;
+	refs[1] = v->pp.gld_fb_idx;
+	refs[2] = v->pp.alt_fb_idx;
+	for (i = 0; i < 3; i++) {
+		if (refs[i] < MED_VP8_SLOTS && s->slot_tex[refs[i]]) {
+			ref_tex[refs[i]] = s->slot_tex[refs[i]];
+			ref_sub[refs[i]] = 0;
+			ref_heaps[refs[i]] = s->heap;
+			ref_used[refs[i]] = 1;
+			any_ref = 1;
+			if ((UINT)(refs[i] + 1u) > max_ref)
+				max_ref = (UINT)(refs[i] + 1u);
+		}
+	}
+
+	hr = ID3D12CommandAllocator_Reset(s->vd_alloc);
+	if (FAILED(hr))
+		return -1;
+	hr = ID3D12VideoDecodeCommandList_Reset(s->vd_list, s->vd_alloc);
+	if (FAILED(hr))
+		return -1;
+
+	if (s->slot_state[v->cur_slot] != D3D12_RESOURCE_STATE_VIDEO_DECODE_WRITE) {
+		memset(&bars[nbars], 0, sizeof bars[nbars]);
+		bars[nbars].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+		bars[nbars].Transition.pResource = s->slot_tex[v->cur_slot];
+		bars[nbars].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+		bars[nbars].Transition.StateBefore = s->slot_state[v->cur_slot];
+		bars[nbars].Transition.StateAfter = D3D12_RESOURCE_STATE_VIDEO_DECODE_WRITE;
+		s->slot_state[v->cur_slot] = D3D12_RESOURCE_STATE_VIDEO_DECODE_WRITE;
+		nbars++;
+	}
+	for (i = 0; i < MED_VP8_SLOTS; i++) {
+		if (ref_used[i] && i != v->cur_slot && s->slot_state[i] != D3D12_RESOURCE_STATE_VIDEO_DECODE_READ) {
+			memset(&bars[nbars], 0, sizeof bars[nbars]);
+			bars[nbars].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+			bars[nbars].Transition.pResource = s->slot_tex[i];
+			bars[nbars].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+			bars[nbars].Transition.StateBefore = s->slot_state[i];
+			bars[nbars].Transition.StateAfter = D3D12_RESOURCE_STATE_VIDEO_DECODE_READ;
+			s->slot_state[i] = D3D12_RESOURCE_STATE_VIDEO_DECODE_READ;
+			nbars++;
+		}
+	}
+	if (nbars)
+		ID3D12VideoDecodeCommandList_ResourceBarrier(s->vd_list, nbars, bars);
+
+	memset(&in_args, 0, sizeof in_args);
+	in_args.NumFrameArguments = 2;
+	in_args.FrameArguments[0].Type = D3D12_VIDEO_DECODE_ARGUMENT_TYPE_PICTURE_PARAMETERS;
+	in_args.FrameArguments[0].Size = sizeof(v->pp);
+	in_args.FrameArguments[0].pData = &v->pp;
+	in_args.FrameArguments[1].Type = D3D12_VIDEO_DECODE_ARGUMENT_TYPE_SLICE_CONTROL;
+	in_args.FrameArguments[1].Size = sizeof(v->slice);
+	in_args.FrameArguments[1].pData = &v->slice;
+	if (any_ref) {
+		in_args.ReferenceFrames.NumTexture2Ds = max_ref;
+		in_args.ReferenceFrames.ppTexture2Ds = ref_tex;
+		in_args.ReferenceFrames.pSubresources = ref_sub;
+		in_args.ReferenceFrames.ppHeaps = ref_heaps;
+	}
+	in_args.CompressedBitstream.pBuffer = s->bs_buf;
+	in_args.CompressedBitstream.Offset = 0;
+	in_args.CompressedBitstream.Size = bs_size;
+	in_args.pHeap = s->heap;
+
+	memset(&out_args, 0, sizeof out_args);
+	out_args.pOutputTexture2D = s->slot_tex[v->cur_slot];
+	out_args.OutputSubresource = 0;
+	out_args.ConversionArguments.Enable = FALSE;
+
+	ID3D12VideoDecodeCommandList_DecodeFrame(s->vd_list, s->decoder, &out_args, &in_args);
+
+	nbars = 0;
+	memset(&bars[nbars], 0, sizeof bars[nbars]);
+	bars[nbars].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+	bars[nbars].Transition.pResource = s->slot_tex[v->cur_slot];
+	bars[nbars].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+	bars[nbars].Transition.StateBefore = D3D12_RESOURCE_STATE_VIDEO_DECODE_WRITE;
+	bars[nbars].Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
+	s->slot_state[v->cur_slot] = D3D12_RESOURCE_STATE_COMMON;
+	nbars++;
+	for (i = 0; i < MED_VP8_SLOTS; i++) {
+		if (ref_used[i] && i != v->cur_slot) {
+			memset(&bars[nbars], 0, sizeof bars[nbars]);
+			bars[nbars].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+			bars[nbars].Transition.pResource = s->slot_tex[i];
+			bars[nbars].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+			bars[nbars].Transition.StateBefore = D3D12_RESOURCE_STATE_VIDEO_DECODE_READ;
+			bars[nbars].Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
+			s->slot_state[i] = D3D12_RESOURCE_STATE_COMMON;
+			nbars++;
+		}
+	}
+	ID3D12VideoDecodeCommandList_ResourceBarrier(s->vd_list, nbars, bars);
+
+	hr = ID3D12VideoDecodeCommandList_Close(s->vd_list);
+	if (FAILED(hr))
+		return -1;
+	cl = (ID3D12CommandList *)s->vd_list;
+	ID3D12CommandQueue_ExecuteCommandLists(meddx12_g.vd_queue, 1, &cl);
+	{
+		uint64_t next_val = meddx12_g.fence_val + 1;
+		hr = ID3D12CommandQueue_Signal(meddx12_g.vd_queue, meddx12_g.fence, next_val);
+		if (FAILED(hr))
+			return -1;
+		meddx12_g.fence_val = next_val;
+	}
+	s->slot_fence[v->cur_slot] = meddx12_g.fence_val;
+	return 0;
+}
+
+static int32_t meddx12_vp8_decode(uint32_t h, struct meddx12_stream *s, uint32_t n)
+{
+	struct ctil_media_state *ms = &CTIL_N(media);
+	int p;
+	if (med_vp8_parse_frame(&s->vp8, s->in, n) < 0)
+		return CTIL_MEDIA_INVALID;
+	if (meddx12_vp8_submit(s, s->in, n) < 0)
+		return CTIL_MEDIA_INVALID;
+	if (!s->vp8.show_frame)
+		return 0;
+	s->out_slot = s->vp8.cur_slot;
+	s->vp8.pinned_slot = s->out_slot;
+	s->out_crop_x = 0;
+	s->out_crop_y = 0;
+	s->rb_valid = 0;
+	ms->layout[h] = CTIL_ML_NV12;
+	ms->width[h] = s->vp8.width;
+	ms->height[h] = s->vp8.height;
+	ms->components[h] = 3;
+	ms->color[h] = 2; /* MEDIA-COLOR-YCBCR */
+	ms->siting[h] = CTIL_MEDIA_SITING_CENTER;
+	ms->range[h] = CTIL_MEDIA_RANGE_LIMITED;
+	ms->matrix[h] = CTIL_MEDIA_MATRIX_BT601;
+	ms->pts[h] = s->vp8.next_pts - 1;
+	ms->gpu_tex[h] = s->slot_tex[s->out_slot];
+	ms->gpu_subres[h] = 0;
+	ms->gpu_fence_val[h] = s->slot_fence[s->out_slot];
+	for (p = 0; p < CTIL_MEDIA_PLANES; p++) {
+		ms->plane[p][h] = NULL;
+		ms->pitch[p][h] = 0;
+		ms->out_ea[p][h] = 0;
+	}
+	return 1;
+}
+
+static int32_t meddx12_vp8_flush(uint32_t h, struct meddx12_stream *s)
+{
+	(void)h;
+	med_vp8_init(&s->vp8);
+	s->out_slot = -1;
+	s->rb_valid = 0;
+	return 0;
+}
+
+/* Extensible codec dispatch table: H.264, H.265/HEVC Main, AV1 (Profile 0), and VP8 (when advertised by GPU). */
 static const struct meddx12_codec_entry meddx12_codecs[] = {
 	{CTIL_MEDIA_H264, "h264", &meddx12_PROFILE_H264,
 	 meddx12_h264_open, meddx12_h264_decode, meddx12_h264_flush, meddx12_h264_close},
 	{CTIL_MEDIA_H265, "hevc", &meddx12_PROFILE_HEVC_MAIN,
 	 meddx12_hevc_open, meddx12_hevc_decode, meddx12_hevc_flush, meddx12_h264_close},
 	{CTIL_MEDIA_VP9,  "vp9",  &meddx12_PROFILE_VP9,          NULL, NULL, NULL, NULL},
-	{CTIL_MEDIA_VP8,  "vp8",  &meddx12_PROFILE_VP8,          NULL, NULL, NULL, NULL},
-	{0,               "av1",  &meddx12_PROFILE_AV1_PROFILE0, NULL, NULL, NULL, NULL},
+	{CTIL_MEDIA_VP8,  "vp8",  &meddx12_PROFILE_VP8,
+	 meddx12_vp8_open, meddx12_vp8_decode, meddx12_vp8_flush, meddx12_h264_close},
+	{CTIL_MEDIA_AV1,  "av1",  &meddx12_PROFILE_AV1_PROFILE0,
+	 meddx12_av1_open, meddx12_av1_decode, meddx12_av1_flush, meddx12_h264_close},
 };
 
 static const struct meddx12_codec_entry *meddx12_find_codec(uint32_t codec)
