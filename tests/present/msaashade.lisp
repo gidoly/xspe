@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Builds core:msaa-unpack-fp-graph, core:msaa-pack-fp-graph, and core:msaa-resolve-fp-graph
-;;;; (src/core/gfx/msaashade.lisp), executes them on the CPU grv interpreter (src/isel/grvrun.lisp),
+;;;; (src/core/gfx/covshade.lisp), executes them on the CPU grv interpreter (src/isel/grvrun.lisp),
 ;;;; and verifies:
 ;;;;   1. msaa-layout-log2 for 2x (2x1), 4x (2x2), 8x (4x2), and refusal (0) for 3x and 16x
 ;;;;   2. msaa-unpack-fp-graph (color bit-exact & depth) against explicit hardware coordinate tables

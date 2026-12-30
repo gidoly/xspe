@@ -435,7 +435,7 @@ xspe_validation_test(NAME isel_grvdxil_gfx TOOLS DXC DXILVAL DXIL_DLL
         "-DINPUT=${grvdxil_gfx_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvdxil_gfx
         -P ${CMAKE_CURRENT_LIST_DIR}/grvdxilgfx.cmake)
 set(grv_msaashade_in ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_DXIL}
-    ${grvspv_grv_exact} ${PROJECT_SOURCE_DIR}/src/core/gfx/msaashade.lisp
+    ${grvspv_grv_exact} ${PROJECT_SOURCE_DIR}/src/core/gfx/covshade.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${grvspv_plans_exact}
     ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${grvdxil_plans_exact}
     ${CMAKE_CURRENT_LIST_DIR}/msaashade_val.lisp)

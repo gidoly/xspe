@@ -328,7 +328,6 @@ set(XSPE_CORE_GRV
     ${CMAKE_CURRENT_LIST_DIR}/core/fmodel${XSPE_FLOAT_MODEL}.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/grv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/gfx/covshade.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/core/gfx/msaashade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/gfx/envshade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/gfx/gxtev.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/grvexp.lisp

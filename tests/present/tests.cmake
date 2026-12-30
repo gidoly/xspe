@@ -1452,7 +1452,7 @@ xspe_eval_test(present_gsgrv ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GS} ${PROJECT_SOURC
 # Multisample/TIR coverage-bit and coverage-resolve shaders (src/core/gfx/covshade.lisp) run on grvrun (no GPU needed)
 xspe_eval_test(present_covshade ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${present_t}/covshade.lisp)
-# Host-neutral MSAA pack/unpack/resolve shaders (src/core/gfx/msaashade.lisp) run on grvrun (no GPU needed)
+# Host-neutral MSAA pack/unpack/resolve shaders (src/core/gfx/covshade.lisp) run on grvrun (no GPU needed)
 xspe_eval_test(present_msaashade ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${present_t}/msaashade.lisp)
 # Fixed-function envshade stages, lighting, proctex, fog, and alpha test (src/core/gfx/envshade.lisp) run on grvrun (no GPU needed)
