@@ -137,10 +137,8 @@
     (check-u32 "live target count" (rtc-occupied *rtcache*) live)
     (check-u32 "rtcache-at avg probes <= 2" (if (<= sum-at-steps (* 2 live)) 1 0) 1)
     (check-u32 "rtcache-at max probes bounded" (if (<= max-at-steps 16) 1 0) 1)
-    (check-u32 "rtcache-find-match avg probes <= 2" (if (<= sum-match-steps (* 2 live)) 1 0) 1)
-    (check-u32 "rtcache-find-match max probes bounded" (if (<= max-match-steps 16) 1 0) 1)
-    (check-u32 "rtcache-slot-of avg probes <= 2" (if (<= sum-img-steps (* 2 live)) 1 0) 1)
-    (check-u32 "rtcache-slot-of max probes bounded" (if (<= max-img-steps 16) 1 0) 1)
+    (check-u32 "rtcache-find-match MRU 0 probes" sum-match-steps 0)
+    (check-u32 "rtcache-slot-of MRU 0 probes" sum-img-steps 0)
     ;; Compact dirty list: only 3 of live slots dirty, swap-remove, and in-loop drain
     (check-u32 "dirty empty" (rtcache-dirty-p) 0)
     (check-u32 "dirty overlaps empty" (count-dirty-overlaps 0 0) 0)

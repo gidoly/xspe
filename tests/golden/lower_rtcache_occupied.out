@@ -26,10 +26,8 @@ ok img-ht slot-of deleted 202
 ok live target count
 ok rtcache-at avg probes <= 2
 ok rtcache-at max probes bounded
-ok rtcache-find-match avg probes <= 2
-ok rtcache-find-match max probes bounded
-ok rtcache-slot-of avg probes <= 2
-ok rtcache-slot-of max probes bounded
+ok rtcache-find-match MRU 0 probes
+ok rtcache-slot-of MRU 0 probes
 ok dirty empty
 ok dirty overlaps empty
 ok dirty count dedup
