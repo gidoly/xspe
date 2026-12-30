@@ -32,7 +32,7 @@
          (eval-when (:compile-toplevel :load-toplevel :execute)
            (defconstant +rec-nvscratch+ ,(length scratch) "host vector temporaries per instruction")
            (defconstant +rec-nvalias-extra+ ,(length aliases) "extra host vector registers for block-hot aliases")
-           (defconstant +rec-pool-insn+ 32
+           (defconstant +rec-pool-insn+ 48
              "the static 128-bit values one guest instruction's plans may read (gen.lisp's variant-fits-p)")
            (defconstant +rec-pool-insn-loads+ ,insn-loads
              "the reads of them one guest instruction's code may hold")

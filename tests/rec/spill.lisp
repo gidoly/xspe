@@ -15,15 +15,15 @@
         ((eq (car tree) head) (+ 1 (loop for x in (cdr tree) sum (count-forms head x))))
         (t (loop for x on tree while (consp x) sum (count-forms head (car x))))))
 
-;; s(i) = ra & c(i), and rb & c(i - 10) from 10 on, 20 of them or'ed in one order then in the other, the two
-;; xored: shared, all 20 are held from the first chain to the second; as trees each is computed twice, 40
+;; s(i) = ra & c(i), and rb & c(i - 13) from 13 on, 26 of them or'ed in one order then in the other, the two
+;; xored: shared, all 26 are held from the first chain to the second; as trees each is computed twice, 52
 ;; reads of the pool. Under the spill each c is read twice, so it is copied once and read where the copy lies
 (let* ((insn (find-insn 'isa.spu::spu 'isa.spu::a))
        (isel::*prove-isa* 'isa.spu::spu)
-       (s (loop for i below 20
+       (s (loop for i below 26
                 collect (op-node 'isa.x86::pand.xmm.xmm/m128
-                                 (if (< i 10) '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb)))
-                                 (list :leaf (+ #x30000 (mod i 10))))))
+                                 (if (< i 13) '(:leaf (:reg isa.spu::ra)) '(:leaf (:reg isa.spu::rb)))
+                                 (list :leaf (+ #x30000 (mod i 13))))))
        (chain (lambda (xs) (reduce (lambda (a b) (op-node 'isa.x86::por.xmm.xmm/m128 a b)) xs)))
        (r (op-node 'isa.x86::pxor.xmm.xmm/m128 (funcall chain s) (funcall chain (reverse s))))
        (v (list 0 nil (list (cons '(:gpr isa.spu::rt) r)) nil)))
@@ -174,15 +174,15 @@
   (unless (and (>= svt 4) (>= tvt 4))
     (error "word0-slot-write-p undercounted held :v128 roots: shared=~D trees=~D (expected >= 4)" svt tvt)))
 
-;; Values of 256 bits (isel's VEC-WIDE-PLAN) are held in the same registers and take two slots each: 20 of them, each
+;; Values of 256 bits (isel's VEC-WIDE-PLAN) are held in the same registers and take two slots each: 26 of them, each
 ;; ra's or rb's lanes widened and a constant and'ed, or'ed in one order then in the other, as above
 (let* ((insn (find-insn 'isa.spu::spu 'isa.spu::a))
        (isel::*prove-isa* 'isa.spu::spu)
        (wide (loop for r in '(isa.spu::ra isa.spu::rb)
                    collect (op-node 'isa.x86::vpmovzxdq.ymm.xmm/m128 `(:leaf (:reg ,r)))))
-       (s (loop for i below 20
-                collect (let ((c `(vsplat 64 ,(+ #x30000 (mod i 10)))))
-                          (op-node 'isa.x86::vpand.ymm.ymm.ymm/m256 (nth (floor i 10) wide)
+       (s (loop for i below 26
+                collect (let ((c `(vsplat 64 ,(+ #x30000 (mod i 13)))))
+                          (op-node 'isa.x86::vpand.ymm.ymm.ymm/m256 (nth (floor i 13) wide)
                                    `(:leaf (dpb ,c (byte 128 128) ,c))))))
        (chain (lambda (xs) (reduce (lambda (a b) (op-node 'isa.x86::vpaddq.ymm.ymm.ymm/m256 a b)) xs)))
        (r (op-node 'isa.x86::vpmovqd.xmm/m128.ymm

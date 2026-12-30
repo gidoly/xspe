@@ -1,3 +1,3 @@
-rec: the block's constant pool is full: 512 values of 512 and 512 reads of 16384; an instruction may add 32 and 256
+rec: the block's constant pool is full: 512 values of 512 and 512 reads of 16384; an instruction may add 48 and 256
 ctil: <src>/tools/ctil/lisp/prelude.lisp:<line>: index 1536 out of range for vector of length 1024: (%SET-AREF COMMON-LISP::A (CAR COMMON-LISP::SUBS) COMMON-LISP::V)
 [exit 1]
