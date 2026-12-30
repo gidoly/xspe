@@ -1903,7 +1903,7 @@ void CTIL_N(host_dx12_create_sampler)(uint64_t device, uint64_t p_desc, uint64_t
 		in_sd->comparison_func ? (D3D12_COMPARISON_FUNC)in_sd->comparison_func : D3D12_COMPARISON_FUNC_NEVER;
 	memcpy(sd.BorderColor, in_sd->border_color, sizeof sd.BorderColor);
 	sd.MinLOD = in_sd->min_lod;
-	sd.MaxLOD = in_sd->max_lod > 0.0f ? in_sd->max_lod : D3D12_FLOAT32_MAX;
+	sd.MaxLOD = in_sd->max_lod;
 	h.ptr = (SIZE_T)cpu_handle;
 	ID3D12Device_CreateSampler(dev, &sd, h);
 	CTIL_N(dx12_poll_debug_messages)("CreateSampler");

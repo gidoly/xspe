@@ -1960,7 +1960,9 @@
                                    (= present::*dx12-upload-full* 1)))
                       (when (and (/= (present:pr-cmd p) 0)
                                  (= (present:pr-uploads p) draw-up-gen))
-                        (present:present-flush p))
+                        (if (> (present:gfx-win-wb-count) 0)
+                            (mx-dx12-flush-comp-wb p)
+                            (present:present-flush p)))
                       (core:gfx-copy-draw-state pg gfx)
                       (setf (gfx-ref pg program (gfx-code shade-stage tess-control) identity) hs
                             (gfx-ref pg program (gfx-code shade-stage tess-eval) identity) ds
