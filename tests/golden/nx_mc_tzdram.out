@@ -1,7 +1,12 @@
 ok default reset allows NS DRAM
 ok TZDRAM configured under Secure
+nx soc: TrustZone TZDRAM/carveout read denied at 0080100000 (cpu 0)
+nx soc: TrustZone TZDRAM/carveout write denied at 0080100000 (cpu 0)
+tegra mc: non-secure write to 070h denied
 ok NS TZDRAM RAZ/WI and outside RW
 ok Secure TZDRAM retains sentinel
+nx soc: TrustZone TZDRAM/carveout read denied at 0080300000 (cpu 0)
+nx soc: TrustZone TZDRAM/carveout write denied at 0080300000 (cpu 0)
 ok NS locked MC_SEC_CARVEOUT RAZ/WI
 ok Secure MC_SEC_CARVEOUT retains sentinel
 ok MC_SECURITY_CFG3 moves TZDRAM above 4 GiB, and locks nothing

@@ -310,6 +310,9 @@ if(XSPE_BPMP)
     xspe_eval_test(nx_emmc_boot ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${XSPE_HORIZON} ${nx_t_machine}
         ${XSPE_DEV} ${XSPE_GIC} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_BT} ${XSPE_JOYCON} ${XSPE_GPIO} ${XSPE_FB} ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_HDA} ${XSPE_TEGRA}
         ${XSPE_SOC} ${CMAKE_CURRENT_LIST_DIR}/emmc_boot.lisp)
+    xspe_eval_test(nx_sdhci_tz_diag ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${XSPE_HORIZON} ${nx_t_machine}
+        ${XSPE_DEV} ${XSPE_GIC} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_BT} ${XSPE_JOYCON} ${XSPE_GPIO} ${XSPE_FB} ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_HDA} ${XSPE_TEGRA}
+        ${XSPE_SOC} ${CMAKE_CURRENT_LIST_DIR}/sdhci_tz_diag.lisp)
     # what is written to --emmc FILE: an overlay of its own beside the SD card's
     xspe_eval_test(nx_emmc_overlay ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${XSPE_HORIZON} ${nx_t_machine}
         ${XSPE_DEV} ${XSPE_GIC} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_BT} ${XSPE_JOYCON} ${XSPE_GPIO} ${XSPE_FB} ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_HDA} ${XSPE_TEGRA}

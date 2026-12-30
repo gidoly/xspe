@@ -111,7 +111,9 @@
   (own-supply 0 :type (unsigned-byte 32))  ; 1: the board supplies the card: bus power off and on is no power-up of it
   (flat 0 :type (unsigned-byte 32))        ; 1: the machine's memory is the flat space and not the wide one
   (vpage 0 :type (unsigned-byte 64))       ; the last 4 KiB page translated, all ones none
-  (ppage 0 :type (unsigned-byte 64)))      ; its physical page
+  (ppage 0 :type (unsigned-byte 64))       ; its physical page
+  (said-cmd-lo 0 :type (unsigned-byte 32)) ; CMD0-31 already said on no-answer timeout, a bit each
+  (said-cmd-hi 0 :type (unsigned-byte 32))) ; CMD32-63 already said on no-answer timeout, a bit each
 
 (defmacro sdhci-r (h off) `(dev-reg ,h ,off))
 
@@ -491,6 +493,25 @@
   (let ((idx (ldb (byte 6 24) (sdhci-r h #x0C))))
     (and (or (= idx 19) (= idx 21)) (logbitp 22 (sdhci-r h #x3C)))))
 
+(defun sdhci-say-no-answer (h idx arg reason)
+  "say once per command index when a command gets no answer (command timeout): REASON 0 power/clock off, 1 no card, 2 card"
+  (declare (type sdhci h) (type u32 idx arg reason))
+  (when (>= *fmt-verbose* 1)
+    (let* ((bit (logand idx 31))
+           (seen (if (< idx 32) (logbitp bit (sdhci-said-cmd-lo h)) (logbitp bit (sdhci-said-cmd-hi h)))))
+      (unless seen
+        (if (< idx 32)
+            (setf (sdhci-said-cmd-lo h) (logior (sdhci-said-cmd-lo h) (ash 1 bit)))
+            (setf (sdhci-said-cmd-hi h) (logior (sdhci-said-cmd-hi h) (ash 1 bit))))
+        (cond ((= reason 0)
+               (say 1 "sdhci: CMD" (udec idx) " arg " (hex arg 8) " had no answer (bus power or SD clock off)"))
+              ((= reason 1)
+               (say 1 "sdhci: CMD" (udec idx) " arg " (hex arg 8) " had no answer (no card)"))
+              (t
+               (say 1 "sdhci: CMD" (udec idx) " arg " (hex arg 8) " had no answer (card state "
+                    (udec (sd-state (sdhci-card h))) ")"))))))
+  nil)
+
 (defun sdhci-command (h)
   "the command in 0Eh to the card: its response, then its data"
   (declare (type sdhci h))
@@ -500,9 +521,18 @@
     (if (not (and (sdhci-powered-p h) (logbitp 2 (sdhci-r h #x2C))))
         (if (and (sdhci-powered-p h) (sdhci-tuning-p h))
             (setf (sdhci-held h) 1)
-            (sdhci-error h +err-cmd-timeout+))
+            (progn
+              (sdhci-say-no-answer h idx (sdhci-r h #x08)
+                                   (if (and (logbitp 8 (sdhci-r h #x28))
+                                            (logbitp 2 (sdhci-r h #x2C))
+                                            (not (sd-present-p card)))
+                                       1
+                                       0))
+              (sdhci-error h +err-cmd-timeout+)))
         (let ((r (sd-command card idx (sdhci-r h #x08))))
-          (cond ((and (= r +sd-rsp-none+) (/= rtype 0)) (sdhci-error h +err-cmd-timeout+))
+          (cond ((and (= r +sd-rsp-none+) (/= rtype 0))
+                 (sdhci-say-no-answer h idx (sdhci-r h #x08) (if (sd-present-p card) 2 1))
+                 (sdhci-error h +err-cmd-timeout+))
                 (t
                  (if (= r +sd-rsp-136+)
                      (dotimes (i 4) (setf (sdhci-r h (+ #x10 (* 4 i))) (aref (sd-resp card) i)))

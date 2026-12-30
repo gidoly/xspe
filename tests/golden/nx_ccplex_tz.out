@@ -1,6 +1,8 @@
 ok TZRAM denied counter zero at reset
 ok secure TZRAM write/read succeeds
+nx soc: TrustZone TZRAM read denied at 007C010000 (cpu 0)
 ok non-secure TZRAM read returns 0 (RAZ)
+nx soc: TrustZone TZRAM write denied at 007C010000 (cpu 0)
 ok non-secure TZRAM accesses increment denied counter by 2
 ok non-secure TZRAM write ignored (original value preserved)
 ok TZRAM test unmapped count is 0

@@ -6,6 +6,7 @@ ok CAR test unmapped count is 0
 ok SDMMC1 CAPABILITIES and HOST_VERSION non-zero at reset
 ok SDMMC1 INTERNAL_CLOCK_EN sets INTERNAL_CLOCK_STABLE
 ok SDMMC1 SW_RESET_ALL self-clears and preserves CAPABILITIES
+sdhci: CMD0 arg 00000000 had no answer (bus power or SD clock off)
 ok SDMMC1 IRQ asserts GIC SPI 14 (IRQ 46) and LIC bank 0 bit 14
 ok SDMMC1 W1C clears IRQ, GIC SPI 14, and LIC bank 0 bit 14
 ok SDMMC1 test unmapped count is 0

@@ -798,7 +798,9 @@
   (let ((card (sdhci-card *sdmmc1*)))
     (when (sd-present-p card)
       (say 0 "bpmp: the SD card: " (udec (floor (* 512 (sd-blocks card)) 1048576)) " MiB, "
-           (udec (sd-written card)) " blocks written in its overlay"))))
+           (udec (sd-written card)) " blocks written in its overlay")))
+  (when (or (> *soc-tzram-denied* 0) (> *soc-tzdram-denied* 0))
+    (say 0 "bpmp: TrustZone denied: TZRAM " (udec *soc-tzram-denied*) ", TZDRAM/carveout " (udec *soc-tzdram-denied*))))
 
 ;;; ---- the machine's boot-direct hooks (src/sys/nx/main.lisp) -----------------------------------------
 

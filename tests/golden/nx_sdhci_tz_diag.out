@@ -1,0 +1,19 @@
+sdhci: CMD8 arg 000001AA had no answer (bus power or SD clock off)
+ok SDMMC1 CMD8 timeout sets said-cmd-lo bit 8
+sdhci: CMD55 arg 00000000 had no answer (no card)
+ok SDMMC1 CMD55 timeout sets said-cmd-hi bit 23
+sdhci: CMD60 arg 12345678 had no answer (card state 0)
+ok SDMMC4 CMD60 timeout sets said-cmd-hi bit 28 across SW_RESET_ALL
+nx soc: TrustZone TZRAM read denied at 007C010000 (cpu 0)
+nx soc: TrustZone TZRAM write denied at 007C010000 (cpu 0)
+ok TZRAM denied counter tracks all 4 accesses
+nx soc: TrustZone TZDRAM/carveout read denied at 0080100000 (cpu 0)
+nx soc: TrustZone TZDRAM/carveout write denied at 0080100000 (cpu 0)
+nx soc: TrustZone TZDRAM/carveout read denied at 0080100010 (cpu 0)
+nx soc: TrustZone TZDRAM/carveout write denied at 0080100010 (cpu 0)
+ok TZDRAM denied counter tracks all 6 accesses
+tegra mc: non-secure write to 070h denied
+ok MC_SECURITY_CFG0 unchanged after NS write
+ok TZ denied diag test unmapped count is 0
+nx_sdhci_tz_diag: all passed
+[exit 0]

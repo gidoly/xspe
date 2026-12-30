@@ -11,7 +11,9 @@ ok NS read of secure RSA slot 0 modulus returns 0
 ok NS RSA modexp using secure slot 0 fails
 ok NS writes to secure AES slot 14 and access word ignored
 ok NS writes to secure RSA slot 0 and access word ignored
+nx soc: TrustZone TZRAM read denied at 007C010000 (cpu 0)
 ok TZRAM denied when SE_TZRAM_SECURITY bit 0 is 1
+nx soc: TrustZone TZRAM write denied at 007C010000 (cpu 0)
 ok TZRAM denied counter incremented to 2
 ok SE_TZRAM_SECURITY bit 0 cleared by secure write
 ok TZRAM readable in NS after SE_TZRAM_SECURITY cleared

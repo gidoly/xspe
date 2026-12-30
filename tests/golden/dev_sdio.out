@@ -41,6 +41,7 @@ ok 8. ADMA refused: 02008001
 ok 9. not enabled: 00000000
 ok 9. enabled: 00000001
 ok 9. nobody asks: 00000000
+sdhci: CMD52 arg 00000600 had no answer (card state 0)
 ok 10. CMD52 before an address: a command timeout: 00018000
 ok 10. function 1 not ready: 00001000
 failures: 0

@@ -208,6 +208,12 @@
 (defparameter *soc-ns* 0)               ; its security: 1 non-secure
 (defparameter *soc-tzram-denied* 0)     ; denied NS accesses to TZRAM (UNVERIFIED live boot)
 (defparameter *soc-tzdram-denied* 0)    ; denied NS accesses to TZDRAM/carveouts (UNVERIFIED live boot)
+(defconstant +soc-tz-said-size+ 64)
+(defconstant +soc-tz-said-max+ 48)
+(declaim (type (simple-array (unsigned-byte 64) (64)) *soc-tz-said*) (type u32 *soc-tz-said-n*))
+(defparameter *soc-tz-said* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *soc-tz-said-n* 0)
+(define-run-variables *soc-tz-said* *soc-tz-said-n*)
 (defparameter *soc-pmc-reset-req* 0)    ; PMC_CNTRL MAIN_RST / WDT reset latch (UNVERIFIED live boot)
 (defparameter *soc-pmc-reset-src* 0)    ; PMC_RST_STATUS source: 0=POR, 1=WATCHDOG, 3=SW_MAIN (UNVERIFIED live boot)
 (def-soc-arrays (unsigned-byte 32) 768 *pmc-reboot-save*)
@@ -400,6 +406,12 @@
         *rtc-armed* 0 *rtc-intr-mask* 0 *rtc-intr-status* 0 *soc-rtc-line* 0
         *ctr-base* 0 *ctr-us* 0 *ctr-soc-us* 0 *ctr-ticks-soc* 0 *ctr-ticks-us* 0 *soc-lines* 0)
   (tsdmmc-reset *sdmmc1*) (tsdmmc-reset *sdmmc2*) (tsdmmc-reset *sdmmc3*) (tsdmmc-reset *sdmmc4*)
+  (setf (sdhci-said-cmd-lo *sdmmc1*) 0 (sdhci-said-cmd-hi *sdmmc1*) 0
+        (sdhci-said-cmd-lo *sdmmc2*) 0 (sdhci-said-cmd-hi *sdmmc2*) 0
+        (sdhci-said-cmd-lo *sdmmc3*) 0 (sdhci-said-cmd-hi *sdmmc3*) 0
+        (sdhci-said-cmd-lo *sdmmc4*) 0 (sdhci-said-cmd-hi *sdmmc4*) 0)
+  (dotimes (i +soc-tz-said-size+) (setf (aref *soc-tz-said* i) 0))
+  (setq *soc-tz-said-n* 0)
   (sdhci-attach *sdmmc1*) (sdhci-attach *sdmmc2*) (sdhci-attach *sdmmc3*) (sdhci-attach *sdmmc4*)
   ;; their ASID registers in the MC ([AMS] tegra_mc.hpp MC_SMMU_SDMMC1A_ASID ..)
   (setf (sdhci-client *sdmmc1*) #xA94 (sdhci-client *sdmmc2*) #xA98
@@ -2109,30 +2121,71 @@
       0
       (soc-irom-read32 off)))
 
+(defun soc-tz-said-new-p (key)
+  "true once for each denied TrustZone access KEY (not 0) since the reset, up to +SOC-TZ-SAID-MAX+"
+  (declare (type u64 key))
+  (let ((at (logand (logxor (ash key -2) (ash key -8)) (- +soc-tz-said-size+ 1))))
+    (declare (type u32 at))
+    (dotimes (k +soc-tz-said-size+)
+      (let ((had (aref *soc-tz-said* at)))
+        (declare (type u64 had))
+        (when (= had key) (return-from soc-tz-said-new-p nil))
+        (when (= had 0)
+          (when (< *soc-tz-said-n* +soc-tz-said-max+)
+            (setf (aref *soc-tz-said* at) key)
+            (setq *soc-tz-said-n* (+ *soc-tz-said-n* 1))
+            (return-from soc-tz-said-new-p t))
+          (when (= *soc-tz-said-n* +soc-tz-said-max+)
+            (setq *soc-tz-said-n* (+ *soc-tz-said-n* 1))
+            (say 1 "nx soc: over " (udec +soc-tz-said-max+) " TrustZone accesses denied: the others are not said"))
+          (return-from soc-tz-said-new-p nil))
+        (setq at (logand (+ at 1) (- +soc-tz-said-size+ 1)))))
+    nil))
+
+(defun soc-tz-say-denied (pa kind write-p)
+  "say once per aligned address and direction when a TrustZone access is denied: KIND 0 TZRAM, 1 TZDRAM/carveout"
+  (declare (type u64 pa) (type u32 kind write-p))
+  (when (>= *fmt-verbose* 1)
+    (let ((key (logior (logand pa #xFFFFFFFFFFFFFFFC) (if (= write-p 0) 1 2))))
+      (declare (type u64 key))
+      (when (soc-tz-said-new-p key)
+        (cond ((and (= kind 0) (= write-p 0))
+               (say 1 "nx soc: TrustZone TZRAM read denied at " (hex pa 10) " (cpu " (udec *soc-cpu*) ")"))
+              ((= kind 0)
+               (say 1 "nx soc: TrustZone TZRAM write denied at " (hex pa 10) " (cpu " (udec *soc-cpu*) ")"))
+              ((= write-p 0)
+               (say 1 "nx soc: TrustZone TZDRAM/carveout read denied at " (hex pa 10) " (cpu " (udec *soc-cpu*) ")"))
+              (t
+               (say 1 "nx soc: TrustZone TZDRAM/carveout write denied at " (hex pa 10) " (cpu " (udec *soc-cpu*) ")"))))))
+  nil)
+
 (defun soc-tzram-denied-p ()
   "does the SE's TZRAM lock refuse the non-secure world now?"
   (and (= *soc-ns* 1) (logbitp 0 (dev-reg *se* #x004))))
 
-(defun soc-tzram-deny ()
+(defun soc-tzram-deny (pa write-p)
+  (declare (type u64 pa) (type u32 write-p))
   (when (= *wait-proving* 1) (setq *wait-broken* 1))
   (setq *soc-tzram-denied* (wrap 32 (+ *soc-tzram-denied* 1)))
+  (soc-tz-say-denied pa 0 write-p)
   0)
 
-(defun soc-dram-refused-p (a)
-  "an access to DRAM that the MC's carveouts refuse, counted"
-  (declare (type u64 a))
+(defun soc-dram-refused-p (a write-p)
+  "an access to DRAM that the MC's carveouts refuse, counted and said once per address"
+  (declare (type u64 a) (type u32 write-p))
   (when (and (/= *soc-ns* 0) (tmc-dram-denied-p *mc* a *soc-ns*))
     (when (= *wait-proving* 1) (setq *wait-broken* 1))
     (setq *soc-tzdram-denied* (wrap 32 (+ *soc-tzdram-denied* 1)))
+    (soc-tz-say-denied a 1 write-p)
     t))
 
 (defun soc-dram-read (a)
   (declare (type u64 a))
-  (if (soc-dram-refused-p a) 0 (dev-dma-read32 a)))
+  (if (soc-dram-refused-p a 0) 0 (dev-dma-read32 a)))
 
 (defun soc-dram-write (a v mask)
   (declare (type u64 a) (type u32 v mask))
-  (unless (soc-dram-refused-p a)
+  (unless (soc-dram-refused-p a 1)
     (dev-dma-write32 a (if (= mask #xFFFFFFFF) v (dev-merge (dev-dma-read32 a) v mask))))
   nil)
 
@@ -2209,8 +2262,8 @@
      :share 68000)
   (tzram-refused #x7C010000 #x10000
      :when (soc-tzram-denied-p)
-     :read (soc-tzram-deny)
-     :write (soc-tzram-deny))
+     :read (soc-tzram-deny a 0)
+     :write (soc-tzram-deny a 1))
   (tzram #x7C010000 #x10000
      :ram #x7C010000
      :wide t
@@ -2662,8 +2715,8 @@
         (progn
           (when-guest-profile (guest-prof-note-ram-read pa))
           (when (= ram 3) (setq *soc-last-read* (+ pa 4)))
-          (cond ((and (= ram 1) (soc-dram-refused-p pa)) 0)
-                ((and (= ram 3) (soc-tzram-denied-p)) (soc-tzram-deny) 0)
+          (cond ((and (= ram 1) (soc-dram-refused-p pa 0)) 0)
+                ((and (= ram 3) (soc-tzram-denied-p)) (soc-tzram-deny pa 0) 0)
                 (t (wmem-read 64 pa :le)))))))
 
 (defun soc-write64 (pa v)
@@ -2678,7 +2731,7 @@
           (when-guest-profile (guest-prof-note-ram-write))
           (when (= *wait-proving* 1) (setq *wait-broken* 1))
           (soc-watch-store pa 8)
-          (cond ((and (= ram 1) (soc-dram-refused-p pa)) nil)
-                ((and (= ram 3) (soc-tzram-denied-p)) (soc-tzram-deny) nil)
+          (cond ((and (= ram 1) (soc-dram-refused-p pa 1)) nil)
+                ((and (= ram 3) (soc-tzram-denied-p)) (soc-tzram-deny pa 1) nil)
                 (t (wmem-write 64 pa v :le) nil)))))
   nil)

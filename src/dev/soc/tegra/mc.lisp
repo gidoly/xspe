@@ -126,10 +126,20 @@
 (defdevreg tmc smmu-tlb-flush #x030 :place (dev-reg m #x030) :write ((tmc-update-tlb m)))
 (defdevreg tmc smmu-ptc-flush-0 #x034 :place (dev-reg m #x034) :write ((tmc-update-ptc m)))
 (defdevreg tmc smmu-ptc-flush-1 #x9B8 :place (dev-reg m #x9B8) :write ((tmc-update-ptc m)))
+(defun tmc-sec-write (m ns off v mask)
+  "TZDRAM configuration write: secure world only; a denied non-secure write is said once"
+  (declare (type tegra-mc m) (type u32 ns off v mask))
+  (if (= ns 0)
+      (dev-store m off v mask)
+      (when (and (>= *fmt-verbose* 1) (not (logbitp 0 (dev-refused m))))
+        (setf (dev-refused m) (logior (dev-refused m) 1))
+        (say 1 "tegra mc: non-secure write to " (hex off 3) "h denied")))
+  nil)
+
 ;; TZDRAM: its base (SECURITY_CFG0, bits 31-20), size (CFG1) and base above 4 GiB (CFG3), the secure world's to write
-(defdevreg tmc security-cfg0  #x070 :access :wo :keep 0 :write ((when (= ns 0) (dev-store m off v mask))))
-(defdevreg tmc security-cfg1  #x074 :access :wo :keep 0 :write ((when (= ns 0) (dev-store m off v mask))))
-(defdevreg tmc security-cfg3  #x9BC :access :wo :keep 0 :write ((when (= ns 0) (dev-store m off v mask))))
+(defdevreg tmc security-cfg0  #x070 :access :wo :keep 0 :write ((tmc-sec-write m ns off v mask)))
+(defdevreg tmc security-cfg1  #x074 :access :wo :keep 0 :write ((tmc-sec-write m ns off v mask)))
+(defdevreg tmc security-cfg3  #x9BC :access :wo :keep 0 :write ((tmc-sec-write m ns off v mask)))
 ;; CLIENT_HOTRESET_STATUS: bits 31-29, 22, 20-17, 15, 14, 11, 9-6, 3-0 ([T210TRM] 18.11.1.57)
 (defdevreg tmc client-hotreset-status   #x204 :place (dev-reg m #x204) :read #xE05ECBCF)
 ;; CLIENT_HOTRESET_STATUS_1: bits 13-11, 8-5, 2-0 ([T210TRM] 18.11.1.115)

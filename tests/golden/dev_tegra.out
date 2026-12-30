@@ -44,6 +44,7 @@ ok sdmmc: VENDOR_SYS_SW_CNTRL SW_RESET self-clears
 ok sdmmc: SW_RESET clears VENDOR_ERR_INTR_STATUS
 ok sdmmc: DLLCAL_CFG CALIBRATE self-clears and DLLCAL_CFG_STA ACTIVE=0
 ok sdmmc: auto calibration done, pull-up and pull-down offsets
+sdhci: CMD5 arg 00000000 had no answer (card state 0)
 ok sd CMD5: unsupported probe times out
 ok sd CMD8: the echo
 ok sd CMD55: clean R1 after idle CMD5
@@ -99,6 +100,7 @@ ok emmc CMD6 command set 0: taken, its index and value not looked at
 ok emmc CMD21, the SD clock stopped: nothing yet
 ok emmc CMD21: nothing after the lines' reset
 ok emmc CMD21, the clock on: buffer read ready, execute tuning clear, the sampling clock selected
+sdhci: CMD13 arg 00020000 had no answer (bus power or SD clock off)
 ok emmc CMD13, the SD clock stopped: a command timeout
 ok emmc CMD13: not sent later
 ok emmc power cycle: the boot bits of PARTITION_CONFIG stay; the partition, the timing and the width do not
