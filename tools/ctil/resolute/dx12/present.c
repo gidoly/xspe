@@ -8256,6 +8256,11 @@ uint32_t CTIL_N(host_dx12p_so_bind)(uint64_t b0, uint64_t b1, uint64_t b2, uint6
 	bar.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
 	bar.Transition.StateAfter = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 	ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &bar);
+	if (P.ssbo_buf && P.ssbo_state != D3D12_RESOURCE_STATE_UNORDERED_ACCESS) {
+		queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+		P.ssbo_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+		flush_pending_barriers();
+	}
 
 	vas[0] = b0; vas[1] = b1; vas[2] = b2; vas[3] = b3;
 	if (P.so_last_valid[s] && memcmp(P.so_last_buf[s], vas, sizeof vas) == 0) {
