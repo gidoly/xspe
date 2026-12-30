@@ -112,5 +112,11 @@ ok   RT eviction bumps *mx-rt-gen*: T
 ok   RT eviction invalidates stage/unit-key/unit-bind: (0 0 0)
 ok   VK present-cbuf-match-p O(1) fast-hit when gens match: 1
 ok   VK present-cbuf-match-p misses fast-hit when *mx-cb-mem-gen* bumps: 0
+ok   set-patch sets #x200|#x400 dirty bits: T
+ok   set-patch marks *mx-3d-pso-dirty*: 1
+ok   mx-invalidate-shader-cache marks #x100 vformat dirty: T
+ok   gmmu-map bumps *mx-cb-mem-gen* and *mx-rt-gen*: (T T)
+ok   gmmu-unmap bumps *mx-cb-mem-gen* and *mx-rt-gen*: (T T)
+ok   mx-park bumps *mx-cb-mem-gen*, stamp, and invalidates cb-bind-cont: (T T 0)
 0 failed
 [exit 0]

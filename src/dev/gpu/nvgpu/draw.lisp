@@ -958,7 +958,6 @@
               (gs clear layer) layer)
         (setq *mx-clears* (+ *mx-clears* 1))
         (mx-bump-rt-gen)
-        (mx-bump-rt-write-gen)
         (mx-stream-note-clear (if (> x1 x0) (- x1 x0) 0) (if (> y1 y0) (- y1 y0) 0) (mx-gfx-rt-write-mask gfx))
         (mx-i2m-flush-all)
         (mx-event ch +mx-event-clear+))))

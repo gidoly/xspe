@@ -641,6 +641,33 @@
               (present:pr-cb p) old-cb
               (present:pr-uploads p) old-up
               (present:pr-upload p) old-u)))
+    ;; (d) PR #6166 review regression checks: set-patch -> #x200|#x400 + pso-dirty,
+    ;;     gmmu-map/unmap + mx-park -> *mx-cb-mem-gen*, mx-invalidate-shader-cache -> #x100
+    (setf (aref *mx-3d-dirty* 0) 0 *mx-3d-pso-dirty* 0)
+    (mxm (mxi set-patch) 4)
+    (check "set-patch sets #x200|#x400 dirty bits"
+           (= (logand (aref *mx-3d-dirty* 0) (logior #x200 #x400)) (logior #x200 #x400)) t)
+    (mx-3d-derive-dirty 0 (gfx-code topology patch-list))
+    (check "set-patch marks *mx-3d-pso-dirty*" *mx-3d-pso-dirty* 1)
+    (setf (aref *mx-3d-dirty* 0) 0)
+    (mx-invalidate-shader-cache)
+    (check "mx-invalidate-shader-cache marks #x100 vformat dirty"
+           (/= (logand (aref *mx-3d-dirty* 0) #x100) 0) t)
+    (let ((g0 *mx-cb-mem-gen*) (r0 *mx-rt-gen*))
+      (gmmu-map #x7A0000 #x20007A0000 #x1000 0)
+      (check "gmmu-map bumps *mx-cb-mem-gen* and *mx-rt-gen*"
+             (list (> *mx-cb-mem-gen* g0) (> *mx-rt-gen* r0)) '(t t))
+      (let ((g1 *mx-cb-mem-gen*) (r1 *mx-rt-gen*))
+        (gmmu-unmap #x7A0000 #x1000 0 0)
+        (check "gmmu-unmap bumps *mx-cb-mem-gen* and *mx-rt-gen*"
+               (list (> *mx-cb-mem-gen* g1) (> *mx-rt-gen* r1)) '(t t))))
+    (let ((g0 *mx-cb-mem-gen*) (st0 (mx-cb-mem-stamp)) (wpg (present:present-wpg-now)))
+      (mx-cb-bind-cont-commit 0 #x1001 7 5 #x1 #x1 0 wpg)
+      (mx-park 0 +park-syncpoint+ 0 0 1 0)
+      (check "mx-park bumps *mx-cb-mem-gen*, stamp, and invalidates cb-bind-cont"
+             (list (> *mx-cb-mem-gen* g0) (/= (mx-cb-mem-stamp) st0)
+                   (mx-cb-bind-cont-hit-p 0 #x1001 7 5 #x1 #x1 0 wpg))
+             '(t t 0)))
     (mx-cont-invalidate-all))
   nil)
 

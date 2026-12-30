@@ -2313,8 +2313,8 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
            (present:present-cbuf-invalidate-range dbase dspan)
            (present:present-wpg-mark-range dbase dspan)
            (present:present-rt-tmemo-invalidate)
+           (mx-bump-cb-mem-gen)
            (mx-bump-rt-gen)
-           (mx-bump-rt-write-gen)
            1)))))
 
 ;;; ---- Shared Maxwell ZPASS_PIXEL_CNT occlusion query hooks (Vulkan & Direct3D 12) -----------------------
@@ -2438,10 +2438,11 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
 (defparameter *mx-sc-misses* 0)
 
 (defun mx-cb-mem-stamp ()
-  "Non-zero 64-bit stamp combining *MX-CB-MEM-GEN*, *MX-JOBS*, and *MX-NOW*."
+  "Non-zero 64-bit stamp combining *MX-CB-MEM-GEN*, *MX-WAIT-GEN*, *MX-JOBS*, and *MX-NOW*."
   (let ((h (wrap 64 (* (logxor #xCBF29CE484222325 *mx-cb-mem-gen*) #x100000001B3))))
     (declare (type (unsigned-byte 64) h))
-    (setq h (wrap 64 (* (logxor h *mx-jobs*) #x100000001B3))
+    (setq h (wrap 64 (* (logxor h *mx-wait-gen*) #x100000001B3))
+          h (wrap 64 (* (logxor h *mx-jobs*) #x100000001B3))
           h (wrap 64 (* (logxor h *mx-now*) #x100000001B3)))
     (if (= h 0) 1 h)))
 
@@ -2597,7 +2598,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
 (declaim (type (unsigned-byte 8) *mx-cbb-valid*)
          (type (unsigned-byte 32) *mx-cbb-ch* *mx-cbb-uploads*)
          (type (unsigned-byte 64) *mx-cbb-cmd* *mx-cbb-bound-gen* *mx-cbb-m0* *mx-cbb-m1* *mx-cbb-m4*
-               *mx-cbb-bind-gen* *mx-cbb-mem-gen* *mx-cbb-wpg* *mx-cbb-jobs* *mx-cbb-now*
+               *mx-cbb-bind-gen* *mx-cbb-mem-gen* *mx-cbb-wait-gen* *mx-cbb-wpg* *mx-cbb-jobs* *mx-cbb-now*
                *mx-cbb-hits* *mx-cbb-misses*))
 (defparameter *mx-cbb-valid* 0)
 (defparameter *mx-cbb-ch* 0)
@@ -2609,6 +2610,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
 (defparameter *mx-cbb-m4* 0)
 (defparameter *mx-cbb-bind-gen* 0)
 (defparameter *mx-cbb-mem-gen* 0)
+(defparameter *mx-cbb-wait-gen* 0)
 (defparameter *mx-cbb-wpg* 0)
 (defparameter *mx-cbb-jobs* 0)
 (defparameter *mx-cbb-now* 0)
@@ -2635,6 +2637,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
            (= *mx-cbb-m4* m4)
            (= *mx-cbb-bind-gen* *mx-cb-bind-gen*)
            (= *mx-cbb-mem-gen* *mx-cb-mem-gen*)
+           (= *mx-cbb-wait-gen* *mx-wait-gen*)
            (= *mx-cbb-wpg* wpg-now)
            (= *mx-cbb-jobs* *mx-jobs*)
            (= *mx-cbb-now* *mx-now*)
@@ -2650,6 +2653,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
       (setq *mx-cbb-valid* 1 *mx-cbb-ch* ch *mx-cbb-cmd* cmd *mx-cbb-uploads* uploads
             *mx-cbb-bound-gen* bound-gen *mx-cbb-m0* m0 *mx-cbb-m1* m1 *mx-cbb-m4* m4
             *mx-cbb-bind-gen* *mx-cb-bind-gen* *mx-cbb-mem-gen* *mx-cb-mem-gen*
+            *mx-cbb-wait-gen* *mx-wait-gen*
             *mx-cbb-wpg* wpg-now *mx-cbb-jobs* *mx-jobs* *mx-cbb-now* *mx-now*)
       (setq *mx-cbb-valid* 0))
   nil)

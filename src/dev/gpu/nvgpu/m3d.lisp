@@ -342,6 +342,7 @@
   (declare (ignore ch i last))
   (when (/= (mxf :3d invalidate-shader-caches-no-wfi instruction v) 0)
     (mx-bump-prog-gen)
+    (dotimes (c 128) (setf (aref *mx-3d-dirty* c) (logior (aref *mx-3d-dirty* c) #x100)))
     (mx-invalidate-shader-cache))
   nil)
 
@@ -349,6 +350,7 @@
   (declare (ignore ch i last))
   (when (/= (mxf :3d invalidate-shader-caches instruction v) 0)
     (mx-bump-prog-gen)
+    (dotimes (c 128) (setf (aref *mx-3d-dirty* c) (logior (aref *mx-3d-dirty* c) #x100)))
     (mx-invalidate-shader-cache))
   nil)
 
@@ -434,7 +436,7 @@
          (type (unsigned-byte 8) *mx-3d-dirty-lut-ready*)
          (type (unsigned-byte 32) *mx-3d-last-ch* *mx-3d-dyn-dirty* *mx-3d-pso-dirty* *mx-3d-last-topology*)
          (type (unsigned-byte 64) *mx-prog-gen* *mx-cb-bind-gen* *mx-cb-mem-gen*
-               *mx-tex-pool-gen* *mx-tex-barrier-gen* *mx-rt-gen* *mx-rt-write-gen*))
+               *mx-tex-pool-gen* *mx-tex-barrier-gen* *mx-rt-gen*))
 (defparameter *mx-3d-dirty* (make-array 128 :element-type '(unsigned-byte 16) :initial-element #xFFFF))
 (defparameter *mx-3d-dirty-lut* (make-array 4096 :element-type '(unsigned-byte 16) :initial-element #xFFFF))
 (defparameter *mx-3d-dirty-lut-ready* 0)
@@ -448,7 +450,6 @@
 (defparameter *mx-tex-pool-gen* 1)
 (defparameter *mx-tex-barrier-gen* 1)
 (defparameter *mx-rt-gen* 1)
-(defparameter *mx-rt-write-gen* 1)
 
 (defun mx-bump-prog-gen () (setq *mx-prog-gen* (wrap 64 (+ *mx-prog-gen* 1))) nil)
 (defun mx-bump-cb-bind-gen () (setq *mx-cb-bind-gen* (wrap 64 (+ *mx-cb-bind-gen* 1))) nil)
@@ -456,7 +457,6 @@
 (defun mx-bump-tex-pool-gen () (setq *mx-tex-pool-gen* (wrap 64 (+ *mx-tex-pool-gen* 1))) nil)
 (defun mx-bump-tex-barrier-gen () (setq *mx-tex-barrier-gen* (wrap 64 (+ *mx-tex-barrier-gen* 1))) nil)
 (defun mx-bump-rt-gen () (setq *mx-rt-gen* (wrap 64 (+ *mx-rt-gen* 1))) nil)
-(defun mx-bump-rt-write-gen () (setq *mx-rt-write-gen* (wrap 64 (+ *mx-rt-write-gen* 1))) nil)
 (defun mx-bump-all-gens ()
   (mx-bump-prog-gen)
   (mx-bump-cb-bind-gen)
@@ -464,7 +464,6 @@
   (mx-bump-tex-pool-gen)
   (mx-bump-tex-barrier-gen)
   (mx-bump-rt-gen)
-  (mx-bump-rt-write-gen)
   nil)
 
 (defun mx-3d-dirty-lut-init ()
@@ -618,7 +617,7 @@
     (set-bit (mxr :3d set-index-buffer-e) (logior #x200 #x400))
     (set-bit (mxr :3d set-da-primitive-restart) (logior #x200 #x400))
     (set-bit (mxr :3d set-da-primitive-restart-index) (logior #x200 #x400))
-    (set-bit (mxr :3d set-patch) #x200)
+    (set-bit (mxr :3d set-patch) (logior #x200 #x400))
     (set-bit (mxr :3d set-tessellation-lod-u0-or-density) #x200)
     (set-bit (mxr :3d set-tessellation-lod-v0-or-detail) #x200)
     (set-bit (mxr :3d set-tessellation-lod-u1-or-w0) #x200)

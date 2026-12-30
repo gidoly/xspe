@@ -90,7 +90,11 @@
   (dev.gpu.nvgpu::mx-tic-cache-reset)
   (dev.gpu.nvgpu::mx-gpu-resident-reset)
   (dev.gpu.nvgpu::mx-bloom-reset)
-  (dotimes (i 128) (setf (aref dev.gpu.nvgpu::*mx-3d-dirty* i) #xFF))
+  (dotimes (i 128) (setf (aref dev.gpu.nvgpu:*mx-3d-dirty* i) #xFFFF))
+  (setq dev.gpu.nvgpu::*mx-3d-last-ch* #xFFFFFFFF
+        dev.gpu.nvgpu:*mx-3d-dyn-dirty* 63
+        dev.gpu.nvgpu:*mx-3d-pso-dirty* 1)
+  (dev.gpu.nvgpu:mx-bump-all-gens)
   nil)
 
 (defun soc-gpu-reset ()

@@ -127,7 +127,48 @@
         (present-bind-units)
         (let ((n2 (count-if (lambda (e) (and (consp e) (equal (car e) "bind-textures"))) *present-dx12-trace*)))
           (check "present-bind-units skips redundant bind-textures on unchanged units"
-                 (list n1 n2) '(1 1))))))
+                 (list n1 n2) '(1 1))))
+      ;; 6. PR #6166 review checks: patch-points in rt-fmt-key, cbuf-invalidate-range -> bound-gen, present-reset -> kept-valid=0
+      (let ((g1 (make-test-draw-gfx 0 0 0))
+            (g2 (make-test-draw-gfx 0 0 0)))
+        (setf (gfx-ref g1 primitive patch-points) 3
+              (gfx-ref g2 primitive patch-points) 4)
+        (check "dx12-pass-rt-fmt-key distinguishes patch-points"
+               (/= (dx12-pass-rt-fmt-key g1) (dx12-pass-rt-fmt-key g2)) t))
+      (let ((cc *present-cbufcache*)
+            (bg0 (present-dx12-cbuf-bound-gen)))
+        (setf (aref (pcb-valid cc) 0) 1
+              (aref (pcb-address cc) 0) #x40000
+              (aref (pcb-bytes cc) 0) 256
+              (pcb-active cc) 1
+              (pcb-min-addr cc) #x40000
+              (pcb-max-addr cc) #x40100
+              (pcb-pbm-all cc) 1)
+        (present-cbuf-invalidate-range #x40000 64)
+        (check "present-cbuf-invalidate-range bumps cbuf-bound-gen"
+               (> (present-dx12-cbuf-bound-gen) bg0) t)
+        ;; present-cbuf-signal dropping an intra-job entry also bumps cbuf-bound-gen
+        (let ((bg1 (present-dx12-cbuf-bound-gen)))
+          (setf (aref (pcb-valid cc) 0) 1
+                (aref (pcb-wseen cc) 0) 0
+                (pcb-active cc) 1)
+          (present-cbuf-signal)
+          (check "present-cbuf-signal bumps cbuf-bound-gen on drop"
+                 (> (present-dx12-cbuf-bound-gen) bg1) t)))
+      ;; present-units-unbind bumps units-gen when unit-mask /= 0 and is a no-op when 0
+      (present-unit-bind 0 513 1)
+      (let ((ug4 (present-dx12-units-gen)))
+        (present-units-unbind)
+        (let ((ug5 (present-dx12-units-gen)))
+          (present-units-unbind)
+          (check "present-units-unbind bumps units-gen iff unit-mask /= 0"
+                 (list (> ug5 ug4) (= (present-dx12-units-gen) ug5)) '(t t))))
+      (setf (pr-kept-valid p) 1 (pr-kept-pso p) #x1234)
+      (let ((p2 (make-present)))
+        (setf (pr-kept-valid p2) 1 (pr-kept-pso p2) #x1234)
+        (present-reset p2)
+        (check "present-reset clears pr-kept-valid and pr-kept-pso"
+               (list (pr-kept-valid p2) (pr-kept-pso p2)) '(0 0)))))
   (present-close))
 
 (run-dx12-skip-units-test)

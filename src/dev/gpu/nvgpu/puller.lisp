@@ -486,7 +486,7 @@
                     mx-counts-reset mx-draw-reset mx-report-reset mx-blit-reset mx-launch-reset
                     mx-i2m-flush-all mx-tic-cache-reset mx-tic-tsc-bounds-reset mx-tic-tsc-pool-note-3d
                     mx-bump-prog-gen mx-bump-cb-bind-gen mx-bump-cb-mem-gen mx-bump-tex-pool-gen
-                    mx-bump-tex-barrier-gen mx-bump-rt-gen mx-bump-rt-write-gen mx-bump-all-gens
+                    mx-bump-tex-barrier-gen mx-bump-rt-gen mx-bump-all-gens
                     maxwell-method mx-burst-pool mx-burst-pa))
 
 (defun mx-engines-reset (ch)
@@ -520,7 +520,6 @@
 (defun mx-bump-tex-pool-gen () nil)
 (defun mx-bump-tex-barrier-gen () nil)
 (defun mx-bump-rt-gen () nil)
-(defun mx-bump-rt-write-gen () nil)
 (defun mx-bump-all-gens () nil)
 
 (defun maxwell-method (ch sub class method value last)
@@ -594,6 +593,7 @@
         (setf (aref *mx-park* ch) kind (aref *mx-park-addr* ch) addr (aref *mx-park-val* ch) val
               (aref *mx-park-geq* ch) geq)
         (setq *mx-wait-gen* (wrap 64 (+ *mx-wait-gen* 1)))
+        (mx-bump-cb-mem-gen)
         (mx-tex-units-forget 0)
         (if (mx-park-met ch)
             (setf (aref *mx-park* ch) 0)
@@ -606,6 +606,7 @@
   (cond ((mx-park-met ch)
          (setf (aref *mx-park* ch) 0)
          (setq *mx-wait-gen* (wrap 64 (+ *mx-wait-gen* 1)))
+         (mx-bump-cb-mem-gen)
          (mx-tex-units-forget 0)
          t)
         ((>= now (aref *mx-park-end* ch))
@@ -615,6 +616,7 @@
                 (udec (aref *mx-park-val* ch)) "), and goes on"))
          (setf (aref *mx-park* ch) 0)
          (setq *mx-wait-gen* (wrap 64 (+ *mx-wait-gen* 1)))
+         (mx-bump-cb-mem-gen)
          (mx-tex-units-forget 0)
          t)
         (t nil)))

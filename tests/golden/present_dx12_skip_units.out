@@ -10,4 +10,9 @@ ok present-units-reset bumps units-gen
 ok present-srvs-drop bumps units-gen
 ok present-dx12-snap-invalidate bumps units-gen
 ok present-bind-units skips redundant bind-textures on unchanged units
+ok dx12-pass-rt-fmt-key distinguishes patch-points
+ok present-cbuf-invalidate-range bumps cbuf-bound-gen
+ok present-cbuf-signal bumps cbuf-bound-gen on drop
+ok present-units-unbind bumps units-gen iff unit-mask /= 0
+ok present-reset clears pr-kept-valid and pr-kept-pso
 [exit 0]

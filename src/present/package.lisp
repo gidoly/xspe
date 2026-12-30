@@ -193,7 +193,7 @@
     #:pr-open #:pr-quit #:pr-device #:pr-layout #:pr-cb #:pr-upload #:pr-upload-buffer #:pr-upload-size
     #:present-upload-buffer-of #:present-upload-local #:present-upload-room
     #:pr-pass-color #:pr-pass-read #:pr-want-read #:pr-pass-depth #:pr-pass-width #:pr-pass-height #:pr-pipeline #:pr-sampled
-    #:pr-target-address #:pr-target-count #:pr-target-format #:pr-target-width #:pr-target-height
+    #:pr-target-address #:pr-target-count #:pr-target-next #:pr-target-format #:pr-target-width #:pr-target-height
     #:pr-target-pitch #:pr-target-new #:pr-target-offset #:pr-target-lost #:present-target-drawn
     #:pr-target-image #:pr-target-use #:pr-target-stamp #:pr-frames #:pr-uploads #:pr-draws #:pr-clears #:pr-skipped #:pr-skip-why
     #:pr-pass-serial #:pr-pass-hits #:pr-kept-valid #:pr-kept-key #:pr-kept-pipeline

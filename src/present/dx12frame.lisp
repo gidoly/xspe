@@ -333,14 +333,19 @@
       (present-cbuf-invalidate)
       (let ((cc *present-cbufcache*))
         (when (> (pcb-active cc) 0)
-          (dotimes (i (+present-cbufcache-cap+))
-            (when (and (= (aref (pcb-valid cc) i) 1)
-                       (let ((ew (aref (pcb-wseen cc) i)))
-                         (declare (type u64 ew))
-                         (or (= ew 0) (present-wseen-intrajob-p ew))))
-              (setf (aref (pcb-valid cc) i) 0
-                    (pcb-active cc) (- (pcb-active cc) 1)
-                    (pcb-invalidated cc) (+ (pcb-invalidated cc) 1))))
+          (let ((dropped 0))
+            (declare (type u8 dropped))
+            (dotimes (i (+present-cbufcache-cap+))
+              (when (and (= (aref (pcb-valid cc) i) 1)
+                         (let ((ew (aref (pcb-wseen cc) i)))
+                           (declare (type u64 ew))
+                           (or (= ew 0) (present-wseen-intrajob-p ew))))
+                (setf (aref (pcb-valid cc) i) 0
+                      (pcb-active cc) (- (pcb-active cc) 1)
+                      (pcb-invalidated cc) (+ (pcb-invalidated cc) 1)
+                      dropped 1)))
+            (when (/= dropped 0)
+              (present-cbuf-reset-bound)))
           (when (= (pcb-active cc) 0)
             (setf (pcb-min-addr cc) #xFFFFFFFFFFFFFFFF
                   (pcb-max-addr cc) 0
@@ -372,7 +377,8 @@
               (when (and (< ea end) (< address ee))
                 (setf (aref (pcb-valid cc) i) 0
                       (pcb-active cc) (- (pcb-active cc) 1)
-                      (pcb-invalidated cc) (+ (pcb-invalidated cc) 1))))))
+                      (pcb-invalidated cc) (+ (pcb-invalidated cc) 1)
+                      (pcb-bound-gen cc) (wrap 64 (+ (pcb-bound-gen cc) 1)))))))
         (when (= (pcb-active cc) 0)
           (setf (pcb-min-addr cc) #xFFFFFFFFFFFFFFFF
                 (pcb-max-addr cc) 0
@@ -387,6 +393,8 @@
   (setf (pr-device p) 0
         (pr-root-sig p) 0
         (pr-cmd p) 0
+        (pr-kept-valid p) 0
+        (pr-kept-pso p) 0
         (pr-shader-count p) 0
         (pr-shader-next p) 0
         (pr-picture-put-idx p) 0
@@ -4112,6 +4120,8 @@
 (defun present-units-unbind ()
   "every texture unit of the next draw unbound"
   (let ((c *present-units*))
+    (when (/= (pu-unit-mask c) 0)
+      (present-dx12-bump-units-gen))
     (setf (pu-unit-mask c) 0
           (pu-bound-valid c) 0))
   nil)
@@ -4981,14 +4991,15 @@
   *present-pso-dirty-hint*)
 
 (defun dx12-pass-rt-fmt-key (g)
-  "Compact 64-bit key over pass RT count/formats, depth format, topology, raster-discard, and stream-out enable."
+  "Compact 64-bit key over pass RT count/formats, depth format, topology, patch-points, raster-discard, and stream-out enable."
   (declare (type core:gfx g))
   (let* ((n (min 8 (gfx-ref g color-target count)))
          (h (logior (the u64 n)
                     (ash (the u64 (gfx-ref g depth-target format)) 8)
                     (ash (the u64 (gfx-primitive-topology g)) 24)
                     (ash (the u64 (gfx-ref g raster discard)) 32)
-                    (ash (the u64 (gfx-ref g stream-out enable)) 33))))
+                    (ash (the u64 (gfx-ref g stream-out enable)) 33)
+                    (ash (the u64 (gfx-ref g primitive patch-points)) 40))))
     (declare (type u32 n) (type u64 h))
     (dotimes (i n)
       (setq h (wrap 64 (* (logxor h (the u64 (gfx-ref g color-target i format))) #x100000001B3))))
