@@ -280,6 +280,12 @@
     #:+rtwb-z32f-s8+ #:+rtwb-s8-z24+ #:+rtwb-z24-s8+ #:+rtwb-z24-x8+
     #:rtwbgrv-mode-of-zcode #:rtwbgrv-mode-of-xfm #:rtwbgrv-body
     #:present-gpu-rtwb #:*present-rtwb-gpu-dispatches*
+    #:+texrepack-stencil4+ #:+texrepack-stencil8+
+    #:+texrepack-ds-s8z24+ #:+texrepack-ds-z24+
+    #:+texrepack-bswap32+ #:+texrepack-bswap16+
+    #:+texrepack-rgb8-rgba8+ #:+texrepack-rgba-bgra+
+    #:texrepackgrv-ds-mode-of-comps #:texrepackgrv-body
+    #:present-gpu-texrepack-to-tex #:present-gpu-texrepack-buf #:*present-texrepack-gpu-dispatches*
     #:host-dx12p-idxrepack-dispatch #:host-dx12p-idxrepack-gpu-va
     #:host-dx12p-texdec-init-pool #:host-dx12p-texdec-dispatch-to-tex
     #:present-texture-gpu-detile #:present-dx12-detile-reset #:present-reserve-upload

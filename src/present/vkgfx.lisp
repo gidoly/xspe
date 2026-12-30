@@ -88,6 +88,7 @@
     (present-vkgfx-reset c 0)
     (dotimes (i (present-max-images)) (setf (aref (vgx-dirty c) i) 0 (aref (vgx-stale c) i) 0 (aref (vgx-known c) i) 0)))
   (rtwbgrv-pipeline-of p)
+  (texrepackgrv-pipeline-of p)
   nil)
 
 (defun present-gpu-close (p)
@@ -101,6 +102,7 @@
     (idxrepack-close p)
     (vicgrv-close p)
     (rtwbgrv-close p)
+    (texrepackgrv-close p)
     (rtcache-reset)
     (unless (= (vgx-detile-pipe c) 0)
       (host-vk-destroy-pipeline (pr-device p) (vgx-detile-pipe c) 0)

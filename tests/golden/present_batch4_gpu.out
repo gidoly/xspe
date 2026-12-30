@@ -1,0 +1,1 @@
+PASS: present_batch4_gpu rtwb=4 texrepack=8 mismatches=0

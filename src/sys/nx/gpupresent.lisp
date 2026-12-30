@@ -1147,10 +1147,48 @@
                                   dev.gpu.nvgpu:gmmu-translate mx-dx12-no-unmap 39 dev.gpu.nvgpu:gmmu-translate-run))
 
 (defun present::present-texture-gpu-detile (p image level layer lw lh ld)
-  "Offload Tegra block-linear detile and/or ASTC/ETC2/EAC/E5B9G9R9 decode onto DX12 GPU compute via grvdxil -> 1/0."
+  "Offload Tegra block-linear detile, texture bswap repack, and/or ASTC/ETC2/EAC/E5B9G9R9 decode onto DX12 GPU compute via grvdxil -> 1/0."
   (declare (type present:present p) (type (unsigned-byte 32) image level layer lw lh ld))
   (let ((x *mx-dx12-tex*))
-    (when (or (/= (mxt-xfm x) 0) (/= (mxt-ds-repack x) 0) (= image 0) (= lw 0) (= lh 0) (= ld 0))
+    (when (or (= image 0) (= lw 0) (= lh 0) (= ld 0))
+      (return-from present::present-texture-gpu-detile 0))
+    ;; Path 0: GPU texture bswap repack (mxt-xfm = 2 bswap32 or 3 bswap16, linear or block-linear) via shared texrepackgrv
+    (when (and (= (mxt-dec-kind x) 0) (= (mxt-ds-repack x) 0) (/= (mxt-xfm x) 0))
+      (let* ((xfm (mxt-xfm x))
+             (cbpp (mxt-copy-bpp x))
+             (tr-mode (cond ((and (= xfm 2) (= cbpp 4)) present:+texrepack-bswap32+)
+                            ((and (= xfm 3) (= cbpp 2)) present:+texrepack-bswap16+)
+                            (t #xFFFFFFFF))))
+        (declare (type (unsigned-byte 32) xfm cbpp tr-mode))
+        (when (= tr-mode #xFFFFFFFF)
+          (return-from present::present-texture-gpu-detile 0))
+        (let* ((bl (/= (mxt-bl x) 0))
+               (lwb (mxt-lwb x)) (lrows (mxt-lrows x)) (lbh (mxt-lbh x)) (lbd (mxt-lbd x))
+               (lpitch (mxt-lpitch x))
+               (src-bytes64 (if bl
+                                (dev.gpu.nvgpu:mx-bl-size lwb lrows ld lbh lbd)
+                                (* (the (unsigned-byte 64) lpitch) lrows ld)))
+               (dst-pitch (logand (+ (* lw cbpp) 255) (lognot 255))))
+          (declare (type (unsigned-byte 32) lwb lrows lbh lbd lpitch dst-pitch)
+                   (type (unsigned-byte 64) src-bytes64))
+          (when (or (= lwb 0) (= lrows 0) (= src-bytes64 0) (> src-bytes64 present:+dx12-detile-window+))
+            (return-from present::present-texture-gpu-detile 0))
+          (let* ((src-bytes (wrap 32 src-bytes64))
+                 (at (present:present-reserve-upload p (wrap 32 (+ 64 src-bytes)) 64 1)))
+            (declare (type (unsigned-byte 32) src-bytes at))
+            (when (= at #xFFFFFFFF)
+              (return-from present::present-texture-gpu-detile 0))
+            (present:present-paged-put-wmem (+ at 64) (mxt-level-gva x) src-bytes
+                                            dev.gpu.nvgpu:gmmu-translate
+                                            dev.gpu.nvgpu:mx-unmapped
+                                            39 dev.gpu.nvgpu:gmmu-translate-run)
+            (return-from present::present-texture-gpu-detile
+              (present:present-gpu-texrepack-to-tex
+               p at src-bytes lw lh ld (if bl lwb lpitch) lrows
+               (if bl lbh 255) (if bl lbd 0)
+               tr-mode (dev.gpu.nvgpu::mx-model-case (:ga10f 1) (t 0))
+               image level layer dst-pitch))))))
+    (when (or (/= (mxt-xfm x) 0) (/= (mxt-ds-repack x) 0))
       (return-from present::present-texture-gpu-detile 0))
     ;; Path A: Compressed codec decode (ASTC / ETC2 / EAC / E5B9G9R9), pitch-linear or fused block-linear,
     ;; including 3D / 2D-array multi-slice (ld > 1) and large-mip Y-band tiling when a slice exceeds scratch.
