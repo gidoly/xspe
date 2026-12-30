@@ -360,9 +360,7 @@
           (core:wmem-write 8 (+ ref-a doff 3) 255))))
     (when (= (present-nvdec-publish p y-ea y-lim uv-ea uv-lim y-pitch uv-pitch src-bh 0) 0)
       (return-from vgt-run-zerocopy-case #xFFFF))
-    ;; 2. Poison WMEM without invalidating: zero-copy GPU path MUST still produce pattern A!
-    (dotimes (i y-lim) (core:wmem-write 8 (+ y-ea i) #xEE))
-    (dotimes (i uv-lim) (core:wmem-write 8 (+ uv-ea i) #xEE))
+    ;; 2. Unmodified WMEM: GPU-staged NVDEC -> VIC handoff MUST hit (zc_hits +1) and match pattern A!
     (let ((zc0 *present-vic-zerocopy-hits*))
       (declare (type u64 zc0))
       (when (= (present-gpu-vic p w h y-ea y-lim uv-ea uv-lim dst-ea dst-lim
@@ -375,9 +373,8 @@
       (dotimes (i dst-lim)
         (unless (= (core:wmem-read 8 (+ dst-ea i)) (core:wmem-read 8 (+ ref-a i)))
           (setq mis (+ mis 1)))))
-    ;; 3. Invalidate via VA overlap (mx-cpu-mem-wrote path), write pattern B, verify fallback reads WMEM B!
-    (when (= (present-nvdec-invalidate-va y-ea 64) 0)
-      (setq mis (+ mis 2000)))
+    ;; 3. Direct CPU WMEM write (NO manual invalidate): WMEM write-watch MUST detect the write,
+    ;;    invalidate the stale GPU-staged slot, and produce pattern B without incrementing zc_hits!
     (vgt-fill-nv12 y-ea y-lim uv-ea uv-lim w h y-pitch uv-pitch src-bh 99)
     (dotimes (py h)
       (dotimes (px w)
@@ -401,7 +398,24 @@
                0)
         (return-from vgt-run-zerocopy-case #xFFFF))
       (when (/= *present-vic-zerocopy-hits* zc1)
-        (setq mis (+ mis 4000)))
+        (setq mis (+ mis 2000)))
+      (dotimes (i dst-lim)
+        (unless (= (core:wmem-read 8 (+ dst-ea i)) (core:wmem-read 8 (+ ref-b i)))
+          (setq mis (+ mis 1)))))
+    ;; 4. Explicit VA invalidation (mx-wrote / mx-cpu-mem-wrote path): re-publish, invalidate, verify miss!
+    (when (= (present-nvdec-publish p y-ea y-lim uv-ea uv-lim y-pitch uv-pitch src-bh 0) 0)
+      (return-from vgt-run-zerocopy-case #xFFFF))
+    (when (= (present-nvdec-invalidate-va y-ea 64) 0)
+      (setq mis (+ mis 4000)))
+    (let ((zc2 *present-vic-zerocopy-hits*))
+      (declare (type u64 zc2))
+      (when (= (present-gpu-vic p w h y-ea y-lim uv-ea uv-lim dst-ea dst-lim
+                                y-pitch uv-pitch dst-pitch src-bh dst-bh 16 0 0 0 0
+                                1 1 255 0 1023 m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23 0)
+               0)
+        (return-from vgt-run-zerocopy-case #xFFFF))
+      (when (/= *present-vic-zerocopy-hits* zc2)
+        (setq mis (+ mis 8000)))
       (dotimes (i dst-lim)
         (unless (= (core:wmem-read 8 (+ dst-ea i)) (core:wmem-read 8 (+ ref-b i)))
           (setq mis (+ mis 1)))))
@@ -520,13 +534,23 @@
           (unless (= (core:wmem-read 8 (+ dst-ea i)) (core:wmem-read 8 (+ ref-ea i)))
             (setq pad-mis (+ pad-mis 1))))
         (setq total-mis (+ total-mis pad-mis)))
+      ;; Case 11: Multi-slot BL source detection (:ga10f guard)
+      (present-vic-multi-reset)
+      (present-vic-multi-add-slot 0 0 16 8 0 0 16 8 #x3500000 512 #x3600000 256 64 64 255 0 0 0 0 1023 0 1023
+                                  0 0 0 0 0 0 0 0 0 0 0 0)
+      (when (/= (present-vic-multi-has-bl-src-p) 0)
+        (setq total-mis (+ total-mis 16000)))
+      (present-vic-multi-add-slot 0 0 16 8 0 0 16 8 #x3500000 512 #x3600000 256 64 64 1 0 0 0 0 1023 0 1023
+                                  0 0 0 0 0 0 0 0 0 0 0 0)
+      (when (/= (present-vic-multi-has-bl-src-p) 1)
+        (setq total-mis (+ total-mis 32000)))
       (let ((dispatches (wrap 32 *present-vic-gpu-dispatches*))
             (zc-hits (wrap 32 *present-vic-zerocopy-hits*)))
         (declare (type u32 dispatches zc-hits))
         (present-close)
-        (if (and (= total-mis 0) (= dispatches 11) (= zc-hits 1))
+        (if (and (= total-mis 0) (= dispatches 12) (= zc-hits 1))
             (progn
-              (host-write-string "PASS: present_vicgrv_gpu cases=10 dispatches=")
+              (host-write-string "PASS: present_vicgrv_gpu cases=11 dispatches=")
               (host-write-udec dispatches)
               (host-write-string " zc_hits=")
               (host-write-udec zc-hits)

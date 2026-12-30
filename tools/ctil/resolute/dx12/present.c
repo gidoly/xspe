@@ -4642,18 +4642,29 @@ uint32_t CTIL_N(host_dx12p_detile_dispatch_readback)(uint64_t pso, uint32_t uplo
 #define DX12P_NVDEC_SLOT_BYTES (4u * 1024u * 1024u)
 #define DX12P_NVDEC_VA_MASK 0x7FFFFFFFFFULL
 
-static int dx12p_ensure_nvdec_buf_locked(void)
+static int dx12p_ensure_nvdec_buf_unlocked(void)
 {
-	if (P.nvdec_buf)
+	ID3D12Resource *nb = NULL;
+	AcquireSRWLockExclusive(&dx12_nvdec_lock);
+	if (P.nvdec_buf) {
+		ReleaseSRWLockExclusive(&dx12_nvdec_lock);
 		return 1;
+	}
+	ReleaseSRWLockExclusive(&dx12_nvdec_lock);
 	if (!P.open || !P.dev)
 		return 0;
 	if (create_committed_buf((UINT64)DX12P_NVDEC_SLOTS * DX12P_NVDEC_SLOT_BYTES,
-				 D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, &P.nvdec_buf) != 0) {
-		P.nvdec_buf = NULL;
+				 D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, &nb) != 0)
 		return 0;
+	AcquireSRWLockExclusive(&dx12_nvdec_lock);
+	if (!P.nvdec_buf) {
+		P.nvdec_buf = nb;
+		P.nvdec_state = D3D12_RESOURCE_STATE_COMMON;
+		nb = NULL;
 	}
-	P.nvdec_state = D3D12_RESOURCE_STATE_COMMON;
+	ReleaseSRWLockExclusive(&dx12_nvdec_lock);
+	if (nb)
+		ID3D12Resource_Release(nb);
 	return 1;
 }
 
@@ -4684,19 +4695,23 @@ uint32_t CTIL_N(host_dx12p_nvdec_publish)(uint64_t luma_ea, uint32_t luma_lim, u
 	    (uint64_t)up_y_off + luma_lim > P.upload_size ||
 	    (uint64_t)up_uv_off + chroma_lim > P.upload_size)
 		return 0u;
+	if (!dx12p_ensure_nvdec_buf_unlocked())
+		return 0u;
 	CTIL_N(dx12_cmd_lock)();
-	AcquireSRWLockExclusive(&dx12_nvdec_lock);
-	if (!P.open || !dx12p_ensure_nvdec_buf_locked()) {
-		ReleaseSRWLockExclusive(&dx12_nvdec_lock);
+	if (!P.open) {
 		CTIL_N(dx12_cmd_unlock)();
 		return 0u;
 	}
 	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
-		ReleaseSRWLockExclusive(&dx12_nvdec_lock);
 		CTIL_N(dx12_cmd_unlock)();
 		return 0u;
 	}
 	if (!P.cl) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	AcquireSRWLockExclusive(&dx12_nvdec_lock);
+	if (!P.nvdec_buf) {
 		ReleaseSRWLockExclusive(&dx12_nvdec_lock);
 		CTIL_N(dx12_cmd_unlock)();
 		return 0u;
@@ -4852,23 +4867,24 @@ uint32_t CTIL_N(host_dx12p_detile_dispatch_readback_nvdec)(uint64_t pso, uint32_
 		return 0u;
 
 	CTIL_N(dx12_cmd_lock)();
-	AcquireSRWLockExclusive(&dx12_nvdec_lock);
-	if (!P.open || !P.detile_buf || !P.wb_staging || !P.nvdec_buf ||
-	    !P.nvdec_slots[idx].valid ||
-	    P.nvdec_slots[idx].luma_ea != yva || P.nvdec_slots[idx].chroma_ea != uva ||
-	    P.nvdec_slots[idx].gen != gen ||
-	    (uint64_t)src_y_byte_off + P.nvdec_slots[idx].y_bytes > dst_byte_off ||
-	    (uint64_t)src_uv_byte_off + P.nvdec_slots[idx].uv_bytes > dst_byte_off) {
-		ReleaseSRWLockExclusive(&dx12_nvdec_lock);
+	if (!P.open || !P.detile_buf || !P.wb_staging) {
 		CTIL_N(dx12_cmd_unlock)();
 		return 0u;
 	}
 	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
-		ReleaseSRWLockExclusive(&dx12_nvdec_lock);
 		CTIL_N(dx12_cmd_unlock)();
 		return 0u;
 	}
 	if (!P.cl) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	AcquireSRWLockExclusive(&dx12_nvdec_lock);
+	if (!P.nvdec_buf || !P.nvdec_slots[idx].valid ||
+	    P.nvdec_slots[idx].luma_ea != yva || P.nvdec_slots[idx].chroma_ea != uva ||
+	    P.nvdec_slots[idx].gen != gen ||
+	    (uint64_t)src_y_byte_off + P.nvdec_slots[idx].y_bytes > dst_byte_off ||
+	    (uint64_t)src_uv_byte_off + P.nvdec_slots[idx].uv_bytes > dst_byte_off) {
 		ReleaseSRWLockExclusive(&dx12_nvdec_lock);
 		CTIL_N(dx12_cmd_unlock)();
 		return 0u;

@@ -391,12 +391,16 @@
 
 (defun gpu-ticks () "the GPU's timestamp at the virtual clock" (gpu-ticks-of-ns (* (clock-now) 1000)))
 
-(declaim (type u8 *nv-gpu-busy*) (type u32 *nv-gpu-waiters* *nv-gpu-wait-idle-owner*)
-         (type (simple-array u64 (6)) *nv-gpu-wait-mask*))
+(declaim (type u8 *nv-gpu-busy* *nv-h1x-active*)
+         (type u32 *nv-gpu-waiters* *nv-gpu-wait-idle-owner* *nv-h1x-waiters*)
+         (type (simple-array u64 (6)) *nv-gpu-wait-mask* *nv-h1x-wait-mask*))
 (defparameter *nv-gpu-busy* 0)            ; 1: a thread is running maxwell-run unlocked
+(defparameter *nv-h1x-active* 0)          ; 1: h1x-submit owns *nv-d* across unlocked host1x GPU calls
 (defparameter *nv-gpu-waiters* 0)         ; count of threads waiting for *nv-gpu-busy* == 0
+(defparameter *nv-h1x-waiters* 0)         ; count of threads waiting for *nv-h1x-active* == 0
 (defparameter *nv-gpu-wait-idle-owner* 0) ; 0: none, (+ (host-sched-self) 1): thread inside nv-events-check
 (defparameter *nv-gpu-wait-mask* (make-array 6 :element-type 'u64 :initial-element 0))
+(defparameter *nv-h1x-wait-mask* (make-array 6 :element-type 'u64 :initial-element 0))
 
 (defconstant +nv-stage-jobs+ 64)
 (defconstant +nv-stage-entries+ 4096)
@@ -539,6 +543,37 @@
             (ipc-suspend-restore me)
             (hook-suspend-restore me))
           (when (= *nv-gpu-waiters* 0) (sched-wmask-wake-all *nv-gpu-wait-mask*))))))
+  nil)
+
+(defun nv-h1x-wait-idle ()
+  "Under sched_lock: wait until any in-flight h1x-submit releases *nv-d* ownership."
+  (when (sched-host-mode-p)
+    (let ((me (host-sched-self)))
+      (declare (type u32 me))
+      (when (or (/= *nv-h1x-active* 0)
+                (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me)))
+        (let ((saved-cur *thr-current*)
+              (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
+          (declare (type u32 saved-cur) (type u8 kp kt ks))
+          (when (< me thread-max)
+            (hook-suspend-save me)
+            (ipc-suspend-save me))
+          (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
+                *nv-h1x-waiters* (+ *nv-h1x-waiters* 1))
+          (sched-wmask-add *nv-h1x-wait-mask* me)
+          (loop while (or (/= *nv-h1x-active* 0)
+                          (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me)))
+                do (if (= *sched-world-stop* 1)
+                       (sched-park-world-wait me +sched-lc-thread+)
+                       (sched-lock-wait me 0 +sched-lc-thread+)))
+          (sched-wmask-del *nv-h1x-wait-mask* me)
+          (setq *nv-h1x-waiters* (- *nv-h1x-waiters* 1)
+                *thr-current* saved-cur
+                *k-parked* kp *k-todo* kt *k-svc-switched* ks)
+          (when (< me thread-max)
+            (ipc-suspend-restore me)
+            (hook-suspend-restore me))
+          (when (= *nv-h1x-waiters* 0) (sched-wmask-wake-all *nv-h1x-wait-mask*))))))
   nil)
 
 (defun nv-gpu-ensure-mbox-armed ()
@@ -822,10 +857,43 @@
                     m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23 preserve-dst))))
     ok))
 
+(defun nv-vic-stage-slots-from-h1x ()
+  "Populate global *vic-ms-* staging slots from *vic-sl-* while *nv-gpu-busy* = 1 (serialized)."
+  (dev.gpu.nvgpu:mx-vic-slot-reset)
+  (dotimes (s 8)
+    (when (/= (aref *vic-sl-on* s) 0)
+      (let ((mb (* s 12))
+            (sbh (if (/= (aref *vic-sl-iy-blk* s) 0) (aref *vic-sl-iy-bh* s) 255)))
+        (declare (type u32 mb sbh))
+        (dev.gpu.nvgpu:mx-vic-slot-add
+         (aref *vic-sl-dx0* s) (aref *vic-sl-dy0* s)
+         (aref *vic-sl-w* s) (aref *vic-sl-h* s)
+         (aref *vic-sl-sx0* s) (aref *vic-sl-sy0* s)
+         (aref *vic-sl-w* s) (aref *vic-sl-h* s)
+         (aref *vic-sl-iy-p* s) (wrap 32 (aref *vic-sl-iy-lim* s))
+         (aref *vic-sl-ic-p* s) (wrap 32 (aref *vic-sl-ic-lim* s))
+         (aref *vic-sl-iy-pitch* s) (aref *vic-sl-ic-pitch* s)
+         sbh (aref *vic-sl-vu* s) (aref *vic-sl-mat-en* s) (aref *vic-sl-mat-sh* s)
+         0 (aref *vic-sl-alpha* s) (aref *vic-sl-clo* s) (aref *vic-sl-chi* s)
+         (ldb (byte 32 0) (aref *vic-sl-mat* mb))
+         (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 1)))
+         (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 2)))
+         (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 3)))
+         (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 4)))
+         (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 5)))
+         (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 6)))
+         (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 7)))
+         (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 8)))
+         (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 9)))
+         (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 10)))
+         (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 11)))))))
+  nil)
+
 (defun nv-gpu-try-vic-multi-unlocked (tx0 ty0 tx1 ty1 dst-y-ea dst-y-lim dst-uv-ea dst-uv-lim
                                       dst-y-pitch dst-uv-pitch dst-bh flags
                                       bg0 bg1 bg2 bg3 preserve-dst)
-  "Invoke MX-TRY-GPU-VIC-MULTI without holding the MACHINE lock (zero new lock-allow entries)."
+  "Invoke MX-TRY-GPU-VIC-MULTI without holding the MACHINE lock (zero new lock-allow entries).
+   Populates *vic-ms-* strictly after acquiring *nv-gpu-busy* = 1 so concurrent callers cannot race."
   (declare (type u64 dst-y-ea dst-uv-ea)
            (type u32 tx0 ty0 tx1 ty1 dst-y-lim dst-uv-lim dst-y-pitch dst-uv-pitch dst-bh flags
                  bg0 bg1 bg2 bg3 preserve-dst))
@@ -843,6 +911,7 @@
             (ipc-suspend-save me))
           (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
                 *nv-gpu-busy* 1)
+          (nv-vic-stage-slots-from-h1x)
           (core:host-gpuown-mbox-enter-gpu)
           (sched-host-unlock-step)
           (without-lock (machine)
@@ -855,7 +924,7 @@
               (when (= (core:host-gpuown-mbox-leave-gpu) 0) (return))))
           (sched-host-relock-step saved-cur)
           (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
-                do (sched-lock-wait me 0 +sched-lc-step+))
+                do (sched-park-world-wait me +sched-lc-step+))
           (setq *thr-current* saved-cur
                 *k-parked* kp *k-todo* kt *k-svc-switched* ks
                 *nv-gpu-busy* 0)
@@ -865,10 +934,12 @@
           (sched-wmask-wake-all *nv-gpu-wait-mask*)
           (when (or (/= *nv-gpu-kick* 0) (nv-gpu-stage-drainable-p))
             (nv-gpu-kick)))
-        (without-lock (machine)
-          (setq ok (dev.gpu.nvgpu:mx-try-gpu-vic-multi
-                    tx0 ty0 tx1 ty1 dst-y-ea dst-y-lim dst-uv-ea dst-uv-lim
-                    dst-y-pitch dst-uv-pitch dst-bh flags bg0 bg1 bg2 bg3 preserve-dst))))
+        (progn
+          (nv-vic-stage-slots-from-h1x)
+          (without-lock (machine)
+            (setq ok (dev.gpu.nvgpu:mx-try-gpu-vic-multi
+                      tx0 ty0 tx1 ty1 dst-y-ea dst-y-lim dst-uv-ea dst-uv-lim
+                      dst-y-pitch dst-uv-pitch dst-bh flags bg0 bg1 bg2 bg3 preserve-dst)))))
     ok))
 
 (defun nv-gpu-nvdec-publish-unlocked (luma-ea luma-lim chroma-ea chroma-lim y-pitch uv-pitch bh ch)
@@ -902,7 +973,7 @@
               (when (= (core:host-gpuown-mbox-leave-gpu) 0) (return))))
           (sched-host-relock-step saved-cur)
           (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
-                do (sched-lock-wait me 0 +sched-lc-step+))
+                do (sched-park-world-wait me +sched-lc-step+))
           (setq *thr-current* saved-cur
                 *k-parked* kp *k-todo* kt *k-svc-switched* ks
                 *nv-gpu-busy* 0)
@@ -918,10 +989,42 @@
     sl))
 
 (defun nv-gpu-nvdec-invalidate-ch-unlocked (ch)
-  "Invoke MX-NVDEC-INVALIDATE-CH without holding the MACHINE lock."
+  "Invoke MX-NVDEC-INVALIDATE-CH after genuinely releasing sched_lock (zero new lock-allow entries)."
   (declare (type u32 ch))
-  (without-lock (machine)
-    (dev.gpu.nvgpu:mx-nvdec-invalidate-ch ch))
+  (when (sched-host-mode-p) (nv-gpu-ensure-mbox-armed))
+  (nv-gpu-wait-busy)
+  (if (sched-host-mode-p)
+      (let ((me (host-sched-self))
+            (saved-cur *thr-current*)
+            (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
+        (declare (type u32 me saved-cur) (type u8 kp kt ks))
+        (when (< me thread-max)
+          (hook-suspend-save me)
+          (ipc-suspend-save me))
+        (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
+              *nv-gpu-busy* 1)
+        (core:host-gpuown-mbox-enter-gpu)
+        (sched-host-unlock-step)
+        (without-lock (machine)
+          (mx-gpuown-mbox-drain)
+          (dev.gpu.nvgpu:mx-nvdec-invalidate-ch ch)
+          (loop
+            (mx-gpuown-mbox-drain)
+            (when (= (core:host-gpuown-mbox-leave-gpu) 0) (return))))
+        (sched-host-relock-step saved-cur)
+        (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
+              do (sched-park-world-wait me +sched-lc-step+))
+        (setq *thr-current* saved-cur
+              *k-parked* kp *k-todo* kt *k-svc-switched* ks
+              *nv-gpu-busy* 0)
+        (when (< me thread-max)
+          (ipc-suspend-restore me)
+          (hook-suspend-restore me))
+        (sched-wmask-wake-all *nv-gpu-wait-mask*)
+        (when (or (/= *nv-gpu-kick* 0) (nv-gpu-stage-drainable-p))
+          (nv-gpu-kick)))
+      (without-lock (machine)
+        (dev.gpu.nvgpu:mx-nvdec-invalidate-ch ch)))
   nil)
 
 (defun nv-gpu-due-p ()
@@ -3224,34 +3327,6 @@
                                   (> (aref *vic-sl-ic-lim* s) #xFFFFFFFF))
                           (setq all-ok 0))))
                     (when (/= all-ok 0)
-                      (dev.gpu.nvgpu:mx-vic-slot-reset)
-                      (dotimes (s 8)
-                        (when (/= (aref *vic-sl-on* s) 0)
-                          (let ((mb (* s 12))
-                                (sbh (if (/= (aref *vic-sl-iy-blk* s) 0) (aref *vic-sl-iy-bh* s) 255)))
-                            (declare (type u32 mb sbh))
-                            (dev.gpu.nvgpu:mx-vic-slot-add
-                             (aref *vic-sl-dx0* s) (aref *vic-sl-dy0* s)
-                             (aref *vic-sl-w* s) (aref *vic-sl-h* s)
-                             (aref *vic-sl-sx0* s) (aref *vic-sl-sy0* s)
-                             (aref *vic-sl-w* s) (aref *vic-sl-h* s)
-                             (aref *vic-sl-iy-p* s) (wrap 32 (aref *vic-sl-iy-lim* s))
-                             (aref *vic-sl-ic-p* s) (wrap 32 (aref *vic-sl-ic-lim* s))
-                             (aref *vic-sl-iy-pitch* s) (aref *vic-sl-ic-pitch* s)
-                             sbh (aref *vic-sl-vu* s) (aref *vic-sl-mat-en* s) (aref *vic-sl-mat-sh* s)
-                             0 (aref *vic-sl-alpha* s) (aref *vic-sl-clo* s) (aref *vic-sl-chi* s)
-                             (ldb (byte 32 0) (aref *vic-sl-mat* mb))
-                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 1)))
-                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 2)))
-                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 3)))
-                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 4)))
-                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 5)))
-                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 6)))
-                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 7)))
-                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 8)))
-                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 9)))
-                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 10)))
-                             (ldb (byte 32 0) (aref *vic-sl-mat* (+ mb 11)))))))
                       (let* ((dst-bh (if (/= oblk 0) bh 255))
                              (mflags (logior (if oyuv 64 0) (if (/= rb 0) 4 0) (if (/= vu 0) 8 0)))
                              (preserve-dst (if (and (= tx0 0) (= ty0 0) (= tx1 sw) (= ty1 sh)
@@ -3385,10 +3460,13 @@
                               (declare (type u32 id cnt promised))
                               (when (and (< i nfe) (<= (+ o-fe (* 4 (+ i 1))) n))
                                 (sd32 (+ o-fe (* 4 i)) promised))))
-                          ;; Execute each valid command buffer on this channel's host1x context
+                          ;; Execute each valid command buffer on this channel's host1x context.
+                          ;; Hold *nv-h1x-active* = 1 across h1x-run-words so concurrent nv-ioctl calls
+                          ;; (including SUBMIT_GPFIFO) wait before touching *nv-d*.
                           (when (/= chslot 0)
                             (let ((ch (- chslot 1)))
                               (declare (type u32 ch))
+                              (setq *nv-h1x-active* 1)
                               (dotimes (i ncb)
                                 (let* ((at (+ #x10 (* +h1x-cmdbuf-size+ i)))
                                        (memid (d32 at))
@@ -3399,7 +3477,9 @@
                                   (declare (type u32 at memid off words sz) (type u64 addr))
                                   (when (and (/= addr 0) (> words 0) (<= words +h1x-cb-words+) (= (logand off 3) 0)
                                              (<= (+ (the u64 off) (* 4 (the u64 words))) sz))
-                                    (h1x-run-words dev ch (+ addr off) words))))))
+                                    (h1x-run-words dev ch (+ addr off) words))))
+                              (setq *nv-h1x-active* 0)
+                              (sched-wmask-wake-all *nv-h1x-wait-mask*)))
                           ;; Advance syncpoints after command stream completion
                           (dotimes (i ninc)
                             (let* ((id (d32 (+ o-inc (* 20 i))))
@@ -3531,6 +3611,7 @@
 (defun nv-ioctl (fd cmd in in-size out out-size extra extra-size extra-out)
   "an ioctl on FD -> its NvResult"
   (declare (type u32 fd cmd) (type u64 in in-size out out-size extra extra-size) (type u8 extra-out))
+  (nv-h1x-wait-idle)
   (when (nv-ioctl-needs-wait-idle-p fd cmd in in-size out-size extra extra-size extra-out)
     (nv-gpu-wait-idle))
   (if (or (>= fd nv-fds) (= (aref *nvf-dev* fd) dev-none))

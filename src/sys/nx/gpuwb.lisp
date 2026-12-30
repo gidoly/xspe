@@ -3652,6 +3652,31 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
    y-pitch uv-pitch src-bh vu mat-en msh blend alpha10 clo chi
    m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23))
 
+(defun mx-nvdec-invalidate-gva (gva bytes)
+  "Invalidate any GPU-staged NVDEC NV12 slot whose 39-bit guest PA/WMEM span overlaps GPU VA range [GVA, GVA + BYTES)."
+  (declare (type (unsigned-byte 64) gva bytes))
+  (when (or (= bytes 0) (>= gva +gmmu-va-limit+))
+    (return-from mx-nvdec-invalidate-gva nil))
+  (let ((va gva) (rem bytes))
+    (declare (type (unsigned-byte 64) va rem))
+    (loop while (and (> rem 0) (< va +gmmu-va-limit+))
+          do (let* ((run (gmmu-translate-run va rem))
+                    (rlen (ldb (byte 64 64) run))
+                    (pa (ldb (byte 64 0) run)))
+               (declare (type (unsigned-byte 128) run)
+                        (type (unsigned-byte 64) rlen pa))
+               (if (= rlen 0)
+                   (let* ((pg-rem (- #x1000 (logand va #xFFF)))
+                          (step (if (< rem pg-rem) rem pg-rem)))
+                     (declare (type (unsigned-byte 64) pg-rem step))
+                     (setq va (wrap 64 (+ va step))
+                           rem (- rem step)))
+                   (progn
+                     (present:present-nvdec-invalidate-va (ldb (byte 39 0) pa) rlen)
+                     (setq va (wrap 64 (+ va rlen))
+                           rem (- rem rlen)))))))
+  nil)
+
 (defun mx-try-gpu-vic-multi (tx0 ty0 tx1 ty1 dst-y-ea dst-y-lim dst-uv-ea dst-uv-lim
                              dst-y-pitch dst-uv-pitch dst-bh flags
                              bg0 bg1 bg2 bg3 preserve-dst)
@@ -3662,7 +3687,8 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
   (let ((p present:*present*))
     (when (or (null p) (= (present:pr-open p) 0))
       (return-from mx-try-gpu-vic-multi 0))
-    (when (and (/= dst-bh 255) (mx-model-case (:ga10f t) (t nil)))
+    (when (and (or (/= dst-bh 255) (/= (present:present-vic-multi-has-bl-src-p) 0))
+               (mx-model-case (:ga10f t) (t nil)))
       (return-from mx-try-gpu-vic-multi 0))
     (let ((ok (present:present-gpu-vic-multi
                p tx0 ty0 tx1 ty1 dst-y-ea dst-y-lim dst-uv-ea dst-uv-lim

@@ -716,3 +716,61 @@
           (aref *vic-ms-mat* (+ mb 10)) m22 (aref *vic-ms-mat* (+ mb 11)) m23)
     (setq *vic-ms-count* (+ s 1))
     *vic-ms-count*))
+
+(defun present-vic-multi-has-bl-src-p ()
+  "Return 1 if any staged multi-slot VIC source uses Tegra block-linear (src-bh /= 255), else 0."
+  (dotimes (i *vic-ms-count*)
+    (when (/= (aref *vic-ms-src-bh* i) 255)
+      (return-from present-vic-multi-has-bl-src-p 1)))
+  0)
+
+;;; ---- Host-neutral WMEM write-watch tracking for GPU-staged NVDEC NV12 slots (0..3) ----
+
+(declaim (type (simple-array u64 (4)) *vic-nvdec-wseen*))
+(defparameter *vic-nvdec-wseen* (make-array 4 :element-type 'u64 :initial-element 0))
+
+(defun vicgrv-nvdec-watch-reset ()
+  "Clear recorded WMEM watch clocks for all 4 GPU-staged NVDEC slots."
+  (dotimes (i 4) (setf (aref *vic-nvdec-wseen* i) 0))
+  nil)
+
+(defun vicgrv-nvdec-watch-arm (luma-ea luma-lim chroma-ea chroma-lim)
+  "Arm WMEM write-watch on [LUMA-EA, +LUMA-LIM) and [CHROMA-EA, +CHROMA-LIM) -> watch clock (>0) or 0 if unavailable."
+  (declare (type u64 luma-ea chroma-ea) (type u32 luma-lim chroma-lim))
+  (when (= (core:host-wmem-watch-supported) 0)
+    (return-from vicgrv-nvdec-watch-arm 0))
+  (let ((y-pa (ldb (byte 39 0) luma-ea))
+        (c-pa (ldb (byte 39 0) chroma-ea)))
+    (declare (type u64 y-pa c-pa))
+    (when (or (< (core:host-wmem-watch-arm y-pa luma-lim) 0)
+              (< (core:host-wmem-watch-arm c-pa chroma-lim) 0))
+      (return-from vicgrv-nvdec-watch-arm 0))
+    (core:host-wmem-watch-clock)))
+
+(defun vicgrv-nvdec-watch-record (slot1 wseen)
+  "Record WMEM watch clock WSEEN for 1-based NVDEC slot SLOT1."
+  (declare (type u32 slot1) (type u64 wseen))
+  (when (and (>= slot1 1) (<= slot1 4))
+    (setf (aref *vic-nvdec-wseen* (- slot1 1)) wseen))
+  nil)
+
+(defun vicgrv-nvdec-watch-clean-p (slot1 luma-ea luma-lim chroma-ea chroma-lim)
+  "Return 1 if neither Y nor UV guest WMEM span has been written since SLOT1 was published, else 0."
+  (declare (type u32 slot1 luma-lim chroma-lim) (type u64 luma-ea chroma-ea))
+  (when (or (= (core:host-wmem-watch-supported) 0) (< slot1 1) (> slot1 4))
+    (return-from vicgrv-nvdec-watch-clean-p 0))
+  (let ((wseen (aref *vic-nvdec-wseen* (- slot1 1))))
+    (declare (type u64 wseen))
+    (when (= wseen 0)
+      (return-from vicgrv-nvdec-watch-clean-p 0))
+    (when (= (core:host-wmem-watch-clock) wseen)
+      (return-from vicgrv-nvdec-watch-clean-p 1))
+    (let ((y-pa (ldb (byte 39 0) luma-ea))
+          (c-pa (ldb (byte 39 0) chroma-ea)))
+      (declare (type u64 y-pa c-pa))
+      (if (or (/= (core:host-wmem-watch-written-since-p y-pa luma-lim wseen) 0)
+              (/= (core:host-wmem-watch-written-since-p c-pa chroma-lim wseen) 0))
+          (progn
+            (setf (aref *vic-nvdec-wseen* (- slot1 1)) 0)
+            0)
+          1))))

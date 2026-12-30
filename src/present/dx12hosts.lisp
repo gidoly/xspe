@@ -819,5 +819,6 @@
 (host-does :gpu-wait host-dx12p-wait host-dx12p-flush host-dx12p-frame-begin
            host-dx12p-frame-prepare host-dx12p-frame-submit host-dx12p-frame-present
            host-dx12p-frame-end host-dx12p-read-image-rect host-dx12p-read-ssbo
-           host-dx12p-read-ssbo-at host-dx12p-detile-dispatch-readback)
+           host-dx12p-read-ssbo-at host-dx12p-detile-dispatch-readback
+           host-dx12p-nvdec-publish host-dx12p-detile-dispatch-readback-nvdec)
 (host-does :compile host-dx12p-shader-make host-dx12p-mesh-pipeline)

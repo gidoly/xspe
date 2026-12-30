@@ -2113,6 +2113,7 @@
     (mx-tex-units-forget 0))
   (present:texcache-wrote gva bytes)
   (present:present-wpg-mark-range gva bytes)
+  (mx-nvdec-invalidate-gva gva bytes)
   (when (and (> (present::tcx-count present::*texcache*) 0) (= *mx-tex-bloom-n* 0))
     (mxdx12::mx-dx12-tex-bloom-sync))
   (when (/= (mx-tex-bloom-hit-p gva bytes) 0)

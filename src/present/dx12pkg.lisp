@@ -160,7 +160,7 @@
     #:present-idxrepack-cache-key #:*present-idxrepack-gpu-dispatches* #:*present-idxrepack-gpu-bytes*
     #:vicgrv-body #:vicgrv-multi-body #:vicgrv-yuv-body
     #:dx12-vicgrv-pso-of #:dx12-vicgrv-multi-pso-of #:dx12-vicgrv-yuv-pso-of
-    #:present-vic-multi-reset #:present-vic-multi-add-slot
+    #:present-vic-multi-reset #:present-vic-multi-add-slot #:present-vic-multi-has-bl-src-p
     #:present-gpu-vic #:present-gpu-vic-multi #:*present-vic-gpu-dispatches*
     #:*present-vic-zerocopy-hits* #:present-nvdec-publish
     #:present-nvdec-invalidate-va #:present-nvdec-invalidate-ch

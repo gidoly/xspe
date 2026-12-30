@@ -1,1 +1,1 @@
-PASS: present_vicgrv_gpu cases=10 dispatches=11 zc_hits=1 mismatches=0
+PASS: present_vicgrv_gpu cases=11 dispatches=12 zc_hits=1 mismatches=0

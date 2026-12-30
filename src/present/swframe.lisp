@@ -29,6 +29,10 @@
   "SW presenter stub: multi-slot VIC fallback to CPU."
   nil)
 
+(defun present-vic-multi-has-bl-src-p ()
+  "SW presenter stub: no staged BL sources."
+  0)
+
 (defun present-vic-multi-add-slot (dx0 dy0 dw dh sx0 sy0 sw sh y-ea y-lim uv-ea uv-lim
                                    y-pitch uv-pitch src-bh vu mat-en msh blend alpha10 clo chi
                                    m00 m01 m02 m03 m10 m11 m12 m13 m20 m21 m22 m23)
