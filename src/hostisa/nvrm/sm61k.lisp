@@ -74,7 +74,7 @@
   (iadd-r :rd 5 :ra 4 :rb 6 :wait 1)
   (shl-i :rd 8 :ra 6 :imm 2)
   (sts :ra 8 :rd 5 :size 4 :rd-bar 1)
-  (bar :mode #x80 :count-imm 1 :bar-imm 1 :pred-hi 3 :wait 2)  ; the STS has read R5
+  (bar :pa 7 :count-imm 1 :bar-imm 1 :wait 2)  ; the STS has read R5
   (lop3-r :rd 9 :ra 8 :rb 7 :rc 255 :lut #x3C)
   (lds :rd 10 :ra 9 :size 4 :wr-bar 0)
   (iadd-r :rd 11 :ra 5 :rb 10 :wait 1)  ; the LDS

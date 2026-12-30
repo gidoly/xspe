@@ -96,12 +96,21 @@
                   (gfx-code topology rectangle-list)
                   99)))
   (dolist (topo all-topos)
-    (let ((d3d-topo (dx12-resolve-topology topo))
-          (d3d-type (dx12-resolve-topology-type topo)))
+    (let* ((patch-p (= topo (gfx-code topology patch-list)))
+           (d3d-topo (if patch-p (dx12-resolve-topology topo 3) (dx12-resolve-topology topo)))
+           (d3d-type (dx12-resolve-topology-type topo)))
       (when (= d3d-topo (dx12-value "D3D_PRIMITIVE_TOPOLOGY_UNDEFINED"))
         (error "dx12_pso_fixes: topology ~D resolved to D3D_PRIMITIVE_TOPOLOGY_UNDEFINED" topo))
       (when (= d3d-type (dx12-value "D3D12_PRIMITIVE_TOPOLOGY_TYPE_UNDEFINED"))
         (error "dx12_pso_fixes: topology ~D resolved to D3D12_PRIMITIVE_TOPOLOGY_TYPE_UNDEFINED" topo))
+      (when patch-p
+        (unless (= d3d-topo 35)
+          (error "dx12_pso_fixes: patch-list(3) -> d3d-topo=~D, expected 35 (3_CONTROL_POINT_PATCHLIST)" d3d-topo))
+        (unless (= d3d-type (dx12-value "D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH"))
+          (error "dx12_pso_fixes: patch-list -> d3d-type=~D, expected PATCH (4)" d3d-type))
+        (let ((fallback (dx12-resolve-topology topo 0)))
+          (unless (= fallback (dx12-value "D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST"))
+            (error "dx12_pso_fixes: patch-list(0) fallback -> ~D, expected TRIANGLELIST (4)" fallback))))
       ;; Check consistency between IASetPrimitiveTopology and PSO PrimitiveTopologyType
       (let ((expected-type
               (cond
@@ -112,6 +121,8 @@
                      (= d3d-topo (dx12-value "D3D_PRIMITIVE_TOPOLOGY_LINELIST_ADJ"))
                      (= d3d-topo (dx12-value "D3D_PRIMITIVE_TOPOLOGY_LINESTRIP_ADJ")))
                  (dx12-value "D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE"))
+                ((and (>= d3d-topo 33) (<= d3d-topo 64))
+                 (dx12-value "D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH"))
                 (t (dx12-value "D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE")))))
         (unless (= d3d-type expected-type)
           (error "dx12_pso_fixes: topology ~D -> d3d-topo=~D, d3d-type=~D (expected ~D)"

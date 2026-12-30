@@ -378,7 +378,7 @@ workspace. Code is for SM89 (128-bit words, SM75 and later) or for SM61 (Pascal)
              `(progn
                 (defun present-nv-compile-grv-at (dst max-bytes)
                   (declare (type ,',dst-type dst) (type u32 max-bytes))
-                  (let ((bytes (,compile-fn ,',code-var 0 (min max-bytes 3072))))
+                  (let ((bytes (,compile-fn ,',code-var 0 3072)))
                     (declare (type u32 bytes))
                     (cond
                       ((= bytes 0)
