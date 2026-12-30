@@ -2429,6 +2429,10 @@ if(WIN32)
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
             -DTESTS=${xspe_tests} -P ${xspe_tests}/core/win32clock.cmake)
 endif()
+add_test(NAME fs_save_root
+    COMMAND ${CMAKE_COMMAND} -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+        -DTESTS=${xspe_tests} -P ${xspe_tests}/core/fssaveroot.cmake)
 add_test(NAME gpu_slab
     COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower

@@ -3199,12 +3199,15 @@ static void fs_flash_said(const char *flash, const char *dir)
 
 static char *fs_host_path(const char *g, char *buf, size_t size)
 {
-	const char *bdvd = CTIL_N(setting)("BDVD"), *home = CTIL_N(setting)("APP_HOME");
+	const char *bdvd = CTIL_N(setting)("BDVD"), *home = CTIL_N(setting)("APP_HOME"),
+		   *save = CTIL_N(setting)("SAVE");
 	int n;
 	if (bdvd && *bdvd && !strncmp(g, "/dev_bdvd", 9) && (g[9] == 0 || g[9] == '/'))
 		n = snprintf(buf, size, "%s%s", bdvd, g + 9);
 	else if (home && *home && !strncmp(g, "/app_home", 9) && (g[9] == 0 || g[9] == '/'))
 		n = snprintf(buf, size, "%s%s", home, g + 9);
+	else if (save && *save && !strncmp(g, "/nx/save", 8) && (g[8] == 0 || g[8] == '/'))
+		n = snprintf(buf, size, "%s%s", save, g + 8);
 	else if (!strncmp(g, "/dev_flash", 10) && (g[10] == 0 || g[10] == '/')) {
 		const char *flash = CTIL_N(setting)("FLASH");
 		char dir[4096];

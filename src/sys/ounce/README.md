@@ -210,3 +210,10 @@ Modes: `hle`, `mle` (the first is the default; `-DXSPE_MODE`).
 | `--hook-verify` | off | only in an `hle` build: each call of a hook that says what it may touch (`:effects`: the C library's) runs the program's own code too, and the two are compared (src/os/horizon/nn/README.md, "The judge"). The threads run on the deterministic scheduler. The end of the run says how many calls agreed |
 | `--ldn-addr WHERE` | iface | the address of local play (ldn) on `--net lan` and `host`: `iface`, the host's interface's (127.0.0.N when it has none); `loop`, 127.0.0.N with the first N that no other console on this host has, as the Switch's ([its page](../nx/README.md#the-command-line)) |
 
+Its own settings (environment variables; the Option cell has the option that sets one):
+
+<!-- settings -->
+| Variable | Option | |
+|---|---|---|
+| `KIT_SAVE` | `--save` | the host directory mapped to `/nx/save` (default `FS-ROOT/nx/save`) |
+

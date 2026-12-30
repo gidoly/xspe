@@ -1458,7 +1458,7 @@
   (declare (type (unsigned-byte 64) path size) (type (unsigned-byte 32) dir))
   (multiple-value-bind (m r) (nnfs-resolve-path 0 path)
     (declare (type (unsigned-byte 32) m r))
-    (cond ((and (/= r 0) (/= m +nnfs-mounts+)) r)
+    (cond ((and (/= r 0) (/= m +nnfs-mounts+)) (values 0 r))
           ((= m +nnfs-mounts+) (values 1 0))
           ((= (aref *nnfs-mnt-kind* m) +nnfs-kind-rom+) (values 0 +rc-nnfs-read-only+))
           ((= (aref *nnfs-mnt-ro* m) 1) (values 0 rc-fs-write-unpermitted))

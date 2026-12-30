@@ -270,3 +270,10 @@ In `hle` and `mle` a build takes `--keys`, `--title-keys` and `--update`, for a 
 | `--no-gpuwb` | off | only in `hle` and `mle`: disable page-trap GPU-owned render-target / compute writeback retention and force eager synchronous writeback |
 | `--ldn-addr WHERE` | iface | only in an `hle` or `mle` build: the address of local play (ldn) on `--net lan` and `host`: `iface`, the host's interface's (127.0.0.N when it has none); `loop`, 127.0.0.N with the first N that no other console on this host has, for several consoles on one host (`src/os/horizon/service/ldnlan.lisp`) |
 
+Its own settings (environment variables; the Option cell has the option that sets one):
+
+<!-- settings -->
+| Variable | Option | |
+|---|---|---|
+| `KIT_SAVE` | `--save` | only in `hle` and `mle`: the host directory mapped to `/nx/save` (default `FS-ROOT/nx/save`) |
+
