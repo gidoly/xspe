@@ -122,40 +122,60 @@
 ;;; ---- LD1-LD4, ST1-ST4 (multiple structures) -------------------------------------------------
 ;; [a64.sail] execute_aarch64_instrs_memory_vector_multiple_no_wb, _post_inc:
 ;; RPT registers of SELEM-element structures; size 11 with Q 0 is undefined
-;; but for LD1 and ST1. A register of a load is written at the datasize
-;; first (its other lanes are all written after), then lane by lane
-(defmacro vmult (load rpt selem post)
-  `(if ,(if (= selem 1) nil '(and (= size 3) (= q 0)))
-       (raise :illegal)
-       (case size
-         ,@(loop for s below 4
-                 collect
-                 (let ((esize (ash 8 s)) (ebytes (ash 1 s)))
-                   `(,s (let* ((address (xreg-sp rn 64))
-                               (elements (if (= q 1) ,(floor 16 ebytes) ,(floor 8 ebytes))))
-                          ,@(when load
-                              `((dotimes (k ,(* rpt selem))
-                                  (let ((tt (logand (+ rt k) 31))) (set-reg vreg tt (if (= q 1) (vreg tt) 0))))))
-                          (dotimes (r ,rpt)
-                            (dotimes (e elements)
-                              (dotimes (sel ,selem)
-                                (let ((tt (logand (+ rt (* r ,selem) sel) 31))
-                                      (addr (wrap 64 (+ address (* (+ (* (+ (* r elements) e) ,selem) sel) ,ebytes)))))
-                                  ,(if load
-                                       `(set-reg vreg tt (set-lane-le ,esize (vreg tt) e (mem ,esize addr)))
-                                       `(set-mem ,esize addr (lane-le ,esize (vreg tt) e)))))))
-                          ,@(when post
-                              `((set-x-sp rn 64 (wrap 64 (+ address (if (= rm 31)
-                                                                        (* elements ,(* rpt selem ebytes))
-                                                                        (xreg rm 64))))))))))))))
+;; but for LD1 and ST1. For SELEM 1 (LD1/ST1) in little-endian mode the RPT
+;; registers are contiguous 64-bit (Q 0) or 128-bit (Q 1) transfers regardless
+;; of SIZE. The hot post-indexed forms (LD1 1/2-reg, ST1 1-reg) are split on
+;; bit 30 (Q) so isel covers Q=1 with RM=31 alongside Q=0 without growing the
+;; instruction table unnecessarily.
+(defmacro vmult (load rpt selem post &optional q-fixed)
+  (if (= selem 1)
+      (flet ((contig (vbits)
+               (let ((vbytes (floor vbits 8)))
+                 `(progn
+                    ,@(loop for r below rpt
+                            collect `(vxfer ,load ,vbits
+                                            ,(if (= r 0) 'rt `(logand (+ rt ,r) 31))
+                                            ,(if (= r 0) 'address `(wrap 64 (+ address ,(* r vbytes))))))
+                    ,@(when post
+                        `((set-x-sp rn 64 (wrap 64 (+ address (if (= rm 31) ,(* rpt vbytes) (xreg rm 64)))))))))))
+        `(let ((address (xreg-sp rn 64)))
+           ,(case q-fixed
+              (0 (contig 64))
+              (1 (contig 128))
+              (t `(if (= q 1) ,(contig 128) ,(contig 64))))))
+      `(if (and (= size 3) (= q 0))
+           (raise :illegal)
+           (case size
+             ,@(loop for s below 4
+                     collect
+                     (let ((esize (ash 8 s)) (ebytes (ash 1 s)))
+                       `(,s (let* ((address (xreg-sp rn 64))
+                                   (elements (if (= q 1) ,(floor 16 ebytes) ,(floor 8 ebytes))))
+                              ,@(when load
+                                  `((dotimes (k ,(* rpt selem))
+                                      (let ((tt (logand (+ rt k) 31))) (set-reg vreg tt (if (= q 1) (vreg tt) 0))))))
+                              (dotimes (r ,rpt)
+                                (dotimes (e elements)
+                                  (dotimes (sel ,selem)
+                                    (let ((tt (logand (+ rt (* r ,selem) sel) 31))
+                                          (addr (wrap 64 (+ address (* (+ (* (+ (* r elements) e) ,selem) sel) ,ebytes)))))
+                                      ,(if load
+                                           `(set-reg vreg tt (set-lane-le ,esize (vreg tt) e (mem ,esize addr)))
+                                           `(set-mem ,esize addr (lane-le ,esize (vreg tt) e)))))))
+                              ,@(when post
+                                  `((set-x-sp rn 64 (wrap 64 (+ address (if (= rm 31)
+                                                                            (* elements ,(* rpt selem ebytes))
+                                                                            (xreg rm 64)))))))))))))))
 
 ;; opcode (bits 15-12): LD1/ST1 0111 one register, 1010 two, 0110 three,
 ;; 0010 four (bits 15, 14 and 12 fixed per instruction); LD2 1000, LD3
 ;; 0100, LD4 0000
 (defa64x ld1-mult1 ld1-advsimd-mult ((15 0) (14 1) (12 1)) (:doc "ld1 (1 registers)") (vmult t 1 1 nil))
-(defa64x ld1-mult1-post ld1-advsimd-mult-post-inc ((15 0) (14 1) (12 1)) (:doc "ld1 (1 registers), post-indexed") (vmult t 1 1 t))
+(defa64x ld1-mult1-post-d ld1-advsimd-mult-post-inc ((30 0) (15 0) (14 1) (12 1)) (:doc "ld1 (1 registers, d), post-indexed") (vmult t 1 1 t 0))
+(defa64x ld1-mult1-post-q ld1-advsimd-mult-post-inc ((30 1) (15 0) (14 1) (12 1)) (:doc "ld1 (1 registers, q), post-indexed") (vmult t 1 1 t 1))
 (defa64x ld1-mult2 ld1-advsimd-mult ((15 1) (14 0) (12 0)) (:doc "ld1 (2 registers)") (vmult t 2 1 nil))
-(defa64x ld1-mult2-post ld1-advsimd-mult-post-inc ((15 1) (14 0) (12 0)) (:doc "ld1 (2 registers), post-indexed") (vmult t 2 1 t))
+(defa64x ld1-mult2-post-d ld1-advsimd-mult-post-inc ((30 0) (15 1) (14 0) (12 0)) (:doc "ld1 (2 registers, d), post-indexed") (vmult t 2 1 t 0))
+(defa64x ld1-mult2-post-q ld1-advsimd-mult-post-inc ((30 1) (15 1) (14 0) (12 0)) (:doc "ld1 (2 registers, q), post-indexed") (vmult t 2 1 t 1))
 (defa64x ld1-mult3 ld1-advsimd-mult ((15 0) (14 1) (12 0)) (:doc "ld1 (3 registers)") (vmult t 3 1 nil))
 (defa64x ld1-mult3-post ld1-advsimd-mult-post-inc ((15 0) (14 1) (12 0)) (:doc "ld1 (3 registers), post-indexed") (vmult t 3 1 t))
 (defa64x ld1-mult4 ld1-advsimd-mult ((15 0) (14 0) (12 0)) (:doc "ld1 (4 registers)") (vmult t 4 1 nil))
@@ -167,7 +187,8 @@
 (defa64 ld4-advsimd-mult (:doc "ld4 (multiple)") (vmult t 1 4 nil))
 (defa64 ld4-advsimd-mult-post-inc (:doc "ld4 (multiple), post-indexed") (vmult t 1 4 t))
 (defa64x st1-mult1 st1-advsimd-mult ((15 0) (14 1) (12 1)) (:doc "st1 (1 registers)") (vmult nil 1 1 nil))
-(defa64x st1-mult1-post st1-advsimd-mult-post-inc ((15 0) (14 1) (12 1)) (:doc "st1 (1 registers), post-indexed") (vmult nil 1 1 t))
+(defa64x st1-mult1-post-d st1-advsimd-mult-post-inc ((30 0) (15 0) (14 1) (12 1)) (:doc "st1 (1 registers, d), post-indexed") (vmult nil 1 1 t 0))
+(defa64x st1-mult1-post-q st1-advsimd-mult-post-inc ((30 1) (15 0) (14 1) (12 1)) (:doc "st1 (1 registers, q), post-indexed") (vmult nil 1 1 t 1))
 (defa64x st1-mult2 st1-advsimd-mult ((15 1) (14 0) (12 0)) (:doc "st1 (2 registers)") (vmult nil 2 1 nil))
 (defa64x st1-mult2-post st1-advsimd-mult-post-inc ((15 1) (14 0) (12 0)) (:doc "st1 (2 registers), post-indexed") (vmult nil 2 1 t))
 (defa64x st1-mult3 st1-advsimd-mult ((15 0) (14 1) (12 0)) (:doc "st1 (3 registers)") (vmult nil 3 1 nil))
@@ -258,8 +279,9 @@
 (defa64x st4-sngl-s-post st4-advsimd-sngl-post-inc ((15 1) (14 0)) (:doc "st4 (single structure, s), post-indexed") (vsingle-by-scale 2 nil 4 t))
 
 ;; LD1R-LD4R: SELEM elements of 8 << size bits, each in every lane of a
-;; register at the datasize
-(defmacro vreplicate (selem post)
+;; register at the datasize. Post-indexed LD1R is split on bit 30 (Q) so
+;; isel covers Q=1 with RM=31 alongside Q=0.
+(defmacro vreplicate (selem post &optional q-fixed)
   `(let ((address (xreg-sp rn 64)))
      (case size
        ,@(loop for sz below 4
@@ -268,13 +290,18 @@
                  `(,sz (dotimes (sel ,selem)
                          (let* ((tt (logand (+ rt sel) 31))
                                 (elem (mem ,esize (wrap 64 (+ address (* sel ,ebytes))))))
-                           (set-reg vreg tt (if (= q 1)
-                                                (vlanes-le ,esize ,(floor 128 esize) (e) (wrap ,esize elem))
-                                                (vlanes-le ,esize ,(floor 64 esize) (e) (wrap ,esize elem))))))
+                           (set-reg vreg tt
+                                    ,(case q-fixed
+                                       (0 `(vlanes-le ,esize ,(floor 64 esize) (e) (wrap ,esize elem)))
+                                       (1 `(vlanes-le ,esize ,(floor 128 esize) (e) (wrap ,esize elem)))
+                                       (t `(if (= q 1)
+                                               (vlanes-le ,esize ,(floor 128 esize) (e) (wrap ,esize elem))
+                                               (vlanes-le ,esize ,(floor 64 esize) (e) (wrap ,esize elem))))))))
                        ,@(when post
                            `((set-x-sp rn 64 (wrap 64 (+ address (if (= rm 31) ,(* selem ebytes) (xreg rm 64)))))))))))))
 (defa64 ld1r-advsimd (:doc "ld1r") (vreplicate 1 nil))
-(defa64 ld1r-advsimd-post-inc (:doc "ld1r, post-indexed") (vreplicate 1 t))
+(defa64x ld1r-advsimd-post-d ld1r-advsimd-post-inc ((30 0)) (:doc "ld1r (d), post-indexed") (vreplicate 1 t 0))
+(defa64x ld1r-advsimd-post-q ld1r-advsimd-post-inc ((30 1)) (:doc "ld1r (q), post-indexed") (vreplicate 1 t 1))
 (defa64 ld2r-advsimd (:doc "ld2r") (vreplicate 2 nil))
 (defa64 ld2r-advsimd-post-inc (:doc "ld2r, post-indexed") (vreplicate 2 t))
 (defa64 ld3r-advsimd (:doc "ld3r") (vreplicate 3 nil))
