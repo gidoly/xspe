@@ -175,19 +175,139 @@
       (maxwell-syncpt-read (ash (- gva #x1000000) -2))
       (pt-read gmmu 32 gva)))
 
-(declaim (notinline mx-wrote mx-before-cb-write mx-cpu-mem-will-write mx-cpu-mem-wrote mx-before-read mx-try-gpu-blit mx-try-gpu-vic mx-try-gpu-vic-multi mx-vic-slot-reset mx-vic-slot-add mx-nvdec-publish mx-nvdec-invalidate-ch mx-flush-targets mx-flush-all-targets mx-gpuown-mbox-drain mx-vk-const-word mx-invalidate-shader-cache))
+(defconstant +mx-sem-shadow-cap+ 64)
+(declaim (type (simple-array (unsigned-byte 64) (64)) *mx-sem-shadow-gva* *mx-sem-shadow-pa* *mx-sem-shadow-wclock*)
+         (type (simple-array (unsigned-byte 32) (64)) *mx-sem-shadow-val*)
+         (type (simple-array (unsigned-byte 8) (64)) *mx-sem-shadow-bytes*)
+         (type (unsigned-byte 32) *mx-sem-shadow-next*)
+         (type (unsigned-byte 64) *mx-sem-shadow-hits*))
+(defparameter *mx-sem-shadow-gva*    (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sem-shadow-pa*     (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sem-shadow-wclock* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-sem-shadow-val*    (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-sem-shadow-bytes*  (make-array 64 :element-type '(unsigned-byte 8)  :initial-element 0))
+(defparameter *mx-sem-shadow-next*   0)
+(defparameter *mx-sem-shadow-hits*   0)
+
+(defun mx-sem-shadow-reset ()
+  "Clear the Maxwell GPU-to-GPU semaphore shadow table."
+  (dotimes (i +mx-sem-shadow-cap+)
+    (setf (aref *mx-sem-shadow-gva* i) 0
+          (aref *mx-sem-shadow-pa* i) 0
+          (aref *mx-sem-shadow-wclock* i) 0
+          (aref *mx-sem-shadow-val* i) 0
+          (aref *mx-sem-shadow-bytes* i) 0))
+  (setq *mx-sem-shadow-next* 0
+        *mx-sem-shadow-hits* 0)
+  nil)
+
+(defun mx-sem-shadow-invalidate-range (gva bytes)
+  "Invalidate any GPU semaphore shadow entry overlapping GPU VA span [GVA, GVA + BYTES)."
+  (declare (type (unsigned-byte 64) gva bytes))
+  (when (> bytes 0)
+    (dotimes (i +mx-sem-shadow-cap+)
+      (let ((sg (aref *mx-sem-shadow-gva* i)))
+        (declare (type (unsigned-byte 64) sg))
+        (when (/= sg 0)
+          (let ((sb (the (unsigned-byte 64) (aref *mx-sem-shadow-bytes* i))))
+            (declare (type (unsigned-byte 64) sb))
+            (when (if (>= gva sg) (< (- gva sg) sb) (< (- sg gva) bytes))
+              (setf (aref *mx-sem-shadow-gva* i) 0
+                    (aref *mx-sem-shadow-pa* i) 0
+                    (aref *mx-sem-shadow-bytes* i) 0)))))))
+  nil)
+
+(defun mx-sem-shadow-invalidate-pa-range (pa bytes)
+  "Invalidate any GPU semaphore shadow entry overlapping wide PA span [PA, PA + BYTES)."
+  (declare (type (unsigned-byte 64) pa bytes))
+  (when (and (> pa 0) (> bytes 0))
+    (dotimes (i +mx-sem-shadow-cap+)
+      (let ((sp (aref *mx-sem-shadow-pa* i)))
+        (declare (type (unsigned-byte 64) sp))
+        (when (/= sp 0)
+          (let ((sb (the (unsigned-byte 64) (aref *mx-sem-shadow-bytes* i))))
+            (declare (type (unsigned-byte 64) sb))
+            (when (if (>= pa sp) (< (- pa sp) sb) (< (- sp pa) bytes))
+              (setf (aref *mx-sem-shadow-gva* i) 0
+                    (aref *mx-sem-shadow-pa* i) 0
+                    (aref *mx-sem-shadow-bytes* i) 0)))))))
+  nil)
+
+(defun mx-sem-shadow-record (gva val bytes)
+  "Record a GPU-queued semaphore release (GVA -> VAL, BYTES in {4, 16}) in the shadow table."
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) val bytes))
+  (let ((pa (gmmu-translate gva))
+        (span (if (> bytes 4) 16 4)))
+    (declare (type (unsigned-byte 64) pa) (type (unsigned-byte 8) span))
+    (mx-sem-shadow-invalidate-range gva (the (unsigned-byte 64) span))
+    (when (/= pa 0)
+      (mx-sem-shadow-invalidate-pa-range pa (the (unsigned-byte 64) span))
+      (let ((slot +mx-sem-shadow-cap+))
+        (declare (type (unsigned-byte 32) slot))
+        (dotimes (i +mx-sem-shadow-cap+)
+          (when (= (aref *mx-sem-shadow-gva* i) 0)
+            (setq slot i)
+            (return)))
+        (when (= slot +mx-sem-shadow-cap+)
+          (setq slot (logand *mx-sem-shadow-next* 63)
+                *mx-sem-shadow-next* (logand (+ *mx-sem-shadow-next* 1) 63)))
+        (setf (aref *mx-sem-shadow-gva* slot) gva
+              (aref *mx-sem-shadow-pa* slot) pa
+              (aref *mx-sem-shadow-wclock* slot) (core:host-wmem-watch-clock)
+              (aref *mx-sem-shadow-val* slot) val
+              (aref *mx-sem-shadow-bytes* slot) span))))
+  nil)
+
+(defun mx-sem-shadow-met-p (gva val geq)
+  "Return T when GVA has a valid, uninvalidated GPU semaphore shadow entry satisfying (= cur val) or
+   wrapping GEQ (when GEQ=1), avoiding a CPU readback stall; returns NIL otherwise."
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) val) (type (unsigned-byte 8) geq))
+  (when (= gva 0)
+    (return-from mx-sem-shadow-met-p nil))
+  (dotimes (i +mx-sem-shadow-cap+ nil)
+    (when (= (aref *mx-sem-shadow-gva* i) gva)
+      (let ((pa (aref *mx-sem-shadow-pa* i))
+            (wc (aref *mx-sem-shadow-wclock* i)))
+        (declare (type (unsigned-byte 64) pa wc))
+        ;; Invalidate on GMMU remap/unmap or any host-wmem-watch CPU write since record time.
+        (when (or (= pa 0)
+                  (/= (gmmu-translate gva) pa)
+                  (and (/= (core:host-wmem-watch-clock) wc)
+                       (/= (core:host-wmem-watch-written-since-p pa 4 wc) 0)))
+          (setf (aref *mx-sem-shadow-gva* i) 0
+                (aref *mx-sem-shadow-pa* i) 0
+                (aref *mx-sem-shadow-bytes* i) 0)
+          (return-from mx-sem-shadow-met-p nil))
+        (let ((cur (aref *mx-sem-shadow-val* i)))
+          (declare (type (unsigned-byte 32) cur))
+          (when (if (= geq 1) (not (logbitp 31 (wrap 32 (- cur val)))) (= cur val))
+            (setq *mx-sem-shadow-hits* (wrap 64 (+ *mx-sem-shadow-hits* 1)))
+            (return-from mx-sem-shadow-met-p t))
+          (return-from mx-sem-shadow-met-p nil))))))
+
+(declaim (notinline mx-wrote mx-before-cb-write mx-before-sem-write mx-cpu-mem-will-write mx-cpu-mem-wrote mx-before-read mx-try-gpu-blit mx-try-gpu-vic mx-try-gpu-vic-multi mx-vic-slot-reset mx-vic-slot-add mx-nvdec-publish mx-nvdec-invalidate-ch mx-flush-targets mx-flush-all-targets mx-gpuown-mbox-drain mx-vk-const-word mx-invalidate-shader-cache))
 (defun mx-wrote (gva bytes)
-  "BYTES bytes from GPU address GVA were written by an engine. Here nothing: a consumer of the GPU's writes (the
-   presenter's texture cache, src/sys/nx/gpudraw.lisp) defines it again"
-  (declare (type (unsigned-byte 64) gva bytes) (ignorable gva bytes))
+  "BYTES bytes from GPU address GVA were written by an engine. Here invalidates the semaphore shadow only:
+   a consumer of the GPU's writes (the presenter's texture cache, src/sys/nx/gpudraw.lisp) defines it again"
+  (declare (type (unsigned-byte 64) gva bytes))
+  (mx-sem-shadow-invalidate-range gva bytes)
   nil)
 
 (defun mx-before-cb-write (gva bytes)
   "BYTES bytes from GPU address GVA are about to be written by LOAD_CONSTANT_BUFFER / mx-3d-cb-burst.
    Returns 1 if an overlapping GPU-resident writeback was pruned/flushed (forcing dirty/invalidation even
    when the written value matches WMEM), else 0. Overridden in gpudraw.lisp / gpupresent.lisp."
-  (declare (type (unsigned-byte 64) gva bytes) (ignorable gva bytes))
+  (declare (type (unsigned-byte 64) gva bytes))
+  (mx-sem-shadow-invalidate-range gva bytes)
   0)
+
+(defun mx-before-sem-write (gva bytes)
+  "Prepare [GVA, GVA + BYTES) for a full CPU semaphore overwrite: invalidate semaphore shadow and prune
+   completely covered CWB ranges (only reading back partial overlaps/dirty RTs). Overridden in gpudraw/gpupresent."
+  (declare (type (unsigned-byte 64) gva bytes))
+  (mx-sem-shadow-invalidate-range gva bytes)
+  (mx-before-read gva bytes)
+  nil)
 
 (defun mx-cpu-mem-will-write (cpu-va bytes)
   "BYTES bytes from guest CPU address CPU-VA are about to be written by a host1x engine (NVDEC/VIC). Here nothing:
@@ -698,6 +818,7 @@
   (mx-gpu-resident-reset)
   (mx-pool-range-reset)
   (mx-bloom-reset)
+  (mx-sem-shadow-reset)
   nil)
 
 ;;; ---- waits (ScarletNX's gpu_park, park_met, park_over) --------------------------------------------------------
@@ -707,12 +828,15 @@
   (let ((val (aref *mx-park-val* ch)))
     (declare (type (unsigned-byte 32) val))
     (if (= (aref *mx-park* ch) +park-semaphore+)
-        (let ((pa (aref *mx-park-addr* ch)))
-          (declare (type (unsigned-byte 64) pa))
+        (let ((pa (aref *mx-park-addr* ch))
+              (geq (aref *mx-park-geq* ch)))
+          (declare (type (unsigned-byte 64) pa) (type (unsigned-byte 8) geq))
+          (when (mx-sem-shadow-met-p pa val geq)
+            (return-from mx-park-met t))
           (mx-before-read pa 4)
           (let ((cur (mx-read32 pa)))
             (declare (type (unsigned-byte 32) cur))
-            (if (= (aref *mx-park-geq* ch) 1) (not (logbitp 31 (wrap 32 (- cur val)))) (= cur val))))
+            (if (= geq 1) (not (logbitp 31 (wrap 32 (- cur val)))) (= cur val))))
         (not (logbitp 31 (wrap 32 (- (maxwell-syncpt-read (wrap 32 (aref *mx-park-addr* ch))) val)))))))
 
 (defun mx-park (ch kind addr val geq now)
@@ -766,18 +890,20 @@
     (case (logand v #x1F)
       (1 (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p a 4) 0))
            (mx-zpass-flush))
-         (mx-before-read a 4)
          (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-gva a) payload)
-         (mx-park ch +park-semaphore+ a payload 0 now))         ; ACQUIRE
+         (unless (mx-sem-shadow-met-p a payload 0)
+           (mx-before-read a 4)
+           (mx-park ch +park-semaphore+ a payload 0 now)))       ; ACQUIRE
       (4 (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p a 4) 0))
            (mx-zpass-flush))
-         (mx-before-read a 4)
          (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-gva a) payload)
-         (mx-park ch +park-semaphore+ a payload 1 now))         ; ACQ_GEQ
+         (unless (mx-sem-shadow-met-p a payload 1)
+           (mx-before-read a 4)
+           (mx-park ch +park-semaphore+ a payload 1 now)))       ; ACQ_GEQ
       (2                                                        ; RELEASE
        (mx-i2m-flush-all)
        (mx-flush-targets)
-       (mx-before-read a (if (logbitp 24 v) 4 16))
+       (mx-before-sem-write a (if (logbitp 24 v) 4 16))
        (mx-write32 a payload)
        (unless (logbitp 24 v)            ; 16 bytes: the payload, 0, the timestamp
          (mx-write32 (+ a 4) 0)
@@ -810,13 +936,14 @@
         (0                                                      ; ACQUIRE
          (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p a 4) 0))
            (mx-zpass-flush))
-         (mx-before-read a 4)
          (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-gva a) lo)
-         (mx-park ch +park-semaphore+ a lo 0 now))
+         (unless (mx-sem-shadow-met-p a lo 0)
+           (mx-before-read a 4)
+           (mx-park ch +park-semaphore+ a lo 0 now)))
         (1                                                      ; RELEASE
          (mx-i2m-flush-all)
          (mx-flush-targets)
-         (mx-before-read a (if (/= ts 0) 16 (if (/= p64 0) 8 4)))
+         (mx-before-sem-write a (if (/= ts 0) 16 (if (/= p64 0) 8 4)))
          (mx-write32 a lo)
          (when (or (/= p64 0) (/= ts 0))
            (mx-write32 (+ a 4) hi))
@@ -827,9 +954,10 @@
         ((2 3)                                                  ; ACQ_STRICT_GEQ / ACQ_CIRC_GEQ
          (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p a 4) 0))
            (mx-zpass-flush))
-         (mx-before-read a 4)
          (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-gva a) lo)
-         (mx-park ch +park-semaphore+ a lo 1 now))
+         (unless (mx-sem-shadow-met-p a lo 1)
+           (mx-before-read a 4)
+           (mx-park ch +park-semaphore+ a lo 1 now)))
         (6                                                      ; REDUCTION
          (mx-zpass-flush)
          (mx-i2m-flush-all)

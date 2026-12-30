@@ -318,11 +318,11 @@
                         (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) lo hi sz val))
                         (mx-zpass-flush)
                         (mx-i2m-flush-all)
-                        (mx-flush-targets)
                         (unless (and (= (mxq q ,(sym "REDUCTION-ENABLE")) 0)
                                      (or (= sz 0) (= sz 1))
                                      (= (mx-syncpt-shim-find a) +no-syncpt+)
                                      (/= (mx-try-gpu-semaphore a val hi (if (= sz 0) 1 0)) 0))
+                          (mx-flush-targets)
                           (mx-sem-write a val hi sz)))))))
       (rel 0) (rel 1) (rel 2))
     ;; Save dependent fields before actions re-enter *mx-qmd*.

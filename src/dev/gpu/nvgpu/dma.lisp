@@ -503,13 +503,13 @@
              (bytes (if (= four 1) 16 4))
              (payload (reg-dma ch set-semaphore-payload)))
         (declare (type (unsigned-byte 32) four bytes payload))
-        ;; Drain deferred render/ZPASS/I2M targets before publishing either payload for release-acquire visibility.
+        ;; Keep ZPASS and I2M coherent before GPU semaphore release; only flush targets on CPU fallback.
         (mx-zpass-flush)
         (mx-i2m-flush-all)
-        (mx-flush-targets)
         (unless (and (= (mx-syncpt-shim-find a) +no-syncpt+)
                      (/= (mx-try-gpu-semaphore a payload 0 four) 0))
-          (mx-before-read a bytes)
+          (mx-flush-targets)
+          (mx-before-sem-write a bytes)
           (mx-write32 a payload)
           (when (= four 1)
             (mx-write32 (+ a 4) 0)

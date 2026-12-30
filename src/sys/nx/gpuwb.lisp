@@ -145,9 +145,19 @@
 (defparameter *mx-gpuown-cwb-enabled* 0)
 (defparameter *mx-gpuown-page-inited* 0)
 
+(defconstant +mx-gpuown-granule-shift+ 12)
+(defconstant +mx-gpuown-asked-cooldown+ 30)
+(defconstant +mx-gpuown-wrote-cooldown+ 15)
+
 (defun mx-gpuown-init-page-size ()
-  "Initialize core:*gpuown* go-page-size from the host OS page size (16 KiB / 64 KiB host safe)."
+  "Initialize core:*gpuown* with NX's 4 KiB granule, tight cooldown (30 asked / 15 wrote frames),
+   and host OS page size (16 KiB / 64 KiB host safe)."
   (core:gpuown-init-host-page-size core:*gpuown*)
+  (core:gpuown-configure core:*gpuown*
+                         +mx-gpuown-granule-shift+
+                         +mx-gpuown-asked-cooldown+
+                         +mx-gpuown-wrote-cooldown+
+                         (core:go-page-size core:*gpuown*))
   (setq *mx-gpuown-page-inited* 1)
   (core:go-page-size core:*gpuown*))
 
@@ -202,9 +212,11 @@
 (defvar *mx-gpuown-landed-idx* 0)
 
 (defun mx-gpuown-note-landed (pa span)
-  "Record page-aligned recently-landed PA span so concurrent same-page faults retry cleanly."
+  "Record page-aligned recently-landed PA span so concurrent same-page faults retry cleanly,
+   and drop any GPU semaphore shadow entries overlapping [PA, PA + SPAN)."
   (declare (type (unsigned-byte 64) pa span))
   (when (> span 0)
+    (mx-sem-shadow-invalidate-pa-range pa span)
     (let* ((ps (mx-gpuown-page-size))
            (pmask (logxor #xFFFFFFFFFFFFFFFF (- ps 1)))
            (lo (logand pa pmask))
@@ -1075,7 +1087,37 @@ ONLY when no remaining pending gfx-win-wb window overlaps that slot's rounded ho
           (aref *mx-gpuown-cwb-win-span* c) 0))
   (setq *mx-gpuown-cwb-faults-this-frame* 0
         *mx-gpuown-cwb-batch-drain* 0)
+  (mx-sem-shadow-reset)
   nil)
+
+(defun mx-gpuown-try-protect-all ()
+  "Ensure every dirty RT and pending gfx-win-wb window is either GPU-resident or actively
+   protected by core:*gpuown* page traps so an async GPU semaphore release can safely defer
+   mx-flush-targets without breaking release-acquire CPU visibility. Returns 1 if safe, 0 else."
+  (let ((rc present:*rtcache*)
+        (nw (present:gfx-win-wb-count)))
+    (declare (type present:rtcache rc) (type (unsigned-byte 32) nw))
+    (when (and (> (core:rtc-dirty-count rc) 0) (= *mx-gpuown-trap-enabled* 0))
+      (return-from mx-gpuown-try-protect-all 0))
+    (when (and (> nw 0) (= *mx-gpuown-cwb-enabled* 0))
+      (return-from mx-gpuown-try-protect-all 0))
+    (when (> (core:rtc-unowned-dirty rc) 0)
+      (present:do-rtcache-overlapping (slot 0 0 :dirty-only t)
+        (let ((gva (aref (present:rtc-address rc) slot))
+              (span (aref (present:rtc-span-bytes rc) slot)))
+          (declare (type (unsigned-byte 64) gva span))
+          (when (and (= (mx-gpu-resident-p gva) 0)
+                     (= (mx-gpuown-owned-p slot gva) 0))
+            (when (= (mx-gpuown-try-arm slot gva span) 0)
+              (return-from mx-gpuown-try-protect-all 0))))))
+    (dotimes (i nw)
+      (let ((wa (present:gfx-win-wb-addr i))
+            (ws (the (unsigned-byte 64) (present:gfx-win-wb-size i))))
+        (declare (type (unsigned-byte 64) wa ws))
+        (when (and (= (mx-gpu-resident-span-p wa ws) 0)
+                   (= (mx-gpuown-cwb-try-arm wa ws) 0))
+          (return-from mx-gpuown-try-protect-all 0))))
+    1))
 
 (defun mx-gpuown-touch-pa-run (pa len is-write)
   "Touch a contiguous PA run [PA, PA + LEN) in core:*gpuown*, clearing slot tables and unguarding unshared pages."
@@ -3573,6 +3615,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
          (w-cend (if (> bytes (- #xFFFFFFFFFFFFFFFF w-cpu)) #xFFFFFFFFFFFFFFFF (+ w-cpu bytes)))
          (rc present:*rtcache*))
     (declare (type (unsigned-byte 64) w-cpu w-cend))
+    (mx-sem-shadow-invalidate-pa-range w-cpu bytes)
     (mx-cpu-mem-wrote-texcache-scan w-cpu w-cend)
     (dotimes (i (present:+rtcache-entries+))
       (when (/= (aref (present:rtc-image rc) i) 0)

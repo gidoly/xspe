@@ -456,6 +456,7 @@
    partial overlap) before LOAD_CONSTANT_BUFFER / mx-3d-cb-burst compares or writes [GVA, GVA + BYTES)
    -> 1 if any overlap was cleared, else 0."
   (declare (type (unsigned-byte 64) gva bytes))
+  (mx-sem-shadow-invalidate-range gva bytes)
   (when (and (= *mx-vk-flushing-comp-wb* 0)
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
     (let ((pruned (present:gfx-win-wb-prune-covered gva (the (unsigned-byte 32) (min bytes #xFFFFFFFF)))))
@@ -468,9 +469,29 @@
     (return-from mx-before-cb-write 1))
   0)
 
+(defun mx-before-sem-write (gva bytes)
+  "Prune completely covered gfx-win-wb ranges before a CPU semaphore overwrite on Vulkan,
+   releasing armed gpuown CWB guards and only reading back remaining partial overlaps or dirty RTs."
+  (declare (type (unsigned-byte 64) gva bytes))
+  (mx-sem-shadow-invalidate-range gva bytes)
+  (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p gva bytes) 0))
+    (mx-zpass-flush))
+  (when (and (= *mx-vk-flushing-comp-wb* 0)
+             present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
+    (let ((pruned (present:gfx-win-wb-prune-covered gva (the (unsigned-byte 32) (min bytes #xFFFFFFFF)))))
+      (declare (type (unsigned-byte 32) pruned))
+      (when (> pruned 0)
+        (mx-gpuown-cwb-release-pruned-range gva bytes))
+      (mx-gpuown-prepare-writeback #xFFFFFFFF gva bytes)
+      (when (= (present:gfx-win-wb-overlaps-p gva bytes) 1)
+        (mx-vk-flush-comp-wb-range present:*present* gva bytes))))
+  (mx-vk-sync-rt-before-read gva bytes)
+  nil)
+
 (defun mx-wrote (gva bytes)
   "an engine's or CPU flush's write: invalidate textures, staged buffers, constant blocks, and any cached render target over [GVA, GVA + BYTES)"
   (declare (type (unsigned-byte 64) gva bytes))
+  (mx-sem-shadow-invalidate-range gva bytes)
   (when (and (= *mx-vk-flushing-comp-wb* 0)
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
     (mx-vk-flush-comp-wb-range present:*present* gva bytes))
@@ -2806,12 +2827,14 @@
         (bytes (if (/= four-words 0) 16 4)))
     (declare (type (unsigned-byte 32) bytes))
     (when (and p (= (present:pr-open p) 1) (= (logand a 3) 0) (mx-vk-valid-va-p a)
-               (= (core:rtcache-dirty-overlaps-p a (the (unsigned-byte 64) bytes)) 0))
+               (= (core:rtcache-dirty-overlaps-p a (the (unsigned-byte 64) bytes)) 0)
+               (/= (mx-gpuown-try-protect-all) 0))
       (mx-gpuown-cwb-snap-take)
       (when (/= (mx-gpuown-cwb-try-arm a (the (unsigned-byte 64) bytes) 0) 0)
         (if (/= (present:present-write-gpu-semaphore p a lo hi four-words *maxwell-ticks*) 0)
             (progn
               (setq *mx-sem-gpu-writes* (+ *mx-sem-gpu-writes* 1))
+              (mx-sem-shadow-record a lo bytes)
               (return-from mx-try-gpu-semaphore 1))
             (progn
               (mx-gpuown-cwb-snap-rollback)
