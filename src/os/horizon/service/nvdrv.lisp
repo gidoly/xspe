@@ -2642,6 +2642,7 @@
     (when (or (= (aref *vic-sl-mat-en* s) 0)
               (> bh 5) (> iy-bh 5) (> ic-bh 5)
               (= w 0) (= h 0) (>= tx0 tx1) (>= ty0 ty1)
+              (< dx0 tx0) (< dy0 ty0) (> (+ dx0 w) tx1) (> (+ dy0 h) ty1)
               (> (+ dx0 w) sw) (> (+ dy0 h) sh)
               (> (+ sx0 w) iy-pitch) (> (+ sy0 h) iy-h)
               (> (+ (logand (+ sx0 (- w 1)) (lognot 1)) 2) ic-pitch)

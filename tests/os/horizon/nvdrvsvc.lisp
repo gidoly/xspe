@@ -709,7 +709,145 @@
                   (run-equiv "VIC fast==general: block-linear NV21->BGRA8 BT.601 odd 17x5 sx0=1 dx0=1"
                              32 1 1 1 24 8 1 1 1 1 17 5 nil)
                   (run-equiv "VIC fast==general: pitch NV12->BGRA8 BT.709 odd 19x7 subrect+clear"
-                             32 0 0 0 24 8 0 0 3 1 19 7 t))))
+                             32 0 0 0 24 8 0 0 3 1 19 7 t)
+                  ;; bh=1 (16-row GOB blocks) bit-exact equivalence + fallback triggers
+                  (let* ((bh 1) (sw 16) (sh 16) (iy-pitch 64) (ic-pitch 64) (oy-pitch 64)
+                         (oy-ext (os.horizon.service::vic-plane-extent oy-pitch sh bh 1))
+                         (iy-ext (os.horizon.service::vic-plane-extent iy-pitch 16 bh 1))
+                         (ic-ext (os.horizon.service::vic-plane-extent ic-pitch 8 bh 1)))
+                    (dotimes (i iy-ext) (ww8 (+ src-y i) (logand (+ (* i 41) 7) #xFF)))
+                    (dotimes (i ic-ext) (ww8 (+ src-c i) (logand (+ (* i 67) 29) #xFF)))
+                    (dotimes (i oy-ext) (ww8 (+ out-fast i) #xA5) (ww8 (+ out-gen i) #xA5))
+                    (dotimes (s 8) (setf (aref os.horizon.service::*vic-sl-on* s) 0))
+                    (setf (aref os.horizon.service::*vic-sl-on* 0) 1
+                          (aref os.horizon.service::*vic-sl-vu* 0) 0
+                          (aref os.horizon.service::*vic-sl-mat-en* 0) 1
+                          (aref os.horizon.service::*vic-sl-mat-sh* 0) 0
+                          (aref os.horizon.service::*vic-sl-sx0* 0) 0 (aref os.horizon.service::*vic-sl-sy0* 0) 0
+                          (aref os.horizon.service::*vic-sl-dx0* 0) 0 (aref os.horizon.service::*vic-sl-dy0* 0) 0
+                          (aref os.horizon.service::*vic-sl-w* 0) 16 (aref os.horizon.service::*vic-sl-h* 0) 16
+                          (aref os.horizon.service::*vic-sl-clo* 0) 0 (aref os.horizon.service::*vic-sl-chi* 0) #x3FF
+                          (aref os.horizon.service::*vic-sl-alpha* 0) #x3FF
+                          (aref os.horizon.service::*vic-sl-iy-p* 0) src-y (aref os.horizon.service::*vic-sl-iy-lim* 0) iy-ext
+                          (aref os.horizon.service::*vic-sl-iy-pitch* 0) iy-pitch (aref os.horizon.service::*vic-sl-iy-h* 0) 16
+                          (aref os.horizon.service::*vic-sl-iy-bh* 0) bh (aref os.horizon.service::*vic-sl-iy-blk* 0) 1
+                          (aref os.horizon.service::*vic-sl-ic-p* 0) src-c (aref os.horizon.service::*vic-sl-ic-lim* 0) ic-ext
+                          (aref os.horizon.service::*vic-sl-ic-pitch* 0) ic-pitch (aref os.horizon.service::*vic-sl-ic-h* 0) 8
+                          (aref os.horizon.service::*vic-sl-ic-bh* 0) bh (aref os.horizon.service::*vic-sl-ic-blk* 0) 1)
+                    (let ((used-fast (os.horizon.service::vic-compose-fast-1slot
+                                      0 out-fast oy-ext oy-pitch sw sh bh 1
+                                      0 0 sw sh 100 200 300 1023 0)))
+                      (os.horizon.service::vic-compose-general
+                       out-gen oy-ext 0 0 oy-pitch 0 sh 8 bh 1 nil
+                       0 0 sw sh 100 200 300 1023 0 0)
+                      (let ((mm 0))
+                        (dotimes (i oy-ext)
+                          (when (/= (wr8 (+ out-fast i)) (wr8 (+ out-gen i)))
+                            (setq mm (+ mm 1))))
+                        (check "VIC fast==general: block-linear bh=1 NV12->RGBA8 16x16"
+                               (list used-fast mm) '(t 0))))
+                    (let ((fb-dx (os.horizon.service::vic-compose-fast-1slot
+                                  0 out-fast oy-ext oy-pitch sw sh bh 1
+                                  2 0 sw sh 100 200 300 1023 0))
+                          (fb-tx1 (os.horizon.service::vic-compose-fast-1slot
+                                   0 out-fast oy-ext oy-pitch sw sh bh 1
+                                   0 0 8 sh 100 200 300 1023 0))
+                          (fb-lim (os.horizon.service::vic-compose-fast-1slot
+                                   0 out-fast (- oy-ext 1) oy-pitch sw sh bh 1
+                                   0 0 sw sh 100 200 300 1023 0))
+                          (fb-mat (progn
+                                    (setf (aref os.horizon.service::*vic-sl-mat-en* 0) 0)
+                                    (os.horizon.service::vic-compose-fast-1slot
+                                     0 out-fast oy-ext oy-pitch sw sh bh 1
+                                     0 0 sw sh 100 200 300 1023 0))))
+                      (check "VIC fast-1slot fallback guards (dx0<tx0, dx0+w>tx1, oylim<ext, mat-en=0)"
+                             (list fb-dx fb-tx1 fb-lim fb-mat) '(nil nil nil nil))))))
+            ;; Direct coverage for nvdec-stage-wmem (len < 8 and non-multiple-of-8) and nvdec-write-pic (fast-y/c odd cols4 + row-wrap)
+            (let ((mh (lib:host-media-open lib:media-jpeg)))
+              (dotimes (i 20) (ww8 (+ #x4A000 i) (logand (+ (* i 19) 5) #xFF)))
+              (os.horizon.service::nvdec-stage-wmem mh 0 #x4A000 5)
+              (let ((ok5 t))
+                (dotimes (i 5)
+                  (when (/= (aref lib::*ref-media-in* i) (wr8 (+ #x4A000 i))) (setq ok5 nil)))
+                (os.horizon.service::nvdec-stage-wmem mh 3 #x4A000 13)
+                (let ((ok13 t))
+                  (dotimes (i 13)
+                    (when (/= (aref lib::*ref-media-in* (+ 3 i)) (wr8 (+ #x4A000 i))) (setq ok13 nil)))
+                  (check "nvdec-stage-wmem copies len<8 and non-multiple-of-8 at offset"
+                         (list ok5 ok13) '(t t))))
+              (let ((tw 12) (th 4)
+                    (ty (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+                    (tu (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
+                    (tv (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)))
+                (let ((orig-w (symbol-function 'lib:host-media-width))
+                      (orig-h (symbol-function 'lib:host-media-height))
+                      (orig-s (symbol-function 'lib:host-media-sample)))
+                  (setf (symbol-function 'lib:host-media-width) (lambda (h) (declare (ignore h)) tw)
+                        (symbol-function 'lib:host-media-height) (lambda (h) (declare (ignore h)) th)
+                        (symbol-function 'lib:host-media-sample)
+                        (lambda (h ch idx)
+                          (declare (ignore h))
+                          (cond ((= ch 0) (aref ty idx))
+                                ((= ch 1) (aref tu idx))
+                                ((= ch 2) (aref tv idx))
+                                ((= ch 4)
+                                 (let ((b (* idx 4)))
+                                   (logior (aref ty b) (ash (aref ty (+ b 1)) 8)
+                                           (ash (aref ty (+ b 2)) 16) (ash (aref ty (+ b 3)) 24))))
+                                ((= ch 8)
+                                 (let ((p (* idx 2)))
+                                   (logior (aref tu p) (ash (aref tv p) 8)
+                                           (ash (aref tu (+ p 1)) 16) (ash (aref tv (+ p 1)) 24))))
+                                (t 0))))
+                  ;; nvdec-write-pic Case A: dw=pw=12, dh=4 (fast-y/fast-c, odd cols4=3 -> ww64 + ww32 tail)
+                  (dotimes (i 48) (setf (aref ty i) (logand (+ (* i 7) 3) #xFF)))
+                  (dotimes (i 12)
+                    (setf (aref tu i) (logand (+ (* i 11) 13) #xFF)
+                          (aref tv i) (logand (+ (* i 17) 23) #xFF)))
+                  (let ((ok-a (os.horizon.service::nvdec-write-pic
+                               mh (+ iova-b2 #x8000) (+ iova-b2 #x9000) 64 64 0 12 4))
+                        (mm-a 0))
+                    (dotimes (y 4)
+                      (dotimes (x 12)
+                        (let ((o (os.horizon.service::h1x-bl-offset x y 64 4 0)))
+                          (when (/= (wr8 (+ #x48000 o)) (aref ty (+ (* y 12) x)))
+                            (setq mm-a (+ mm-a 1))))))
+                    (dotimes (y 2)
+                      (dotimes (x 6)
+                        (let ((o0 (os.horizon.service::h1x-bl-offset (* x 2) y 64 2 0))
+                              (o1 (os.horizon.service::h1x-bl-offset (+ (* x 2) 1) y 64 2 0)))
+                          (when (/= (wr8 (+ #x49000 o0)) (aref tu (+ (* y 6) x)))
+                            (setq mm-a (+ mm-a 1)))
+                          (when (/= (wr8 (+ #x49000 o1)) (aref tv (+ (* y 6) x)))
+                            (setq mm-a (+ mm-a 1))))))
+                    ;; nvdec-write-pic Case B: dw=14 > surf-w=10 (row-wrap/fallback path, bh=1)
+                    (setq tw 14 th 4)
+                    (dotimes (i 56) (setf (aref ty i) (logand (+ (* i 13) 9) #xFF)))
+                    (dotimes (i 14)
+                      (setf (aref tu i) (logand (+ (* i 29) 4) #xFF)
+                            (aref tv i) (logand (+ (* i 31) 6) #xFF)))
+                    (let ((ok-b (os.horizon.service::nvdec-write-pic
+                                 mh (+ iova-b2 #xA000) (+ iova-b2 #xC000) 64 64 1 10 4))
+                          (mm-b 0))
+                      (dotimes (y 4)
+                        (dotimes (x 10)
+                          (let ((o (os.horizon.service::h1x-bl-offset x y 64 4 1)))
+                            (when (/= (wr8 (+ #x4A000 o)) (aref ty (+ (* y 14) x)))
+                              (setq mm-b (+ mm-b 1))))))
+                      (dotimes (y 2)
+                        (dotimes (x 5)
+                          (let ((o0 (os.horizon.service::h1x-bl-offset (* x 2) y 64 2 1))
+                                (o1 (os.horizon.service::h1x-bl-offset (+ (* x 2) 1) y 64 2 1)))
+                            (when (/= (wr8 (+ #x4C000 o0)) (aref tu (+ (* y 7) x)))
+                              (setq mm-b (+ mm-b 1)))
+                            (when (/= (wr8 (+ #x4C000 o1)) (aref tv (+ (* y 7) x)))
+                              (setq mm-b (+ mm-b 1))))))
+                      (check "nvdec-write-pic fast-y/c odd cols4 and row-wrap bh=1"
+                             (list ok-a mm-a ok-b mm-b) '(t 0 t 0))))
+                  (setf (symbol-function 'lib:host-media-width) orig-w
+                        (symbol-function 'lib:host-media-height) orig-h
+                        (symbol-function 'lib:host-media-sample) orig-s)))
+              (lib:host-media-close mh)))
             ;; host1x UNMAP_BUFFER (#xA)
             (clear-in 16) (put 0 1) (put 8 h-b2)
             (check "host1x UNMAP_BUFFER accepts unmap ioctl"

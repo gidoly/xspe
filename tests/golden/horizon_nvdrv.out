@@ -136,6 +136,10 @@ ok: VIC fast==general: pitch NV12->RGBA8 BT.601 16x6
 ok: VIC fast==general: block-linear NV12->RGBA8 BT.709 16x8
 ok: VIC fast==general: block-linear NV21->BGRA8 BT.601 odd 17x5 sx0=1 dx0=1
 ok: VIC fast==general: pitch NV12->BGRA8 BT.709 odd 19x7 subrect+clear
+ok: VIC fast==general: block-linear bh=1 NV12->RGBA8 16x16
+ok: VIC fast-1slot fallback guards (dx0<tx0, dx0+w>tx1, oylim<ext, mat-en=0)
+ok: nvdec-stage-wmem copies len<8 and non-multiple-of-8 at offset
+ok: nvdec-write-pic fast-y/c odd cols4 and row-wrap bh=1
 ok: host1x UNMAP_BUFFER accepts unmap ioctl
 Initialize: 0 00000000
 ok: INvDrvServices Initialize

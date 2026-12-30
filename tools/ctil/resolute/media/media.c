@@ -355,19 +355,23 @@ int32_t CTIL_N(host_media_sample)(uint32_t h, uint32_t ch, uint32_t i)
 		if (ch <= 2)
 			return (int32_t)media_picture_byte(s, h, ch, i);
 		if ((ch >= 4 && ch <= 6) || ch == 8) {
-			uint32_t pch = ch == 8 ? 8u : ch - 4u, base = i * 4u, k;
+			uint32_t pch = ch == 8 ? 8u : ch - 4u, k;
+			uint64_t base = (uint64_t)i * 4u;
 			uint32_t v = 0, w = s->width[h], hgt = s->height[h];
 			const struct ctil_media_layout *ml =
 				&ctil_media_layouts[s->layout[h] < CTIL_ML_COUNT ? s->layout[h] : 0];
 			if (pch == 8u) {
 				uint32_t cw = (w + 1u) >> 1, chh = (hgt + 1u) >> 1, nv_w = cw * 2u;
-				if (nv_w && chh && (uint64_t)base + 4u <= (uint64_t)nv_w * chh) {
-					uint32_t y = base / nv_w, x = base % nv_w;
+				if (nv_w && chh && base + 4u <= (uint64_t)nv_w * chh) {
+					uint32_t y = (uint32_t)(base / nv_w), x = (uint32_t)(base % nv_w);
 					if (x + 4u <= nv_w) {
 						if (s->layout[h] == CTIL_ML_NV12) {
+							const uint8_t *q;
 							if (!s->plane[1][h] || s->pitch[1][h] < 0)
 								return 0;
-							memcpy(&v, s->plane[1][h] + (size_t)y * (size_t)s->pitch[1][h] + x, 4);
+							q = s->plane[1][h] + (size_t)y * (size_t)s->pitch[1][h] + x;
+							v = (uint32_t)q[0] | ((uint32_t)q[1] << 8) |
+							    ((uint32_t)q[2] << 16) | ((uint32_t)q[3] << 24);
 							return (int32_t)v;
 						}
 						if ((x & 1u) == 0 && s->plane[1][h] && s->plane[2][h] &&
@@ -390,16 +394,21 @@ int32_t CTIL_N(host_media_sample)(uint32_t h, uint32_t ch, uint32_t i)
 						      : ((w + (1u << ml->log2_sx) - 1u) >> ml->log2_sx) *
 								(s->layout[h] == CTIL_ML_NV12 ? 2u : ml->bytes);
 				uint32_t ph = (pch == 0 || pch == 3) ? hgt : (hgt + (1u << ml->log2_sy) - 1u) >> ml->log2_sy;
-				if (pw && ph && (uint64_t)base + 4u <= (uint64_t)pw * ph) {
-					uint32_t y = base / pw, x = base % pw;
+				if (pw && ph && base + 4u <= (uint64_t)pw * ph) {
+					uint32_t y = (uint32_t)(base / pw), x = (uint32_t)(base % pw);
 					if (x + 4u <= pw) {
-						memcpy(&v, s->plane[pch][h] + (size_t)y * (size_t)s->pitch[pch][h] + x, 4);
+						const uint8_t *q =
+							s->plane[pch][h] + (size_t)y * (size_t)s->pitch[pch][h] + x;
+						v = (uint32_t)q[0] | ((uint32_t)q[1] << 8) |
+						    ((uint32_t)q[2] << 16) | ((uint32_t)q[3] << 24);
 						return (int32_t)v;
 					}
 				}
 			}
-			for (k = 0; k < 4; k++)
-				v |= (uint32_t)media_picture_byte(s, h, pch, base + k) << (8u * k);
+			for (k = 0; k < 4; k++) {
+				if (base + k <= UINT32_MAX)
+					v |= (uint32_t)media_picture_byte(s, h, pch, (uint32_t)(base + k)) << (8u * k);
+			}
 			return (int32_t)v;
 		}
 		return 0;
