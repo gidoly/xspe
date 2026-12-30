@@ -1684,21 +1684,6 @@
       (declare (type u32 lo hi cnt))
       (when (or (= cnt 0) (<= hi lo))
         (return-from present-vk-enqueue-win-wb-marked (values #xFFFFFFFF 0)))
-      ;; If any unselected pending window lives in the upload-ring half that becomes active after
-      ;; present-flush flips pr-slot, fall back to full flush so the next present-frame cannot overwrite it.
-      (let* ((total (pr-upload-total p))
-             (half (ash total -1))
-             (next-slot (logxor (pr-slot p) 1))
-             (next-lo (if (= next-slot 1) half 0))
-             (next-hi (if (= next-slot 1) total half)))
-        (declare (type u32 total half next-slot next-lo next-hi))
-        (dotimes (i n)
-          (when (= (gfx-win-wb-mark-p i) 0)
-            (let* ((wo (gfx-win-wb-off i))
-                   (we (wrap 32 (+ wo (gfx-win-wb-size i)))))
-              (declare (type u32 wo we))
-              (when (and (= (logand wo #x80000000) 0) (< wo next-hi) (< next-lo we))
-                (return-from present-vk-enqueue-win-wb-marked (values #xFFFFFFFF 0)))))))
       (let ((span (- hi lo))
             (live (gfx-win-wb-live-bytes-range)))
         (declare (type u32 span live))
@@ -1708,6 +1693,17 @@
         (when (= (pr-cb p) 0)
           (present-frame p))
         (present-end-pass p)
+        ;; PRESENT-FLUSH skips PRESENT-VK-PERSIST-WIN-WB while *PRESENT-VK-FLUSHING-WB* = 1.
+        ;; Relocate all remaining unselected upload-ring windows into persistent P.ssbo_buf on the
+        ;; current slot CB before PRESENT-FLUSH flips PR-SLOT so later slots never reference this
+        ;; slot's upload-ring half; fall back to full flush when P.ssbo_buf is unavailable or full.
+        (when (= (present-vk-persist-win-wb p 1) 0)
+          (setq *present-vk-flushing-wb* 0)
+          (return-from present-vk-enqueue-win-wb-marked (values #xFFFFFFFF 0)))
+        ;; Refresh marked span in case PRESENT-VK-COMPACT-SSBO relocated a marked SSBO window.
+        (multiple-value-bind (lo2 hi2 cnt2) (gfx-win-wb-close-marks)
+          (declare (type u32 lo2 hi2 cnt2) (ignore cnt2))
+          (setq lo lo2 hi hi2 span (- hi2 lo2)))
         (let ((ok 0) (ret #xFFFFFFFF) (tail 0))
           (declare (type u8 ok) (type u32 ret tail))
           (when (and (<= span *gfx-writeback-limit*)

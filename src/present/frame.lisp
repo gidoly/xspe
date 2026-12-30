@@ -769,10 +769,11 @@
         (gfx-win-wb-gen-bump))
       dst)))
 
-(defun present-vk-persist-win-wb (p)
-  "Relocate any upload-ring-resident GFX-WIN-WB entries into persistent P.ssbo_buf on GPU before
-   PRESENT-FLUSH / PRESENT-FRAME-END submits and rotates the upload slot -> 1 if persisted, 0 to fall back."
-  (declare (type present p))
+(defun present-vk-persist-win-wb (p &optional (skip-marked 0))
+  "Relocate any upload-ring-resident GFX-WIN-WB entries (skipping marked entries when SKIP-MARKED /= 0)
+   into persistent P.ssbo_buf on GPU before PRESENT-FLUSH / PRESENT-FRAME-END submits and rotates
+   the upload slot -> 1 if persisted, 0 to fall back."
+  (declare (type present p) (type u8 skip-marked))
   (let ((n (gfx-win-wb-count))
         (cap *present-vk-ssbo-size*))
     (declare (type u32 n cap))
@@ -790,8 +791,9 @@
               (aln (the u64 (gfx-align-up-u32 (gfx-win-wb-size i) 16))))
           (declare (type u32 off) (type u64 aln))
           (if (= (logand off #x80000000) 0)
-              (setq up-cnt (+ up-cnt 1)
-                    need-bytes (+ need-bytes aln))
+              (when (or (= skip-marked 0) (= (gfx-win-wb-mark-p i) 0))
+                (setq up-cnt (+ up-cnt 1)
+                      need-bytes (+ need-bytes aln)))
               (setq ssbo-cnt (+ ssbo-cnt 1)
                     live-bytes (+ live-bytes aln)))))
       (when (= ssbo-cnt 0)
@@ -812,13 +814,15 @@
           (let ((off (gfx-win-wb-off i))
                 (sz (gfx-win-wb-size i)))
             (declare (type u32 off sz))
-            (when (= (logand off #x80000000) 0)
+            (when (and (= (logand off #x80000000) 0)
+                       (or (= skip-marked 0) (= (gfx-win-wb-mark-p i) 0)))
               (when (= (host-vkp-copy-up-to-ssbo ptr off sz) 0)
                 (setq *present-vk-ssbo-ptr* ptr)
                 (return-from present-vk-persist-win-wb 0))
               (gfx-win-wb-set-off i (logior #x80000000 ptr))
               (setq ptr (wrap 32 (+ ptr (gfx-align-up-u32 sz 16)))))))
         (setq *present-vk-ssbo-ptr* ptr)
+        (gfx-win-wb-gen-bump)
         1))))
 
 (declaim (notinline present-before-flush))
