@@ -147,6 +147,7 @@ struct dx12p_target {
 	int has_rtv;
 	int has_dsv;
 	int has_srv;
+	int has_stencil_srv;
 	int has_uav;
 	int is_uma_direct;
 	int used; /* a command list has taken it for something else than an upload */
@@ -295,8 +296,14 @@ static struct {
 	uint32_t blit_ps_len;
 	uint8_t *blit_depth_ps;
 	uint32_t blit_depth_ps_len;
+	uint8_t *blit_ds_ps;
+	uint32_t blit_ds_ps_len;
+	uint8_t *blit_stbit_ps;
+	uint32_t blit_stbit_ps_len;
 	ID3D12RootSignature *blit_rs;
 	ID3D12RootSignature *blit_rs_point;
+	ID3D12RootSignature *blit_rs_ds;
+	ID3D12RootSignature *blit_rs_stbit;
 	struct {
 		DXGI_FORMAT fmt;
 		ID3D12PipelineState *pso[2][2]; /* [point][flip_v] */
@@ -307,7 +314,20 @@ static struct {
 		ID3D12PipelineState *pso;
 	} blit_depth_psos[8];
 	uint32_t blit_depth_pso_n;
+	struct {
+		DXGI_FORMAT fmt;
+		ID3D12PipelineState *pso;
+	} blit_ds_psos[8];
+	uint32_t blit_ds_pso_n;
+	struct {
+		DXGI_FORMAT fmt;
+		ID3D12PipelineState *pso_dzero;
+		ID3D12PipelineState *pso_bit[8];
+	} blit_ds_fb_psos[8];
+	uint32_t blit_ds_fb_pso_n;
 	uint32_t blit_srv_base;
+	uint32_t stencil_srv_base;
+	uint8_t ps_stencil_ref;
 
 	uint32_t pred_active;
 	ID3D12Resource *qpred_buf;
@@ -2370,8 +2390,11 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 		D3D12_FEATURE_DATA_D3D12_OPTIONS opt;
 		memset(&opt, 0, sizeof opt);
 		P.heap_tier = D3D12_RESOURCE_HEAP_TIER_1;
-		if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(P.dev, D3D12_FEATURE_D3D12_OPTIONS, &opt, sizeof opt)))
+		P.ps_stencil_ref = 0u;
+		if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(P.dev, D3D12_FEATURE_D3D12_OPTIONS, &opt, sizeof opt))) {
 			P.heap_tier = (uint32_t)opt.ResourceHeapTier;
+			P.ps_stencil_ref = opt.PSSpecifiedStencilRefSupported ? 1u : 0u;
+		}
 		gpu_slab_pool_init(&P.tex_slabs, GPU_SLAB_DEFAULT_SIZE, GPU_SLAB_MAX_ALLOC);
 	}
 
@@ -2392,7 +2415,8 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 	hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
 	P.blit_srv_base = P.limits.images + P.limits.extra_srv + 16u + P.limits.extra_cbv +
 			  DX12P_MAX_SO_UAV + DX12P_MAX_CS_UAV;
-	hd.NumDescriptors = P.blit_srv_base + DX12P_IN_FLIGHT;
+	P.stencil_srv_base = P.blit_srv_base + DX12P_IN_FLIGHT;
+	hd.NumDescriptors = P.stencil_srv_base + P.limits.images;
 	hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 	if (FAILED(ID3D12Device_CreateDescriptorHeap(P.dev, &hd, &IID_ID3D12DescriptorHeap, (void **)&P.srv_heap))) {
 		CTIL_N(host_dx12p_close)();
@@ -2692,6 +2716,29 @@ void CTIL_N(host_dx12p_close)(void)
 		P.blit_depth_psos[i].fmt = DXGI_FORMAT_UNKNOWN;
 	}
 	P.blit_depth_pso_n = 0;
+	for (i = 0; i < P.blit_ds_pso_n; i++) {
+		if (P.blit_ds_psos[i].pso) {
+			ID3D12PipelineState_Release(P.blit_ds_psos[i].pso);
+			P.blit_ds_psos[i].pso = NULL;
+		}
+		P.blit_ds_psos[i].fmt = DXGI_FORMAT_UNKNOWN;
+	}
+	P.blit_ds_pso_n = 0;
+	for (i = 0; i < P.blit_ds_fb_pso_n; i++) {
+		uint32_t b;
+		if (P.blit_ds_fb_psos[i].pso_dzero) {
+			ID3D12PipelineState_Release(P.blit_ds_fb_psos[i].pso_dzero);
+			P.blit_ds_fb_psos[i].pso_dzero = NULL;
+		}
+		for (b = 0; b < 8u; b++) {
+			if (P.blit_ds_fb_psos[i].pso_bit[b]) {
+				ID3D12PipelineState_Release(P.blit_ds_fb_psos[i].pso_bit[b]);
+				P.blit_ds_fb_psos[i].pso_bit[b] = NULL;
+			}
+		}
+		P.blit_ds_fb_psos[i].fmt = DXGI_FORMAT_UNKNOWN;
+	}
+	P.blit_ds_fb_pso_n = 0;
 	for (i = 0; i < 2u; i++) {
 		free(P.blit_vs[i]);
 		P.blit_vs[i] = NULL;
@@ -2703,6 +2750,12 @@ void CTIL_N(host_dx12p_close)(void)
 	free(P.blit_depth_ps);
 	P.blit_depth_ps = NULL;
 	P.blit_depth_ps_len = 0;
+	free(P.blit_ds_ps);
+	P.blit_ds_ps = NULL;
+	P.blit_ds_ps_len = 0;
+	free(P.blit_stbit_ps);
+	P.blit_stbit_ps = NULL;
+	P.blit_stbit_ps_len = 0;
 	if (P.blit_rs) {
 		ID3D12RootSignature_Release(P.blit_rs);
 		P.blit_rs = NULL;
@@ -2711,7 +2764,17 @@ void CTIL_N(host_dx12p_close)(void)
 		ID3D12RootSignature_Release(P.blit_rs_point);
 		P.blit_rs_point = NULL;
 	}
+	if (P.blit_rs_ds) {
+		ID3D12RootSignature_Release(P.blit_rs_ds);
+		P.blit_rs_ds = NULL;
+	}
+	if (P.blit_rs_stbit) {
+		ID3D12RootSignature_Release(P.blit_rs_stbit);
+		P.blit_rs_stbit = NULL;
+	}
 	P.blit_srv_base = 0;
+	P.stencil_srv_base = 0;
+	P.ps_stencil_ref = 0u;
 	if (P.texdec_buf) {
 		ID3D12Resource_Release(P.texdec_buf);
 		P.texdec_buf = NULL;
@@ -2953,6 +3016,18 @@ static DXGI_FORMAT srv_format_for_depth(DXGI_FORMAT fmt)
 	}
 }
 
+static DXGI_FORMAT srv_format_for_stencil(DXGI_FORMAT fmt)
+{
+	switch (fmt) {
+	case DXGI_FORMAT_D24_UNORM_S8_UINT:
+		return DXGI_FORMAT_X24_TYPELESS_G8_UINT;
+	case DXGI_FORMAT_D32_FLOAT_S8X24_UINT:
+		return DXGI_FORMAT_X32_TYPELESS_G8X24_UINT;
+	default:
+		return DXGI_FORMAT_UNKNOWN;
+	}
+}
+
 static void dx12p_target_reset(struct dx12p_target *t)
 {
 	uint32_t next_gen = t->gen + 1u;
@@ -3063,6 +3138,22 @@ static uint32_t dx12p_register_image_slot(uint32_t idx, ID3D12Resource *res, uin
 		ID3D12Device_CreateShaderResourceView(P.dev, res, &srv, heap_cpu_at(P.srv_heap, P.srv_inc, idx));
 		ID3D12Device_CreateShaderResourceView(P.dev, res, &srv, heap_cpu_at(P.srv_cpu_heap, P.srv_inc, idx));
 		t->has_dsv = 1; t->has_srv = 1;
+		{
+			DXGI_FORMAT st_fmt = srv_format_for_stencil(fmt);
+			if (st_fmt != DXGI_FORMAT_UNKNOWN) {
+				D3D12_SHADER_RESOURCE_VIEW_DESC st_srv;
+				memset(&st_srv, 0, sizeof st_srv);
+				st_srv.Format = st_fmt;
+				st_srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+				st_srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+				st_srv.Texture2D.MipLevels = 1;
+				st_srv.Texture2D.PlaneSlice = 1u;
+				ID3D12Device_CreateShaderResourceView(
+					P.dev, res, &st_srv,
+					heap_cpu_at(P.srv_heap, P.srv_inc, P.stencil_srv_base + idx));
+				t->has_stencil_srv = 1;
+			}
+		}
 	} else {
 		D3D12_RESOURCE_DESC rd = ID3D12Resource_GetDesc(res);
 		D3D12_RENDER_TARGET_VIEW_DESC rtv = { .Format = fmt };
@@ -3490,6 +3581,22 @@ make_tex_srv:
 	ID3D12Device_CreateShaderResourceView(P.dev, res, &srv, heap_cpu_at(P.srv_heap, P.srv_inc, idx));
 	ID3D12Device_CreateShaderResourceView(P.dev, res, &srv, heap_cpu_at(P.srv_cpu_heap, P.srv_inc, idx));
 	t->has_srv = 1;
+	if (is_depth && !is_3d && !is_cube && t->layers == 1u) {
+		DXGI_FORMAT st_fmt = srv_format_for_stencil(fmt);
+		if (st_fmt != DXGI_FORMAT_UNKNOWN) {
+			D3D12_SHADER_RESOURCE_VIEW_DESC st_srv;
+			memset(&st_srv, 0, sizeof st_srv);
+			st_srv.Format = st_fmt;
+			st_srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+			st_srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+			st_srv.Texture2D.MipLevels = t->levels;
+			st_srv.Texture2D.PlaneSlice = 1u;
+			ID3D12Device_CreateShaderResourceView(
+				P.dev, res, &st_srv,
+				heap_cpu_at(P.srv_heap, P.srv_inc, P.stencil_srv_base + idx));
+			t->has_stencil_srv = 1;
+		}
+	}
 	if (!is_depth && !is_cube && dx12p_uav_ok(fmt))
 		t->has_uav = 1;
 	if (flags & 1u) {
@@ -4914,8 +5021,9 @@ uint32_t CTIL_N(host_dx12p_blit_image_rect)(uint32_t dst_image, uint32_t src_ima
 			CTIL_N(dx12_cmd_unlock)();
 			return 1;
 		}
-		/* Full-source scaled nearest depth-to-depth downsample via shared grvdxil SV_Depth blit PSO (depth-only; never drop stencil). */
-		if (!has_st && slayers == 1u && dlayers == 1u && src->d <= 1u && dst->d <= 1u &&
+		/* Full-source scaled nearest depth/depth-stencil downsample via shared grvdxil SV_Depth (+ SV_StencilRef or 8-bitplane fallback) blit PSO. */
+		if ((!has_st || src->has_stencil_srv) &&
+		    slayers == 1u && dlayers == 1u && src->d <= 1u && dst->d <= 1u &&
 		    src->has_srv && dst->has_dsv &&
 		    sx == 0 && sy == 0 && sw == src->w && sh == src->h && src_layer == 0 && dst_layer == 0)
 			return dx12p_blit_depth_image(src_image, dst_image, dx, dy, dw, dh) == 0 ? 1u : 0u;
@@ -6724,6 +6832,29 @@ static void dx12p_release_blit_psos(void)
 		P.blit_depth_psos[i].fmt = DXGI_FORMAT_UNKNOWN;
 	}
 	P.blit_depth_pso_n = 0;
+	for (i = 0; i < P.blit_ds_pso_n; i++) {
+		if (P.blit_ds_psos[i].pso) {
+			ID3D12PipelineState_Release(P.blit_ds_psos[i].pso);
+			P.blit_ds_psos[i].pso = NULL;
+		}
+		P.blit_ds_psos[i].fmt = DXGI_FORMAT_UNKNOWN;
+	}
+	P.blit_ds_pso_n = 0;
+	for (i = 0; i < P.blit_ds_fb_pso_n; i++) {
+		uint32_t b;
+		if (P.blit_ds_fb_psos[i].pso_dzero) {
+			ID3D12PipelineState_Release(P.blit_ds_fb_psos[i].pso_dzero);
+			P.blit_ds_fb_psos[i].pso_dzero = NULL;
+		}
+		for (b = 0; b < 8u; b++) {
+			if (P.blit_ds_fb_psos[i].pso_bit[b]) {
+				ID3D12PipelineState_Release(P.blit_ds_fb_psos[i].pso_bit[b]);
+				P.blit_ds_fb_psos[i].pso_bit[b] = NULL;
+			}
+		}
+		P.blit_ds_fb_psos[i].fmt = DXGI_FORMAT_UNKNOWN;
+	}
+	P.blit_ds_fb_pso_n = 0;
 }
 
 int32_t CTIL_N(host_dx12p_set_present_blit)(uint64_t vs0, uint32_t vs0_len, uint64_t vs1, uint32_t vs1_len,
@@ -6786,6 +6917,168 @@ int32_t CTIL_N(host_dx12p_set_present_blit_depth)(uint64_t ps, uint32_t ps_len)
 	P.blit_depth_ps_len = ps_len;
 	CTIL_N(dx12_cmd_unlock)();
 	return 0;
+}
+
+int32_t CTIL_N(host_dx12p_set_present_blit_ds)(uint64_t ps, uint32_t ps_len, uint64_t stbit, uint32_t stbit_len)
+{
+	uint8_t *bp = NULL, *sbp = NULL;
+	uint32_t i, b;
+	if (!P.open || ((!ps || !ps_len) && (!stbit || !stbit_len)))
+		return -1;
+	if (ps && ps_len) {
+		bp = (uint8_t *)malloc(ps_len);
+		if (!bp)
+			return -1;
+		memcpy(bp, (const void *)(uintptr_t)ps, ps_len);
+	}
+	if (stbit && stbit_len) {
+		sbp = (uint8_t *)malloc(stbit_len);
+		if (!sbp) {
+			free(bp);
+			return -1;
+		}
+		memcpy(sbp, (const void *)(uintptr_t)stbit, stbit_len);
+	}
+	CTIL_N(dx12_cmd_lock)();
+	for (i = 0; i < P.blit_ds_pso_n; i++) {
+		if (P.blit_ds_psos[i].pso) {
+			ID3D12PipelineState_Release(P.blit_ds_psos[i].pso);
+			P.blit_ds_psos[i].pso = NULL;
+		}
+		P.blit_ds_psos[i].fmt = DXGI_FORMAT_UNKNOWN;
+	}
+	P.blit_ds_pso_n = 0;
+	for (i = 0; i < P.blit_ds_fb_pso_n; i++) {
+		if (P.blit_ds_fb_psos[i].pso_dzero) {
+			ID3D12PipelineState_Release(P.blit_ds_fb_psos[i].pso_dzero);
+			P.blit_ds_fb_psos[i].pso_dzero = NULL;
+		}
+		for (b = 0; b < 8u; b++) {
+			if (P.blit_ds_fb_psos[i].pso_bit[b]) {
+				ID3D12PipelineState_Release(P.blit_ds_fb_psos[i].pso_bit[b]);
+				P.blit_ds_fb_psos[i].pso_bit[b] = NULL;
+			}
+		}
+		P.blit_ds_fb_psos[i].fmt = DXGI_FORMAT_UNKNOWN;
+	}
+	P.blit_ds_fb_pso_n = 0;
+	if (bp) {
+		free(P.blit_ds_ps);
+		P.blit_ds_ps = bp;
+		P.blit_ds_ps_len = ps_len;
+	}
+	if (sbp) {
+		free(P.blit_stbit_ps);
+		P.blit_stbit_ps = sbp;
+		P.blit_stbit_ps_len = stbit_len;
+	}
+	CTIL_N(dx12_cmd_unlock)();
+	return 0;
+}
+
+static ID3D12RootSignature *dx12p_ensure_blit_rs_stbit(void)
+{
+	D3D12_DESCRIPTOR_RANGE range;
+	D3D12_ROOT_PARAMETER params[2];
+	D3D12_ROOT_SIGNATURE_DESC rsd;
+	ID3DBlob *blob = NULL, *err = NULL;
+	if (P.blit_rs_stbit)
+		return P.blit_rs_stbit;
+	memset(&range, 0, sizeof range);
+	range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+	range.NumDescriptors = 1;
+	range.BaseShaderRegister = 0;
+	memset(params, 0, sizeof params);
+	params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	params[0].DescriptorTable.NumDescriptorRanges = 1;
+	params[0].DescriptorTable.pDescriptorRanges = &range;
+	params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+	params[1].Constants.ShaderRegister = 0;
+	params[1].Constants.RegisterSpace = 0;
+	params[1].Constants.Num32BitValues = 4;
+	params[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	memset(&rsd, 0, sizeof rsd);
+	rsd.NumParameters = 2;
+	rsd.pParameters = params;
+	rsd.Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
+	if (FAILED(D3D12SerializeRootSignature(&rsd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err))) {
+		if (err)
+			ID3D10Blob_Release(err);
+		return NULL;
+	}
+	if (err)
+		ID3D10Blob_Release(err);
+	if (FAILED(ID3D12Device_CreateRootSignature(P.dev, 0, ID3D10Blob_GetBufferPointer(blob),
+						    ID3D10Blob_GetBufferSize(blob), &IID_ID3D12RootSignature,
+						    (void **)&P.blit_rs_stbit))) {
+		ID3D10Blob_Release(blob);
+		P.blit_rs_stbit = NULL;
+		return NULL;
+	}
+	ID3D10Blob_Release(blob);
+	return P.blit_rs_stbit;
+}
+
+static ID3D12RootSignature *dx12p_ensure_blit_rs_ds(void)
+{
+	D3D12_DESCRIPTOR_RANGE ranges[2];
+	D3D12_ROOT_PARAMETER params[2];
+	D3D12_STATIC_SAMPLER_DESC smp;
+	D3D12_ROOT_SIGNATURE_DESC rsd;
+	ID3DBlob *blob = NULL, *err = NULL;
+	if (P.blit_rs_ds)
+		return P.blit_rs_ds;
+	memset(ranges, 0, sizeof ranges);
+	ranges[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+	ranges[0].NumDescriptors = 1;
+	ranges[0].BaseShaderRegister = 0;
+	ranges[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+	ranges[1].NumDescriptors = 1;
+	ranges[1].BaseShaderRegister = 1;
+	memset(params, 0, sizeof params);
+	params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	params[0].DescriptorTable.NumDescriptorRanges = 1;
+	params[0].DescriptorTable.pDescriptorRanges = &ranges[0];
+	params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	params[1].DescriptorTable.NumDescriptorRanges = 1;
+	params[1].DescriptorTable.pDescriptorRanges = &ranges[1];
+	params[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	memset(&smp, 0, sizeof smp);
+	smp.Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
+	smp.AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+	smp.AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+	smp.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+	smp.MaxAnisotropy = 1;
+	smp.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+	smp.BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_BLACK;
+	smp.MaxLOD = D3D12_FLOAT32_MAX;
+	smp.ShaderRegister = 0;
+	smp.RegisterSpace = 0;
+	smp.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	memset(&rsd, 0, sizeof rsd);
+	rsd.NumParameters = 2;
+	rsd.pParameters = params;
+	rsd.NumStaticSamplers = 1;
+	rsd.pStaticSamplers = &smp;
+	rsd.Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
+	if (FAILED(D3D12SerializeRootSignature(&rsd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err))) {
+		if (err)
+			ID3D10Blob_Release(err);
+		return NULL;
+	}
+	if (err)
+		ID3D10Blob_Release(err);
+	if (FAILED(ID3D12Device_CreateRootSignature(P.dev, 0, ID3D10Blob_GetBufferPointer(blob),
+						    ID3D10Blob_GetBufferSize(blob), &IID_ID3D12RootSignature,
+						    (void **)&P.blit_rs_ds))) {
+		ID3D10Blob_Release(blob);
+		P.blit_rs_ds = NULL;
+		return NULL;
+	}
+	ID3D10Blob_Release(blob);
+	return P.blit_rs_ds;
 }
 
 static ID3D12RootSignature *dx12p_ensure_blit_rs(uint8_t point)
@@ -6955,6 +7248,158 @@ static ID3D12PipelineState *dx12p_ensure_blit_depth_pso(DXGI_FORMAT dsv_fmt)
 	return P.blit_depth_psos[slot].pso;
 }
 
+static ID3D12PipelineState *dx12p_ensure_blit_ds_pso(DXGI_FORMAT dsv_fmt)
+{
+	uint32_t i, slot;
+	ID3D12RootSignature *rs;
+	if (!P.open || !P.dev || !P.ps_stencil_ref || !P.blit_vs[0] || !P.blit_ds_ps || dsv_fmt == DXGI_FORMAT_UNKNOWN)
+		return NULL;
+	rs = dx12p_ensure_blit_rs_ds();
+	if (!rs)
+		return NULL;
+	for (i = 0; i < P.blit_ds_pso_n; i++) {
+		if (P.blit_ds_psos[i].fmt == dsv_fmt && P.blit_ds_psos[i].pso)
+			return P.blit_ds_psos[i].pso;
+	}
+	if (P.blit_ds_pso_n >= 8u)
+		return NULL;
+	slot = P.blit_ds_pso_n;
+	{
+		D3D12_GRAPHICS_PIPELINE_STATE_DESC pd;
+		void *vs_owned = NULL, *ps_owned = NULL;
+		HRESULT hr;
+		memset(&pd, 0, sizeof pd);
+		pd.pRootSignature = rs;
+		pd.VS.pShaderBytecode = CTIL_N(dx12_sign_dxil)(P.blit_vs[0], P.blit_vs_len[0], &vs_owned);
+		pd.VS.BytecodeLength = P.blit_vs_len[0];
+		pd.PS.pShaderBytecode = CTIL_N(dx12_sign_dxil)(P.blit_ds_ps, P.blit_ds_ps_len, &ps_owned);
+		pd.PS.BytecodeLength = P.blit_ds_ps_len;
+		pd.SampleMask = 0xFFFFFFFFu;
+		pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+		pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+		pd.RasterizerState.DepthClipEnable = FALSE;
+		pd.DepthStencilState.DepthEnable = TRUE;
+		pd.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+		pd.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+		pd.DepthStencilState.StencilEnable = TRUE;
+		pd.DepthStencilState.StencilReadMask = 0xFFu;
+		pd.DepthStencilState.StencilWriteMask = 0xFFu;
+		pd.DepthStencilState.FrontFace.StencilFailOp = D3D12_STENCIL_OP_KEEP;
+		pd.DepthStencilState.FrontFace.StencilDepthFailOp = D3D12_STENCIL_OP_KEEP;
+		pd.DepthStencilState.FrontFace.StencilPassOp = D3D12_STENCIL_OP_REPLACE;
+		pd.DepthStencilState.FrontFace.StencilFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+		pd.DepthStencilState.BackFace = pd.DepthStencilState.FrontFace;
+		pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+		pd.NumRenderTargets = 0;
+		pd.DSVFormat = dsv_fmt;
+		pd.SampleDesc.Count = 1;
+		hr = ID3D12Device_CreateGraphicsPipelineState(P.dev, &pd, &IID_ID3D12PipelineState,
+							      (void **)&P.blit_ds_psos[slot].pso);
+		free(vs_owned);
+		free(ps_owned);
+		if (FAILED(hr)) {
+			P.blit_ds_psos[slot].pso = NULL;
+			return NULL;
+		}
+	}
+	P.blit_ds_psos[slot].fmt = dsv_fmt;
+	P.blit_ds_pso_n = slot + 1u;
+	return P.blit_ds_psos[slot].pso;
+}
+
+static int dx12p_ensure_blit_ds_fb_psos(DXGI_FORMAT dsv_fmt, uint32_t *out_slot)
+{
+	uint32_t i, slot, b;
+	ID3D12RootSignature *rs_d, *rs_sb;
+	if (!P.open || !P.dev || !P.blit_vs[0] || !P.blit_depth_ps || !P.blit_stbit_ps || dsv_fmt == DXGI_FORMAT_UNKNOWN)
+		return -1;
+	rs_d = dx12p_ensure_blit_rs(1u);
+	rs_sb = dx12p_ensure_blit_rs_stbit();
+	if (!rs_d || !rs_sb)
+		return -1;
+	for (i = 0; i < P.blit_ds_fb_pso_n; i++) {
+		if (P.blit_ds_fb_psos[i].fmt == dsv_fmt && P.blit_ds_fb_psos[i].pso_dzero) {
+			*out_slot = i;
+			return 0;
+		}
+	}
+	if (P.blit_ds_fb_pso_n >= 8u)
+		return -1;
+	slot = P.blit_ds_fb_pso_n;
+	{
+		D3D12_GRAPHICS_PIPELINE_STATE_DESC pd;
+		void *vs_owned = NULL, *dps_owned = NULL, *sb_owned = NULL;
+		const void *vs_bc = CTIL_N(dx12_sign_dxil)(P.blit_vs[0], P.blit_vs_len[0], &vs_owned);
+		const void *dps_bc = CTIL_N(dx12_sign_dxil)(P.blit_depth_ps, P.blit_depth_ps_len, &dps_owned);
+		const void *sb_bc = CTIL_N(dx12_sign_dxil)(P.blit_stbit_ps, P.blit_stbit_ps_len, &sb_owned);
+		HRESULT hr;
+		memset(&pd, 0, sizeof pd);
+		pd.pRootSignature = rs_d;
+		pd.VS.pShaderBytecode = vs_bc;
+		pd.VS.BytecodeLength = P.blit_vs_len[0];
+		pd.PS.pShaderBytecode = dps_bc;
+		pd.PS.BytecodeLength = P.blit_depth_ps_len;
+		pd.SampleMask = 0xFFFFFFFFu;
+		pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+		pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+		pd.RasterizerState.DepthClipEnable = FALSE;
+		pd.DepthStencilState.DepthEnable = TRUE;
+		pd.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+		pd.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+		pd.DepthStencilState.StencilEnable = TRUE;
+		pd.DepthStencilState.StencilReadMask = 0xFFu;
+		pd.DepthStencilState.StencilWriteMask = 0xFFu;
+		pd.DepthStencilState.FrontFace.StencilFailOp = D3D12_STENCIL_OP_KEEP;
+		pd.DepthStencilState.FrontFace.StencilDepthFailOp = D3D12_STENCIL_OP_KEEP;
+		pd.DepthStencilState.FrontFace.StencilPassOp = D3D12_STENCIL_OP_ZERO;
+		pd.DepthStencilState.FrontFace.StencilFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+		pd.DepthStencilState.BackFace = pd.DepthStencilState.FrontFace;
+		pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+		pd.NumRenderTargets = 0;
+		pd.DSVFormat = dsv_fmt;
+		pd.SampleDesc.Count = 1;
+		hr = ID3D12Device_CreateGraphicsPipelineState(P.dev, &pd, &IID_ID3D12PipelineState,
+							      (void **)&P.blit_ds_fb_psos[slot].pso_dzero);
+		if (SUCCEEDED(hr)) {
+			pd.pRootSignature = rs_sb;
+			pd.PS.pShaderBytecode = sb_bc;
+			pd.PS.BytecodeLength = P.blit_stbit_ps_len;
+			pd.DepthStencilState.DepthEnable = FALSE;
+			pd.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+			pd.DepthStencilState.FrontFace.StencilPassOp = D3D12_STENCIL_OP_REPLACE;
+			pd.DepthStencilState.BackFace = pd.DepthStencilState.FrontFace;
+			for (b = 0; b < 8u; b++) {
+				pd.DepthStencilState.StencilWriteMask = (UINT8)(1u << b);
+				hr = ID3D12Device_CreateGraphicsPipelineState(
+					P.dev, &pd, &IID_ID3D12PipelineState,
+					(void **)&P.blit_ds_fb_psos[slot].pso_bit[b]);
+				if (FAILED(hr))
+					break;
+			}
+		}
+		free(vs_owned);
+		free(dps_owned);
+		free(sb_owned);
+		if (FAILED(hr)) {
+			if (P.blit_ds_fb_psos[slot].pso_dzero) {
+				ID3D12PipelineState_Release(P.blit_ds_fb_psos[slot].pso_dzero);
+				P.blit_ds_fb_psos[slot].pso_dzero = NULL;
+			}
+			for (b = 0; b < 8u; b++) {
+				if (P.blit_ds_fb_psos[slot].pso_bit[b]) {
+					ID3D12PipelineState_Release(P.blit_ds_fb_psos[slot].pso_bit[b]);
+					P.blit_ds_fb_psos[slot].pso_bit[b] = NULL;
+				}
+			}
+			return -1;
+		}
+	}
+	P.blit_ds_fb_psos[slot].fmt = dsv_fmt;
+	P.blit_ds_fb_pso_n = slot + 1u;
+	*out_slot = slot;
+	return 0;
+}
+
 static DXGI_FORMAT dx12p_blit_srv_format(const struct dx12p_target *src)
 {
 	D3D12_RESOURCE_DESC rd;
@@ -7072,16 +7517,36 @@ static int32_t dx12p_blit_depth_image(uint32_t src_img, uint32_t dst_img, uint32
 	D3D12_RESOURCE_STATES src_prev, dst_prev;
 	D3D12_VIEWPORT vp;
 	D3D12_RECT sc;
-	ID3D12PipelineState *pso;
+	ID3D12PipelineState *pso = NULL;
+	ID3D12RootSignature *rs = NULL;
+	int has_st, use_ds_fb = 0;
+	uint32_t fb_slot = 0;
 	if (!P.open || src_img < 1u || src_img > P.nimg || dst_img < 1u || dst_img > P.nimg || dw == 0 || dh == 0)
 		return -1;
 	src = &P.img[src_img - 1u];
 	dst = &P.img[dst_img - 1u];
 	if (!src->res || !dst->res || !src->is_depth || !dst->is_depth || !src->has_srv || !dst->has_dsv || src == dst)
 		return -1;
-	pso = dx12p_ensure_blit_depth_pso(dst->fmt);
-	if (!pso || !P.blit_rs_point)
-		return -1;
+	has_st = (src->fmt == DXGI_FORMAT_D24_UNORM_S8_UINT || src->fmt == DXGI_FORMAT_D32_FLOAT_S8X24_UINT);
+	if (has_st) {
+		if (!src->has_stencil_srv)
+			return -1;
+		if (P.ps_stencil_ref) {
+			pso = dx12p_ensure_blit_ds_pso(dst->fmt);
+			rs = P.blit_rs_ds;
+			if (!pso || !rs)
+				return -1;
+		} else {
+			if (dx12p_ensure_blit_ds_fb_psos(dst->fmt, &fb_slot) != 0 || !P.blit_rs_point || !P.blit_rs_stbit)
+				return -1;
+			use_ds_fb = 1;
+		}
+	} else {
+		pso = dx12p_ensure_blit_depth_pso(dst->fmt);
+		rs = P.blit_rs_point;
+		if (!pso || !rs)
+			return -1;
+	}
 	CTIL_N(dx12_cmd_lock)();
 	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
 		CTIL_N(dx12_cmd_unlock)();
@@ -7112,12 +7577,36 @@ static int32_t dx12p_blit_depth_image(uint32_t src_img, uint32_t dst_img, uint32
 		ID3D12GraphicsCommandList_SetDescriptorHeaps(P.cl, P.sampler_heap ? 2u : 1u, heaps);
 		P.heaps_bound = 0;
 	}
-	ID3D12GraphicsCommandList_SetGraphicsRootSignature(P.cl, P.blit_rs_point);
-	ID3D12GraphicsCommandList_SetPipelineState(P.cl, pso);
-	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
-		P.cl, 0, heap_gpu_at(P.srv_heap, P.srv_inc, (uint32_t)(src - P.img)));
 	ID3D12GraphicsCommandList_IASetPrimitiveTopology(P.cl, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-	ID3D12GraphicsCommandList_DrawInstanced(P.cl, 3, 1, 0, 0);
+	if (use_ds_fb) {
+		uint32_t b;
+		/* Pass 0: write SV_Depth and zero all 8 stencil bits. */
+		ID3D12GraphicsCommandList_SetGraphicsRootSignature(P.cl, P.blit_rs_point);
+		ID3D12GraphicsCommandList_SetPipelineState(P.cl, P.blit_ds_fb_psos[fb_slot].pso_dzero);
+		ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
+			P.cl, 0, heap_gpu_at(P.srv_heap, P.srv_inc, (uint32_t)(src - P.img)));
+		ID3D12GraphicsCommandList_DrawInstanced(P.cl, 3, 1, 0, 0);
+		/* Passes 1..8: write each stencil bit plane via discard + StencilWriteMask = (1 << b). */
+		ID3D12GraphicsCommandList_SetGraphicsRootSignature(P.cl, P.blit_rs_stbit);
+		ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
+			P.cl, 0, heap_gpu_at(P.srv_heap, P.srv_inc, P.stencil_srv_base + (uint32_t)(src - P.img)));
+		ID3D12GraphicsCommandList_OMSetStencilRef(P.cl, 0xFFu);
+		for (b = 0; b < 8u; b++) {
+			ID3D12GraphicsCommandList_SetPipelineState(P.cl, P.blit_ds_fb_psos[fb_slot].pso_bit[b]);
+			ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstant(P.cl, 1, 1u << b, 0);
+			ID3D12GraphicsCommandList_DrawInstanced(P.cl, 3, 1, 0, 0);
+		}
+	} else {
+		ID3D12GraphicsCommandList_SetGraphicsRootSignature(P.cl, rs);
+		ID3D12GraphicsCommandList_SetPipelineState(P.cl, pso);
+		ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
+			P.cl, 0, heap_gpu_at(P.srv_heap, P.srv_inc, (uint32_t)(src - P.img)));
+		if (has_st) {
+			ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
+				P.cl, 1, heap_gpu_at(P.srv_heap, P.srv_inc, P.stencil_srv_base + (uint32_t)(src - P.img)));
+		}
+		ID3D12GraphicsCommandList_DrawInstanced(P.cl, 3, 1, 0, 0);
+	}
 	CTIL_N(dx12_cmd_state_reset)(0);
 	transition_target(src, src_prev);
 	transition_target(dst, dst_prev);

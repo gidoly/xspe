@@ -81,7 +81,8 @@
   mesh-prim-indices                     ; mesh output: per-primitive vertex indices (1/2/3 indices per primitive)
   mesh-prim-count                       ; mesh output: active vertex and primitive output counts
   mesh-cull-prim                        ; mesh output: per-primitive cull flag (non-zero culls primitive)
-  task-payload)                         ; task output / mesh input: workgroup payload passed from task to mesh
+  task-payload                          ; task output / mesh input: workgroup payload passed from task to mesh
+  stencil-ref)                          ; fragment output: shader-specified stencil reference (SV_StencilRef / FragStencilRefEXT)
 
 (defgfxenum shade-interp smooth flat noperspective)
 

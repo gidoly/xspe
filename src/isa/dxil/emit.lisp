@@ -60,6 +60,7 @@
 (defconstant +dxil-sem-sv-cullprimitive+    14)
 (defconstant +dxil-sem-sv-tessfactor+       15)
 (defconstant +dxil-sem-sv-insidetessfactor+ 16)
+(defconstant +dxil-sem-sv-stencilref+       17)
 
 ;; Signature element component-type overrides (0 = derive from sysval)
 (defconstant +dxil-cty-default+ 0)
@@ -1591,7 +1592,7 @@
                  reg)))
     (declare (type (unsigned-byte 32) row))
     (when (< i +dxil-max-sig+)
-      (when (or (= sysval 4) (= sysval 5) (= sysval 7))
+      (when (or (= sysval 4) (= sysval 5) (= sysval 7) (= sysval 69))
         (setf (dxm-has-ext m) 1))
       (setf (aref (dxm-sig-out-sem m) i) sem
             (aref (dxm-sig-out-idx m) i) idx
@@ -2715,7 +2716,7 @@
                             (= k (gfx-code shade-slot color)) (= k (gfx-code shade-slot layer))
                             (= k (gfx-code shade-slot viewport-index)) (= k (gfx-code shade-slot primitive-id)))
                         (setq n-extra (+ n-extra 1)))
-                       ((= k (gfx-code shade-slot depth)) nil)
+                       ((or (= k (gfx-code shade-slot depth)) (= k (gfx-code shade-slot stencil-ref))) nil)
                        (t (when (> (the s32 idx) max-var) (setq max-var idx)))))))
            (setq pos-slot (if (>= pos 0) pos #xFFFFFFFF))
            (let* ((n-vars (if (or gs-p ds-p) (if (>= max-var 0) (+ max-var 1) 0)
@@ -2731,6 +2732,7 @@
                                     (not (or (= k (gfx-code shade-slot none)) (= k (gfx-code shade-slot position))
                                              (= k (gfx-code shade-slot color)) (= k (gfx-code shade-slot clip-distance))
                                              (= k (gfx-code shade-slot point-size)) (= k (gfx-code shade-slot depth))
+                                             (= k (gfx-code shade-slot stencil-ref))
                                              (= k (gfx-code shade-slot layer)) (= k (gfx-code shade-slot viewport-index))
                                              (= k (gfx-code shade-slot primitive-id))))
                                     (setf (aref sig-out found) (add-out +dxil-sem-texcoord+ v 0 2 #x0F #x0F))
@@ -2747,7 +2749,8 @@
                         (declare (type u8 k idx))
                         (unless (or (= k (gfx-code shade-slot none)) (= k (gfx-code shade-slot position))
                                     (= k (gfx-code shade-slot clip-distance)) (= k (gfx-code shade-slot point-size))
-                                    (= k (gfx-code shade-slot depth)) (= k (gfx-code shade-slot layer))
+                                    (= k (gfx-code shade-slot depth)) (= k (gfx-code shade-slot stencil-ref))
+                                    (= k (gfx-code shade-slot layer))
                                     (= k (gfx-code shade-slot viewport-index)) (= k (gfx-code shade-slot primitive-id)))
                           (setf (aref sig-out slot) (add-out +dxil-sem-texcoord+ idx 0 2 #x0F #x0F)))))
                     (emit-out-kind (gfx-code shade-slot clip-distance) (add-clip slot (aref (sif-out-index f) slot)))
@@ -2771,6 +2774,9 @@
                     (setf (aref sig-out slot) (add-out +dxil-sem-psize+ 0 0 0 #x01 1)))
                      ((= k (gfx-code shade-slot depth))
                       (setf (aref sig-out slot) (dxil-add-sig-out m +dxil-sem-sv-depth+ 0 65 0 #xFFFFFFFF #x01 1)))
+                     ((= k (gfx-code shade-slot stencil-ref))
+                      (setf (aref sig-out-i32 slot) 1
+                            (aref sig-out slot) (dxil-add-sig-out m +dxil-sem-sv-stencilref+ 0 69 0 #xFFFFFFFF #x01 1)))
                      (t
                       (setf (aref sig-out slot)
                             (add-out (if vs-p +dxil-sem-texcoord+ +dxil-sem-sv-target+)
@@ -3388,6 +3394,7 @@
     (25 30)  ; CULLPRIMITIVE -> CullPrimitive
     (64 16)  ; TARGET -> Target
     (65 17)  ; DEPTH -> Depth
+    (69 20)  ; STENCILREF -> StencilRef
     (t 0)))
 
 (defun dxil-sig-comp-ty (sv cty)
@@ -3396,7 +3403,7 @@
     (1 3) ; f32 -> float32
     (2 1) ; u32 -> uint32
     (3 2) ; i32 -> sint32
-    (otherwise (if (or (= sv 4) (= sv 5) (= sv 6) (= sv 7) (= sv 8) (= sv 9) (= sv 10) (= sv 25)) 1 3)))) ; 1=uint32, 3=float32
+    (otherwise (if (or (= sv 4) (= sv 5) (= sv 6) (= sv 7) (= sv 8) (= sv 9) (= sv 10) (= sv 25) (= sv 69)) 1 3)))) ; 1=uint32, 3=float32
 
 (defun dxil-md-comp-ty (sv cty)
   (declare (type (unsigned-byte 8) sv cty))
@@ -3405,7 +3412,7 @@
     (2 5) ; u32
     (3 4) ; i32
     (otherwise (cond ((= sv 25) 1)
-                     ((or (= sv 4) (= sv 5) (= sv 6) (= sv 7) (= sv 8) (= sv 9) (= sv 10)) 5)
+                     ((or (= sv 4) (= sv 5) (= sv 6) (= sv 7) (= sv 8) (= sv 9) (= sv 10) (= sv 69)) 5)
                      (t 9))))) ; 1=i1, 5=u32, 9=f32
 
 (defun dxil-mask-cols (mask)
@@ -3435,7 +3442,8 @@
     (13 (dxil-rec-str m +md-string+ "SV_SampleIndex"))
     (14 (dxil-rec-str m +md-string+ "SV_CullPrimitive"))
     (15 (dxil-rec-str m +md-string+ "SV_TessFactor"))
-    (t  (dxil-rec-str m +md-string+ "SV_InsideTessFactor")))
+    (16 (dxil-rec-str m +md-string+ "SV_InsideTessFactor"))
+    (t  (dxil-rec-str m +md-string+ "SV_StencilRef")))
   0)
 
 (defun dxil-srv-elem-tag (extra)
@@ -3591,7 +3599,7 @@
   (let* ((ext (= (dxm-has-ext m) 1))
          (cols (if ext (dxil-mask-cols mask) 4))
          (md-ty (if ext (dxil-md-comp-ty sv cty) 9))
-         (col-val (if (and ext (or (= sv 65) (= sv 10))) #xFF 0))
+         (col-val (if (and ext (or (= sv 65) (= sv 69) (= sv 10))) #xFF 0))
          (c-id (+ cst-base (dxil-const-i32 m id)))
          (c-idx (+ cst-base (dxil-const-i32 m idx)))
          (c-reg (+ cst-base (dxil-const-i32 m reg)))
@@ -4158,6 +4166,7 @@
                                       (if (= (dxm-uses-f64-ext m) 1) #x0040 0)
                                       (if (= (dxm-uses-wave m) 1) #x80000 0)
                                       (if (dxil-vs-vp-rt-p m) #x200 0)
+                                      (if (dxil-ps-has-stencilref-p m) #x0800 0)
                                       (if (and (= (dxm-stage m) +dxil-stage-ps+) (= (dxm-early-z m) 1)) #x0008 0))))
                      (declare (type (unsigned-byte 64) shf))
                      (if (or (= (dxm-stage m) +dxil-stage-cs+) (/= shf 0))
@@ -4547,7 +4556,7 @@
   (case code
     (0 9) (1 12) (2 6) (3 10)
     (4 9) (5 15) (6 16) (7 6) (8 12) (9 14)
-    (10 26) (11 22) (12 15) (13 15) (14 17) (15 14) (t 20))) ; includes trailing NUL
+    (10 26) (11 22) (12 15) (13 15) (14 17) (15 14) (16 20) (t 14))) ; includes trailing NUL
 
 (defun dxil-out-sem-str (m code)
   (declare (type dxil-module m) (type (unsigned-byte 8) code))
@@ -4571,7 +4580,8 @@
       (13 (put-s "SV_SampleIndex"))
       (14 (put-s "SV_CullPrimitive"))
       (15 (put-s "SV_TessFactor"))
-      (t  (put-s "SV_InsideTessFactor"))))
+      (16 (put-s "SV_InsideTessFactor"))
+      (t  (put-s "SV_StencilRef"))))
   0)
 
 (defun dxil-sig-str-bytes (count sems)
@@ -4656,6 +4666,13 @@
   (dotimes (i (dxm-sig-out-n m) nil)
     (when (= (aref (dxm-sig-out-sem m) i) +dxil-sem-sv-depth+) (return t))))
 
+(defun dxil-ps-has-stencilref-p (m)
+  "T when pixel shader M writes SV_StencilRef (+dxil-sem-sv-stencilref+)."
+  (declare (type dxil-module m))
+  (and (= (dxm-stage m) +dxil-stage-ps+)
+       (dotimes (i (dxm-sig-out-n m) nil)
+         (when (= (aref (dxm-sig-out-sem m) i) +dxil-sem-sv-stencilref+) (return t)))))
+
 (defun dxil-finish-stage (m f)
   "Finalize DXIL module M for shade-iface F, setting EarlyDepthStencil (#x0008) on PS when mandated without discard/depth."
   (declare (type dxil-module m) (type shade-iface f))
@@ -4681,6 +4698,7 @@
             (if (= (dxm-uses-f64-ext m) 1) #x0020 0)
             (if (= (dxm-uses-wave m) 1) #x4000 0)
             (if (dxil-vs-vp-rt-p m) #x2000 0)
+            (if (dxil-ps-has-stencilref-p m) #x0200 0)
             (if (= tex-uav 1) #x0800 0)
             (if (and (= uav 1) (or (= (dxm-stage m) +dxil-stage-vs+) (= (dxm-stage m) +dxil-stage-gs+)
                                    (= (dxm-stage m) +dxil-stage-hs+) (= (dxm-stage m) +dxil-stage-ds+))) #x0004 0))))
@@ -5025,8 +5043,8 @@
       (dotimes (i n-out)
         (let* ((sv (aref (dxm-sig-out-sysval m) i))
                (cols (if ext (dxil-mask-cols (aref (dxm-sig-out-mask m) i)) 4))
-               (srow (if (= sv 65) 0 (ldb (byte 8 0) (aref (dxm-sig-out-reg m) i))))
-               (colbyte (if (= sv 65) cols (if ext (logior cols #x40) #x44)))
+               (srow (if (or (= sv 65) (= sv 69)) 0 (ldb (byte 8 0) (aref (dxm-sig-out-reg m) i))))
+               (colbyte (if (or (= sv 65) (= sv 69)) cols (if ext (logior cols #x40) #x44)))
                (cty (if ext (dxil-sig-comp-ty sv (aref (dxm-sig-out-cty m) i)) 3)))
           (dxil-out-u32 m (aref out-stroff i))
           (dxil-out-u32 m (aref sidx-pos (+ n-in i)))
