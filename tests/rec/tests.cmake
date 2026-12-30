@@ -1022,6 +1022,22 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
     set_tests_properties(rec_a64_x86_crc32 PROPERTIES LABELS golden ${xspe_rec_props})
     set_property(GLOBAL PROPERTY xspe_input_rec_a64_x86_crc32 "${rec_a64_crc32_lisp};${CMAKE_CURRENT_LIST_DIR}/a64crc32.lisp")
     xspe_ctil_opts(TESTS rec_a64_x86_crc32 OPTS --workers ${xspe_rec_workers})
+    # A64 STXR/STLXR/STXRB/STXRH native (:CAS-MEM) lowering under :a64-cas + :host-cas128
+    string(REPLACE "${CMAKE_CURRENT_LIST_DIR}/a64plans.lisp" "${CMAKE_CURRENT_LIST_DIR}/a64casmemplans.lisp"
+        rec_a64_casmem_lisp "${rec_a64_x86_lisp}")
+    list(FIND rec_a64_casmem_lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/package.lisp _cas_at)
+    if(_cas_at LESS 0)
+        message(FATAL_ERROR "rec_a64_x86_casmem: could not locate A64 package.lisp to insert casmode.lisp before")
+    endif()
+    list(INSERT rec_a64_casmem_lisp ${_cas_at} ${PROJECT_SOURCE_DIR}/tests/core/casmode.lisp)
+    add_test(NAME rec_a64_x86_casmem
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_a64_x86_casmem.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_a64_casmem_lisp};${CMAKE_CURRENT_LIST_DIR}/a64casmem.lisp" -DNAME=rec_a64_x86_casmem
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_a64_x86_casmem.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_a64_x86_casmem PROPERTIES LABELS golden ${xspe_rec_props})
+    set_property(GLOBAL PROPERTY xspe_input_rec_a64_x86_casmem "${rec_a64_casmem_lisp};${CMAKE_CURRENT_LIST_DIR}/a64casmem.lisp")
+    xspe_ctil_opts(TESTS rec_a64_x86_casmem OPTS --workers ${xspe_rec_workers})
 endif()
 
 # Cortex-A57 (a57 model: EL0-EL3, stage-1 MMU, interrupts, exceptions, CPACR/CPTR FP traps) recompiled onto
