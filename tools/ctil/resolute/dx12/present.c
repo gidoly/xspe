@@ -4663,8 +4663,8 @@ uint32_t CTIL_N(host_dx12p_blit_image_rect)(uint32_t dst_image, uint32_t src_ima
 			CTIL_N(dx12_cmd_unlock)();
 			return 1;
 		}
-		/* Full-source scaled nearest depth-to-depth downsample via shared grvdxil SV_Depth blit PSO. */
-		if (slayers == 1u && dlayers == 1u && src->d <= 1u && dst->d <= 1u &&
+		/* Full-source scaled nearest depth-to-depth downsample via shared grvdxil SV_Depth blit PSO (depth-only; never drop stencil). */
+		if (!has_st && slayers == 1u && dlayers == 1u && src->d <= 1u && dst->d <= 1u &&
 		    src->has_srv && dst->has_dsv &&
 		    sx == 0 && sy == 0 && sw == src->w && sh == src->h && src_layer == 0 && dst_layer == 0)
 			return dx12p_blit_depth_image(src_image, dst_image, dx, dy, dw, dh) == 0 ? 1u : 0u;
