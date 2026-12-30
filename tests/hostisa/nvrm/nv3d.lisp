@@ -321,9 +321,11 @@
             ;; Invalid index type -> +nv3d-r-input+
             (setf (gfx-ref g index size) 12 (gfx-ref g index type) 99)
             (chk "refuse-ib-type" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-input+)
-            ;; Overflow IB -> +nv3d-r-space+
+            ;; Overflow IB (including u64-wrap ib-size) -> +nv3d-r-space+
             (setf (gfx-ref g index type) (gfx-code index-type uint32) (gfx-ref g index size) #x10000)
             (chk "refuse-ib-space" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x4000 #x10000000 0) +nv3d-r-space+)
+            (setf (gfx-ref g index size) #xFFFFFFFFFFFFFFFF)
+            (chk "refuse-ib-wrap" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x4000 #x10000000 0) +nv3d-r-space+)
             ;; Emit indexed draw with unstaged ib-va = 0 -> refused (0)
             (setf (nv3ds-ib-va st) 0 (gfx-ref g index size) 12)
             (chk "emit-ib-no-va" (nv3d-emit-draw g st pb-map 0 #x4000 #x200010000 128 0 0) 0)
