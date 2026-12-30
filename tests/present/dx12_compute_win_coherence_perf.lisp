@@ -922,6 +922,8 @@
               (setf (symbol-function 'host-dx12p-bind-textures) orig-bind)
               (present-units-unbind)
               (present-units-bind-invalidate)))
+          (unless (assoc "DX12P_TIMELINE_STATS" core::*host-settings* :test #'string=)
+            (error "dx12_compute_win: DX12P_TIMELINE_STATS not registered in *host-settings*"))
           (setf (symbol-function 'present-guest-put) orig-gp)
           (gfx-win-wb-reset)
           (present-stage-invalidate)

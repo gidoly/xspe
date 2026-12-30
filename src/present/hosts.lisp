@@ -747,6 +747,8 @@
   "the presenter's shader debug view, the machine's (default 0: none)")
 (define-host-setting "ASYNC_PSO" "0"
   "0 disables the off-thread cold PSO compiler and compiles pipelines synchronously (default 1: enabled, off with --deterministic)")
+(define-host-setting "VKP_TIMELINE_STATS" "1"
+  "print Vulkan timeline semaphore ticket, wait, wait-skip, and deferred-reclaim totals on close (default 0: off)")
 
 (host-does :gpu-wait host-vkp-wait host-vkp-wait-last host-vkp-flush host-vkp-frame-begin
            host-vkp-frame-end host-vkp-read-image host-vkp-read-image-aspect

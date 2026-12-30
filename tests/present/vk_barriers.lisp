@@ -97,6 +97,8 @@
     (unless (= (present-draw-fit-attr-offsets p g) 3)
       (error "present_vk_barriers: (4b) fit-attr-offsets did not refuse out-of-range offset")))
 
+  (unless (assoc "VKP_TIMELINE_STATS" core::*host-settings* :test #'string=)
+    (error "present_vk_barriers: VKP_TIMELINE_STATS not registered in *host-settings*"))
   (vkb-check "total failures" *vkb-fail* 0)
   (when (/= *vkb-fail* 0)
     (error "present_vk_barriers: ~D checks failed" *vkb-fail*))
