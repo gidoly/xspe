@@ -36,14 +36,30 @@
   (maxwell-reset)
   (gmmu-map #x400000 #x200000 #x10000 0)
   (gmmu-map #x500000 #x210000 #x10000 0)
+  (gmmu-map #x600000 #x200000 #x10000 0) ; PA alias of #x400000
 
   ;; Record 4-byte semaphore at #x400000 = 100
+  (csu-check "shadow-live=0" (= *mx-sem-shadow-live* 0))
   (mx-sem-shadow-record #x400000 100 4)
+  (csu-check "shadow-live=1" (= *mx-sem-shadow-live* 1))
   (csu-check "shadow-eq-hit" (mx-sem-shadow-met-p #x400000 100 0))
   (csu-check "shadow-eq-miss" (not (mx-sem-shadow-met-p #x400000 101 0)))
   (csu-check "shadow-geq-hit" (mx-sem-shadow-met-p #x400000 99 1))
   (csu-check "shadow-geq-miss" (not (mx-sem-shadow-met-p #x400000 101 1)))
   (csu-check "shadow-hits>=2" (>= *mx-sem-shadow-hits* 2))
+
+  ;; PA-alias invalidation via GVA #x600000 (aliased to PA #x200000)
+  (mx-sem-shadow-invalidate-range #x600000 4)
+  (csu-check "inval-pa-alias-gva" (not (mx-sem-shadow-met-p #x400000 100 0)))
+  (csu-check "shadow-live=0-after-alias" (= *mx-sem-shadow-live* 0))
+
+  ;; Co-page gpuown-trapped check for 1-sided upload-to-cwb safety
+  (core:gpuown-reset core:*gpuown*)
+  (mx-gpuown-init-page-size)
+  (core:gpuown-begin core:*gpuown* #x200000 #x1000 1 0 1)
+  (csu-check "trapped-copage=1" (= (mx-gpuown-gva-trapped-p #x400800 64) 1))
+  (csu-check "untrapped-page=0" (= (mx-gpuown-gva-trapped-p #x500000 64) 0))
+  (core:gpuown-reset core:*gpuown*)
 
   ;; Wrapping ACQ_GEQ across 0xFFFFFFFF -> 0
   (mx-sem-shadow-record #x400000 5 4)

@@ -1317,17 +1317,19 @@ if(WIN32)
             -DACCEPT=${XSPE_ACCEPT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_batch7_dx12_gpu
             ${xspe_lowcmp_cache} -P ${present_t}/dx12gpu.cmake)
     set_tests_properties(present_batch7_dx12_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE PROCESSORS ${XSPE_CTIL_WORKERS})
-    set(_cwb_stall_dx12_in ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
-        ${XSPE_DEV_GPU_NVGPU_GM20B} ${present_dx12_grv_lisp} ${present_t}/cwb_stall_dx12_gpu.lisp)
-    list(REMOVE_DUPLICATES _cwb_stall_dx12_in)
-    add_test(NAME present_cwb_stall_dx12_gpu
-        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_dx12_grv_gpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} ${present_cc_launcher_arg}
-            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
-            "-DINPUT=${_cwb_stall_dx12_in}"
-            -DEXPECTED=${XSPE_GOLDEN_DIR}/present_cwb_stall_dx12_gpu.out
-            -DACCEPT=${XSPE_ACCEPT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_cwb_stall_dx12_gpu
-            ${xspe_lowcmp_cache} -P ${present_t}/dx12gpu.cmake)
-    set_tests_properties(present_cwb_stall_dx12_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE PROCESSORS ${XSPE_CTIL_WORKERS})
+    if(XSPE_DEV_GPU_NVGPU_GM20B)
+        set(_cwb_stall_dx12_in ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
+            ${XSPE_DEV_GPU_NVGPU_GM20B} ${present_dx12_grv_lisp} ${present_t}/cwb_stall_dx12_gpu.lisp)
+        list(REMOVE_DUPLICATES _cwb_stall_dx12_in)
+        add_test(NAME present_cwb_stall_dx12_gpu
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_dx12_grv_gpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} ${present_cc_launcher_arg}
+                -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+                "-DINPUT=${_cwb_stall_dx12_in}"
+                -DEXPECTED=${XSPE_GOLDEN_DIR}/present_cwb_stall_dx12_gpu.out
+                -DACCEPT=${XSPE_ACCEPT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_cwb_stall_dx12_gpu
+                ${xspe_lowcmp_cache} -P ${present_t}/dx12gpu.cmake)
+        set_tests_properties(present_cwb_stall_dx12_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE PROCESSORS ${XSPE_CTIL_WORKERS})
+    endif()
     add_test(NAME present_dx12_grv_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_dx12_grv_gpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} ${present_cc_launcher_arg}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute

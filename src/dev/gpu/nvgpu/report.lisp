@@ -268,7 +268,9 @@
                                   (otherwise (ldb (byte 32 32) ticks)))))
                         (declare (type (unsigned-byte 32) wv))
                         (wmem-write 32 paw wv))
-                      (when same (mx-wrote wa 4))))))
+                      (if same
+                          (mx-wrote wa 4)
+                          (mx-sem-shadow-invalidate-pa-range paw 4))))))
               (progn
                 (mx-before-read a rsz)
                 (let ((wlo (if (/= red 0)

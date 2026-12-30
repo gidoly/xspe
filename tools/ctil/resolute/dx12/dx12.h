@@ -835,6 +835,7 @@ void CTIL_N(host_dx12p_cs_bind_textures)(uint32_t mask, const uint32_t *srv_ids,
 int32_t CTIL_N(host_dx12p_cs_bind_uavs)(uint32_t mask, const uint32_t *img_ids, const uint32_t *dims);
 int32_t CTIL_N(host_dx12p_gfx_bind_uavs)(uint32_t mask, const uint32_t *img_ids, const uint32_t *dims);
 void CTIL_N(host_dx12p_bind_uav_u1)(uint32_t dst_off, uint32_t upload_off, uint32_t bytes);
+int32_t CTIL_N(host_dx12p_copy_up_to_ssbo)(uint32_t dst_off, uint32_t upload_off, uint32_t bytes);
 int32_t CTIL_N(host_dx12p_copy_ssbo)(uint32_t dst_off, uint32_t src_off, uint32_t bytes);
 int32_t CTIL_N(host_dx12p_copy_ssbo_to_tex)(uint32_t image, uint32_t level, uint32_t layer, uint32_t width,
 	uint32_t height, uint32_t depth, uint32_t src_off, uint32_t row_pitch);

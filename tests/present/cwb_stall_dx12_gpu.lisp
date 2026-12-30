@@ -13,11 +13,15 @@
 (defvar *cwb-dx12-guest* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun present-guest-put (at address bytes)
-  "Test guest memory hook for 1-sided upload-to-CWB DMA at VA #x300000."
+  "Test guest memory hook for 1-sided upload-to-CWB DMA at VA #x300000 (64B) and #x301000 (5B)."
   (declare (type u32 at bytes) (type u64 address))
   (when (and (= address #x300000) (= bytes 64))
     (dotimes (i 16)
       (present-put32 (wrap 32 (+ at (* 4 i))) (aref *cwb-dx12-guest* i)))
+    (return-from present-guest-put 1))
+  (when (and (= address #x301000) (= bytes 5))
+    (present-put32 at #x44332211)
+    (present-put32 (wrap 32 (+ at 4)) #x00000055)
     (return-from present-guest-put 1))
   0)
 
@@ -60,6 +64,9 @@
       (setf (aref *cwb-dx12-guest* i) (logior #x5A000000 i)))
     (when (= (present-dx12-dma-upload-to-cwb p #x300000 #x200000 64) 0)
       (setq mismatches (+ mismatches 1)))
+    ;; Part 1C: Non-4B-aligned 5-byte upload-to-cwb into #x210000 must preserve adjacent bytes [5..7]!
+    (when (= (present-dx12-dma-upload-to-cwb p #x301000 #x210000 5) 0)
+      (setq mismatches (+ mismatches 1)))
     ;; Flush both windows and verify exact GPU-written words
     (let ((wb-base (present-dx12-flush-win-wb p)))
       (declare (type u32 wb-base))
@@ -70,7 +77,12 @@
             (declare (type u32 o0 o1))
             (dotimes (i 16)
               (when (/= (host-dx12p-get (wrap 32 (+ o0 (* 4 i))) 4) (logior #x5A000000 i))
-                (setq mismatches (+ mismatches 1)))
+                (setq mismatches (+ mismatches 1))))
+            (when (/= (host-dx12p-get o1 4) #x44332211)
+              (setq mismatches (+ mismatches 1)))
+            (when (/= (host-dx12p-get (wrap 32 (+ o1 4)) 4) #xA5000055)
+              (setq mismatches (+ mismatches 1)))
+            (loop for i from 2 below 16 do
               (when (/= (host-dx12p-get (wrap 32 (+ o1 (* 4 i))) 4) (logior #xA5000000 i))
                 (setq mismatches (+ mismatches 1)))))))
     (gfx-win-wb-reset)
@@ -82,7 +94,7 @@
       (if (= dpso 0)
           (setq mismatches (+ mismatches 1))
           (progn
-            ;; 2A: 2-layer, 2-mip 8x8 RGBA8 (DXGI_FORMAT_R8G8B8A8_UNORM = 28)
+            ;; 2A: 2-layer, 2-mip 8x8 RGBA8 + live pixel readback + 1-mip vs 2-mip slot separation
             (let ((up1 (present-reserve-upload p 2048 16 0)))
               (declare (type u32 up1))
               (if (= up1 #xFFFFFFFF)
@@ -93,12 +105,20 @@
                     (host-dx12p-bind-uav-u1 0 up1 2048)
                     (gfx-win-wb-set-next-word 512)
                     (gfx-win-wb-record #x400000 2048 0)
-                    (let ((img (present-dx12-tex-cwb-copy p #x400000 1 28 4 8 8 1 0 0 0 2048 1
-                                                          1 1 0 0 dpso 2 2 1024 1 1)))
-                      (declare (type u32 img))
-                      (when (= img 0)
-                        (setq mismatches (+ mismatches 1)))))))
-            ;; 2B: 1-layer, 2-mip 8x8 BC1_UNORM (DXGI_FORMAT_BC1_UNORM = 71, bw=4, bh=4, bbytes=8)
+                    (let ((img1 (present-dx12-tex-cwb-copy p #x400000 1 28 4 8 8 1 0 0 0 1024 1
+                                                           1 1 0 0 dpso 2 1 512 1 1))
+                          (img2 (present-dx12-tex-cwb-copy p #x400000 1 28 4 8 8 1 0 0 0 2048 2
+                                                           1 1 0 0 dpso 2 2 1024 1 1)))
+                      (declare (type u32 img1 img2))
+                      (when (or (= img1 0) (= img2 0) (= img1 img2))
+                        (setq mismatches (+ mismatches 1)))
+                      (when (/= img2 0)
+                        (present-read-rect-enqueue p img2 0 0 8 8 0 4 0)
+                        (present-read-flush-wait p)
+                        (when (/= (host-dx12p-get 0 4) #xFF0000FF)
+                          (setq mismatches (+ mismatches 1))))))))
+            ;; 2B: Non-multiple-of-4 6x6 BC1_UNORM (DXGI_FORMAT=71, 2 mips: 6x6 -> 3x3)
+            (present-frame p)
             (let ((up2 (present-reserve-upload p 1024 16 0)))
               (declare (type u32 up2))
               (if (= up2 #xFFFFFFFF)
@@ -109,7 +129,7 @@
                     (host-dx12p-bind-uav-u1 2048 up2 1024)
                     (gfx-win-wb-set-next-word 768)
                     (gfx-win-wb-record #x500000 1024 2048)
-                    (let ((img (present-dx12-tex-cwb-copy p #x500000 2 71 8 8 8 1 0 0 0 1024 2
+                    (let ((img (present-dx12-tex-cwb-copy p #x500000 2 71 8 6 6 1 0 0 0 1024 3
                                                           1 1 0 0 dpso 1 2 1024 4 4)))
                       (declare (type u32 img))
                       (when (= img 0)

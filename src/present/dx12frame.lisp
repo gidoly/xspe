@@ -4760,8 +4760,7 @@
         (return-from present-dx12-dma-upload-to-cwb 0))
       (when (= (present-guest-put up-off src bytes) 0)
         (return-from present-dx12-dma-upload-to-cwb 0))
-      (host-dx12p-bind-uav-u1 dst-goff up-off bytes)
-      1)))
+      (if (/= (host-dx12p-copy-up-to-ssbo dst-goff up-off bytes) 0) 1 0))))
 
 (defun present-mesh-supported ()
   "Non-zero when Direct3D 12 Mesh Shader Tier 1 (DispatchMesh + Device2 PSO stream) is active."

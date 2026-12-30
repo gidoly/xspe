@@ -496,6 +496,8 @@
                        (gfx-dispatch-indirect *mx-gfx* 0 ind-addr)
                        (setq ok (present:present-dispatch-indirect p *mx-gfx* h cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
                                                                    +gmmu-va-limit+ has-ssbo tex-mask win-written surf-used surf-written)))
+                     (when (and (/= ok 0) (/= win-written 0))
+                       (mx-sem-shadow-invalidate-wb-windows))
                      (when (and (/= ok 0) (/= surf-written 0))
                        (let ((pc (if present::*vkgfx* (present::vgx-pc present::*vkgfx*) present::*present-vk-cs-pc*)))
                          (dotimes (s 8)

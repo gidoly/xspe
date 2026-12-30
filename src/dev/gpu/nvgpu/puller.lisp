@@ -179,7 +179,7 @@
 (declaim (type (simple-array (unsigned-byte 64) (64)) *mx-sem-shadow-gva* *mx-sem-shadow-pa* *mx-sem-shadow-wclock*)
          (type (simple-array (unsigned-byte 32) (64)) *mx-sem-shadow-val*)
          (type (simple-array (unsigned-byte 8) (64)) *mx-sem-shadow-bytes*)
-         (type (unsigned-byte 32) *mx-sem-shadow-next*)
+         (type (unsigned-byte 32) *mx-sem-shadow-next* *mx-sem-shadow-live*)
          (type (unsigned-byte 64) *mx-sem-shadow-hits*))
 (defparameter *mx-sem-shadow-gva*    (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-sem-shadow-pa*     (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -187,6 +187,7 @@
 (defparameter *mx-sem-shadow-val*    (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-sem-shadow-bytes*  (make-array 64 :element-type '(unsigned-byte 8)  :initial-element 0))
 (defparameter *mx-sem-shadow-next*   0)
+(defparameter *mx-sem-shadow-live*   0)
 (defparameter *mx-sem-shadow-hits*   0)
 
 (defun mx-sem-shadow-reset ()
@@ -198,29 +199,14 @@
           (aref *mx-sem-shadow-val* i) 0
           (aref *mx-sem-shadow-bytes* i) 0))
   (setq *mx-sem-shadow-next* 0
+        *mx-sem-shadow-live* 0
         *mx-sem-shadow-hits* 0)
-  nil)
-
-(defun mx-sem-shadow-invalidate-range (gva bytes)
-  "Invalidate any GPU semaphore shadow entry overlapping GPU VA span [GVA, GVA + BYTES)."
-  (declare (type (unsigned-byte 64) gva bytes))
-  (when (> bytes 0)
-    (dotimes (i +mx-sem-shadow-cap+)
-      (let ((sg (aref *mx-sem-shadow-gva* i)))
-        (declare (type (unsigned-byte 64) sg))
-        (when (/= sg 0)
-          (let ((sb (the (unsigned-byte 64) (aref *mx-sem-shadow-bytes* i))))
-            (declare (type (unsigned-byte 64) sb))
-            (when (if (>= gva sg) (< (- gva sg) sb) (< (- sg gva) bytes))
-              (setf (aref *mx-sem-shadow-gva* i) 0
-                    (aref *mx-sem-shadow-pa* i) 0
-                    (aref *mx-sem-shadow-bytes* i) 0)))))))
   nil)
 
 (defun mx-sem-shadow-invalidate-pa-range (pa bytes)
   "Invalidate any GPU semaphore shadow entry overlapping wide PA span [PA, PA + BYTES)."
   (declare (type (unsigned-byte 64) pa bytes))
-  (when (and (> pa 0) (> bytes 0))
+  (when (and (> *mx-sem-shadow-live* 0) (> pa 0) (> bytes 0))
     (dotimes (i +mx-sem-shadow-cap+)
       (let ((sp (aref *mx-sem-shadow-pa* i)))
         (declare (type (unsigned-byte 64) sp))
@@ -230,7 +216,41 @@
             (when (if (>= pa sp) (< (- pa sp) sb) (< (- sp pa) bytes))
               (setf (aref *mx-sem-shadow-gva* i) 0
                     (aref *mx-sem-shadow-pa* i) 0
-                    (aref *mx-sem-shadow-bytes* i) 0)))))))
+                    (aref *mx-sem-shadow-bytes* i) 0)
+              (when (> *mx-sem-shadow-live* 0)
+                (setq *mx-sem-shadow-live* (- *mx-sem-shadow-live* 1)))))))))
+  nil)
+
+(defun mx-sem-shadow-invalidate-range (gva bytes)
+  "Invalidate any GPU semaphore shadow entry overlapping GPU VA span [GVA, GVA + BYTES) or its PA aliases."
+  (declare (type (unsigned-byte 64) gva bytes))
+  (when (and (> *mx-sem-shadow-live* 0) (> bytes 0))
+    (dotimes (i +mx-sem-shadow-cap+)
+      (let ((sg (aref *mx-sem-shadow-gva* i)))
+        (declare (type (unsigned-byte 64) sg))
+        (when (/= sg 0)
+          (let ((sb (the (unsigned-byte 64) (aref *mx-sem-shadow-bytes* i))))
+            (declare (type (unsigned-byte 64) sb))
+            (when (if (>= gva sg) (< (- gva sg) sb) (< (- sg gva) bytes))
+              (setf (aref *mx-sem-shadow-gva* i) 0
+                    (aref *mx-sem-shadow-pa* i) 0
+                    (aref *mx-sem-shadow-bytes* i) 0)
+              (when (> *mx-sem-shadow-live* 0)
+                (setq *mx-sem-shadow-live* (- *mx-sem-shadow-live* 1))))))))
+    (when (and (> *mx-sem-shadow-live* 0) (> gva 0))
+      (let ((cur gva)
+            (end (if (> bytes (- #xFFFFFFFFFFFFFFFF gva)) #xFFFFFFFFFFFFFFFF (+ gva bytes))))
+        (declare (type (unsigned-byte 64) cur end))
+        (loop while (and (< cur end) (> *mx-sem-shadow-live* 0)) do
+          (let* ((rem (- end cur))
+                 (run (gmmu-translate-run cur rem))
+                 (rpa (ldb (byte 39 0) run))
+                 (rlen (ldb (byte 64 64) run))
+                 (step (if (> rlen 0) (min rlen rem) (min #x1000 rem))))
+            (declare (type (unsigned-byte 64) rem rpa rlen step) (type (unsigned-byte 128) run))
+            (when (> rpa 0)
+              (mx-sem-shadow-invalidate-pa-range rpa step))
+            (setq cur (wrap 64 (+ cur step))))))))
   nil)
 
 (defun mx-sem-shadow-record (gva val bytes)
@@ -248,9 +268,10 @@
           (when (= (aref *mx-sem-shadow-gva* i) 0)
             (setq slot i)
             (return)))
-        (when (= slot +mx-sem-shadow-cap+)
-          (setq slot (logand *mx-sem-shadow-next* 63)
-                *mx-sem-shadow-next* (logand (+ *mx-sem-shadow-next* 1) 63)))
+        (if (= slot +mx-sem-shadow-cap+)
+            (setq slot (logand *mx-sem-shadow-next* 63)
+                  *mx-sem-shadow-next* (logand (+ *mx-sem-shadow-next* 1) 63))
+            (setq *mx-sem-shadow-live* (+ *mx-sem-shadow-live* 1)))
         (setf (aref *mx-sem-shadow-gva* slot) gva
               (aref *mx-sem-shadow-pa* slot) pa
               (aref *mx-sem-shadow-wclock* slot) (core:host-wmem-watch-clock)
@@ -262,21 +283,24 @@
   "Return T when GVA has a valid, uninvalidated GPU semaphore shadow entry satisfying (= cur val) or
    wrapping GEQ (when GEQ=1), avoiding a CPU readback stall; returns NIL otherwise."
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) val) (type (unsigned-byte 8) geq))
-  (when (= gva 0)
+  (when (or (= *mx-sem-shadow-live* 0) (= gva 0))
     (return-from mx-sem-shadow-met-p nil))
   (dotimes (i +mx-sem-shadow-cap+ nil)
     (when (= (aref *mx-sem-shadow-gva* i) gva)
       (let ((pa (aref *mx-sem-shadow-pa* i))
             (wc (aref *mx-sem-shadow-wclock* i)))
         (declare (type (unsigned-byte 64) pa wc))
-        ;; Invalidate on GMMU remap/unmap or any host-wmem-watch CPU write since record time.
+        ;; Invalidate on GMMU remap/unmap, wclock==0 (in-flight fault/saturated), or host-wmem-watch write.
         (when (or (= pa 0)
+                  (= wc 0)
                   (/= (gmmu-translate gva) pa)
                   (and (/= (core:host-wmem-watch-clock) wc)
                        (/= (core:host-wmem-watch-written-since-p pa 4 wc) 0)))
           (setf (aref *mx-sem-shadow-gva* i) 0
                 (aref *mx-sem-shadow-pa* i) 0
                 (aref *mx-sem-shadow-bytes* i) 0)
+          (when (> *mx-sem-shadow-live* 0)
+            (setq *mx-sem-shadow-live* (- *mx-sem-shadow-live* 1)))
           (return-from mx-sem-shadow-met-p nil))
         (let ((cur (aref *mx-sem-shadow-val* i)))
           (declare (type (unsigned-byte 32) cur))

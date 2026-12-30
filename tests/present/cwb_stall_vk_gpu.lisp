@@ -12,11 +12,15 @@
 (defvar *cwb-vk-guest* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun present-guest-put (at address bytes)
-  "Test guest memory hook for 1-sided upload-to-CWB DMA at VA #x300000."
+  "Test guest memory hook for 1-sided upload-to-CWB DMA at VA #x300000 (64B) and #x301000 (5B)."
   (declare (type u32 at bytes) (type u64 address))
   (when (and (= address #x300000) (= bytes 64))
     (dotimes (i 16)
       (host-vkp-put32 (wrap 32 (+ at (* 4 i))) (aref *cwb-vk-guest* i)))
+    (return-from present-guest-put 1))
+  (when (and (= address #x301000) (= bytes 5))
+    (host-vkp-put32 at #x44332211)
+    (host-vkp-put32 (wrap 32 (+ at 4)) #x00000055)
     (return-from present-guest-put 1))
   0)
 
@@ -51,7 +55,10 @@
       (setf (aref *cwb-vk-guest* i) (logior #x5A000000 i)))
     (when (= (present-vk-dma-upload-to-cwb p #x300000 #x200000 64) 0)
       (setq mismatches (+ mismatches 1)))
-    ;; Flush both windows and verify exact GPU-written words for #x200000 (from upload) and #x210000 (from old #x200000)
+    ;; Part 1C: Non-4B-aligned 5-byte upload-to-cwb into #x210000 must preserve adjacent bytes [5..7]!
+    (when (= (present-vk-dma-upload-to-cwb p #x301000 #x210000 5) 0)
+      (setq mismatches (+ mismatches 1)))
+    ;; Flush both windows and verify exact GPU-written words
     (let ((wb-base (present-vk-flush-win-wb p)))
       (declare (type u32 wb-base))
       (if (= wb-base #xFFFFFFFF)
@@ -61,7 +68,13 @@
             (declare (type u32 o0 o1))
             (dotimes (i 16)
               (when (/= (host-vkp-get (wrap 32 (+ o0 (* 4 i))) 4) (logior #x5A000000 i))
-                (setq mismatches (+ mismatches 1)))
+                (setq mismatches (+ mismatches 1))))
+            ;; #x210000 word 0 = #x44332211, word 1 = (#xA5000001 with byte 0 replaced by #x55 = #xA5000055)
+            (when (/= (host-vkp-get o1 4) #x44332211)
+              (setq mismatches (+ mismatches 1)))
+            (when (/= (host-vkp-get (wrap 32 (+ o1 4)) 4) #xA5000055)
+              (setq mismatches (+ mismatches 1)))
+            (loop for i from 2 below 16 do
               (when (/= (host-vkp-get (wrap 32 (+ o1 (* 4 i))) 4) (logior #xA5000000 i))
                 (setq mismatches (+ mismatches 1)))))))
     (gfx-win-wb-reset)
@@ -74,7 +87,7 @@
       (if (= dpipe 0)
           (setq mismatches (+ mismatches 1))
           (progn
-            ;; 2A: 2-layer, 2-mip 8x8 RGBA8 (mip0: 8x8x4=256B -> 1 GOB = 512B; mip1: 4x4x4=64B -> 1 GOB = 512B; layer-stride=1024B; total=2048B)
+            ;; 2A: 2-layer, 2-mip 8x8 RGBA8 + live pixel readback + 1-mip vs 2-mip slot separation
             (let ((up1 (present-upload-block p 2048)))
               (declare (type u32 up1))
               (if (= up1 #xFFFFFFFF)
@@ -85,12 +98,22 @@
                     (host-vkp-copy-up-to-ssbo 0 up1 2048)
                     (setq *present-vk-ssbo-ptr* 2048)
                     (gfx-win-wb-record #x400000 2048 (logior #x80000000 0))
-                    (let ((img (present-vk-tex-cwb-copy p #x400000 1 37 4 8 8 1 0 0 0 2048 1
-                                                        1 1 0 0 dpipe 2 2 1024 1 1)))
-                      (declare (type u32 img))
-                      (when (= img 0)
-                        (setq mismatches (+ mismatches 1)))))))
-            ;; 2B: 1-layer, 2-mip 8x8 BC1_RGBA_UNORM (VK_FORMAT=133, bw=4, bh=4, bbytes=8; mip0: 2x2 blocks -> 1 GOB=512B; mip1: 1x1 block -> 1 GOB=512B; total=1024B)
+                    ;; 1-mip then 2-mip at same taddr must get distinct cached images
+                    (let ((img1 (present-vk-tex-cwb-copy p #x400000 1 37 4 8 8 1 0 0 0 1024 1
+                                                         1 1 0 0 dpipe 2 1 512 1 1))
+                          (img2 (present-vk-tex-cwb-copy p #x400000 1 37 4 8 8 1 0 0 0 2048 2
+                                                         1 1 0 0 dpipe 2 2 1024 1 1)))
+                      (declare (type u32 img1 img2))
+                      (when (or (= img1 0) (= img2 0) (= img1 img2))
+                        (setq mismatches (+ mismatches 1)))
+                      (when (/= img2 0)
+                        (host-vkp-read-image img2 8 8 0 4)
+                        (present-flush p)
+                        (host-vkp-wait)
+                        (when (/= (host-vkp-get 0 4) #xFF0000FF)
+                          (setq mismatches (+ mismatches 1))))))))
+            ;; 2B: Non-multiple-of-4 6x6 BC1_RGBA_UNORM (2 mips: 6x6 -> 3x3; 2x2 blocks -> 1 GOB=512B; 1x1 -> 512B)
+            (present-frame p)
             (let ((up2 (present-upload-block p 1024)))
               (declare (type u32 up2))
               (if (= up2 #xFFFFFFFF)
@@ -101,7 +124,7 @@
                     (host-vkp-copy-up-to-ssbo 2048 up2 1024)
                     (setq *present-vk-ssbo-ptr* 3072)
                     (gfx-win-wb-record #x500000 1024 (logior #x80000000 2048))
-                    (let ((img (present-vk-tex-cwb-copy p #x500000 2 133 8 8 8 1 0 0 0 1024 2
+                    (let ((img (present-vk-tex-cwb-copy p #x500000 2 133 8 6 6 1 0 0 0 1024 3
                                                         1 1 0 0 dpipe 1 2 1024 4 4)))
                       (declare (type u32 img))
                       (when (= img 0)

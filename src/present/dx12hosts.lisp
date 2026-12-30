@@ -723,6 +723,9 @@
 (defhost host-dx12p-bind-uav-u1 ((dst-off u32) (upload-off u32) (bytes u32)) nil
   (dx12p-trace "bind-uav-u1" dst-off upload-off bytes)
   nil)
+(defhost host-dx12p-copy-up-to-ssbo ((dst-off u32) (upload-off u32) (bytes u32)) s32
+  (dx12p-trace "copy-up-to-ssbo" dst-off upload-off bytes)
+  1)
 (defhost host-dx12p-copy-ssbo ((dst-off u32) (src-off u32) (bytes u32)) s32
   (dx12p-trace "copy-ssbo" dst-off src-off bytes)
   1)
