@@ -33,7 +33,7 @@
           isa.nvsass::tex isa.nvsass::tex-b
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::tmml isa.nvsass::tmml-b
           isa.nvsass::txd isa.nvsass::txd-b
-          isa.nvsass::hadd2-r isa.nvsass::hmul2-r isa.nvsass::hfma2-r
+          isa.nvsass::hadd2-r isa.nvsass::hmul2-r isa.nvsass::hfma2-r isa.nvsass::hfma2-cr
           isa.nvsass::vadd isa.nvsass::vmnmx isa.nvsass::vmad
           isa.nvsass::vshl isa.nvsass::vshr))
 
@@ -111,6 +111,17 @@
               '((hfma2-r :rd 4 :ra 1 :rb 2 :rc 3)
                 (exit))
               1 0)
+    (dolist (spec '(("hadd2-r-absab-negab" #x5D149800F0270602)
+                    ("hfma2-cr-negb-sat" #x71F5010C00A7100B)))
+      (destructuring-bind (name word) spec
+        (setf (aref (sm53ldg-code x) 0) 0
+              (aref (sm53ldg-code x) 1) word
+              (aref (sm53ldg-code x) 2) #xE30000000007000F
+              (sm53ldg-stage x) 1)
+        (let ((m (sm53ldg-translate x 3 0 0)))
+          (format t "~A: ok=~D why=~D win=~D words>0=~D~%"
+                  name (if (and (= (sm53ldg-why x) 0) (> m 0) (= (aref (sm53ldg-words x) 0) #x07230203)) 1 0)
+                  (sm53ldg-why x) (sm53ldg-win-used x) (if (> m 0) 1 0)))))
     (run-case "vadd"
               '((vadd :rd 4 :ra 1 :rb 2 :rc 3)
                 (exit))

@@ -66,6 +66,8 @@ txd-2d: ok=1 why=0 win=0 words>0=1
 hadd2-r: ok=1 why=0 win=0 words>0=1
 hmul2-r: ok=1 why=0 win=0 words>0=1
 hfma2-r: ok=1 why=0 win=0 words>0=1
+hadd2-r-absab-negab: ok=1 why=0 win=0 words>0=1
+hfma2-cr-negb-sat: ok=1 why=0 win=0 words>0=1
 vadd: ok=1 why=0 win=0 words>0=1
 vmnmx: ok=1 why=0 win=0 words>0=1
 vmad: ok=1 why=0 win=0 words>0=1
