@@ -988,13 +988,40 @@
   nil)
 
 (defun mx-fixed-point-size-p (ch gfx)
-  "0 for non-point draws, 1 for point draws with SET_ATTRIBUTE_POINT_SIZE on, 2 when off."
+  "0 for non-point draws, 1 for point draws with SET_ATTRIBUTE_POINT_SIZE on, 2 when off.
+   Accounts for Geometry and Tessellation output topologies (polygon-mode applies only to polygon primitives)."
   (declare (type (unsigned-byte 32) ch) (type gfx gfx))
-  (if (or (= (gs primitive topology) (gfx-code topology point-list))
-          (= (gs raster polygon-mode-front) (gfx-code polygon-mode point))
-          (= (gs raster polygon-mode-back) (gfx-code polygon-mode point)))
-      (if (= (mxf :3d set-attribute-point-size enable (reg-3d ch set-attribute-point-size)) 0) 2 1)
-      0))
+  (let* ((top (gs primitive topology))
+         (pp (gs primitive patch-points))
+         (gs-id (gs program (gfx-code shade-stage geometry) identity))
+         (tess-on (and (= top (gfx-code topology patch-list))
+                       (/= (gs program (gfx-code shade-stage tess-eval) identity) 0)
+                       (>= pp 1) (<= pp 32)))
+         (poly-pt (or (= (gs raster polygon-mode-front) (gfx-code polygon-mode point))
+                      (= (gs raster polygon-mode-back) (gfx-code polygon-mode point))))
+         (is-pt (cond ((/= gs-id 0)
+                       (let ((gs-out (mx-gs-sph-out-topo gs-id)))
+                         (declare (type (unsigned-byte 32) gs-out))
+                         (or (= gs-out 1)
+                             (and (= gs-out 7) poly-pt))))
+                      (tess-on
+                       (let* ((tp (reg-3d ch set-tessellation-parameters))
+                              (out (logand (ash tp -8) 3)))
+                         (declare (type (unsigned-byte 32) tp out))
+                         (or (= out 0)
+                             (and (/= out 0) (/= out 1) poly-pt))))
+                      (t
+                       (or (= top (gfx-code topology point-list))
+                           (and (/= top (gfx-code topology line-list))
+                                (/= top (gfx-code topology line-strip))
+                                (/= top (gfx-code topology line-loop))
+                                (/= top (gfx-code topology line-list-with-adjacency))
+                                (/= top (gfx-code topology line-strip-with-adjacency))
+                                poly-pt))))))
+    (declare (type (unsigned-byte 8) top pp) (type (unsigned-byte 64) gs-id))
+    (if is-pt
+        (if (= (mxf :3d set-attribute-point-size enable (reg-3d ch set-attribute-point-size)) 0) 2 1)
+        0)))
 
 (defun mx-vs-swizzle-key (ch)
   "Encode non-identity, non-negY viewport coordinate swizzle bits (bits 44..60) for channel CH."

@@ -783,6 +783,17 @@
 (defvar *mx-indirect-sph* (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *mx-indirect-sph4* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 
+(defun mx-gs-sph-out-topo (gva)
+  "Geometry Shader SPH OUTPUT_TOPOLOGY (1 point-list, 6 line-strip, 7 triangle-strip, 0 unmapped) at GPU address GVA."
+  (declare (type (unsigned-byte 64) gva))
+  (multiple-value-bind (w f) (mx-read32-fault (wrap 64 (+ gva 12)))
+    (declare (type (unsigned-byte 32) w f))
+    (if (/= f 0)
+        0
+        (progn
+          (setf (aref *mx-indirect-sph* 3) w)
+          (mxs :vtg *mx-indirect-sph* output-topology)))))
+
 (defun mx-vs-reads-ids-p (vb)
   "Indirect arguments can shift VertexIndex and InstanceIndex on Vulkan while DXIL IDs stay zero-based."
   (declare (type (unsigned-byte 64) vb))
