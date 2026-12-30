@@ -1,0 +1,5 @@
+crc32c native emit (8/16/32/64): ok
+crc32c "123456789" (8/16/32/64): ok
+crc32  "123456789" (8/16/32/64): ok
+crc32c edge cases & byte-REX: ok
+crc32c sse4-2 feature gate: ok

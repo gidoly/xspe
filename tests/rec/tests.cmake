@@ -989,6 +989,17 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
     list(INSERT rec_a64_order_lisp ${at} ${PROJECT_SOURCE_DIR}/tests/core/orderbuild.lisp)
     xspe_lower_run(rec_a64_order rec_a64_order NO_ECL ${rec_a64_order_lisp} ${CMAKE_CURRENT_LIST_DIR}/a64order.lisp
         ${CMAKE_CURRENT_LIST_DIR}/threads.h ${CMAKE_CURRENT_LIST_DIR}/threads.c)
+    # A64 CRC32 / CRC32C native x86-64 SSE4.2 emission, bit-exactness across 8/16/32/64-bit, edge cases, and :sse4-2 gating
+    string(REPLACE "${CMAKE_CURRENT_LIST_DIR}/a64plans.lisp" "${CMAKE_CURRENT_LIST_DIR}/a64crc32plans.lisp"
+        rec_a64_crc32_lisp "${rec_a64_x86_lisp}")
+    add_test(NAME rec_a64_x86_crc32
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_a64_x86_crc32.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_a64_crc32_lisp};${CMAKE_CURRENT_LIST_DIR}/a64crc32.lisp" -DNAME=rec_a64_x86_crc32
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_a64_x86_crc32.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_a64_x86_crc32 PROPERTIES LABELS golden ${xspe_rec_props})
+    set_property(GLOBAL PROPERTY xspe_input_rec_a64_x86_crc32 "${rec_a64_crc32_lisp};${CMAKE_CURRENT_LIST_DIR}/a64crc32.lisp")
+    xspe_ctil_opts(TESTS rec_a64_x86_crc32 OPTS --workers ${xspe_rec_workers})
 endif()
 
 # Cortex-A57 (a57 model: EL0-EL3, stage-1 MMU, interrupts, exceptions, CPACR/CPTR FP traps) recompiled onto
