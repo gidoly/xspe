@@ -409,10 +409,10 @@
                               (isa.dxil:dxil-const-i32 m 1) (isa.dxil:dxil-emit-extractval m isa.dxil:+ty-i32+ (gd-val g) comp)))
                          ((= what 5)
                           (if (> comp 1) (isa.dxil:dxil-const-i32 m 0)
-                              (let* ((uf (isa.dxil:dxil-const-undef m isa.dxil:+ty-f32+)) (dm (logand (ash imm -8) 15)) (d1 (and (= *gd-use-iface* 1) (= dm 0))))
-                                (gd-bitcast isa.dxil:+ty-i32+
-                                            (isa.dxil:dxil-emit-calculate-lod m (aref *gd-srv* unit) (aref *gd-smp* unit) (if d1 1 dm)
-                                             (gd-sample-arg g 0 uf) (if d1 (isa.dxil:dxil-const-f32 m 0) (gd-sample-arg g 1 uf)) (gd-sample-arg g 2 uf) (if (= comp 0) 1 0))))))
+                              (let* ((uf (isa.dxil:dxil-const-undef m isa.dxil:+ty-f32+)) (dm (logand (ash imm -8) 15)) (d1 (and (= *gd-use-iface* 1) (= dm 0)))
+                                     (lod (isa.dxil:dxil-emit-calculate-lod m (aref *gd-srv* unit) (aref *gd-smp* unit) (if d1 1 dm) (gd-sample-arg g 0 uf) (if d1 (isa.dxil:dxil-const-f32 m 0) (gd-sample-arg g 1 uf)) (gd-sample-arg g 2 uf) (if (= comp 0) 0 1))))
+                                (isa.dxil:dxil-emit-cast m (gd-inst-code "fptosi") isa.dxil:+ty-i32+
+                                 (isa.dxil:dxil-emit-binop m (gd-inst-code "fmul") isa.dxil:+ty-f32+ lod (isa.dxil:dxil-const-f32 m #x43800000))))))
                          ((/= tcty 0) (isa.dxil:dxil-emit-extractval m isa.dxil:+ty-i32+ (gd-val g) comp))
                          ((and (= what 0) (logtest flags +shade-sample-shadow+))
                           (if (= comp 3) (isa.dxil:dxil-const-i32 m #x3F800000)
