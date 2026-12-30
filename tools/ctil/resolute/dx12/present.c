@@ -7183,10 +7183,15 @@ static void dx12p_restore_ssbo_from_copy_source(void)
 int32_t CTIL_N(host_dx12p_read_ssbo_at)(uint32_t src_off, uint32_t dst_off, uint32_t bytes, uint32_t total_bytes)
 {
 	uint64_t need_cap;
-	if (!P.open || !P.ssbo_buf || bytes == 0u || total_bytes == 0u ||
-	    (uint64_t)src_off + bytes > P.limits.ssbo ||
+	int is_idx = ((src_off & 0x80000000u) != 0u);
+	uint32_t local_off = is_idx ? (src_off & 0x7FFFFFFFu) : src_off;
+	uint32_t s = P.slot;
+	ID3D12Resource *src_res = is_idx ? (s < DX12P_IN_FLIGHT ? P.idxrepack_buf[s] : NULL) : P.ssbo_buf;
+	uint64_t src_cap = is_idx ? (uint64_t)DX12P_DETILE_BYTES : P.limits.ssbo;
+	if (!P.open || !src_res || bytes == 0u || total_bytes == 0u ||
+	    (uint64_t)local_off + bytes > src_cap ||
 	    (uint64_t)dst_off + bytes > total_bytes || total_bytes > P.limits.ssbo) {
-		if (dst_off > 0u)
+		if (!is_idx && dst_off > 0u)
 			dx12p_restore_ssbo_from_copy_source();
 		return -1;
 	}
@@ -7205,7 +7210,8 @@ int32_t CTIL_N(host_dx12p_read_ssbo_at)(uint32_t src_off, uint32_t dst_off, uint
 		if (ensure_wb_staging(need_cap) != 0)
 			return -1;
 	} else if (!P.wb_staging || (uint64_t)dst_off + bytes > P.wb_ptr_cap) {
-		dx12p_restore_ssbo_from_copy_source();
+		if (!is_idx)
+			dx12p_restore_ssbo_from_copy_source();
 		return -1;
 	}
 	CTIL_N(dx12_cmd_lock)();
@@ -7217,17 +7223,25 @@ int32_t CTIL_N(host_dx12p_read_ssbo_at)(uint32_t src_off, uint32_t dst_off, uint
 		CTIL_N(dx12_cmd_unlock)();
 		return -1;
 	}
-	if (P.ssbo_state != D3D12_RESOURCE_STATE_COPY_SOURCE) {
+	if (is_idx) {
+		if (P.idxrepack_state[s] != D3D12_RESOURCE_STATE_GENERIC_READ &&
+		    P.idxrepack_state[s] != D3D12_RESOURCE_STATE_COPY_SOURCE) {
+			queue_transition_barrier(src_res, P.idxrepack_state[s], D3D12_RESOURCE_STATE_GENERIC_READ);
+			P.idxrepack_state[s] = D3D12_RESOURCE_STATE_GENERIC_READ;
+		}
+	} else if (P.ssbo_state != D3D12_RESOURCE_STATE_COPY_SOURCE) {
 		queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
 		P.ssbo_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
 	}
 	flush_pending_barriers();
 	CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
 	P.wb_direct_ssbo = 0;
-	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.wb_staging, dst_off, P.ssbo_buf, src_off, bytes);
+	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.wb_staging, dst_off, src_res, local_off, bytes);
 	if (dst_off + bytes == total_bytes) {
-		queue_transition_barrier(P.ssbo_buf, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-		P.ssbo_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+		if (!is_idx) {
+			queue_transition_barrier(P.ssbo_buf, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+			P.ssbo_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+		}
 
 		P.wb_entries[0].fp_off = 0;
 		P.wb_entries[0].total_bytes = total_bytes;

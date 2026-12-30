@@ -113,7 +113,11 @@
                    (aref *mx-cb-size* (* ch 90)) 0)
              (t-check "cb0-reading indirect without bound cb0 refused"
                       (mx-try-gpu-indirect ch 0 4 0 va-ind 0 0 1 16) nil)
-             (let ((va-cb0 #x10040000))
+             (let ((va-cb0 #x10040000)
+                   (pa-cb0 #x100040000))
+               (gmmu-map va-cb0 pa-cb0 #x10000 0)
+               (core:wmem-write 32 (+ pa-cb0 #x640) 0)
+               (core:wmem-write 32 (+ pa-cb0 #x644) 0)
                (setf (aref *mx-cb-addr* (* ch 90)) va-cb0
                      (aref *mx-cb-size* (* ch 90)) #x800)
                (t-check "cb0-reading multi-draw indirect refused"
@@ -122,7 +126,38 @@
                         (mx-try-gpu-indirect ch 0 4 0 va-ind 0 0 1 16) t)
                (t-check "cb0-reading single-draw bumps counter" *mx-indirect-draws-gpu* 2)
                (t-check "cb0+#x640 patched in gfx-win-wb"
-                        (/= (present:gfx-win-wb-locate (+ va-cb0 #x640) 8) #xFFFFFFFF) t))
+                        (/= (present:gfx-win-wb-locate (+ va-cb0 #x640) 8) #xFFFFFFFF) t)
+               ;; Follow-up LOAD_CONSTANT_BUFFER writing (0, 0) matching WMEM must still prune gfx-win-wb
+               ;; and bump *mx-cb-mem-gen* (Bug #1 regression guard).
+               (setf (reg-3d ch set-constant-buffer-selector-a) #x800
+                     (reg-3d ch set-constant-buffer-selector-b) (ldb (byte 8 32) va-cb0)
+                     (reg-3d ch set-constant-buffer-selector-c) (ldb (byte 32 0) va-cb0)
+                     (reg-3d ch load-constant-buffer-offset) #x640)
+               (let ((gen0 *mx-cb-mem-gen*)
+                     (pa-src #x100050000))
+                 (core:wmem-write 32 pa-src 0)
+                 (core:wmem-write 32 (+ pa-src 4) 0)
+                 (t-check "cb-burst (0,0) consumes 2 words"
+                          (mx-3d-cb-burst ch (mxr :3d load-constant-buffer 0) +pb-increasing+ 0 0 pa-src 2) 2)
+                 (t-check "cb-burst (0,0) pruned gfx-win-wb"
+                          (present:gfx-win-wb-overlaps-p (+ va-cb0 #x640) 8) 0)
+                 (t-check "cb-burst (0,0) bumped cb-mem-gen" (> *mx-cb-mem-gen* gen0) t)
+                 (t-check "cb-burst (0,0) wmem #x640=0" (core:wmem-read 32 (+ pa-cb0 #x640)) 0)
+                 (t-check "cb-burst (0,0) wmem #x644=0" (core:wmem-read 32 (+ pa-cb0 #x644)) 0)
+                 ;; Re-patch via indirect, then overwrite with (42, 99) via cb-burst: must prune & write (42, 99)
+                 (t-check "cb0-reading single-draw re-patch succeeds"
+                          (mx-try-gpu-indirect ch 0 4 0 va-ind 0 0 1 16) t)
+                 (setf (reg-3d ch load-constant-buffer-offset) #x640)
+                 (core:wmem-write 32 pa-src 42)
+                 (core:wmem-write 32 (+ pa-src 4) 99)
+                 (let ((gen1 *mx-cb-mem-gen*))
+                   (t-check "cb-burst (42,99) consumes 2 words"
+                            (mx-3d-cb-burst ch (mxr :3d load-constant-buffer 0) +pb-increasing+ 0 0 pa-src 2) 2)
+                   (t-check "cb-burst (42,99) pruned gfx-win-wb"
+                            (present:gfx-win-wb-overlaps-p (+ va-cb0 #x640) 8) 0)
+                   (t-check "cb-burst (42,99) bumped cb-mem-gen" (> *mx-cb-mem-gen* gen1) t)
+                   (t-check "cb-burst (42,99) wmem #x640=42" (core:wmem-read 32 (+ pa-cb0 #x640)) 42)
+                   (t-check "cb-burst (42,99) wmem #x644=99" (core:wmem-read 32 (+ pa-cb0 #x644)) 99))))
              (setf (aref (present::pgc-mask present:*progs*) 0) 0)
              ;; 5. Vulkan present-draw refuses indirect draws after a 36-vertex direct draw when an active
              ;;    vertex buffer exceeds 1 MiB (not SO-resident) or has an instance divisor /= 1.

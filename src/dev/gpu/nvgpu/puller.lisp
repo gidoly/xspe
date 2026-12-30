@@ -175,12 +175,19 @@
       (maxwell-syncpt-read (ash (- gva #x1000000) -2))
       (pt-read gmmu 32 gva)))
 
-(declaim (notinline mx-wrote mx-cpu-mem-will-write mx-cpu-mem-wrote mx-before-read mx-try-gpu-blit mx-try-gpu-vic mx-try-gpu-vic-multi mx-vic-slot-reset mx-vic-slot-add mx-nvdec-publish mx-nvdec-invalidate-ch mx-flush-targets mx-flush-all-targets mx-gpuown-mbox-drain mx-vk-const-word mx-invalidate-shader-cache))
+(declaim (notinline mx-wrote mx-before-cb-write mx-cpu-mem-will-write mx-cpu-mem-wrote mx-before-read mx-try-gpu-blit mx-try-gpu-vic mx-try-gpu-vic-multi mx-vic-slot-reset mx-vic-slot-add mx-nvdec-publish mx-nvdec-invalidate-ch mx-flush-targets mx-flush-all-targets mx-gpuown-mbox-drain mx-vk-const-word mx-invalidate-shader-cache))
 (defun mx-wrote (gva bytes)
   "BYTES bytes from GPU address GVA were written by an engine. Here nothing: a consumer of the GPU's writes (the
    presenter's texture cache, src/sys/nx/gpudraw.lisp) defines it again"
   (declare (type (unsigned-byte 64) gva bytes) (ignorable gva bytes))
   nil)
+
+(defun mx-before-cb-write (gva bytes)
+  "BYTES bytes from GPU address GVA are about to be written by LOAD_CONSTANT_BUFFER / mx-3d-cb-burst.
+   Returns 1 if an overlapping GPU-resident writeback was pruned/flushed (forcing dirty/invalidation even
+   when the written value matches WMEM), else 0. Overridden in gpudraw.lisp / gpupresent.lisp."
+  (declare (type (unsigned-byte 64) gva bytes) (ignorable gva bytes))
+  0)
 
 (defun mx-cpu-mem-will-write (cpu-va bytes)
   "BYTES bytes from guest CPU address CPU-VA are about to be written by a host1x engine (NVDEC/VIC). Here nothing:

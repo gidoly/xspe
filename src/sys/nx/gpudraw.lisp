@@ -451,6 +451,18 @@
                              (aref (present::tcx-bytes c) i)))))))
   nil)
 
+(defun mx-before-cb-write (gva bytes)
+  "Prune covered gfx-win-wb ranges (and flush any remaining partial overlap) before LOAD_CONSTANT_BUFFER /
+   mx-3d-cb-burst compares or writes [GVA, GVA + BYTES) -> 1 if any overlap was cleared, else 0."
+  (declare (type (unsigned-byte 64) gva bytes))
+  (when (and (= *mx-vk-flushing-comp-wb* 0)
+             present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
+    (present:gfx-win-wb-prune-covered gva (the (unsigned-byte 32) (min bytes #xFFFFFFFF)))
+    (when (= (present:gfx-win-wb-overlaps-p gva bytes) 1)
+      (mx-vk-flush-comp-wb-range present:*present* gva bytes))
+    (return-from mx-before-cb-write 1))
+  0)
+
 (defun mx-wrote (gva bytes)
   "an engine's or CPU flush's write: invalidate textures, staged buffers, constant blocks, and any cached render target over [GVA, GVA + BYTES)"
   (declare (type (unsigned-byte 64) gva bytes))
@@ -2642,13 +2654,6 @@
                   (return-from mx-try-gpu-indirect nil))
                 (when (/= generation (present:pr-uploads p))
                   (return-from mx-try-gpu-indirect nil))
-                (when (= cb0-mode 1)
-                  (when (= (present:present-patch-cb-from-indirect p cb0-addr #x640
-                                                                   (if (/= arg-goff #xFFFFFFFF) 1 0)
-                                                                   arg-at indexed)
-                           0)
-                    (return-from mx-try-gpu-indirect nil))
-                  (mx-bump-cb-mem-gen))
                 (let ((gpu-cond (mx-try-gpu-condition ch *mx-gfx*)))
                   (when (and (not gpu-cond) (not (mx-render-on-p ch)))
                     (setq *mx-render-off* (+ *mx-render-off* 1))
@@ -2657,6 +2662,13 @@
                     (gfx-condition *mx-gfx* (gfx-code condition-mode always) 0 0 0 0))
                   (when (or (= (present:pr-cb p) 0) (/= generation (present:pr-uploads p)))
                     (return-from mx-try-gpu-indirect nil)))
+                (when (= cb0-mode 1)
+                  (when (= (present:present-patch-cb-from-indirect p cb0-addr #x640
+                                                                   (if (/= arg-goff #xFFFFFFFF) 1 0)
+                                                                   arg-at indexed)
+                           0)
+                    (return-from mx-try-gpu-indirect nil))
+                  (mx-bump-cb-mem-gen))
                 (mx-3d-derive-dirty ch topo)
                 (setf (gfx-ref *mx-gfx* primitive topology) topo)
                 (when (= indexed 1)

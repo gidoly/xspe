@@ -2209,6 +2209,18 @@
 
 (in-package :dev.gpu.nvgpu)
 
+(defun mx-before-cb-write (gva bytes)
+  "Prune covered gfx-win-wb ranges (and flush any remaining partial overlap) before LOAD_CONSTANT_BUFFER /
+   mx-3d-cb-burst compares or writes [GVA, GVA + BYTES) -> 1 if any overlap was cleared, else 0."
+  (declare (type (unsigned-byte 64) gva bytes))
+  (when (and (= mxdx12::*mx-dx12-flushing-comp-wb* 0)
+             present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
+    (present:gfx-win-wb-prune-covered gva (the (unsigned-byte 32) (min bytes #xFFFFFFFF)))
+    (when (= (present:gfx-win-wb-overlaps-p gva bytes) 1)
+      (mxdx12::mx-dx12-flush-comp-wb-range present:*present* gva bytes 15))
+    (return-from mx-before-cb-write 1))
+  0)
+
 (defun mx-wrote (gva bytes)
   (declare (type (unsigned-byte 64) gva bytes))
   (when (and (= mxdx12::*mx-dx12-flushing-comp-wb* 0)
