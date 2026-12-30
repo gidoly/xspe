@@ -463,6 +463,8 @@
                              (present-target-at-sized p (wrap 64 (+ base-addr (* (the u64 sl) (the u64 layer-stride)))) rw rh 0)))
                      (mimg (aref (pr-target-image p) (- mt 1))))
                 (declare (type u32 mt mimg))
+                (present-target-touch p (- mt 1))
+                (rtcache-touch mimg)
                 (host-vkp-copy-image-slice mc sl mimg rw rh)
                 (host-vkp-image-use mimg 1)
                 (when (< mimg (present-max-images))
@@ -583,6 +585,9 @@
                          `(pair-dummy-kind ,cv ,pv 0 (gfx-ref ,gv texture ,uv kind))
                          `(pair-dummy ,cv ,pv 0))))
              (t
+              (if (/= ,tgt 0)
+                  (present-target-touch ,pv (- ,tgt 1))
+                  (present-target-check-lost ,pv (gfx-ref ,gv texture ,uv address)))
               (when (/= ,tgt 0)
                 (let* ((,img (aref (pr-target-image ,pv) (- ,tgt 1)))
                        (,vk (present-surface-vk-format (aref (pr-target-format ,pv) (- ,tgt 1))))
@@ -789,8 +794,10 @@
                                                  (gfx-ref ,gv texture ,u-var width)
                                                  (gfx-ref ,gv texture ,u-var height) 0))
              (if (/= ,tgt 0)
-                 (setq ,img (aref (pr-target-image ,pv) (- ,tgt 1))
-                       ,vk (present-surface-vk-format (aref (pr-target-format ,pv) (- ,tgt 1))))
+                 (progn
+                   (present-target-touch ,pv (- ,tgt 1))
+                   (setq ,img (aref (pr-target-image ,pv) (- ,tgt 1))
+                         ,vk (present-surface-vk-format (aref (pr-target-format ,pv) (- ,tgt 1)))))
                  (progn
                    ,@(when pre-reject-form `((when ,pre-reject-form (return-from pair-sto-imgs 0))))
                    (let ((,ent ,tex-image-form))

@@ -168,8 +168,11 @@
   "Reset render-target cache slots, hash tables, MRU hint, and probe counter on PRESENT P."
   (declare (type present p))
   (setf (pr-target-count p) 0 (pr-target-next p) 0 (pr-target-last p) (present-targets)
-        (pr-target-stamp p) 0 (pr-target-probe-steps p) 0)
+        (pr-target-stamp p) 0 (pr-target-probe-steps p) 0
+        (pr-target-lost-n p) 0 (pr-target-lost-reads p) 0)
   (present-target-ht-reset p)
+  (dotimes (i +present-target-lost-cap+)
+    (setf (aref (pr-target-lost-addrs p) i) 0 (aref (pr-target-lost-said p) i) 0))
   (dotimes (i (present-targets))
     (setf (aref (pr-target-address p) i) 0 (aref (pr-target-image p) i) 0
           (aref (pr-target-layers p) i) 1 (aref (pr-target-use p) i) 0))
@@ -192,7 +195,7 @@
   (present-pipe-ht-reset p)
   (texrefusal-reset (pr-refusal p))
   (dotimes (i 8) (setf (aref (pr-skip-why p) i) 0))
-  (dotimes (i 8) (setf (aref (pr-pass-color p) i) 0))
+  (dotimes (i 8) (setf (aref (pr-pass-color p) i) 0 (aref (pr-want-color p) i) 0))
   (dotimes (i (present-max-images)) (setf (aref (pr-sampled p) i) 0))
   (present-tmemo-invalidate)
   (present-dyn-hint-reset)
@@ -341,6 +344,15 @@
     (declare (type u32 stamp) (type u64 address))
     (setf (pr-target-stamp p) stamp (aref (pr-target-use p) slot) stamp)
     (unless (= address 0) (present-target-ht-insert p slot address)))
+  nil)
+
+(defun present-target-touch (p slot)
+  "Refresh SLOT's LRU use stamp on read/sampling without changing per-address draw order"
+  (declare (type present p) (type u32 slot))
+  (when (< slot (pr-target-count p))
+    (let ((stamp (wrap 32 (+ (pr-target-stamp p) 1))))
+      (declare (type u32 stamp))
+      (setf (pr-target-stamp p) stamp (aref (pr-target-use p) slot) stamp)))
   nil)
 
 (defmacro present-ht-insert-slot (ht-expr bucket-expr slot-var cap-expr mask-expr empty-expr)
@@ -538,20 +550,105 @@
         (return-from present-has-target-image-p t))))
   nil)
 
+(defun present-target-touch-image (p image)
+  "Refresh LRU use stamp for host IMAGE if tracked as a render target -> 1 if found, else 0"
+  (declare (type present p) (type u32 image))
+  (unless (= image 0)
+    (do-present-ht-probe (i (pr-target-img-ht p) (present-target-hash-bucket image)
+                          (present-target-ht-cap) (present-target-ht-mask) (present-targets)
+                          :on-step (setf (pr-target-probe-steps p) (+ (pr-target-probe-steps p) 1)))
+      (when (= (aref (pr-target-image p) i) image)
+        (present-target-touch p i)
+        (return-from present-target-touch-image 1))))
+  0)
+
+(defun present-target-active-p (p image)
+  "1 when host IMAGE is currently bound or staged as an active pass attachment on P, else 0"
+  (declare (type present p) (type u32 image))
+  (when (= image 0) (return-from present-target-active-p 0))
+  (when (= (pr-pass-depth p) image) (return-from present-target-active-p 1))
+  (dotimes (k (min 8 (pr-pass-count p)))
+    (when (= (aref (pr-pass-color p) k) image)
+      (return-from present-target-active-p 1)))
+  (dotimes (k 8)
+    (when (= (aref (pr-want-color p) k) image)
+      (return-from present-target-active-p 1)))
+  0)
+
 (defun present-target-oldest (p)
-  "the slot whose target was made or drawn to longest ago"
+  "the slot whose target was used longest ago: empty first, then least-recently-used non-active slot"
   (declare (type present p))
-  (let ((slot 0) (age 0) (stamp (pr-target-stamp p)))
-    (declare (type u32 slot age stamp))
-    (dotimes (i (present-targets) slot)
-      (let ((a (wrap 32 (- stamp (aref (pr-target-use p) i)))))
-        (declare (type u32 a))
-        (when (> a age) (setq slot i age a))))))
+  (let ((slot 0) (age 0) (found 0) (fb-slot 0) (fb-age 0) (stamp (pr-target-stamp p)))
+    (declare (type u32 slot age fb-slot fb-age stamp) (type u1 found))
+    (dotimes (i (present-targets))
+      (let ((img (aref (pr-target-image p) i)))
+        (declare (type u32 img))
+        (when (= img 0) (return-from present-target-oldest i))
+        (let ((a (wrap 32 (- stamp (aref (pr-target-use p) i)))))
+          (declare (type u32 a))
+          (when (or (= i 0) (> a fb-age)) (setq fb-slot i fb-age a))
+          (when (and (= (present-target-active-p p img) 0)
+                     (or (= found 0) (> a age)))
+            (setq slot i age a found 1)))))
+    (if (= found 1) slot fb-slot)))
+
+(defun present-target-record-lost-addr (p address)
+  "Record ADDRESS in P's dropped-unsaved address set (up to +PRESENT-TARGET-LOST-CAP+ entries)"
+  (declare (type present p) (type u64 address))
+  (unless (= address 0)
+    (let ((n (pr-target-lost-n p)))
+      (declare (type u8 n))
+      (dotimes (i n)
+        (when (= (aref (pr-target-lost-addrs p) i) address)
+          (return-from present-target-record-lost-addr nil)))
+      (when (< n +present-target-lost-cap+)
+        (setf (aref (pr-target-lost-addrs p) n) address
+              (aref (pr-target-lost-said p) n) 0
+              (pr-target-lost-n p) (+ n 1)))))
+  nil)
+
+(defun present-target-clear-lost-addr (p address)
+  "Remove ADDRESS from P's dropped-unsaved address set when a new target is stored there"
+  (declare (type present p) (type u64 address))
+  (let ((n (pr-target-lost-n p)))
+    (declare (type u8 n))
+    (when (and (> n 0) (/= address 0))
+      (dotimes (i n)
+        (when (= (aref (pr-target-lost-addrs p) i) address)
+          (let ((last (- n 1)))
+            (declare (type u8 last))
+            (when (< i last)
+              (setf (aref (pr-target-lost-addrs p) i) (aref (pr-target-lost-addrs p) last)
+                    (aref (pr-target-lost-said p) i) (aref (pr-target-lost-said p) last)))
+            (setf (aref (pr-target-lost-addrs p) last) 0
+                  (aref (pr-target-lost-said p) last) 0
+                  (pr-target-lost-n p) last))
+          (return-from present-target-clear-lost-addr nil)))))
+  nil)
+
+(defun present-target-check-lost (p address)
+  "Note a texture or CPU read of ADDRESS whose render target gave way unsaved, saying each address once -> 1 if lost, else 0"
+  (declare (type present p) (type u64 address))
+  (let ((n (pr-target-lost-n p)))
+    (declare (type u8 n))
+    (when (and (> n 0) (/= address 0))
+      (dotimes (i n)
+        (when (= (aref (pr-target-lost-addrs p) i) address)
+          (setf (pr-target-lost-reads p) (wrap 32 (+ (pr-target-lost-reads p) 1)))
+          (when (= (aref (pr-target-lost-said p) i) 0)
+            (setf (aref (pr-target-lost-said p) i) 1)
+            (host-write-string "present: address #x")
+            (host-write-hex address 8)
+            (host-write-string " was read after its render target gave way unsaved")
+            (host-newline))
+          (return-from present-target-check-lost 1)))))
+  0)
 
 (defun present-target-lose (p slot)
   "SLOT's target gives way: one that was drawn and never written back is counted, and said the first time"
   (declare (type present p) (type u32 slot))
   (when (= (aref (pr-target-new p) slot) 1)
+    (present-target-record-lost-addr p (aref (pr-target-address p) slot))
     (setf (pr-target-lost p) (wrap 32 (+ (pr-target-lost p) 1)))
     (when (= (pr-target-lost p) 1)
       (host-write-string "present: the table of render targets is full (")
@@ -581,6 +678,7 @@
     (setf (pr-target-made p) (wrap 32 (+ (pr-target-made p) 1)))
     ;; what was a texture at ADDRESS is this target from now on
     (present-tmemo-invalidate)
+    (present-target-clear-lost-addr p address)
     (unless (= evicted 0)
       (setf (pr-target-evicted p) (wrap 32 (+ (pr-target-evicted p) 1)))
       (present-target-lose p slot))

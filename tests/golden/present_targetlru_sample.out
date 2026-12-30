@@ -1,0 +1,7 @@
+sampled-only 18/frame: gone in 0 of 360 frames, 6353 evicted
+active slot 0 protected: open=1 closed=1 (expected 1 1)
+all-slots-active fallback: oldest picked=0 (expected 0)
+present: the table of render targets is full (128), and one that was drawn and never written back gave way, 64x64 at #x04000000: what reads it from memory now gets what was there before. More are counted at the end
+present: address #x04000000 was read after its render target gave way unsaved
+lost-read hits: 1 1 0, total lost-reads=2
+[exit 0]

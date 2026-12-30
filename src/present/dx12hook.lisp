@@ -229,8 +229,14 @@
 (defmacro rh-image-free (image) `(present-dx12-image-free ,image))
 (defmacro rh-sampled-image (p g image self)
   "make target IMAGE readable by a draw of G, SELF when the draw renders to it -> the image to read"
-  (declare (ignore p g self))
-  `(progn (host-dx12p-image-use ,image 1) ,image))
+  (declare (ignore g self))
+  (let ((pv (gensym "P")) (iv (gensym "IMG")))
+    `(let ((,pv ,p) (,iv ,image))
+       (declare (type u32 ,iv))
+       (present-target-touch-image ,pv ,iv)
+       (rtcache-touch ,iv)
+       (host-dx12p-image-use ,iv 1)
+       ,iv)))
 (defmacro rh-image-gen (image)
   "how often IMAGE's number was given to a new image"
   `(present-dx12-image-gen ,image))

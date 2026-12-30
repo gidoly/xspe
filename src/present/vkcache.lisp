@@ -632,24 +632,30 @@
 
 (defun present-tex-set-unit (u view sampler &optional (image 0))
   "texture unit U of the next draw: VIEW and SAMPLER (PRESENT-TEX-VIEW's, PRESENT-TEX-SAMPLER-MAKE's), sampled by
-   a shader, optionally recording its host IMAGE for held-stage pinning and depth-RT layout selection"
+   a shader, optionally recording its host IMAGE for held-stage pinning, LRU stamping, and depth-RT layout selection"
   (declare (type (unsigned-byte 32) u image) (type (unsigned-byte 64) view sampler))
   (setf (aref (vkc-unit-images *present-vkcache*) u) image)
+  (unless (= image 0)
+    (present-target-touch-image *present* image)
+    (rtcache-touch image))
   (present-vkcache-set-unit u view sampler
     (if (present-target-depth-image-p *present* image)
         (vk-value VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL)
         (vk-value VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL))))
 
 (defun present-vkcache-pin-stage (mask)
-  "Pin all active unit host images in bitmask MASK so a peer stage cannot evict them mid-draw."
+  "Pin all active unit host images in bitmask MASK and refresh any render-target LRU stamps."
   (declare (type (unsigned-byte 32) mask))
-  (let ((imgs (vkc-unit-images *present-vkcache*)))
+  (let ((imgs (vkc-unit-images *present-vkcache*))
+        (p *present*))
     (dotimes (u 32)
       (when (logbitp u mask)
         (let ((im (aref imgs u)))
           (declare (type (unsigned-byte 32) im))
           (unless (= im 0)
-            (texcache-pin-image im))))))
+            (texcache-pin-image im)
+            (present-target-touch-image p im)
+            (rtcache-touch im))))))
   nil)
 
 (defun present-draw-unit-quad (p g x0 y0 w h sx0 sy0 du dv tex-w tex-h unnorm lower-left zpass-on)

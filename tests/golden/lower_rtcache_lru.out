@@ -1,0 +1,14 @@
+ok initial evicted=0
+ok initial evicted-dirty=0
+ok touch hot img 100
+ok hot RT survives, cold slot 1 evicted
+ok evicted incremented to 1
+ok evicted-dirty still 0
+ok hot RT still present
+ok cold slot 1 gone
+ok oldest dirty slot 2 picked
+ok evicted incremented to 2
+ok evicted-dirty incremented to 1
+ok active oldest slot 0 skipped, picks 1
+ok 360-frame sampled-only target lost 0 frames
+ok 360-frame evictions > 0

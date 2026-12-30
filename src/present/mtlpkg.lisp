@@ -30,7 +30,8 @@
     #:present-mtl-compute-program #:present-mtl-program
     #:present-copy-gfx #:present-align #:present-skip #:present-mix #:present-texture-hash
     #:present-sampler-key #:present-surface-mtl-format
-    #:present-target #:present-image-attach #:present-max-images #:present-gpu-open #:present-gpu-close
+    #:present-target #:present-target-touch #:present-target-touch-image #:present-target-active-p #:present-target-check-lost
+    #:present-image-attach #:present-max-images #:present-gpu-open #:present-gpu-close
     #:present-video-mode #:present-fit-rect #:pr-aspect-w #:pr-aspect-h
     #:present-flush
     ;; state accessors
@@ -41,7 +42,8 @@
     #:pr-pass-color #:pr-pass-read #:pr-want-read #:pr-pass-depth #:pr-pass-width #:pr-pass-height
     #:pr-pipeline #:pr-depth-stencil #:pr-sampled #:pr-retired-released #:pr-images-released
     #:pr-target-address #:pr-target-count #:pr-target-format #:pr-target-width #:pr-target-height
-    #:pr-target-image #:pr-pipe-key #:pr-pipe-handle #:pr-pipe-count #:pr-pipe-retired #:pr-pipe-retired-count
+    #:pr-target-image #:pr-target-use #:pr-target-stamp #:pr-target-lost-reads
+    #:pr-pipe-key #:pr-pipe-handle #:pr-pipe-count #:pr-pipe-retired #:pr-pipe-retired-count
     #:pr-frames #:pr-uploads #:pr-draws #:pr-clears #:pr-skipped #:pr-skip-why
     #:pr-dyn-draws #:pr-dyn-emitted #:pr-dyn-skipped
     #:+present-dyn-vp+ #:+present-dyn-sc+ #:+present-dyn-depth+ #:+present-dyn-raster+
@@ -91,6 +93,9 @@
     #:present-tmemo-invalidate #:present-tmemo-lookup #:present-tmemo-store
     #:present-rt-tmemo-invalidate #:present-rt-tmemo-lookup #:present-rt-tmemo-store
     #:rtcache-full-color-clear-p #:rtcache-full-depth-clear-p #:rtcache-evict-covered
+    #:rtc-use #:rtc-use-stamp #:rtc-evicted #:rtc-evicted-dirty
+    #:rtcache-touch-slot #:rtcache-touch #:rtcache-oldest-of
+    #:rtcache-active-clear #:rtcache-active-set #:rtcache-active-p
     #:*rtcache-evict-slots* #:*rtcache-evict-imgs* #:*rtcache-evict-addrs*
     #:present-tkind-lookup #:present-tkind-store
     #:tcx-bumped #:tcx-skipped

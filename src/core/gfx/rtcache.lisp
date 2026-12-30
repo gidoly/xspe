@@ -69,6 +69,13 @@
         :type (simple-array (unsigned-byte 32) (,ht)))
        (img-ht (make-array ,ht :element-type '(unsigned-byte 32) :initial-element ,n)
         :type (simple-array (unsigned-byte 32) (,ht)))
+       (use (make-array ,n :element-type '(unsigned-byte 32) :initial-element 0)
+        :type (simple-array (unsigned-byte 32) (,n)))
+       (active-imgs (make-array 9 :element-type '(unsigned-byte 32) :initial-element 0)
+        :type (simple-array (unsigned-byte 32) (9)))
+       (use-stamp 0 :type (unsigned-byte 32))
+       (evicted 0 :type (unsigned-byte 32))
+       (evicted-dirty 0 :type (unsigned-byte 32))
        (next 0 :type (unsigned-byte 32))
        (occupied 0 :type (unsigned-byte 32)))))
 (define-rtcache-struct)
@@ -372,6 +379,38 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(rtc-unowned-dirty rtcache-set-owned rtcache-clear-all-owned)))
 
+(defun rtcache-active-clear (rc)
+  "Clear the active pass-attachment image set on RC."
+  (declare (type rtcache rc))
+  (dotimes (i 9)
+    (setf (aref (rtc-active-imgs rc) i) 0))
+  nil)
+
+(defun rtcache-active-set (rc idx image)
+  "Record host IMAGE in active pass-attachment slot IDX (0..7 color, 8 depth) of RC."
+  (declare (type rtcache rc) (type (unsigned-byte 32) idx image))
+  (when (< idx 9)
+    (setf (aref (rtc-active-imgs rc) idx) image))
+  nil)
+
+(defun rtcache-active-clear-image (rc image)
+  "Remove host IMAGE from RC's active pass-attachment image set."
+  (declare (type rtcache rc) (type (unsigned-byte 32) image))
+  (unless (= image 0)
+    (dotimes (i 9)
+      (when (= (aref (rtc-active-imgs rc) i) image)
+        (setf (aref (rtc-active-imgs rc) i) 0))))
+  nil)
+
+(defun rtcache-active-p (rc image)
+  "1 when host IMAGE is currently recorded as an active pass attachment in RC, else 0."
+  (declare (type rtcache rc) (type (unsigned-byte 32) image))
+  (when (= image 0) (return-from rtcache-active-p 0))
+  (dotimes (i 9)
+    (when (= (aref (rtc-active-imgs rc) i) image)
+      (return-from rtcache-active-p 1)))
+  0)
+
 (defun rtcache-clear-slot (rc slot)
   "Clear all metadata in render-target cache SLOT."
   (declare (type rtcache rc) (type (unsigned-byte 32) slot))
@@ -379,14 +418,17 @@
         (old-addr (aref (rtc-address rc) slot)))
     (declare (type (unsigned-byte 32) was) (type (unsigned-byte 64) old-addr))
     (unless (= old-addr 0) (rtcache-ht-remove-addr rc slot old-addr))
-    (unless (= was 0) (rtcache-ht-remove-img rc slot was))
+    (unless (= was 0)
+      (rtcache-ht-remove-img rc slot was)
+      (rtcache-active-clear-image rc was))
     (rtcache-dirty-remove rc slot)
     (setf (aref (rtc-address rc) slot) 0 (aref (rtc-width rc) slot) 0 (aref (rtc-height rc) slot) 0
           (aref (rtc-host-fmt rc) slot) 0 (aref (rtc-guest-fmt rc) slot) 0 (aref (rtc-image rc) slot) 0
           (aref (rtc-layout rc) slot) 0 (aref (rtc-pitch rc) slot) 0 (aref (rtc-tile-mode rc) slot) 0
           (aref (rtc-span-bytes rc) slot) 0 (aref (rtc-depth-p rc) slot) 0 (aref (rtc-dirty rc) slot) 0
           (aref (rtc-owned rc) slot) 0
-          (aref (rtc-write-gen rc) slot) 0 (aref (rtc-epoch rc) slot) 0)
+          (aref (rtc-write-gen rc) slot) 0 (aref (rtc-epoch rc) slot) 0
+          (aref (rtc-use rc) slot) 0)
     (when (and (/= was 0) (> (rtc-occupied rc) 0))
       (setf (rtc-occupied rc) (- (rtc-occupied rc) 1))))
   (let ((off (* 4 slot)))
@@ -408,10 +450,14 @@
             (aref iht b) (+rtcache-entries+)))
     (dotimes (i (+rtcache-entries+))
       (setf (aref dp i) (+rtcache-entries+))))
+  (rtcache-active-clear rc)
   (setf (rtc-dirty-count rc) 0
         (rtc-unowned-dirty rc) 0
         (rtc-probe-steps rc) 0
         (rtc-fb-epoch rc) 1
+        (rtc-use-stamp rc) 0
+        (rtc-evicted rc) 0
+        (rtc-evicted-dirty rc) 0
         (rtc-next rc) 0
         (rtc-occupied rc) 0)
   nil)
@@ -480,6 +526,26 @@
     (declare (type (unsigned-byte 32) slot))
     (if (< slot (+rtcache-entries+)) (aref (rtc-host-fmt *rtcache*) slot) 0)))
 
+(defun rtcache-touch-slot (rc slot)
+  "Advance RC's LRU use clock and stamp SLOT as most recently used."
+  (declare (type rtcache rc) (type (unsigned-byte 32) slot))
+  (when (< slot (+rtcache-entries+))
+    (let ((st (wrap 32 (+ (rtc-use-stamp rc) 1))))
+      (declare (type (unsigned-byte 32) st))
+      (setf (rtc-use-stamp rc) st
+            (aref (rtc-use rc) slot) st)))
+  nil)
+
+(defun rtcache-touch (image)
+  "Stamp cached render target IMAGE as recently used -> 1 if found, else 0."
+  (declare (type (unsigned-byte 32) image))
+  (let ((slot (rtcache-slot-of image)))
+    (declare (type (unsigned-byte 32) slot))
+    (when (< slot (+rtcache-entries+))
+      (rtcache-touch-slot *rtcache* slot)
+      (return-from rtcache-touch 1)))
+  0)
+
 (defun rtcache-mark-dirty (image)
   "Mark cached render target IMAGE as GPU-written, increment its write generation, and stamp its monotonic write epoch."
   (declare (type (unsigned-byte 32) image))
@@ -494,6 +560,7 @@
               (aref (rtc-dirty rc) slot) 1
               (aref (rtc-write-gen rc) slot) (+ (aref (rtc-write-gen rc) slot) 1)
               (aref (rtc-epoch rc) slot) ep))
+      (rtcache-touch-slot rc slot)
       (rtcache-dirty-add rc slot)))
   nil)
 
@@ -550,12 +617,31 @@
         (setq b (logand (+ b 1) (+rtcache-ht-mask+))))))
   (+rtcache-entries+))
 
+(defun rtcache-oldest-of (rc)
+  "Return an empty slot in RC if one exists, else the least-recently-used non-active slot by RTC-USE
+   (falling back to the overall LRU slot when every slot is active)."
+  (declare (type rtcache rc))
+  (let ((slot 0) (age 0) (found 0) (fb-slot 0) (fb-age 0) (stamp (rtc-use-stamp rc)))
+    (declare (type (unsigned-byte 32) slot age fb-slot fb-age stamp)
+             (type (unsigned-byte 8) found))
+    (dotimes (i (+rtcache-entries+))
+      (let ((img (aref (rtc-image rc) i)))
+        (declare (type (unsigned-byte 32) img))
+        (when (= img 0)
+          (return-from rtcache-oldest-of i))
+        (let ((a (wrap 32 (- stamp (aref (rtc-use rc) i)))))
+          (declare (type (unsigned-byte 32) a))
+          (when (or (= i 0) (> a fb-age))
+            (setq fb-slot i fb-age a))
+          (when (and (= (rtcache-active-p rc img) 0)
+                     (or (= found 0) (> a age)))
+            (setq slot i age a found 1)))))
+    (if (= found 1) slot fb-slot)))
+
 (defun rtcache-pick-slot (address)
-  "Select slot for ADDRESS: matching address first, else first empty slot, else round-robin eviction."
+  "Select slot for ADDRESS: matching address first, else first empty slot, else least-recently-used eviction."
   (declare (type (unsigned-byte 64) address))
-  (let* ((rc *rtcache*)
-         (slot (rtc-next rc)))
-    (declare (type (unsigned-byte 32) slot))
+  (let ((rc *rtcache*))
     (unless (= address 0)
       (let ((ht (rtc-addr-ht rc))
             (b (rtcache-hash-bucket address)))
@@ -572,9 +658,11 @@
       (dotimes (i (+rtcache-entries+))
         (when (= (aref (rtc-image rc) i) 0)
           (return-from rtcache-pick-slot i))))
-    (unless (= (aref (rtc-image rc) slot) 0)
-      (setf (rtc-next rc) (mod (+ slot 1) (+rtcache-entries+))))
-    slot))
+    (let ((slot (rtcache-oldest-of rc)))
+      (declare (type (unsigned-byte 32) slot))
+      (unless (= (aref (rtc-image rc) slot) 0)
+        (setf (rtc-next rc) (mod (+ (rtc-next rc) 1) (+rtcache-entries+))))
+      slot)))
 
 (defun rtcache-record-of (rc slot image reset-p address width height host-fmt guest-fmt layout pitch tile-mode span-bytes depth-p)
   "Update metadata for render-target cache SLOT of RC and return IMAGE."
@@ -590,36 +678,47 @@
         (aref (rtc-tile-mode rc) slot) tile-mode
         (aref (rtc-span-bytes rc) slot) span-bytes
         (aref (rtc-depth-p rc) slot) depth-p)
-  (when (/= reset-p 0)
-    (let ((was (aref (rtc-image rc) slot))
-          (old-addr (aref (rtc-address rc) slot)))
-      (declare (type (unsigned-byte 32) was) (type (unsigned-byte 64) old-addr))
-      (unless (= old-addr 0) (rtcache-ht-remove-addr rc slot old-addr))
-      (unless (= was 0) (rtcache-ht-remove-img rc slot was))
-      (rtcache-dirty-remove rc slot)
-      (setf (aref (rtc-owned rc) slot) 0)
-      (let ((ep (wrap 64 (+ (rtc-next-epoch rc) 1))))
-        (declare (type (unsigned-byte 64) ep))
-        (when (= ep 0) (setq ep 1))
-        (setf (rtc-next-epoch rc) ep
-              (aref (rtc-address rc) slot) address
-              (aref (rtc-width rc) slot) width
-              (aref (rtc-height rc) slot) height
-              (aref (rtc-host-fmt rc) slot) host-fmt
-              (aref (rtc-image rc) slot) image
-              (aref (rtc-dirty rc) slot) 0
-              (aref (rtc-write-gen rc) slot) 0
-              (aref (rtc-epoch rc) slot) ep))
-      (unless (= address 0) (rtcache-ht-insert (rtc-addr-ht rc) slot address))
-      (unless (= image 0) (rtcache-ht-insert (rtc-img-ht rc) slot image))
-      (cond ((and (= was 0) (/= image 0))
-             (setf (rtc-occupied rc) (+ (rtc-occupied rc) 1)))
-            ((and (/= was 0) (= image 0) (> (rtc-occupied rc) 0))
-             (setf (rtc-occupied rc) (- (rtc-occupied rc) 1)))))
-    (let ((off (* 4 slot)))
-      (declare (type (unsigned-byte 16) off))
-      (rtbox-clear (rtc-load-box rc) off)
-      (rtbox-clear (rtc-dirty-box rc) off)))
+  (if (/= reset-p 0)
+      (progn
+        (let ((was (aref (rtc-image rc) slot))
+              (old-addr (aref (rtc-address rc) slot))
+              (was-dirty (aref (rtc-dirty rc) slot)))
+          (declare (type (unsigned-byte 32) was) (type (unsigned-byte 64) old-addr)
+                   (type (unsigned-byte 8) was-dirty))
+          (when (and (/= was 0) (/= image 0) (/= old-addr address))
+            (setf (rtc-evicted rc) (wrap 32 (+ (rtc-evicted rc) 1)))
+            (when (/= was-dirty 0)
+              (setf (rtc-evicted-dirty rc) (wrap 32 (+ (rtc-evicted-dirty rc) 1)))))
+          (unless (= old-addr 0) (rtcache-ht-remove-addr rc slot old-addr))
+          (unless (= was 0) (rtcache-ht-remove-img rc slot was))
+          (rtcache-dirty-remove rc slot)
+          (setf (aref (rtc-owned rc) slot) 0)
+          (let ((ep (wrap 64 (+ (rtc-next-epoch rc) 1))))
+            (declare (type (unsigned-byte 64) ep))
+            (when (= ep 0) (setq ep 1))
+            (setf (rtc-next-epoch rc) ep
+                  (aref (rtc-address rc) slot) address
+                  (aref (rtc-width rc) slot) width
+                  (aref (rtc-height rc) slot) height
+                  (aref (rtc-host-fmt rc) slot) host-fmt
+                  (aref (rtc-image rc) slot) image
+                  (aref (rtc-dirty rc) slot) 0
+                  (aref (rtc-write-gen rc) slot) 0
+                  (aref (rtc-epoch rc) slot) ep))
+          (if (/= image 0)
+              (rtcache-touch-slot rc slot)
+              (setf (aref (rtc-use rc) slot) 0))
+          (unless (= address 0) (rtcache-ht-insert (rtc-addr-ht rc) slot address))
+          (unless (= image 0) (rtcache-ht-insert (rtc-img-ht rc) slot image))
+          (cond ((and (= was 0) (/= image 0))
+                 (setf (rtc-occupied rc) (+ (rtc-occupied rc) 1)))
+                ((and (/= was 0) (= image 0) (> (rtc-occupied rc) 0))
+                 (setf (rtc-occupied rc) (- (rtc-occupied rc) 1)))))
+        (let ((off (* 4 slot)))
+          (declare (type (unsigned-byte 16) off))
+          (rtbox-clear (rtc-load-box rc) off)
+          (rtbox-clear (rtc-dirty-box rc) off)))
+      (rtcache-touch-slot rc slot))
   image)
 
 (defun rtcache-record (slot image reset-p address width height host-fmt guest-fmt layout pitch tile-mode span-bytes depth-p)
@@ -685,6 +784,7 @@
             (aref (rtc-dirty rc) slot) 1
             (aref (rtc-write-gen rc) slot) (+ (aref (rtc-write-gen rc) slot) 1)
             (aref (rtc-epoch rc) slot) ep)
+      (rtcache-touch-slot rc slot)
       (rtcache-dirty-add rc slot)))
   nil)
 
@@ -945,13 +1045,21 @@
 (defun rtcache-snap-gen (image attached-p &optional (rc *rtcache*))
   "Canonical snapshot cache generation for reading render target IMAGE:
    - ATTACHED-P non-nil (feedback draw): even generation 2*fb-epoch (one capture per texture barrier epoch).
-   - ATTACHED-P nil (non-feedback read): odd generation 2*write-gen + 1 (refreshed on each RT write)."
+   - ATTACHED-P nil (non-feedback read): odd generation 2*write-gen + 1 (refreshed on each RT write).
+   Refreshes IMAGE's LRU use stamp in RC on the same slot lookup."
   (declare (type (unsigned-byte 32) image) (type rtcache rc))
-  (if attached-p
-      (let ((e (ash (rtc-fb-epoch rc) 1)))
-        (declare (type (unsigned-byte 64) e))
-        (if (= e 0) 2 e))
-      (logior 1 (ash (rtcache-write-gen image) 1))))
+  (let ((slot (rtcache-slot-of image)))
+    (declare (type (unsigned-byte 32) slot))
+    (when (< slot (+rtcache-entries+))
+      (rtcache-touch-slot rc slot))
+    (if attached-p
+        (let ((e (ash (rtc-fb-epoch rc) 1)))
+          (declare (type (unsigned-byte 64) e))
+          (if (= e 0) 2 e))
+        (logior 1 (ash (if (< slot (+rtcache-entries+)) (aref (rtc-write-gen rc) slot) 0) 1)))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(rtcache-texture-barrier rtcache-snap-gen) :core))
+  (export '(rtcache-texture-barrier rtcache-snap-gen
+            rtc-use rtc-use-stamp rtc-evicted rtc-evicted-dirty
+            rtcache-touch-slot rtcache-touch rtcache-oldest-of
+            rtcache-active-clear rtcache-active-set rtcache-active-p) :core))

@@ -44,6 +44,7 @@
     #:present-ubo-align #:present-ubo-alloc #:present-nan-preserve
     #:present-sample-image #:present-quad-vertices #:present-init-quad-gfx #:present-draw-texture-quad
     #:present-target-at #:present-color-target-at #:present-depth-target-at #:present-target-at-sized #:present-color-target-image #:present-has-target-image-p
+    #:present-target-touch #:present-target-touch-image #:present-target-active-p #:present-target-check-lost
     #:present-refresh-crop #:present-copy-image-rect #:host-vkp-blit-image-rect #:host-vkp-image-geom #:host-vkp-copy-image-all #:present-show-target
     #:present-invalidate-targets #:present-note-target-writes
     #:+texcache-entries+ #:+texcache-recheck-max-bytes+ #:texcache-evict-lru #:texcache-pin-reset #:texcache-pin-image #:texcache-pinned-p #:texcache-hash #:texcache-set-hash #:texcache-check-serial
@@ -63,8 +64,11 @@
     #:+rtcache-entries+ #:*rtcache* #:rtcache #:rtc-address #:rtc-width #:rtc-height #:rtc-host-fmt
     #:rtc-guest-fmt #:rtc-image #:rtc-layout #:rtc-pitch #:rtc-tile-mode #:rtc-span-bytes
     #:rtc-depth-p #:rtc-dirty #:rtc-write-gen #:rtc-next
+    #:rtc-use #:rtc-use-stamp #:rtc-evicted #:rtc-evicted-dirty
     #:rtcache-clear-slot #:rtcache-reset #:rtcache-slot-of #:rtcache-at #:rtcache-dims
     #:rtcache-host-fmt #:rtcache-write-gen #:rtcache-epoch #:rtcache-dirty-p #:rtcache-occupied-p #:rtcache-mark-dirty
+    #:rtcache-touch-slot #:rtcache-touch #:rtcache-oldest-of
+    #:rtcache-active-clear #:rtcache-active-set #:rtcache-active-p
     #:rtcache-finish-writeback #:rtcache-overlaps-p #:rtcache-find-match #:rtcache-pick-slot
     #:rtcache-record #:rtcache-attached-p #:do-rtcache-overlapping #:rtcache-find-for-cpu
     #:rtcache-full-color-clear-p #:rtcache-full-depth-clear-p #:rtcache-evict-covered
@@ -196,7 +200,7 @@
     #:present-upload-buffer-of #:present-upload-local #:present-upload-room
     #:pr-pass-color #:pr-pass-read #:pr-want-read #:pr-pass-depth #:pr-pass-width #:pr-pass-height #:pr-pipeline #:pr-sampled
     #:pr-target-address #:pr-target-count #:pr-target-next #:pr-target-format #:pr-target-width #:pr-target-height
-    #:pr-target-pitch #:pr-target-new #:pr-target-offset #:pr-target-lost #:present-target-drawn
+    #:pr-target-pitch #:pr-target-new #:pr-target-offset #:pr-target-lost #:pr-target-lost-reads #:present-target-drawn
     #:pr-target-image #:pr-target-use #:pr-target-stamp #:pr-frames #:pr-uploads #:pr-draws #:pr-clears #:pr-skipped #:pr-skip-why
     #:pr-pass-serial #:pr-pass-hits #:pr-kept-valid #:pr-kept-key #:pr-kept-pipeline
     #:pr-cont-taken #:pr-cont-why #:pr-ib-binds #:pr-ib-kept #:pr-ib-why #:pr-zpass-count

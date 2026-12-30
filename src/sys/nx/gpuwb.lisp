@@ -2307,6 +2307,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
            (when (= (present:present-copy-image-rect p *mx-gfx*) 0)
              (return-from mx-try-gpu-blit 0))
            ;; Airtight coherency: mark destination RT dirty/resident and invalidate stale texcache/stage/cbuf/tmemo.
+           (present:rtcache-touch src-img)
            (present:rtcache-mark-dirty dst-img)
            (core:rtcache-mark-dirty-box rc ds dx dy (+ dx dw) (+ dy dh))
            (mx-rt-bloom-note ds dbase dspan)

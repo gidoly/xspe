@@ -24,8 +24,11 @@
     #:+rtcache-entries+ #:*rtcache* #:rtcache #:rtc-address #:rtc-width #:rtc-height #:rtc-host-fmt
     #:rtc-guest-fmt #:rtc-image #:rtc-layout #:rtc-pitch #:rtc-tile-mode #:rtc-span-bytes
     #:rtc-depth-p #:rtc-dirty #:rtc-write-gen #:rtc-load-box #:rtc-dirty-box #:rtc-next
+    #:rtc-use #:rtc-use-stamp #:rtc-evicted #:rtc-evicted-dirty
     #:rtcache-clear-slot #:rtcache-reset-of #:rtcache-reset #:rtcache-slot-of #:rtcache-at #:rtcache-dims
     #:rtcache-host-fmt #:rtcache-write-gen #:rtcache-dirty-p #:rtcache-occupied-p #:rtcache-mark-dirty
+    #:rtcache-touch-slot #:rtcache-touch #:rtcache-oldest-of
+    #:rtcache-active-clear #:rtcache-active-set #:rtcache-active-p
     #:rtcache-finish-writeback #:rtcache-overlaps-p #:rtcache-find-match #:rtcache-pick-slot
     #:rtcache-record-of #:rtcache-record #:rtcache-attached-p #:do-rtcache-overlapping #:rtcache-find-for-cpu
     #:with-rtcache-slot #:rtcache-load-box-empty-p #:rtcache-dirty-box-empty-p

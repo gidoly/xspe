@@ -183,6 +183,7 @@
   (let ((rt (rtcache-at gva)))
     (declare (type u32 rt))
     (when (and (/= rt 0) (not is-3d) (= d 1))
+      (rtcache-touch rt)
       (let* ((tdxf (rtcache-host-fmt rt))
              (depth-p (dx12-depth-format-p tdxf))
              (depth-alias (and depth-p
@@ -240,6 +241,7 @@
                                      (lw (max 1 (ash w (- lv))))
                                      (lh (max 1 (ash h (- lv)))))
                                  (declare (type u32 rtm lw lh))
+                                 (when (/= rtm 0) (rtcache-touch rtm))
                                  (when (and (/= rtm 0) (= (rtcache-host-fmt rtm) tdxf))
                                    (multiple-value-bind (mw mh) (rtcache-dims rtm)
                                      (declare (type u32 mw mh))

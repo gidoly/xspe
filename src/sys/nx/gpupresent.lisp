@@ -1372,6 +1372,7 @@
     (multiple-value-bind (rhit rsrv rsmp rimg) (present:present-rt-tmemo-lookup handle mtag mframe)
       (declare (type (unsigned-byte 8) rhit) (type (unsigned-byte 64) rsrv rsmp) (type (unsigned-byte 32) rimg))
       (when (= rhit 1)
+        (present:rtcache-touch rimg)
         (present:texcache-pin-image rimg)
         (present:present-unit-bind u (ldb (byte 32 0) rsrv) (ldb (byte 32 0) rsmp))
         (return-from mx-dx12-unit 0)))

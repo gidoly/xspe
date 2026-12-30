@@ -137,6 +137,8 @@
     #:present-target #:present-target-shared #:present-target-export-handle #:present-target-import-handle
     #:present-handle-close
     #:present-target-free #:present-target-handle #:present-target-view #:present-target-use
+    #:present-target-touch #:present-target-touch-image #:present-target-active-p #:present-target-check-lost
+    #:pr-target-lost-reads
     #:present-clear #:present-clear-images #:present-clear-masked #:present-pass #:present-pass-targets #:present-pass-views #:present-pipeline #:present-draw #:present-draw-call #:present-stage-inputs #:present-bind-constants #:present-bind-gs-constants
     #:present-units-reset #:present-srvs-drop #:present-srv #:present-sampler #:present-stencil-srv-format
     #:present-unit-bind #:present-units-unbind #:*present-units* #:pu-unit-mask
@@ -197,8 +199,11 @@
     #:+rtcache-entries+ #:*rtcache* #:rtcache #:rtc-address #:rtc-width #:rtc-height #:rtc-host-fmt
     #:rtc-guest-fmt #:rtc-image #:rtc-layout #:rtc-pitch #:rtc-tile-mode #:rtc-span-bytes
     #:rtc-depth-p #:rtc-dirty #:rtc-write-gen #:rtc-next
+    #:rtc-use #:rtc-use-stamp #:rtc-evicted #:rtc-evicted-dirty
     #:rtcache-clear-slot #:rtcache-reset #:rtcache-slot-of #:rtcache-at #:rtcache-dims
     #:rtcache-host-fmt #:rtcache-write-gen #:rtcache-epoch #:rtcache-dirty-p #:rtcache-occupied-p #:rtcache-mark-dirty #:rtcache-finish-writeback #:rtcache-overlaps-p
+    #:rtcache-touch-slot #:rtcache-touch #:rtcache-oldest-of
+    #:rtcache-active-clear #:rtcache-active-set #:rtcache-active-p
     #:rtcache-find-match #:rtcache-pick-slot #:rtcache-record #:rtcache-attached-p
     #:rtcache-full-color-clear-p #:rtcache-full-depth-clear-p #:rtcache-evict-covered
     #:*rtcache-evict-slots* #:*rtcache-evict-imgs* #:*rtcache-evict-addrs*

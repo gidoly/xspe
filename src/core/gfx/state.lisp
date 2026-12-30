@@ -33,6 +33,8 @@
     (return-from texrefusal-record 1))
   0)
 
+(defconstant +present-target-lost-cap+ 16)
+
 (defmacro present-targets ()
   (getf (core:find-model 'core::build nil) :rt-targets 128))
 (defmacro present-target-ht-cap ()
@@ -111,6 +113,12 @@
      (target-next 0 :type u32)            ; moves when a target gives way to another: what was resolved for a pass has it in its key
      (target-made 0 :type u32) (target-evicted 0 :type u32)  ; targets stored in all, and those another replaced
      (target-lost 0 :type u32)            ; ... of those, drawn and never written back (PRESENT-TARGET-DRAWN's machines)
+     (target-lost-addrs (make-array #.+present-target-lost-cap+ :element-type '(unsigned-byte 64) :initial-element 0)
+      :type (simple-array (unsigned-byte 64) (#.+present-target-lost-cap+)))
+     (target-lost-said (make-array #.+present-target-lost-cap+ :element-type '(unsigned-byte 8) :initial-element 0)
+      :type (simple-array (unsigned-byte 8) (#.+present-target-lost-cap+)))
+     (target-lost-n 0 :type u8)
+     (target-lost-reads 0 :type u32)      ; reads of an address whose target gave way unsaved
      (target-forgotten 0 :type u32) (target-relayered 0 :type u32)  ; ... forgotten, and made again with more layers
      (target-last ,rt-cap :type u32)          ; MRU slot hint (present-targets = none)
      (target-probe-steps 0 :type u64)         ; cumulative HT probe iterations across target lookups

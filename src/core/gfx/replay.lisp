@@ -286,6 +286,8 @@
                    (present-replay-target-at-for p address want-depth (gfx-ref g texture u width)
                                                 (gfx-ref g texture u height) bytes))))
     (declare (type u64 address) (type u32 bytes slot))
+    (when (and (= slot 0) (/= (gfx-ref g texture u enable) 0) (/= bytes 0) (/= address 0))
+      (present-target-check-lost p address))
     (if (or (= slot 0) (= (present-replay-target-current-p address) 0)) 0 slot)))
 
 (defun present-replay-depth-target-at-p (p address want-w want-h)

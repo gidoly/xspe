@@ -1,0 +1,88 @@
+;;;; rtcache_lru.lisp - verify rtcache LRU eviction, sampling touch, and eviction counters in ctil-lowered C (#3977).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :core)
+
+(defun check-u32 (label got want)
+  (declare (type u32 got want))
+  (if (= got want)
+      (progn (host-write-string "ok ") (host-write-string label) (host-newline))
+      (progn (host-write-string "FAIL ") (host-write-string label)
+             (host-write-string " got=") (host-write-udec got)
+             (host-write-string " want=") (host-write-udec want) (host-newline)
+             (host-exit-status 1)))
+  nil)
+
+(define-entry main "main" ()
+  (rtcache-reset)
+  (let ((cap (+rtcache-entries+)))
+    (declare (type u32 cap))
+    ;; Fill all slots 0..cap-1 in order: slot 0 is oldest, slot 1 is second oldest.
+    (dotimes (i cap)
+      (let ((addr (+ #x100000 (* (the u64 i) #x10000)))
+            (img (+ 100 i)))
+        (declare (type u64 addr) (type u32 img))
+        (rtcache-record i img 1 addr 64 64 1 1 0 256 0 16384 0)))
+    (check-u32 "initial evicted=0" (rtc-evicted *rtcache*) 0)
+    (check-u32 "initial evicted-dirty=0" (rtc-evicted-dirty *rtcache*) 0)
+
+    ;; Touch slot 0 (hot RT, e.g. sampled) -> slot 1 must now be evicted, NOT slot 0!
+    (check-u32 "touch hot img 100" (rtcache-touch 100) 1)
+    (let ((pick (rtcache-pick-slot #x80000000)))
+      (declare (type u32 pick))
+      (check-u32 "hot RT survives, cold slot 1 evicted" pick 1)
+      (rtcache-record pick 9000 1 #x80000000 64 64 1 1 0 256 0 16384 0))
+    (check-u32 "evicted incremented to 1" (rtc-evicted *rtcache*) 1)
+    (check-u32 "evicted-dirty still 0" (rtc-evicted-dirty *rtcache*) 0)
+    (check-u32 "hot RT still present" (rtcache-at #x100000) 100)
+    (check-u32 "cold slot 1 gone" (rtcache-at #x110000) 0)
+
+    ;; Next oldest is slot 2: mark slot 2 dirty, then touch all other slots so slot 2 is oldest again.
+    (rtcache-mark-dirty 102)
+    (dotimes (i cap)
+      (unless (= i 2)
+        (rtcache-touch-slot *rtcache* i)))
+    (let ((pick2 (rtcache-pick-slot #x80010000)))
+      (declare (type u32 pick2))
+      (check-u32 "oldest dirty slot 2 picked" pick2 2)
+      (rtcache-record pick2 9001 1 #x80010000 64 64 1 1 0 256 0 16384 0))
+    (check-u32 "evicted incremented to 2" (rtc-evicted *rtcache*) 2)
+    (check-u32 "evicted-dirty incremented to 1" (rtc-evicted-dirty *rtcache*) 1)
+
+    ;; Active-RT protection: after touching i!=2 in order 0..cap-1, slot 0 is oldest and slot 1 is next.
+    ;; Marking slot 0 active must skip it and pick slot 1.
+    (rtcache-active-clear *rtcache*)
+    (rtcache-active-set *rtcache* 0 (aref (rtc-image *rtcache*) 0))
+    (check-u32 "active oldest slot 0 skipped, picks 1" (rtcache-oldest-of *rtcache*) 1)
+    (rtcache-active-clear *rtcache*)
+
+    ;; 360-frame sampling-only survival test: target #x10000000 is drawn ONCE, then only sampled
+    ;; (rtcache-touch) while 18 other targets per frame cycle across (+ cap 128) addresses.
+    (rtcache-reset)
+    (let ((s0 (rtcache-pick-slot #x10000000))
+          (pool (+ cap 128))
+          (turn 0)
+          (next-img 20000)
+          (gone 0))
+      (declare (type u32 s0 pool turn next-img gone))
+      (rtcache-record s0 19999 1 #x10000000 1280 720 1 1 0 5120 0 3686400 0)
+      (dotimes (f 360)
+        (dotimes (k 18)
+          (let* ((a (+ #x20000000 (* (the u64 turn) #x10000)))
+                 (hit (rtcache-find-match a 256 256 1)))
+            (declare (type u64 a) (type u32 hit))
+            (if (< hit cap)
+                (rtcache-record hit (aref (rtc-image *rtcache*) hit) 0 a 256 256 1 1 0 1024 0 262144 0)
+                (let ((sl (rtcache-pick-slot a)))
+                  (declare (type u32 sl))
+                  (rtcache-record sl next-img 1 a 256 256 1 1 0 1024 0 262144 0)
+                  (setq next-img (+ next-img 1)))))
+          (setq turn (mod (+ turn 1) pool)))
+        (let ((img (rtcache-at #x10000000)))
+          (declare (type u32 img))
+          (if (= img 0)
+              (setq gone (+ gone 1))
+              (rtcache-touch img))))
+      (check-u32 "360-frame sampled-only target lost 0 frames" gone 0)
+      (check-u32 "360-frame evictions > 0" (if (> (rtc-evicted *rtcache*) 0) 1 0) 1)))
+  0)

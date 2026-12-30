@@ -111,6 +111,8 @@ xspe_eval_test(present_texcache_dirty_band ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK}
 xspe_eval_test(present_vk_dirty_band ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_dirty_band.lisp)
 # rtcache-occupied-p counter transitions and do-rtcache-overlapping empty fast path lowered to C
 xspe_lower_test(rtcache_occupied ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_RTCACHE} ${present_t}/rtcache_occupied.lisp)
+# rtcache LRU eviction, sampling touch, and eviction counters lowered to C (#3977)
+xspe_lower_test(rtcache_lru ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_RTCACHE} ${present_t}/rtcache_lru.lisp)
 # present-paged-put-wmem contiguous page coalescing and unmapped hole zeroing (vkcache.lisp)
 xspe_eval_test(present_paged_wmem ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/paged_wmem.lisp)
 # pdraw.lisp topology/restart/divisor handling, bounds checks, and frame.lisp upload headroom auto-flush
@@ -227,6 +229,8 @@ if(present_rsx)
     xspe_eval_test(present_cache ${present_lisp_pinned} ${present_t}/cache.lisp)
     # the table of render targets when it is full: the one used longest ago gives way (targetlru.lisp)
     xspe_eval_test(present_targetlru ${present_lisp_pinned} ${present_t}/targetlru.lisp)
+    # sampling-only LRU survival, active-RT protection, and lost-read reporting (#3977)
+    xspe_eval_test(present_targetlru_sample ${present_lisp_pinned} ${present_t}/targetlru_sample.lisp)
     # RSX vertex program serial hash & unit-mask cache: hits on unchanged serial, invalidates on upload/start/state-load
     xspe_eval_test(present_vpcache ${present_lisp_pinned} ${present_t}/vpcache.lisp)
     # RSX samplers stay normalised in Vulkan even on unnormalised textures (SPIR-V divides by size)
