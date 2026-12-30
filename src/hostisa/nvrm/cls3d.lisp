@@ -147,6 +147,28 @@ integer; or a u32 form, of which the field takes its low bits."
   "Emit SENDS from #xB197 alone (Pascal's table, for Pascal-only methods such as SET_PROGRAM_REGION and SET_PIPELINE_PROGRAM) -> bytes."
   (nvrm-3d-emit-expand #'nvrm-3d-b197-index 'nvrm-3d-b197-word set32 arg-off sends))
 
+(defmacro nvrm-3d-b197-rt-emit (head word rt va-hi va-lo width height fmt mem)
+  "Emit #xB197 SET_COLOR_TARGET_{A..LAYER} + SET_COLOR_COMPRESSION for runtime RT (0..7) via HEAD/WORD."
+  (let* ((base-a (nvrm-3d-b197-index '(set-color-target-a 0)))
+         (stride-a (- (nvrm-3d-b197-index '(set-color-target-a 1)) base-a))
+         (base-cc (nvrm-3d-b197-index '(set-color-compression 0)))
+         (stride-cc (- (nvrm-3d-b197-index '(set-color-compression 1)) base-cc)))
+    (unless (and (= (nvrm-3d-b197-index '(set-color-target-b 0)) (+ base-a 1))
+                 (= (nvrm-3d-b197-index '(set-color-target-width 0)) (+ base-a 2))
+                 (= (nvrm-3d-b197-index '(set-color-target-height 0)) (+ base-a 3))
+                 (= (nvrm-3d-b197-index '(set-color-target-format 0)) (+ base-a 4))
+                 (= (nvrm-3d-b197-index '(set-color-target-memory 0)) (+ base-a 5))
+                 (= (nvrm-3d-b197-index '(set-color-target-third-dimension 0)) (+ base-a 6))
+                 (= (nvrm-3d-b197-index '(set-color-target-array-pitch 0)) (+ base-a 7))
+                 (= (nvrm-3d-b197-index '(set-color-target-layer 0)) (+ base-a 8)))
+      (error "nvrm: #xB197 SET_COLOR_TARGET_* methods are not consecutive"))
+    `(progn
+       (,head (+ ,base-a (* ,stride-a ,rt)) 9)
+       (,word ,va-hi) (,word ,va-lo) (,word ,width) (,word ,height)
+       (,word ,fmt) (,word ,mem) (,word 1) (,word 0) (,word 0)
+       (,head (+ ,base-cc (* ,stride-cc ,rt)) 1)
+       (,word ,(nvrm-3d-b197-word set-color-compression (enable :false))))))
+
 (defmacro nvrm-3d-state-known-p (group gfx n)
   "1 when #xB197 (same state words as #xC797) can express GROUP of GFX for N targets, else 0."
   `(dev.gpu.nvgpu::mx-state-known-p ,group (:host #xB197) ,gfx ,n))
