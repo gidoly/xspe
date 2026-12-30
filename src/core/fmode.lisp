@@ -140,7 +140,20 @@
           (t nil))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(float-mode-ftz-daz-field float-mode-host-ftz-word) :core))
+  (export '(float-mode-ftz-daz-field float-mode-dn-bit float-mode-host-ftz-word) :core))
+
+(defun float-mode-dn-bit (isa &optional name)
+  "When ISA's DEFFLOAT-MODE declares :control (slot ...) and :dn (pos) (or :dn (field pos))
+   as a single control bit POS of SLOT, return (values slot pos); else (values nil nil)."
+  (let* ((m (float-mode isa name))
+         (ctrl (getf m :control))
+         (dn (getf m :dn))
+         (pos (cond ((and (consp dn) (= (length dn) 1) (integerp (first dn))) (first dn))
+                    ((and (consp dn) (= (length dn) 2) (symbolp (first dn)) (integerp (second dn))) (second dn))
+                    (t nil))))
+    (if (and (consp ctrl) (symbolp (car ctrl)) (integerp pos) (>= pos 0))
+        (values (car ctrl) pos)
+        (values nil nil))))
 
 (defun float-mode-ftz-daz-field (isa &optional name)
   "When ISA's DEFFLOAT-MODE declares :control (slot ...), :daz (pos), and :ftz (pos) on the same single

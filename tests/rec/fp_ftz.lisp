@@ -5,9 +5,6 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 (in-package :rec)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (use-package :isa.a64 :rec))
-
 ;;; ---- Hand-built A64 vector FP plans with FPCR seeds (zero plan search) -------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -27,18 +24,17 @@
                (arity (length (getf tile :okinds)))
                (args (loop repeat arity collect '(:leaf (:rf isel::vreg isa.a64::rn))))
                (plan (apply #'ftz-op op args)))
-          (multiple-value-bind (bit word) (seeded-dyn-ftz-info 'a64 a64-grp (one-write plan))
+          (multiple-value-bind (bit word) (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp (one-write plan))
             (unless (and (= bit #x01000000) (= word #x9FC0))
               (error "fp_ftz: expected dynamic FTZ accepted for ~S, got bit=#x~X word=#x~X" op bit word)))))
-      ;; Bitwise, minmax, and FP compare plans must be REJECTED
+      ;; Bitwise and minmax plans must be REJECTED
       (dolist (op '(isa.x86::andps.xmm.xmm/m128 isa.x86::xorps.xmm.xmm/m128
-                    isa.x86::maxps.xmm.xmm/m128 isa.x86::minps.xmm.xmm/m128
-                    isa.x86::cmpps.xmm.xmm/m128.imm8))
+                    isa.x86::maxps.xmm.xmm/m128 isa.x86::minps.xmm.xmm/m128))
         (let* ((tile (or (isel::x86-tile-of op) (error "fp_ftz: missing x86 tile ~S" op)))
                (arity (length (getf tile :okinds)))
                (args (loop repeat arity collect '(:leaf (:rf isel::vreg isa.a64::rn))))
                (plan (apply #'ftz-op op args)))
-          (multiple-value-bind (bit word) (seeded-dyn-ftz-info 'a64 a64-grp (one-write plan))
+          (multiple-value-bind (bit word) (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp (one-write plan))
             (unless (and (= bit 0) (= word 0))
               (error "fp_ftz: expected dynamic FTZ REJECTED for ~S, got bit=#x~X word=#x~X" op bit word)))))
       ;; (:trap) target writes and (:fpflags ...) synthetic ops must be REJECTED
@@ -50,10 +46,10 @@
              (fpflags-plan '(:op (:fpflags isa.x86::addps.xmm.xmm/m128) :v128 (:v128 :v128)
                                  (:leaf (:rf isel::vreg isa.a64::rn))
                                  (:leaf (:rf isel::vreg isa.a64::rm)))))
-        (multiple-value-bind (bit word) (seeded-dyn-ftz-info 'a64 a64-grp trap-writes)
+        (multiple-value-bind (bit word) (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp trap-writes)
           (unless (and (= bit 0) (= word 0))
             (error "fp_ftz: expected (:trap) write REJECTED, got bit=#x~X word=#x~X" bit word)))
-        (multiple-value-bind (bit word) (seeded-dyn-ftz-info 'a64 a64-grp (one-write fpflags-plan))
+        (multiple-value-bind (bit word) (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp (one-write fpflags-plan))
           (unless (and (= bit 0) (= word 0))
             (error "fp_ftz: expected (:fpflags ...) op REJECTED, got bit=#x~X word=#x~X" bit word))))
       ;; Mixed FP + bitwise OR (e.g. FCVTXN round-to-odd / FMLA NaN repair) must be REJECTED
@@ -62,7 +58,7 @@
                                    '(:leaf (:rf isel::vreg isa.a64::rn))
                                    '(:leaf (:rf isel::vreg isa.a64::rm)))
                            '(:leaf (:rf isel::vreg isa.a64::rn)))))
-        (multiple-value-bind (bit word) (seeded-dyn-ftz-info 'a64 a64-grp (one-write mixed))
+        (multiple-value-bind (bit word) (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp (one-write mixed))
           (unless (and (= bit 0) (= word 0))
             (error "fp_ftz: expected dynamic FTZ REJECTED for mixed FP+bitwise plan, got bit=#x~X" bit))))
       ;; MLE/LLE gating: when build mode is not :hle (ftz-tininess disabled), before-vs-after mismatch must refuse
@@ -74,7 +70,7 @@
         (unwind-protect
             (progn
               (setf (getf bm :mode) :mle)
-              (multiple-value-bind (bit word) (seeded-dyn-ftz-info 'a64 a64-grp (one-write plan))
+              (multiple-value-bind (bit word) (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp (one-write plan))
                 (unless (and (= bit 0) (= word 0))
                   (error "fp_ftz: expected dynamic FTZ refused without ftz-tininess weakening, got bit=#x~X" bit))))
           (setf (getf bm :mode) saved-mode)))
@@ -164,20 +160,23 @@
     (if (and (= rne #x3F800001) (= sub #x00600000)) 1 0)))
 
 (define-entry ftz-test-step "ftz_test_step" (cpu insn)
-  (declare (type a64 cpu) (type u32 insn))
+  (declare (type isa.a64::a64 cpu) (type u32 insn))
   (setq *interp-calls* (+ *interp-calls* 1))
   (when (= (c-host-is-reset-p) 1)
     (setq *interp-saw-reset* (+ *interp-saw-reset* 1)))
   (let ((rd (ldb (byte 5 0) insn)))
     (declare (type u32 rd))
-    (setf (aref (a64-v cpu) rd) #xDEADBEEFCAFEBABE1122334455667788))
+    (setf (aref (isa.a64::a64-v cpu) rd) #xDEADBEEFCAFEBABE1122334455667788))
   0)
 
 (defun rec-step-address (insn)
   (declare (type u32 insn) (ignore insn))
   (entry-address ftz-test-step))
 
-(define-rec-emitters :a64 :isa a64 :prefix rec :decode a64-decode :plans *ftz-plans* :step (rec-step-address insn))
+(define-rec-emitters :a64 :isa isa.a64::a64 :prefix rec :decode isa.a64::a64-decode :plans *ftz-plans* :step (rec-step-address insn))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (use-package :isa.a64 :rec))
 
 ;;; ---- Helpers: byte scanner, block compiler, native runner --------------------------------------
 

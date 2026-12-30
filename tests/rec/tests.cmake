@@ -1311,6 +1311,20 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         ${PROJECT_SOURCE_DIR}/src/rec/gen.lisp ${PROJECT_SOURCE_DIR}/src/rec/merge.lisp
         ${PROJECT_SOURCE_DIR}/src/rec/genx86.lisp
         ${PROJECT_SOURCE_DIR}/src/rec/guest.lisp ${CMAKE_CURRENT_LIST_DIR}/fp_ftz.lisp)
+
+    set(rec_fp_ftz_dn_fcmp_regmap)
+    xspe_rec_auto_regmap(rec_fp_ftz_dn_fcmp_regmap "${rec_auto_gen}" a64 x86)
+    xspe_lower_run(rec_fp_ftz_dn_fcmp rec_fp_ftz_dn_fcmp NO_ECL
+        ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/a64hle.lisp ${XSPE_A64_EL0} ${XSPE_X86_BUILD}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+        ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/regmap.lisp ${rec_fp_ftz_dn_fcmp_regmap}
+        ${PROJECT_SOURCE_DIR}/src/rec/hosts.lisp ${PROJECT_SOURCE_DIR}/src/rec/emit.lisp
+        ${PROJECT_SOURCE_DIR}/src/rec/emitcore.lisp
+        ${PROJECT_SOURCE_DIR}/src/isa/x86/shortwords.lisp ${PROJECT_SOURCE_DIR}/src/rec/emitx86.lisp
+        ${PROJECT_SOURCE_DIR}/src/rec/vec.lisp ${PROJECT_SOURCE_DIR}/src/rec/space.lisp
+        ${PROJECT_SOURCE_DIR}/src/rec/gen.lisp ${PROJECT_SOURCE_DIR}/src/rec/merge.lisp
+        ${PROJECT_SOURCE_DIR}/src/rec/genx86.lisp
+        ${PROJECT_SOURCE_DIR}/src/rec/guest.lisp ${CMAKE_CURRENT_LIST_DIR}/fp_ftz_dn_fcmp.lisp)
 endif()
 
 if(NOT "ppc" IN_LIST XSPE_GUESTS)
