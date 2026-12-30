@@ -837,7 +837,7 @@
                     (setf (aref tu i) (logand (+ (* i 11) 13) #xFF)
                           (aref tv i) (logand (+ (* i 17) 23) #xFF)))
                   (let ((ok-a (os.horizon.service::nvdec-write-pic
-                               mh (+ iova-b2 #x8000) (+ iova-b2 #x9000) 64 64 0 12 4))
+                               mh (+ iova-b2 #x8000) (+ iova-b2 #x9000) 64 64 0 12 4 0))
                         (mm-a 0))
                     (dotimes (y 4)
                       (dotimes (x 12)
@@ -859,7 +859,7 @@
                       (setf (aref tu i) (logand (+ (* i 29) 4) #xFF)
                             (aref tv i) (logand (+ (* i 31) 6) #xFF)))
                     (let ((ok-b (os.horizon.service::nvdec-write-pic
-                                 mh (+ iova-b2 #xA000) (+ iova-b2 #xC000) 64 64 1 10 4))
+                                 mh (+ iova-b2 #xA000) (+ iova-b2 #xC000) 64 64 1 10 4 0))
                           (mm-b 0))
                       (dotimes (y 4)
                         (dotimes (x 10)
