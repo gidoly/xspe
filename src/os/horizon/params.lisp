@@ -24,10 +24,11 @@
 ;;;; at the least. The regions stay where they are, the windows above lie as
 ;;;; far below the space's end as in one of 39 bits, and the program is told
 ;;;; that end (the ASLR region's size, QueryMemory), as [SCARLETNX]'s
-;;;; src/nx/memory/mem.c does with the largest space that its host gives. An
-;;;; A64 block takes an address to 39 bits (DEFMEM :space 39): one past the
-;;;; smaller space, which no answer of the kernel gives, is not caught and
-;;;; can be the kit's own memory (issue #4297).
+;;;; src/nx/memory/mem.c does with the largest space that its host gives.
+;;;; Both the interpreter (wmem_at) and recompiled blocks
+;;;; (define-rec-wide-space) mask guest addresses to :guest-space-bits so a
+;;;; wild address past the smaller space wraps inside it and cannot reach
+;;;; the kit's own memory.
 
 (in-package :os.horizon)
 

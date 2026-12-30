@@ -1,0 +1,8 @@
+a64space37: wild-load PASS
+a64space37: wild-store PASS
+a64space37: disp-wrap-load PASS
+a64space37: disp-wrap-store PASS
+a64space37: wild-vec128 PASS
+a64space37: neg-disp-wrap PASS
+a64space37: scaled-index PASS
+a64space37: ldp-stp-wb-wrap PASS

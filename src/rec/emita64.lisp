@@ -1367,18 +1367,33 @@
              (a64-access (ash width -3) load r +a64-ip0+ addr :context)))
        nil))
 
-  (defun rec-space-wide-access-forms (bits &optional fastmem)
-    "wide space access of BITS address bits"
+  (defun rec-space-wide-access-forms (bits &optional fastmem mask-bits)
+    "wide space access of BITS address bits (masked to MASK-BITS when the build narrows it)"
     `(defun rec-a64-space (load width r addr &optional (disp 0))
        (declare (type u8 load width r addr) (type (signed-byte 64) disp) (ignorable disp))
-       (if (= width 128)
-           (rec-a64 (if (= load 1)
-                        (a64w ldr-v-q-reg :size 0 :rt r :rn (rec-reg :membase) :rm addr :option 3 :s 0)
-                        (a64w str-v-q-reg :size 0 :rt r :rn (rec-reg :membase) :rm addr :option 3 :s 0)))
-           ,(cond (fastmem '(progn (rec-a64 (a64w add-addsub-shift-64 :rd +a64-ip0+ :rn (rec-reg :membase) :rm addr :shift 0 :imm6 0))
-                                   (rec-a64-base-mem (ash width -3) load r +a64-ip0+ disp)))
-                  ((= bits 64) '(rec-a64-base-mem (ash width -3) load r addr disp))
-                  (t '(a64-access (ash width -3) load r (rec-reg :membase) addr :context))))
+       ,(if mask-bits
+            `(progn
+               (if (= disp 0)
+                   (rec-a64 (a64w ubfm-64 :rd +a64-ip0+ :rn addr :n 1 :immr 0 :imms ,(1- mask-bits)))
+                   (progn
+                     (rec-mov-imm +a64-ip0+ (wrap 64 disp))
+                     (rec-a64 (a64w add-addsub-shift-64 :rd +a64-ip0+ :rn addr :rm +a64-ip0+ :shift 0 :imm6 0))
+                     (rec-a64 (a64w ubfm-64 :rd +a64-ip0+ :rn +a64-ip0+ :n 1 :immr 0 :imms ,(1- mask-bits)))))
+               (if (= width 128)
+                   (rec-a64 (if (= load 1)
+                                (a64w ldr-v-q-reg :size 0 :rt r :rn (rec-reg :membase) :rm +a64-ip0+ :option 3 :s 0)
+                                (a64w str-v-q-reg :size 0 :rt r :rn (rec-reg :membase) :rm +a64-ip0+ :option 3 :s 0)))
+                   (progn
+                     (rec-a64 (a64w add-addsub-shift-64 :rd +a64-ip0+ :rn (rec-reg :membase) :rm +a64-ip0+ :shift 0 :imm6 0))
+                     (rec-a64-base-mem (ash width -3) load r +a64-ip0+ 0))))
+            `(if (= width 128)
+                 (rec-a64 (if (= load 1)
+                              (a64w ldr-v-q-reg :size 0 :rt r :rn (rec-reg :membase) :rm addr :option 3 :s 0)
+                              (a64w str-v-q-reg :size 0 :rt r :rn (rec-reg :membase) :rm addr :option 3 :s 0)))
+                 ,(cond (fastmem '(progn (rec-a64 (a64w add-addsub-shift-64 :rd +a64-ip0+ :rn (rec-reg :membase) :rm addr :shift 0 :imm6 0))
+                                         (rec-a64-base-mem (ash width -3) load r +a64-ip0+ disp)))
+                        ((= bits 64) '(rec-a64-base-mem (ash width -3) load r addr disp))
+                        (t '(a64-access (ash width -3) load r (rec-reg :membase) addr :context)))))
        nil))
 
   (defun rec-space-cold-prelude-forms () nil)

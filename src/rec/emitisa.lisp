@@ -363,7 +363,7 @@
         (rec-isa-base-mem sz load r addr 0)))
   nil)
 
-(define-rec-simple-wide-space rec-isa-space rec-isa-mem)
+(define-rec-simple-wide-space rec-isa-space rec-isa-mem :narrow-fn isa-narrow :ip1 +isa-ip1+)
 
 ;;; ---- branches and DEFABI-RELOCS derived patcher -----------------------------------------------------
 

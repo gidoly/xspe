@@ -76,9 +76,9 @@ A native build on a host of that kind (some ARM64 Linux kernels) does the same, 
 elsewhere `auto` keeps the console's 39 bits. A kit whose host refuses its space stops with the bits it asked for and
 the most that the host gives. The choice is `cmake/guestspace.cmake`. *(Not run on a phone yet.)*
 
-A smaller space protects the kit less. A guest block takes an address to 39 bits, so with 39 every access stays in the
-space. With fewer, a wild address of the program can reach the kit's own memory, which the host may put right behind the
-space, and write there (issue #4297).
+With a smaller space, both the interpreter (`wmem_at`) and recompiled blocks (`define-rec-wide-space`) mask guest
+addresses to `:guest-space-bits`, so a wild address of the program wraps inside the reserved space and cannot reach the
+kit's own memory.
 
 ## The device's CPU facts
 

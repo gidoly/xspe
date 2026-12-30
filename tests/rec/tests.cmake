@@ -932,6 +932,27 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
     set_tests_properties(rec_fastmem_fault PROPERTIES LABELS golden ${xspe_rec_props})
     set_property(GLOBAL PROPERTY xspe_input_rec_fastmem_fault "${rec_fastmem_lisp};${CMAKE_CURRENT_LIST_DIR}/fastmem.lisp")
     xspe_ctil_opts(TESTS rec_fastmem_fault OPTS --workers ${xspe_rec_workers})
+    # Narrower guest address space (:guest-space-bits 37) masking in recompiled blocks (A64 :hle -> x86-64):
+    # wild loads/stores past 2^37, displacement wraparound across 2^37, and 128-bit vector accesses
+    set(rec_a64space_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/a64space37.lisp ${XSPE_A64_EL0}
+        ${CMAKE_CURRENT_LIST_DIR}/a64hz.lisp ${XSPE_X86_V4}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86}
+        ${CMAKE_CURRENT_LIST_DIR}/a64names.lisp ${CMAKE_CURRENT_LIST_DIR}/a64plans.lisp)
+    foreach(f package regmap)
+        list(APPEND rec_a64space_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_auto_regmap(rec_a64space_lisp "${rec_auto_gen}" a64 x86)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space gen merge genx86 block lcode guest devirt idiom emitidiom place discover a64)
+        list(APPEND rec_a64space_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    add_test(NAME rec_a64space
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_a64space.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_a64space_lisp};${CMAKE_CURRENT_LIST_DIR}/a64space.lisp" -DNAME=rec_a64space
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_a64space.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_a64space PROPERTIES LABELS golden ${xspe_rec_props})
+    set_property(GLOBAL PROPERTY xspe_input_rec_a64space "${rec_a64space_lisp};${CMAKE_CURRENT_LIST_DIR}/a64space.lisp")
+    xspe_ctil_opts(TESTS rec_a64space OPTS --workers ${xspe_rec_workers})
     # declarative multi-guest CPU micro-benchmark (cpubench.lisp) on A64 -> x86-64:
     # fast smoke CTest verifies bit-exact parity across all 5 synthesized workloads;
     # rec_cpubench_a64 target runs warm/cold timing + in-process PMU counters + optional CSV append

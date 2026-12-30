@@ -933,18 +933,32 @@
          ,(inst epilogue)
          nil))))
 
-(defmacro define-rec-simple-wide-space (space-fn mem-fn)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-wide-space-mask-bits (space)
+    "when the build narrows the guest's wide address space below SPACE (:guest-space-bits,
+     cmake/guestspace.cmake), return that bit count so recompiled blocks mask into the
+     reserved wide space; else nil"
+    (let ((gb (build-value :guest-space-bits nil)))
+      (and (integerp gb) (integerp space) (< 0 gb space) gb))))
+
+(defmacro define-rec-simple-wide-space (space-fn mem-fn &key narrow-fn ip1)
   "define DEFINE-REC-WIDE-SPACE for scalar hosts without a declared-space write hook"
   `(defmacro define-rec-wide-space (state)
      "STATE's memory, the wide space, for recompiled code (DEFMEM :space with no :slot)"
-     (let ((m (core::find-mem state)))
-       (unless (and (getf m :space) (null (getf m :slot)))
+     (let* ((m (core::find-mem state))
+            (space (getf m :space))
+            (mask-bits (rec-wide-space-mask-bits space)))
+       (unless (and space (null (getf m :slot)))
          (error "define-rec-wide-space: ~S's memory is not the wide space (DEFMEM :space with no :slot): ~S"
                 state m))
-       '(progn
-          (defun ,space-fn (load width r addr)
+       `(progn
+          (defun ,',space-fn (load width r addr)
             (declare (type u8 load width r addr))
-            (,mem-fn load width r addr))
+            ,(if (and mask-bits ',narrow-fn ',ip1)
+                 `(progn
+                    (,',narrow-fn ,',ip1 addr ,mask-bits)
+                    (,',mem-fn load width r ,',ip1))
+                 `(,',mem-fn load width r addr)))
           (defun rec-space-stored (addr nbytes)
             (declare (type u8 addr nbytes) (ignore addr nbytes)) nil)
           (defun rec-space-store-check () nil)))))

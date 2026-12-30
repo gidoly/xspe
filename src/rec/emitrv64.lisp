@@ -221,7 +221,7 @@
   (rec-rv64-base-mem (rec-slot-bytes width) load r +rv64-ip0+ 0)
   nil)
 
-(define-rec-simple-wide-space rec-rv64-space rec-rv64-mem)
+(define-rec-simple-wide-space rec-rv64-space rec-rv64-mem :narrow-fn rv64-narrow :ip1 +rv64-ip1+)
 
 (defun rec-emit-jmp (target)
   "unconditional jump to TARGET offset in *rec-code*"

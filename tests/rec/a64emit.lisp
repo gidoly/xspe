@@ -802,10 +802,14 @@
       (let ((got (aref (isa.a64:a64-x a64) 8)))
         (unless (= got val)
           (error "a64 rec-a64-base-mem ip0-base far-off mismatch: got ~16,'0X want ~16,'0X" got val)))))
-  ;; Verify fastmem wide-space helper form expands with valid A64 encodings.
+  ;; Verify fastmem and narrower guest-space wide-space helper forms expand with valid A64 encodings.
   (let ((fn-form (rec-space-wide-access-forms 39 t)))
     (unless (and (consp fn-form) (eq (first fn-form) 'defun)
                  (not (equal (format nil "~S" fn-form) ""))
                  (null (search "ADD-ADDSUB-SHIFT " (format nil "~S" fn-form))))
       (error "rec-space-wide-access-forms fastmem used invalid opcode")))
+  (let ((fn-form (rec-space-wide-access-forms 64 t 37)))
+    (unless (and (consp fn-form) (eq (first fn-form) 'defun)
+                 (search "UBFM-64" (format nil "~S" fn-form)))
+      (error "rec-space-wide-access-forms mask-bits=37 did not emit ubfm-64")))
   (format t "a64 compact-guards: logimm32 mask (7/7) + N64 range-guard (16 B) + TST-imm ok~%"))
