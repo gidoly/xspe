@@ -331,10 +331,10 @@
 
 (defmacro define-rec-fault-map ()
   "sorted per-block host-offset -> guest-PC and live-alias side-table for exact mid-block page-fault contexts"
-  (let ((blocks 262144)
-        (insns 2097152)
-        (aliases 1048576)
-        (has-vec (and (boundp '*rec-valias-n*) (boundp '*rec-valias-xmm*))))
+  (let* ((blocks (ash 1 (- (rec-slot-bits-value) 1)))
+         (insns (* 8 blocks))
+         (aliases (* 4 blocks))
+         (has-vec (and (boundp '*rec-valias-n*) (boundp '*rec-valias-xmm*))))
     `(progn
        (defconstant +rec-fm-blocks+ ,blocks)
        (defconstant +rec-fm-insns+ ,insns)
