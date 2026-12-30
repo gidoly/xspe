@@ -2032,6 +2032,10 @@
                   *mx-vk-pt-tcs-next* (logand (+ slot 1) 31))))
         h))))
 
+(declaim (type (unsigned-byte 32) *mx-vk-last-prune-ev* *mx-vk-last-prune-mask*))
+(defparameter *mx-vk-last-prune-ev* #xFFFFFFFF)
+(defparameter *mx-vk-last-prune-mask* #xFFFFFFFF)
+
 (defun mx-vk-draw (p ch)
   "the draw of *MX-GFX*: its two programs, its data block, then the presenter's draw (src/present/pdraw.lisp)"
   (declare (type present:present p) (type (unsigned-byte 32) ch))
@@ -2192,7 +2196,13 @@
             (declare (type (unsigned-byte 32) why))
             (when (= why #xFFFFFFFF) (return-from mx-vk-draw nil))
             (unless (= why 0) (return-from mx-vk-draw (mx-vk-unshaded p why))))
-          (present:progs-prune-attrs *mx-gfx* (present:progs-in-mask ev))
+          (let ((in-mask (present:progs-in-mask ev)))
+            (declare (type (unsigned-byte 32) in-mask))
+            (when (or (/= ev *mx-vk-last-prune-ev*) (/= in-mask *mx-vk-last-prune-mask*))
+              (mx-derive-vformat ch *mx-gfx*)
+              (setq *mx-vk-last-prune-ev* ev
+                    *mx-vk-last-prune-mask* in-mask))
+            (present:progs-prune-attrs *mx-gfx* in-mask))
           (if (and (not no-fs) (mx-ms-special-p ch *mx-gfx*))
               (if (or tess-on gs-on)
                   (return-from mx-vk-draw (mx-vk-unshaded p 2))
