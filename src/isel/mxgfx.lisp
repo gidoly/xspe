@@ -436,7 +436,6 @@
                    (if (= ttype (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::texture-type dev.gpu.nvgpu::two-d-no-mipmap))
                        1
                        (min (+ 1 (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::max-mip-level)) lim))))
-           (base-lvl (min (- lvls 1) (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::res-view-min-mip-level)))
            (pitch (if (= bl 1)
                       (dev.gpu.nvgpu::mx-tex-row-bytes comps w)
                       (ash (dev.gpu.nvgpu::mxt :tic-pitch h dev.gpu.nvgpu::pitch-bits20to5) 5)))
@@ -445,7 +444,7 @@
                              (ash (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::address-bits31to9) 9))
                      (logior (ash (dev.gpu.nvgpu::mxt :tic-pitch h dev.gpu.nvgpu::address-bits47to32) 32)
                              (ash (dev.gpu.nvgpu::mxt :tic-pitch h dev.gpu.nvgpu::address-bits31to5) 5)))))
-      (declare (type (unsigned-byte 32) w ttype ht dp lvls base-lvl pitch) (type (unsigned-byte 64) addr))
+      (declare (type (unsigned-byte 32) w ttype ht dp lvls pitch) (type (unsigned-byte 64) addr))
       (when (or (= (mxgfx-valid-va-p addr) 0) (= layers 0) (> layers #xFFFF) (and (= bl 0) (= pitch 0)))
         (return-from mxgfx-tic-populate (dev.gpu.nvgpu::mx-tex-refuse gfx u 1)))
       (when (= bl 1) (dev.gpu.nvgpu:mx-view-unread h lvls))
@@ -465,7 +464,6 @@
             (gfx-ref gfx texture u levels) lvls
             (gfx-ref gfx texture u layers) layers
             (gfx-ref gfx texture u base-layer) 0
-            (gfx-ref gfx texture u base-level) base-lvl
             (gfx-ref gfx texture u samples) ms
             (gfx-ref gfx texture u srgb) (if (= (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::s-r-g-b-conversion) 1) (dev.gpu.nvgpu:mx-tic-srgb-mask comps rt) 0)
             (gfx-ref gfx texture u unnormalized) (if (= (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::normalized-coords) 0) 1 0)
@@ -475,7 +473,8 @@
             (gfx-ref gfx texture u swizzle-r) (dev.gpu.nvgpu::mx-tic-swizzle (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::x-source))
             (gfx-ref gfx texture u swizzle-g) (dev.gpu.nvgpu::mx-tic-swizzle (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::y-source))
             (gfx-ref gfx texture u swizzle-b) (dev.gpu.nvgpu::mx-tic-swizzle (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::z-source))
-            (gfx-ref gfx texture u swizzle-a) (dev.gpu.nvgpu::mx-tic-swizzle (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::w-source))))
+            (gfx-ref gfx texture u swizzle-a) (dev.gpu.nvgpu::mx-tic-swizzle (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::w-source)))
+      (dev.gpu.nvgpu:mx-tic-set-mip-range gfx u h lvls 0))
     1))
 
 (defun mxgfx-sync-texture (ch gfx u handle)
@@ -528,9 +527,7 @@
          (if (and (= nz 1) (= (mxgfx-valid-va-p (gfx-ref gfx texture u address)) 0))
              (setq ok (dev.gpu.nvgpu::mx-tex-refuse gfx u 1))
              (progn
-               (setf (gfx-ref gfx texture u base-level)
-                     (if (or (= nz 0) (= buf 1)) 0 (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::res-view-min-mip-level))
-                     (gfx-ref gfx texture u base-layer) 0
+               (setf (gfx-ref gfx texture u base-layer) 0
                      (gfx-ref gfx texture u layers) 1
                      (gfx-ref gfx texture u samples) ms)
                (when (and (= nz 1) (= buf 1) (= ttype (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::texture-type dev.gpu.nvgpu::one-d-buffer)))

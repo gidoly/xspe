@@ -242,6 +242,7 @@ and a size, with `kind` (`none`, `d2`, `d3`, `cube`, `d2-shadow`,
 `cube-shadow`, `d2-array`, `cube-array`, `d2-array-shadow`,
 `cube-array-shadow`, `buffer`; 1D is `d2` with height 1, 1D array is
 `d2-array` with height 1), mipmap and array subresource range (`levels`,
+`base-level`, `view-levels` where `0` means all remaining levels from
 `base-level`, `layers`, `base-layer`), and multisample count (`samples`,
 default 1). Indexed formats (`index4`, `index8`, `index8h`, `index4hl`,
 `index4hh`) look up a CLUT (`clut-format`, `clut-address`, `clut-offset`:

@@ -855,7 +855,7 @@
             ((and (not full-fits0) (not slice-fits0) (not band-fits0))
              (return-from mx-vk-texture-at (mx-vk-tex-refuse gfx u 2))))
       (let ((taddr (gs texture u address))
-            (rt-eff-levels (if (<= (gs sampler u max-lod) 0.0) 1 eff-levels)))
+            (rt-eff-levels (if (and (= (gs texture u base-level) 0) (<= (gs sampler u max-lod) 0.0)) 1 eff-levels)))
         (declare (type (unsigned-byte 64) taddr) (type (unsigned-byte 32) rt-eff-levels))
         (present:gfx-rt-mip-offs-reset)
         (when (and (> eff-levels 1) (<= eff-levels 15)

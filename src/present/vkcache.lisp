@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Shared by Vulkan GPU front ends over PRESENT:
-;;;;   - 64-entry VkImageView ring cache keyed by (image, format, view-type, swizzle, aspect, levels, layers)
+;;;;   - 64-entry VkImageView ring cache keyed by (image, format, view-type, swizzle, aspect, levels, base-level, layers)
 ;;;;   - 64-entry VkSampler ring cache keyed by an opaque 64-bit key
 ;;;;   - 16-entry render-target crop image ring cache refreshed from rtcache write generations
 ;;;;   - 20-unit descriptor binding arrays (views, samplers, layouts) and descriptor emit helper
@@ -212,7 +212,7 @@
         (setf (aref (vkc-view-handle c) i) 0 (aref (vkc-view-image c) i) 0 (aref (vkc-view-key c) i) 0
               (aref (vkc-view-fmt c) i) 0 (aref (vkc-view-vtype c) i) 0
               (aref (vkc-view-swizzle c) i) 0 (aref (vkc-view-aspect c) i) 0
-              (aref (vkc-view-levels c) i) 1 (aref (vkc-view-layers c) i) 1))))
+              (aref (vkc-view-levels c) i) 1 (aref (vkc-view-base-level c) i) 0 (aref (vkc-view-layers c) i) 1))))
   (present-vkcache-invalidate-binds)
   (let ((imgs (vkc-unit-images *present-vkcache*)))
     (dotimes (u 32)
@@ -248,17 +248,23 @@
          (max-lv (cond ((present-has-target-image-p p image) 1)
                        (t (let ((crop-lv (present-crop-image-levels image)))
                             (declare (type (unsigned-byte 32) crop-lv))
-                            (if (> crop-lv 0) crop-lv 0)))))
+                            (if (> crop-lv 0)
+                                crop-lv
+                                (let ((g *present-vk-geom-buf*))
+                                  (if (and (/= (host-vkp-image-geom image g) 0) (> (aref g 4) 0))
+                                      (aref g 4)
+                                      0)))))))
          (eff-base (if (> max-lv 0) (min base-level (- max-lv 1)) base-level))
+         (rem-lv (if (> max-lv 0) (- max-lv eff-base) 0))
          (eff-lv (if (> max-lv 0)
-                     (max 1 (min levels (- max-lv eff-base)))
+                     (if (or (= levels 0) (> levels rem-lv)) rem-lv levels)
                      (max 1 levels)))
          (k0 (present-mix (logior format (ash view-type 32) (ash aspect 40)) swizzle))
          (key (present-mix k0 (logior (logand eff-lv #xFF) (ash (logand eff-base #xFF) 8)
                                       (ash layers 16) (ash (host-vkp-image-gen image) 32))))
          (ht (vkc-view-ht c))
          (b (vkc-view-bucket image key)))
-    (declare (type (unsigned-byte 64) k0 key) (type (unsigned-byte 32) max-lv eff-base eff-lv b))
+    (declare (type (unsigned-byte 64) k0 key) (type (unsigned-byte 32) max-lv eff-base rem-lv eff-lv b))
     (dotimes (step (+vkcache-view-ht-cap+))
       (declare (ignore step))
       (let ((e (aref ht b)))
@@ -577,7 +583,7 @@
       dst)))
 
 (defun present-tex-view-clone (p view-handle old-img new-img)
-  "Recreate VkImageView VIEW-HANDLE against NEW-IMG preserving exact format, view-type, swizzle, aspect, levels, and layers -> handle or 0."
+  "Recreate VkImageView VIEW-HANDLE against NEW-IMG preserving exact format, view-type, swizzle, aspect, levels, base-level, and layers -> handle or 0."
   (declare (type present p) (type (unsigned-byte 64) view-handle) (type (unsigned-byte 32) old-img new-img))
   (let ((c *present-vkcache*))
     (dotimes (i (+vkcache-views+))
@@ -749,6 +755,7 @@
                        ((aref (vkc-crop-image c) i) (aref (vkc-crop-rt c) i) (aref (vkc-crop-rt-gen c) i))))
     (dotimes (i (+vkcache-views+))
       (setf (aref (vkc-view-levels c) i) 1
+            (aref (vkc-view-base-level c) i) 0
             (aref (vkc-view-layers c) i) 1))
     (dotimes (i (+vkcache-crops+))
       (setf (aref (vkc-crop-d c) i) 1

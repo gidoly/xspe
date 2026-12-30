@@ -247,8 +247,12 @@
                 (aref words 5) (mx-tex-word :tic-bl 5 (depth-minus-one (- count 1))
                                                    (normalized-coords (- 1 (gfx-ref gfx texture u unnormalized))))
                 (aref words 6) 0
-                (aref words 7) (mx-tex-word :tic-bl 7 (res-view-min-mip-level (gfx-ref gfx texture u base-level))
-                                                   (res-view-max-mip-level last)))
+                (aref words 7) (let* ((base-lvl (min (gfx-ref gfx texture u base-level) last))
+                                      (raw-vl (gfx-ref gfx texture u view-levels))
+                                      (max-lvl (if (= raw-vl 0) last (min last (+ base-lvl raw-vl -1)))))
+                                 (declare (type (unsigned-byte 32) base-lvl raw-vl max-lvl))
+                                 (mx-tex-word :tic-bl 7 (res-view-min-mip-level base-lvl)
+                                              (res-view-max-mip-level max-lvl))))
           (mx-head-put texture-size gfx u words))))
     why))
 

@@ -93,8 +93,8 @@ void CTIL_N(main)(void)
 		uint32_t tex2d = CTIL_N(host_dx12p_texture)(16u, 16u, 1u, 1u, 4u, DX12_FORMAT_R8G8B8A8_UNORM, 0u);
 		uint32_t tex2da = CTIL_N(host_dx12p_texture)(16u, 16u, 1u, 2u, 4u, DX12_FORMAT_R8G8B8A8_UNORM, 0u);
 		uint32_t tex3d = CTIL_N(host_dx12p_texture)(8u, 8u, 8u, 1u, 4u, DX12_FORMAT_R8G8B8A8_UNORM, 2u);
-		uint32_t texcube = CTIL_N(host_dx12p_texture)(16u, 16u, 1u, 6u, 4u, DX12_FORMAT_R8G8B8A8_UNORM, 1u);
-		uint32_t texcubea = CTIL_N(host_dx12p_texture)(16u, 16u, 1u, 12u, 4u, DX12_FORMAT_R8G8B8A8_UNORM, 1u);
+		uint32_t texcube = CTIL_N(host_dx12p_texture)(16u, 16u, 1u, 6u, 4u, DX12_FORMAT_R8G8B8A8_UNORM, 4u);
+		uint32_t texcubea = CTIL_N(host_dx12p_texture)(16u, 16u, 1u, 12u, 4u, DX12_FORMAT_R8G8B8A8_UNORM, 4u);
 		uint32_t s0, s1, s2, s3, s4, s5, s6, s7;
 		CHECK(tex2d != 0u && tex2da != 0u && tex3d != 0u && texcube != 0u && texcubea != 0u);
 		/* 2D: sub-range (base=1, count=2), clamped count (base=2, count=8), clamped base (base=9, count=2) */

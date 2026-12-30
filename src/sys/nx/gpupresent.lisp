@@ -1207,7 +1207,7 @@
                                                             (t (max 1 (mx-tex-bh comps))))
                                                       (if (and (/= dec-kind 0) (not astc-bc7)) 1 0)))
                (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 2))))
-        (let ((eff-levels (if (<= (gs sampler u max-lod) 0.0) 1 levels)))
+        (let ((eff-levels (if (and (= (gs texture u base-level) 0) (<= (gs sampler u max-lod) 0.0)) 1 levels)))
           (declare (type (unsigned-byte 32) eff-levels))
           (present:gfx-rt-mip-offs-reset)
           (when (and (> levels 1) (<= levels 15) (not d3) (= d 1)

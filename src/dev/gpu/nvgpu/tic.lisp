@@ -211,10 +211,15 @@
       (say 0 "maxwell: a texture header with a clamp or a bias of the level of detail: only the sampler's are taken")))
   nil)
 
-(defun mx-view-from-level-0 ()
-  "say once that a view which starts at a level above 0 is sampled from level 0 on this host"
-  (when (mx-say-once 0)
-    (say 0 "maxwell: a texture view that starts above level 0: this host samples it from level 0, too large and too sharp"))
+(defun mx-tic-set-mip-range (gfx u tic levels buf)
+  "Write clamped base-level and view-levels for unit U of GFX from TIC and total LEVELS."
+  (declare (type gfx gfx) (type (unsigned-byte 32) u levels)
+           (type (simple-array (unsigned-byte 32) (8)) tic) (type (unsigned-byte 8) buf))
+  (let* ((base-lvl (if (/= buf 0) 0 (min (- levels 1) (mxt :tic-bl tic res-view-min-mip-level))))
+         (max-lvl (if (/= buf 0) 0 (max base-lvl (min (- levels 1) (mxt :tic-bl tic res-view-max-mip-level))))))
+    (declare (type (unsigned-byte 32) base-lvl max-lvl))
+    (setf (gs texture u base-level) base-lvl
+          (gs texture u view-levels) (+ 1 (- max-lvl base-lvl))))
   nil)
 
 (defun mx-tic-texture (gfx u tic)
@@ -298,11 +303,8 @@
                           (let ((mx (max width height depth)) (lim 1))
                             (declare (type (unsigned-byte 32) mx lim))
                             (loop while (> mx 1) do (setq mx (ash mx -1) lim (+ lim 1)))
-                            (min (+ 1 (mxt :tic-bl tic max-mip-level)) lim))))
-              (base-lvl (if buf 0 (min (- levels 1) (mxt :tic-bl tic res-view-min-mip-level))))
-              (max-lvl (if buf 0 (max base-lvl (min (- levels 1) (mxt :tic-bl tic res-view-max-mip-level)))))
-              (view-lvls (+ 1 (- max-lvl base-lvl))))
-         (declare (type (unsigned-byte 32) width height raw-d depth layers levels base-lvl max-lvl view-lvls))
+                            (min (+ 1 (mxt :tic-bl tic max-mip-level)) lim)))))
+         (declare (type (unsigned-byte 32) width height raw-d depth layers levels))
          (when (or (> width #xFFFF) (> layers #xFFFF))
            (return-from mx-tic-texture (mx-tex-refuse gfx u 1)))
          (when bl (mx-view-unread tic levels)) ; (a texture of rows has one level)
@@ -332,8 +334,6 @@
                (gs texture u levels) levels
                (gs texture u layers) layers
                (gs texture u base-layer) 0
-               (gs texture u base-level) base-lvl
-               (gs texture u view-levels) view-lvls
                (gs texture u border) (if (and (not buf)
                                               (/= (mxt :tic-bl tic border-size)
                                                   (mxtv :tic-bl border-size border-sampler-color)))
@@ -345,6 +345,7 @@
                                        (mx-tic-srgb-mask comps rt)
                                        0)
                (gs texture u unnormalized) (if (or buf (/= (mxt :tic-bl tic normalized-coords) 1)) 1 0))
+         (mx-tic-set-mip-range gfx u tic levels (if buf 1 0))
          (mx-head-derive texture-channels tic gfx u)
          (setq *mx-tex-derived* (+ *mx-tex-derived* 1))
          1)))))

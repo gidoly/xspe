@@ -228,9 +228,11 @@
           (declare (type u64 block))
           (setq bytes (* (ceiling bytes block) block))))
       (setf (aref *nxsw-tx-face* u) bytes))
-    (setf (aref present::*sw-tx-width* u) w (aref present::*sw-tx-height* u) h (aref present::*sw-tx-depth* u) d
-          (aref present::*sw-tx-levels* u) n
-          (aref present::*sw-tx-bytes* u) (if (or (/= codec 0) (= (nxsw-texel-p fmt) 1)) (max 1 (mx-tex-bytes comps)) 0))
+    (let ((raw-vl (gs texture u view-levels)))
+      (declare (type u32 raw-vl))
+      (setf (aref present::*sw-tx-width* u) w (aref present::*sw-tx-height* u) h (aref present::*sw-tx-depth* u) d
+            (aref present::*sw-tx-levels* u) (if (and (= base 0) (/= raw-vl 0)) (max 1 (min raw-vl n)) n)
+            (aref present::*sw-tx-bytes* u) (if (or (/= codec 0) (= (nxsw-texel-p fmt) 1)) (max 1 (mx-tex-bytes comps)) 0)))
     (when (> base 0)
       (setf (aref present::*sw-tx-on* u) 0)
       (when (mx-say-once 62)
