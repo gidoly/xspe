@@ -15,6 +15,7 @@
 
 uint32_t CTIL_N(medvk_caps)(void);
 int CTIL_N(medvk_probe_h264)(void);
+int CTIL_N(medvk_probe_h265)(void);
 int CTIL_N(medvk_test_set_mode)(int force_layered_dpb, int force_distinct_out);
 int32_t CTIL_N(host_media_open_config)(uint32_t codec, uint32_t ea, uint32_t n, uint32_t align,
 				       uint32_t channels, uint32_t rate);
@@ -317,6 +318,130 @@ int main(int argc, char **argv)
 		fail += run_stream_buf("b_cabac_layered", buf, n, 0);
 		free(buf);
 		CTIL_N(medvk_test_set_mode)(0, 0);
+	}
+
+	/* Slice 2: live VK_KHR_video_decode_h265 (HEVC Main IDR + P + B reorder) */
+	if (CTIL_N(medvk_probe_h265)()) {
+		static const uint64_t hevc_want[8][3] = {
+			{0xFE8936A43ED3F7E0ULL, 0x74B0938ABBE19E5AULL, 0xA3100D83A36AEACEULL},
+			{0x39C297C4C058156DULL, 0x529B52236070837BULL, 0x579E245A4EC16A15ULL},
+			{0x10AE2882615CAD94ULL, 0x11470353C83AC396ULL, 0x40B1BA6BFE45D54FULL},
+			{0xE9B3CC69D3388068ULL, 0xC98A0AAE95E6AF68ULL, 0x0252772F2FE144F7ULL},
+			{0x353B1A458359B168ULL, 0x96D3B73546B6F95BULL, 0xE28FDC52A0472D82ULL},
+			{0xBE235034DD330C86ULL, 0xD7BE25705B406209ULL, 0xBFC1D5C867D1198FULL},
+			{0xC1D9512DFD8517C6ULL, 0x0DB6C69F0406F99FULL, 0xFA9134CF7ACA829CULL},
+			{0xDDF9D8A3392C8F2CULL, 0xB905731FCDA24B74ULL, 0x3AF33B31BDBAED8EULL},
+		};
+		uint32_t hlen = 0, at = 0, unit = 0, ulen = 0, start = 0;
+		uint8_t *hbuf = read_file(dir, "hevc_main_b.h265", &hlen);
+		uint32_t ao[64], al[64];
+		int nau = 0, slice = 0, fi = 0, ai, hbad = 0;
+		int32_t hh;
+		if (!hbuf) {
+			fprintf(stderr, "FAIL hevc_main_b.h265: cannot open in %s\n", dir);
+			return 1;
+		}
+		while (mfmt_h265_annexb_next(hbuf, hlen, &at, &unit, &ulen)) {
+			uint32_t tp = (hbuf[unit] >> 1) & 0x3Fu;
+			int first_sl = ulen > 2 && ((hbuf[unit + 2] & 0x80u) != 0);
+			uint32_t pref = unit >= 4 && hbuf[unit - 4] == 0 ? unit - 4 : unit - 3;
+			int vcl = tp <= 31u;
+			if (slice && ((tp >= 32u && tp <= 35u) || (vcl && first_sl))) {
+				ao[nau] = start;
+				al[nau] = pref - start;
+				nau++;
+				start = pref;
+				slice = 0;
+			}
+			slice |= vcl;
+		}
+		if (slice) {
+			ao[nau] = start;
+			al[nau] = hlen - start;
+			nau++;
+		}
+		hh = CTIL_N(host_media_open_config)(CTIL_MEDIA_H265, 0, 0, 0, 0, 0);
+		if (hh < 0) {
+			fprintf(stderr, "FAIL hevc_main_b: open failed (%d)\n", hh);
+			free(hbuf);
+			return 1;
+		}
+		for (ai = 0; ai < nau; ai++) {
+			uint32_t k;
+			int32_t r;
+			for (k = 0; k < al[ai]; k++)
+				CTIL_N(host_media_put)((uint32_t)hh, k, hbuf[ao[ai] + k]);
+			r = CTIL_N(host_media_decode)((uint32_t)hh, al[ai]);
+			if (r < 0) {
+				fprintf(stderr, "FAIL hevc_main_b AU %d decode: %d\n", ai, r);
+				hbad = 1;
+				break;
+			}
+			if (r > 0) {
+				const struct ctil_media_state *ms = &CTIL_N(media);
+				uint32_t w = ms->width[hh], h = ms->height[hh], cw = w / 2, ch = h / 2, y, x;
+				uint64_t hy = 14695981039346656037ULL, hu = hy, hv = hy;
+				for (y = 0; y < h; y++)
+					for (x = 0; x < w; x++) {
+						hy ^= ms->plane[0][hh][y * (uint32_t)ms->pitch[0][hh] + x];
+						hy *= 1099511628211ULL;
+					}
+				for (y = 0; y < ch; y++)
+					for (x = 0; x < cw; x++) {
+						hu ^= ms->plane[1][hh][y * (uint32_t)ms->pitch[1][hh] + x * 2];
+						hu *= 1099511628211ULL;
+						hv ^= ms->plane[1][hh][y * (uint32_t)ms->pitch[1][hh] + x * 2 + 1];
+						hv *= 1099511628211ULL;
+					}
+				if (fi >= 8 || w != 256 || h != 192 || hy != hevc_want[fi][0] ||
+				    hu != hevc_want[fi][1] || hv != hevc_want[fi][2]) {
+					fprintf(stderr, "FAIL hevc_main_b frame %d mismatch\n", fi);
+					hbad = 1;
+				}
+				fi++;
+			}
+		}
+		while (!hbad) {
+			int32_t r = CTIL_N(host_media_flush)((uint32_t)hh);
+			if (r < 0) {
+				fprintf(stderr, "FAIL hevc_main_b flush: %d\n", r);
+				hbad = 1;
+				break;
+			}
+			if (r == 0)
+				break;
+			{
+				const struct ctil_media_state *ms = &CTIL_N(media);
+				uint32_t w = ms->width[hh], h = ms->height[hh], cw = w / 2, ch = h / 2, y, x;
+				uint64_t hy = 14695981039346656037ULL, hu = hy, hv = hy;
+				for (y = 0; y < h; y++)
+					for (x = 0; x < w; x++) {
+						hy ^= ms->plane[0][hh][y * (uint32_t)ms->pitch[0][hh] + x];
+						hy *= 1099511628211ULL;
+					}
+				for (y = 0; y < ch; y++)
+					for (x = 0; x < cw; x++) {
+						hu ^= ms->plane[1][hh][y * (uint32_t)ms->pitch[1][hh] + x * 2];
+						hu *= 1099511628211ULL;
+						hv ^= ms->plane[1][hh][y * (uint32_t)ms->pitch[1][hh] + x * 2 + 1];
+						hv *= 1099511628211ULL;
+					}
+				if (fi >= 8 || w != 256 || h != 192 || hy != hevc_want[fi][0] ||
+				    hu != hevc_want[fi][1] || hv != hevc_want[fi][2]) {
+					fprintf(stderr, "FAIL hevc_main_b flush frame %d mismatch\n", fi);
+					hbad = 1;
+				}
+				fi++;
+			}
+		}
+		CTIL_N(host_media_close)((uint32_t)hh);
+		free(hbuf);
+		if (hbad || fi != 8) {
+			fprintf(stderr, "FAIL hevc_main_b.h265 got=%d want=8\n", fi);
+			fail++;
+		} else {
+			printf("PASS %-18s %2d/ 8 frames 0-LSB bit-exact HEVC Main IDR+P+B\n", "hevc_main_b.h265", fi);
+		}
 	}
 
 	if (fail) {

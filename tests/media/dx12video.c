@@ -603,6 +603,149 @@ int main(int argc, char **argv)
 		free(g_stream);
 	}
 
+	/* 5. Live D3D12 Video H.265 (HEVC Main) IDR + P + B reorder decode check */
+	{
+		static const uint64_t hevc_want[8][3] = {
+			{0xFE8936A43ED3F7E0ULL, 0x74B0938ABBE19E5AULL, 0xA3100D83A36AEACEULL},
+			{0x39C297C4C058156DULL, 0x529B52236070837BULL, 0x579E245A4EC16A15ULL},
+			{0x10AE2882615CAD94ULL, 0x11470353C83AC396ULL, 0x40B1BA6BFE45D54FULL},
+			{0xE9B3CC69D3388068ULL, 0xC98A0AAE95E6AF68ULL, 0x0252772F2FE144F7ULL},
+			{0x353B1A458359B168ULL, 0x96D3B73546B6F95BULL, 0xE28FDC52A0472D82ULL},
+			{0xBE235034DD330C86ULL, 0xD7BE25705B406209ULL, 0xBFC1D5C867D1198FULL},
+			{0xC1D9512DFD8517C6ULL, 0x0DB6C69F0406F99FULL, 0xFA9134CF7ACA829CULL},
+			{0xDDF9D8A3392C8F2CULL, 0xB905731FCDA24B74ULL, 0x3AF33B31BDBAED8EULL},
+		};
+		int32_t hh = CTIL_N(host_media_open)(CTIL_MEDIA_H265);
+		if (hh == CTIL_MEDIA_UNBUILT) {
+			printf("  hevc_main_b.h265: SKIP (adapter lacks D3D12 Video HEVC Main)\n");
+		} else if (hh < 0) {
+			fprintf(stderr, "dx12video: unexpected H.265 open error %d\n", hh);
+			return 1;
+		} else {
+			uint32_t hlen = 0, at = 0, unit = 0, ulen = 0, start = 0;
+			uint8_t *hbuf = read_all(dir, "hevc_main_b.h265", &hlen);
+			uint32_t ao[64], al[64];
+			int nau = 0, slice = 0, fi = 0, ai;
+			if (!hbuf) {
+				fprintf(stderr, "dx12video: cannot read hevc_main_b.h265\n");
+				CTIL_N(host_media_close)((uint32_t)hh);
+				return 1;
+			}
+			while (mfmt_h265_annexb_next(hbuf, hlen, &at, &unit, &ulen)) {
+				uint32_t tp = (hbuf[unit] >> 1) & 0x3Fu;
+				int first_sl = ulen > 2 && ((hbuf[unit + 2] & 0x80u) != 0);
+				uint32_t pref = unit >= 4 && hbuf[unit - 4] == 0 ? unit - 4 : unit - 3;
+				int vcl = tp <= 31u;
+				if (slice && ((tp >= 32u && tp <= 35u) || (vcl && first_sl))) {
+					ao[nau] = start;
+					al[nau] = pref - start;
+					nau++;
+					start = pref;
+					slice = 0;
+				}
+				slice |= vcl;
+			}
+			if (slice) {
+				ao[nau] = start;
+				al[nau] = hlen - start;
+				nau++;
+			}
+			for (ai = 0; ai <= nau; ai++) {
+				int32_t r;
+				if (ai < nau) {
+					r = stage_and_decode((uint32_t)hh, hbuf + ao[ai], al[ai]);
+				} else {
+					for (;;) {
+						r = CTIL_N(host_media_flush)((uint32_t)hh);
+						if (r <= 0)
+							break;
+						if (CTIL_N(meddx12_readback)((uint32_t)hh) < 0 || fi >= 8) {
+							fprintf(stderr, "dx12video: H.265 flush readback fail\n");
+							free(hbuf);
+							CTIL_N(host_media_close)((uint32_t)hh);
+							return 1;
+						}
+						{
+							const struct ctil_media_state *ms = &CTIL_N(media);
+							uint32_t w = ms->width[hh], h = ms->height[hh], cw = w / 2, ch = h / 2, y, x;
+							uint64_t hy = 14695981039346656037ULL, hu = hy, hv = hy;
+							for (y = 0; y < h; y++)
+								for (x = 0; x < w; x++) {
+									hy ^= ms->plane[0][hh][y * (uint32_t)ms->pitch[0][hh] + x];
+									hy *= 1099511628211ULL;
+								}
+							for (y = 0; y < ch; y++)
+								for (x = 0; x < cw; x++) {
+									hu ^= ms->plane[1][hh][y * (uint32_t)ms->pitch[1][hh] + x * 2];
+									hu *= 1099511628211ULL;
+									hv ^= ms->plane[1][hh][y * (uint32_t)ms->pitch[1][hh] + x * 2 + 1];
+									hv *= 1099511628211ULL;
+								}
+							if (w != 256 || h != 192 || hy != hevc_want[fi][0] ||
+							    hu != hevc_want[fi][1] || hv != hevc_want[fi][2]) {
+								fprintf(stderr, "dx12video: hevc_main_b frame %d mismatch\n", fi);
+								free(hbuf);
+								CTIL_N(host_media_close)((uint32_t)hh);
+								return 1;
+							}
+							fi++;
+						}
+					}
+					break;
+				}
+				if (r < 0) {
+					fprintf(stderr, "dx12video: H.265 decode fail at AU %d (%d)\n", ai, r);
+					free(hbuf);
+					CTIL_N(host_media_close)((uint32_t)hh);
+					return 1;
+				}
+				if (r > 0) {
+					const struct ctil_media_state *ms = &CTIL_N(media);
+					uint32_t w, h, cw, ch, y, x;
+					uint64_t hy = 14695981039346656037ULL, hu = hy, hv = hy;
+					if (CTIL_N(meddx12_readback)((uint32_t)hh) < 0 || fi >= 8) {
+						fprintf(stderr, "dx12video: H.265 readback fail\n");
+						free(hbuf);
+						CTIL_N(host_media_close)((uint32_t)hh);
+						return 1;
+					}
+					w = ms->width[hh];
+					h = ms->height[hh];
+					cw = w / 2;
+					ch = h / 2;
+					for (y = 0; y < h; y++)
+						for (x = 0; x < w; x++) {
+							hy ^= ms->plane[0][hh][y * (uint32_t)ms->pitch[0][hh] + x];
+							hy *= 1099511628211ULL;
+						}
+					for (y = 0; y < ch; y++)
+						for (x = 0; x < cw; x++) {
+							hu ^= ms->plane[1][hh][y * (uint32_t)ms->pitch[1][hh] + x * 2];
+							hu *= 1099511628211ULL;
+							hv ^= ms->plane[1][hh][y * (uint32_t)ms->pitch[1][hh] + x * 2 + 1];
+							hv *= 1099511628211ULL;
+						}
+					if (w != 256 || h != 192 || hy != hevc_want[fi][0] ||
+					    hu != hevc_want[fi][1] || hv != hevc_want[fi][2]) {
+						fprintf(stderr, "dx12video: hevc_main_b frame %d mismatch\n", fi);
+						free(hbuf);
+						CTIL_N(host_media_close)((uint32_t)hh);
+						return 1;
+					}
+					fi++;
+				}
+			}
+			CTIL_N(host_media_close)((uint32_t)hh);
+			free(hbuf);
+			if (fi != 8) {
+				fprintf(stderr, "dx12video: hevc_main_b expected 8 frames, got %d\n", fi);
+				return 1;
+			}
+			printf("  %-14s %2d frames (256x192): 0-LSB bit-exact HEVC Main IDR+P+B PASS\n",
+			       "hevc_main_b", fi);
+		}
+	}
+
 	if (dbg_iq) {
 		UINT64 nmsg = ID3D12InfoQueue_GetNumStoredMessagesAllowedByRetrievalFilter(dbg_iq);
 		UINT64 mi, bad = 0;

@@ -23,9 +23,13 @@
 
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
+#ifdef VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME
+#include <vk_video/vulkan_video_codec_h265std_decode.h>
+#endif
 
 #include "media.h"
 #include "mfmt.h"
+#include "med_hevc.h"
 
 enum {
 	MEDVK_MAX_DPB_SLOTS = 17,  /* H.264 max 16 active references + 1 current reconstructed picture */
@@ -59,6 +63,16 @@ static struct {
 	VkVideoDecodeH264CapabilitiesKHR h264_codec_caps;
 	VkVideoFormatPropertiesKHR dpb_fmt;
 	VkVideoFormatPropertiesKHR dst_fmt;
+#ifdef VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME
+	int h265_ready;
+	VkVideoCapabilitiesKHR h265_caps;
+	VkVideoDecodeCapabilitiesKHR h265_dec_caps;
+	VkVideoDecodeH265CapabilitiesKHR h265_codec_caps;
+	VkVideoFormatPropertiesKHR h265_dpb_fmt;
+	VkVideoFormatPropertiesKHR h265_dst_fmt;
+	int h265_coincide;
+	int h265_separate_refs;
+#endif
 	int coincide;
 	int separate_refs;
 	int hw_coincide;
@@ -231,6 +245,11 @@ struct medvk_stream {
 	StdVideoDecodeH264PictureInfo last_std_pic;
 	uint32_t last_ref_count;
 	uint32_t last_slice_count;
+#ifdef VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME
+	/* H.265 parser & DPB state */
+	struct med_hevc_ctx hevc;
+	StdVideoDecodeH265PictureInfo last_std_h265_pic;
+#endif
 };
 
 static struct medvk_stream medvk_st[CTIL_MEDIA_MAX];
@@ -628,6 +647,16 @@ static uint32_t medvk_max_reorder(const struct medvk_stream *s)
 {
 	if (s->nvdec_order)
 		return 0;
+#ifdef VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME
+	if (s->codec == CTIL_MEDIA_H265) {
+		if (s->hevc.active_sps >= 0 && s->hevc.sps_ok[s->hevc.active_sps]) {
+			const struct mfmt_h265_sps *sps = &s->hevc.sps[s->hevc.active_sps];
+			uint32_t tl = sps->sps_max_sub_layers_minus1 <= 6u ? sps->sps_max_sub_layers_minus1 : 6u;
+			return sps->sps_max_num_reorder_pics[tl];
+		}
+		return 0;
+	}
+#endif
 	if (s->as && s->as->vui_parameters_present_flag && s->as->bitstream_restriction_flag)
 		return s->as->max_num_reorder_frames;
 	return s->as ? s->as->max_num_ref_frames : 0;
@@ -879,6 +908,73 @@ static void medvk_init_device(void)
 			dexts[dext_n++] = VK_KHR_VIDEO_QUEUE_EXTENSION_NAME;
 			dexts[dext_n++] = VK_KHR_VIDEO_DECODE_QUEUE_EXTENSION_NAME;
 			dexts[dext_n++] = VK_KHR_VIDEO_DECODE_H264_EXTENSION_NAME;
+#ifdef VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME
+			medvk_dev.h265_ready = 0;
+			if (medvk_dev.caps & MEDVK_CAP_H265) {
+				VkVideoDecodeH265ProfileInfoKHR h265_prof;
+				VkVideoProfileInfoKHR prof265;
+				VkVideoProfileListInfoKHR plist265;
+				memset(&h265_prof, 0, sizeof h265_prof);
+				h265_prof.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_H265_PROFILE_INFO_KHR;
+				h265_prof.stdProfileIdc = STD_VIDEO_H265_PROFILE_IDC_MAIN;
+				memset(&prof265, 0, sizeof prof265);
+				prof265.sType = VK_STRUCTURE_TYPE_VIDEO_PROFILE_INFO_KHR;
+				prof265.pNext = &h265_prof;
+				prof265.videoCodecOperation = VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR;
+				prof265.chromaSubsampling = VK_VIDEO_CHROMA_SUBSAMPLING_420_BIT_KHR;
+				prof265.lumaBitDepth = VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR;
+				prof265.chromaBitDepth = VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR;
+				memset(&medvk_dev.h265_codec_caps, 0, sizeof medvk_dev.h265_codec_caps);
+				medvk_dev.h265_codec_caps.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_H265_CAPABILITIES_KHR;
+				memset(&medvk_dev.h265_dec_caps, 0, sizeof medvk_dev.h265_dec_caps);
+				medvk_dev.h265_dec_caps.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_CAPABILITIES_KHR;
+				medvk_dev.h265_dec_caps.pNext = &medvk_dev.h265_codec_caps;
+				memset(&medvk_dev.h265_caps, 0, sizeof medvk_dev.h265_caps);
+				medvk_dev.h265_caps.sType = VK_STRUCTURE_TYPE_VIDEO_CAPABILITIES_KHR;
+				medvk_dev.h265_caps.pNext = &medvk_dev.h265_dec_caps;
+				if (medvk_dev.pfn_vid_caps(phys[pi], &prof265, &medvk_dev.h265_caps) == VK_SUCCESS &&
+				    medvk_dev.h265_caps.maxDpbSlots >= 2 &&
+				    medvk_dev.h265_caps.maxActiveReferencePictures >= 1) {
+					int h265_ok = 0;
+					medvk_dev.h265_separate_refs =
+						(medvk_dev.h265_caps.flags &
+						 VK_VIDEO_CAPABILITY_SEPARATE_REFERENCE_IMAGES_BIT_KHR) != 0;
+					medvk_dev.h265_coincide = 0;
+					memset(&plist265, 0, sizeof plist265);
+					plist265.sType = VK_STRUCTURE_TYPE_VIDEO_PROFILE_LIST_INFO_KHR;
+					plist265.profileCount = 1;
+					plist265.pProfiles = &prof265;
+					if (medvk_dev.h265_dec_caps.flags &
+					    VK_VIDEO_DECODE_CAPABILITY_DPB_AND_OUTPUT_COINCIDE_BIT_KHR) {
+						VkImageUsageFlags u = VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR |
+								      VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR |
+								      VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+						if (medvk_query_vid_fmt(phys[pi], &plist265, u,
+									&medvk_dev.h265_dpb_fmt) == 0) {
+							medvk_dev.h265_dst_fmt = medvk_dev.h265_dpb_fmt;
+							medvk_dev.h265_coincide = 1;
+							h265_ok = 1;
+						}
+					}
+					if (!h265_ok &&
+					    (medvk_dev.h265_dec_caps.flags &
+					     VK_VIDEO_DECODE_CAPABILITY_DPB_AND_OUTPUT_DISTINCT_BIT_KHR) &&
+					    medvk_query_vid_fmt(phys[pi], &plist265,
+								VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR,
+								&medvk_dev.h265_dpb_fmt) == 0 &&
+					    medvk_query_vid_fmt(phys[pi], &plist265,
+								VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR |
+									VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+								&medvk_dev.h265_dst_fmt) == 0) {
+						h265_ok = 1;
+					}
+					if (h265_ok) {
+						dexts[dext_n++] = VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME;
+						medvk_dev.h265_ready = 1;
+					}
+				}
+			}
+#endif
 			memset(&dci, 0, sizeof dci);
 			dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
 			dci.queueCreateInfoCount = qci_n;
@@ -1386,11 +1482,18 @@ static int medvk_readback_to_outq(struct medvk_stream *s, int slot_idx,
 				  uint32_t epoch, int32_t poc, int64_t pts)
 {
 	struct medvk_slot *sl = &s->slot[slot_idx];
-	VkImage src_img = medvk_dev.coincide
-		? (medvk_dev.separate_refs ? sl->img : s->dpb_img)
+#ifdef VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME
+	int coincide = (s->codec == CTIL_MEDIA_H265) ? medvk_dev.h265_coincide : medvk_dev.coincide;
+	int sep_refs = (s->codec == CTIL_MEDIA_H265) ? medvk_dev.h265_separate_refs : medvk_dev.separate_refs;
+#else
+	int coincide = medvk_dev.coincide;
+	int sep_refs = medvk_dev.separate_refs;
+#endif
+	VkImage src_img = coincide
+		? (sep_refs ? sl->img : s->dpb_img)
 		: s->dst_img;
-	uint32_t src_layer = (medvk_dev.coincide && !medvk_dev.separate_refs) ? (uint32_t)slot_idx : 0u;
-	VkImageLayout orig_layout = medvk_dev.coincide ? sl->layout : s->dst_layout;
+	uint32_t src_layer = (coincide && !sep_refs) ? (uint32_t)slot_idx : 0u;
+	VkImageLayout orig_layout = coincide ? sl->layout : s->dst_layout;
 	VkCommandBufferBeginInfo bi;
 	VkImageMemoryBarrier bar;
 	VkBufferImageCopy regions[2];
@@ -1505,6 +1608,15 @@ static int medvk_readback_to_outq(struct medvk_stream *s, int slot_idx,
 	o->pts = pts;
 	o->range = CTIL_MEDIA_RANGE_UNKNOWN;
 	o->matrix = CTIL_MEDIA_MATRIX_UNKNOWN;
+#ifdef VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME
+	if (s->codec == CTIL_MEDIA_H265) {
+		const struct med_hevc_slot *hsl = &s->hevc.slots[slot_idx];
+		o->range = hsl->range == 2 ? CTIL_MEDIA_RANGE_FULL : CTIL_MEDIA_RANGE_LIMITED;
+		o->matrix = hsl->matrix == 2 ? CTIL_MEDIA_MATRIX_BT709
+			  : hsl->matrix == 1 ? CTIL_MEDIA_MATRIX_BT601
+			  : hsl->matrix == 3 ? CTIL_MEDIA_MATRIX_BT2020 : CTIL_MEDIA_MATRIX_UNKNOWN;
+	} else
+#endif
 	if (s->as && s->as->vui_parameters_present_flag && s->as->video_signal_type_present_flag) {
 		o->range = s->as->video_full_range_flag ? CTIL_MEDIA_RANGE_FULL : CTIL_MEDIA_RANGE_LIMITED;
 		if (s->as->colour_description_present_flag)
@@ -1914,6 +2026,736 @@ static int medvk_parse_slice(uint32_t h, struct medvk_stream *s, const uint8_t *
 	return 0;
 }
 
+#ifdef VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME
+
+/* ---- H.265 (HEVC Main) Vulkan Video support (Slice 2) ---- */
+
+static StdVideoH265LevelIdc medvk_hevc_level_idc(uint32_t lvl)
+{
+	switch (lvl) {
+	case 30:  return STD_VIDEO_H265_LEVEL_IDC_1_0;
+	case 60:  return STD_VIDEO_H265_LEVEL_IDC_2_0;
+	case 63:  return STD_VIDEO_H265_LEVEL_IDC_2_1;
+	case 90:  return STD_VIDEO_H265_LEVEL_IDC_3_0;
+	case 93:  return STD_VIDEO_H265_LEVEL_IDC_3_1;
+	case 120: return STD_VIDEO_H265_LEVEL_IDC_4_0;
+	case 123: return STD_VIDEO_H265_LEVEL_IDC_4_1;
+	case 150: return STD_VIDEO_H265_LEVEL_IDC_5_0;
+	case 153: return STD_VIDEO_H265_LEVEL_IDC_5_1;
+	case 156: return STD_VIDEO_H265_LEVEL_IDC_5_2;
+	case 180: return STD_VIDEO_H265_LEVEL_IDC_6_0;
+	case 183: return STD_VIDEO_H265_LEVEL_IDC_6_1;
+	case 186: return STD_VIDEO_H265_LEVEL_IDC_6_2;
+	default:  return STD_VIDEO_H265_LEVEL_IDC_4_1;
+	}
+}
+
+static void medvk_hevc_fill_scaling(const struct med_hevc_dxva_qmatrix *qm, StdVideoH265ScalingLists *sl)
+{
+	memset(sl, 0, sizeof *sl);
+	memcpy(sl->ScalingList4x4, qm->ucScalingLists0, sizeof sl->ScalingList4x4);
+	memcpy(sl->ScalingList8x8, qm->ucScalingLists1, sizeof sl->ScalingList8x8);
+	memcpy(sl->ScalingList16x16, qm->ucScalingLists2, sizeof sl->ScalingList16x16);
+	memcpy(sl->ScalingList32x32, qm->ucScalingLists3, sizeof sl->ScalingList32x32);
+	memcpy(sl->ScalingListDCCoef16x16, qm->ucScalingListDCCoefSizeID2, sizeof sl->ScalingListDCCoef16x16);
+	memcpy(sl->ScalingListDCCoef32x32, qm->ucScalingListDCCoefSizeID3, sizeof sl->ScalingListDCCoef32x32);
+}
+
+static void medvk_hevc_fill_vps(const struct mfmt_h265_vps *in, StdVideoH265VideoParameterSet *out,
+				StdVideoH265DecPicBufMgr *dpbm, StdVideoH265ProfileTierLevel *ptl)
+{
+	int i;
+	memset(out, 0, sizeof *out);
+	memset(dpbm, 0, sizeof *dpbm);
+	memset(ptl, 0, sizeof *ptl);
+
+	ptl->flags.general_tier_flag = in->ptl_general_tier_flag ? 1u : 0u;
+	ptl->flags.general_progressive_source_flag = in->ptl_general_progressive_source_flag ? 1u : 0u;
+	ptl->flags.general_interlaced_source_flag = in->ptl_general_interlaced_source_flag ? 1u : 0u;
+	ptl->flags.general_non_packed_constraint_flag = in->ptl_general_non_packed_constraint_flag ? 1u : 0u;
+	ptl->flags.general_frame_only_constraint_flag = in->ptl_general_frame_only_constraint_flag ? 1u : 0u;
+	ptl->general_profile_idc = STD_VIDEO_H265_PROFILE_IDC_MAIN;
+	ptl->general_level_idc = medvk_hevc_level_idc(in->ptl_general_level_idc);
+
+	for (i = 0; i < 7; i++) {
+		dpbm->max_dec_pic_buffering_minus1[i] = (uint8_t)in->vps_max_dec_pic_buffering_minus1[i];
+		dpbm->max_num_reorder_pics[i] = (uint8_t)in->vps_max_num_reorder_pics[i];
+		dpbm->max_latency_increase_plus1[i] = in->vps_max_latency_increase_plus1[i];
+	}
+
+	out->flags.vps_temporal_id_nesting_flag = in->vps_temporal_id_nesting_flag ? 1u : 0u;
+	out->flags.vps_sub_layer_ordering_info_present_flag = in->vps_sub_layer_ordering_info_present_flag ? 1u : 0u;
+	out->flags.vps_timing_info_present_flag = in->vps_timing_info_present_flag ? 1u : 0u;
+	out->flags.vps_poc_proportional_to_timing_flag = in->vps_poc_proportional_to_timing_flag ? 1u : 0u;
+	out->vps_video_parameter_set_id = (uint8_t)in->vps_video_parameter_set_id;
+	out->vps_max_sub_layers_minus1 = (uint8_t)in->vps_max_sub_layers_minus1;
+	out->vps_num_units_in_tick = in->vps_num_units_in_tick;
+	out->vps_time_scale = in->vps_time_scale;
+	out->vps_num_ticks_poc_diff_one_minus1 = in->vps_num_ticks_poc_diff_one_minus1;
+	out->pDecPicBufMgr = dpbm;
+	out->pProfileTierLevel = ptl;
+}
+
+static void medvk_hevc_fill_sps(const struct mfmt_h265_sps *in, StdVideoH265SequenceParameterSet *out,
+				StdVideoH265DecPicBufMgr *dpbm, StdVideoH265ProfileTierLevel *ptl,
+				StdVideoH265ScalingLists *sl, StdVideoH265ShortTermRefPicSet st_rps[64],
+				StdVideoH265LongTermRefPicsSps *lt_sps)
+{
+	uint32_t i, j;
+	memset(out, 0, sizeof *out);
+	memset(dpbm, 0, sizeof *dpbm);
+	memset(ptl, 0, sizeof *ptl);
+	memset(st_rps, 0, 64 * sizeof st_rps[0]);
+	memset(lt_sps, 0, sizeof *lt_sps);
+
+	ptl->flags.general_tier_flag = in->ptl_general_tier_flag ? 1u : 0u;
+	ptl->flags.general_progressive_source_flag = in->ptl_general_progressive_source_flag ? 1u : 0u;
+	ptl->flags.general_interlaced_source_flag = in->ptl_general_interlaced_source_flag ? 1u : 0u;
+	ptl->flags.general_non_packed_constraint_flag = in->ptl_general_non_packed_constraint_flag ? 1u : 0u;
+	ptl->flags.general_frame_only_constraint_flag = in->ptl_general_frame_only_constraint_flag ? 1u : 0u;
+	ptl->general_profile_idc = STD_VIDEO_H265_PROFILE_IDC_MAIN;
+	ptl->general_level_idc = medvk_hevc_level_idc(in->ptl_general_level_idc);
+
+	for (i = 0; i < 7u; i++) {
+		dpbm->max_dec_pic_buffering_minus1[i] = (uint8_t)in->sps_max_dec_pic_buffering_minus1[i];
+		dpbm->max_num_reorder_pics[i] = (uint8_t)in->sps_max_num_reorder_pics[i];
+		dpbm->max_latency_increase_plus1[i] = in->sps_max_latency_increase_plus1[i];
+	}
+
+	for (i = 0; i < in->num_short_term_ref_pic_sets && i < 64u; i++) {
+		st_rps[i].flags.inter_ref_pic_set_prediction_flag = in->st_rps_inter_pred[i] ? 1u : 0u;
+		st_rps[i].flags.delta_rps_sign = in->st_rps_delta_rps_sign[i] ? 1u : 0u;
+		st_rps[i].abs_delta_rps_minus1 = (uint16_t)in->st_rps_abs_delta_rps_minus1[i];
+		if (in->st_rps_inter_pred[i]) {
+			uint16_t ubc = 0, ud = 0;
+			for (j = 0; j < 16u; j++) {
+				if (in->st_rps_used_by_curr[i][j])
+					ubc |= (uint16_t)(1u << j);
+				if (in->st_rps_use_delta[i][j])
+					ud |= (uint16_t)(1u << j);
+			}
+			st_rps[i].used_by_curr_pic_flag = ubc;
+			st_rps[i].use_delta_flag = ud;
+		} else {
+			uint16_t s0_u = 0, s1_u = 0;
+			st_rps[i].num_negative_pics = (uint8_t)in->st_rps_num_neg[i];
+			st_rps[i].num_positive_pics = (uint8_t)in->st_rps_num_pos[i];
+			for (j = 0; j < in->st_rps_num_neg[i] && j < 16u; j++) {
+				st_rps[i].delta_poc_s0_minus1[j] = (uint16_t)in->st_rps_delta_poc_s0_minus1[i][j];
+				if (in->st_rps_used_s0[i][j])
+					s0_u |= (uint16_t)(1u << j);
+			}
+			for (j = 0; j < in->st_rps_num_pos[i] && j < 16u; j++) {
+				st_rps[i].delta_poc_s1_minus1[j] = (uint16_t)in->st_rps_delta_poc_s1_minus1[i][j];
+				if (in->st_rps_used_s1[i][j])
+					s1_u |= (uint16_t)(1u << j);
+			}
+			st_rps[i].used_by_curr_pic_s0_flag = s0_u;
+			st_rps[i].used_by_curr_pic_s1_flag = s1_u;
+		}
+	}
+
+	for (i = 0; i < in->num_long_term_ref_pics_sps && i < 32u; i++) {
+		lt_sps->lt_ref_pic_poc_lsb_sps[i] = in->lt_ref_pic_poc_lsb_sps[i];
+		if (in->used_by_curr_pic_lt_sps_flag[i])
+			lt_sps->used_by_curr_pic_lt_sps_flag |= (1u << i);
+	}
+
+	out->flags.sps_temporal_id_nesting_flag = in->sps_temporal_id_nesting_flag ? 1u : 0u;
+	out->flags.separate_colour_plane_flag = in->separate_colour_plane_flag ? 1u : 0u;
+	out->flags.conformance_window_flag = in->conformance_window_flag ? 1u : 0u;
+	out->flags.sps_sub_layer_ordering_info_present_flag = in->sps_sub_layer_ordering_info_present_flag ? 1u : 0u;
+	out->flags.scaling_list_enabled_flag = in->scaling_list_enabled_flag ? 1u : 0u;
+	out->flags.sps_scaling_list_data_present_flag = in->sps_scaling_list_data_present_flag ? 1u : 0u;
+	out->flags.amp_enabled_flag = in->amp_enabled_flag ? 1u : 0u;
+	out->flags.sample_adaptive_offset_enabled_flag = in->sample_adaptive_offset_enabled_flag ? 1u : 0u;
+	out->flags.pcm_enabled_flag = in->pcm_enabled_flag ? 1u : 0u;
+	out->flags.pcm_loop_filter_disabled_flag = in->pcm_loop_filter_disabled_flag ? 1u : 0u;
+	out->flags.long_term_ref_pics_present_flag = in->long_term_ref_pics_present_flag ? 1u : 0u;
+	out->flags.sps_temporal_mvp_enabled_flag = in->sps_temporal_mvp_enabled_flag ? 1u : 0u;
+	out->flags.strong_intra_smoothing_enabled_flag = in->strong_intra_smoothing_enabled_flag ? 1u : 0u;
+
+	out->chroma_format_idc = STD_VIDEO_H265_CHROMA_FORMAT_IDC_420;
+	out->pic_width_in_luma_samples = in->pic_width_in_luma_samples;
+	out->pic_height_in_luma_samples = in->pic_height_in_luma_samples;
+	out->sps_video_parameter_set_id = (uint8_t)in->sps_video_parameter_set_id;
+	out->sps_max_sub_layers_minus1 = (uint8_t)in->sps_max_sub_layers_minus1;
+	out->sps_seq_parameter_set_id = (uint8_t)in->sps_seq_parameter_set_id;
+	out->bit_depth_luma_minus8 = (uint8_t)in->bit_depth_luma_minus8;
+	out->bit_depth_chroma_minus8 = (uint8_t)in->bit_depth_chroma_minus8;
+	out->log2_max_pic_order_cnt_lsb_minus4 = (uint8_t)in->log2_max_pic_order_cnt_lsb_minus4;
+	out->log2_min_luma_coding_block_size_minus3 = (uint8_t)in->log2_min_luma_coding_block_size_minus3;
+	out->log2_diff_max_min_luma_coding_block_size = (uint8_t)in->log2_diff_max_min_luma_coding_block_size;
+	out->log2_min_luma_transform_block_size_minus2 = (uint8_t)in->log2_min_luma_transform_block_size_minus2;
+	out->log2_diff_max_min_luma_transform_block_size = (uint8_t)in->log2_diff_max_min_luma_transform_block_size;
+	out->max_transform_hierarchy_depth_inter = (uint8_t)in->max_transform_hierarchy_depth_inter;
+	out->max_transform_hierarchy_depth_intra = (uint8_t)in->max_transform_hierarchy_depth_intra;
+	out->num_short_term_ref_pic_sets = (uint8_t)in->num_short_term_ref_pic_sets;
+	out->num_long_term_ref_pics_sps = (uint8_t)in->num_long_term_ref_pics_sps;
+	out->pcm_sample_bit_depth_luma_minus1 = (uint8_t)in->pcm_sample_bit_depth_luma_minus1;
+	out->pcm_sample_bit_depth_chroma_minus1 = (uint8_t)in->pcm_sample_bit_depth_chroma_minus1;
+	out->log2_min_pcm_luma_coding_block_size_minus3 = (uint8_t)in->log2_min_pcm_luma_coding_block_size_minus3;
+	out->log2_diff_max_min_pcm_luma_coding_block_size = (uint8_t)in->log2_diff_max_min_pcm_luma_coding_block_size;
+	out->conf_win_left_offset = in->conf_win_left_offset;
+	out->conf_win_right_offset = in->conf_win_right_offset;
+	out->conf_win_top_offset = in->conf_win_top_offset;
+	out->conf_win_bottom_offset = in->conf_win_bottom_offset;
+	out->pProfileTierLevel = ptl;
+	out->pDecPicBufMgr = dpbm;
+	if (in->scaling_list_enabled_flag && in->sps_scaling_list_data_present_flag) {
+		struct med_hevc_dxva_qmatrix qm;
+		med_hevc_apply_sl_data(in->sl_pred_mode_flag, in->sl_pred_matrix_id_delta,
+				       in->sl_dc_coef_minus8, in->sl_scaling_list, &qm);
+		medvk_hevc_fill_scaling(&qm, sl);
+		out->pScalingLists = sl;
+	}
+	if (in->num_short_term_ref_pic_sets > 0u)
+		out->pShortTermRefPicSet = st_rps;
+	if (in->long_term_ref_pics_present_flag && in->num_long_term_ref_pics_sps > 0u)
+		out->pLongTermRefPicsSps = lt_sps;
+}
+
+static void medvk_hevc_fill_pps(const struct mfmt_h265_pps *in, uint8_t vps_id,
+				StdVideoH265PictureParameterSet *out, StdVideoH265ScalingLists *sl)
+{
+	int i;
+	memset(out, 0, sizeof *out);
+	out->flags.dependent_slice_segments_enabled_flag = in->dependent_slice_segments_enabled_flag ? 1u : 0u;
+	out->flags.output_flag_present_flag = in->output_flag_present_flag ? 1u : 0u;
+	out->flags.sign_data_hiding_enabled_flag = in->sign_data_hiding_enabled_flag ? 1u : 0u;
+	out->flags.cabac_init_present_flag = in->cabac_init_present_flag ? 1u : 0u;
+	out->flags.constrained_intra_pred_flag = in->constrained_intra_pred_flag ? 1u : 0u;
+	out->flags.transform_skip_enabled_flag = in->transform_skip_enabled_flag ? 1u : 0u;
+	out->flags.cu_qp_delta_enabled_flag = in->cu_qp_delta_enabled_flag ? 1u : 0u;
+	out->flags.pps_slice_chroma_qp_offsets_present_flag = in->pps_slice_chroma_qp_offsets_present_flag ? 1u : 0u;
+	out->flags.weighted_pred_flag = in->weighted_pred_flag ? 1u : 0u;
+	out->flags.weighted_bipred_flag = in->weighted_bipred_flag ? 1u : 0u;
+	out->flags.transquant_bypass_enabled_flag = in->transquant_bypass_enabled_flag ? 1u : 0u;
+	out->flags.tiles_enabled_flag = in->tiles_enabled_flag ? 1u : 0u;
+	out->flags.entropy_coding_sync_enabled_flag = in->entropy_coding_sync_enabled_flag ? 1u : 0u;
+	out->flags.uniform_spacing_flag = in->uniform_spacing_flag ? 1u : 0u;
+	out->flags.loop_filter_across_tiles_enabled_flag = in->loop_filter_across_tiles_enabled_flag ? 1u : 0u;
+	out->flags.pps_loop_filter_across_slices_enabled_flag = in->pps_loop_filter_across_slices_enabled_flag ? 1u : 0u;
+	out->flags.deblocking_filter_control_present_flag = in->deblocking_filter_control_present_flag ? 1u : 0u;
+	out->flags.deblocking_filter_override_enabled_flag = in->deblocking_filter_override_enabled_flag ? 1u : 0u;
+	out->flags.pps_deblocking_filter_disabled_flag = in->pps_deblocking_filter_disabled_flag ? 1u : 0u;
+	out->flags.pps_scaling_list_data_present_flag = in->pps_scaling_list_data_present_flag ? 1u : 0u;
+	out->flags.lists_modification_present_flag = in->lists_modification_present_flag ? 1u : 0u;
+	out->flags.slice_segment_header_extension_present_flag = in->slice_segment_header_extension_present_flag ? 1u : 0u;
+
+	out->pps_pic_parameter_set_id = (uint8_t)in->pps_pic_parameter_set_id;
+	out->pps_seq_parameter_set_id = (uint8_t)in->pps_seq_parameter_set_id;
+	out->sps_video_parameter_set_id = vps_id;
+	out->num_extra_slice_header_bits = (uint8_t)in->num_extra_slice_header_bits;
+	out->num_ref_idx_l0_default_active_minus1 = (uint8_t)in->num_ref_idx_l0_default_active_minus1;
+	out->num_ref_idx_l1_default_active_minus1 = (uint8_t)in->num_ref_idx_l1_default_active_minus1;
+	out->init_qp_minus26 = (int8_t)in->init_qp_minus26;
+	out->diff_cu_qp_delta_depth = (uint8_t)in->diff_cu_qp_delta_depth;
+	out->pps_cb_qp_offset = (int8_t)in->pps_cb_qp_offset;
+	out->pps_cr_qp_offset = (int8_t)in->pps_cr_qp_offset;
+	out->pps_beta_offset_div2 = (int8_t)in->pps_beta_offset_div2;
+	out->pps_tc_offset_div2 = (int8_t)in->pps_tc_offset_div2;
+	out->log2_parallel_merge_level_minus2 = (uint8_t)in->log2_parallel_merge_level_minus2;
+	out->num_tile_columns_minus1 = (uint8_t)in->num_tile_columns_minus1;
+	out->num_tile_rows_minus1 = (uint8_t)in->num_tile_rows_minus1;
+	for (i = 0; i < 19; i++)
+		out->column_width_minus1[i] = (uint16_t)in->column_width_minus1[i];
+	for (i = 0; i < 21; i++)
+		out->row_height_minus1[i] = (uint16_t)in->row_height_minus1[i];
+	if (in->pps_scaling_list_data_present_flag) {
+		struct med_hevc_dxva_qmatrix qm;
+		med_hevc_apply_sl_data(in->sl_pred_mode_flag, in->sl_pred_matrix_id_delta,
+				       in->sl_dc_coef_minus8, in->sl_scaling_list, &qm);
+		medvk_hevc_fill_scaling(&qm, sl);
+		out->pScalingLists = sl;
+	}
+}
+
+static int medvk_hevc_ensure_session(struct medvk_stream *s, uint32_t cw, uint32_t ch)
+{
+	VkVideoDecodeH265ProfileInfoKHR h265_prof;
+	VkVideoProfileInfoKHR prof;
+	VkVideoProfileListInfoKHR plist;
+	VkVideoSessionCreateInfoKHR vsci;
+	VkVideoSessionMemoryRequirementsKHR mreqs[8];
+	VkBindVideoSessionMemoryInfoKHR binds[8];
+	uint32_t nm = 8, m, gw, gh, aw, ah, i;
+	VkImageUsageFlags dpb_usage;
+
+	gw = medvk_dev.h265_caps.pictureAccessGranularity.width;
+	gh = medvk_dev.h265_caps.pictureAccessGranularity.height;
+	aw = medvk_align_up(cw, gw > 16 ? gw : 16);
+	ah = medvk_align_up(ch, gh > 16 ? gh : 16);
+	if (cw < medvk_dev.h265_caps.minCodedExtent.width ||
+	    ch < medvk_dev.h265_caps.minCodedExtent.height ||
+	    aw > medvk_dev.h265_caps.maxCodedExtent.width ||
+	    ah > medvk_dev.h265_caps.maxCodedExtent.height)
+		return CTIL_MEDIA_UNBUILT;
+	if (s->vsess && s->coded_w == aw && s->coded_h == ah)
+		return 0;
+	medvk_free_session(s);
+
+	memset(&h265_prof, 0, sizeof h265_prof);
+	h265_prof.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_H265_PROFILE_INFO_KHR;
+	h265_prof.stdProfileIdc = STD_VIDEO_H265_PROFILE_IDC_MAIN;
+	memset(&prof, 0, sizeof prof);
+	prof.sType = VK_STRUCTURE_TYPE_VIDEO_PROFILE_INFO_KHR;
+	prof.pNext = &h265_prof;
+	prof.videoCodecOperation = VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR;
+	prof.chromaSubsampling = VK_VIDEO_CHROMA_SUBSAMPLING_420_BIT_KHR;
+	prof.lumaBitDepth = VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR;
+	prof.chromaBitDepth = VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR;
+	memset(&plist, 0, sizeof plist);
+	plist.sType = VK_STRUCTURE_TYPE_VIDEO_PROFILE_LIST_INFO_KHR;
+	plist.profileCount = 1;
+	plist.pProfiles = &prof;
+
+	memset(&vsci, 0, sizeof vsci);
+	vsci.sType = VK_STRUCTURE_TYPE_VIDEO_SESSION_CREATE_INFO_KHR;
+	vsci.queueFamilyIndex = medvk_dev.dec_qfam;
+	vsci.pVideoProfile = &prof;
+	vsci.pictureFormat = medvk_dev.h265_dst_fmt.format;
+	vsci.maxCodedExtent.width = aw;
+	vsci.maxCodedExtent.height = ah;
+	vsci.referencePictureFormat = medvk_dev.h265_dpb_fmt.format;
+	vsci.maxDpbSlots = s->dpb_slots;
+	vsci.maxActiveReferencePictures = s->max_active_refs;
+	vsci.pStdHeaderVersion = &medvk_dev.h265_caps.stdHeaderVersion;
+	if (medvk_dev.pfn_create_vsess(medvk_dev.dev, &vsci, NULL, &s->vsess) != VK_SUCCESS)
+		return CTIL_MEDIA_INVALID;
+	memset(mreqs, 0, sizeof mreqs);
+	for (m = 0; m < 8; m++)
+		mreqs[m].sType = VK_STRUCTURE_TYPE_VIDEO_SESSION_MEMORY_REQUIREMENTS_KHR;
+	medvk_dev.pfn_vsess_mem_req(medvk_dev.dev, s->vsess, &nm, NULL);
+	if (nm > 8)
+		nm = 8;
+	medvk_dev.pfn_vsess_mem_req(medvk_dev.dev, s->vsess, &nm, mreqs);
+	for (m = 0; m < nm; m++) {
+		VkMemoryAllocateInfo mai;
+		int mt = medvk_find_mem_type(mreqs[m].memoryRequirements.memoryTypeBits,
+					     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+		if (mt < 0)
+			mt = medvk_find_mem_type(mreqs[m].memoryRequirements.memoryTypeBits, 0);
+		if (mt < 0)
+			return CTIL_MEDIA_INVALID;
+		memset(&mai, 0, sizeof mai);
+		mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+		mai.allocationSize = mreqs[m].memoryRequirements.size;
+		mai.memoryTypeIndex = (uint32_t)mt;
+		if (medvk_dev.pfn_alloc_mem(medvk_dev.dev, &mai, NULL, &s->vsess_mem[m]) != VK_SUCCESS)
+			return CTIL_MEDIA_INVALID;
+		memset(&binds[m], 0, sizeof binds[m]);
+		binds[m].sType = VK_STRUCTURE_TYPE_BIND_VIDEO_SESSION_MEMORY_INFO_KHR;
+		binds[m].memoryBindIndex = mreqs[m].memoryBindIndex;
+		binds[m].memory = s->vsess_mem[m];
+		binds[m].memoryOffset = 0;
+		binds[m].memorySize = mreqs[m].memoryRequirements.size;
+	}
+	s->vsess_mem_n = nm;
+	if (nm > 0 && medvk_dev.pfn_bind_vsess_mem(medvk_dev.dev, s->vsess, nm, binds) != VK_SUCCESS)
+		return CTIL_MEDIA_INVALID;
+
+	dpb_usage = VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR;
+	if (medvk_dev.h265_coincide)
+		dpb_usage |= VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+	if (medvk_dev.h265_separate_refs) {
+		for (i = 0; i < s->dpb_slots; i++) {
+			if (medvk_make_nv12_img(aw, ah, 1, &medvk_dev.h265_dpb_fmt, dpb_usage, &plist,
+						&s->slot[i].img, &s->slot[i].mem, &s->slot[i].view) < 0)
+				return CTIL_MEDIA_INVALID;
+			s->slot[i].layout = VK_IMAGE_LAYOUT_UNDEFINED;
+		}
+	} else {
+		if (medvk_make_nv12_img(aw, ah, s->dpb_slots, &medvk_dev.h265_dpb_fmt, dpb_usage, &plist,
+					&s->dpb_img, &s->dpb_mem, &s->dpb_view) < 0)
+			return CTIL_MEDIA_INVALID;
+		for (i = 0; i < s->dpb_slots; i++)
+			s->slot[i].layout = VK_IMAGE_LAYOUT_UNDEFINED;
+	}
+	if (!medvk_dev.h265_coincide) {
+		if (medvk_make_nv12_img(aw, ah, 1, &medvk_dev.h265_dst_fmt,
+					VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+					&plist, &s->dst_img, &s->dst_mem, &s->dst_view) < 0)
+			return CTIL_MEDIA_INVALID;
+		s->dst_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+	}
+	s->bs_cap = MEDVK_BITSTREAM_CAP;
+	if (medvk_make_buf(s->bs_cap, VK_BUFFER_USAGE_VIDEO_DECODE_SRC_BIT_KHR, &plist, 0, NULL,
+			   &s->bs_buf, &s->bs_mem, &s->bs_map) < 0)
+		return CTIL_MEDIA_INVALID;
+	s->rb_pitch = medvk_align_up(aw, 64);
+	s->rb_cap = s->rb_pitch * ah + s->rb_pitch * (ah / 2u);
+	if (medvk_make_buf(s->rb_cap, VK_BUFFER_USAGE_TRANSFER_DST_BIT, NULL, 1, &s->rb_coherent,
+			   &s->rb_buf, &s->rb_mem, &s->rb_map) < 0)
+		return CTIL_MEDIA_INVALID;
+	s->coded_w = aw;
+	s->coded_h = ah;
+	s->hevc.ps_dirty = 1;
+	s->session_reset = 0;
+	return 0;
+}
+
+static int medvk_hevc_rebuild_params(struct medvk_stream *s)
+{
+	struct med_hevc_ctx *hc = &s->hevc;
+	StdVideoH265VideoParameterSet *vpss;
+	StdVideoH265DecPicBufMgr *vps_dpbms;
+	StdVideoH265ProfileTierLevel *vps_ptls;
+	StdVideoH265SequenceParameterSet *spss;
+	StdVideoH265DecPicBufMgr *sps_dpbms;
+	StdVideoH265ProfileTierLevel *sps_ptls;
+	StdVideoH265ScalingLists *sps_sls;
+	StdVideoH265ShortTermRefPicSet (*sps_rps)[64];
+	StdVideoH265LongTermRefPicsSps *sps_lt;
+	StdVideoH265PictureParameterSet *ppss;
+	StdVideoH265ScalingLists *pps_sls;
+	VkVideoDecodeH265SessionParametersAddInfoKHR add;
+	VkVideoDecodeH265SessionParametersCreateInfoKHR hci;
+	VkVideoSessionParametersCreateInfoKHR vpci;
+	uint32_t nv = 0, ns = 0, np = 0, i;
+	VkResult vr;
+
+	if (s->vparams) {
+		medvk_dev.pfn_destroy_vparams(medvk_dev.dev, s->vparams, NULL);
+		s->vparams = VK_NULL_HANDLE;
+	}
+	vpss = (StdVideoH265VideoParameterSet *)calloc(MED_HEVC_MAX_VPS, sizeof *vpss);
+	vps_dpbms = (StdVideoH265DecPicBufMgr *)calloc(MED_HEVC_MAX_VPS, sizeof *vps_dpbms);
+	vps_ptls = (StdVideoH265ProfileTierLevel *)calloc(MED_HEVC_MAX_VPS, sizeof *vps_ptls);
+	spss = (StdVideoH265SequenceParameterSet *)calloc(MED_HEVC_MAX_SPS, sizeof *spss);
+	sps_dpbms = (StdVideoH265DecPicBufMgr *)calloc(MED_HEVC_MAX_SPS, sizeof *sps_dpbms);
+	sps_ptls = (StdVideoH265ProfileTierLevel *)calloc(MED_HEVC_MAX_SPS, sizeof *sps_ptls);
+	sps_sls = (StdVideoH265ScalingLists *)calloc(MED_HEVC_MAX_SPS, sizeof *sps_sls);
+	sps_rps = (StdVideoH265ShortTermRefPicSet (*)[64])calloc(MED_HEVC_MAX_SPS, sizeof *sps_rps);
+	sps_lt = (StdVideoH265LongTermRefPicsSps *)calloc(MED_HEVC_MAX_SPS, sizeof *sps_lt);
+	ppss = (StdVideoH265PictureParameterSet *)calloc(MED_HEVC_MAX_PPS, sizeof *ppss);
+	pps_sls = (StdVideoH265ScalingLists *)calloc(MED_HEVC_MAX_PPS, sizeof *pps_sls);
+	if (!vpss || !vps_dpbms || !vps_ptls || !spss || !sps_dpbms || !sps_ptls ||
+	    !sps_sls || !sps_rps || !sps_lt || !ppss || !pps_sls) {
+		free(vpss); free(vps_dpbms); free(vps_ptls);
+		free(spss); free(sps_dpbms); free(sps_ptls);
+		free(sps_sls); free(sps_rps); free(sps_lt);
+		free(ppss); free(pps_sls);
+		return CTIL_MEDIA_INVALID;
+	}
+
+	for (i = 0; i < MED_HEVC_MAX_VPS; i++) {
+		if (!hc->vps_ok[i])
+			continue;
+		medvk_hevc_fill_vps(&hc->vps[i], &vpss[nv], &vps_dpbms[nv], &vps_ptls[nv]);
+		nv++;
+	}
+	for (i = 0; i < MED_HEVC_MAX_SPS; i++) {
+		if (!hc->sps_ok[i])
+			continue;
+		medvk_hevc_fill_sps(&hc->sps[i], &spss[ns], &sps_dpbms[ns], &sps_ptls[ns],
+				    &sps_sls[ns], sps_rps[ns], &sps_lt[ns]);
+		ns++;
+	}
+	for (i = 0; i < MED_HEVC_MAX_PPS; i++) {
+		uint8_t vid = 0;
+		if (!hc->pps_ok[i])
+			continue;
+		if (hc->pps[i].pps_seq_parameter_set_id < MED_HEVC_MAX_SPS &&
+		    hc->sps_ok[hc->pps[i].pps_seq_parameter_set_id])
+			vid = (uint8_t)hc->sps[hc->pps[i].pps_seq_parameter_set_id].sps_video_parameter_set_id;
+		medvk_hevc_fill_pps(&hc->pps[i], vid, &ppss[np], &pps_sls[np]);
+		np++;
+	}
+
+	memset(&add, 0, sizeof add);
+	add.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_H265_SESSION_PARAMETERS_ADD_INFO_KHR;
+	add.stdVPSCount = nv;
+	add.pStdVPSs = nv ? vpss : NULL;
+	add.stdSPSCount = ns;
+	add.pStdSPSs = ns ? spss : NULL;
+	add.stdPPSCount = np;
+	add.pStdPPSs = np ? ppss : NULL;
+
+	memset(&hci, 0, sizeof hci);
+	hci.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_H265_SESSION_PARAMETERS_CREATE_INFO_KHR;
+	hci.maxStdVPSCount = MED_HEVC_MAX_VPS;
+	hci.maxStdSPSCount = MED_HEVC_MAX_SPS;
+	hci.maxStdPPSCount = MED_HEVC_MAX_PPS;
+	hci.pParametersAddInfo = &add;
+
+	memset(&vpci, 0, sizeof vpci);
+	vpci.sType = VK_STRUCTURE_TYPE_VIDEO_SESSION_PARAMETERS_CREATE_INFO_KHR;
+	vpci.pNext = &hci;
+	vpci.videoSession = s->vsess;
+
+	vr = medvk_dev.pfn_create_vparams(medvk_dev.dev, &vpci, NULL, &s->vparams);
+	free(vpss); free(vps_dpbms); free(vps_ptls);
+	free(spss); free(sps_dpbms); free(sps_ptls);
+	free(sps_sls); free(sps_rps); free(sps_lt);
+	free(ppss); free(pps_sls);
+	if (vr != VK_SUCCESS)
+		return CTIL_MEDIA_INVALID;
+	hc->ps_dirty = 0;
+	return 0;
+}
+
+static int medvk_hevc_submit(struct medvk_stream *s, const uint8_t *au_data)
+{
+	struct med_hevc_ctx *hc = &s->hevc;
+	struct med_hevc_pic_work *w = &hc->work;
+	struct medvk_slot *cur;
+	StdVideoDecodeH265PictureInfo std_pic;
+	StdVideoDecodeH265ReferenceInfo setup_ref;
+	StdVideoDecodeH265ReferenceInfo ref_infos[16];
+	VkVideoDecodeH265DpbSlotInfoKHR setup_dpb;
+	VkVideoDecodeH265DpbSlotInfoKHR ref_dpbs[16];
+	VkVideoPictureResourceInfoKHR setup_res;
+	VkVideoPictureResourceInfoKHR ref_res[16];
+	VkVideoReferenceSlotInfoKHR setup_slot;
+	VkVideoReferenceSlotInfoKHR ref_slots[17];
+	VkVideoDecodeH265PictureInfoKHR h265_pic;
+	VkVideoBeginCodingInfoKHR begin_info;
+	VkVideoDecodeInfoKHR dec_info;
+	VkVideoEndCodingInfoKHR end_info;
+	VkCommandBufferBeginInfo cbi;
+	VkImageMemoryBarrier bars[MEDVK_MAX_DPB_SLOTS + 1];
+	VkSubmitInfo si;
+	uint32_t nbar = 0, nref = 0, nslot_begin = 0, bs_pos = 0, bs_range, i;
+	int sep = medvk_dev.h265_separate_refs;
+	int coin = medvk_dev.h265_coincide;
+
+	if (w->cur_slot < 0 || (uint32_t)w->cur_slot >= s->dpb_slots)
+		return CTIL_MEDIA_INVALID;
+	if (medvk_hevc_ensure_session(s, w->coded_w, w->coded_h) < 0)
+		return CTIL_MEDIA_UNBUILT;
+	if (hc->ps_dirty && medvk_hevc_rebuild_params(s) < 0)
+		return CTIL_MEDIA_INVALID;
+
+	s->disp_w = w->disp_w;
+	s->disp_h = w->disp_h;
+	s->crop_x = w->crop_x;
+	s->crop_y = w->crop_y;
+	s->epoch = hc->epoch;
+	cur = &s->slot[w->cur_slot];
+
+	/* Pack Annex-B slices (each with 3-byte 00 00 01 start code) into bitstream buffer */
+	for (i = 0; i < w->nslices; i++) {
+		uint32_t need = bs_pos + 3u + w->slice_src_len[i];
+		if (need > s->bs_cap)
+			return CTIL_MEDIA_INVALID;
+		s->slice_offsets[i] = bs_pos;
+		s->bs_map[bs_pos++] = 0x00;
+		s->bs_map[bs_pos++] = 0x00;
+		s->bs_map[bs_pos++] = 0x01;
+		memcpy(s->bs_map + bs_pos, au_data + w->slice_src_off[i], w->slice_src_len[i]);
+		bs_pos += w->slice_src_len[i];
+	}
+	bs_range = medvk_align_up(bs_pos, (uint32_t)medvk_dev.h265_caps.minBitstreamBufferSizeAlignment);
+	if (bs_range > s->bs_cap)
+		return CTIL_MEDIA_INVALID;
+	if (bs_range > bs_pos)
+		memset(s->bs_map + bs_pos, 0, bs_range - bs_pos);
+
+	memset(&std_pic, 0, sizeof std_pic);
+	std_pic.flags.IrapPicFlag = w->is_irap ? 1u : 0u;
+	std_pic.flags.IdrPicFlag = w->is_idr ? 1u : 0u;
+	std_pic.flags.IsReference = w->is_reference ? 1u : 0u;
+	std_pic.flags.short_term_ref_pic_set_sps_flag = w->st_rps_sps_flag ? 1u : 0u;
+	std_pic.sps_video_parameter_set_id = w->vps_id;
+	std_pic.pps_seq_parameter_set_id = w->sps_id;
+	std_pic.pps_pic_parameter_set_id = w->pps_id;
+	std_pic.NumDeltaPocsOfRefRpsIdx = w->pp.ucNumDeltaPocsOfRefRpsIdx;
+	std_pic.PicOrderCntVal = w->poc;
+	std_pic.NumBitsForSTRefPicSetInSlice = w->pp.wNumBitsForShortTermRPSInSlice;
+	memcpy(std_pic.RefPicSetStCurrBefore, w->vk_st_before, 8);
+	memcpy(std_pic.RefPicSetStCurrAfter, w->vk_st_after, 8);
+	memcpy(std_pic.RefPicSetLtCurr, w->vk_lt_curr, 8);
+	s->last_std_h265_pic = std_pic;
+	s->last_slice_count = w->nslices;
+
+	memset(ref_infos, 0, sizeof ref_infos);
+	memset(ref_dpbs, 0, sizeof ref_dpbs);
+	memset(ref_res, 0, sizeof ref_res);
+	memset(ref_slots, 0, sizeof ref_slots);
+	for (i = 0; i < 15u && nref < s->max_active_refs; i++) {
+		int rs = w->ref_slots[i];
+		if (rs < 0 || (uint32_t)rs >= s->dpb_slots || rs == w->cur_slot)
+			continue;
+		ref_infos[nref].flags.used_for_long_term_reference = w->ref_is_lt[i] ? 1u : 0u;
+		ref_infos[nref].flags.unused_for_reference = 0u;
+		ref_infos[nref].PicOrderCntVal = hc->slots[rs].poc;
+
+		ref_dpbs[nref].sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_H265_DPB_SLOT_INFO_KHR;
+		ref_dpbs[nref].pStdReferenceInfo = &ref_infos[nref];
+
+		ref_res[nref].sType = VK_STRUCTURE_TYPE_VIDEO_PICTURE_RESOURCE_INFO_KHR;
+		ref_res[nref].codedExtent.width = s->coded_w;
+		ref_res[nref].codedExtent.height = s->coded_h;
+		ref_res[nref].baseArrayLayer = sep ? 0u : (uint32_t)rs;
+		ref_res[nref].imageViewBinding = sep ? s->slot[rs].view : s->dpb_view;
+
+		ref_slots[nref].sType = VK_STRUCTURE_TYPE_VIDEO_REFERENCE_SLOT_INFO_KHR;
+		ref_slots[nref].pNext = &ref_dpbs[nref];
+		ref_slots[nref].slotIndex = rs;
+		ref_slots[nref].pPictureResource = &ref_res[nref];
+		nref++;
+	}
+	s->last_ref_count = nref;
+
+	memset(&setup_ref, 0, sizeof setup_ref);
+	setup_ref.PicOrderCntVal = w->poc;
+	memset(&setup_dpb, 0, sizeof setup_dpb);
+	setup_dpb.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_H265_DPB_SLOT_INFO_KHR;
+	setup_dpb.pStdReferenceInfo = &setup_ref;
+	memset(&setup_res, 0, sizeof setup_res);
+	setup_res.sType = VK_STRUCTURE_TYPE_VIDEO_PICTURE_RESOURCE_INFO_KHR;
+	setup_res.codedExtent.width = s->coded_w;
+	setup_res.codedExtent.height = s->coded_h;
+	setup_res.baseArrayLayer = sep ? 0u : (uint32_t)w->cur_slot;
+	setup_res.imageViewBinding = sep ? cur->view : s->dpb_view;
+
+	memset(&setup_slot, 0, sizeof setup_slot);
+	setup_slot.sType = VK_STRUCTURE_TYPE_VIDEO_REFERENCE_SLOT_INFO_KHR;
+	setup_slot.pNext = &setup_dpb;
+	setup_slot.slotIndex = w->cur_slot;
+	setup_slot.pPictureResource = &setup_res;
+
+	nslot_begin = nref;
+	ref_slots[nslot_begin] = setup_slot;
+	ref_slots[nslot_begin].slotIndex = -1;
+	nslot_begin++;
+
+	if (medvk_dev.pfn_reset_cb(s->dec_cb, 0) != VK_SUCCESS)
+		return CTIL_MEDIA_INVALID;
+	memset(&cbi, 0, sizeof cbi);
+	cbi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+	cbi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+	if (medvk_dev.pfn_begin_cb(s->dec_cb, &cbi) != VK_SUCCESS)
+		return CTIL_MEDIA_INVALID;
+
+	if (cur->layout == VK_IMAGE_LAYOUT_UNDEFINED) {
+		memset(&bars[nbar], 0, sizeof bars[nbar]);
+		bars[nbar].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+		bars[nbar].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+		bars[nbar].newLayout = VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR;
+		bars[nbar].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		bars[nbar].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		bars[nbar].image = sep ? cur->img : s->dpb_img;
+		bars[nbar].subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		bars[nbar].subresourceRange.levelCount = 1;
+		bars[nbar].subresourceRange.baseArrayLayer = sep ? 0u : (uint32_t)w->cur_slot;
+		bars[nbar].subresourceRange.layerCount = 1;
+		cur->layout = VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR;
+		nbar++;
+	}
+	if (!coin && s->dst_layout == VK_IMAGE_LAYOUT_UNDEFINED) {
+		memset(&bars[nbar], 0, sizeof bars[nbar]);
+		bars[nbar].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+		bars[nbar].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+		bars[nbar].newLayout = VK_IMAGE_LAYOUT_VIDEO_DECODE_DST_KHR;
+		bars[nbar].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		bars[nbar].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		bars[nbar].image = s->dst_img;
+		bars[nbar].subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		bars[nbar].subresourceRange.levelCount = 1;
+		bars[nbar].subresourceRange.layerCount = 1;
+		s->dst_layout = VK_IMAGE_LAYOUT_VIDEO_DECODE_DST_KHR;
+		nbar++;
+	}
+	if (nbar > 0) {
+		medvk_dev.pfn_barrier(s->dec_cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+				      VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, nbar, bars);
+	}
+
+	memset(&begin_info, 0, sizeof begin_info);
+	begin_info.sType = VK_STRUCTURE_TYPE_VIDEO_BEGIN_CODING_INFO_KHR;
+	begin_info.videoSession = s->vsess;
+	begin_info.videoSessionParameters = s->vparams;
+	begin_info.referenceSlotCount = nslot_begin;
+	begin_info.pReferenceSlots = ref_slots;
+	medvk_dev.pfn_begin_vid(s->dec_cb, &begin_info);
+
+	if (!s->session_reset) {
+		VkVideoCodingControlInfoKHR ctrl;
+		memset(&ctrl, 0, sizeof ctrl);
+		ctrl.sType = VK_STRUCTURE_TYPE_VIDEO_CODING_CONTROL_INFO_KHR;
+		ctrl.flags = VK_VIDEO_CODING_CONTROL_RESET_BIT_KHR;
+		medvk_dev.pfn_ctrl_vid(s->dec_cb, &ctrl);
+		s->session_reset = 1;
+	}
+
+	memset(&h265_pic, 0, sizeof h265_pic);
+	h265_pic.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_H265_PICTURE_INFO_KHR;
+	h265_pic.pStdPictureInfo = &std_pic;
+	h265_pic.sliceSegmentCount = w->nslices;
+	h265_pic.pSliceSegmentOffsets = s->slice_offsets;
+
+	memset(&dec_info, 0, sizeof dec_info);
+	dec_info.sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_INFO_KHR;
+	dec_info.pNext = &h265_pic;
+	dec_info.srcBuffer = s->bs_buf;
+	dec_info.srcBufferOffset = 0;
+	dec_info.srcBufferRange = bs_range;
+	dec_info.dstPictureResource.sType = VK_STRUCTURE_TYPE_VIDEO_PICTURE_RESOURCE_INFO_KHR;
+	dec_info.dstPictureResource.codedExtent.width = s->coded_w;
+	dec_info.dstPictureResource.codedExtent.height = s->coded_h;
+	dec_info.dstPictureResource.baseArrayLayer = coin ? setup_res.baseArrayLayer : 0u;
+	dec_info.dstPictureResource.imageViewBinding = coin ? setup_res.imageViewBinding : s->dst_view;
+	dec_info.pSetupReferenceSlot = &setup_slot;
+	dec_info.referenceSlotCount = nref;
+	dec_info.pReferenceSlots = nref ? ref_slots : NULL;
+	medvk_dev.pfn_decode_vid(s->dec_cb, &dec_info);
+
+	memset(&end_info, 0, sizeof end_info);
+	end_info.sType = VK_STRUCTURE_TYPE_VIDEO_END_CODING_INFO_KHR;
+	medvk_dev.pfn_end_vid(s->dec_cb, &end_info);
+	if (medvk_dev.pfn_end_cb(s->dec_cb) != VK_SUCCESS)
+		return CTIL_MEDIA_INVALID;
+
+	memset(&si, 0, sizeof si);
+	si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+	si.commandBufferCount = 1;
+	si.pCommandBuffers = &s->dec_cb;
+	if (medvk_dev.pfn_reset_fences(medvk_dev.dev, 1, &s->fence) != VK_SUCCESS)
+		return CTIL_MEDIA_INVALID;
+	if (medvk_dev.pfn_q_submit(medvk_dev.dec_q, 1, &si, s->fence) != VK_SUCCESS)
+		return CTIL_MEDIA_INVALID;
+	if (medvk_dev.pfn_wait_fences(medvk_dev.dev, 1, &s->fence, VK_TRUE, 5000000000ULL) != VK_SUCCESS)
+		return CTIL_MEDIA_INVALID;
+
+	if (hc->slots[w->cur_slot].output_needed) {
+		int rb = medvk_readback_to_outq(s, w->cur_slot, hc->epoch, w->poc, hc->slots[w->cur_slot].pts);
+		if (rb < 0)
+			return rb;
+		hc->slots[w->cur_slot].output_needed = 0;
+	}
+	return 0;
+}
+
+static int32_t medvk_hevc_decode(uint32_t h, struct medvk_stream *s, uint32_t n)
+{
+	int pr = med_hevc_parse_au(&s->hevc, s->stage, n);
+	if (pr == MED_HEVC_ERR_UNSUPPORTED)
+		return CTIL_MEDIA_UNBUILT;
+	if (pr < 0)
+		return CTIL_MEDIA_INVALID;
+	if (pr > 0) {
+		int r = medvk_hevc_submit(s, s->stage);
+		if (r < 0)
+			return r;
+	}
+	if (medvk_dev.ready &&
+	    (s->nvdec_order || medvk_outq_count(s) > medvk_max_reorder(s) || medvk_has_older_epoch(s)))
+		return medvk_emit_next_out(h, s);
+	return 0;
+}
+
+static int32_t medvk_hevc_flush(uint32_t h, struct medvk_stream *s)
+{
+	if (medvk_next_out(s) >= 0)
+		return medvk_emit_next_out(h, s);
+	med_hevc_init(&s->hevc);
+	return 0;
+}
+
+#endif /* VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME */
+
 /* ---- mediab_* interface (called by tools/ctil/resolute/media/media.c) ---- */
 
 int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, uint32_t n,
@@ -1927,8 +2769,15 @@ int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, ui
 	memset(s, 0, sizeof *s);
 	medvk_init_device();
 
-	if (codec != CTIL_MEDIA_H264 || !medvk_dev.ready)
+	if (!medvk_dev.ready)
 		return CTIL_MEDIA_UNBUILT;
+#ifdef VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME
+	if (codec != CTIL_MEDIA_H264 && !(codec == CTIL_MEDIA_H265 && medvk_dev.h265_ready))
+		return CTIL_MEDIA_UNBUILT;
+#else
+	if (codec != CTIL_MEDIA_H264)
+		return CTIL_MEDIA_UNBUILT;
+#endif
 
 	{
 		VkCommandBufferAllocateInfo cbai;
@@ -1959,10 +2808,21 @@ int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, ui
 	s->active = 1;
 	s->codec = codec;
 	s->nvdec_order = (align == 1) ? 1u : 0u;
-	s->dpb_slots = medvk_dev.h264_caps.maxDpbSlots < MEDVK_MAX_DPB_SLOTS
-		     ? medvk_dev.h264_caps.maxDpbSlots : MEDVK_MAX_DPB_SLOTS;
-	s->max_active_refs = medvk_dev.h264_caps.maxActiveReferencePictures < 16u
-			   ? medvk_dev.h264_caps.maxActiveReferencePictures : 16u;
+#ifdef VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME
+	if (codec == CTIL_MEDIA_H265) {
+		med_hevc_init(&s->hevc);
+		s->dpb_slots = medvk_dev.h265_caps.maxDpbSlots < MEDVK_MAX_DPB_SLOTS
+			     ? medvk_dev.h265_caps.maxDpbSlots : MEDVK_MAX_DPB_SLOTS;
+		s->max_active_refs = medvk_dev.h265_caps.maxActiveReferencePictures < 16u
+				   ? medvk_dev.h265_caps.maxActiveReferencePictures : 16u;
+	} else
+#endif
+	{
+		s->dpb_slots = medvk_dev.h264_caps.maxDpbSlots < MEDVK_MAX_DPB_SLOTS
+			     ? medvk_dev.h264_caps.maxDpbSlots : MEDVK_MAX_DPB_SLOTS;
+		s->max_active_refs = medvk_dev.h264_caps.maxActiveReferencePictures < 16u
+				   ? medvk_dev.h264_caps.maxActiveReferencePictures : 16u;
+	}
 	CTIL_N(media).kind[h] = CTIL_MEDIA_KIND_PICTURE;
 	CTIL_N(media).threads[h] = 1;
 	return 0;
@@ -2014,6 +2874,10 @@ int32_t CTIL_N(mediab_decode)(uint32_t h, uint32_t n)
 	uint32_t at = 0, unit = 0, ulen = 0;
 	if (!s->active || !p || n == 0)
 		return CTIL_MEDIA_INVALID;
+#ifdef VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME
+	if (s->codec == CTIL_MEDIA_H265)
+		return medvk_hevc_decode(h, s, n);
+#endif
 	while (mfmt_h264_annexb_next(p, n, &at, &unit, &ulen)) {
 		struct mfmt_bits b;
 		struct mfmt_h264_nal_unit nu;
@@ -2085,6 +2949,10 @@ int32_t CTIL_N(mediab_flush)(uint32_t h)
 	struct medvk_stream *s = &medvk_st[h];
 	if (!s->active)
 		return CTIL_MEDIA_UNBUILT;
+#ifdef VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME
+	if (s->codec == CTIL_MEDIA_H265)
+		return medvk_hevc_flush(h, s);
+#endif
 	if (s->pic_open) {
 		int r = medvk_submit_pic(s);
 		if (r < 0)
@@ -2122,6 +2990,16 @@ int CTIL_N(medvk_probe_h264)(void)
 {
 	medvk_init_device();
 	return medvk_dev.ready ? 1 : 0;
+}
+
+int CTIL_N(medvk_probe_h265)(void)
+{
+	medvk_init_device();
+#ifdef VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME
+	return (medvk_dev.ready && medvk_dev.h265_ready) ? 1 : 0;
+#else
+	return 0;
+#endif
 }
 
 /* Test-only mode switcher (called between closed streams by tests/media/vkvideo.c) so GPUs that
