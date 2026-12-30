@@ -188,8 +188,62 @@
           (vic-write-bytes (format nil "~A/vicgrv.dxo" out-dir)
                            (isa.dxil:dxm-out isel:*gd-m*) len))))
 
+    ;; 3. Lower vicgrv-multi-body (multi-slot RGBA/BGRA) through grvspv AND grvdxil
+    (setq isel::*grv-group-log2* 6 *sxg-group-y-log2* 0 *sx-image-io* 0)
+    (let ((ok (vicgrv-multi-body)))
+      (vic-chk "spv vicgrv-multi-body=1" ok 1)
+      (setq isel:*gs-harness* 0 isel:*gs-use-iface* 0
+            isel:*gs-sb-set* 2 isel:*gs-sb-base* 0 isel:*gs-sb-readonly* 0
+            isel:*gs-local-x* 64 isel:*gs-local-y* 1 isel:*gs-local-z* 1
+            isel:*gs-nan-preserve* 0 isel:*gs-denorm-preserve* 0)
+      (let ((n (isel:grvspv-compile)))
+        (vic-chk "spv multi why=0" isel:*grvspv-why* 0)
+        (vic-chk "spv multi words>0" (> n 0) t)
+        (format t "grvspv vicgrv_multi: ~D words (why=~D)~%" n isel:*grvspv-why*)
+        (when (and out-dir (> n 0))
+          (vic-write-u32s (format nil "~A/vicgrv_multi.spv" out-dir)
+                          isel:*gs-words* n))))
+    (setq isel::*grv-group-log2* 6 *sxg-group-y-log2* 0 *sx-image-io* 0)
+    (let ((ok (vicgrv-multi-body)))
+      (vic-chk "dxil vicgrv-multi-body=1" ok 1)
+      (setq isel:*gd-local-x* 64 isel:*gd-local-y* 1 isel:*gd-local-z* 1)
+      (let ((len (isel:grvdxil-compile-stage isa.dxil:+dxil-stage-cs+)))
+        (vic-chk "dxil multi why=0" isel:*grvdxil-why* 0)
+        (vic-chk "dxil multi bytes>0" (> len 0) t)
+        (format t "grvdxil vicgrv_multi cs_6_0: ~D bytes (why=~D)~%" len isel:*grvdxil-why*)
+        (when (and out-dir (> len 0))
+          (vic-write-bytes (format nil "~A/vicgrv_multi.dxo" out-dir)
+                           (isa.dxil:dxm-out isel:*gd-m*) len))))
+
+    ;; 4. Lower vicgrv-yuv-body (multi-slot NV12/NV21 output) through grvspv AND grvdxil
+    (setq isel::*grv-group-log2* 6 *sxg-group-y-log2* 0 *sx-image-io* 0)
+    (let ((ok (vicgrv-yuv-body)))
+      (vic-chk "spv vicgrv-yuv-body=1" ok 1)
+      (setq isel:*gs-harness* 0 isel:*gs-use-iface* 0
+            isel:*gs-sb-set* 2 isel:*gs-sb-base* 0 isel:*gs-sb-readonly* 0
+            isel:*gs-local-x* 64 isel:*gs-local-y* 1 isel:*gs-local-z* 1
+            isel:*gs-nan-preserve* 0 isel:*gs-denorm-preserve* 0)
+      (let ((n (isel:grvspv-compile)))
+        (vic-chk "spv yuv why=0" isel:*grvspv-why* 0)
+        (vic-chk "spv yuv words>0" (> n 0) t)
+        (format t "grvspv vicgrv_yuv: ~D words (why=~D)~%" n isel:*grvspv-why*)
+        (when (and out-dir (> n 0))
+          (vic-write-u32s (format nil "~A/vicgrv_yuv.spv" out-dir)
+                          isel:*gs-words* n))))
+    (setq isel::*grv-group-log2* 6 *sxg-group-y-log2* 0 *sx-image-io* 0)
+    (let ((ok (vicgrv-yuv-body)))
+      (vic-chk "dxil vicgrv-yuv-body=1" ok 1)
+      (setq isel:*gd-local-x* 64 isel:*gd-local-y* 1 isel:*gd-local-z* 1)
+      (let ((len (isel:grvdxil-compile-stage isa.dxil:+dxil-stage-cs+)))
+        (vic-chk "dxil yuv why=0" isel:*grvdxil-why* 0)
+        (vic-chk "dxil yuv bytes>0" (> len 0) t)
+        (format t "grvdxil vicgrv_yuv cs_6_0: ~D bytes (why=~D)~%" len isel:*grvdxil-why*)
+        (when (and out-dir (> len 0))
+          (vic-write-bytes (format nil "~A/vicgrv_yuv.dxo" out-dir)
+                           (isa.dxil:dxm-out isel:*gd-m*) len))))
+
     (when (> *vicgrv-fail* 0)
       (error "present_vicgrv: ~D failures" *vicgrv-fail*))
-    (format t "PASS: present_vicgrv (grvrun CPU execution + grvspv + grvdxil + BT.601/BT.709 + GOB)~%")))
+    (format t "PASS: present_vicgrv (grvrun CPU + grvspv + grvdxil + multi-slot + NV12/YUV + GOB)~%")))
 
 (run-vicgrv-test)
