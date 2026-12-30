@@ -447,16 +447,18 @@ no Vulkan; its pictures go to the screen resolute (a window, or offscreen for `-
   rasterizer's quads and vertex batches. A refused program runs on the pair's interpreter. The PS3's hooks are
   `src/sys/ps3/rastergrv.lisp`.
 - **Textures** (`swshade.lisp`): core's `SHADE-SAMPLE` hook over a snapshot of the texture units,
-  texels through `TEXFMT-TEXEL`, BC1, BC2 and BC3 blocks through core's decoders (`lib/texfmt/bc.lisp`), the
+  texels through `TEXFMT-TEXEL`, BC1..BC5 and BC7 blocks through core's decoders (`lib/texfmt/bc.lisp`),
+  decoded once per draw into the shared level-0 cache via `present-sw-bc-prepare`, the
   machine's layouts and levels (the hook `present-sw-texel-offset`: the PS3's from
   `src/isa/rsx/texture.lisp`), the level of detail of the specification (explicit, gradients, the
   biases, the sampler's clamp; mipmap modes nearest and linear), nearest and bilinear filters, every
   address mode, the swizzle and the unit's sRGB and expand controls. A machine whose textures lie in an address space
-  of their own (the Switch's, `src/sys/nx/raster.lisp`) defines `present-sw-texel-value` again, with
-  `present-sw-layout-p`, `present-sw-levels-p` and `present-sw-texture-back`.
+  of their own (the Switch's, `src/sys/nx/raster.lisp`) defines `present-sw-texel-value` and
+  `present-sw-bc-prepare` again, with `present-sw-layout-p`, `present-sw-levels-p` and
+  `present-sw-texture-back`.
 - **Named gaps**, each said once and counted in the closing summary: the implicit level of detail
   (a quad's derivatives: the interpreters run one fragment at a time; the compiled programs will
-  run quads in lanes), texture arrays, cube and 3D textures but the Switch's, BC4 to BC7 and other codecs, other layouts, instances
+  run quads in lanes), texture arrays, cube and 3D textures but the Switch's, BC6H, ASTC, ETC2 and other codecs, other layouts, instances
   after the first, depth bias, the RSX's signed blend operations, MSAA; not in the abstract state,
   so drawn without: smooth points, lines and polygons, polygon stipple, point sprites.
 

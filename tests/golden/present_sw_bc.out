@@ -10,6 +10,10 @@ OK   BC5-unorm-linear (8x8, linear): 0 mismatches
 OK   BC5-snorm-linear (8x8, linear): 0 mismatches
 OK   BC7-linear (8x8, linear): 0 mismatches
 OK   BC7-morton (8x8, morton): 0 mismatches
+OK   BC7-all-modes (12x12, linear): 0 mismatches
 OK   fingerprint invalidation on guest memory overwrite
+OK   u64 pool-size overflow rejection (3D 512x512x16385 + cube 26756x26756)
+OK   d2/d3 dim-kind cache isolation (ld=2)
+OK   present-sw-invalidate-rect invalidates interior BC block
 OK   present-sw-draw BC3 end-to-end (miss=1 hit=1 px=6B3A61E6)
 [exit 0]

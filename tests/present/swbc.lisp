@@ -61,10 +61,14 @@
       (let ((ea (+ addr (* b bbytes))))
         (setq s (bc-lcg s))
         (let ((w0 s))
-          (when mode-bc7
-            ;; Cycle valid BC7 modes (0, 1, 3, 6, 7) via low byte
-            (let ((m (aref #(1 2 8 64 128) (mod b 5))))
-              (setq w0 (logior (logand w0 #xFFFFFF00) m))))
+          (cond ((= mode-bc7 1)
+                 ;; Cycle valid BC7 modes (0, 1, 3, 6, 7) via low byte
+                 (let ((m (aref #(1 2 8 64 128) (mod b 5))))
+                   (setq w0 (logior (logand w0 #xFFFFFF00) m))))
+                ((= mode-bc7 2)
+                 ;; Cycle all 8 BC7 modes (0..7) + reserved mode 0x00
+                 (let ((m (aref #(1 2 4 8 16 32 64 128 0) (mod b 9))))
+                   (setq w0 (logior (logand w0 #xFFFFFF00) m)))))
           (bc-write-le32 ea w0))
         (setq s (bc-lcg s))
         (bc-write-le32 (+ ea 4) s)
@@ -74,12 +78,12 @@
           (setq s (bc-lcg s))
           (bc-write-le32 (+ ea 12) s))))))
 
-(defun bc-bind-unit0 (fmt layout w h pitch)
+(defun bc-bind-unit0-kind (kind fmt layout w h d pitch)
   (let ((gfx *bc-g*))
-    (setf (gs texture 0 enable) 1 (gs texture 0 kind) (gfx-code texture-kind d2)
+    (setf (gs texture 0 enable) 1 (gs texture 0 kind) kind
           (gs texture 0 format) fmt (gs texture 0 address) +bc-tex-at+
           (gs texture 0 layout) layout (gs texture 0 pitch) pitch
-          (gs texture 0 width) w (gs texture 0 height) h (gs texture 0 depth) 1
+          (gs texture 0 width) w (gs texture 0 height) h (gs texture 0 depth) d
           (gs texture 0 levels) 1 (gs texture 0 border) 0 (gs texture 0 unnormalized) 0
           (gs texture 0 control) 0
           (gs texture 0 swizzle-r) (gfx-code component-swizzle r)
@@ -94,7 +98,10 @@
           (gs sampler 0 address-w) (gfx-code address-mode clamp-to-edge))
     (sw-textures-take gfx)))
 
-(defun bc-check-codec (name fmt layout w h seed)
+(defun bc-bind-unit0 (fmt layout w h pitch)
+  (bc-bind-unit0-kind (gfx-code texture-kind d2) fmt layout w h 1 pitch))
+
+(defun bc-check-codec (name fmt layout w h seed &optional (bc7-mode 1))
   (let* ((codec (sw-codec-of fmt))
          (bbytes (sw-codec-bytes codec))
          (bw (ash (+ w 3) -2))
@@ -105,7 +112,7 @@
       (incf *bc-bad*)
       (format t "FAIL ~A: sw-codec-of returned 0~%" name)
       (return-from bc-check-codec nil))
-    (bc-fill-blocks +bc-tex-at+ (* bw bh) bbytes seed (= codec 8))
+    (bc-fill-blocks +bc-tex-at+ (* bw bh) bbytes seed (if (= codec 8) bc7-mode 0))
     (sw-bc-cache-reset)
     (bc-bind-unit0 fmt layout w h pitch)
     ;; Decode once into *sw-bc-pool*
@@ -142,7 +149,7 @@
             (if (= layout (gfx-code texture-layout morton)) "morton" "linear") wrong)))
 
 (defun bc-check-invalidation ()
-  (bc-fill-blocks +bc-tex-at+ 4 8 #x12345678 nil)
+  (bc-fill-blocks +bc-tex-at+ 4 8 #x12345678 0)
   (sw-bc-cache-reset)
   (bc-bind-unit0 +bc-fmt-bc1+ (gfx-code texture-layout linear) 8 8 16)
   (present-sw-bc-prepare)
@@ -162,6 +169,76 @@
               (format t "FAIL fingerprint invalidation: misses=~D after=~32,'0X ref=~32,'0X~%"
                       (- *sw-bc-cache-misses* misses0) after ref)))))))
 
+(defun bc-check-overflow-reject ()
+  (sw-bc-cache-reset)
+  (let ((misses0 *sw-bc-cache-misses*)
+        (blks0 *sw-bc-blocks-decoded*))
+    ;; 3D 512x512x16385 wraps u32 need to 262144 (<= +sw-bc-pool-words+); must reject in u64
+    (bc-bind-unit0-kind (gfx-code texture-kind d3) +bc-fmt-bc1+ (gfx-code texture-layout linear) 512 512 16385 1024)
+    (present-sw-bc-prepare)
+    (let ((v3d (aref *sw-tx-bc-valid* 0))
+          (top3d *sw-bc-top*))
+      ;; Cube 26756x26756 wraps u32 need to 333920 (<= +sw-bc-pool-words+); must reject in u64
+      (bc-bind-unit0-kind (gfx-code texture-kind cube) +bc-fmt-bc1+ (gfx-code texture-layout linear) 26756 26756 1 53512)
+      (present-sw-bc-prepare)
+      (let ((vcube (aref *sw-tx-bc-valid* 0))
+            (topcube *sw-bc-top*))
+        (if (and (= v3d 0) (= top3d 0) (= vcube 0) (= topcube 0)
+                 (= *sw-bc-cache-misses* misses0) (= *sw-bc-blocks-decoded* blks0))
+            (format t "OK   u64 pool-size overflow rejection (3D 512x512x16385 + cube 26756x26756)~%")
+            (progn
+              (incf *bc-bad*)
+              (format t "FAIL overflow reject: v3d=~D top3d=~D vcube=~D topcube=~D misses=~D~%"
+                      v3d top3d vcube topcube (- *sw-bc-cache-misses* misses0))))))))
+
+(defun bc-check-d2-d3-no-collision ()
+  (bc-fill-blocks +bc-tex-at+ 8 8 #x2468ACE0 0)
+  (sw-bc-cache-reset)
+  (let ((misses0 *sw-bc-cache-misses*)
+        (hits0 *sw-bc-cache-hits*))
+    ;; Cache d2 with ld=2 first (decodes only 1 slice)
+    (bc-bind-unit0-kind (gfx-code texture-kind d2) +bc-fmt-bc1+ (gfx-code texture-layout linear) 8 8 2 16)
+    (present-sw-bc-prepare)
+    (let ((px-z0 (present-sw-texel-value 0 0 1 1 0 0)))
+      ;; Now bind d3 with same address, dims, and ld=2: must NOT hit d2 cache slot
+      (bc-bind-unit0-kind (gfx-code texture-kind d3) +bc-fmt-bc1+ (gfx-code texture-layout linear) 8 8 2 16)
+      (present-sw-bc-prepare)
+      (let ((got-z1 (present-sw-texel-value 0 0 1 1 1 0)))
+        (setf (aref *sw-tx-bc-valid* 0) 0)
+        (let ((ref-z1 (present-sw-texel-value 0 0 1 1 1 0)))
+          (if (and (= (- *sw-bc-cache-misses* misses0) 2)
+                   (= (- *sw-bc-cache-hits* hits0) 0)
+                   (= *sw-bc-top* 192)
+                   (= got-z1 ref-z1)
+                   (/= got-z1 px-z0))
+              (format t "OK   d2/d3 dim-kind cache isolation (ld=2)~%")
+              (progn
+                (incf *bc-bad*)
+                (format t "FAIL d2/d3 isolation: misses=~D hits=~D top=~D got=~32,'0X ref=~32,'0X~%"
+                        (- *sw-bc-cache-misses* misses0) (- *sw-bc-cache-hits* hits0) *sw-bc-top* got-z1 ref-z1))))))))
+
+(defun bc-check-invalidate-rect ()
+  ;; 16x16 BC1 linear (4x4 blocks, pitch 32): block (1,1) at +40 is interior (not sampled by 5-block fingerprint)
+  (bc-fill-blocks +bc-tex-at+ 16 8 #x55AA1234 0)
+  (sw-bc-cache-reset)
+  (bc-bind-unit0 +bc-fmt-bc1+ (gfx-code texture-layout linear) 16 16 32)
+  (present-sw-bc-prepare)
+  (let ((before (present-sw-texel-value 0 0 5 5 0 0))
+        (misses0 *sw-bc-cache-misses*))
+    (bc-write-le32 (+ +bc-tex-at+ 40) #xF80007E0)
+    (bc-write-le32 (+ +bc-tex-at+ 44) #xAAAAAAAA)
+    (present-sw-invalidate-rect (+ +bc-tex-at+ 40) 32 8 1)
+    (present-sw-bc-prepare)
+    (let ((after (present-sw-texel-value 0 0 5 5 0 0)))
+      (setf (aref *sw-tx-bc-valid* 0) 0)
+      (let ((ref (present-sw-texel-value 0 0 5 5 0 0)))
+        (if (and (= (- *sw-bc-cache-misses* misses0) 1) (= after ref) (/= after before))
+            (format t "OK   present-sw-invalidate-rect invalidates interior BC block~%")
+            (progn
+              (incf *bc-bad*)
+              (format t "FAIL invalidate-rect: misses=~D after=~32,'0X ref=~32,'0X~%"
+                      (- *sw-bc-cache-misses* misses0) after ref)))))))
+
 (defun bc-check-draw ()
   (let ((gfx *bc-g*))
     (setf (gs pass x) 0 (gs pass y) 0 (gs pass width) 8 (gs pass height) 8 (gs color-target count) 1
@@ -176,7 +253,7 @@
           (gs draw first) 0 (gs draw count) 6 (gs draw instances) 1)
     (gfx-clear gfx 3 0 0.0 0.0 0.0 1.0 1.0 0 0 0 8 8)
     (present-sw-clear gfx)
-    (bc-fill-blocks +bc-tex-at+ 4 16 #xCAFEBABE nil)
+    (bc-fill-blocks +bc-tex-at+ 4 16 #xCAFEBABE 0)
     (bc-bind-unit0 +bc-fmt-bc3+ (gfx-code texture-layout linear) 8 8 32)
     (sw-bc-cache-reset)
     (let ((misses0 *sw-bc-cache-misses*)
@@ -210,7 +287,11 @@
     (bc-check-codec "BC5-snorm-linear" +bc-fmt-bc5s+ lin 8 8 #x5002)
     (bc-check-codec "BC7-linear"       +bc-fmt-bc7+  lin 8 8 #x7001)
     (bc-check-codec "BC7-morton"       +bc-fmt-bc7+  mor 8 8 #x7002)
+    (bc-check-codec "BC7-all-modes"    +bc-fmt-bc7+  lin 12 12 #x7003 2)
     (bc-check-invalidation)
+    (bc-check-overflow-reject)
+    (bc-check-d2-d3-no-collision)
+    (bc-check-invalidate-rect)
     (bc-check-draw))
   (when (> *bc-bad* 0) (error "present_sw_bc: ~D failures" *bc-bad*)))
 

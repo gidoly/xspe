@@ -20,15 +20,16 @@
 ;;;;   (present-sw-pixels-begin gfx) between the draw's vertices and its pixels: for a machine whose
 ;;;;       fragment program has its constants and textures where the vertex program had its own
 ;;;;   (present-sw-layout-p layout), (present-sw-levels-p u cube), (present-sw-texel-value u level x y z
-;;;;       face), (present-sw-texture-back u) for a machine whose textures lie in an address space of
-;;;;       their own: which layouts and levels it places, a texel's value, and what becomes of a target
-;;;;       that a draw samples (swraster.lisp)
+;;;;       face), (present-sw-bc-prepare), (present-sw-texture-back u) for a machine whose textures lie in
+;;;;       an address space of their own: which layouts and levels it places, a texel's value, level-0 BC
+;;;;       block decoding into *SW-BC-POOL*, and what becomes of a target that a draw samples (swraster.lisp)
 ;;;;
 ;;;; Textures: core's SHADE-SAMPLE (the hook every interpreter calls) is defined here over the draw's
 ;;;; texture units, a snapshot of the state's TEXTURE and SAMPLER groups taken when the draw begins
 ;;;; (SW-TEXTURES-TAKE), so a worker reads no state that changes. A texel is read through its
-;;;; format (core's TEXFMT-TEXEL: its canonical value; a BC1, BC2 or BC3 block through core's
-;;;; decoders, lib/texfmt/bc.lisp), at its place in the guest's layout:
+;;;; format (core's TEXFMT-TEXEL: its canonical value; a BC1..BC5 or BC7 block through core's
+;;;; decoders, lib/texfmt/bc.lisp, decoded once per draw into *SW-BC-POOL* by PRESENT-SW-BC-PREPARE),
+;;;; at its place in the guest's layout:
 ;;;;
 ;;;;   (present-sw-texel-offset format layout width height pitch border level x y) -> the bytes from
 ;;;;       the texture's address to texel (or block) X Y of LEVEL, for a texture of the base level's
@@ -41,7 +42,7 @@
 ;;;; for the implicit one, 0 plus the biases: the quad's derivatives come with the compiled programs.
 ;;;;
 ;;;; Named gaps (counted by SW-REFUSE, said once): texture arrays, cube and 3D textures but the Switch's, the implicit level of
-;;;; detail, formats with no canonical texel and no decoder here (BC4 to BC7, ASTC), the convolution
+;;;; detail, formats with no canonical texel and no decoder here (BC6H, ASTC, ETC2), the convolution
 ;;;; filter.
 
 (in-package :present)
@@ -652,24 +653,46 @@
   (setq *sw-bc-top* 0 *sw-bc-next-slot* 0)
   nil)
 
-(defun sw-bc-cache-find (addr fmt layout w h ld pitch edge levels cube fp)
-  "find matching decoded BC cache slot, or +SW-BC-SLOTS+ on miss"
-  (declare (type u64 addr fp) (type u32 fmt w h ld pitch) (type u8 layout edge levels cube))
+(defun sw-bc-cache-invalidate-range (sa sz)
+  "invalidate any decoded BC cache slots overlapping guest byte range [SA, SA+SZ)"
+  (declare (type u64 sa sz))
+  (when (and (> *sw-bc-next-slot* 0) (> sz 0))
+    (let ((ea (wrap 64 (+ sa sz))))
+      (declare (type u64 ea))
+      (dotimes (i +sw-bc-slots+)
+        (when (= (aref *sw-bc-used* i) 1)
+          (let* ((ta (aref *sw-bc-addr* i))
+                 (bw (max 1 (ash (+ (aref *sw-bc-w* i) 3) -2)))
+                 (bh (max 1 (ash (+ (aref *sw-bc-h* i) 3) -2)))
+                 (tp (aref *sw-bc-pitch* i))
+                 (bbytes (sw-codec-bytes (sw-codec-of (aref *sw-bc-fmt* i))))
+                 (row-bytes (if (> tp 0) tp (* bw bbytes)))
+                 (dk (aref *sw-bc-cube* i))
+                 (nslices (if (= dk 1) 6 (if (= dk 2) (max 1 (aref *sw-bc-d* i)) 1)))
+                 (ts (wrap 64 (* (wrap 64 row-bytes) (wrap 64 (* bh nslices))))))
+            (declare (type u64 ta ts) (type u32 bw bh tp bbytes row-bytes nslices) (type u8 dk))
+            (when (and (< ta ea) (> (wrap 64 (+ ta ts)) sa))
+              (setf (aref *sw-bc-used* i) 0)))))))
+  nil)
+
+(defun sw-bc-cache-find (addr fmt layout w h ld pitch edge levels dim-kind fp)
+  "find matching decoded BC cache slot (DIM-KIND: 0=2D, 1=cube, 2=3D), or +SW-BC-SLOTS+ on miss"
+  (declare (type u64 addr fp) (type u32 fmt w h ld pitch) (type u8 layout edge levels dim-kind))
   (dotimes (i +sw-bc-slots+)
     (when (and (= (aref *sw-bc-used* i) 1)
                (= (aref *sw-bc-addr* i) addr) (= (aref *sw-bc-fmt* i) fmt)
                (= (aref *sw-bc-layout* i) layout) (= (aref *sw-bc-w* i) w)
                (= (aref *sw-bc-h* i) h) (= (aref *sw-bc-d* i) ld)
                (= (aref *sw-bc-pitch* i) pitch) (= (aref *sw-bc-edge* i) edge)
-               (= (aref *sw-bc-levels* i) levels) (= (aref *sw-bc-cube* i) cube)
+               (= (aref *sw-bc-levels* i) levels) (= (aref *sw-bc-cube* i) dim-kind)
                (= (aref *sw-bc-hash* i) fp))
       (return-from sw-bc-cache-find i)))
   +sw-bc-slots+)
 
-(defun sw-bc-cache-alloc (u addr fmt layout w h ld pitch edge levels cube fp need stride slice-stride)
+(defun sw-bc-cache-alloc (u addr fmt layout w h ld pitch edge levels dim-kind fp need stride slice-stride)
   "allocate a cache slot for unit U of NEED u32 words (resetting pool on overflow; earlier units safely fall back)"
   (declare (type u32 u fmt w h ld pitch need stride slice-stride)
-           (type u8 layout edge levels cube) (type u64 addr fp))
+           (type u8 layout edge levels dim-kind) (type u64 addr fp))
   (when (or (> (+ *sw-bc-top* need) +sw-bc-pool-words+) (>= *sw-bc-next-slot* +sw-bc-slots+))
     (dotimes (i +sw-bc-slots+) (setf (aref *sw-bc-used* i) 0))
     (dotimes (k u) (setf (aref *sw-tx-bc-valid* k) 0))
@@ -684,7 +707,7 @@
           (aref *sw-bc-layout* slot) layout (aref *sw-bc-w* slot) w
           (aref *sw-bc-h* slot) h (aref *sw-bc-d* slot) ld
           (aref *sw-bc-pitch* slot) pitch (aref *sw-bc-edge* slot) edge
-          (aref *sw-bc-levels* slot) levels (aref *sw-bc-cube* slot) cube
+          (aref *sw-bc-levels* slot) levels (aref *sw-bc-cube* slot) dim-kind
           (aref *sw-bc-hash* slot) fp
           (aref *sw-bc-base* slot) base (aref *sw-bc-stride* slot) stride
           (aref *sw-bc-slice* slot) slice-stride)
@@ -1047,7 +1070,7 @@
   nil)
 
 (defun sw-decode-bc-row (codec fmt layout w h ld pitch levels cube z fc addr swiz want-pitch bw by base-by)
-  "decode one 4-row strip (block row BY, relative to chunk BASE-BY) of a BC1..BC5/BC7 slice into *SW-TEX-STAGE*"
+  "decode one 4-row strip (block row BY, relative to chunk BASE-BY) of an RGBA8 BC1..BC3 slice into *SW-TEX-STAGE*"
   (declare (type u8 codec layout levels cube fc)
            (type u32 fmt w h ld pitch z swiz want-pitch bw by base-by)
            (type u64 addr))
@@ -1088,20 +1111,23 @@
            (edge (aref *sw-tx-edge* u))
            (levels (max 1 (aref *sw-tx-levels* u)))
            (cube (if (or (= kind (gfx-code texture-kind cube)) (= kind (gfx-code texture-kind cube-shadow))) 1 0))
-           (nslices (if (= cube 1) 6 (if (= kind (gfx-code texture-kind d3)) ld 1)))
+           (dim-kind (if (= cube 1) 1 (if (= kind (gfx-code texture-kind d3)) 2 0)))
+           (nslices (if (= cube 1) 6 (if (= dim-kind 2) ld 1)))
            (bw (ash (+ w 3) -2))
            (bh (ash (+ h 3) -2))
            (stride (* bw 4))
-           (slice-stride (* stride bh 4))
-           (need (* nslices slice-stride))
+           (slice-stride-64 (wrap 64 (* (wrap 64 stride) (wrap 64 (* bh 4)))))
+           (need-64 (wrap 64 (* (wrap 64 nslices) slice-stride-64)))
            (addr (wrap 64 (aref *sw-tx-address* u))))
-      (declare (type u32 fmt w h ld pitch nslices bw bh stride slice-stride need)
-               (type u8 edge levels cube) (type u64 addr))
-      (when (or (= need 0) (> need +sw-bc-pool-words+))
+      (declare (type u32 fmt w h ld pitch nslices bw bh stride)
+               (type u8 edge levels cube dim-kind) (type u64 slice-stride-64 need-64 addr))
+      (when (or (= need-64 0) (> need-64 +sw-bc-pool-words+))
         (return-from sw-bc-prepare-unit nil))
-      (let* ((fp (sw-bc-fingerprint fmt layout w h ld pitch edge levels cube nslices addr codec))
-             (slot (sw-bc-cache-find addr fmt layout w h ld pitch edge levels cube fp)))
-        (declare (type u64 fp) (type u32 slot))
+      (let* ((slice-stride (wrap 32 slice-stride-64))
+             (need (wrap 32 need-64))
+             (fp (sw-bc-fingerprint fmt layout w h ld pitch edge levels cube nslices addr codec))
+             (slot (sw-bc-cache-find addr fmt layout w h ld pitch edge levels dim-kind fp)))
+        (declare (type u64 fp) (type u32 slice-stride need slot))
         (when (< slot +sw-bc-slots+)
           (setq *sw-bc-cache-hits* (+ *sw-bc-cache-hits* 1))
           (setf (aref *sw-tx-bc-base* u) (aref *sw-bc-base* slot)
@@ -1109,7 +1135,7 @@
                 (aref *sw-tx-bc-slice* u) (aref *sw-bc-slice* slot)
                 (aref *sw-tx-bc-valid* u) 1)
           (return-from sw-bc-prepare-unit nil))
-        (setq slot (sw-bc-cache-alloc u addr fmt layout w h ld pitch edge levels cube fp need stride slice-stride))
+        (setq slot (sw-bc-cache-alloc u addr fmt layout w h ld pitch edge levels dim-kind fp need stride slice-stride))
         (let ((base (aref *sw-bc-base* slot)))
           (declare (type u32 base))
           (dotimes (sl nslices)
