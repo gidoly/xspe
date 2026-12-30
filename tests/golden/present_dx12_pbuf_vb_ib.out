@@ -1,0 +1,8 @@
+ok dx12 draw1 promotes VB+IB
+ok dx12 ring wrap survives VB+IB
+ok dx12 guest write patches dirty VB page
+ok dx12 kept-end gates pbufcache
+ok dx12 upload-gen change aborts promote
+ok dx12 pr-cmd=0 aborts promote and patch
+ALL PASS
+[exit 0]

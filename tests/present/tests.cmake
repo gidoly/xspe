@@ -1145,6 +1145,8 @@ xspe_eval_test(present_dx12_refusal ${XSPE_CORE} ${present_t}/texrefmt.lisp ${PR
 xspe_eval_test(present_dx12_null_unit ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/dx12null.lisp)
 # DX12 staged-buffer cache, cbuf dedup/continuation/elision, and dynamic-state dirty bitmask parity
 xspe_eval_test(present_dx12_opt_parity ${XSPE_CORE} ${present_t}/mtlvfmt.lisp ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/dx12_opt_parity.lisp)
+# DX12 persistent VB/IB buffer cache, kept-end gating, and pr-cmd/pr-uploads promotion guards (#6098)
+xspe_eval_test(present_dx12_pbuf_vb_ib ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/dx12_pbuf_vb_ib.lisp)
 # DX12 optional dynamic-state ops (CommandList1/8/9), PSO-key masking, and DX12_OFF fallback
 xspe_eval_test(present_dx12_dynamic_state ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/dx12_dynamic_state.lisp)
 xspe_eval_test(present_dx12_wave_bindless ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/dx12_wave_bindless.lisp)

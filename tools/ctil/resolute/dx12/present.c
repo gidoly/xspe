@@ -824,12 +824,17 @@ do_placed:
 	return hr;
 }
 
+enum {
+	DX12P_DEFER_RES = 1u,
+	DX12P_DEFER_PBUF = 2u
+};
+
 static void dx12p_defer_free_cb(void *ctx, const struct gpu_defer_entry *e)
 {
 	(void)ctx;
 	if (!e || !e->p0)
 		return;
-	if (e->kind == 1u)
+	if (e->kind == DX12P_DEFER_RES || e->kind == DX12P_DEFER_PBUF)
 		ID3D12Resource_Release((ID3D12Resource *)e->p0);
 }
 
@@ -7860,6 +7865,11 @@ uint64_t CTIL_N(host_dx12p_pbuf_alloc)(uint32_t bytes)
 		return 0u;
 	}
 	va = (uint64_t)ID3D12Resource_GetGPUVirtualAddress(res);
+	if (va == 0u) {
+		ID3D12Resource_Release(res);
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
 	id = pbuf_pool_alloc(&P.pbuf_pool, (uint64_t)(uintptr_t)res, (uint64_t)bytes, 0u, va, 0u, NULL, NULL, 0u);
 	if (id == 0u) {
 		ID3D12Resource_Release(res);
@@ -7893,13 +7903,11 @@ void CTIL_N(host_dx12p_pbuf_free)(uint64_t handle)
 		pbuf_pool_drain(&P.pbuf_pool, gpu_timeline_completed(&P.tl), dx12p_pbuf_destroy_cb, NULL);
 		if (!pbuf_pool_free(&P.pbuf_pool, id, epoch)) {
 			struct pbuf_entry *e = &P.pbuf_pool.entries[id - 1u];
-			dx12p_drain_queue();
-			pbuf_pool_drain(&P.pbuf_pool, UINT64_MAX, dx12p_pbuf_destroy_cb, NULL);
-			if (!pbuf_pool_free(&P.pbuf_pool, id, 0u)) {
-				dx12p_pbuf_destroy_cb(e->handle, e->slab_idx, e->slab_off, e->size, NULL);
+			uint64_t bh = e->handle, bsz = e->size;
+			if (gpu_defer_push(&P.defer_ring, epoch, DX12P_DEFER_PBUF, 0u, 0u, 0u, (void *)(uintptr_t)bh) == 0) {
 				pbuf_pool_lru_unlink(&P.pbuf_pool, id);
-				if (P.pbuf_pool.live_bytes >= e->size)
-					P.pbuf_pool.live_bytes -= e->size;
+				if (P.pbuf_pool.live_bytes >= bsz)
+					P.pbuf_pool.live_bytes -= bsz;
 				else
 					P.pbuf_pool.live_bytes = 0u;
 				if (P.pbuf_pool.live_count > 0u)
@@ -7918,11 +7926,7 @@ uint32_t CTIL_N(host_dx12p_pbuf_patch)(uint64_t handle, uint32_t dst_off, uint32
 	ID3D12Resource *res;
 	D3D12_RESOURCE_STATES before;
 	CTIL_N(dx12_cmd_lock)();
-	if (!P.open || !P.cl || !P.upload_buf || !handle || bytes == 0u) {
-		CTIL_N(dx12_cmd_unlock)();
-		return 0u;
-	}
-	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
+	if (!P.open || !P.recording || !P.cl || !P.upload_buf || !handle || bytes == 0u) {
 		CTIL_N(dx12_cmd_unlock)();
 		return 0u;
 	}

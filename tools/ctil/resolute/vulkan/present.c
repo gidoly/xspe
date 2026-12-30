@@ -1338,7 +1338,8 @@ static void rt_pool_put(struct target *rt)
 enum {
 	VKP_DEFER_VIEW = 1u,
 	VKP_DEFER_SAMPLER = 2u,
-	VKP_DEFER_SO_BUF = 3u
+	VKP_DEFER_SO_BUF = 3u,
+	VKP_DEFER_PBUF = 4u
 };
 
 static void vkp_defer_free_cb(void *ctx, const struct gpu_defer_entry *e)
@@ -1352,7 +1353,7 @@ static void vkp_defer_free_cb(void *ctx, const struct gpu_defer_entry *e)
 	} else if (e->kind == VKP_DEFER_SAMPLER) {
 		if (e->u0)
 			vkDestroySampler(P.dev, (VkSampler)(uintptr_t)e->u0, NULL);
-	} else if (e->kind == VKP_DEFER_SO_BUF) {
+	} else if (e->kind == VKP_DEFER_SO_BUF || e->kind == VKP_DEFER_PBUF) {
 		if (e->u0)
 			vkDestroyBuffer(P.dev, (VkBuffer)(uintptr_t)e->u0, NULL);
 		if (e->u1)
@@ -9633,18 +9634,12 @@ void CTIL_N(host_vkp_pbuf_free)(uint64_t handle)
 	if (!pbuf_pool_free(&P.pbuf_pool, id, epoch)) {
 		vkp_reclaim_deferred();
 		if (!pbuf_pool_free(&P.pbuf_pool, id, epoch)) {
-			if (P.recording)
-				CTIL_N(host_vkp_flush)();
-			device_wait_idle();
-			drain_retire(0);
-			drain_retire(1);
-			pbuf_pool_drain(&P.pbuf_pool, UINT64_MAX, vkp_pbuf_destroy_cb, NULL);
-			if (!pbuf_pool_free(&P.pbuf_pool, id, 0u)) {
-				struct pbuf_entry *e = &P.pbuf_pool.entries[id - 1u];
-				vkp_pbuf_destroy_cb(e->handle, e->slab_idx, e->slab_off, e->size, NULL);
+			struct pbuf_entry *e = &P.pbuf_pool.entries[id - 1u];
+			uint64_t bh = e->handle, bm = e->slab_off, bsz = e->size;
+			if (gpu_defer_push(&P.defer_ring, epoch, VKP_DEFER_PBUF, 0u, bh, bm, NULL) == 0) {
 				pbuf_pool_lru_unlink(&P.pbuf_pool, id);
-				if (P.pbuf_pool.live_bytes >= e->size)
-					P.pbuf_pool.live_bytes -= e->size;
+				if (P.pbuf_pool.live_bytes >= bsz)
+					P.pbuf_pool.live_bytes -= bsz;
 				else
 					P.pbuf_pool.live_bytes = 0u;
 				if (P.pbuf_pool.live_count > 0u)

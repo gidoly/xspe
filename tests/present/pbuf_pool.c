@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "pbuf_pool.h"
+#include "gpu_timeline.h"
 
 #define CHECK(cond, msg)                                                                           \
 	do {                                                                                       \
@@ -27,6 +28,13 @@ static void test_destroy_cb(uint64_t handle, uint32_t slab_idx, uint64_t slab_of
 		log->handles[log->count] = handle;
 	log->count++;
 	log->bytes += size;
+}
+
+static void on_defer_destroy(void *ctx, const struct gpu_defer_entry *e)
+{
+	uint64_t *freed = (uint64_t *)ctx;
+	if (freed && e && e->kind == 4u)
+		*freed = e->u0;
 }
 
 int main(void)
@@ -178,6 +186,45 @@ int main(void)
 		      "live entries intact when max_evicted too small");
 		pbuf_pool_reset(&pool, NULL, NULL);
 		CHECK(pool.live_count == 0u && pool.nretired == 0u, "reset after atomic eviction test");
+	}
+
+	/* 7. Retire-queue overflow handoff to dynamically growing gpu_defer_ring (no premature destroy/flush) */
+	{
+		struct gpu_defer_ring defer_ring;
+		struct destroy_log dlog;
+		uint32_t k, ov_id;
+		uint64_t defer_freed = 0u;
+		pbuf_pool_init(&pool, 64u * 1024u);
+		gpu_defer_init(&defer_ring);
+		memset(&dlog, 0, sizeof dlog);
+		for (k = 0u; k < PBUF_POOL_MAX_RETIRE; k++) {
+			uint32_t tmp = pbuf_pool_alloc(&pool, UINT64_C(0x5000) + k, 4096u, 0u, 0u, 10u, NULL, NULL, 0u);
+			CHECK(tmp != 0u && pbuf_pool_free(&pool, tmp, 10u) == 1, "fill retire slot for overflow test");
+		}
+		CHECK(pool.nretired == PBUF_POOL_MAX_RETIRE, "retire queue saturated at 512");
+		ov_id = pbuf_pool_alloc(&pool, UINT64_C(0x9999), 8192u, 0u, UINT64_C(0x8888), 10u, NULL, NULL, 0u);
+		CHECK(ov_id != 0u && pool.live_count == 1u && pool.live_bytes == 8192u, "alloc overflow candidate");
+		/* pbuf_pool_free fails because retire queue is full; hand off to gpu_defer_ring at epoch 12 */
+		CHECK(pbuf_pool_free(&pool, ov_id, 12u) == 0, "pbuf_pool_free reports full retire queue");
+		{
+			struct pbuf_entry *e = &pool.entries[ov_id - 1u];
+			CHECK(gpu_defer_push(&defer_ring, 12u, 4u, 0u, e->handle, e->slab_off, NULL) == 0,
+			      "overflow handed off to gpu_defer_ring");
+			pbuf_pool_lru_unlink(&pool, ov_id);
+			pool.live_bytes -= e->size;
+			pool.live_count--;
+			memset(e, 0, sizeof *e);
+		}
+		CHECK(pool.live_count == 0u && pool.live_bytes == 0u, "overflow entry unlinked cleanly");
+		/* Reclaim at epoch 11: pool entries (epoch 10) drain, but overflow entry (epoch 12) stays alive */
+		CHECK(pbuf_pool_drain(&pool, 11u, test_destroy_cb, &dlog) == PBUF_POOL_MAX_RETIRE, "pool drains epoch 10");
+		CHECK(dlog.count == PBUF_POOL_MAX_RETIRE, "pool destroy callback invoked 512 times");
+		gpu_defer_reclaim(&defer_ring, 11u, on_defer_destroy, &defer_freed);
+		CHECK(defer_freed == 0u, "overflow handle NOT destroyed before epoch 12");
+		/* Reclaim at epoch 12: overflow handle destroyed cleanly */
+		gpu_defer_reclaim(&defer_ring, 12u, on_defer_destroy, &defer_freed);
+		CHECK(defer_freed == UINT64_C(0x9999), "overflow handle destroyed at epoch 12");
+		gpu_defer_destroy(&defer_ring, on_defer_destroy, &defer_freed);
 	}
 
 	printf("pbuf_pool ok\n");
