@@ -4196,6 +4196,7 @@ int32_t CTIL_N(host_dx12p_copy_ssbo_to_tex)(uint32_t image, uint32_t level, uint
 {
 	struct dx12p_target *t;
 	D3D12_TEXTURE_COPY_LOCATION src, dst;
+	DXGI_FORMAT copy_fmt;
 	uint32_t mw, mh, md, eff_d, bw, bh, bbytes;
 	uint64_t row_bytes, copy_bytes;
 	if (!P.open || !P.recording || !P.cl || !P.ssbo_buf ||
@@ -4203,8 +4204,30 @@ int32_t CTIL_N(host_dx12p_copy_ssbo_to_tex)(uint32_t image, uint32_t level, uint
 	    width == 0u || height == 0u || depth == 0u)
 		return 0;
 	t = &P.img[image - 1u];
-	if (t->is_depth || is_typeless_format(t->fmt))
-		return 0;
+	if (t->is_depth) {
+		D3D12_RESOURCE_DESC box_rd;
+		D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;
+		UINT num_rows = 0;
+		UINT64 rb64 = 0, tb64 = 0;
+		if (t->fmt != DXGI_FORMAT_R16_TYPELESS && t->fmt != DXGI_FORMAT_D16_UNORM &&
+		    t->fmt != DXGI_FORMAT_R32_TYPELESS && t->fmt != DXGI_FORMAT_D32_FLOAT)
+			return 0;
+		box_rd = ID3D12Resource_GetDesc(t->res);
+		box_rd.Width = width;
+		box_rd.Height = height;
+		box_rd.DepthOrArraySize = 1;
+		box_rd.MipLevels = 1;
+		ID3D12Device_GetCopyableFootprints(P.dev, &box_rd, 0u, 1, 0, &fp, &num_rows, &rb64, &tb64);
+		copy_fmt = fp.Footprint.Format;
+		bw = 1u;
+		bh = 1u;
+		bbytes = depth_copy_bytes(t->fmt, 0u);
+	} else {
+		if (is_typeless_format(t->fmt))
+			return 0;
+		copy_fmt = t->fmt;
+		format_block_info(t->fmt, &bw, &bh, &bbytes);
+	}
 	if (level >= t->levels || level >= 32u || layer >= t->layers)
 		return 0;
 	mw = t->w >> level;
@@ -4219,7 +4242,6 @@ int32_t CTIL_N(host_dx12p_copy_ssbo_to_tex)(uint32_t image, uint32_t level, uint
 	eff_d = ((t->flags & 2u) || t->d > 1u) ? depth : 1u;
 	if (width > mw || height > mh || eff_d > md)
 		return 0;
-	format_block_info(t->fmt, &bw, &bh, &bbytes);
 	if (bw != 1u || bh != 1u || bbytes == 0u)
 		return 0;
 	row_bytes = (uint64_t)width * bbytes;
@@ -4253,7 +4275,7 @@ int32_t CTIL_N(host_dx12p_copy_ssbo_to_tex)(uint32_t image, uint32_t level, uint
 	src.pResource = P.ssbo_buf;
 	src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
 	src.PlacedFootprint.Offset = src_off;
-	src.PlacedFootprint.Footprint.Format = t->fmt;
+	src.PlacedFootprint.Footprint.Format = copy_fmt;
 	src.PlacedFootprint.Footprint.Width = width;
 	src.PlacedFootprint.Footprint.Height = height;
 	src.PlacedFootprint.Footprint.Depth = eff_d;
@@ -4488,6 +4510,130 @@ uint32_t CTIL_N(host_dx12p_detile_dispatch_to_tex)(uint64_t pso, uint32_t upload
 	ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dst, x, y, z, &src, NULL);
 	/* Return scratch COPY_SOURCE -> UNORDERED_ACCESS for next detile */
 	transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	CTIL_N(dx12_cmd_unlock)();
+	return 1;
+}
+
+/* Detile block-linear source bytes directly from persistent SSBO into a 2D/3D color or single-plane depth
+   texture via P.detile_buf + shared grvdxil detile PSO, avoiding GPU -> CPU -> GPU round-trips. */
+uint32_t CTIL_N(host_dx12p_detile_ssbo_to_tex)(uint64_t pso, uint32_t hdr_up_off, uint32_t src_ssbo_off,
+	uint32_t src_bytes, uint32_t cbv_off, uint32_t dst_byte_off, uint32_t gx, uint32_t gy, uint32_t image,
+	uint32_t level, uint32_t layer, uint32_t width, uint32_t height, uint32_t depth)
+{
+	struct dx12p_target *t;
+	DXGI_FORMAT copy_fmt;
+	uint32_t d, bw = 1, bh = 1, bbytes = 4, row_blocks, row_count, src_row_bytes, dst_row_pitch, total_bytes;
+	uint32_t fp_w, fp_h;
+	uint64_t src_total;
+	D3D12_RESOURCE_BARRIER uav_b;
+	D3D12_TEXTURE_COPY_LOCATION dst, src;
+	if (!P.open || !pso || !P.detile_buf || !P.detile_rs || !P.upload_buf || !P.ssbo_buf ||
+	    image == 0u || image > P.nimg || !P.img[image - 1u].res ||
+	    width == 0u || height == 0u || src_bytes == 0u || gx == 0u || gy == 0u ||
+	    (dst_byte_off & 511u) != 0u || (cbv_off & 255u) != 0u ||
+	    (uint64_t)hdr_up_off + 64ull > P.upload_size || (uint64_t)cbv_off + 256ull > P.upload_size ||
+	    (uint64_t)src_ssbo_off + (uint64_t)src_bytes > P.limits.ssbo)
+		return 0;
+	src_total = 64ull + (uint64_t)src_bytes;
+	if (src_total > (uint64_t)dst_byte_off)
+		return 0;
+	t = &P.img[image - 1u];
+	if (level >= t->levels || level >= 32u || layer >= t->layers)
+		return 0;
+	d = ((t->flags & 2u) || t->d > 1u) ? (depth ? depth : 1u) : 1u;
+	if (t->is_depth) {
+		D3D12_RESOURCE_DESC box_rd;
+		D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;
+		UINT num_rows = 0;
+		UINT64 rb64 = 0, tb64 = 0;
+		if (t->fmt != DXGI_FORMAT_R16_TYPELESS && t->fmt != DXGI_FORMAT_D16_UNORM &&
+		    t->fmt != DXGI_FORMAT_R32_TYPELESS && t->fmt != DXGI_FORMAT_D32_FLOAT)
+			return 0;
+		box_rd = ID3D12Resource_GetDesc(t->res);
+		box_rd.Width = width;
+		box_rd.Height = height;
+		box_rd.DepthOrArraySize = 1;
+		box_rd.MipLevels = 1;
+		ID3D12Device_GetCopyableFootprints(P.dev, &box_rd, 0u, 1, 0, &fp, &num_rows, &rb64, &tb64);
+		copy_fmt = fp.Footprint.Format;
+		bw = 1u;
+		bh = 1u;
+		bbytes = depth_copy_bytes(t->fmt, 0u);
+	} else {
+		if (is_typeless_format(t->fmt))
+			return 0;
+		copy_fmt = t->fmt;
+		format_block_info(t->fmt, &bw, &bh, &bbytes);
+	}
+	if (bw == 0u || bh == 0u || bbytes == 0u)
+		return 0;
+	row_blocks = (width + bw - 1u) / bw;
+	row_count = (height + bh - 1u) / bh;
+	src_row_bytes = row_blocks * bbytes;
+	dst_row_pitch = (src_row_bytes + 255u) & ~255u;
+	total_bytes = dst_row_pitch * row_count * d;
+	if ((uint64_t)dst_byte_off + (uint64_t)total_bytes > DX12P_DETILE_BYTES)
+		return 0;
+	fp_w = (bw > 1u) ? (row_blocks * bw) : width;
+	fp_h = (bh > 1u) ? (row_count * bh) : height;
+
+	CTIL_N(dx12_cmd_lock)();
+	if (!P.open || !P.detile_buf || !P.ssbo_buf || !t->res) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0;
+	}
+	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0;
+	}
+	if (!P.cl) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0;
+	}
+	CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
+	if (P.ssbo_state != D3D12_RESOURCE_STATE_COPY_SOURCE) {
+		queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+		P.ssbo_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
+	}
+	transition_detile_buf(D3D12_RESOURCE_STATE_COPY_DEST);
+	flush_pending_barriers();
+	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.detile_buf, 0, P.upload_buf, hdr_up_off, 64u);
+	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.detile_buf, 64u, P.ssbo_buf, src_ssbo_off, src_bytes);
+	queue_transition_barrier(P.ssbo_buf, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	P.ssbo_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+	transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	flush_pending_barriers();
+	ID3D12GraphicsCommandList_SetComputeRootSignature(P.cl, P.detile_rs);
+	CTIL_N(dx12_cmd_set_pso_locked)(P.cl, pso);
+	ID3D12GraphicsCommandList_SetComputeRootConstantBufferView(P.cl, 0, P.upload_gpu_va + cbv_off);
+	ID3D12GraphicsCommandList_SetComputeRootUnorderedAccessView(P.cl, 1, P.detile_gpu_va);
+	ID3D12GraphicsCommandList_Dispatch(P.cl, gx, gy, 1);
+	memset(&uav_b, 0, sizeof uav_b);
+	uav_b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+	uav_b.UAV.pResource = P.detile_buf;
+	ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &uav_b);
+	transition_detile_buf(D3D12_RESOURCE_STATE_COPY_SOURCE);
+	if (t->state != D3D12_RESOURCE_STATE_COPY_DEST)
+		transition_target(t, D3D12_RESOURCE_STATE_COPY_DEST);
+	flush_pending_barriers();
+	memset(&dst, 0, sizeof dst);
+	dst.pResource = t->res;
+	dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	dst.SubresourceIndex = level + layer * t->levels;
+	memset(&src, 0, sizeof src);
+	src.pResource = P.detile_buf;
+	src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+	src.PlacedFootprint.Offset = dst_byte_off;
+	src.PlacedFootprint.Footprint.Format = copy_fmt;
+	src.PlacedFootprint.Footprint.Width = fp_w;
+	src.PlacedFootprint.Footprint.Height = fp_h;
+	src.PlacedFootprint.Footprint.Depth = d;
+	src.PlacedFootprint.Footprint.RowPitch = dst_row_pitch;
+	ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dst, 0, 0, 0, &src, NULL);
+	transition_detile_buf(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	transition_target(t, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
+			     D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+	flush_pending_barriers();
 	CTIL_N(dx12_cmd_unlock)();
 	return 1;
 }

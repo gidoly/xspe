@@ -340,6 +340,9 @@
                                         (texel-bytes u32) (aspect u32)) s32
   (present-ref-trace "copy-image-to-upload" image width height dst-off texel-bytes aspect)
   1)
+(defhost host-vkp-copy-ssbo-to-upload ((up-off u32) (ssbo-off u32) (bytes u32)) s32
+  (present-ref-trace "copy-ssbo-to-upload" up-off ssbo-off bytes)
+  1)
 (defhost host-vkp-copy-up-to-ssbo ((ssbo-off u32) (up-off u32) (bytes u32)) s32
   (present-ref-trace "copy-up-to-ssbo" ssbo-off up-off bytes)
   1)

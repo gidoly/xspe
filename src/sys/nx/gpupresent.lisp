@@ -1415,7 +1415,7 @@
                       (present:present-pass-targets-invalidate)
                       (setq dev.gpu.nvgpu::*mx-tex-apart* 0)
                       (return-from mx-dx12-texture-at ov)))))))
-          (when (and (not bl) (not d3) (not is-cube) (= d 1) (= layers 1) (= levels 1)
+          (when (and (not is-cube) (= layers 1) (= levels 1)
                      (= dec-kind 0) (= xfm 0) (= has-st 0) (= st-off -1) (not ds-repack)
                      (= (mx-tex-bw comps) 1) (= (mx-tex-bh comps) 1) (> gbytes 0)
                      (> (present:gfx-win-wb-count) 0))
@@ -1427,7 +1427,8 @@
                    (cwb-img (present:present-dx12-tex-cwb-copy
                              p gva code host-dxf gbytes w h (gs texture u layout)
                              (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
-                             pitch (mxgfx-tex-dim-kind d3 is-cube) size cwb-gen)))
+                             pitch (mxgfx-tex-dim-kind d3 is-cube) size cwb-gen
+                             d (if bl 1 0) bh bd (if bl (mx-dx12-bl-detile-pso) 0))))
               (declare (type (unsigned-byte 64) cwb-gen) (type (unsigned-byte 32) cwb-img))
               (unless (= cwb-img 0)
                 (mx-dx12-tex-bloom-sync)

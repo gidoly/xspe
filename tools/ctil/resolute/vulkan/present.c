@@ -7008,7 +7008,8 @@ int32_t CTIL_N(host_vkp_copy_ssbo_to_tex)(uint32_t image, uint32_t level, uint32
 	    width == 0u || height == 0u || depth == 0u || texel_bytes == 0u || texel_bytes > 64u)
 		return 0;
 	t = &P.img[image - 1u];
-	if (t->depth || t->format == VK_FORMAT_UNDEFINED ||
+	if ((t->depth && t->format != VK_FORMAT_D16_UNORM && t->format != VK_FORMAT_D32_SFLOAT) ||
+	    t->format == VK_FORMAT_UNDEFINED ||
 	    (t->format >= VK_FORMAT_BC1_RGB_UNORM_BLOCK && t->format <= VK_FORMAT_BC7_SRGB_BLOCK) ||
 	    (t->format >= VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK && t->format <= VK_FORMAT_EAC_R11G11_SNORM_BLOCK) ||
 	    (t->format >= VK_FORMAT_ASTC_4x4_UNORM_BLOCK && t->format <= VK_FORMAT_ASTC_12x12_SRGB_BLOCK))
@@ -7068,7 +7069,7 @@ int32_t CTIL_N(host_vkp_copy_ssbo_to_tex)(uint32_t image, uint32_t level, uint32
 	c.bufferOffset = sloc;
 	c.bufferRowLength = (eff_row == width) ? 0u : eff_row;
 	c.bufferImageHeight = 0u;
-	c.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	c.imageSubresource.aspectMask = t->depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
 	c.imageSubresource.mipLevel = level;
 	c.imageSubresource.baseArrayLayer = layer;
 	c.imageSubresource.layerCount = 1u;
@@ -7080,6 +7081,54 @@ int32_t CTIL_N(host_vkp_copy_ssbo_to_tex)(uint32_t image, uint32_t level, uint32
 	c.imageExtent.depth = eff_d;
 	vkCmdCopyBufferToImage(P.cb[P.slot], src_buf, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
 	CTIL_N(host_vkp_image_use)(image, 1);
+	return 1;
+}
+
+/* Copy BYTES on GPU from a gfx-win-wb SSBO offset (bit 31 = persistent SSBO, else upload chunk) into upload/detile
+   buffer at UP_OFF, with barriers so a subsequent detile compute dispatch reads it cleanly. Returns 1 on success. */
+int32_t CTIL_N(host_vkp_copy_ssbo_to_upload)(uint32_t up_off, uint32_t ssbo_off, uint32_t bytes)
+{
+	VkBuffer src_buf;
+	VkBufferCopy reg;
+	VkMemoryBarrier mb;
+	uint32_t sloc, dk, dloc;
+	uint64_t end64;
+	if (!P.open || !P.recording || bytes == 0u || P.up_n == 0u || P.up_chunk == 0u)
+		return 0;
+	if ((ssbo_off & 0x80000000u) != 0u) {
+		sloc = ssbo_off & 0x7FFFFFFFu;
+		if (!P.ssbo_buf || bytes > P.ssbo_size || (uint64_t)sloc > P.ssbo_size - bytes)
+			return 0;
+		src_buf = P.ssbo_buf;
+	} else {
+		uint32_t sk = ssbo_off / P.up_chunk;
+		sloc = ssbo_off % P.up_chunk;
+		if (sk >= P.up_n || !P.up_buf[sk] || bytes > P.up_chunk || (uint64_t)sloc > P.up_chunk - bytes)
+			return 0;
+		src_buf = P.up_buf[sk];
+	}
+	dk = up_off / P.up_chunk;
+	dloc = up_off % P.up_chunk;
+	if (dk >= P.up_n || !P.up_buf[dk] || bytes > P.up_chunk || (uint64_t)dloc > P.up_chunk - bytes)
+		return 0;
+	memset(&mb, 0, sizeof mb);
+	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+	mb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+	vkCmdPipelineBarrier(P.cb[P.slot],
+		VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+		VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+	reg.srcOffset = sloc;
+	reg.dstOffset = dloc;
+	reg.size = bytes;
+	vkCmdCopyBuffer(P.cb[P.slot], src_buf, P.up_buf[dk], 1, &reg);
+	mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+	vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+		0, 1, &mb, 0, NULL, 0, NULL);
+	end64 = (uint64_t)up_off + (uint64_t)bytes;
+	if (end64 <= 0xFFFFFFFFull && (uint32_t)end64 > P.up_gpu_end)
+		P.up_gpu_end = (uint32_t)end64;
 	return 1;
 }
 

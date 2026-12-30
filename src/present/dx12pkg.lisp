@@ -275,7 +275,7 @@
     #:present-image-layers #:present-color-direct-p #:present-upload-2d-begin #:present-upload-2d-end
     #:host-dx12p-copy-image-slice #:host-dx12p-copy-image-mip #:host-dx12p-image-geom #:host-dx12p-copy-image-all #:host-dx12p-tex-stage-used
     #:host-dx12p-tex-cpu-begin #:host-dx12p-tex-cpu-end #:host-dx12p-detile-pso #:host-dx12p-detile-dispatch-to-tex
-    #:host-dx12p-detile-dispatch-ssbo #:host-dx12p-detile-dispatch-readback #:host-dx12p-rtwb-dispatch
+    #:host-dx12p-detile-dispatch-ssbo #:host-dx12p-detile-ssbo-to-tex #:host-dx12p-detile-dispatch-readback #:host-dx12p-rtwb-dispatch
     #:+rtwb-copy+ #:+rtwb-bswap32+ #:+rtwb-bswap16+
     #:+rtwb-z32f-s8+ #:+rtwb-s8-z24+ #:+rtwb-z24-s8+ #:+rtwb-z24-x8+
     #:rtwbgrv-mode-of-zcode #:rtwbgrv-mode-of-xfm #:rtwbgrv-body

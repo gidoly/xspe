@@ -842,7 +842,7 @@
                     (when (= ov-hit 1)
                       (setq *mx-tex-apart* 0)
                       (return-from mx-vk-texture-at ov-img))))))))
-        (when (and (not bl) (not is-3d) (= d 1) (= layers 1) (= eff-levels 1)
+        (when (and (= layers 1) (= eff-levels 1)
                    (= dec-kind 0) (= tx-mode 0) (= st-off -1) (= d24s8-alias 0)
                    (= fmt-bh 1) (= (mx-tex-bw comps) 1) (> bpp 0)
                    (> (present:gfx-win-wb-count) 0))
@@ -852,7 +852,8 @@
           (mx-i2m-flush-all)
           (let* ((cwb-gen (present:texcache-look-gen (wrap 32 (present:pr-frames p)) *mx-jobs*))
                  (cwb-img (present:present-vk-tex-cwb-copy
-                           p taddr code host-vkf bpp w h (gs texture u layout) tile-key pitch tex-flags total-bytes cwb-gen)))
+                           p taddr code host-vkf bpp w h (gs texture u layout) tile-key pitch tex-flags total-bytes cwb-gen
+                           d (if bl 1 0) bh bd (if bl (mx-bl-detile-pipe p) 0))))
             (declare (type (unsigned-byte 64) cwb-gen) (type (unsigned-byte 32) cwb-img))
             (unless (= cwb-img 0)
               (mx-vk-tex-bloom-sync)

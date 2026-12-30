@@ -306,7 +306,7 @@
     #:+rtwb-z32f-s8+ #:+rtwb-s8-z24+ #:+rtwb-z24-s8+ #:+rtwb-z24-x8+
     #:rtwbgrv-mode-of-zcode #:rtwbgrv-mode-of-xfm #:rtwbgrv-body
     #:rtwbgrv-close #:rtwbgrv-reset #:present-gpu-rtwb #:*present-rtwb-gpu-dispatches*
-    #:host-vkp-copy-image-to-upload
+    #:host-vkp-copy-image-to-upload #:host-vkp-copy-ssbo-to-upload
     #:pvr-hits #:pvr-misses
     ;; envshade data & vertex staging (envshade.lisp, vkgfx.lisp)
     #:present-env-stage-data #:present-env-upload-vertices #:present-env-vertex-input
