@@ -452,7 +452,7 @@
   (let ((dl (if (and (> dst 0) (< dst (length *ref-image-layers*))) (aref *ref-image-layers* dst) 1))
         (sl (if (and (> src 0) (< src (length *ref-image-layers*))) (aref *ref-image-layers* src) 1)))
     (declare (type u32 dl sl))
-    (if (or (= dst 0) (= src 0) (= dst src) (= dw 0) (= dh 0) (= sw 0) (= sh 0)
+    (if (or (= dst 0) (= src 0) (= dw 0) (= dh 0) (= sw 0) (= sh 0)
             (>= dst-layer (max 1 dl)) (>= src-layer (max 1 sl)))
         0 1)))
 

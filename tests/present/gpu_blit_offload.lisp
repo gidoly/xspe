@@ -125,12 +125,14 @@
       (t-check "1:1 copy-image src-x" (gfx-ref *mx-gfx* copy-image src-x) 2)
       (t-check "1:1 copy-image src-y" (gfx-ref *mx-gfx* copy-image src-y) 1))
 
-    ;; 2. Guardrail: self-blit (src == dst) MUST fall back to CPU.
+    ;; 2. GPU self-blit (src == dst, matching geometry) offloads cleanly without CPU stall.
     (setq *t-before-reads* 0)
-    (t-setup-2d-blit ch va-a va-a fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
-                     0 0 8 8 0 0 #x100000000 #x100000000 0 1)
-    (t-check "self-blit refused gpu" *mx-blits-gpu* 1)
-    (t-check "self-blit fell back to cpu" (> *t-before-reads* 0) t)
+    (let ((b0 *mx-blits-gpu*))
+      (t-setup-2d-blit ch va-a va-a fmt-rgba8 fmt-rgba8 1 1 0 0 pitch pitch w h w h
+                       0 0 8 8 0 0 #x100000000 #x100000000 0 1)
+      (t-check "self-blit offloaded gpu" *mx-blits-gpu* (+ b0 1))
+      (t-check "self-blit zero before-read stalls" *t-before-reads* 0)
+      (setq *mx-blits-gpu* b0))
 
     ;; 3. Guardrail: PA-aliased VA (va-alias -> pa-a) MUST fall back to CPU.
     (core:rtcache-record 2 12 1 va-alias w h 1 code-rgba8 (gfx-code texture-layout linear) pitch 0 span 0)

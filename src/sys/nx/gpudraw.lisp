@@ -2773,12 +2773,16 @@
   0)
 
 (defun mx-vk-dma-post-write (dst dst-bytes32 dst-goff)
-  "Record GPU-resident DMA writeback window and invalidate all dependent caches on Vulkan."
-  (declare (type (unsigned-byte 64) dst) (type (unsigned-byte 32) dst-bytes32 dst-goff))
+  "Invalidate all dependent caches after an in-place GPU-resident DMA write on Vulkan.
+   DST-GOFF already belongs to an active gfx-win-wb entry from gfx-win-wb-locate, so we bump
+   the write generation without appending a duplicate overlapping window record."
+  (declare (type (unsigned-byte 64) dst) (type (unsigned-byte 32) dst-bytes32 dst-goff)
+           (ignore dst-goff))
   (let ((dst-span (the (unsigned-byte 64) dst-bytes32)))
     (declare (type (unsigned-byte 64) dst-span))
-    (present:gfx-win-wb-record dst dst-bytes32 dst-goff)
     (present:gfx-win-wb-write-gen-bump)
+    (present:present-tmemo-invalidate)
+    (present:present-rt-tmemo-invalidate)
     (when (/= (mx-tic-tsc-pool-overlaps-p dst dst-span) 0)
       (mx-tex-units-forget 0))
     (present:texcache-wrote dst dst-span)
@@ -2792,8 +2796,7 @@
     (present:present-cbuf-invalidate-range dst dst-span)
     (present:present-wpg-mark-range dst dst-span)
     (mx-bump-cb-mem-gen)
-    (gfx-so-invalidate-range dst dst-span)
-    (mx-gpuown-invalidate-range dst dst-span))
+    (gfx-so-invalidate-range dst dst-span))
   nil)
 
 (defun mx-try-gpu-dma-2d (ch src dst width lines src-pitch dst-pitch src-span dst-span)

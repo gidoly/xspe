@@ -134,7 +134,9 @@
            (soz (sxg-node "and" (sxg-node "shr" w16 (sxg-const 8)) (sxg-const #xFFFF)))
            (sy (sxg-node "add" w13 y))
            (sx (sxg-node "add" w12 x))
-           (src-in (sxg-node "ult" sy w10))
+           (sy-nowrap (sxg-node "select" (sxg-node "ult" sy w13) (sxg-const 0) (sxg-const 1)))
+           (sy-in-u32 (sxg-node "and" (sxg-node "select" (sxg-node "ult" sy w10) (sxg-const 1) (sxg-const 0)) sy-nowrap))
+           (src-in (sxg-node "ne" sy-in-u32 (sxg-const 0)))
            (src-off-bl (sxg-node "shr" (dmagrv-bl-offset sx sy soz w8 w10 sbh sbd t239) (sxg-const 2)))
            (src-rel (sxg-node "select" is-bl2bl src-off-bl src-off-lin))
            (src-widx (sxg-node "add" src-base src-rel))
@@ -154,15 +156,16 @@
            (dst-rel (sxg-node "select" is-dst-bl dst-off-bl dst-off-lin))
            (dst-widx (sxg-node "add" dst-base dst-rel))
            (dst-ok-bound (sxg-node "ult" dst-widx dst-end))
-           (dst-in-u32 (sxg-node "select" dst-in (sxg-const 1) (sxg-const 0)))
+           (dy-nowrap (sxg-node "select" (sxg-node "ult" dy w15) (sxg-const 0) (sxg-const 1)))
+           (dst-in-u32 (sxg-node "and" (sxg-node "select" dst-in (sxg-const 1) (sxg-const 0)) dy-nowrap))
            (dst-ok-u32 (sxg-node "select" dst-ok-bound (sxg-const 1) (sxg-const 0)))
            (do-write-u32 (sxg-node "select" is-dst-bl (sxg-node "and" dst-in-u32 dst-ok-u32) dst-ok-u32))
            (wm (sxg-when-begin (sxg-node "ne" do-write-u32 (sxg-const 0)))))
       (declare (type u32 mode src-base dst-base src-max dst-end w8 w9 w10 w11 w12 w13 w14 w15 w16 w17
                      y wx x is-dst-bl is-fill is-bl2bl t239 wmod p01 p23 fill-val
-                     src-off-lin sbh sbd soz sy sx src-in src-off-bl src-rel src-widx src-clamped loaded copy-val val
+                     src-off-lin sbh sbd soz sy sx sy-nowrap sy-in-u32 src-in src-off-bl src-rel src-widx src-clamped loaded copy-val val
                      dst-off-lin dbh dbd doz dy dx dst-in dst-off-bl dst-rel dst-widx dst-ok-bound
-                     dst-in-u32 dst-ok-u32 do-write-u32 wm))
+                     dy-nowrap dst-in-u32 dst-ok-u32 do-write-u32 wm))
       (dmagrv-store dst-widx val)
       (sxg-when-end wm))
     (sxg-when-end m))

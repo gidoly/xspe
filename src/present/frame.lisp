@@ -2536,16 +2536,19 @@
                                        (gfx-ref g copy-image dst-layer) (gfx-ref g copy-image src-layer)
                                        flags)))
     (declare (type u32 dst-img src-img rc) (type u8 flags))
-    (when (/= rc 0)
-      (when (< src-img (present-max-images)) (setf (aref (pr-sampled p) src-img) 0))
-      (when (< dst-img (present-max-images)) (setf (aref (pr-sampled p) dst-img) 0)))
+    ;; Clear sampled state unconditionally because step 1 of an overlapping self-blit may have
+    ;; already transitioned src even if step 2 returned 0.
+    (when (< src-img (present-max-images)) (setf (aref (pr-sampled p) src-img) 0))
+    (when (< dst-img (present-max-images)) (setf (aref (pr-sampled p) dst-img) 0))
     rc))
 
 (defun present-stage-cwb-image (p gva scode bpp w h pitch goff)
   "Stage a pitch-linear GPU-resident compute-WB source at GOFF into a transient Vulkan image -> image handle or 0."
   (declare (type present p) (type u64 gva) (type u32 scode bpp w h pitch goff) (ignore gva))
   (when (or (= (pr-open p) 0) (= w 0) (= h 0) (> w 16384) (> h 16384)
-            (= bpp 0) (= scode 0) (= goff #xFFFFFFFF) (/= (logand goff #x80000000) 0))
+            (= bpp 0) (= scode 0) (= goff #xFFFFFFFF)
+            (/= (vk-format-transform scode :color) 0)
+            (/= (vk-format-host-bytes scode :color) bpp))
     (return-from present-stage-cwb-image 0))
   (let* ((vkf (vk-format-of scode :color))
          (row-bytes (* (the u64 w) bpp)))

@@ -701,11 +701,12 @@
                                          (gfx-ref g copy-image dst-layer) (gfx-ref g copy-image src-layer)
                                          flags)))
     (declare (type u8 flags) (type u32 rc))
-    (when (/= rc 0)
-      (setf (pr-pipeline p) 0)
-      (present-invalidate-dyn-state p)
-      (present-cbuf-reset-bound)
-      (present-pass-targets-invalidate))
+    ;; Invalidate unconditionally because step 1 of a self-blit / sub-rect scratch copy may have
+    ;; ended the active render pass or mutated state even if step 2 returned 0.
+    (setf (pr-pipeline p) 0)
+    (present-invalidate-dyn-state p)
+    (present-cbuf-reset-bound)
+    (present-pass-targets-invalidate)
     rc))
 
 (defun present-dx12gfx-show (gva &optional (s *dx12gfx*) (flip-v 0))
