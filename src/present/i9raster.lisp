@@ -1,9 +1,8 @@
 ;;;; i9raster.lisp - compute rasterizer on the Intel i915/xe GPU host (XSPE_GPU=i915, cfl):
 ;;;; gputrack N-in-flight submission ring, 4 KiB dirty-chunk upload tracking, SIMD16 grvi915 pipelines,
 ;;;; batched 2D GPGPU_WALKER dispatches with per-submit cap, bindings through the binding table, readback,
-;;;; picture output, and pipelined deferred FNV-1a RGB hashes.
+;;;; picture output, and pipelined deferred FNV-1a RGB hashes (shared ring via rastring.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#6102): one card's upload ring, chunks and shows. Wanted: one over gputrack.lisp.
 ;;;;
 ;;;; Runs over i9frame.lisp's freebsd-drm device (*I9*), genxml 2D GPGPU_WALKER batches (checked by
 ;;;; bcheck.lisp on every exec), grvi915.lisp's SAT-proved gen 9 SIMD16 EU compiler (*GRV-GROUP-LOG2* = 4),
@@ -105,32 +104,24 @@
 
 ;;; ---- run-time state (Data-Oriented, zero dynamic allocation) -------------------------------------
 
-(declaim (type u8 *i9r-open* *i9r-gpu-wrote-vram* *i9r-last-pass*)
+(define-raster-ring-state i9r :mem-bits 16 :chunk-hashes nil :param-shadow t)
+
+(declaim (type u8 *i9r-last-pass*)
          (type s32 *i9r-bo-batch* *i9r-bo-state* *i9r-bo-data*)
          (type (simple-array s32 (3)) *i9r-bo-batches* *i9r-slot-file*)
          (type (simple-array u64 (4)) *i9r-wait-n* *i9r-wait-ns*) (type u8 *i9r-wait-why*) (type u64 *i9r-looks* *i9r-wake-looks*)
-         (type (simple-array u8 (3)) *i9r-slot-hash-set* *i9r-slot-show-pending*)
-         (type (simple-array u64 (3)) *i9r-slot-show-fence*)
-         (type (simple-array u32 (3)) *i9r-slot-show-w* *i9r-slot-show-h*)
-         (type (simple-array u32 (7)) *i9r-param-shadow*)
          (type (simple-array u8 (512)) *i9r-pipe-pass*)
          (type (simple-array u32 (1048576)) *i9r-rb*)
-         (type u32 *i9r-mem-w* *i9r-mem-h* *i9r-mem-bits* *i9r-mem-bytes*
+         (type u32 *i9r-mem-bytes*
                *i9r-code-limit* *i9r-idd-base* *i9r-curbe-base* *i9r-state-total*
-               *i9r-batch-slot-bytes* *i9r-ka-slot-bytes* *i9r-up-slot-bytes* *i9r-pic-slot-bytes*
-               *i9r-up-off* *i9r-up-total* *i9r-out-off* *i9r-out-total*
-               *i9r-slot* *i9r-last-out-off* *i9r-track-hi*
-               *i9r-code-pos* *i9r-batch-pos* *i9r-ka-pos* *i9r-up-pos*
-               *i9r-pending* *i9r-npipes* *i9r-out-w* *i9r-out-h* *i9r-last-block-at*
+               *i9r-batch-slot-bytes* *i9r-ka-slot-bytes*
+               *i9r-up-off* *i9r-out-off*
+               *i9r-code-pos* *i9r-batch-pos* *i9r-ka-pos* *i9r-last-block-at*
                *i9r-emit-map* *i9r-emit-at*
                *i9r-barriers-visible* *i9r-barriers-wait* *i9r-barriers-elided*
                *i9r-cache-cleans* *i9r-cache-invs*)
-         (type u64 *i9r-dispatches* *i9r-submits* *i9r-early* *i9r-uploads* *i9r-reads* *i9r-outputs*
-               *i9r-gpu-write-fence* *i9r-last-dispatch-fence*)
-         (type gputrack:gputrack-budget *i9r-budget*))
+         (type u64 *i9r-last-dispatch-fence*))
 
-(defparameter *i9r-open* 0)
-(defparameter *i9r-gpu-wrote-vram* 0)
 (defparameter *i9r-last-pass* 0 "PR 10 last pass in active batch: 0 :none, 1 draws, 2 picture")
 (defparameter *i9r-bo-batch* -1)
 (defparameter *i9r-bo-state* -1)
@@ -145,13 +136,6 @@
 (defparameter *i9r-wait-why* 0)
 (defparameter *i9r-looks* 0)       ; slots found done by a look, with no wait
 (defparameter *i9r-wake-looks* 0)  ; those of them found when the run loop's wait woke
-(defvar *i9r-slot-hash-set*     (make-array 3 :element-type 'u8  :initial-element 0))
-(defvar *i9r-slot-show-pending* (make-array 3 :element-type 'u8  :initial-element 0))
-(defvar *i9r-slot-show-fence*   (make-array 3 :element-type 'u64 :initial-element 0))
-(defvar *i9r-slot-show-w*       (make-array 3 :element-type 'u32 :initial-element 0))
-(defvar *i9r-slot-show-h*       (make-array 3 :element-type 'u32 :initial-element 0))
-(defvar *i9r-param-shadow*      (make-array 7 :element-type 'u32 :initial-element 0)
-  "CPU-side shadow of the current parameter block's first 7 u32 words (writer-writes-shadow)")
 (bufplan-read-case (:i915 data :row-hash)
   (:in-place
    (declaim (type (simple-array u64 (4096)) *i9r-chunk-hashes*))
@@ -160,9 +144,6 @@
 (defvar *i9r-pipe-pass*         (make-array 512 :element-type 'u8  :initial-element 1)
   "PR 10 pass kind per pipeline: 1 draws (writes mem), 2 picture (writes out only)")
 (defvar *i9r-rb*                (make-array 1048576 :element-type 'u32 :initial-element 0))
-(defparameter *i9r-mem-w* 0)
-(defparameter *i9r-mem-h* 0)
-(defparameter *i9r-mem-bits* 16)
 (defparameter *i9r-mem-bytes* 0)
 (defparameter *i9r-code-limit* 0)
 (defparameter *i9r-idd-base* 0)
@@ -170,23 +151,11 @@
 (defparameter *i9r-state-total* 0)
 (defparameter *i9r-batch-slot-bytes* 0)
 (defparameter *i9r-ka-slot-bytes* 0)
-(defparameter *i9r-up-slot-bytes* 0)
-(defparameter *i9r-pic-slot-bytes* 0)
 (defparameter *i9r-up-off* 0)
-(defparameter *i9r-up-total* 0)
 (defparameter *i9r-out-off* 0)
-(defparameter *i9r-out-total* 0)
-(defparameter *i9r-slot* 0)
-(defparameter *i9r-last-out-off* 0)
-(defparameter *i9r-track-hi* 0)
 (defparameter *i9r-code-pos* 0)
 (defparameter *i9r-batch-pos* 0)
 (defparameter *i9r-ka-pos* 0)
-(defparameter *i9r-up-pos* 0)
-(defparameter *i9r-pending* 0)
-(defparameter *i9r-npipes* 0)
-(defparameter *i9r-out-w* 0)
-(defparameter *i9r-out-h* 0)
 (defparameter *i9r-last-block-at* #xFFFFFFFF)
 (defparameter *i9r-emit-map* 0)
 (defparameter *i9r-emit-at* 0)
@@ -195,15 +164,7 @@
 (defparameter *i9r-barriers-elided* 0 "PR 10 redundant barriers elided by bufplan-barrier")
 (defparameter *i9r-cache-cleans* 0 "PR 9 GEM_SET_DOMAIN clean ops emitted")
 (defparameter *i9r-cache-invs* 0 "PR 9 GEM_SET_DOMAIN invalidate ops emitted")
-(defparameter *i9r-dispatches* 0)
-(defparameter *i9r-submits* 0)
-(defparameter *i9r-early* 0)
-(defparameter *i9r-uploads* 0)
-(defparameter *i9r-reads* 0)
-(defparameter *i9r-outputs* 0)
-(defparameter *i9r-gpu-write-fence* 0)
 (defparameter *i9r-last-dispatch-fence* 0)
-(defvar *i9r-budget* (gputrack:make-gputrack-budget))
 
 ;;; ---- gen 9 multi-dispatch batch & state emission helpers -----------------------------------------
 
@@ -403,26 +364,6 @@
 
 ;;; ---- gputrack backend hooks (the slot's sync file, else GEM_WAIT / SYNCOBJ_WAIT; deferred FNV-1a RGB hashing) ------
 
-(defun i9r-hash-rgb-at (pic-off w h)
-  "compute 64-bit FNV-1a RGB hash of W x H RGBA8 pixels in *I9R-BO-DATA* at *I9R-OUT-OFF* + PIC-OFF"
-  (declare (type u32 pic-off w h))
-  (when (or (= *i9r-open* 0) (< *i9r-bo-data* 0) (= w 0) (= h 0)
-            (> (+ pic-off (* w h 4)) *i9r-out-total*))
-    (return-from i9r-hash-rgb-at 0))
-  (i9r-sync-out-for-cpu)
-  (let ((dm (i9r-read-map))
-        (base (+ *i9r-out-off* pic-off))
-        (hash #xCBF29CE484222325))
-    (declare (type u32 dm base) (type u64 hash))
-    (dotimes (i (* w h))
-      (let* ((px (host-dev-map-read32 dm (+ base (* i 4))))
-             (rgb (logior (ash (ldb (byte 8 0) px) 16)
-                          (ash (ldb (byte 8 8) px) 8)
-                          (ldb (byte 8 16) px))))
-        (declare (type u32 px rgb))
-        (setq hash (wrap 64 (* (logxor hash rgb) #x100000001B3)))))
-    hash))
-
 (defun gputrack:gputrack-wait-fence (fence)
   "gputrack backend hook: block until the batch of FENCE ends, by its slot's sync file, or by I915-DRM-WAIT on its buffer
    where there is none; counted by *I9R-WAIT-WHY* -> 1 ok, 0 fail/timeout"
@@ -456,58 +397,25 @@
       (setf (aref *i9r-slot-file* s) -1)))
   nil)
 
-(defun gputrack:gputrack-slot-hash-rgb (slot pic-off width height)
-  "gputrack backend hook: compute deferred FNV-1a RGB picture hash for retired SLOT at PIC-OFF"
-  (declare (type u32 slot pic-off width height) (ignore slot))
-  (i9r-hash-rgb-at pic-off width height))
+(define-raster-ring-shows i9r
+  :gpu-guard (= *i9-gpu* 0)
+  :pre-drain ((i9r-files-close 0))
+  :hash-extra-guard (< *i9r-bo-data* 0)
+  :hash-pre-body ((i9r-sync-out-for-cpu))
+  :hash-let ((dm (i9r-read-map))
+             (base (+ *i9r-out-off* pic-off)))
+  :hash-let-vars (dm base)
+  :hash-read-px (host-dev-map-read32 dm (+ base (* i 4)))
+  :show-guard (>= *i9r-bo-data* 0)
+  :show-let ((dm (i9r-read-map))
+             (base (+ *i9r-out-off* (gputrack:gputrack-slot-pic-off gputrack:*gputrack* s))))
+  :show-let-vars (dm base)
+  :show-pre-body ((i9r-sync-out-for-cpu))
+  :show-read-px (host-dev-map-read32 dm (+ base (* i 4)))
+  :before-wait ((setq *i9r-wait-why* 2))
+  :wait-fail (i9-gpu-failed))
 
-;;; ---- retired show presentation & slot acquisition ------------------------------------------------
-
-(defun i9r-show-slot-picture (s)
-  "present retired slot S's finished picture (or black) to the screen and clear its pending flag"
-  (declare (type u32 s))
-  (let ((kind (aref *i9r-slot-show-pending* s))
-        (w (aref *i9r-slot-show-w* s))
-        (h (aref *i9r-slot-show-h* s)))
-    (declare (type u8 kind) (type u32 w h))
-    (setf (aref *i9r-slot-show-pending* s) 0
-          (aref *i9r-slot-show-fence* s) 0)
-    (cond
-      ((= kind 1)
-       (if (and (= *i9r-open* 1) (>= *i9r-bo-data* 0) (> w 0) (> h 0)
-                (= (present-picture w h) 1))
-           (let ((dm (i9r-read-map))
-                 (base (+ *i9r-out-off* (gputrack:gputrack-slot-pic-off gputrack:*gputrack* s)))
-                 (n (* w h)))
-             (declare (type u32 dm base n))
-             (i9r-sync-out-for-cpu)
-             (dotimes (i n)
-               (present-picture-put i (host-dev-map-read32 dm (+ base (* i 4)))))
-             (present-show)
-             (setq *i9r-outputs* (+ *i9r-outputs* 1)))
-           (present-show-black)))
-      ((= kind 2)
-       (present-show-black))))
-  nil)
-
-(defun i9r-drain-retired-shows ()
-  "present all completed slot pictures (show-fence <= completed-fence) in strict FIFO fence order, and close their files"
-  (i9r-files-close 0)
-  (let ((done (gputrack:gt-completed-fence gputrack:*gputrack*)))
-    (declare (type u64 done))
-    (dotimes (iter gputrack:+gputrack-max-slots+)
-      (declare (ignore iter))
-      (let ((best #xFFFFFFFF) (best-f #xFFFFFFFFFFFFFFFF))
-        (declare (type u32 best) (type u64 best-f))
-        (dotimes (s gputrack:+gputrack-max-slots+)
-          (when (and (/= (aref *i9r-slot-show-pending* s) 0)
-                     (<= (aref *i9r-slot-show-fence* s) done)
-                     (< (aref *i9r-slot-show-fence* s) best-f))
-            (setq best s best-f (aref *i9r-slot-show-fence* s))))
-        (if (= best #xFFFFFFFF)
-            (return)
-            (i9r-show-slot-picture best)))))
-  nil)
+;;; ---- sync-file look & slot acquisition -----------------------------------------------------------
 
 (defun i9r-look ()
   "retire the slots whose batches are done, the oldest first, and show their pictures: it never waits. A slot with no
@@ -560,42 +468,7 @@
             *i9r-last-pass* 0)
       1)))
 
-(defun i9r-wait-all ()
-  "wait for every in-flight ring slot to finish in FIFO order and drain retired shows -> 1 or 0"
-  (when (or (= *i9r-open* 0) (= *i9-gpu* 0))
-    (return-from i9r-wait-all 0))
-  (setq *i9r-wait-why* 2)
-  (let ((ok (gputrack:gputrack-wait-all gputrack:*gputrack*)))
-    (declare (type u32 ok))
-    (when (= ok 0)
-      (return-from i9r-wait-all (i9-gpu-failed)))
-    (i9r-drain-retired-shows)
-    1))
-
-(defun i9r-poll-complete (completed-fence)
-  "non-blocking completion update through GPUTRACK-POLL-COMPLETE, draining any newly-retired shows"
-  (declare (type u64 completed-fence))
-  (when (= *i9r-open* 1)
-    (gputrack:gputrack-poll-complete gputrack:*gputrack* completed-fence)
-    (i9r-drain-retired-shows))
-  nil)
-
 ;;; ---- BO lifecycle & budget-driven ring allocation ------------------------------------------------
-
-(defun i9r-align-up (v align)
-  (declare (type u32 v align))
-  (logand (+ v (- align 1)) (lognot (- align 1))))
-
-(defun i9r-slot-slice (total n-slots)
-  "4 KiB-aligned per-slot slice partitioning TOTAL evenly across N-SLOTS (0 if < 4 KiB per slot)"
-  (declare (type u32 total n-slots))
-  (if (= n-slots 0)
-      0
-      (logand (floor total n-slots) #xFFFFF000)))
-
-(defun i9r-param-shadow-clear ()
-  (dotimes (i 7) (setf (aref *i9r-param-shadow* i) 0))
-  nil)
 
 (defun i9r-reset-state (clear-bos)
   (declare (type u8 clear-bos))
@@ -632,10 +505,6 @@
     (if (and (>= old 0) (< old (drm-nbos d)) (>= (aref (isa.i915::drm-bytes d) old) size))
         old
         (if (= read 1) (i915-drm-alloc-rw d size) (i915-drm-alloc d size)))))
-
-(defun present-raster-int64-p ()
-  "0: gen 9 grvi915 is 32-bit; gsshader.lisp takes its 32-bit path"
-  0)
 
 (defun present-raster-memory (width height bits)
   "allocate gputrack-budgeted N-in-flight batch, state, and data BOs on *I9* for WIDTH x HEIGHT x BITS -> 0 or negative"
@@ -897,130 +766,25 @@
 
 ;;; ---- upload ring (per-slot disjoint parameter blocks, bulk data, and direct puts) ----------------
 
-(defun present-raster-block ()
-  "allocate one 512-byte parameter block in the active slot's upload slice -> offset from *I9R-UP-OFF*, or #xFFFFFFFF"
-  (when (= (i9r-ensure-room +i9r-dispatch-dw+ +i9r-curbe-stride+ (* 2 +i9r-param-bytes+) 1) 0)
-    (return-from present-raster-block #xFFFFFFFF))
-  (let* ((rel (i9r-align-up *i9r-up-pos* +i9r-param-bytes+))
-         (at (+ (gputrack:gputrack-slot-up-off gputrack:*gputrack* *i9r-slot*) rel)))
-    (declare (type u32 rel at))
-    (setq *i9r-up-pos* (+ rel +i9r-param-bytes+)
-          *i9r-last-block-at* at)
-    (i9r-param-shadow-clear)
-    at))
-
-(defun present-raster-block-data (bytes)
-  "allocate a 1024-byte parameter block followed by BYTES of bulk data in the active slot's upload slice ->
-   offset from *I9R-UP-OFF* (bulk data starts at AT + 1024), or #xFFFFFFFF"
-  (declare (type u32 bytes))
-  (let ((need (+ 1024 bytes +i9r-param-bytes+)))
-    (declare (type u32 need))
-    (when (or (= *i9r-open* 0) (> need *i9r-up-slot-bytes*))
-      (return-from present-raster-block-data #xFFFFFFFF))
-    (when (= (i9r-ensure-room +i9r-dispatch-dw+ +i9r-curbe-stride+ need 1) 0)
-      (return-from present-raster-block-data #xFFFFFFFF))
-    (let* ((rel (i9r-align-up *i9r-up-pos* +i9r-param-bytes+))
-           (at (+ (gputrack:gputrack-slot-up-off gputrack:*gputrack* *i9r-slot*) rel)))
-      (declare (type u32 rel at))
-      (setq *i9r-up-pos* (if (= bytes 0) (+ rel +i9r-param-bytes+) (+ rel 1024 bytes))
-            *i9r-last-block-at* at)
-      (i9r-param-shadow-clear)
-      at)))
-
-(defun present-raster-block-room (bytes)
-  "ensure BYTES of upload room fit in one ring slot (rotating an earlier slot if needed) -> 1, or 0"
-  (declare (type u32 bytes))
-  (if (and (= *i9r-open* 1) (<= bytes *i9r-up-slot-bytes*)
-           (= (i9r-ensure-room (* 32 +i9r-dispatch-dw+) (* 32 +i9r-curbe-stride+) bytes 1) 1))
-      1 0))
-
-(defun present-raster-data-word (at)
-  "u32 word index into binding 3 of the first bulk data word of block AT (at AT + 1024)"
-  (declare (type u32 at))
-  (ash (+ at 1024) -2))
-
-(defun present-raster-put32 (at v)
-  (declare (type u32 at v))
-  (when (and (= *i9r-open* 1) (<= (+ at 4) *i9r-up-total*))
-    (host-dev-map-write32 (aref (drm-map *i9*) *i9r-bo-data*) (+ *i9r-up-off* at) v)
-    (let ((blk *i9r-last-block-at*))
-      (declare (type u32 blk))
-      (when (and (/= blk #xFFFFFFFF) (>= at blk) (< (- at blk) 28))
-        (setf (aref *i9r-param-shadow* (ash (- at blk) -2)) v))))
-  nil)
-
-(defmacro present-raster-put-array (at arr count)
-  "bulk-copy COUNT u32 words from ARR[0..COUNT-1] into *I9R-BO-DATA* at byte offset AT"
-  (let ((offv (gensym "OFF")) (cntv (gensym "CNT")) (iv (gensym "I")))
-    `(let ((,offv ,at) (,cntv ,count))
-       (declare (type u32 ,offv ,cntv))
-       (dotimes (,iv ,cntv)
-         (present-raster-put32 ,offv (aref ,arr ,iv))
-         (setq ,offv (wrap 32 (+ ,offv 4))))
-       nil)))
-
-(defun present-raster-put16 (at v)
-  (declare (type u32 at v))
-  (when (and (= *i9r-open* 1) (<= (+ at 2) *i9r-up-total*))
-    (let* ((dm (aref (drm-map *i9*) *i9r-bo-data*))
-           (aligned (+ *i9r-up-off* (logand at #xFFFFFFFC)))
-           (old (host-dev-map-read32 dm aligned))
-           (val (if (= (logand at 2) 0)
-                    (logior (logand old #xFFFF0000) (logand v #xFFFF))
-                    (logior (logand old #x0000FFFF) (ash (logand v #xFFFF) 16)))))
-      (declare (type u32 dm aligned old val))
-      (host-dev-map-write32 dm aligned val)))
-  nil)
-
-(defun present-raster-put-words (at words from count)
-  (declare (type u32 at from count) (type (simple-array u32 (256)) words))
-  (when (= *i9r-open* 1)
-    (let ((dm (aref (drm-map *i9*) *i9r-bo-data*))
-          (blk *i9r-last-block-at*))
-      (declare (type u32 dm blk))
-      (dotimes (i count)
-        (let ((off (+ at (* i 4))))
-          (declare (type u32 off))
-          (when (and (< (+ from i) 256) (<= (+ off 4) *i9r-up-total*))
-            (let ((v (aref words (+ from i))))
-              (declare (type u32 v))
-              (host-dev-map-write32 dm (+ *i9r-up-off* off) v)
-              (when (and (/= blk #xFFFFFFFF) (>= off blk) (< (- off blk) 28))
-                (setf (aref *i9r-param-shadow* (ash (- off blk) -2)) v))))))))
-  nil)
-
-(defun present-raster-put-span (at words from count)
-  (declare (type u32 at from count) (type (simple-array u32 (262144)) words))
-  (when (= *i9r-open* 1)
-    (let ((dm (aref (drm-map *i9*) *i9r-bo-data*)))
-      (declare (type u32 dm))
-      (dotimes (i count)
-        (when (and (< (+ from i) 262144) (<= (+ at (* i 4) 4) *i9r-up-total*))
-          (host-dev-map-write32 dm (+ *i9r-up-off* at (* i 4)) (aref words (+ from i)))))))
-  nil)
-
-(defun present-raster-put-pages (at words from count)
-  (declare (type u32 at from count) (type (simple-array u32 (1048576)) words))
-  (when (= *i9r-open* 1)
-    (let ((dm (aref (drm-map *i9*) *i9r-bo-data*)))
-      (declare (type u32 dm))
-      (dotimes (i count)
-        (when (and (< (+ from i) 1048576) (<= (+ at (* i 4) 4) *i9r-up-total*))
-          (host-dev-map-write32 dm (+ *i9r-up-off* at (* i 4)) (aref words (+ from i)))))))
-  nil)
-
-(defun present-raster-put-span64 (at words from count)
-  (declare (type u32 at from count) (type (simple-array u64 (524288)) words))
-  (when (= *i9r-open* 1)
-    (let ((dm (aref (drm-map *i9*) *i9r-bo-data*)))
-      (declare (type u32 dm))
-      (dotimes (i count)
-        (when (and (< (+ from i) 524288) (<= (+ at (* i 8) 8) *i9r-up-total*))
-          (let ((v (aref words (+ from i))))
-            (declare (type u64 v))
-            (host-dev-map-write32 dm (+ *i9r-up-off* at (* i 8)) (wrap 32 v))
-            (host-dev-map-write32 dm (+ *i9r-up-off* at (* i 8) 4) (ldb (byte 32 32) v)))))))
-  nil)
+(define-raster-ring-ops i9r
+  :int64-p 0
+  :param-bytes +i9r-param-bytes+
+  :param-shadow t
+  :block-ensure-room (i9r-ensure-room +i9r-dispatch-dw+ +i9r-curbe-stride+ (* 2 +i9r-param-bytes+) 1)
+  :block-data-ensure-room (i9r-ensure-room +i9r-dispatch-dw+ +i9r-curbe-stride+ need 1)
+  :block-room-limit *i9r-up-slot-bytes*
+  :block-room-ensure-room (i9r-ensure-room (* 32 +i9r-dispatch-dw+) (* 32 +i9r-curbe-stride+) bytes 1)
+  :on-block-alloc ((setq *i9r-last-block-at* at))
+  :on-block-data-alloc ((setq *i9r-last-block-at* at))
+  :up-let ((dm (aref (drm-map *i9*) *i9r-bo-data*)))
+  :up-let-vars (dm)
+  :up-read32 (host-dev-map-read32 dm (+ *i9r-up-off* off))
+  :up-write32 (host-dev-map-write32 dm (+ *i9r-up-off* off) val)
+  :define-put-spans t
+  :define-get t
+  :rb-var *i9r-rb*
+  :rb-bytes +i9r-rb-bytes+
+  :define-xfer-stubs t)
 
 ;;; ---- 2D SIMD16 batched compute dispatch ----------------------------------------------------------
 
@@ -1087,16 +851,6 @@
          (setq h (gputrack:gputrack-hash-mix h (host-dev-map-read32 dm (+ byte-off (* i 4)))))))))
   (:drop nil))
 
-(defun i9r-flush-gpu-vram-writes ()
-  "propagate pending GPU compute VRAM writes into *GPUTRACK* so CPU upload hash-skips remain sound"
-  (when (/= *i9r-gpu-wrote-vram* 0)
-    (when (> *i9r-track-hi* 0)
-      (gputrack:gputrack-mark-gpu-write gputrack:*gputrack* 0
-                                        (ash (wrap 64 *i9r-track-hi*) gputrack:+gputrack-chunk-shift+)
-                                        *i9r-gpu-write-fence*))
-    (setq *i9r-gpu-wrote-vram* 0))
-  nil)
-
 (defun i9r-sync-vram-for-cpu ()
   "ensure prior GPU dispatches complete before CPU writes or reads local memory -> 1 or 0"
   (when (> *i9r-pending* 0)
@@ -1139,102 +893,37 @@
                 (setq off (+ off 4))))))))
   nil)
 
-(defun present-raster-upload-begin (w h)
-  "reserve room for W x H elements in the active slot's upload slice -> offset from *I9R-UP-OFF*, or #xFFFFFFFF"
-  (declare (type u32 w h))
-  (let ((bytes (* (if (= *i9r-mem-bits* 32) 4 2) w h)))
-    (declare (type u32 bytes))
-    (when (= (i9r-ensure-room 0 0 (+ bytes 16) 0) 0)
-      (return-from present-raster-upload-begin #xFFFFFFFF))
-    (let* ((rel (i9r-align-up *i9r-up-pos* 16))
-           (at (+ (gputrack:gputrack-slot-up-off gputrack:*gputrack* *i9r-slot*) rel)))
-      (declare (type u32 rel at))
-      (setq *i9r-up-pos* (+ rel bytes))
-      at)))
-
-(defun present-raster-upload (x y w h at)
-  "copy W x H elements from upload slice offset AT into local memory (X, Y, W, H), tracking
-   4 KiB dirty chunks via GPUTRACK (skipping unchanged full-row 4 KiB chunks and coalescing dirty runs)"
-  (declare (type u32 x y w h at))
-  (when (or (= *i9r-open* 0) (= *i9-gpu* 0) (= w 0) (= h 0))
-    (return-from present-raster-upload nil))
-  (when (= (i9r-ensure-slot) 0)
-    (return-from present-raster-upload nil))
-  (i9r-flush-gpu-vram-writes)
-  (let ((dm (aref (drm-map *i9*) *i9r-bo-data*))
-        (tr gputrack:*gputrack*))
-    (declare (type u32 dm))
-    (if (and (= x 0) (= w *i9r-mem-w*) (= *i9r-mem-w* 1024) (<= (+ y h) *i9r-mem-h*) (<= h 4096))
-        ;; Full-row 4 KiB chunk path (PS1 & PS2 VRAM: 1024 texels x 4 bytes = 4096 bytes/row == 1 chunk/row)
-        (let* ((row-up-bytes (if (= *i9r-mem-bits* 32) 4096 2048))
-               (vram-addr (ash (wrap 64 y) gputrack:+gputrack-chunk-shift+))
-               (vram-bytes (ash (wrap 64 h) gputrack:+gputrack-chunk-shift+))
-               (end-c (+ y h))
-               (synced 0))
-          (declare (type u32 row-up-bytes end-c synced)
-                   (type u64 vram-addr vram-bytes))
-          (gputrack:gputrack-mark-cpu-write tr vram-addr vram-bytes)
-          (when (> end-c *i9r-track-hi*)
-            (setq *i9r-track-hi* end-c))
-          (bufplan-read-case (:i915 data :row-hash)
-            (:in-place
-             (let ((row-up-words (ash row-up-bytes -2)))
-               (declare (type u32 row-up-words))
-               (dotimes (r h)
-                 (let* ((c (+ y r))
-                        (digest (i9r-hash-upload-row dm (+ *i9r-up-off* at (* r row-up-bytes)) row-up-words)))
-                   (declare (type u32 c) (type u64 digest))
-                   (when (= (gputrack:gputrack-check-chunk-hash tr c digest) 0)
-                     (setf (aref *i9r-chunk-hashes* r) digest))))))
-            (:drop nil))
-          (let ((cursor y))
-            (declare (type u32 cursor))
-            (loop while (< cursor end-c)
-                  do (let ((cnt (gputrack:gputrack-next-upload-range tr cursor 0 gputrack:+gt-coalesce-any+)))
-                       (declare (type u32 cnt))
-                       (when (= cnt 0) (return))
-                       (let ((first (gputrack:gt-range-first tr)))
-                         (declare (type u32 first))
-                         (when (>= first end-c) (return))
-                         (let* ((run (min cnt (- end-c first)))
-                                (rel-y (- first y))
-                                (src-at (+ at (* rel-y row-up-bytes))))
-                           (declare (type u32 run rel-y src-at))
-                           (when (= synced 0)
-                             (when (= (i9r-sync-vram-for-cpu) 0)
-                               (return-from present-raster-upload nil))
-                             (setq synced 1))
-                           (i9r-copy-rect-to-mem dm 0 first w run src-at)
-                           (bufplan-read-case (:i915 data :row-hash)
-                             (:in-place
-                              (dotimes (k run)
-                                (gputrack:gputrack-chunk-uploaded-hash tr (+ first k) 0
-                                                                       (aref *i9r-chunk-hashes* (+ rel-y k)))))
-                             (:drop
-                              (gputrack:gputrack-mark-uploaded tr
-                                                               (ash (wrap 64 first) gputrack:+gputrack-chunk-shift+)
-                                                               (ash (wrap 64 run) gputrack:+gputrack-chunk-shift+)
-                                                               0 0)))
-                           (setq *i9r-uploads* (+ *i9r-uploads* 1)
-                                 cursor (+ first run))))))))
-        ;; General sub-rectangle upload: track bounding VRAM chunks without hashing partial chunks
-        (let* ((vram-addr (wrap 64 (* (+ (* y *i9r-mem-w*) x) 4)))
-               (vram-end (wrap 64 (* (+ (* (+ y (- h 1)) *i9r-mem-w*) x w) 4)))
-               (vram-bytes (if (> vram-end vram-addr) (- vram-end vram-addr) 0)))
-          (declare (type u64 vram-addr vram-end vram-bytes))
-          (when (> vram-bytes 0)
-            (gputrack:gputrack-mark-cpu-write tr vram-addr vram-bytes)
-            (let ((end-c (wrap 32 (ash (+ vram-end (- gputrack:+gputrack-chunk-bytes+ 1)) (- gputrack:+gputrack-chunk-shift+)))))
-              (declare (type u32 end-c))
-              (when (> end-c *i9r-track-hi*)
-                (setq *i9r-track-hi* (min end-c (gputrack:gt-chunk-count tr))))))
-          (when (= (i9r-sync-vram-for-cpu) 0)
-            (return-from present-raster-upload nil))
-          (i9r-copy-rect-to-mem dm x y w h at)
-          (when (> vram-bytes 0)
-            (gputrack:gputrack-mark-uploaded tr vram-addr vram-bytes 0 0))
-          (setq *i9r-uploads* (+ *i9r-uploads* 1)))))
-  nil)
+(define-raster-ring-upload i9r
+  :gpu-guard (= *i9-gpu* 0)
+  :ensure-room-expr (i9r-ensure-room 0 0 (+ bytes 16) 0)
+  :up-let ((dm (aref (drm-map *i9*) *i9r-bo-data*)))
+  :up-let-vars (dm)
+  :row-hash-body
+  (bufplan-read-case (:i915 data :row-hash)
+    (:in-place
+     (let ((row-up-words (ash row-up-bytes -2)))
+       (declare (type u32 row-up-words))
+       (dotimes (r h)
+         (let* ((c (+ y r))
+                (digest (i9r-hash-upload-row dm (+ *i9r-up-off* at (* r row-up-bytes)) row-up-words)))
+           (declare (type u32 c) (type u64 digest))
+           (when (= (gputrack:gputrack-check-chunk-hash tr c digest) 0)
+             (setf (aref *i9r-chunk-hashes* r) digest))))))
+    (:drop nil))
+  :sync-before-copy (i9r-sync-vram-for-cpu)
+  :copy-full-row-expr (i9r-copy-rect-to-mem dm 0 first w run src-at)
+  :uploaded-hash-body
+  (bufplan-read-case (:i915 data :row-hash)
+    (:in-place
+     (dotimes (k run)
+       (gputrack:gputrack-chunk-uploaded-hash tr (+ first k) 0
+                                              (aref *i9r-chunk-hashes* (+ rel-y k)))))
+    (:drop
+     (gputrack:gputrack-mark-uploaded tr
+                                      (ash (wrap 64 first) gputrack:+gputrack-chunk-shift+)
+                                      (ash (wrap 64 run) gputrack:+gputrack-chunk-shift+)
+                                      0 0)))
+  :copy-subrect-expr (i9r-copy-rect-to-mem dm x y w h at))
 
 (defun present-raster-read (x y w h)
   "sync pending GPU work and copy rectangle (X, Y, W, H) from local memory into *I9R-RB* -> 0 or -1"
@@ -1283,170 +972,38 @@
     (setq *i9r-reads* (+ *i9r-reads* 1))
     0))
 
-(defun present-raster-get (at bytes)
-  "read 2-byte or 4-byte little-endian value from *I9R-RB* at byte offset AT"
-  (declare (type u32 at bytes))
-  (when (or (= *i9r-open* 0) (> (+ at bytes) +i9r-rb-bytes+))
-    (return-from present-raster-get 0))
-  (let ((w (aref *i9r-rb* (ash at -2))))
-    (declare (type u32 w))
-    (if (= bytes 2)
-        (if (= (logand at 2) 0) (logand w #xFFFF) (ldb (byte 16 16) w))
-        w)))
-
-(defun present-raster-get-span (at words from count)
-  "copy COUNT 32-bit words from *I9R-RB* at byte offset AT into WORDS[FROM..]"
-  (declare (type u32 at from count) (type (simple-array u32 (1048576)) words))
-  (when (and (= *i9r-open* 1) (> count 0) (<= (+ at (* count 4)) +i9r-rb-bytes+))
-    (let ((w0 (ash at -2)))
-      (declare (type u32 w0))
-      (dotimes (i count)
-        (setf (aref words (+ from i)) (aref *i9r-rb* (+ w0 i))))))
-  nil)
-
-(defmacro present-raster-xfer-in-place-p () 0)
-(defmacro present-raster-recs-in-place-p () 0)
-(defmacro present-raster-tail-shadow-p () 1)
-(defun present-raster-put64 (at v) (declare (type u32 at) (type u64 v) (ignore at v)) nil)
-(defun present-raster-up-get64 (at) (declare (type u32 at) (ignore at)) 0)
-(defun present-raster-up-alloc (bytes align) (declare (type u32 bytes align) (ignore bytes align)) #xFFFFFFFF)
-(defun present-raster-up-grow (at cur extra) (declare (type u32 at cur extra) (ignore at cur extra)) 0)
-(defun present-raster-up-shrink (at cur used) (declare (type u32 at cur used) (ignore at cur used)) nil)
-(defun present-raster-up-word (at) (declare (type u32 at)) (ash at -2))
-(defun present-raster-up-same-chunk-p (a b) (declare (type u32 a b) (ignore a b)) 1)
-(defun present-raster-xfer-slice-cap () 524288)
-(defun present-raster-recs-begin () 0)
-(defun present-raster-recs-room-p (rw sw) (declare (type u32 rw sw) (ignore rw sw)) 0)
-(defun present-raster-recs-flush () nil)
-(defun present-raster-recs-alloc (w) (declare (type u32 w) (ignore w)) #xFFFFFFFF)
-(defun present-raster-recs-alloc-state (w) (declare (type u32 w) (ignore w)) #xFFFFFFFF)
-(defun present-raster-recs-put32 (at v) (declare (type u32 at v) (ignore at v)) nil)
-(defun present-raster-recs-word (at) (declare (type u32 at)) (ash at -2))
-(defun present-raster-dispatch-recs (p at w h) (declare (type u64 p) (type u32 at w h)) (present-raster-dispatch p at w h))
-(defun present-raster-read-older-pages (words want older)
-  "read back wanted & GPU-newer GS pages into WORDS and clear OLDER -> 0 or -1"
-  (declare (type (simple-array u32 (1048576)) words) (type (simple-array u8 (512)) want older))
-  (let ((lo 512) (hi 0))
-    (declare (type u32 lo hi))
-    (dotimes (p 512)
-      (when (and (= (aref want p) 1) (= (aref older p) 1))
-        (setq lo (min lo p) hi (max hi p))))
-    (when (> lo hi) (return-from present-raster-read-older-pages 0))
-    (if (/= (present-raster-read 0 (* 2 lo) 1024 (* 2 (+ 1 (- hi lo)))) 0)
-        -1
-        (let ((p lo))
-          (declare (type u32 p))
-          (loop while (<= p hi) do
-            (if (and (= (aref want p) 1) (= (aref older p) 1))
-                (let ((q p))
-                  (declare (type u32 q))
-                  (loop while (and (<= q hi) (= (aref want q) 1) (= (aref older q) 1)) do
-                    (setf (aref older q) 0)
-                    (setq q (+ q 1)))
-                  (present-raster-get-span (* (- p lo) 8192) words (* p 2048) (* (- q p) 2048))
-                  (setq p q))
-                (setq p (+ p 1))))
-          0))))
+(define-raster-ring-ops i9r :define-recs-stubs t :define-read-older-pages t)
 
 ;;; ---- picture output, pipelined frame presentation & deferred FNV-1a RGB hashing ------------------
 
-(defun present-raster-output (w h)
-  "prepare the active slot's W x H linear RGBA8 output slice (binding 2) before dispatch -> 1, or 0"
-  (declare (type u32 w h))
-  (when (or (= *i9r-open* 0) (= *i9-gpu* 0) (= w 0) (= h 0) (> (* w h 4) *i9r-pic-slot-bytes*))
-    (return-from present-raster-output 0))
-  (when (= (i9r-ensure-slot) 0)
-    (return-from present-raster-output 0))
-  (setq *i9r-out-w* w
-        *i9r-out-h* h
-        *i9r-last-out-off* (gputrack:gputrack-slot-pic-off gputrack:*gputrack* *i9r-slot*))
-  1)
-
-(defun present-raster-hash-rgb (image w h)
-  "flush pending dispatches, wait for all in-flight slots (retiring older deferred hashes in FIFO order),
-   and return the 64-bit FNV-1a RGB hash of W x H RGBA8 pixels"
-  (declare (type u32 image w h))
-  (when (or (= *i9r-open* 0) (= image 0) (= w 0) (= h 0) (> (* w h 4) *i9r-pic-slot-bytes*))
-    (return-from present-raster-hash-rgb 0))
-  (let ((pic-off *i9r-last-out-off*))
-    (declare (type u32 pic-off))
-    (when (> *i9r-pending* 0)
-      (setq pic-off (gputrack:gputrack-slot-pic-off gputrack:*gputrack* *i9r-slot*))
-      (when (= (i9r-submit-async) 0)
-        (return-from present-raster-hash-rgb 0)))
-    (when (= (i9r-wait-all) 0)
-      (return-from present-raster-hash-rgb 0))
-    (setq *i9r-last-out-off* pic-off)
-    (i9r-hash-rgb-at pic-off w h)))
-
-(defun present-raster-hash-later (image w h)
-  "defer the FNV-1a RGB hash of picture IMAGE (W x H) until the active slot retires -> 0, or -1"
-  (declare (type u32 image w h))
-  (when (or (= *i9r-open* 0) (= *i9-gpu* 0) (= image 0) (= w 0) (= h 0)
-            (= *i9r-pending* 0) (> (* w h 4) *i9r-pic-slot-bytes*))
-    (return-from present-raster-hash-later -1))
-  (let ((s *i9r-slot*))
-    (declare (type u32 s))
-    (when (/= (aref *i9r-slot-hash-set* s) 0)
-      (return-from present-raster-hash-later -1))
-    (setf (aref *i9r-slot-hash-set* s) 1)
-    (gputrack:gputrack-slot-defer-hash gputrack:*gputrack* s w h)
-    0))
-
-(defun present-raster-hashes ()
-  "number of completed deferred RGB picture hashes available in strict FIFO order"
-  (if (= *i9r-open* 0) 0 (gputrack:gputrack-hashes-ready gputrack:*gputrack*)))
-
-(defun present-raster-hash-take ()
-  "pop the oldest completed deferred RGB picture hash (0 when empty)"
-  (if (= *i9r-open* 0) 0 (gputrack:gputrack-hash-take gputrack:*gputrack*)))
-
-(defun present-raster-hashes-settle ()
-  "submit any pending work and wait for every in-flight slot so all deferred hashes and shows finish"
-  (when (= *i9r-open* 1)
-    (when (> *i9r-pending* 0)
-      (i9r-submit-async))
-    (setq *i9r-wait-why* 2)
-    (gputrack:gputrack-hashes-settle gputrack:*gputrack*)
-    (i9r-drain-retired-shows))
-  nil)
-
-(defun present-frame-end (p image)
-  "end the frame, submitting pending dispatches asynchronously onto the N-in-flight ring (no GEM_WAIT
-   stall), and scheduling IMAGE (0: black) for FIFO presentation when its slot retires"
-  (declare (type present p) (type u32 image) (ignore p))
-  (when (= *i9r-open* 0)
-    (present-show-black)
-    (return-from present-frame-end nil))
-  (gputrack:gputrack-next-epoch gputrack:*gputrack*)
-  (i9r-look)
-  (if (> *i9r-pending* 0)
-      (let* ((s *i9r-slot*)
-             (has-img (if (and (/= image 0) (> *i9r-out-w* 0) (> *i9r-out-h* 0)) 1 0))
-             (f (i9r-submit-async)))
-        (declare (type u32 s has-img) (type u64 f))
-        (if (= f 0)
-            (present-show-black)
-            (progn
-              (setq *i9r-last-out-off* (gputrack:gputrack-slot-pic-off gputrack:*gputrack* s))
-              (setf (aref *i9r-slot-show-pending* s) (if (= has-img 1) 1 2)
-                    (aref *i9r-slot-show-fence* s) f
-                    (aref *i9r-slot-show-w* s) *i9r-out-w*
-                    (aref *i9r-slot-show-h* s) *i9r-out-h*))))
-      ;; Nothing pending in the active slot (e.g. synchronous present-raster-hash-rgb already settled it)
-      (if (and (/= image 0) (> *i9r-out-w* 0) (> *i9r-out-h* 0)
-               (= (present-picture *i9r-out-w* *i9r-out-h*) 1))
-          (let ((dm (i9r-read-map))
-                (base (+ *i9r-out-off* *i9r-last-out-off*))
-                (n (* *i9r-out-w* *i9r-out-h*)))
-            (declare (type u32 dm base n))
-            (i9r-sync-out-for-cpu)
-            (dotimes (i n)
-              (present-picture-put i (host-dev-map-read32 dm (+ base (* i 4)))))
-            (present-show)
-            (setq *i9r-outputs* (+ *i9r-outputs* 1)))
-          (present-show-black)))
-  nil)
+(define-raster-ring-tail i9r
+  :gpu-guard (= *i9-gpu* 0)
+  :submit-for-hash (when (= (i9r-submit-async) 0) (return-from present-raster-hash-rgb 0))
+  :submit-for-settle (i9r-submit-async)
+  :before-settle-wait ((setq *i9r-wait-why* 2))
+  :pre-frame-end ((i9r-look))
+  :submit-for-frame (i9r-submit-async)
+  :show-settled
+  (if (= (present-picture *i9r-out-w* *i9r-out-h*) 1)
+      (let ((dm (i9r-read-map))
+            (base (+ *i9r-out-off* *i9r-last-out-off*))
+            (n (* *i9r-out-w* *i9r-out-h*)))
+        (declare (type u32 dm base n))
+        (i9r-sync-out-for-cpu)
+        (dotimes (i n)
+          (present-picture-put i (host-dev-map-read32 dm (+ base (* i 4)))))
+        (present-show)
+        (setq *i9r-outputs* (+ *i9r-outputs* 1)))
+      (present-show-black))
+  :status-label "i915"
+  :status-after-waits
+  ((macrolet ((waits (what k)
+                `(progn (host-write-string ,what) (host-write-udec (aref *i9r-wait-n* ,k)) (host-write-string " in ")
+                        (host-write-udec (floor (aref *i9r-wait-ns* ,k) 1000)) (host-write-string " us"))))
+     (waits " (no slot free " 0) (waits ", the processor's touch " 1) (waits ", to end all " 2)
+     (when (> (aref *i9r-wait-n* 3) 0) (waits ", shaded fragments " 3)))
+   (host-write-string "), found done without one ") (host-write-udec *i9r-looks*)
+   (host-write-string " (") (host-write-udec *i9r-wake-looks*) (host-write-string " when the frame's wait woke)")))
 
 (defun present-i9-raster-close ()
   "settle in-flight ring slots, print i915 rasterizer counts, and reset state on close when opened"
@@ -1454,27 +1011,4 @@
     (present-raster-hashes-settle)
     (present-raster-status)
     (i9r-reset-state 1))
-  nil)
-
-(defun present-raster-status ()
-  "print i915 rasterizer counts"
-  (let ((tr gputrack:*gputrack*))
-    (host-write-string "present: i915 raster: pipelines ") (host-write-udec *i9r-npipes*)
-    (host-write-string ", dispatches ") (host-write-udec *i9r-dispatches*)
-    (host-write-string ", submissions ") (host-write-udec *i9r-submits*)
-    (host-write-string " (early ") (host-write-udec *i9r-early*) (host-write-string ")")
-    (host-write-string ", uploads ") (host-write-udec *i9r-uploads*)
-    (host-write-string ", reads ") (host-write-udec *i9r-reads*)
-    (host-write-string ", outputs ") (host-write-udec *i9r-outputs*)
-    (host-write-string ", ring ") (host-write-udec (gputrack:gt-slot-count tr))
-    (host-write-string " slots, waits ") (host-write-udec (gputrack:gt-waits tr))
-    (macrolet ((waits (what k)
-                 `(progn (host-write-string ,what) (host-write-udec (aref *i9r-wait-n* ,k)) (host-write-string " in ")
-                         (host-write-udec (floor (aref *i9r-wait-ns* ,k) 1000)) (host-write-string " us"))))
-      (waits " (no slot free " 0) (waits ", the processor's touch " 1) (waits ", to end all " 2)
-      (when (> (aref *i9r-wait-n* 3) 0) (waits ", shaded fragments " 3)))
-    (host-write-string "), found done without one ") (host-write-udec *i9r-looks*)
-    (host-write-string " (") (host-write-udec *i9r-wake-looks*) (host-write-string " when the frame's wait woke)")
-    (host-write-string ", hash-skips ") (host-write-udec (gputrack:gt-hash-skips tr))
-    (host-newline))
   nil)

@@ -350,7 +350,7 @@ set(rdna_am_raster ${XSPE_CORE} ${XSPE_RDNA_GFX1036} ${PROJECT_SOURCE_DIR}/src/i
     ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_PRESENT_AMPKG}
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
-    ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp)
+    ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/rastring.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp)
 xspe_eval_test(am_raster_inval ${rdna_am_raster} ${rdna_t}/am_inval.lisp)
 xspe_eval_test(am_raster_trace ${rdna_am_raster} ${rdna_t}/amraster.lisp)
 # C99 lowering check of amframe.lisp + amraster.lisp + grvrdna.lisp (compiles with amdgpu + screen resolutes)
@@ -382,7 +382,7 @@ set(rdna_gfx11_base ${XSPE_CORE} ${XSPE_RDNA_GFX1103_COMPUTE} ${PROJECT_SOURCE_D
     ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_PRESENT_AMPKG}
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
-    ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/rastring.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
     ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
 xspe_eval_test(rdna_gfx11 ${rdna_gfx11_base} ${rdna_t}/gfx11.lisp)
 # Step 8: RDNA 4 (gfx1201, family 152) compute PM4, KMD, built-in fill/copy/rect-copy kernels, grvrdna, and llvm-mc -mcpu=gfx1201
@@ -391,7 +391,7 @@ set(rdna_gfx12_base ${XSPE_CORE} ${XSPE_RDNA_GFX1201_COMPUTE} ${PROJECT_SOURCE_D
     ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_PRESENT_AMPKG}
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
-    ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/rastring.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
     ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
 xspe_eval_test(rdna_gfx12 ${rdna_gfx12_base} ${rdna_t}/gfx12.lisp)
 xspe_lower_test(grvrdna_gfx1201 ${XSPE_CORE} ${XSPE_RDNA_GFX1201_COMPUTE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
@@ -404,7 +404,7 @@ set(rdna_gfx12_gs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GS} ${XSPE_RDNA_GFX1201_COMPUT
     ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_PRESENT_AMPKG}
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
-    ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/rastring.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
     ${xspe_gs_shaders} ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
 add_test(NAME isel_grvrdna_llvm_gfx1201
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvrdna_llvm_gfx1201.rsp -DLLVM_MC=${xspe_mc12} -DMCPU=gfx1201
@@ -427,7 +427,7 @@ set(rdna_gfx9_base ${XSPE_CORE} ${XSPE_RDNA_GFX90C} ${PROJECT_SOURCE_DIR}/src/is
     ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_PRESENT_AMPKG}
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
-    ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/rastring.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
     ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
 xspe_eval_test(rdna_gfx9_grv ${rdna_gfx9_base} ${rdna_t}/grv9.lisp)
 xspe_eval_test(rdna_masks_gfx9 ${rdna_gfx9_base} ${rdna_t}/masks.lisp)
@@ -441,7 +441,7 @@ set(rdna_gfx9_gs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GS} ${XSPE_RDNA_GFX90C}
     ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_PRESENT_AMPKG}
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
-    ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/rastring.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
     ${xspe_gs_shaders} ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
 add_test(NAME isel_grvrdna_llvm_gfx90c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvrdna_llvm_gfx90c.rsp -DLLVM_MC=${XSPE_LLVM_MC} -DMCPU=gfx90c

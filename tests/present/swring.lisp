@@ -268,5 +268,38 @@
     (present-raster-status)))
 (present-close)
 
+;;; ---- Test 4: unified rastring.lisp block-data, put16/put-words/put-span64 & block-room -----------
+
+(format t "--- Test 4: unified rastring.lisp block-data & put/get ops ---~%")
+(setq *swg-ring-slots* 2
+      *swg-up-bytes* 65536
+      *swg-out-bytes* 16384)
+(present-open 32 16 2)
+(ring-check "ops open" (present-raster-memory 64 64 32) 0)
+(ring-check "ops int64-p" (present-raster-int64-p) 1)
+(ring-check "ops block-room fits" (present-raster-block-room 2048) 1)
+(let ((blk (present-raster-block-data 64)))
+  (ring-check "ops block-data ok" (if (/= blk #xFFFFFFFF) 1 0) 1)
+  (ring-check "ops data-word" (present-raster-data-word blk) (ash (+ blk 1024) -2))
+  ;; put16 low + high halfwords into one u32 slot
+  (present-raster-put32 blk 0)
+  (present-raster-put16 blk #x1234)
+  (present-raster-put16 (+ blk 2) #xABCD)
+  (ring-check "ops put16 combined" (aref *swg-up* (ash blk -2)) #xABCD1234)
+  ;; put-words (256-word array)
+  (let ((w256 (make-array 256 :element-type 'u32 :initial-element 0)))
+    (setf (aref w256 3) #xDEADBEEF
+          (aref w256 4) #xCAFEBABE)
+    (present-raster-put-words (+ blk 1024) w256 3 2)
+    (ring-check "ops put-words[0]" (aref *swg-up* (ash (+ blk 1024) -2)) #xDEADBEEF)
+    (ring-check "ops put-words[1]" (aref *swg-up* (+ (ash (+ blk 1024) -2) 1)) #xCAFEBABE))
+  ;; put-span64 (524288-element u64 array)
+  (let ((w64 (make-array 524288 :element-type 'u64 :initial-element 0)))
+    (setf (aref w64 5) #x0123456789ABCDEF)
+    (present-raster-put-span64 (+ blk 1032) w64 5 1)
+    (ring-check "ops put-span64 lo" (aref *swg-up* (ash (+ blk 1032) -2)) #x89ABCDEF)
+    (ring-check "ops put-span64 hi" (aref *swg-up* (+ (ash (+ blk 1032) -2) 1)) #x01234567)))
+(present-close)
+
 (ring-check "total failures" *ring-fail* 0)
 (when (/= *ring-fail* 0) (error "sw_raster_ring: ~D checks failed" *ring-fail*))

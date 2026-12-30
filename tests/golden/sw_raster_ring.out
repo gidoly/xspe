@@ -54,5 +54,17 @@ ok 4k post-gpu-write re-uploaded (uploads==5) (5)
 ok 4k post-gpu-write readback restored (0)
 present: swgrv raster: pipelines 1, dispatches 1, submissions 1 (early 1), uploads 5, reads 4, outputs 0, ring 2 slots, waits 0, hash-skips 8
 present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+--- Test 4: unified rastring.lisp block-data & put/get ops ---
+ok ops open (0)
+ok ops int64-p (1)
+ok ops block-room fits (1)
+ok ops block-data ok (1)
+ok ops data-word (256)
+ok ops put16 combined (2882343476)
+ok ops put-words[0] (3735928559)
+ok ops put-words[1] (3405691582)
+ok ops put-span64 lo (2309737967)
+ok ops put-span64 hi (19088743)
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
 ok total failures (0)
 [exit 0]

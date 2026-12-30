@@ -157,6 +157,7 @@ set(XSPE_PRESENT_I9
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
     ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/i9frame.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/rastring.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
@@ -180,6 +181,7 @@ set(XSPE_PRESENT_AM
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
     ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/amframe.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/rastring.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
@@ -196,6 +198,7 @@ set(XSPE_PRESENT_A8
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
     ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swframe.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/rastring.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
@@ -212,6 +215,7 @@ set(XSPE_PRESENT_SW
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
     ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swframe.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/rastring.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
