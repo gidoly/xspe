@@ -1448,20 +1448,29 @@
 (defun present-compute-dispatch-indirect (p cs-handle arg-src arg-off cb-mask cb-addrs cb-sizes va-limit
                                           has-ssbo has-tex &optional (win-written 0) (sto-mask 0) (sto-written 0))
   "Stub for GPU-native compute indirect dispatch on Metal (falls back cleanly to 0)."
-  (declare (ignore p cs-handle arg-src arg-off cb-mask cb-addrs cb-sizes va-limit
+  (declare (type present p) (type u64 cs-handle arg-off va-limit)
+           (type u32 arg-src cb-mask has-ssbo has-tex win-written sto-mask sto-written)
+           (type (simple-array (unsigned-byte 64) (8)) cb-addrs)
+           (type (simple-array (unsigned-byte 32) (8)) cb-sizes)
+           (ignore p cs-handle arg-src arg-off cb-mask cb-addrs cb-sizes va-limit
                    has-ssbo has-tex win-written sto-mask sto-written))
   0)
 
 (defun present-dispatch-indirect (p gfx cs-handle cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex
                                   &optional (win-written 0) (sto-mask 0) (sto-written 0))
   "Stub for core:gfx DISPATCH-INDIRECT on Metal (falls back cleanly to 0)."
-  (declare (ignore p gfx cs-handle cb-mask cb-addrs cb-sizes va-limit
+  (declare (type present p) (type core:gfx gfx) (type u64 cs-handle va-limit)
+           (type u32 cb-mask has-ssbo has-tex win-written sto-mask sto-written)
+           (type (simple-array (unsigned-byte 64) (8)) cb-addrs)
+           (type (simple-array (unsigned-byte 32) (8)) cb-sizes)
+           (ignore p gfx cs-handle cb-mask cb-addrs cb-sizes va-limit
                    has-ssbo has-tex win-written sto-mask sto-written))
   0)
 
 (defun present-write-gpu-semaphore (p addr lo hi four-words fallback-ts)
   "Stub for async GPU semaphore/timestamp write on Metal (falls back cleanly to 0)."
-  (declare (ignore p addr lo hi four-words fallback-ts))
+  (declare (type present p) (type u64 addr fallback-ts) (type u32 lo hi four-words)
+           (ignore p addr lo hi four-words fallback-ts))
   0)
 
 (defun present-copy-image-rect (p g)

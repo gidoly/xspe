@@ -529,9 +529,6 @@ static struct {
 	/* occlusion queries (ZPASS_PIXEL_CNT / SAMPLES_PASSED) */
 	int occ_precise;
 	VkQueryPool qpool[FRAMES_IN_FLIGHT];
-	VkQueryPool ts_pool[FRAMES_IN_FLIGHT];
-	uint32_t ts_used[FRAMES_IN_FLIGHT];
-	uint32_t ts_valid_bits;
 	uint32_t q_used[FRAMES_IN_FLIGHT];
 	uint32_t q_base[FRAMES_IN_FLIGHT];
 	uint32_t q_dirty[FRAMES_IN_FLIGHT];
@@ -2043,6 +2040,7 @@ static const char *const known_extensions[] = {
 	"VK_EXT_custom_border_color", "VK_EXT_depth_clip_control", "VK_EXT_depth_range_unrestricted",
 	"VK_KHR_dynamic_rendering_local_read", "VK_KHR_shader_fma",
 	"VK_EXT_primitive_topology_list_restart", "VK_EXT_vertex_attribute_divisor",
+	"VK_EXT_vertex_attribute_divisor:zero",
 };
 
 #ifdef KIT_VK_DYNAMIC
@@ -2514,7 +2512,6 @@ static int make_device(void)
 	}
 	if (P.family == nq)
 		return -1;
-	P.ts_valid_bits = qf[P.family].timestampValidBits;
 	vkEnumerateDeviceExtensionProperties(P.pd, NULL, &next_n, ext);
 	say_compiled_out(ext, next_n);
 	if (plan_buffers(ext, next_n))
@@ -2635,8 +2632,12 @@ static int make_device(void)
 		if (vad_props.maxVertexAttribDivisor >= 1u &&
 		    want_extension(ext, next_n, VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME, names, &next)) {
 			P.vertex_attrib_divisor = 1u;
-			P.vertex_attrib_zero_divisor = has_vad.vertexAttributeInstanceRateZeroDivisor ? 1u : 0u;
 			P.max_vertex_attrib_divisor = vad_props.maxVertexAttribDivisor;
+			if (has_vad.vertexAttributeInstanceRateZeroDivisor &&
+			    !key_off("VK_EXT_vertex_attribute_divisor:zero") && P.next_on < 32) {
+				P.vertex_attrib_zero_divisor = 1u;
+				P.ext_on[P.next_on++] = key_hash("VK_EXT_vertex_attribute_divisor:zero");
+			}
 		}
 	}
 #endif
@@ -3596,7 +3597,6 @@ static void destroy_compute_layout(void)
 		P.comp_pool_cur[s] = 0;
 		P.comp_pool_used[s] = 0;
 		P.comp_sets[s] = 0;
-		P.ts_used[s] = 0u;
 	}
 	if (P.comp_empty_pool) {
 		vkDestroyDescriptorPool(P.dev, P.comp_empty_pool, NULL);
@@ -3747,17 +3747,6 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 			P.slot_ticket[s] = 0;
 			if (vkCreateQueryPool(P.dev, &qi, NULL, &P.qpool[s]) == VK_SUCCESS)
 				P.q_dirty[s] = 1;
-			P.ts_pool[s] = VK_NULL_HANDLE;
-			P.ts_used[s] = 0u;
-			if (P.ts_valid_bits > 0u) {
-				VkQueryPoolCreateInfo tqi;
-				memset(&tqi, 0, sizeof tqi);
-				tqi.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
-				tqi.queryType = VK_QUERY_TYPE_TIMESTAMP;
-				tqi.queryCount = QUERY_POOL_CAP;
-				if (vkCreateQueryPool(P.dev, &tqi, NULL, &P.ts_pool[s]) != VK_SUCCESS)
-					P.ts_pool[s] = VK_NULL_HANDLE;
-			}
 		}
 		vkCreateFence(P.dev, &fi, NULL, &P.one_shot_fence);
 		if (P.has_timeline) {
@@ -4123,11 +4112,6 @@ void CTIL_N(host_vkp_close)(void)
 	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
 		if (P.qpool[i])
 			vkDestroyQueryPool(P.dev, P.qpool[i], NULL);
-		if (P.ts_pool[i]) {
-			vkDestroyQueryPool(P.dev, P.ts_pool[i], NULL);
-			P.ts_pool[i] = VK_NULL_HANDLE;
-		}
-		P.ts_used[i] = 0u;
 		if (P.fence[i])
 			vkDestroyFence(P.dev, P.fence[i], NULL);
 	}
@@ -4919,7 +4903,6 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 		P.comp_pool_cur[s] = 0;
 		P.comp_pool_used[s] = 0;
 		P.comp_sets[s] = 0;
-		P.ts_used[s] = 0u;
 	}
 	if (P.so_pool[s])
 		vkResetDescriptorPool(P.dev, P.so_pool[s], 0);
@@ -9206,12 +9189,13 @@ int32_t CTIL_N(host_vkp_compute_dispatch_indirect)(uint64_t pipeline, uint32_t o
 			return 0;
 		chunk = arg_off / (uint64_t)P.up_chunk;
 		loc = arg_off % (uint64_t)P.up_chunk;
-		if (chunk >= (uint64_t)P.up_n || !P.up_buf[chunk] || loc + 12u > (uint64_t)P.up_chunk)
+		if (chunk >= (uint64_t)P.up_n || !P.up_buf[chunk] ||
+		    loc > (uint64_t)P.up_chunk || (uint64_t)P.up_chunk - loc < 12u)
 			return 0;
 		ind_buf = P.up_buf[chunk];
 		ind_off = (VkDeviceSize)loc;
 	} else if (arg_src == 2u) {
-		if (!P.ssbo_buf || arg_off + 12u > (uint64_t)P.ssbo_size)
+		if (!P.ssbo_buf || arg_off > (uint64_t)P.ssbo_size || (uint64_t)P.ssbo_size - arg_off < 12u)
 			return 0;
 		ind_buf = P.ssbo_buf;
 		ind_off = (VkDeviceSize)arg_off;
@@ -9246,15 +9230,16 @@ uint32_t CTIL_N(host_vkp_has_vertex_attrib_zero_divisor)(void)
 	return (P.open && P.vertex_attrib_divisor && P.vertex_attrib_zero_divisor) ? 1u : 0u;
 }
 
-/* Async GPU-side semaphore release + optional GPU timestamp write into persistent P.ssbo_buf at SSBO_OFF.
+/* Async GPU-side semaphore release + guest 614.4 MHz timestamp write into persistent P.ssbo_buf at SSBO_OFF.
    Writes 4 bytes (lo) when FOUR_WORDS == 0, or 16 bytes ({lo, hi, ts_lo, ts_hi}) when FOUR_WORDS != 0. */
 uint32_t CTIL_N(host_vkp_write_gpu_sem)(uint32_t ssbo_off, uint32_t lo, uint32_t hi,
 	uint32_t four_words, uint64_t fallback_ts)
 {
 	VkMemoryBarrier mb;
 	uint32_t bytes = four_words ? 16u : 4u;
-	if (!P.open || !P.ssbo_buf || (ssbo_off & 3u) != 0u ||
-	    (uint64_t)ssbo_off + (uint64_t)bytes > (uint64_t)P.ssbo_size)
+	uint32_t align_mask = four_words ? 7u : 3u;
+	if (!P.open || !P.ssbo_buf || (ssbo_off & align_mask) != 0u ||
+	    (uint64_t)ssbo_off > (uint64_t)P.ssbo_size || (uint64_t)P.ssbo_size - (uint64_t)ssbo_off < (uint64_t)bytes)
 		return 0u;
 	if (CTIL_N(host_vkp_frame_begin)() == 0)
 		return 0u;
@@ -9268,20 +9253,10 @@ uint32_t CTIL_N(host_vkp_write_gpu_sem)(uint32_t ssbo_off, uint32_t lo, uint32_t
 	vkCmdFillBuffer(P.cb[P.slot], P.ssbo_buf, (VkDeviceSize)ssbo_off, 4u, lo);
 	if (four_words) {
 		vkCmdFillBuffer(P.cb[P.slot], P.ssbo_buf, (VkDeviceSize)(ssbo_off + 4u), 4u, hi);
-		if (P.ts_pool[P.slot] && P.ts_used[P.slot] < QUERY_POOL_CAP) {
-			uint32_t qi = P.ts_used[P.slot]++;
-			vkCmdResetQueryPool(P.cb[P.slot], P.ts_pool[P.slot], qi, 1u);
-			vkCmdWriteTimestamp(P.cb[P.slot], VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-				P.ts_pool[P.slot], qi);
-			vkCmdCopyQueryPoolResults(P.cb[P.slot], P.ts_pool[P.slot], qi, 1u,
-				P.ssbo_buf, (VkDeviceSize)(ssbo_off + 8u), 8u,
-				VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
-		} else {
-			vkCmdFillBuffer(P.cb[P.slot], P.ssbo_buf, (VkDeviceSize)(ssbo_off + 8u), 4u,
-				(uint32_t)(fallback_ts & 0xFFFFFFFFu));
-			vkCmdFillBuffer(P.cb[P.slot], P.ssbo_buf, (VkDeviceSize)(ssbo_off + 12u), 4u,
-				(uint32_t)(fallback_ts >> 32));
-		}
+		vkCmdFillBuffer(P.cb[P.slot], P.ssbo_buf, (VkDeviceSize)(ssbo_off + 8u), 4u,
+			(uint32_t)(fallback_ts & 0xFFFFFFFFu));
+		vkCmdFillBuffer(P.cb[P.slot], P.ssbo_buf, (VkDeviceSize)(ssbo_off + 12u), 4u,
+			(uint32_t)(fallback_ts >> 32));
 	}
 	memset(&mb, 0, sizeof mb);
 	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;

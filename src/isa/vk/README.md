@@ -383,8 +383,7 @@ The others compare `ctil --eval` with `tests/golden/` (and with ECL under
   push descriptors, descriptor buffers), push constants, samplers and
   images, queries, render pass objects (their attachments and clears), and
   indirect counts.
-* Vertex attribute divisors in pipelines, sample masks wider than 32
-  samples, and per-attachment colour write enables beyond the count.
+* Sample masks wider than 32 samples, and per-attachment colour write enables beyond the count.
 * Topology classes for
   `VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY`, where the pipeline fixes the
   class. Restart rules that depend on the index type.

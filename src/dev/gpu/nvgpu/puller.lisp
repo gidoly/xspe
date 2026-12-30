@@ -700,9 +700,12 @@
   (let ((val (aref *mx-park-val* ch)))
     (declare (type (unsigned-byte 32) val))
     (if (= (aref *mx-park* ch) +park-semaphore+)
-        (let ((cur (mx-read32 (aref *mx-park-addr* ch))))
-          (declare (type (unsigned-byte 32) cur))
-          (if (= (aref *mx-park-geq* ch) 1) (not (logbitp 31 (wrap 32 (- cur val)))) (= cur val)))
+        (let ((pa (aref *mx-park-addr* ch)))
+          (declare (type (unsigned-byte 64) pa))
+          (mx-before-read pa 4)
+          (let ((cur (mx-read32 pa)))
+            (declare (type (unsigned-byte 32) cur))
+            (if (= (aref *mx-park-geq* ch) 1) (not (logbitp 31 (wrap 32 (- cur val)))) (= cur val))))
         (not (logbitp 31 (wrap 32 (- (maxwell-syncpt-read (wrap 32 (aref *mx-park-addr* ch))) val)))))))
 
 (defun mx-park (ch kind addr val geq now)
@@ -756,15 +759,18 @@
     (case (logand v #x1F)
       (1 (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p a 4) 0))
            (mx-zpass-flush))
+         (mx-before-read a 4)
          (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-gva a) payload)
          (mx-park ch +park-semaphore+ a payload 0 now))         ; ACQUIRE
       (4 (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p a 4) 0))
            (mx-zpass-flush))
+         (mx-before-read a 4)
          (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-gva a) payload)
          (mx-park ch +park-semaphore+ a payload 1 now))         ; ACQ_GEQ
       (2                                                        ; RELEASE
        (mx-i2m-flush-all)
        (mx-flush-targets)
+       (mx-before-read a (if (logbitp 24 v) 4 16))
        (mx-write32 a payload)
        (unless (logbitp 24 v)            ; 16 bytes: the payload, 0, the timestamp
          (mx-write32 (+ a 4) 0)
@@ -797,11 +803,13 @@
         (0                                                      ; ACQUIRE
          (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p a 4) 0))
            (mx-zpass-flush))
+         (mx-before-read a 4)
          (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-gva a) lo)
          (mx-park ch +park-semaphore+ a lo 0 now))
         (1                                                      ; RELEASE
          (mx-i2m-flush-all)
          (mx-flush-targets)
+         (mx-before-read a (if (/= ts 0) 16 (if (/= p64 0) 8 4)))
          (mx-write32 a lo)
          (when (or (/= p64 0) (/= ts 0))
            (mx-write32 (+ a 4) hi))
@@ -812,12 +820,14 @@
         ((2 3)                                                  ; ACQ_STRICT_GEQ / ACQ_CIRC_GEQ
          (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p a 4) 0))
            (mx-zpass-flush))
+         (mx-before-read a 4)
          (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-gva a) lo)
          (mx-park ch +park-semaphore+ a lo 1 now))
         (6                                                      ; REDUCTION
          (mx-zpass-flush)
          (mx-i2m-flush-all)
          (mx-flush-targets)
+         (mx-before-read a 4)
          (let* ((old (mx-read32 a))
                 (rop (ldb (byte 4 27) v))
                 (signed (logbitp 31 v))

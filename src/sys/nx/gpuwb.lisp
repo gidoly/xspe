@@ -723,12 +723,13 @@ Returns (values ok new-slot), where NEW-SLOT is the newly allocated CWB slot ind
           (aref *mx-gpuown-cwb-win-span* free) win-span)
     (values 1 free)))
 
-(defun mx-gpuown-cwb-try-arm (gva span)
+(defun mx-gpuown-cwb-try-arm (gva span &optional (allow-merge 1))
   "Ensure GPU-resident ownership + host-wmem-guard is armed for a pending compute writeback window
 [GVA, GVA + SPAN). Fast-paths contiguous PA spans (rounding to host-page boundaries and coalescing
-adjacent CWB spans); falls back to atomic multi-run PA arming (up to +MX-GPUOWN-CWB-MAX-RUNS+
-contiguous runs) for non-contiguous virtual-mapped GMMU spans. Returns 1 if fully protected, else 0."
-  (declare (type (unsigned-byte 64) gva span))
+adjacent CWB spans when ALLOW-MERGE is non-zero); falls back to atomic multi-run PA arming (up to
++MX-GPUOWN-CWB-MAX-RUNS+ contiguous runs) for non-contiguous virtual-mapped GMMU spans. Returns 1 if
+fully protected, else 0."
+  (declare (type (unsigned-byte 64) gva span) (type (unsigned-byte 8) allow-merge))
   (when (or (and (= *mx-gpuown-trap-enabled* 0) (= *mx-gpuown-cwb-enabled* 0))
             (= gva 0) (= span 0)
             (and (> span 1) (< (wrap 64 (+ gva (- span 1))) gva)))
@@ -749,7 +750,7 @@ contiguous runs) for non-contiguous virtual-mapped GMMU spans. Returns 1 if full
       (setq arm-gva gva arm-span span arm-pa (mx-gpuown-contiguous-pa gva span)))
     (when (/= arm-pa 0)
       (multiple-value-bind (ok new-slot)
-          (mx-gpuown-cwb-try-arm-run arm-gva arm-span arm-pa 1)
+          (mx-gpuown-cwb-try-arm-run arm-gva arm-span arm-pa allow-merge)
         (declare (ignore new-slot) (type (unsigned-byte 8) ok))
         (return-from mx-gpuown-cwb-try-arm ok)))
     ;; Multi-run PA fallback: walk 4 KiB pages, coalesce contiguous PA runs, pre-check all runs,
@@ -963,6 +964,28 @@ contiguous runs) for non-contiguous virtual-mapped GMMU spans. Returns 1 if full
           (aref *mx-gpuown-cwb-pa* c) 0
           (aref *mx-gpuown-cwb-win-gva* c) 0
           (aref *mx-gpuown-cwb-win-span* c) 0))
+  nil)
+
+(declaim (type (simple-array (unsigned-byte 8) (256)) *mx-gpuown-cwb-snap*))
+(defvar *mx-gpuown-cwb-snap* (make-array +mx-gpuown-cwb-cap+ :element-type '(unsigned-byte 8) :initial-element 0))
+
+(defun mx-gpuown-cwb-snap-take ()
+  "Snapshot which CWB slots are occupied before a tentative arm (for exact rollback on failure)."
+  (dotimes (c +mx-gpuown-cwb-cap+)
+    (setf (aref *mx-gpuown-cwb-snap* c) (if (> (aref *mx-gpuown-cwb-pa* c) 0) 1 0)))
+  nil)
+
+(defun mx-gpuown-cwb-snap-rollback ()
+  "Release only the CWB slots newly allocated since MX-GPUOWN-CWB-SNAP-TAKE."
+  (dotimes (c +mx-gpuown-cwb-cap+)
+    (when (and (= (aref *mx-gpuown-cwb-snap* c) 0)
+               (> (aref *mx-gpuown-cwb-pa* c) 0))
+      (mx-gpuown-release-slot (+ +mx-gpuown-cwb-base+ c))
+      (setf (aref *mx-gpuown-cwb-gva* c) 0
+            (aref *mx-gpuown-cwb-span* c) 0
+            (aref *mx-gpuown-cwb-pa* c) 0
+            (aref *mx-gpuown-cwb-win-gva* c) 0
+            (aref *mx-gpuown-cwb-win-span* c) 0)))
   nil)
 
 (defun mx-gpuown-cwb-release-range (gva bytes &optional (for-wmem-write 1))

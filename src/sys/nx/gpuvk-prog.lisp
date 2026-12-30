@@ -477,6 +477,10 @@
                          (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p wa ws) 0))
                            (mx-zpass-flush))
                          (mx-vk-sync-rt-before-read wa ws))))
+                   (when (/= ind-addr 0)
+                     (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p ind-addr 12) 0))
+                       (mx-zpass-flush))
+                     (mx-vk-sync-rt-before-read ind-addr 12))
                    (let ((ok (if (/= ind-addr 0)
                                  (progn
                                    (gfx-dispatch-indirect *mx-gfx* 0 ind-addr)
@@ -485,6 +489,13 @@
                                  (present:present-compute-dispatch p h gx gy gz cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
                                                                    +gmmu-va-limit+ has-ssbo tex-mask win-written surf-used surf-written))))
                      (declare (type (unsigned-byte 32) ok))
+                     (when (and (= ok 0) (/= ind-addr 0))
+                       (present:present-before-flush p)
+                       (present:present-flush p)
+                       (present:present-frame p)
+                       (gfx-dispatch-indirect *mx-gfx* 0 ind-addr)
+                       (setq ok (present:present-dispatch-indirect p *mx-gfx* h cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
+                                                                   +gmmu-va-limit+ has-ssbo tex-mask win-written surf-used surf-written)))
                      (when (and (/= ok 0) (/= surf-written 0))
                        (let ((pc (if present::*vkgfx* (present::vgx-pc present::*vkgfx*) present::*present-vk-cs-pc*)))
                          (dotimes (s 8)

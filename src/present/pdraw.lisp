@@ -695,8 +695,9 @@
         (gfx-ref pg program (gfx-code shade-stage tess-eval) identity) tes
         (gfx-ref pg program (gfx-code shade-stage geometry) identity) gs
         (gfx-ref pg program (gfx-code shade-stage fragment) identity) fs)
-  (dotimes (b (min 16 (gfx-ref pg vertex-binding count)))
-    (unless (and (= (gfx-ref pg vertex-binding b input-rate) (gfx-code input-rate instance))
+  (dotimes (b 16)
+    (unless (and (< b (gfx-ref pg vertex-binding count))
+                 (= (gfx-ref pg vertex-binding b input-rate) (gfx-code input-rate instance))
                  (= (present-vk-divisor-hw-p (gfx-ref pg vertex-binding b divisor)) 1))
       (setf (gfx-ref pg vertex-binding b divisor) 1)))
   (dotimes (i 16)
@@ -756,7 +757,8 @@
                    ((and (string= g "PRIMITIVE") (string= n "RESTART"))
                     `(present-draw-restart (gfx-ref gfx primitive topology) (gfx-ref gfx primitive restart)))
                    ((and (string= g "VERTEX-BINDING") (string= n "DIVISOR"))
-                    `(if (and (= (gfx-ref gfx vertex-binding ,i input-rate) (gfx-code input-rate instance))
+                    `(if (and (< ,i (gfx-ref gfx vertex-binding count))
+                              (= (gfx-ref gfx vertex-binding ,i input-rate) (gfx-code input-rate instance))
                               (= (present-vk-divisor-hw-p (gfx-ref gfx vertex-binding ,i divisor)) 1))
                          (gfx-ref gfx vertex-binding ,i divisor)
                          1))
@@ -1183,8 +1185,8 @@
 
 (defun present-draw-indirect-verts-ok-p (p gfx vb-mask)
   "T when GFX's active vertex inputs can be staged whole for an indirect draw without using a previous draw's counts:
-   no vertex attribute needing :repack, no instance binding with divisor /= 1, and every active vertex buffer fits
-   within (PRESENT-VB-CAP P) (or is already fully covered by a stream-out buffer)."
+   no vertex attribute needing :repack, no instance binding with a divisor unsupported by hardware, and every active
+   vertex buffer fits within (PRESENT-VB-CAP P) (or is already fully covered by a stream-out buffer)."
   (declare (type present p) (type gfx gfx) (type u32 vb-mask))
   (let ((vb-cap (present-vb-cap p)))
     (declare (type u32 vb-cap))
