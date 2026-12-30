@@ -111,10 +111,15 @@ file(WRITE ${fake_wl_lib} "")
 set(no_wl "-DXSPE_WAYLAND_CLIENT_LIB=XSPE_WAYLAND_CLIENT_LIB-NOTFOUND")
 set(yes_wl "-DXSPE_WAYLAND_CLIENT_LIB=${fake_wl_lib}")
 set(fake_vkvideo_inc ${OUT}/vkvideo/include)
-file(MAKE_DIRECTORY ${fake_vkvideo_inc}/vk_video)
+file(MAKE_DIRECTORY ${fake_vkvideo_inc}/vk_video ${fake_vkvideo_inc}/vulkan)
 file(WRITE ${fake_vkvideo_inc}/vk_video/vulkan_video_codec_h264std.h "")
-set(no_vkvideo "-DXSPE_VKVIDEO_INCLUDE=XSPE_VKVIDEO_INCLUDE-NOTFOUND;-DTEST_NO_SYS_VK=ON")
-set(yes_vkvideo "-DXSPE_VKVIDEO_INCLUDE=${fake_vkvideo_inc}")
+file(WRITE ${fake_vkvideo_inc}/vulkan/vulkan.h "")
+set(fake_vkvideo_only_inc ${OUT}/vkvideo-only/include)
+file(MAKE_DIRECTORY ${fake_vkvideo_only_inc}/vk_video)
+file(WRITE ${fake_vkvideo_only_inc}/vk_video/vulkan_video_codec_h264std.h "")
+set(no_vkvideo "-DXSPE_VKVIDEO_INCLUDE=XSPE_VKVIDEO_INCLUDE-NOTFOUND;-DXSPE_VKVIDEO_VK_INCLUDE=XSPE_VKVIDEO_VK_INCLUDE-NOTFOUND;-DTEST_NO_SYS_VK=ON")
+set(yes_vkvideo "-DXSPE_VKVIDEO_INCLUDE=${fake_vkvideo_inc};-DXSPE_VKVIDEO_VK_INCLUDE=${fake_vkvideo_inc}")
+set(vkvideo_no_vkh "-DXSPE_VKVIDEO_INCLUDE=${fake_vkvideo_only_inc};-DXSPE_VKVIDEO_VK_INCLUDE=XSPE_VKVIDEO_VK_INCLUDE-NOTFOUND;-DTEST_NO_SYS_VK=ON")
 
 # FreeBSD native (raw GPU: x11_raw + x11_raw_xi2 + oss + kevent, even when SDL3/Wayland are installed)
 check_hosts(fbsd-native
@@ -233,6 +238,11 @@ check_hosts(win-native-dx12-xcc
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};-DXSPE_KIT_CC=xcc"
     "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
 
+# Windows native (dx12) without d3d12video.h (older MinGW-w64): falls back cleanly to lisp
+check_hosts(win-native-dx12-no-hdr
+    "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sys_sdl};-DXSPE_HAVE_D3D12VIDEO_H=OFF"
+    "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
+
 # Windows native (sw) with archive SDL 3 bundle and XSPE_WITH_SDL3=ON: finds archive SDL 3 while auto still prefers native Win32
 check_hosts(win-native-sw-bundle
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DXSPE_WITH_SDL3=ON;${no_sys_sdl};-DXSPE_SDL3_BUNDLE=${fake_bundle}"
@@ -252,6 +262,21 @@ check_hosts(win-ci-vk-vkvideo
 check_hosts(win-ci-vk-xcc
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DXSPE_KIT_CC=xcc;${yes_sdl};${yes_vkvideo}"
     "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
+
+# Vulkan with XSPE_WITH_VULKAN=OFF even with vk_video headers: must not select vkvideo
+check_hosts(linux-vk-novulkan
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DXSPE_WITH_VULKAN=OFF;${no_sdl};${no_wl};${yes_vkvideo}"
+    "HOSTS: win=x11_raw in=(x11_raw_hidraw|x11_raw_evdev|x11_raw) aud=(pipewire|alsa|tinyalsa|pulse|oss|none) med=lisp net=sockets file=mmap wait=poll")
+
+# Vulkan with vk_video header only (missing vulkan/vulkan.h): falls back to lisp
+check_hosts(linux-vk-missing-vkh
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${no_sdl};${no_wl};${vkvideo_no_vkh}"
+    "HOSTS: win=x11_raw in=(x11_raw_hidraw|x11_raw_evdev|x11_raw) aud=(pipewire|alsa|tinyalsa|pulse|oss|none) med=lisp net=sockets file=mmap wait=poll")
+
+# Compound Vulkan GPU (vk-cuda) with headers: selects vkvideo
+check_hosts(linux-vk-cuda-vkvideo
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk-cuda;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${no_sdl};${no_wl};${yes_vkvideo}"
+    "HOSTS: win=x11_raw in=(x11_raw_hidraw|x11_raw_evdev|x11_raw) aud=(pipewire|alsa|tinyalsa|pulse|oss|none) med=vkvideo net=sockets file=mmap wait=poll")
 
 check_refused(linux-cocoa
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=sw;-DXSPE_WINDOW_HOST=cocoa;${no_sdl}"

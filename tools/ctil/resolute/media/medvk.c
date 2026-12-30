@@ -689,31 +689,32 @@ static void medvk_init_device(void)
 	VkInstanceCreateInfo ici;
 	uint32_t np = 0, pi;
 	VkPhysicalDevice phys[16];
+#ifdef _WIN32
+	HMODULE lib = NULL;
+#else
+	void *lib = NULL;
+#endif
 	if (medvk_dev.tried)
 		return;
 	medvk_dev.tried = 1;
 #ifdef _WIN32
-	{
-		HMODULE lib = LoadLibraryA("vulkan-1.dll");
-		if (!lib)
-			return;
-		medvk_dev.pfn_gipa = (PFN_vkGetInstanceProcAddr)GetProcAddress(lib, "vkGetInstanceProcAddr");
-	}
+	lib = LoadLibraryA("vulkan-1.dll");
+	if (!lib)
+		return;
+	medvk_dev.pfn_gipa = (PFN_vkGetInstanceProcAddr)GetProcAddress(lib, "vkGetInstanceProcAddr");
 #else
-	{
-		void *lib = dlopen("libvulkan.so.1", RTLD_LAZY);
-		if (!lib)
-			lib = dlopen("libvulkan.so", RTLD_LAZY);
-		if (!lib)
-			return;
-		medvk_dev.pfn_gipa = (PFN_vkGetInstanceProcAddr)dlsym(lib, "vkGetInstanceProcAddr");
-	}
+	lib = dlopen("libvulkan.so.1", RTLD_LAZY);
+	if (!lib)
+		lib = dlopen("libvulkan.so", RTLD_LAZY);
+	if (!lib)
+		return;
+	medvk_dev.pfn_gipa = (PFN_vkGetInstanceProcAddr)dlsym(lib, "vkGetInstanceProcAddr");
 #endif
 	if (!medvk_dev.pfn_gipa)
-		return;
+		goto fail;
 	medvk_dev.pfn_create_inst = (PFN_vkCreateInstance)medvk_dev.pfn_gipa(VK_NULL_HANDLE, "vkCreateInstance");
 	if (!medvk_dev.pfn_create_inst)
-		return;
+		goto fail;
 	memset(&app, 0, sizeof app);
 	app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
 	app.pApplicationName = "xspe-vkvideo";
@@ -722,7 +723,7 @@ static void medvk_init_device(void)
 	ici.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
 	ici.pApplicationInfo = &app;
 	if (medvk_dev.pfn_create_inst(&ici, NULL, &medvk_dev.inst) != VK_SUCCESS)
-		return;
+		goto fail;
 #define GIPA(f, n) medvk_dev.f = (PFN_##n)medvk_dev.pfn_gipa(medvk_dev.inst, #n)
 	GIPA(pfn_destroy_inst, vkDestroyInstance);
 	GIPA(pfn_enum_phys, vkEnumeratePhysicalDevices);
@@ -735,10 +736,10 @@ static void medvk_init_device(void)
 	GIPA(pfn_vid_fmts, vkGetPhysicalDeviceVideoFormatPropertiesKHR);
 #undef GIPA
 	if (!medvk_dev.pfn_enum_phys || !medvk_dev.pfn_qfam_props2 || !medvk_dev.pfn_vid_caps || !medvk_dev.pfn_vid_fmts)
-		return;
+		goto fail;
 	medvk_dev.pfn_enum_phys(medvk_dev.inst, &np, NULL);
 	if (np == 0)
-		return;
+		goto fail;
 	if (np > 16)
 		np = 16;
 	medvk_dev.pfn_enum_phys(medvk_dev.inst, &np, phys);
@@ -894,7 +895,7 @@ static void medvk_init_device(void)
 		}
 	}
 	if (!medvk_dev.dev)
-		return;
+		goto fail;
 #define GDPA(f, n) medvk_dev.f = (PFN_##n)medvk_dev.pfn_gdpa(medvk_dev.dev, #n)
 	GDPA(pfn_destroy_dev, vkDestroyDevice);
 	GDPA(pfn_get_q, vkGetDeviceQueue);
@@ -949,12 +950,37 @@ static void medvk_init_device(void)
 		pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
 		pci.queueFamilyIndex = medvk_dev.dec_qfam;
 		if (medvk_dev.pfn_create_cpool(medvk_dev.dev, &pci, NULL, &medvk_dev.dec_pool) != VK_SUCCESS)
-			return;
+			goto fail;
 		pci.queueFamilyIndex = medvk_dev.xfer_qfam;
 		if (medvk_dev.pfn_create_cpool(medvk_dev.dev, &pci, NULL, &medvk_dev.xfer_pool) != VK_SUCCESS)
-			return;
+			goto fail;
 	}
 	medvk_dev.ready = 1;
+	return;
+fail:
+	if (medvk_dev.xfer_pool && medvk_dev.pfn_destroy_cpool) {
+		medvk_dev.pfn_destroy_cpool(medvk_dev.dev, medvk_dev.xfer_pool, NULL);
+		medvk_dev.xfer_pool = VK_NULL_HANDLE;
+	}
+	if (medvk_dev.dec_pool && medvk_dev.pfn_destroy_cpool) {
+		medvk_dev.pfn_destroy_cpool(medvk_dev.dev, medvk_dev.dec_pool, NULL);
+		medvk_dev.dec_pool = VK_NULL_HANDLE;
+	}
+	if (medvk_dev.dev && medvk_dev.pfn_destroy_dev) {
+		medvk_dev.pfn_destroy_dev(medvk_dev.dev, NULL);
+		medvk_dev.dev = VK_NULL_HANDLE;
+	}
+	if (medvk_dev.inst && medvk_dev.pfn_destroy_inst) {
+		medvk_dev.pfn_destroy_inst(medvk_dev.inst, NULL);
+		medvk_dev.inst = VK_NULL_HANDLE;
+	}
+#ifdef _WIN32
+	if (lib)
+		FreeLibrary(lib);
+#else
+	if (lib)
+		dlclose(lib);
+#endif
 }
 
 /* ---- Vulkan resource creation helpers ---- */
@@ -1915,12 +1941,20 @@ int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, ui
 		if (medvk_dev.pfn_alloc_cb(medvk_dev.dev, &cbai, &s->dec_cb) != VK_SUCCESS)
 			return CTIL_MEDIA_UNBUILT;
 		cbai.commandPool = medvk_dev.xfer_pool;
-		if (medvk_dev.pfn_alloc_cb(medvk_dev.dev, &cbai, &s->xfer_cb) != VK_SUCCESS)
+		if (medvk_dev.pfn_alloc_cb(medvk_dev.dev, &cbai, &s->xfer_cb) != VK_SUCCESS) {
+			medvk_dev.pfn_free_cb(medvk_dev.dev, medvk_dev.dec_pool, 1, &s->dec_cb);
+			s->dec_cb = VK_NULL_HANDLE;
 			return CTIL_MEDIA_UNBUILT;
+		}
 		memset(&fci, 0, sizeof fci);
 		fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-		if (medvk_dev.pfn_create_fence(medvk_dev.dev, &fci, NULL, &s->fence) != VK_SUCCESS)
+		if (medvk_dev.pfn_create_fence(medvk_dev.dev, &fci, NULL, &s->fence) != VK_SUCCESS) {
+			medvk_dev.pfn_free_cb(medvk_dev.dev, medvk_dev.xfer_pool, 1, &s->xfer_cb);
+			medvk_dev.pfn_free_cb(medvk_dev.dev, medvk_dev.dec_pool, 1, &s->dec_cb);
+			s->xfer_cb = VK_NULL_HANDLE;
+			s->dec_cb = VK_NULL_HANDLE;
 			return CTIL_MEDIA_UNBUILT;
+		}
 	}
 	s->active = 1;
 	s->codec = codec;
