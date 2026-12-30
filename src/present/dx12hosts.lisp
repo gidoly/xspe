@@ -395,6 +395,10 @@
   (dx12p-trace "execute-indirect" kind arg-src (wrap 32 arg-off) count-src (wrap 32 count-off) max-count stride)
   1)
 
+(defhost host-dx12p-write-gpu-sem ((ssbo-off u32) (up-off u32) (four-words u32)) u32
+  (dx12p-trace "write-gpu-sem" ssbo-off up-off four-words)
+  0)
+
 (defhost host-dx12p-set-predication ((src u32) (offset u64) (invert u32)) u32
   (dx12p-trace "set-predication" src (wrap 32 offset) invert)
   1)

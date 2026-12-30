@@ -49,7 +49,16 @@
 
 (declaim (notinline mx-query-zpass-p mx-query-zpass mx-query-zpass-clear
                     mx-query-zpass-mark mx-query-zpass-resolve
-                    mx-query-zpass-mark-read mx-query-zpass-marks-reset))
+                    mx-query-zpass-mark-read mx-query-zpass-marks-reset
+                    mx-try-gpu-semaphore))
+(declaim (type (unsigned-byte 64) *mx-sem-gpu-writes*))
+(defparameter *mx-sem-gpu-writes* 0)
+
+(defun mx-try-gpu-semaphore (a lo hi four-words)
+  "Host-presenter override hook for async GPU completion semaphore & timestamp release -> 1 on GPU, 0 on CPU fallback."
+  (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) lo hi four-words)
+           (ignore a lo hi four-words))
+  0)
 
 (defun mx-query-zpass-p ()
   "1 when a GPU presenter backs ZPASS_PIXEL_CNT occlusion queries; redefined by src/sys/nx/gpudraw.lisp"
@@ -206,6 +215,8 @@
 (defun mx-sem-write-at (a lo hi sz ticks)
   "write semaphore at A with explicit timestamp TICKS: SZ=1 one word, SZ=2 two words, SZ=0 four words"
   (declare (type (unsigned-byte 64) a ticks) (type (unsigned-byte 32) lo hi sz))
+  ;; Flush/prune any pending GPU writeback overlapping A BEFORE CPU writes so a later flush cannot clobber it.
+  (mx-before-read a (if (= sz 1) 4 (if (= sz 2) 8 16)))
   (mx-write32 a lo)
   (unless (= sz 1)
     (mx-write32 (+ a 4) hi)
@@ -337,7 +348,7 @@
 
 (defun mx-report-reset ()
   "the counts as at power on"
-  (setq *mx-reports* 0 *mx-reports-uncounted* 0 *mx-zpass-n* 0)
+  (setq *mx-reports* 0 *mx-reports-uncounted* 0 *mx-zpass-n* 0 *mx-sem-gpu-writes* 0)
   (mx-query-zpass-marks-reset)
   nil)
 
@@ -373,14 +384,24 @@
     (declare (type (unsigned-byte 64) a) (type (unsigned-byte 8) one) (type (unsigned-byte 32) op))
     (mx-value-case :3d set-report-semaphore-d operation op
       ((release)
-       (mx-zpass-flush)
-       (mx-i2m-flush-all)
-       (mx-flush-targets)
-       (setq *mx-reports* (+ *mx-reports* 1))
-       (mx-report-write a (if reduce (mx-report-reduce a payload v) payload) one))
+       (let ((four (if (= one 1) 0 1))
+             (bytes (if (= one 1) 4 16)))
+         (declare (type (unsigned-byte 32) four bytes))
+         (mx-i2m-flush-all)
+         (setq *mx-reports* (+ *mx-reports* 1))
+         (if (and (not reduce)
+                  (= (mx-syncpt-shim-find a) +no-syncpt+)
+                  (= (mx-zpass-pending-overlaps-p a bytes) 0)
+                  (/= (mx-try-gpu-semaphore a payload 0 four) 0))
+             nil
+             (progn
+               (mx-zpass-flush)
+               (mx-flush-targets)
+               (mx-report-write a (if reduce (mx-report-reduce a payload v) payload) one)))))
       ((acquire)
        (when (/= (mx-zpass-pending-overlaps-p a 4) 0)
          (mx-zpass-flush))
+       (mx-before-read a 4)
        (setq *mx-reports* (+ *mx-reports* 1))
        (when (and (= *mx-in-macro* 1) (mx-say-once 25))
          (say 0 "maxwell: a report semaphore acquire in a macro waits from the end of the macro"))
@@ -388,11 +409,20 @@
                 (if (mx-is :3d set-report-semaphore-d comparison ge v) 1 0) *mx-now*))
       ((report-only)
        (cond ((mx-is :3d set-report-semaphore-d report none v)
-              (mx-zpass-flush)
-              (mx-i2m-flush-all)
-              (mx-flush-targets)
-              (setq *mx-reports* (+ *mx-reports* 1))
-              (mx-report-write a (if reduce (mx-report-reduce a payload v) payload) one))
+              (let ((four (if (= one 1) 0 1))
+                    (bytes (if (= one 1) 4 16)))
+                (declare (type (unsigned-byte 32) four bytes))
+                (mx-i2m-flush-all)
+                (setq *mx-reports* (+ *mx-reports* 1))
+                (if (and (not reduce)
+                         (= (mx-syncpt-shim-find a) +no-syncpt+)
+                         (= (mx-zpass-pending-overlaps-p a bytes) 0)
+                         (/= (mx-try-gpu-semaphore a payload 0 four) 0))
+                    nil
+                    (progn
+                      (mx-zpass-flush)
+                      (mx-flush-targets)
+                      (mx-report-write a (if reduce (mx-report-reduce a payload v) payload) one)))))
              ((and (= (mx-query-zpass-p) 1)
                    (or (mx-is :3d set-report-semaphore-d report zpass-pixel-cnt v)
                        (mx-is :3d set-report-semaphore-d report zpass-pixel-cnt64 v)))

@@ -267,6 +267,11 @@
                    has-ssbo has-tex win-written sto-mask sto-written))
   0)
 
+(defun present-write-gpu-semaphore (p addr lo hi four-words fallback-ts)
+  "Stub for async GPU semaphore/timestamp write on SW presenter (falls back cleanly to 0)."
+  (declare (ignore p addr lo hi four-words fallback-ts))
+  0)
+
 (defun present-close ()
   "the summary; the screen closed"
   (when (= *sw-open* 1)

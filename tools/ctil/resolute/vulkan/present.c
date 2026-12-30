@@ -529,6 +529,9 @@ static struct {
 	/* occlusion queries (ZPASS_PIXEL_CNT / SAMPLES_PASSED) */
 	int occ_precise;
 	VkQueryPool qpool[FRAMES_IN_FLIGHT];
+	VkQueryPool ts_pool[FRAMES_IN_FLIGHT];
+	uint32_t ts_used[FRAMES_IN_FLIGHT];
+	uint32_t ts_valid_bits;
 	uint32_t q_used[FRAMES_IN_FLIGHT];
 	uint32_t q_base[FRAMES_IN_FLIGHT];
 	uint32_t q_dirty[FRAMES_IN_FLIGHT];
@@ -2511,6 +2514,7 @@ static int make_device(void)
 	}
 	if (P.family == nq)
 		return -1;
+	P.ts_valid_bits = qf[P.family].timestampValidBits;
 	vkEnumerateDeviceExtensionProperties(P.pd, NULL, &next_n, ext);
 	say_compiled_out(ext, next_n);
 	if (plan_buffers(ext, next_n))
@@ -3592,6 +3596,7 @@ static void destroy_compute_layout(void)
 		P.comp_pool_cur[s] = 0;
 		P.comp_pool_used[s] = 0;
 		P.comp_sets[s] = 0;
+		P.ts_used[s] = 0u;
 	}
 	if (P.comp_empty_pool) {
 		vkDestroyDescriptorPool(P.dev, P.comp_empty_pool, NULL);
@@ -3742,6 +3747,17 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 			P.slot_ticket[s] = 0;
 			if (vkCreateQueryPool(P.dev, &qi, NULL, &P.qpool[s]) == VK_SUCCESS)
 				P.q_dirty[s] = 1;
+			P.ts_pool[s] = VK_NULL_HANDLE;
+			P.ts_used[s] = 0u;
+			if (P.ts_valid_bits > 0u) {
+				VkQueryPoolCreateInfo tqi;
+				memset(&tqi, 0, sizeof tqi);
+				tqi.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+				tqi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+				tqi.queryCount = QUERY_POOL_CAP;
+				if (vkCreateQueryPool(P.dev, &tqi, NULL, &P.ts_pool[s]) != VK_SUCCESS)
+					P.ts_pool[s] = VK_NULL_HANDLE;
+			}
 		}
 		vkCreateFence(P.dev, &fi, NULL, &P.one_shot_fence);
 		if (P.has_timeline) {
@@ -4107,6 +4123,11 @@ void CTIL_N(host_vkp_close)(void)
 	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
 		if (P.qpool[i])
 			vkDestroyQueryPool(P.dev, P.qpool[i], NULL);
+		if (P.ts_pool[i]) {
+			vkDestroyQueryPool(P.dev, P.ts_pool[i], NULL);
+			P.ts_pool[i] = VK_NULL_HANDLE;
+		}
+		P.ts_used[i] = 0u;
 		if (P.fence[i])
 			vkDestroyFence(P.dev, P.fence[i], NULL);
 	}
@@ -4898,6 +4919,7 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 		P.comp_pool_cur[s] = 0;
 		P.comp_pool_used[s] = 0;
 		P.comp_sets[s] = 0;
+		P.ts_used[s] = 0u;
 	}
 	if (P.so_pool[s])
 		vkResetDescriptorPool(P.dev, P.so_pool[s], 0);
@@ -8137,10 +8159,11 @@ int32_t CTIL_N(host_vkp_copy_up_to_ssbo)(uint32_t ssbo_off, uint32_t up_off, uin
 		post.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
 		post.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 		post.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT
-			| VK_ACCESS_SHADER_READ_BIT;
+			| VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
 		vkCmdPipelineBarrier(P.cb[P.slot],
 			VK_PIPELINE_STAGE_TRANSFER_BIT,
-			VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+			VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+			| VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
 			0, 1, &post, 0, NULL, 0, NULL);
 	}
 	return 1;
@@ -9221,6 +9244,67 @@ uint32_t CTIL_N(host_vkp_max_vertex_attrib_divisor)(void)
 uint32_t CTIL_N(host_vkp_has_vertex_attrib_zero_divisor)(void)
 {
 	return (P.open && P.vertex_attrib_divisor && P.vertex_attrib_zero_divisor) ? 1u : 0u;
+}
+
+/* Async GPU-side semaphore release + optional GPU timestamp write into persistent P.ssbo_buf at SSBO_OFF.
+   Writes 4 bytes (lo) when FOUR_WORDS == 0, or 16 bytes ({lo, hi, ts_lo, ts_hi}) when FOUR_WORDS != 0. */
+uint32_t CTIL_N(host_vkp_write_gpu_sem)(uint32_t ssbo_off, uint32_t lo, uint32_t hi,
+	uint32_t four_words, uint64_t fallback_ts)
+{
+	VkMemoryBarrier mb;
+	uint32_t bytes = four_words ? 16u : 4u;
+	if (!P.open || !P.ssbo_buf || (ssbo_off & 3u) != 0u ||
+	    (uint64_t)ssbo_off + (uint64_t)bytes > (uint64_t)P.ssbo_size)
+		return 0u;
+	if (CTIL_N(host_vkp_frame_begin)() == 0)
+		return 0u;
+	memset(&mb, 0, sizeof mb);
+	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+		| VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+	mb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+		0, 1, &mb, 0, NULL, 0, NULL);
+	vkCmdFillBuffer(P.cb[P.slot], P.ssbo_buf, (VkDeviceSize)ssbo_off, 4u, lo);
+	if (four_words) {
+		vkCmdFillBuffer(P.cb[P.slot], P.ssbo_buf, (VkDeviceSize)(ssbo_off + 4u), 4u, hi);
+		if (P.ts_pool[P.slot] && P.ts_used[P.slot] < QUERY_POOL_CAP) {
+			uint32_t qi = P.ts_used[P.slot]++;
+			vkCmdResetQueryPool(P.cb[P.slot], P.ts_pool[P.slot], qi, 1u);
+			vkCmdWriteTimestamp(P.cb[P.slot], VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+				P.ts_pool[P.slot], qi);
+			vkCmdCopyQueryPoolResults(P.cb[P.slot], P.ts_pool[P.slot], qi, 1u,
+				P.ssbo_buf, (VkDeviceSize)(ssbo_off + 8u), 8u,
+				VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+		} else {
+			vkCmdFillBuffer(P.cb[P.slot], P.ssbo_buf, (VkDeviceSize)(ssbo_off + 8u), 4u,
+				(uint32_t)(fallback_ts & 0xFFFFFFFFu));
+			vkCmdFillBuffer(P.cb[P.slot], P.ssbo_buf, (VkDeviceSize)(ssbo_off + 12u), 4u,
+				(uint32_t)(fallback_ts >> 32));
+		}
+	}
+	memset(&mb, 0, sizeof mb);
+	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+	mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	mb.dstAccessMask = VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT
+		| VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT
+		| VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT
+		| VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_READ_BIT;
+	{
+		VkPipelineStageFlags dst_stage = VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT
+			| VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+			| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
+			| VK_PIPELINE_STAGE_HOST_BIT;
+#if defined(VK_EXT_conditional_rendering)
+		if (P.cond_render) {
+			mb.dstAccessMask |= VK_ACCESS_CONDITIONAL_RENDERING_READ_BIT_EXT;
+			dst_stage |= VK_PIPELINE_STAGE_CONDITIONAL_RENDERING_BIT_EXT;
+		}
+#endif
+		vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_TRANSFER_BIT, dst_stage,
+			0, 1, &mb, 0, NULL, 0, NULL);
+	}
+	return 1u;
 }
 
 void CTIL_N(host_vk_cmd_draw_indirect_count)(uint64_t command_buffer, uint64_t buffer, uint64_t offset,

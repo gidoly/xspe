@@ -554,6 +554,10 @@
 
 (defhost host-vkp-has-vertex-attrib-zero-divisor () u32 0)
 
+(defhost host-vkp-write-gpu-sem ((ssbo-off u32) (lo u32) (hi u32) (four-words u32) (fallback-ts u64)) u32
+  (present-ref-trace "write-gpu-sem" ssbo-off lo hi four-words (wrap 32 fallback-ts))
+  0)
+
 (defhost host-vk-cmd-draw-indirect ((command-buffer u64) (buffer u64) (offset u64) (draw-count u32) (stride u32)) nil
   (declare (ignore command-buffer buffer))
   (present-ref-trace "draw-indirect" (wrap 32 offset) draw-count stride)

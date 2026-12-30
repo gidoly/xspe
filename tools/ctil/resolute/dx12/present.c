@@ -367,6 +367,8 @@ static struct {
 	uint32_t idxrepack_used[PRESENT_DX_SLOTS];
 	/* Per-slot occlusion query heap + readback buffer + mark tracking */
 	ID3D12QueryHeap *qheap[PRESENT_DX_SLOTS];
+	ID3D12QueryHeap *ts_heap[PRESENT_DX_SLOTS];
+	uint32_t ts_used[PRESENT_DX_SLOTS];
 	ID3D12Resource *qrb[PRESENT_DX_SLOTS];
 	uint32_t q_used[PRESENT_DX_SLOTS];
 	uint32_t q_base[PRESENT_DX_SLOTS];
@@ -2346,6 +2348,14 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 						i, (unsigned long)hr);
 					q_warned = 1;
 				}
+				P.ts_heap[i] = NULL;
+				P.ts_used[i] = 0u;
+				memset(&qhd, 0, sizeof qhd);
+				qhd.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+				qhd.Count = DX12P_QUERY_CAP;
+				qhd.NodeMask = 0;
+				if (FAILED(ID3D12Device_CreateQueryHeap(P.dev, &qhd, &IID_ID3D12QueryHeap, (void **)&P.ts_heap[i])))
+					P.ts_heap[i] = NULL;
 			}
 		}
 	}
@@ -2683,6 +2693,11 @@ void CTIL_N(host_dx12p_close)(void)
 			ID3D12QueryHeap_Release(P.qheap[i]);
 			P.qheap[i] = NULL;
 		}
+		if (P.ts_heap[i]) {
+			ID3D12QueryHeap_Release(P.ts_heap[i]);
+			P.ts_heap[i] = NULL;
+		}
+		P.ts_used[i] = 0u;
 		P.q_used[i] = 0u;
 		P.q_base[i] = 0u;
 		P.q_resolved[i] = 0u;
@@ -6520,6 +6535,46 @@ uint32_t CTIL_N(host_dx12p_execute_indirect)(uint32_t kind, uint32_t arg_src, ui
 	return 1u;
 }
 
+/* Async GPU-side semaphore release + optional GPU timestamp write into persistent P.ssbo_buf at SSBO_OFF.
+   Payload bytes (4 or 16) are staged in P.upload_buf at UP_OFF; when FOUR_WORDS != 0 and a timestamp heap
+   slot is available, words 2..3 receive a live GPU EndQuery/ResolveQueryData(TIMESTAMP) 64-bit value. */
+uint32_t CTIL_N(host_dx12p_write_gpu_sem)(uint32_t ssbo_off, uint32_t up_off, uint32_t four_words)
+{
+	uint32_t bytes = four_words ? 16u : 4u;
+	if (!P.open || !P.ssbo_buf || !P.upload_buf ||
+	    (ssbo_off & 3u) != 0u || (up_off & 3u) != 0u ||
+	    (uint64_t)ssbo_off + (uint64_t)bytes > (uint64_t)P.limits.ssbo ||
+	    (uint64_t)up_off + (uint64_t)bytes > P.upload_size)
+		return 0u;
+	CTIL_N(dx12_cmd_lock)();
+	if (!P.recording || !P.cl) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0u;
+	}
+	CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
+	if (P.ssbo_state != D3D12_RESOURCE_STATE_COPY_DEST) {
+		queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_COPY_DEST);
+		P.ssbo_state = D3D12_RESOURCE_STATE_COPY_DEST;
+	}
+	flush_pending_barriers();
+	if (four_words && P.ts_heap[P.slot] && P.ts_used[P.slot] < DX12P_QUERY_CAP) {
+		uint32_t qi = P.ts_used[P.slot]++;
+		ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.ssbo_buf, (UINT64)ssbo_off,
+			P.upload_buf, (UINT64)up_off, 8u);
+		ID3D12GraphicsCommandList_EndQuery(P.cl, P.ts_heap[P.slot], D3D12_QUERY_TYPE_TIMESTAMP, qi);
+		ID3D12GraphicsCommandList_ResolveQueryData(P.cl, P.ts_heap[P.slot], D3D12_QUERY_TYPE_TIMESTAMP,
+			qi, 1u, P.ssbo_buf, (UINT64)(ssbo_off + 8u));
+	} else {
+		ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.ssbo_buf, (UINT64)ssbo_off,
+			P.upload_buf, (UINT64)up_off, (UINT64)bytes);
+	}
+	queue_transition_barrier(P.ssbo_buf, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	P.ssbo_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+	flush_pending_barriers();
+	CTIL_N(dx12_cmd_unlock)();
+	return 1u;
+}
+
 uint32_t CTIL_N(host_dx12p_set_predication)(uint32_t src, uint64_t offset, uint32_t invert)
 {
 	ID3D12Resource *res = NULL;
@@ -7103,6 +7158,7 @@ uint64_t CTIL_N(host_dx12p_frame_begin)(void)
 	P.cbv_last_valid[P.slot][2] = 0;
 	P.cbv_last_valid[P.slot][3] = 0;
 	P.so_uav_used[P.slot] = 0;
+	P.ts_used[P.slot] = 0u;
 	P.so_last_valid[P.slot] = 0;
 	P.cs_uav_used[P.slot] = 0;
 	P.idxrepack_used[P.slot] = 0u;

@@ -81,6 +81,7 @@
     #:+mx-scissor-full+ #:mx-derive-blend #:mx-derive-constants #:mx-derive-raster #:mx-derive-targets #:mx-derive-tests #:mx-derive-viewports #:mx-draw-topology #:mx-index-buffer-size #:mx-program-address #:mx-render-on-p #:mx-tex-refuse #:mx-tic-any-type-p #:mx-undrawn #:mx-value-case #:mx-vertex-stream-size #:mx-xfb-clear-reload #:mx-xfb-reload
     #:mx-try-gpu-indirect #:*mx-indirect-draws-gpu*
     #:*mx-launch-indirect-addr* #:mx-launch-indirect
+    #:mx-try-gpu-semaphore #:*mx-sem-gpu-writes*
     #:mx-try-gpu-condition #:*mx-cond-draws-gpu*
     #:mx-try-gpu-dma #:*mx-dma-gpu-copies* #:mx-try-gpu-dma-bl #:*mx-dma-gpu-bl-copies*
     #:mx-try-gpu-vic #:mx-try-gpu-vic-multi #:mx-vic-slot-reset #:mx-vic-slot-add

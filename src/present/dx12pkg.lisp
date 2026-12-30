@@ -148,7 +148,7 @@
     #:present-texture-upload #:present-reserve-tex-upload #:present-tex-slice-fits-p #:present-texture-band-align
     #:present-invalidate-targets #:present-dx12-tex-swizzle
     #:present-dx12-build-gfx-root-sig #:present-dx12-gpu-teardown #:present-dx12-dispatch-uav
-    #:present-compute-dispatch #:present-compute-dispatch-indirect #:present-dispatch-indirect
+    #:present-compute-dispatch #:present-compute-dispatch-indirect #:present-dispatch-indirect #:present-write-gpu-semaphore
     #:present-dx12-compact-ssbo #:present-dx12-stage-ssbos #:present-dx12-commit-ssbo-wb #:present-dx12-flush-win-wb
     #:present-dx12-flush-win-wb-single #:present-ssbo-staging-p
     #:present-uav-bind #:present-uavs-unbind #:present-dx12-storage-format #:*present-gfx-uav-mask* #:*present-dx12-ssbo-active* #:host-dx12p-gfx-bind-uavs
@@ -281,7 +281,7 @@
     #:present-texture-gpu-detile #:present-dx12-detile-reset #:present-reserve-upload
     #:+texdec-astc+ #:+texdec-etc2-rgb+ #:+texdec-etc2-rgba+ #:+texdec-etc2-punch+
     #:+texdec-eac-unorm+ #:+texdec-eac-snorm+ #:+texdec-eac-rg-unorm+ #:+texdec-eac-rg-snorm+ #:+texdec-e5b9g9r9+
-    #:host-dx12p-execute-indirect
+    #:host-dx12p-execute-indirect #:host-dx12p-write-gpu-sem
     #:host-dx12p-set-predication
     #:host-dx12p-query-begin #:host-dx12p-query-end #:host-dx12p-query-room
     #:host-dx12p-query-clear #:host-dx12p-query-read

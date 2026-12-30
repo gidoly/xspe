@@ -57,4 +57,4 @@
     ;; what the run layer's title reads (vdhosts.lisp)
     #:host-vkp-title #:host-vkp-title-fact #:*present* #:pr-open #:pr-frames
     #:present-storage-fmtless-ok #:present-ensure-color-target #:present-ensure-depth-target
-    #:present-compute-dispatch-indirect #:present-dispatch-indirect))
+    #:present-compute-dispatch-indirect #:present-dispatch-indirect #:present-write-gpu-semaphore))

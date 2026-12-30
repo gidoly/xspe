@@ -19,7 +19,7 @@
     #:present-read-target-at
     #:present-clear-pass-rect #:present-reset-vertex-input #:present-reset-blend-default
     #:present-emit-rewritten-draw #:present-readback-compute-buffers #:present-compute-dispatch
-    #:present-compute-dispatch-indirect #:present-dispatch-indirect
+    #:present-compute-dispatch-indirect #:present-dispatch-indirect #:present-write-gpu-semaphore
     #:present-mesh-supported #:present-mesh-pipeline #:present-mesh-pipeline-free #:present-draw-mesh-tasks
     #:+gfx-win-cap+ #:+gfx-win-wb-cap+ #:gfx-win-reset #:gfx-win-add #:gfx-win-count #:gfx-win-addr #:gfx-win-size
     #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-locate #:gfx-win-wb-span-from #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word
@@ -269,6 +269,7 @@
     #:host-vkp-compute-pipeline #:host-vkp-compute-dispatch #:host-vkp-compute-dispatch-indirect
     #:host-vkp-has-draw-indirect-count #:host-vkp-has-draw-indirect-first-instance #:host-vkp-has-multi-draw-indirect
     #:host-vkp-max-vertex-attrib-divisor #:host-vkp-has-vertex-attrib-zero-divisor #:present-vk-divisor-hw-p
+    #:host-vkp-write-gpu-sem
     #:host-vk-cmd-draw-indirect #:host-vk-cmd-draw-indexed-indirect
     #:host-vk-cmd-draw-indirect-count #:host-vk-cmd-draw-indexed-indirect-count
     #:host-vkp-upload-to-guest

@@ -456,15 +456,25 @@
     (declare (type (unsigned-byte 64) a))
     (when (or (= type (mxv :dma launch-dma semaphore-type release-one-word-semaphore))
               (= type (mxv :dma launch-dma semaphore-type release-four-word-semaphore)))
-      ;; A CPU polling the release can read DRAM without taking a GPU ownership trap.
-      ;; Drain deferred copies before publishing either payload, including release-only packets.
-      (mx-flush-targets)
-      (mx-write32 a (reg-dma ch set-semaphore-payload))
-      (when (= type (mxv :dma launch-dma semaphore-type release-four-word-semaphore))
-        (mx-write32 (+ a 4) 0)
-        (mx-write32 (+ a 8) (ldb (byte 32 0) *maxwell-ticks*))
-        (mx-write32 (+ a 12) (ldb (byte 32 32) *maxwell-ticks*)))
-      (mx-stream-note-signal +mx-q-dma+ (mx-stream-sync-id-gva a) (reg-dma ch set-semaphore-payload))))
+      (let* ((four (if (= type (mxv :dma launch-dma semaphore-type release-four-word-semaphore)) 1 0))
+             (bytes (if (= four 1) 16 4))
+             (payload (reg-dma ch set-semaphore-payload)))
+        (declare (type (unsigned-byte 32) four bytes payload))
+        (if (and (= (mx-syncpt-shim-find a) +no-syncpt+)
+                 (= (mx-zpass-pending-overlaps-p a bytes) 0)
+                 (/= (mx-try-gpu-semaphore a payload 0 four) 0))
+            nil
+            (progn
+              ;; A CPU polling the release can read DRAM without taking a GPU ownership trap.
+              ;; Drain deferred copies before publishing either payload, including release-only packets.
+              (mx-flush-targets)
+              (mx-before-read a bytes)
+              (mx-write32 a payload)
+              (when (= four 1)
+                (mx-write32 (+ a 4) 0)
+                (mx-write32 (+ a 8) (ldb (byte 32 0) *maxwell-ticks*))
+                (mx-write32 (+ a 12) (ldb (byte 32 32) *maxwell-ticks*)))))
+        (mx-stream-note-signal +mx-q-dma+ (mx-stream-sync-id-gva a) payload))))
   nil)
 
 (defmethod-mx :dma launch-dma (ch v i last)

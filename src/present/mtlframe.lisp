@@ -1459,6 +1459,11 @@
                    has-ssbo has-tex win-written sto-mask sto-written))
   0)
 
+(defun present-write-gpu-semaphore (p addr lo hi four-words fallback-ts)
+  "Stub for async GPU semaphore/timestamp write on Metal (falls back cleanly to 0)."
+  (declare (ignore p addr lo hi four-words fallback-ts))
+  0)
+
 (defun present-copy-image-rect (p g)
   "Execute the active core:gfx COPY-IMAGE op on Metal via host-mtlp-blit-image-rect -> 1 if recorded, 0 to fall back."
   (declare (type present p) (type core:gfx g))

@@ -2504,3 +2504,17 @@
         (setq *mx-dma-gpu-copies* (+ *mx-dma-gpu-copies* 1)
               *mx-dma-gpu-bl-copies* (+ *mx-dma-gpu-bl-copies* 1))
         t))))
+
+(defun mx-try-gpu-semaphore (a lo hi four-words)
+  "Async GPU completion semaphore & timestamp release on DX12 via present-write-gpu-semaphore -> 1/0."
+  (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) lo hi four-words))
+  (let ((p present:*present*)
+        (bytes (if (/= four-words 0) 16 4)))
+    (declare (type (unsigned-byte 32) bytes))
+    (when (and p (= (present:pr-open p) 1) (mxdx12::mx-dx12-valid-va-p a)
+               (= (core:rtcache-dirty-overlaps-p a (the (unsigned-byte 64) bytes)) 0)
+               (/= (mx-gpuown-cwb-try-arm a (the (unsigned-byte 64) bytes)) 0)
+               (/= (present:present-write-gpu-semaphore p a lo hi four-words *maxwell-ticks*) 0))
+      (setq *mx-sem-gpu-writes* (+ *mx-sem-gpu-writes* 1))
+      (return-from mx-try-gpu-semaphore 1)))
+  0)
