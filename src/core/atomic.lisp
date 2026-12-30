@@ -211,4 +211,121 @@
       (multiple-value-bind (cas cas-f cas-spec fence)
           (atomic-cas-fallback isa width eff-align order features cost-fn masked)
         (when cas
-          (list :kind :cas-loop :width width :insn cas :fields cas-f :spec cas-spec :fence fence))))))
+          (list :kind :cas-loop :width width :insn cas :fields cas-f :spec cas-spec :fence fence)))))
+
+  ;;; ---- Host-neutral guarded CAS-MEM and DEFCALL lowering helpers (shared by isel & rec) ----
+
+  (defun call-slot-form-p (x slot-sym isa)
+    "does X read state slot SLOT-SYM of ISA?"
+    (or (and (consp x) (eq (car x) :slot) (same-name-p (second x) slot-sym))
+        (and (consp x) (symbolp (car x)) (= (length x) 2)
+             (let* ((info (find-isa isa))
+                    (st (and info (isa-state info)))
+                    (pref (and st (concatenate 'string (symbol-name st) "-")))
+                    (sn (symbol-name (car x))))
+               (and pref (> (length sn) (length pref))
+                    (string= sn pref :end1 (length pref))
+                    (string= (subseq sn (length pref)) (symbol-name slot-sym)))))))
+
+  (defun call-exit-test-kind (test slot-sym mask isa)
+    "-> :exit-true when TEST holds iff (logtest slot mask), :exit-false when negated, else nil"
+    (labels ((mask-val-p (x) (or (eql x mask) (and (symbolp x) (boundp x) (eql (symbol-value x) mask))))
+             (mask-pair-p (a b)
+               (or (and (call-slot-form-p a slot-sym isa) (mask-val-p b))
+                   (and (call-slot-form-p b slot-sym isa) (mask-val-p a))))
+             (flip (k) (case k (:exit-true :exit-false) (:exit-false :exit-true) (t nil))))
+      (cond ((atom test) nil)
+            ((and (eq (car test) 'not) (= (length test) 2))
+             (flip (call-exit-test-kind (second test) slot-sym mask isa)))
+            ((and (symbolp (car test)) (string= (symbol-name (car test)) "LOGTEST") (= (length test) 3))
+             (and (mask-pair-p (second test) (third test)) :exit-true))
+            ((and (member (car test) '(/= =)) (= (length test) 3))
+             (let ((a (second test)) (b (third test)))
+               (when (or (eql a 0) (eql b 0))
+                 (let ((lg (if (eql a 0) b a)))
+                   (when (and (consp lg) (eq (car lg) 'logand) (= (length lg) 3)
+                              (mask-pair-p (second lg) (third lg)))
+                     (if (eq (car test) '/=) :exit-true :exit-false)))))))))
+
+  (defun strip-call-exit-guard (expr target place call isa)
+    "if EXPR is (if test a b) guarding post-call write TARGET with CALL's :exit-mask and leaving
+     TARGET/PLACE unchanged on exit, return the continuing branch; else EXPR unchanged"
+    (let ((em (call-exit-mask call)))
+      (if (and em (consp expr) (eq (car expr) 'if) (= (length expr) 4))
+          (let ((kind (call-exit-test-kind (second expr) (first em) (second em) isa))
+                (unchanged (if (eq (car target) :gpr) (list :reg (second target)) place)))
+            (cond ((and (eq kind :exit-true) (equal (third expr) unchanged)) (fourth expr))
+                  ((and (eq kind :exit-false) (equal (fourth expr) unchanged)) (third expr))
+                  (t expr)))
+          expr)))
+
+  (defun subst-call-expr (x call-form repl)
+    "replace every subtree EQUAL to CALL-FORM inside X with REPL (skipping QUOTE)"
+    (cond ((equal x call-form) repl)
+          ((atom x) x)
+          ((eq (car x) 'quote) x)
+          (t (cons (subst-call-expr (car x) call-form repl)
+                   (subst-call-expr (cdr x) call-form repl)))))
+
+  (defun extract-cas-mem (expr)
+    "unwrap guarded (cas-mem N addr old new) from EXPR -> (values cond-expr form) or nil"
+    (cond ((and (consp expr) (symbolp (car expr)) (string= (symbol-name (car expr)) "CAS-MEM") (= (length expr) 5))
+           (values t expr))
+          ((and (consp expr) (eq (car expr) 'if) (= (length expr) 4))
+           (cond ((eq (fourth expr) :none)
+                  (multiple-value-bind (c f) (extract-cas-mem (third expr))
+                    (when f (values (if (eq c t) (second expr) `(and ,(second expr) ,c)) f))))
+                 ((eq (third expr) :none)
+                  (multiple-value-bind (c f) (extract-cas-mem (fourth expr))
+                    (when f (values (if (eq c t) `(not ,(second expr)) `(and (not ,(second expr)) ,c)) f))))))))
+
+  (defun guest-has-cas-spill-p (isa)
+    "true when ISA's state struct declares a REC-SPILL array of >= 2 16-byte slots (>= 32 bytes)"
+    (let* ((st (isa-state (find-isa isa)))
+           (sp (and st (find "REC-SPILL" (struct-slot-specs st)
+                             :key (lambda (s) (symbol-name (first s))) :test #'string=))))
+      (and sp (consp (second sp)) (eq (car (second sp)) 'simple-array)
+           (equal (second (second sp)) '(unsigned-byte 128)) (>= (first (third (second sp))) 2))))
+
+  (defun cas-mem-lowering-spec (isa host-key host-isa gpr-width addr-width mapped-p expr)
+    "when EXPR is a guarded (cas-mem N addr old new) safe to lower natively on HOST-KEY/HOST-ISA
+     (currently x86-64 with LE guest memory, no bus, no :slot space, no MMU map, and guest REC-SPILL >= 32B),
+     return (cond-expr cas-form width space-bits eff-addr-bits); else nil"
+    (when (and (not mapped-p) (eq host-key :x86) (eql gpr-width 64) host-isa (guest-has-cas-spill-p isa))
+      (multiple-value-bind (cc cf) (extract-cas-mem expr)
+        (let* ((n (and cf (second cf))) (m (find-mem isa nil))
+               (sp (and m (getf m :space)))
+               (gb (build-value :guest-space-bits nil))
+               (gord (and m (let ((*isa-context* isa)) (mem-order-key (getf m :order) nil)))))
+          (when (and cf (member n '(8 16 32 64))
+                     (atomic-strategy host-isa :op :cas :width n :order :seq-cst)
+                     m (not (mem-bus m nil)) (null (getf m :slot))
+                     (or (= n 8) (eq gord :le)))
+            (let ((eff-ab (if (and (integerp sp) (integerp gb) (< 0 gb sp)) gb (or sp addr-width 32))))
+              (list cc cf n sp eff-ab)))))))
+
+  (defun cas-mem-subst-form (spec)
+    "guarded 0/1 predicate replacing CAS-MEM in post-CAS writes (guards with cc so cc=0 & old=0 never yields 1)"
+    (destructuring-bind (cc cf n sp eff-ab) spec
+      (declare (ignore sp eff-ab))
+      (let ((hit `(= (:call-result :cas-mem ,n) (wrap ,n ,(fourth cf)))))
+        (if (eq cc t) `(b2i ,hit) `(b2i (and ,cc ,hit))))))
+
+  (defun cas-mem-call-args (spec)
+    "return ((bits . expr) ...) for the 4 (:call-arg :cas-mem k bits) operands: cond, masked addr, old, new"
+    (destructuring-bind (cc cf n sp eff-ab) spec
+      (declare (ignore sp))
+      (list (cons 64 (if (eq cc t) 1 `(b2i ,cc)))
+            (cons 64 `(wrap ,eff-ab ,(third cf)))
+            (cons n (fourth cf))
+            (cons n (fifth cf)))))
+
+  (defun cas-mem-verify-step (call-args width read-byte-at)
+    "evaluate (:call :cas-mem) on CALL-ARGS (cond addr old new) -> (values prev write-spec)"
+    (destructuring-bind (cc ca co cn) call-args
+      (if (= cc 0)
+          (values 0 nil)
+          (let ((prev 0))
+            (dotimes (i (floor width 8))
+              (setq prev (logior prev (ash (funcall read-byte-at (+ ca i)) (* 8 i)))))
+            (values prev (and (= prev (ldb (byte width 0) co)) (list width ca cn))))))))

@@ -5,7 +5,8 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (let ((names (mapcar (lambda (n) (intern n :isa.a64))
-                       '("LDXRB" "LDXRH" "LDXR-32" "LDXR-64"
+                       '("ADD-ADDSUB-IMM-64" "ADD-ADDSUB-SHIFT-64"
+                         "LDXRB" "LDXRH" "LDXR-32" "LDXR-64"
                          "LDAXRB" "LDAXRH" "LDAXR-32" "LDAXR-64"
                          "STXRB" "STXRH" "STXR-32" "STXR-64"
                          "STLXRB" "STLXRH" "STLXR-32" "STLXR-64")))

@@ -1,3 +1,4 @@
 cas-mem success (8/16/32/64, stxr/stlxr, 0 fallbacks): ok
 cas-mem miss (stale/disarmed/addr/size, 0 fallbacks): ok
-cas-mem edge cases (xzr/aliased regs): ok
+cas-mem edge cases (xzr/sp/aliased/tbi): ok
+cas-mem live hot aliases (10 live GPRs, 0 fallbacks): ok
