@@ -1587,6 +1587,9 @@ xspe_eval_test(present_sw_vertex ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/
 # a depth test, a blend and a texture, their pixels known beforehand (nvrm_present_draw: the same over nvrm; no GPU needed)
 xspe_eval_test(present_sw_draw ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp ${XSPE_PRESENT_SW} ${present_t}/swdraw.lisp)
+# decode-once BC1/BC2/BC3/BC4/BC5/BC7 software sampling parity, cache hits and fingerprint invalidation (no GPU needed)
+xspe_eval_test(present_sw_bc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp ${present_t}/swbc_fmts.lisp ${XSPE_PRESENT_SW} ${present_t}/swbc.lisp)
 # RSX host FIFO command builder (src/isa/rsx/hostdraw.lisp, ordered at compile time by rsx-plan-order) + grv VP/FP
 # shaders run through isa.rsx -> swraster and compared bit-for-bit across textured, blended, scissored, and depth quads (#3422)
 set(present_rsxquad_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RSX_HOST} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}

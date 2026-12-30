@@ -1,0 +1,15 @@
+OK   BC1-linear (8x8, linear): 0 mismatches
+OK   BC1-morton (8x8, morton): 0 mismatches
+OK   BC1-nonmult4 (6x6, linear): 0 mismatches
+OK   BC2-linear (8x8, linear): 0 mismatches
+OK   BC3-linear (8x8, linear): 0 mismatches
+OK   BC3-morton (8x8, morton): 0 mismatches
+OK   BC4-unorm-linear (8x8, linear): 0 mismatches
+OK   BC4-snorm-linear (8x8, linear): 0 mismatches
+OK   BC5-unorm-linear (8x8, linear): 0 mismatches
+OK   BC5-snorm-linear (8x8, linear): 0 mismatches
+OK   BC7-linear (8x8, linear): 0 mismatches
+OK   BC7-morton (8x8, morton): 0 mismatches
+OK   fingerprint invalidation on guest memory overwrite
+OK   present-sw-draw BC3 end-to-end (miss=1 hit=1 px=6B3A61E6)
+[exit 0]

@@ -845,6 +845,7 @@
 (defun present-sw-zpass-reset ()
   "reset software rasterizer ZPASS occlusion query state on presenter open/close"
   (setq *sw-zpass-on* 0 *sw-zpass-count* 0)
+  (sw-bc-cache-reset)
   nil)
 
 (declaim (type u32 *sw-tiles-x*))
@@ -1724,6 +1725,7 @@
     (dotimes (u 32)
       (when (= (aref *sw-tx-on* u) 1)
         (present-sw-texture-back u)))
+    (present-sw-bc-prepare)
     (dotimes (i *sw-ncolor*) (present-sw-gpu-sync-slot (aref *sw-cslot* i) 0))
     (when (< *sw-dslot* +sw-surfaces+) (present-sw-gpu-sync-slot *sw-dslot* 1))
     (setq *sw-tiles-x* (ceiling (- *sw-rx1* *sw-rx0*) +sw-tile+))
