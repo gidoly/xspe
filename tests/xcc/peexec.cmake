@@ -249,6 +249,43 @@ if(STUB AND EXISTS "${STUB}")
     endif()
 endif()
 
+# 6c. Windows PE link with import libraries (-static -lkernel32 -lucrt) must NOT queue Linux libc.so.6
+if(STUB AND EXISTS "${STUB}")
+    file(MAKE_DIRECTORY "${OUT}/implibs_win")
+    execute_process(COMMAND "${PYTHON}" "${pepy}" make-short-lib "${OUT}/implibs_win/libkernel32.a" x64
+        KERNEL32.dll GetCurrentProcessId
+        OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        string(APPEND bad "6c make-short-lib kernel32 failed:\n${o}${e}\n")
+    endif()
+    execute_process(COMMAND "${PYTHON}" "${pepy}" make-short-lib "${OUT}/implibs_win/libucrt.a" x64
+        api-ms-win-crt-stdio-l1-1-0.dll _open_osfhandle
+        OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        string(APPEND bad "6c make-short-lib ucrt failed:\n${o}${e}\n")
+    endif()
+    execute_process(COMMAND "${XCC}" -t x86_64-win64 -static --cbcaot "${STUB}"
+        -L "${OUT}/implibs_win" "${SRC}/tests/xcc/hello.c" -lkernel32 -lucrt
+        -o "${OUT}/drv_win64_implibs.exe" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+    if(NOT rc EQUAL 0)
+        string(APPEND bad "6c xcc -t x86_64-win64 -static -lkernel32 -lucrt failed (${rc}):\n${o}${e}\n")
+    else()
+        file(READ "${OUT}/drv_win64_implibs.exe.cpu" drv_cpu)
+        if(NOT drv_cpu MATCHES "--format=coff")
+            string(APPEND bad "6c xcc did not forward --format=coff (got: ${drv_cpu})\n")
+        endif()
+        if(NOT drv_cpu MATCHES "libkernel32\\.a")
+            string(APPEND bad "6c xcc did not forward libkernel32.a (got: ${drv_cpu})\n")
+        endif()
+        if(NOT drv_cpu MATCHES "libucrt\\.a")
+            string(APPEND bad "6c xcc did not forward libucrt.a (got: ${drv_cpu})\n")
+        endif()
+        if(drv_cpu MATCHES "libc\\.so")
+            string(APPEND bad "6c xcc queued Linux libc.so for Windows PE link (got: ${drv_cpu})\n")
+        endif()
+    endif()
+endif()
+
 # 7. Negative checks
 execute_process(COMMAND "${CBCAOT}" --runtime "${OUT}/tpl_x64_dyn.exe" --exec "${OUT}/bad1.exe" "${img_x64}"
     OUTPUT_QUIET ERROR_VARIABLE e RESULT_VARIABLE rc)

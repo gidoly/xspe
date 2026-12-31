@@ -1363,8 +1363,8 @@
   1)
 
 (defun host-libc ()
-  "1 when the link takes the host's C library: it has shared inputs and no --own-libc"
-  (if (and (> (ag nso) 0) (= (mn own-libc) 0)) 1 0))
+  "1 when the link takes the host's C library: it has shared inputs, a non-Windows target, and no --own-libc"
+  (if (and (> (ag nso) 0) (not (tg-win-p (mn tg))) (= (mn own-libc) 0)) 1 0))
 
 (defun libc-part-p (h)
   "-lNAME of a part of the C library, which xcc's own library stands for (the names that POSIX's c17 gives
@@ -2299,9 +2299,9 @@
                (when (= (mn no-start) 0) (list-add 0 (st-join-slash dir "start.c")))
                (when (= (shared-queue (shared-find (st-lit "libc.so.6"))) 0) (return-from run 2)))
              ;; the start file (-nostartfiles leaves it out) and the library's files (-nodefaultlibs); -nostdlib both
-             (when (and (= (mn no-start) 0) (or (= (host-libc) 0) (tg-win-p (mn tg))))
+             (when (and (= (mn no-start) 0) (= (host-libc) 0))
                (list-add 0 (st-join-slash dir "start.c")))
-             (when (and (= (mn no-libc) 0) (or (= (host-libc) 0) (tg-win-p (mn tg))))
+             (when (and (= (mn no-libc) 0) (= (host-libc) 0))
                (macrolet ((add-libc ()
                             `(progn
                                ,@(loop for f in '("sys.c" "malloc.c"
@@ -2371,7 +2371,7 @@
    program's. With --native they are the program's own when it has the library's start, and else calls of the
    host, whose C library the image is called into. -ffreestanding links the library as a hosted program's
    (GCC's way)"
-  (when (and (= (mn no-libc) 0) (or (tg-win-p (mn tg)) (= (host-libc) 0)))
+  (when (and (= (mn no-libc) 0) (= (host-libc) 0))
     ;; the DEFCFUN unit first: what it uses of <string.h> is then seen
     (when (= (lcc-add-unit (mn native-memory)) 1) (return-from provide-libc 1))
     (when (/= (tx full) 0) (return-from provide-libc 0))
