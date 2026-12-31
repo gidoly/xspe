@@ -58,6 +58,31 @@
   (declare (type u64 ea))
   (mx-read32 ea))
 
+(defun present::present-sw-write8 (ea val)
+  (declare (type u64 ea) (type u32 val))
+  (mx-write8 ea (wrap 8 val))
+  nil)
+
+(defun present::present-sw-write32 (ea val)
+  (declare (type u64 ea) (type u32 val))
+  (if (= (logand ea 3) 0)
+      (mx-write32 ea val)
+      (dotimes (k 4)
+        (mx-write8 (wrap 64 (+ ea k)) (wrap 8 (ash val (* -8 k))))))
+  nil)
+
+(defun present::present-sw-so-reload-mask ()
+  (if (< *nxsw-ch* 128)
+      (logand (aref dev.gpu.nvgpu::*mx-xfb-reload* *nxsw-ch*) #xF)
+      #xF))
+
+(defun present::present-sw-so-clear-reload (mask)
+  (declare (type u32 mask))
+  (when (< *nxsw-ch* 128)
+    (setf (aref dev.gpu.nvgpu::*mx-xfb-reload* *nxsw-ch*)
+          (logand (aref dev.gpu.nvgpu::*mx-xfb-reload* *nxsw-ch*) (logand (lognot mask) #xFF))))
+  nil)
+
 ;;; ---- Declarative vertex attribute decode over 40-bit GMMU ------------------------------------------
 
 (defmacro define-nxsw-attr-load ()
@@ -271,7 +296,8 @@
                   (setq present::*sw-tx-unremapped* 1)
                   (let ((handle (mx-read32 (+ (gs constant-buffer idx address) (* 4 tid)))) (seen 0))
                     (declare (type u32 handle) (type u8 seen))
-                    (setf (aref isa.nvsass::*sm53-th* tid) handle)
+                    (when (/= group 3)
+                      (setf (aref isa.nvsass::*sm53-th* tid) handle))
                     (dotimes (k n)
                       (when (= (aref *nxsw-tx-handle* (+ first k)) handle)
                         (setq seen 1)
@@ -291,7 +317,7 @@
                             (progn
                               (setf (aref present::*sw-tx-hbank* u) bank
                                     (aref present::*sw-tx-hoff* u) (wrap 16 (* 4 tid))
-                                    (aref present::*sw-tx-hstage* u) (if (= group 0) 0 1)
+                                    (aref present::*sw-tx-hstage* u) (cond ((= group 0) 0) ((= group 3) 2) (t 1))
                                     (aref present::*sw-tx-hvalid* u) (if (< (* 4 tid) #x10000) 1 0))
                               (present::sw-texture-take gfx u)
                               (nxsw-unit-places gfx u))
@@ -544,7 +570,11 @@
   (nxsw-load-stage-cbs gfx 4)
   (dotimes (u 28) (setf (gs texture u enable) 0))
   (nxsw-textures-drop)
-  (nxsw-textures-take gfx *nxsw-fs-code* 4 0 28 0)
+  (let ((nfs (nxsw-textures-take gfx *nxsw-fs-code* 4 0 28 0))
+        (gs-code (gs program (gfx-code shade-stage geometry) identity)))
+    (declare (type u32 nfs) (type u64 gs-code))
+    (when (/= gs-code 0)
+      (nxsw-textures-take gfx gs-code 3 (min nfs 28) (if (< nfs 28) (- 28 nfs) 0) 0)))
   nil)
 
 (defun present:present-sw-texture-back (u)

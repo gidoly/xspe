@@ -486,6 +486,27 @@ integer; or a u32 form, of which the field takes its low bits."
        (,word (nvrm-3d-b197-word set-stream-out-control-component-count (max ,cc)))
        (,word ,sb))))
 
+(defmacro nvrm-3d-emit-so-report-body (head word idx report-va)
+  "Emit SET_REPORT_SEMAPHORE_A..D (1-word :streaming-byte-count report for stream-out buffer IDX 0..3) at REPORT-VA."
+  (let ((i (gensym "SOI")) (va (gensym "RVA"))
+        (base (nvrm-3d-method-index 'set-report-semaphore-a)))
+    (nvrm-3d-method-index 'set-report-semaphore-b)
+    (nvrm-3d-method-index 'set-report-semaphore-c)
+    (nvrm-3d-method-index 'set-report-semaphore-d)
+    `(let ((,i ,idx) (,va ,report-va))
+       (declare (type u32 ,i) (type u64 ,va))
+       (,head ,base 4)
+       (,word (nvrm-3d-word set-report-semaphore-a (offset-upper (wrap 32 (ash ,va -32)))))
+       (,word (nvrm-3d-word set-report-semaphore-b (offset-lower (wrap 32 ,va))))
+       (,word (nvrm-3d-word set-report-semaphore-c (payload 0)))
+       (,word (nvrm-3d-word set-report-semaphore-d
+                            (operation :report-only)
+                            (pipeline-location :streaming-output)
+                            (report :streaming-byte-count)
+                            (sub-report ,i)
+                            (structure-size :one-word)
+                            (flush-disable :false))))))
+
 (defmacro nvrm-3d-color-format (name)
   "the SET_COLOR_TARGET_FORMAT value NAME, a keyword"
   (nvrm-3d-value 'set-color-target-format 'v name))

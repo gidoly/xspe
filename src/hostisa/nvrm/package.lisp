@@ -30,7 +30,7 @@
     #:nvrm-3d-sph-scalar #:nvrm-3d-sph-word #:nvrm-3d-sph-in #:nvrm-3d-sph-val
     #:nvrm-3d-emit-body #:nvrm-3d-emit-bind-body #:nvrm-3d-emit-release-body
     #:nvrm-3d-emit-clear-body #:nvrm-3d-emit-zt-clear-body
-    #:nvrm-3d-emit-wfi-body #:nvrm-3d-emit-so-buffer-body #:nvrm-3d-emit-so-control-body
+    #:nvrm-3d-emit-wfi-body #:nvrm-3d-emit-so-buffer-body #:nvrm-3d-emit-so-control-body #:nvrm-3d-emit-so-report-body
     #:nvrm-arg-pb-emit-3d-bind #:nvrm-arg-pb-emit-3d-release #:nvrm-arg-pb-emit-3d-clear
     ;; GPFIFO and pushbuffer encoders
     #:+nvrm-nvc56f-non-stall-intr+

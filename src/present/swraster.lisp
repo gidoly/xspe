@@ -1320,6 +1320,25 @@
   "read 4 bytes from guest address EA (override for 64-bit GPU VA spaces)"
   (declare (type u64 ea))
   (mem-read 32 (wrap 32 ea)))
+(declaim (notinline present-sw-write8 present-sw-write32))
+(defun present-sw-write8 (ea val)
+  "write 1 byte to guest address EA (override for 64-bit GPU VA spaces)"
+  (declare (type u64 ea) (type u32 val))
+  (mem-write 8 (wrap 32 ea) (logand val #xFF))
+  nil)
+(defun present-sw-write32 (ea val)
+  "write 4 bytes to guest address EA (override for 64-bit GPU VA spaces)"
+  (declare (type u64 ea) (type u32 val))
+  (mem-write 32 (wrap 32 ea) val)
+  nil)
+(declaim (notinline present-sw-so-reload-mask present-sw-so-clear-reload))
+(defun present-sw-so-reload-mask ()
+  "Return 4-bit stream-out write-pointer reload mask for the current guest channel (default #xF = reload all)."
+  #xF)
+(defun present-sw-so-clear-reload (mask)
+  "Clear committed stream-out write-pointer reload bits in MASK (no-op default)."
+  (declare (type u32 mask) (ignore mask))
+  nil)
 
 (defun sw-number-vertices (gfx count)
   "the draw's COUNT positions: each one's place in the draw's vertices (*SW-VP-RAW-IDX*, #xFFFFFFFF for a restart), a vertex
