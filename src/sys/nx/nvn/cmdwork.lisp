@@ -474,10 +474,10 @@
 ;;; ---- the hooks ------------------------------------------------------------------------------------------------
 
 (defhook nvn-command-buffer-clear-colori "nvnCommandBufferClearColori"
-  :family command-buffer :ret :void :args ((cb :addr) (idx :i32) (rgba :addr) (mask :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-int nvn-const-int* nvn-int)
+  :family command-buffer :ret :void :args ((cb :addr) (idx :i32) (rgba :addr) (mask :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-int nvn-const-int* nvn-int) :weak t
   (nvn-cmd-clear-color cb (wrap 32 idx) rgba (wrap 32 mask)))
 (defhook nvn-command-buffer-clear-colorui "nvnCommandBufferClearColorui"
-  :family command-buffer :ret :void :args ((cb :addr) (idx :i32) (rgba :addr) (mask :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-int nvn-const-uint32_t* nvn-int)
+  :family command-buffer :ret :void :args ((cb :addr) (idx :i32) (rgba :addr) (mask :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-int nvn-const-uint32_t* nvn-int) :weak t
   (nvn-cmd-clear-color cb (wrap 32 idx) rgba (wrap 32 mask)))
 (defhook nvn-command-buffer-clear-buffer "nvnCommandBufferClearBuffer"
   :family command-buffer :ret :void :args ((cb :addr) (addr :u64) (sz :usize) (value :u32)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvnbufferaddress nvn-size_t nvn-uint32_t)
@@ -532,18 +532,18 @@
   (nvn-cmd-downsample cb s sv d dv))
 
 (defhook nvn-command-buffer-draw-arrays-indirect "nvnCommandBufferDrawArraysIndirect"
-  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ind :u64)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvndrawprimitive nvn-nvnbufferaddress)
+  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ind :u64)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvndrawprimitive nvn-nvnbufferaddress) :weak t
   (nvn-ctl-write-ind cb +nvn-ind-arrays+ (wrap 32 prim) 0 ind 0 0 1 0))
 (defhook nvn-command-buffer-draw-elements-indirect "nvnCommandBufferDrawElementsIndirect"
-  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ty :i32) (ib :u64) (ind :u64)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvndrawprimitive nvn-nvnindextype nvn-nvnbufferaddress nvn-nvnbufferaddress)
+  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ty :i32) (ib :u64) (ind :u64)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvndrawprimitive nvn-nvnindextype nvn-nvnbufferaddress nvn-nvnbufferaddress) :weak t
   (nvn-ctl-write-ind cb +nvn-ind-elements+ (wrap 32 prim) (wrap 32 ty) ind ib 0 1 0))
 (defhook nvn-command-buffer-multi-draw-arrays-indirect-count "nvnCommandBufferMultiDrawArraysIndirectCount"
-  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ind :u64) (count :u64) (mx :i32) (stride :isize)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvndrawprimitive nvn-nvnbufferaddress nvn-nvnbufferaddress nvn-int nvn-ptrdiff_t)
+  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ind :u64) (count :u64) (mx :i32) (stride :isize)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvndrawprimitive nvn-nvnbufferaddress nvn-nvnbufferaddress nvn-int nvn-ptrdiff_t) :weak t
   (when (> mx 0)
     (nvn-ctl-write-ind cb +nvn-ind-multi-arrays+ (wrap 32 prim) 0 ind 0 count (wrap 32 mx)
                        (wrap 32 (max 0 stride)))))
 (defhook nvn-command-buffer-multi-draw-elements-indirect-count "nvnCommandBufferMultiDrawElementsIndirectCount"
-  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ty :i32) (ib :u64) (ind :u64) (count :u64) (mx :i32) (stride :isize)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvndrawprimitive nvn-nvnindextype nvn-nvnbufferaddress nvn-nvnbufferaddress nvn-nvnbufferaddress nvn-int nvn-ptrdiff_t)
+  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ty :i32) (ib :u64) (ind :u64) (count :u64) (mx :i32) (stride :isize)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvndrawprimitive nvn-nvnindextype nvn-nvnbufferaddress nvn-nvnbufferaddress nvn-nvnbufferaddress nvn-int nvn-ptrdiff_t) :weak t
   (when (> mx 0)
     (nvn-ctl-write-ind cb +nvn-ind-multi-elements+ (wrap 32 prim) (wrap 32 ty) ind ib count (wrap 32 mx)
                        (wrap 32 (max 0 stride)))))

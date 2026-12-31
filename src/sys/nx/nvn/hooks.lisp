@@ -104,7 +104,7 @@
   :family memory-pool :ret :void :args ((p :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnmemorypool*)
   (nvn-memory-pool-finalize p))
 (defhook nvn-memory-pool-get-buffer-address "nvnMemoryPoolGetBufferAddress"
-  :family memory-pool :ret :u64 :args ((p :addr)) :nvn-ret nvn-nvnbufferaddress :nvn-args (nvn-const-nvnmemorypool*)
+  :family memory-pool :ret :u64 :args ((p :addr)) :nvn-ret nvn-nvnbufferaddress :nvn-args (nvn-const-nvnmemorypool*) :weak t
   (nvn-memory-pool-get-buffer-address p))
 (defhook nvn-memory-pool-get-size "nvnMemoryPoolGetSize"
   :family memory-pool :ret :usize :args ((p :addr)) :nvn-ret nvn-size_t :nvn-args (nvn-const-nvnmemorypool*)
@@ -132,7 +132,7 @@
   :family buffer :ret :void :args ((buf :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnbuffer*)
   (nvn-buffer-finalize buf))
 (defhook nvn-buffer-get-address "nvnBufferGetAddress"
-  :family buffer :ret :u64 :args ((buf :addr)) :nvn-ret nvn-nvnbufferaddress :nvn-args (nvn-const-nvnbuffer*)
+  :family buffer :ret :u64 :args ((buf :addr)) :nvn-ret nvn-nvnbufferaddress :nvn-args (nvn-const-nvnbuffer*) :weak t
   (nvn-buffer-get-address buf))
 (defhook nvn-buffer-get-size "nvnBufferGetSize"
   :family buffer :ret :usize :args ((buf :addr)) :nvn-ret nvn-size_t :nvn-args (nvn-const-nvnbuffer*)
@@ -314,122 +314,122 @@
   :family command-buffer :ret :u64 :args ((cb :addr)) :nvn-ret nvn-nvncommandhandle :nvn-args (nvn-nvncommandbuffer*)
   (nvn-cmd-end-recording cb))
 (defhook nvn-command-buffer-call-commands "nvnCommandBufferCallCommands"
-  :family command-buffer :ret :void :args ((cb :addr) (n :i32) (handles :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-int nvn-const-nvncommandhandle*)
+  :family command-buffer :ret :void :args ((cb :addr) (n :i32) (handles :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-int nvn-const-nvncommandhandle*) :weak t
   (nvn-cmd-call-commands cb (wrap 32 n) handles))
 (defhook nvn-command-buffer-barrier "nvnCommandBufferBarrier"
   :family command-buffer :ret :void :args ((cb :addr) (bits :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-int) :weak t
   (nvn-cmd-barrier cb (wrap 32 bits)))
 (defhook nvn-command-buffer-set-texture-pool "nvnCommandBufferSetTexturePool"
-  :family command-buffer :ret :void :args ((cb :addr) (tp :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-const-nvntexturepool*)
+  :family command-buffer :ret :void :args ((cb :addr) (tp :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-const-nvntexturepool*) :weak t
   (nvn-cmd-set-texture-pool cb tp))
 (defhook nvn-command-buffer-set-sampler-pool "nvnCommandBufferSetSamplerPool"
-  :family command-buffer :ret :void :args ((cb :addr) (sp :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-const-nvnsamplerpool*)
+  :family command-buffer :ret :void :args ((cb :addr) (sp :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-const-nvnsamplerpool*) :weak t
   (nvn-cmd-set-sampler-pool cb sp))
 
 ;;; ---- state objects & binds ---------------------------------------------------------------------------------
 
 (defhook nvn-blend-state-set-defaults "nvnBlendStateSetDefaults"
-  :family state :ret :void :args ((s :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnblendstate*)
+  :family state :ret :void :args ((s :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnblendstate*) :weak t
   (nvn-blend-state-set-defaults s))
 (defhook nvn-blend-state-set-blend-target "nvnBlendStateSetBlendTarget"
-  :family state :ret :void :args ((s :addr) (target :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnblendstate* nvn-int)
+  :family state :ret :void :args ((s :addr) (target :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnblendstate* nvn-int) :weak t
   (nvn-blend-state-set-blend-target s (wrap 32 target)))
 (defhook nvn-blend-state-set-blend-func "nvnBlendStateSetBlendFunc"
-  :family state :ret :void :args ((s :addr) (sr :i32) (dr :i32) (sa :i32) (da :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnblendstate* nvn-nvnblendfunc nvn-nvnblendfunc nvn-nvnblendfunc nvn-nvnblendfunc)
+  :family state :ret :void :args ((s :addr) (sr :i32) (dr :i32) (sa :i32) (da :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnblendstate* nvn-nvnblendfunc nvn-nvnblendfunc nvn-nvnblendfunc nvn-nvnblendfunc) :weak t
   (nvn-blend-state-set-blend-func s (wrap 32 sr) (wrap 32 dr) (wrap 32 sa) (wrap 32 da)))
 (defhook nvn-blend-state-set-blend-equation "nvnBlendStateSetBlendEquation"
-  :family state :ret :void :args ((s :addr) (rgb :i32) (a :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnblendstate* nvn-nvnblendequation nvn-nvnblendequation)
+  :family state :ret :void :args ((s :addr) (rgb :i32) (a :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnblendstate* nvn-nvnblendequation nvn-nvnblendequation) :weak t
   (nvn-blend-state-set-blend-equation s (wrap 32 rgb) (wrap 32 a)))
 
 (defhook nvn-color-state-set-defaults "nvnColorStateSetDefaults"
-  :family state :ret :void :args ((s :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncolorstate*)
+  :family state :ret :void :args ((s :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncolorstate*) :weak t
   (nvn-color-state-set-defaults s))
 (defhook nvn-color-state-set-blend-enable "nvnColorStateSetBlendEnable"
-  :family state :ret :void :args ((s :addr) (i :i32) (on :bool)) :nvn-ret nvn-void :nvn-args (nvn-nvncolorstate* nvn-int nvn-nvnboolean)
+  :family state :ret :void :args ((s :addr) (i :i32) (on :bool)) :nvn-ret nvn-void :nvn-args (nvn-nvncolorstate* nvn-int nvn-nvnboolean) :weak t
   (nvn-color-state-set-blend-enable s (wrap 32 i) (wrap 32 on)))
 (defhook nvn-color-state-set-logic-op "nvnColorStateSetLogicOp"
-  :family state :ret :void :args ((s :addr) (op :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvncolorstate* nvn-nvnlogicop)
+  :family state :ret :void :args ((s :addr) (op :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvncolorstate* nvn-nvnlogicop) :weak t
   (nvn-color-state-set-logic-op s (wrap 32 op)))
 (defhook nvn-color-state-set-alpha-test "nvnColorStateSetAlphaTest"
-  :family state :ret :void :args ((s :addr) (fn :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvncolorstate* nvn-nvnalphafunc)
+  :family state :ret :void :args ((s :addr) (fn :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvncolorstate* nvn-nvnalphafunc) :weak t
   (nvn-color-state-set-alpha-test s (wrap 32 fn)))
 
 (defhook nvn-channel-mask-state-set-defaults "nvnChannelMaskStateSetDefaults"
-  :family state :ret :void :args ((s :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnchannelmaskstate*)
+  :family state :ret :void :args ((s :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnchannelmaskstate*) :weak t
   (nvn-channel-mask-state-set-defaults s))
 (defhook nvn-channel-mask-state-set-channel-mask "nvnChannelMaskStateSetChannelMask"
-  :family state :ret :void :args ((s :addr) (i :i32) (r :bool) (g :bool) (b :bool) (a :bool)) :nvn-ret nvn-void :nvn-args (nvn-nvnchannelmaskstate* nvn-int nvn-nvnboolean nvn-nvnboolean nvn-nvnboolean nvn-nvnboolean)
+  :family state :ret :void :args ((s :addr) (i :i32) (r :bool) (g :bool) (b :bool) (a :bool)) :nvn-ret nvn-void :nvn-args (nvn-nvnchannelmaskstate* nvn-int nvn-nvnboolean nvn-nvnboolean nvn-nvnboolean nvn-nvnboolean) :weak t
   (nvn-channel-mask-state-set-channel-mask s (wrap 32 i) (wrap 32 r) (wrap 32 g) (wrap 32 b) (wrap 32 a)))
 
 (defhook nvn-depth-stencil-state-set-defaults "nvnDepthStencilStateSetDefaults"
-  :family state :ret :void :args ((s :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvndepthstencilstate*)
+  :family state :ret :void :args ((s :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvndepthstencilstate*) :weak t
   (nvn-depth-stencil-state-set-defaults s))
 (defhook nvn-depth-stencil-state-set-depth-test-enable "nvnDepthStencilStateSetDepthTestEnable"
-  :family state :ret :void :args ((s :addr) (on :bool)) :nvn-ret nvn-void :nvn-args (nvn-nvndepthstencilstate* nvn-nvnboolean)
+  :family state :ret :void :args ((s :addr) (on :bool)) :nvn-ret nvn-void :nvn-args (nvn-nvndepthstencilstate* nvn-nvnboolean) :weak t
   (nvn-depth-stencil-state-set-depth-test-enable s (wrap 32 on)))
 (defhook nvn-depth-stencil-state-set-depth-write-enable "nvnDepthStencilStateSetDepthWriteEnable"
-  :family state :ret :void :args ((s :addr) (on :bool)) :nvn-ret nvn-void :nvn-args (nvn-nvndepthstencilstate* nvn-nvnboolean)
+  :family state :ret :void :args ((s :addr) (on :bool)) :nvn-ret nvn-void :nvn-args (nvn-nvndepthstencilstate* nvn-nvnboolean) :weak t
   (nvn-depth-stencil-state-set-depth-write-enable s (wrap 32 on)))
 (defhook nvn-depth-stencil-state-set-depth-func "nvnDepthStencilStateSetDepthFunc"
-  :family state :ret :void :args ((s :addr) (fn :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvndepthstencilstate* nvn-nvndepthfunc)
+  :family state :ret :void :args ((s :addr) (fn :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvndepthstencilstate* nvn-nvndepthfunc) :weak t
   (nvn-depth-stencil-state-set-depth-func s (wrap 32 fn)))
 (defhook nvn-depth-stencil-state-set-stencil-test-enable "nvnDepthStencilStateSetStencilTestEnable"
-  :family state :ret :void :args ((s :addr) (on :bool)) :nvn-ret nvn-void :nvn-args (nvn-nvndepthstencilstate* nvn-nvnboolean)
+  :family state :ret :void :args ((s :addr) (on :bool)) :nvn-ret nvn-void :nvn-args (nvn-nvndepthstencilstate* nvn-nvnboolean) :weak t
   (nvn-depth-stencil-state-set-stencil-test-enable s (wrap 32 on)))
 (defhook nvn-depth-stencil-state-set-stencil-func "nvnDepthStencilStateSetStencilFunc"
-  :family state :ret :void :args ((s :addr) (face :i32) (fn :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvndepthstencilstate* nvn-nvnface nvn-nvnstencilfunc)
+  :family state :ret :void :args ((s :addr) (face :i32) (fn :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvndepthstencilstate* nvn-nvnface nvn-nvnstencilfunc) :weak t
   (nvn-depth-stencil-state-set-stencil-func s (wrap 32 face) (wrap 32 fn)))
 (defhook nvn-depth-stencil-state-set-stencil-op "nvnDepthStencilStateSetStencilOp"
-  :family state :ret :void :args ((s :addr) (face :i32) (f :i32) (zf :i32) (zp :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvndepthstencilstate* nvn-nvnface nvn-nvnstencilop nvn-nvnstencilop nvn-nvnstencilop)
+  :family state :ret :void :args ((s :addr) (face :i32) (f :i32) (zf :i32) (zp :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvndepthstencilstate* nvn-nvnface nvn-nvnstencilop nvn-nvnstencilop nvn-nvnstencilop) :weak t
   (nvn-depth-stencil-state-set-stencil-op s (wrap 32 face) (wrap 32 f) (wrap 32 zf) (wrap 32 zp)))
 
 (defhook nvn-polygon-state-set-defaults "nvnPolygonStateSetDefaults"
-  :family state :ret :void :args ((s :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnpolygonstate*)
+  :family state :ret :void :args ((s :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnpolygonstate*) :weak t
   (nvn-polygon-state-set-defaults s))
 (defhook nvn-polygon-state-set-cull-face "nvnPolygonStateSetCullFace"
-  :family state :ret :void :args ((s :addr) (face :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnpolygonstate* nvn-nvnface)
+  :family state :ret :void :args ((s :addr) (face :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnpolygonstate* nvn-nvnface) :weak t
   (nvn-polygon-state-set-cull-face s (wrap 32 face)))
 (defhook nvn-polygon-state-set-front-face "nvnPolygonStateSetFrontFace"
-  :family state :ret :void :args ((s :addr) (face :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnpolygonstate* nvn-nvnfrontface)
+  :family state :ret :void :args ((s :addr) (face :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnpolygonstate* nvn-nvnfrontface) :weak t
   (nvn-polygon-state-set-front-face s (wrap 32 face)))
 (defhook nvn-polygon-state-set-polygon-mode "nvnPolygonStateSetPolygonMode"
-  :family state :ret :void :args ((s :addr) (mode :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnpolygonstate* nvn-nvnpolygonmode)
+  :family state :ret :void :args ((s :addr) (mode :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnpolygonstate* nvn-nvnpolygonmode) :weak t
   (nvn-polygon-state-set-polygon-mode s (wrap 32 mode)))
 (defhook nvn-polygon-state-set-polygon-offset-enables "nvnPolygonStateSetPolygonOffsetEnables"
-  :family state :ret :void :args ((s :addr) (en :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnpolygonstate* nvn-int)
+  :family state :ret :void :args ((s :addr) (en :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnpolygonstate* nvn-int) :weak t
   (nvn-polygon-state-set-polygon-offset-enables s (wrap 32 en)))
 
 (defhook nvn-multisample-state-set-defaults "nvnMultisampleStateSetDefaults"
-  :family state :ret :void :args ((s :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnmultisamplestate*)
+  :family state :ret :void :args ((s :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnmultisamplestate*) :weak t
   (nvn-multisample-state-set-defaults s))
 (defhook nvn-multisample-state-set-multisample-enable "nvnMultisampleStateSetMultisampleEnable"
-  :family state :ret :void :args ((s :addr) (on :bool)) :nvn-ret nvn-void :nvn-args (nvn-nvnmultisamplestate* nvn-nvnboolean)
+  :family state :ret :void :args ((s :addr) (on :bool)) :nvn-ret nvn-void :nvn-args (nvn-nvnmultisamplestate* nvn-nvnboolean) :weak t
   (nvn-multisample-state-set-multisample-enable s (wrap 32 on)))
 (defhook nvn-multisample-state-set-samples "nvnMultisampleStateSetSamples"
-  :family state :ret :void :args ((s :addr) (n :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnmultisamplestate* nvn-int)
+  :family state :ret :void :args ((s :addr) (n :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnmultisamplestate* nvn-int) :weak t
   (nvn-multisample-state-set-samples s (wrap 32 n)))
 (defhook nvn-multisample-state-set-alpha-to-coverage-enable "nvnMultisampleStateSetAlphaToCoverageEnable"
-  :family state :ret :void :args ((s :addr) (on :bool)) :nvn-ret nvn-void :nvn-args (nvn-nvnmultisamplestate* nvn-nvnboolean)
+  :family state :ret :void :args ((s :addr) (on :bool)) :nvn-ret nvn-void :nvn-args (nvn-nvnmultisamplestate* nvn-nvnboolean) :weak t
   (nvn-multisample-state-set-alpha-to-coverage-enable s (wrap 32 on)))
 
 (defhook nvn-vertex-attrib-state-set-defaults "nvnVertexAttribStateSetDefaults"
-  :family state :ret :void :args ((s :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnvertexattribstate*)
+  :family state :ret :void :args ((s :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnvertexattribstate*) :weak t
   (nvn-vertex-attrib-state-set-defaults s))
 (defhook nvn-vertex-attrib-state-set-format "nvnVertexAttribStateSetFormat"
-  :family state :ret :void :args ((s :addr) (fmt :i32) (off :isize)) :nvn-ret nvn-void :nvn-args (nvn-nvnvertexattribstate* nvn-nvnformat nvn-ptrdiff_t)
+  :family state :ret :void :args ((s :addr) (fmt :i32) (off :isize)) :nvn-ret nvn-void :nvn-args (nvn-nvnvertexattribstate* nvn-nvnformat nvn-ptrdiff_t) :weak t
   (nvn-vertex-attrib-state-set-format s (wrap 32 fmt) (wrap 32 off)))
 (defhook nvn-vertex-attrib-state-set-stream-index "nvnVertexAttribStateSetStreamIndex"
-  :family state :ret :void :args ((s :addr) (i :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnvertexattribstate* nvn-int)
+  :family state :ret :void :args ((s :addr) (i :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnvertexattribstate* nvn-int) :weak t
   (nvn-vertex-attrib-state-set-stream-index s (wrap 32 i)))
 
 (defhook nvn-vertex-stream-state-set-defaults "nvnVertexStreamStateSetDefaults"
-  :family state :ret :void :args ((s :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnvertexstreamstate*)
+  :family state :ret :void :args ((s :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnvertexstreamstate*) :weak t
   (nvn-vertex-stream-state-set-defaults s))
 (defhook nvn-vertex-stream-state-set-stride "nvnVertexStreamStateSetStride"
-  :family state :ret :void :args ((s :addr) (stride :isize)) :nvn-ret nvn-void :nvn-args (nvn-nvnvertexstreamstate* nvn-ptrdiff_t)
+  :family state :ret :void :args ((s :addr) (stride :isize)) :nvn-ret nvn-void :nvn-args (nvn-nvnvertexstreamstate* nvn-ptrdiff_t) :weak t
   (nvn-vertex-stream-state-set-stride s (wrap 32 stride)))
 (defhook nvn-vertex-stream-state-set-divisor "nvnVertexStreamStateSetDivisor"
-  :family state :ret :void :args ((s :addr) (div :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnvertexstreamstate* nvn-int)
+  :family state :ret :void :args ((s :addr) (div :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvnvertexstreamstate* nvn-int) :weak t
   (nvn-vertex-stream-state-set-divisor s (wrap 32 div)))
 
 (defhook nvn-command-buffer-bind-blend-state "nvnCommandBufferBindBlendState"
@@ -502,7 +502,7 @@
   :family command-buffer :ret :void :args ((cb :addr) (on :bool)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-nvnboolean) :weak t
   (nvn-cmd-set-rasterizer-discard cb (wrap 32 on)))
 (defhook nvn-command-buffer-set-render-targets "nvnCommandBufferSetRenderTargets"
-  :family command-buffer :ret :void :args ((cb :addr) (n :i32) (colors :addr) (views :addr) (depth :addr) (dview :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-int nvn-const-nvntexture*const* nvn-const-nvntextureview*const* nvn-const-nvntexture* nvn-const-nvntextureview*)
+  :family command-buffer :ret :void :args ((cb :addr) (n :i32) (colors :addr) (views :addr) (depth :addr) (dview :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-int nvn-const-nvntexture*const* nvn-const-nvntextureview*const* nvn-const-nvntexture* nvn-const-nvntextureview*) :weak t
   (nvn-cmd-set-render-targets cb (wrap 32 n) colors views depth dview))
 
 ;;; ---- programs, draws, clears, compute, copies --------------------------------------------------------------
@@ -538,10 +538,10 @@
   (nvn-cmd-draw-elements-instanced cb (wrap 32 prim) (wrap 32 ty) (wrap 32 count) ib
                                    (wrap 32 base-v) (wrap 32 base-inst) (wrap 32 insts)))
 (defhook nvn-command-buffer-clear-color "nvnCommandBufferClearColor"
-  :family command-buffer :ret :void :args ((cb :addr) (idx :i32) (rgba :addr) (mask :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-int nvn-const-float* nvn-int)
+  :family command-buffer :ret :void :args ((cb :addr) (idx :i32) (rgba :addr) (mask :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-int nvn-const-float* nvn-int) :weak t
   (nvn-cmd-clear-color cb (wrap 32 idx) rgba (wrap 32 mask)))
 (defhook nvn-command-buffer-clear-depth-stencil "nvnCommandBufferClearDepthStencil"
-  :family command-buffer :ret :void :args ((cb :addr) (depth :f32) (dmask :bool) (stencil :i32) (smask :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-float nvn-nvnboolean nvn-int nvn-int)
+  :family command-buffer :ret :void :args ((cb :addr) (depth :f32) (dmask :bool) (stencil :i32) (smask :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-float nvn-nvnboolean nvn-int nvn-int) :weak t
   (nvn-cmd-clear-depth-stencil cb depth (wrap 32 dmask) (wrap 32 stencil) (wrap 32 smask)))
 (defhook nvn-command-buffer-dispatch-compute "nvnCommandBufferDispatchCompute"
   :family command-buffer :ret :void :args ((cb :addr) (x :i32) (y :i32) (z :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvncommandbuffer* nvn-int nvn-int nvn-int)

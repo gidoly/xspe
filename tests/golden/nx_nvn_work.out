@@ -31,4 +31,6 @@ ok tfb begin writes stride and zeroes counters: (16 0 0 0 0 1)
 ok tfb resume restores counters and enables output: (1 96 32 64 128)
 ok tfb end disables output and draw writes vertex count: (0 0 6)
 ok tfb draw no-op when bytes < stride: 99
+ok weak cmdbuf/state/debug hooks declared :weak t: T
+ok strong hooks remain :weak nil: T
 [exit 0]

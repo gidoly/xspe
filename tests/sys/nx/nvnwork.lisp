@@ -565,6 +565,43 @@
   (nvn-queue-finish q)
   (t-check "tfb draw no-op when bytes < stride"
            (mx-r3d ch (mxr :3d draw-vertex-array)) 99)
+  (let ((weak-p (lambda (sym)
+                  (let ((d (assoc sym os.horizon.nn::*hook-decls* :test #'string=)))
+                    (and d (getf (second d) :weak))))))
+    (t-check "weak cmdbuf/state/debug hooks declared :weak t"
+             (every weak-p
+                    '("nvnCommandBufferInsertDebugMarker"
+                      "nvnCommandBufferPushDebugGroupDynamic"
+                      "nvnDeviceSetDebugLabel"
+                      "nvnCommandBufferBindTexturesDeferred"
+                      "nvnCommandBufferBindUniformBuffersDeferred"
+                      "nvnCommandBufferSetRenderTargets"
+                      "nvnCommandBufferClearColor"
+                      "nvnCommandBufferClearDepthStencil"
+                      "nvnCommandBufferCallCommands"
+                      "nvnCommandBufferSetTexturePool"
+                      "nvnCommandBufferSetSamplerPool"
+                      "nvnMemoryPoolGetBufferAddress"
+                      "nvnBufferGetAddress"
+                      "nvnBlendStateSetDefaults"
+                      "nvnVertexStreamStateSetDivisor"
+                      "nvnCommandBufferClearColori"
+                      "nvnCommandBufferClearColorui"
+                      "nvnCommandBufferDrawArraysIndirect"
+                      "nvnCommandBufferDrawElementsIndirect"
+                      "nvnCommandBufferMultiDrawArraysIndirectCount"
+                      "nvnCommandBufferMultiDrawElementsIndirectCount"))
+             t)
+    (t-check "strong hooks remain :weak nil"
+             (notany weak-p
+                     '("nvnDeviceGenerateDebugDomainId"
+                       "nvnCommandBufferBindProgram"
+                       "nvnCommandBufferEndRecording"
+                       "nvnCommandBufferDispatchCompute"
+                       "nvnCommandBufferDispatchComputeIndirect"
+                       "nvnCommandBufferPushGraphicsConstants"
+                       "nvnCommandBufferPushComputeConstants"))
+             t))
   (nvn-cmd-finalize cb)
   (nvn-queue-finalize q)
   (nvn-device-finalize dev))
