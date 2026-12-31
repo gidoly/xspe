@@ -631,6 +631,9 @@
 (defhost host-dx12p-wb-to-wmem ((wb-off u32) (ea u64) (bytes u32)) nil
   (dx12p-trace "wb-to-wmem" wb-off ea bytes)
   nil)
+(defhost host-dx12p-wb-mapped-to-wmem ((wb-off u32) (ea u64) (bytes u32)) nil
+  (dx12p-trace "wb-mapped-to-wmem" wb-off ea bytes)
+  nil)
 
 (defhost host-dx12p-nvdec-publish ((luma-ea u64) (luma-lim u32) (chroma-ea u64) (chroma-lim u32)
                                    (y-pitch u32) (uv-pitch u32) (bh u32) (ch u32)
@@ -732,12 +735,26 @@
   (dx12p-trace "wait-last")
   nil)
 
+(defparameter *ref-dx12-timeline* 0)
+(declaim (type u64 *ref-dx12-timeline*))
+
+(defhost host-dx12p-timeline-submitted () u64
+  *ref-dx12-timeline*)
+
+(defhost host-dx12p-timeline-completed () u64
+  *ref-dx12-timeline*)
+
+(defhost host-dx12p-wait-timeline ((ticket u64)) nil
+  (dx12p-trace "wait-timeline" ticket)
+  nil)
+
 (defhost host-dx12p-flush () nil
   (dx12p-trace "flush")
   (when (/= *present-dx12-cmd* 0)
     (setq *present-dx12-cmd* 0
           *present-dx12-slot* (mod (+ *present-dx12-slot* 1) (max 1 (host-dx12p-in-flight)))
-          *present-dx12-cmd-gen* (+ *present-dx12-cmd-gen* 1)))
+          *present-dx12-cmd-gen* (+ *present-dx12-cmd-gen* 1)
+          *ref-dx12-timeline* (+ *ref-dx12-timeline* 1)))
   nil)
 
 (defhost host-dx12p-read-image-rect ((image u32) (x u32) (y u32) (width u32) (height u32)
@@ -814,6 +831,10 @@
 
 (defhost host-dx12p-read-ssbo-at ((src-off u32) (dst-off u32) (bytes u32) (total-bytes u32)) s32
   (dx12p-trace "read-ssbo-at" src-off dst-off bytes total-bytes)
+  0)
+
+(defhost host-dx12p-read-ssbo-ring ((src-off u32) (dst-off u32) (bytes u32) (end-batch u32)) s32
+  (dx12p-trace "read-ssbo-ring" src-off dst-off bytes end-batch)
   0)
 
 (defhost host-dx12p-dump ((path string)) s32
@@ -908,7 +929,7 @@
 (define-host-setting "DX12P_TIMELINE_STATS" "1"
   "print Direct3D 12 timeline fence ticket, wait, wait-skip, and deferred-reclaim totals on close (default 0: off)")
 
-(host-does :gpu-wait host-dx12p-wait host-dx12p-wait-last host-dx12p-flush host-dx12p-frame-begin
+(host-does :gpu-wait host-dx12p-wait host-dx12p-wait-last host-dx12p-wait-timeline host-dx12p-flush host-dx12p-frame-begin
            host-dx12p-frame-prepare host-dx12p-frame-submit host-dx12p-frame-present
            host-dx12p-frame-end host-dx12p-read-image-rect host-dx12p-read-ssbo
            host-dx12p-read-ssbo-at host-dx12p-detile-dispatch-readback

@@ -172,6 +172,7 @@
       (present:host-dx12p-so-buf-free (aref *gfx-so-host-buf* i))))
   (gfx-so-reset)
   (dev.gpu.nvgpu::mx-vb-wb-alias-reset)
+  (dev.gpu.nvgpu::mx-async-cwb-reset)
   (setq dev.gpu.nvgpu:*mx-zpass-n* 0
         dev.gpu.nvgpu::*mx-dx12-cond-up-stamp* 0)
   (present:present-query-marks-reset)
@@ -187,6 +188,7 @@
   "Flush pending GPU-resident compute storage windows back to guest WMEM in one coalesced readback
    (falling back to per-window readback if the batch read fails)."
   (declare (type present:present p) (type (unsigned-byte 32) caller))
+  (dev.gpu.nvgpu::mx-async-cwb-drain-all)
   (let ((n (present:gfx-win-wb-count)))
     (declare (type (unsigned-byte 32) n))
     (when (and p (/= (present:pr-open p) 0) (> n 0))
@@ -245,11 +247,13 @@
   "Selectively flush only pending GPU-resident compute storage windows overlapping [ADDR, ADDR + BYTES)
    back to guest WMEM, leaving all non-overlapping windows GPU-resident in u1."
   (declare (type present:present p) (type (unsigned-byte 64) addr bytes) (type (unsigned-byte 32) caller))
-  (when (and p (/= (present:pr-open p) 0) (> bytes 0) (> (present:gfx-win-wb-count) 0))
-    (let ((lo (present:present-dx12-flush-win-wb-range p addr bytes caller)))
+  (dev.gpu.nvgpu::mx-async-cwb-drain-all)
+  (when (and p (/= (present:pr-open p) 0) (> bytes 0)
+             (> (present:gfx-win-wb-mark-dirty-range addr bytes) 0))
+    (let ((lo (present:present-dx12-flush-win-wb-marked p caller)))
       (declare (type (unsigned-byte 32) lo))
       (if (/= lo #xFFFFFFFF)
-          (let ((cnt (present:gfx-win-wb-extract-range addr bytes))
+          (let ((cnt (present:gfx-win-wb-extract-marked))
                 (sib-base dev.gpu.nvgpu::*mx-gpuown-cwb-sib-top*))
             (declare (type (unsigned-byte 32) cnt sib-base))
             (setq *mx-dx12-flushing-comp-wb* 1)
@@ -279,6 +283,7 @@
   "Selectively flush only non-GPU-resident pending DX12 compute storage windows (plus any older overlapping
    windows) back to guest WMEM on semaphore release, leaving disjoint GPU-resident windows in u1."
   (declare (type present:present p) (type (unsigned-byte 32) caller))
+  (dev.gpu.nvgpu::mx-async-cwb-drain-all)
   (let ((n (present:gfx-win-wb-count)))
     (declare (type (unsigned-byte 32) n))
     (when (and p (/= (present:pr-open p) 0) (> n 0))
@@ -290,6 +295,8 @@
                 (ws (the (unsigned-byte 64) (present:gfx-win-wb-size i))))
             (declare (type (unsigned-byte 64) wa ws))
             (when (and (= (dev.gpu.nvgpu:mx-gpu-resident-span-p wa ws) 0)
+                       (or (= (present:gfx-win-wb-flushed-gen i) 0)
+                           (< (present:gfx-win-wb-flushed-gen i) (present:gfx-win-wb-entry-gen i)))
                        (= (dev.gpu.nvgpu::mx-gpuown-cwb-try-arm wa ws) 0))
               (present:gfx-win-wb-mark-set i)
               (setq marked (+ marked 1)))))
@@ -703,6 +710,7 @@
 (defun mx-dx12-sync-targets (p gva bytes &optional (force 1))
   "write back dirty render targets overlapping [GVA, GVA + BYTES) (all if BYTES = 0); batches fitting color targets via dev.gpu.nvgpu::mx-sync-targets-batched"
   (declare (type present:present p) (type (unsigned-byte 64) gva bytes) (type (unsigned-byte 8) force))
+  (dev.gpu.nvgpu::mx-async-cwb-drain-all)
   (dev.gpu.nvgpu::mx-sync-targets-batched p gva bytes force rc slot gva-s span
     (let* ((fmt (aref (present:rtc-guest-fmt rc) slot))
            (bpp (present:present-dx12gfx-color-bytes fmt))
@@ -736,7 +744,7 @@
     (cond
       ((and (/= dev.gpu.nvgpu::*mx-gpuown-cwb-batch-drain* 0) (> (present:gfx-win-wb-count) 0))
        (mx-dx12-flush-comp-wb present:*present* 11))
-      ((and (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
+      ((and (> bytes 0) (= (present:gfx-win-wb-dirty-overlaps-p gva bytes) 1))
        (mx-dx12-flush-comp-wb-range present:*present* gva bytes 11))))
   (mx-dx12-sync-rt-before-read gva bytes)
   nil)
@@ -744,6 +752,7 @@
   "Coalesce non-resident DX12 compute writebacks and disjoint eligible dirty non-resident color RTs into ONE
    present-flush + wait when both are pending, preserving chronological order on overlap and wb_size bounds."
   (declare (type present:present p) (type (unsigned-byte 32) caller))
+  (dev.gpu.nvgpu::mx-async-cwb-drain-all)
   (dev.gpu.nvgpu::mx-flush-comp-wb-and-rts-body p
     :enqueue-win-wb present:present-dx12-enqueue-win-wb-marked
     :fallback-comp-wb (mx-dx12-flush-comp-wb p present:+pconc-wait-site-comp-wb+)
@@ -783,7 +792,10 @@
   (declare (type (unsigned-byte 64) gva bytes))
   (when (and (= *mx-dx12-flushing-comp-wb* 0)
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
-    (mx-dx12-flush-comp-wb-range present:*present* gva bytes 13))
+    (when (= (present:gfx-win-wb-dirty-overlaps-p gva bytes) 1)
+      (mx-dx12-flush-comp-wb-range present:*present* gva bytes 13))
+    (when (> (present:gfx-win-wb-prune-clean-range gva bytes) 0)
+      (dev.gpu.nvgpu::mx-gpuown-cwb-release-pruned-range gva bytes)))
   (gfx-so-invalidate-range gva bytes)
   (present:present-invalidate-targets gva bytes))
 (defun mx-dx12-target-at (address) (declare (type (unsigned-byte 64) address)) (present:rtcache-at address))
@@ -2405,6 +2417,7 @@
    partial overlap) before LOAD_CONSTANT_BUFFER / mx-3d-cb-burst compares or writes [GVA, GVA + BYTES)
    -> 1 if any overlap was cleared, else 0."
   (declare (type (unsigned-byte 64) gva bytes))
+  (mx-async-cwb-drain-range gva bytes)
   (mx-sem-shadow-invalidate-range gva bytes)
   (when (and (= mxdx12::*mx-dx12-flushing-comp-wb* 0)
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
@@ -2412,11 +2425,13 @@
       (declare (type (unsigned-byte 32) pruned))
       (when (> pruned 0)
         (mx-gpuown-cwb-release-pruned-range gva bytes))
-      (mx-gpuown-prepare-writeback #xFFFFFFFF gva bytes)
-      (when (= (present:gfx-win-wb-overlaps-p gva bytes) 1)
+      (when (= (present:gfx-win-wb-dirty-overlaps-p gva bytes) 1)
+        (mx-gpuown-prepare-writeback #xFFFFFFFF gva bytes)
         (mxdx12::mx-dx12-flush-comp-wb-range present:*present* gva bytes 15)
-        (when (= (present:gfx-win-wb-overlaps-p gva bytes) 1)
-          (mxdx12::mx-dx12-flush-comp-wb present:*present* 15))))
+        (when (= (present:gfx-win-wb-dirty-overlaps-p gva bytes) 1)
+          (mxdx12::mx-dx12-flush-comp-wb present:*present* 15)))
+      (when (> (present:gfx-win-wb-prune-clean-range gva bytes) 0)
+        (mx-gpuown-cwb-release-pruned-range gva bytes)))
     (return-from mx-before-cb-write 1))
   0)
 
@@ -2424,6 +2439,8 @@
   "Prune completely covered gfx-win-wb ranges before a CPU semaphore overwrite on DX12,
    releasing armed gpuown CWB guards and only reading back remaining partial overlaps or dirty RTs."
   (declare (type (unsigned-byte 64) gva bytes))
+  (when (= *mx-async-cwb-pub-sem* 0)
+    (mx-async-cwb-drain-range gva bytes))
   (mx-sem-shadow-invalidate-range gva bytes)
   (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p gva bytes) 0))
     (mx-zpass-flush))
@@ -2434,21 +2451,31 @@
       (declare (type (unsigned-byte 32) pruned))
       (when (> pruned 0)
         (mx-gpuown-cwb-release-pruned-range gva bytes))
-      (mx-gpuown-prepare-writeback #xFFFFFFFF gva bytes)
-      (when (= (present:gfx-win-wb-overlaps-p gva bytes) 1)
+      (when (= (present:gfx-win-wb-dirty-overlaps-p gva bytes) 1)
+        (mx-gpuown-prepare-writeback #xFFFFFFFF gva bytes)
         (mxdx12::mx-dx12-flush-comp-wb-range present:*present* gva bytes 15)
-        (when (= (present:gfx-win-wb-overlaps-p gva bytes) 1)
-          (mxdx12::mx-dx12-flush-comp-wb present:*present* 15)))))
+        (when (= (present:gfx-win-wb-dirty-overlaps-p gva bytes) 1)
+          (mxdx12::mx-dx12-flush-comp-wb present:*present* 15)))
+      (when (> (present:gfx-win-wb-prune-clean-range gva bytes) 0)
+        (mx-gpuown-cwb-release-pruned-range gva bytes))))
   (when (and (> bytes 0) (/= (core:rtcache-dirty-overlaps-p gva bytes) 0))
     (mxdx12:mx-dx12-before-read gva bytes))
   nil)
 
-(defun mx-wrote (gva bytes)
-  (declare (type (unsigned-byte 64) gva bytes))
+(defun mx-wrote (gva bytes &optional (pre 0))
+  (declare (type (unsigned-byte 64) gva bytes) (type (unsigned-byte 8) pre))
+  (when (= pre 1)
+    (mx-async-cwb-before-write gva bytes)
+    (return-from mx-wrote nil))
+  (when (= *mx-async-cwb-pub-sem* 0)
+    (mx-async-cwb-drain-range gva bytes))
   (mx-sem-shadow-invalidate-range gva bytes)
   (when (and (= mxdx12::*mx-dx12-flushing-comp-wb* 0)
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
-    (mxdx12::mx-dx12-flush-comp-wb-range present:*present* gva bytes 13))
+    (when (= (present:gfx-win-wb-dirty-overlaps-p gva bytes) 1)
+      (mxdx12::mx-dx12-flush-comp-wb-range present:*present* gva bytes 13))
+    (when (> (present:gfx-win-wb-prune-clean-range gva bytes) 0)
+      (mx-gpuown-cwb-release-pruned-range gva bytes)))
   (when (/= (mx-tic-tsc-pool-overlaps-p gva bytes) 0)
     (mx-tex-units-forget 0))
   (present:texcache-wrote gva bytes)
@@ -2495,13 +2522,15 @@
   nil)
 (defun mx-before-read (gva bytes)
   (declare (type (unsigned-byte 64) gva bytes))
+  (mx-async-cwb-drain-range gva bytes)
   (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p gva bytes) 0))
     (mx-zpass-flush))
   (mx-i2m-flush-all)
   (mxdx12:mx-dx12-before-read gva bytes) nil)
 (define-mx-try-gpu-blit)
 (defun mx-flush-targets-needed-p ()
-  (or (/= *mx-i2m-pending* 0)
+  (or (> (mx-async-cwb-pending-count) 0)
+      (/= *mx-i2m-pending* 0)
       (> (present:gfx-win-wb-count) 0)
       (/= (present:rtcache-dirty-p) 0)
       (> *mx-zpass-n* 0)))
@@ -2512,6 +2541,7 @@
   (present:present-dx12gfx-bump-sync)
   nil)
 (defun mx-flush-targets ()
+  (mx-async-cwb-drain-all)
   (mx-i2m-flush-all)
   (present:present-dx12gfx-bump-sync)
   (mx-bump-tex-barrier-gen)
@@ -2530,6 +2560,7 @@
           (mx-zpass-flush))))
   nil)
 (defun mx-flush-all-targets ()
+  (mx-async-cwb-drain-all)
   (mx-i2m-flush-all)
   (present:present-dx12gfx-bump-sync)
   (mx-bump-tex-barrier-gen)
@@ -2615,6 +2646,7 @@
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height flip-v) (ignorable width height))
   (core:gpuown-advance-present core:*gpuown*)
   (mx-gpuown-on-present)
+  (mx-async-cwb-poll)
   (present:present-dx12gfx-bump-sync)
   (present:present-dx12gfx-show gva present:*dx12gfx* flip-v))
 
@@ -2854,6 +2886,17 @@
               *mx-dma-gpu-bl-copies* (+ *mx-dma-gpu-bl-copies* 1))
         t))))
 
+(define-mx-async-cwb-backend
+  :enqueue-fn present:present-dx12-enqueue-win-wb-marked
+  :after-flush-form nil
+  :timeline-submitted-fn present:present-dx12-timeline-submitted
+  :timeline-completed-fn present:present-dx12-timeline-completed
+  :wait-timeline-fn present:present-dx12-wait-timeline
+  :wb-cap-form (present:host-dx12p-writeback-size)
+  :wb-to-wmem-fn present:host-dx12p-wb-mapped-to-wmem
+  :flushing-var mxdx12::*mx-dx12-flushing-comp-wb*
+  :valid-va-fn mxdx12::mx-dx12-valid-va-p)
+
 (defun mx-try-gpu-semaphore (a lo hi four-words)
   "Async GPU completion semaphore & timestamp release on DX12 via present-write-gpu-semaphore -> 1/0."
   (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) lo hi four-words))
@@ -2875,6 +2918,8 @@
             (progn
               (mx-gpuown-cwb-snap-rollback)
               (mx-gpuown-prepare-writeback #xFFFFFFFF a (the (unsigned-byte 64) bytes)))))))
+  (when (/= (mx-async-cwb-try-defer-sem a lo hi four-words *maxwell-ticks*) 0)
+    (return-from mx-try-gpu-semaphore 1))
   0)
 
 (defun mx-dx12-dma-post-write (dst dst-bytes32 dst-goff)
@@ -2887,6 +2932,7 @@
     (declare (type (unsigned-byte 64) dst-span))
     (mx-sem-shadow-invalidate-range dst dst-span)
     (present:gfx-win-wb-write-gen-bump)
+    (present:gfx-win-wb-touch-range dst dst-span)
     (present:present-tmemo-invalidate)
     (when (/= (mx-tic-tsc-pool-overlaps-p dst dst-span) 0)
       (mx-tex-units-forget 0))

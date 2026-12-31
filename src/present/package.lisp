@@ -28,10 +28,13 @@
     #:gfx-win-wb-span #:gfx-win-wb-span-range #:gfx-win-wb-extract-range
     #:gfx-win-wb-mark-clear #:gfx-win-wb-mark-set #:gfx-win-wb-close-marks #:gfx-win-wb-extract-marked
     #:gfx-win-wb-pack-off #:gfx-win-wb-set-pack-off #:gfx-win-wb-mark-p #:gfx-win-wb-marked-overlaps-p
+    #:gfx-win-wb-entry-gen #:gfx-win-wb-flushed-gen #:gfx-win-wb-set-flushed-gen #:gfx-win-wb-touch-range
+    #:gfx-win-wb-dirty-overlaps-p #:gfx-win-wb-mark-dirty-range #:gfx-win-wb-prune-clean-range
     #:gfx-win-wb-live-bytes #:gfx-win-wb-live-bytes-range
     #:gfx-win-sel-addr #:gfx-win-sel-size #:gfx-win-sel-off
     #:gfx-win-wb-overlaps-p #:gfx-win-wb-stats-reset #:gfx-win-wb-note-dispatch #:gfx-win-wb-stats
     #:present-vk-flush-win-wb #:present-vk-flush-win-wb-range #:present-vk-flush-win-wb-marked #:present-vk-enqueue-win-wb-marked #:present-before-flush #:*present-ssbo-staging*
+    #:present-vk-timeline-submitted #:present-vk-timeline-completed #:present-vk-wait-timeline
     #:gfx-win-wb-note-direct-bind #:gfx-win-wb-direct-stats #:gfx-paged-wb-wmem
     #:*gfx-rt-mip-offs* #:gfx-rt-mip-offs-reset #:gfx-rt-mip-offs-set #:gfx-rt-mip-offs-get #:gfx-rt-mip-offs-count
     #:define-present-skip #:present-valid-viewport-p #:present-set-sampler

@@ -156,6 +156,7 @@
           (let ((dst-addr (logior (ash (logand hi #xFF) 32) lo))
                 (span (max size (* (the (unsigned-byte 64) pitch) (the (unsigned-byte 64) lines)))))
             (declare (type (unsigned-byte 64) dst-addr span))
+            (mx-async-cwb-before-write dst-addr span)
             (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p dst-addr span) 0))
               (mx-zpass-flush))
             (setf (aref *mx-i2m-addr* ch) dst-addr (aref *mx-i2m-len* ch) len

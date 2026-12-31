@@ -154,6 +154,7 @@
   (dev.gpu.nvgpu::mx-gpu-resident-reset)
   (dev.gpu.nvgpu:mx-pool-range-reset)
   (dev.gpu.nvgpu::mx-bloom-reset)
+  (dev.gpu.nvgpu::mx-async-cwb-reset)
   (dotimes (i 128) (setf (aref dev.gpu.nvgpu:*mx-3d-dirty* i) #xFFFF))
   (setq dev.gpu.nvgpu::*mx-3d-last-ch* #xFFFFFFFF
         dev.gpu.nvgpu:*mx-3d-dyn-dirty* 63
@@ -447,6 +448,11 @@
           ;; what waits of this address space sees its tables as they are now
           (when (/= *gpuchan-stale* 0) (gpuchan-load-as *gpuchan-as*))
           (maxwell-run us))))
+    ;; a semaphore and the sync points after it may wait for the graphics chip (MX-ASYNC-CWB-TRY-DEFER-SYNCPT). They are
+    ;; this batch's: none is left to a later one, else the host's speed would say which
+    (loop while (> (dev.gpu.nvgpu:mx-async-cwb-pending-count) 0)
+          do (dev.gpu.nvgpu:mx-async-cwb-drain-all)
+             (when (/= *mx-njobs* 0) (maxwell-run us)))
     (dotimes (i +host1x-syncpts+) (setf (aref *gpuchan-ends* (+ at i)) (aref *gpuchan-did* i)))
     (setf (aref *gpuchan-more* slot) (if (or (/= *mx-njobs* 0) (/= *gpuchan-retry* 0)) 1 0)))
   nil)

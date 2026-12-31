@@ -87,6 +87,7 @@
   (declare (ignore p))
   nil)
 
+(defmacro +gfx-win-wb-cap+ () 32)
 (declaim (type (simple-array (unsigned-byte 64) (32)) *stub-gfx-win-wb-addr*)
          (type (simple-array (unsigned-byte 32) (32)) *stub-gfx-win-wb-size*)
          (type (unsigned-byte 32) *stub-gfx-win-wb-count*))

@@ -8233,6 +8233,63 @@ void CTIL_N(host_vkp_wait_last)(void)
 		vkp_wait_slot_submit(s);
 }
 
+uint64_t CTIL_N(host_vkp_timeline_submitted)(void)
+{
+	return P.open ? P.tl.next_ticket : 0u;
+}
+
+uint64_t CTIL_N(host_vkp_timeline_completed)(void)
+{
+	uint32_t s;
+	if (!P.open)
+		return 0u;
+	if (P.has_timeline && P.timeline_sem) {
+		uint64_t done = 0;
+		if (vkGetSemaphoreCounterValue(P.dev, P.timeline_sem, &done) == VK_SUCCESS)
+			gpu_timeline_note_completed(&P.tl, done);
+	} else {
+		for (s = 0; s < FRAMES_IN_FLIGHT; s++) {
+			if (P.submitted[s] && P.slot_submit_seq[s] == 0 && P.fence[s] &&
+			    vkGetFenceStatus(P.dev, P.fence[s]) == VK_SUCCESS)
+				gpu_timeline_note_completed(&P.tl, P.slot_ticket[s]);
+		}
+	}
+	return gpu_timeline_completed(&P.tl);
+}
+
+void CTIL_N(host_vkp_wait_timeline)(uint64_t ticket)
+{
+	uint32_t s;
+	if (!P.open || ticket == 0)
+		return;
+	if (gpu_timeline_is_done(&P.tl, ticket))
+		return;
+	for (s = 0; s < FRAMES_IN_FLIGHT; s++) {
+		if (P.slot_submit_seq[s] > 0 && P.slot_ticket[s] > 0 && P.slot_ticket[s] <= ticket)
+			vkp_wait_slot_submit(s);
+	}
+	if (P.has_timeline && P.timeline_sem) {
+		uint64_t done = 0;
+		if (vkGetSemaphoreCounterValue(P.dev, P.timeline_sem, &done) == VK_SUCCESS)
+			gpu_timeline_note_completed(&P.tl, done);
+		if (!gpu_timeline_is_done(&P.tl, ticket)) {
+			VkSemaphoreWaitInfo wi;
+			memset(&wi, 0, sizeof wi);
+			wi.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
+			wi.semaphoreCount = 1;
+			wi.pSemaphores = &P.timeline_sem;
+			wi.pValues = &ticket;
+			if (vkWaitSemaphores(P.dev, &wi, UINT64_MAX) == VK_SUCCESS)
+				gpu_timeline_note_wait(&P.tl, ticket);
+		}
+	} else {
+		for (s = 0; s < FRAMES_IN_FLIGHT; s++) {
+			if (P.submitted[s] && P.slot_ticket[s] > 0 && P.slot_ticket[s] <= ticket)
+				vkp_retire_submitted_slot(s);
+		}
+	}
+}
+
 /* BYTES of the write-back buffer at OFFSET into guest memory at EA, every SWAP bytes reversed */
 void CTIL_N(host_vkp_get_guest)(uint32_t ea, uint32_t offset, uint32_t bytes, uint32_t swap)
 {

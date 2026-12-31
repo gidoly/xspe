@@ -1708,9 +1708,13 @@
                        (rs (aref *present-vk-ssbo-rec-size* r))
                        (ro (aref *present-vk-ssbo-rec-off* r)))
                   (declare (type u32 r) (type u64 ra) (type u32 rs ro))
-                  (unless (= (gfx-win-wb-locate ra rs) ro)
-                    (gfx-win-wb-prune-covered ra rs)
-                    (gfx-win-wb-record ra rs ro))
+                  (if (= (gfx-win-wb-locate ra rs) ro)
+                      (progn
+                        (gfx-win-wb-write-gen-bump)
+                        (gfx-win-wb-touch-range ra (the u64 rs)))
+                      (progn
+                        (gfx-win-wb-prune-covered ra rs)
+                        (gfx-win-wb-record ra rs ro)))
                   (present-stage-invalidate-range ra rs)
                   (present-cbuf-invalidate-range ra rs)
                   (gfx-so-invalidate-range ra (the u64 rs))

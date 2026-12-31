@@ -177,17 +177,20 @@
     #:gfx-win-wb-span #:gfx-win-wb-span-range #:gfx-win-wb-extract-range
     #:gfx-win-wb-mark-clear #:gfx-win-wb-mark-set #:gfx-win-wb-close-marks #:gfx-win-wb-extract-marked
     #:gfx-win-wb-pack-off #:gfx-win-wb-set-pack-off #:gfx-win-wb-mark-p #:gfx-win-wb-marked-overlaps-p
+    #:gfx-win-wb-entry-gen #:gfx-win-wb-flushed-gen #:gfx-win-wb-set-flushed-gen #:gfx-win-wb-touch-range
+    #:gfx-win-wb-dirty-overlaps-p #:gfx-win-wb-mark-dirty-range #:gfx-win-wb-prune-clean-range
     #:gfx-win-wb-live-bytes #:gfx-win-wb-live-bytes-range
     #:gfx-win-sel-addr #:gfx-win-sel-size #:gfx-win-sel-off
     #:gfx-win-wb-overlaps-p #:gfx-win-wb-prune-covered #:gfx-win-wb-stats-reset #:gfx-win-wb-note-dispatch #:gfx-win-wb-stats
     #:present-dx12-flush-win-wb-range #:present-dx12-flush-win-wb-marked #:present-dx12-enqueue-win-wb-marked
+    #:present-dx12-timeline-submitted #:present-dx12-timeline-completed #:present-dx12-wait-timeline
     #:gfx-win-wb-note-direct-bind #:gfx-win-wb-direct-stats #:gfx-paged-wb-wmem
     #:*gfx-rt-mip-offs* #:gfx-rt-mip-offs-reset #:gfx-rt-mip-offs-set #:gfx-rt-mip-offs-get #:gfx-rt-mip-offs-count
     #:present-align #:present-skip #:present-mix #:present-texture-sums-kib #:present-copy-gfx #:present-register-shader #:present-retire-shader
     #:present-destroy-retired #:present-drain-retired #:present-upload-slice #:present-reserve-upload #:present-bind-cbv
     #:present-upload-block #:present-end-pass #:present-emit-upload-vb #:present-dx12-image-free
     #:present-upload #:present-put8 #:present-put16 #:present-put32
-    #:present-put-wmem #:present-wb-to-wmem #:present-zero #:present-paged-put-wmem #:present-paged-get-wmem #:host-dx12p-wb-to-wmem
+    #:present-put-wmem #:present-wb-to-wmem #:present-zero #:present-paged-put-wmem #:present-paged-get-wmem #:host-dx12p-wb-to-wmem #:host-dx12p-wb-mapped-to-wmem
     #:present-upload-gpu-va #:present-shader-stage-arena
     #:present-pixel #:present-debug-errors
     ;; built-in DXIL shaders (dx12shader.lisp)

@@ -485,6 +485,19 @@
   (present-ref-trace "wait-last")
   nil)
 
+(defparameter *ref-vk-timeline* 0)
+(declaim (type u64 *ref-vk-timeline*))
+
+(defhost host-vkp-timeline-submitted () u64
+  *ref-vk-timeline*)
+
+(defhost host-vkp-timeline-completed () u64
+  *ref-vk-timeline*)
+
+(defhost host-vkp-wait-timeline ((ticket u64)) nil
+  (present-ref-trace "wait-timeline" ticket)
+  nil)
+
 ;; BYTES of the write-back buffer at OFFSET into guest memory at EA, every SWAP bytes reversed
 (defhost host-vkp-get-guest ((ea u32) (offset u32) (bytes u32) (swap u32)) nil
   (present-ref-trace "get-guest" ea offset bytes swap)
@@ -634,6 +647,7 @@
 ;; submit what the frame recorded without showing it (host-vkp-wait waits for it)
 (defhost host-vkp-flush () nil
   (present-ref-trace "flush")
+  (setq *ref-vk-timeline* (+ *ref-vk-timeline* 1))
   nil)
 
 ;; occlusion queries (SAMPLES_PASSED): begin/end inside a rendering, remaining slots, clear, read accumulated sum
@@ -857,7 +871,7 @@
 (define-host-setting "VKP_TIMELINE_STATS" "1"
   "print Vulkan timeline semaphore ticket, wait, wait-skip, and deferred-reclaim totals on close (default 0: off)")
 
-(host-does :gpu-wait host-vkp-wait host-vkp-wait-last host-vkp-flush host-vkp-frame-begin
+(host-does :gpu-wait host-vkp-wait host-vkp-wait-last host-vkp-wait-timeline host-vkp-flush host-vkp-frame-begin
            host-vkp-frame-end host-vkp-read-image host-vkp-read-image-aspect
            host-vkp-read-image-rect host-vkp-read-upload host-vkp-read-upload-at
            host-vkp-query-read host-vkp-raster-read host-vkp-raster-read-runs)

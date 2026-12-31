@@ -162,6 +162,7 @@
   "Flush pending GPU-resident Vulkan compute storage windows back to guest WMEM in one coalesced/packed readback
    (falling back to per-window readback if the batch read fails)."
   (declare (type present:present p) (type (unsigned-byte 32) caller))
+  (mx-async-cwb-drain-all)
   (let ((n (present:gfx-win-wb-count)))
     (declare (type (unsigned-byte 32) n))
     (when (and p (/= (present:pr-open p) 0) (> n 0))
@@ -225,11 +226,13 @@
   "Selectively flush only pending GPU-resident Vulkan compute storage windows overlapping [ADDR, ADDR + BYTES)
    back to guest WMEM, leaving all non-overlapping windows GPU-resident in the upload ring."
   (declare (type present:present p) (type (unsigned-byte 64) addr bytes) (type (unsigned-byte 32) caller))
-  (when (and p (/= (present:pr-open p) 0) (> bytes 0) (> (present:gfx-win-wb-count) 0))
-    (let ((lo (present:present-vk-flush-win-wb-range p addr bytes caller)))
+  (mx-async-cwb-drain-all)
+  (when (and p (/= (present:pr-open p) 0) (> bytes 0)
+             (> (present:gfx-win-wb-mark-dirty-range addr bytes) 0))
+    (let ((lo (present:present-vk-flush-win-wb-marked p caller)))
       (declare (type (unsigned-byte 32) lo))
       (if (/= lo #xFFFFFFFF)
-          (let ((cnt (present:gfx-win-wb-extract-range addr bytes))
+          (let ((cnt (present:gfx-win-wb-extract-marked))
                 (sib-base *mx-gpuown-cwb-sib-top*))
             (declare (type (unsigned-byte 32) cnt sib-base))
             (present:present-vk-ssbo-reset-if-empty)
@@ -259,6 +262,7 @@
   "Selectively flush only non-GPU-resident pending Vulkan compute writeback windows (plus any older overlapping
    windows) back to guest WMEM on semaphore release, leaving disjoint GPU-resident windows on GPU."
   (declare (type present:present p) (type (unsigned-byte 32) caller))
+  (mx-async-cwb-drain-all)
   (let ((n (present:gfx-win-wb-count)))
     (declare (type (unsigned-byte 32) n))
     (when (and p (/= (present:pr-open p) 0) (> n 0))
@@ -270,6 +274,8 @@
                 (ws (the (unsigned-byte 64) (present:gfx-win-wb-size i))))
             (declare (type (unsigned-byte 64) wa ws))
             (when (and (= (mx-gpu-resident-span-p wa ws) 0)
+                       (or (= (present:gfx-win-wb-flushed-gen i) 0)
+                           (< (present:gfx-win-wb-flushed-gen i) (present:gfx-win-wb-entry-gen i)))
                        (= (mx-gpuown-cwb-try-arm wa ws) 0))
               (present:gfx-win-wb-mark-set i)
               (setq marked (+ marked 1)))))
@@ -469,6 +475,7 @@
    partial overlap) before LOAD_CONSTANT_BUFFER / mx-3d-cb-burst compares or writes [GVA, GVA + BYTES)
    -> 1 if any overlap was cleared, else 0."
   (declare (type (unsigned-byte 64) gva bytes))
+  (mx-async-cwb-drain-range gva bytes)
   (mx-sem-shadow-invalidate-range gva bytes)
   (when (and (= *mx-vk-flushing-comp-wb* 0)
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
@@ -476,9 +483,12 @@
       (declare (type (unsigned-byte 32) pruned))
       (when (> pruned 0)
         (mx-gpuown-cwb-release-pruned-range gva bytes))
-      (mx-gpuown-prepare-writeback #xFFFFFFFF gva bytes)
-      (when (= (present:gfx-win-wb-overlaps-p gva bytes) 1)
-        (mx-vk-flush-comp-wb-range present:*present* gva bytes 15)))
+      (when (= (present:gfx-win-wb-dirty-overlaps-p gva bytes) 1)
+        (mx-gpuown-prepare-writeback #xFFFFFFFF gva bytes)
+        (mx-vk-flush-comp-wb-range present:*present* gva bytes 15))
+      (when (> (present:gfx-win-wb-prune-clean-range gva bytes) 0)
+        (present:present-vk-ssbo-reset-if-empty)
+        (mx-gpuown-cwb-release-pruned-range gva bytes)))
     (return-from mx-before-cb-write 1))
   0)
 
@@ -486,6 +496,8 @@
   "Prune completely covered gfx-win-wb ranges before a CPU semaphore overwrite on Vulkan,
    releasing armed gpuown CWB guards and only reading back remaining partial overlaps or dirty RTs."
   (declare (type (unsigned-byte 64) gva bytes))
+  (when (= *mx-async-cwb-pub-sem* 0)
+    (mx-async-cwb-drain-range gva bytes))
   (mx-sem-shadow-invalidate-range gva bytes)
   (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p gva bytes) 0))
     (mx-zpass-flush))
@@ -495,19 +507,31 @@
       (declare (type (unsigned-byte 32) pruned))
       (when (> pruned 0)
         (mx-gpuown-cwb-release-pruned-range gva bytes))
-      (mx-gpuown-prepare-writeback #xFFFFFFFF gva bytes)
-      (when (= (present:gfx-win-wb-overlaps-p gva bytes) 1)
-        (mx-vk-flush-comp-wb-range present:*present* gva bytes 15))))
+      (when (= (present:gfx-win-wb-dirty-overlaps-p gva bytes) 1)
+        (mx-gpuown-prepare-writeback #xFFFFFFFF gva bytes)
+        (mx-vk-flush-comp-wb-range present:*present* gva bytes 15))
+      (when (> (present:gfx-win-wb-prune-clean-range gva bytes) 0)
+        (present:present-vk-ssbo-reset-if-empty)
+        (mx-gpuown-cwb-release-pruned-range gva bytes))))
   (mx-vk-sync-rt-before-read gva bytes)
   nil)
 
-(defun mx-wrote (gva bytes)
+(defun mx-wrote (gva bytes &optional (pre 0))
   "an engine's or CPU flush's write: invalidate textures, staged buffers, constant blocks, and any cached render target over [GVA, GVA + BYTES)"
-  (declare (type (unsigned-byte 64) gva bytes))
+  (declare (type (unsigned-byte 64) gva bytes) (type (unsigned-byte 8) pre))
+  (when (= pre 1)
+    (mx-async-cwb-before-write gva bytes)
+    (return-from mx-wrote nil))
+  (when (= *mx-async-cwb-pub-sem* 0)
+    (mx-async-cwb-drain-range gva bytes))
   (mx-sem-shadow-invalidate-range gva bytes)
   (when (and (= *mx-vk-flushing-comp-wb* 0)
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
-    (mx-vk-flush-comp-wb-range present:*present* gva bytes 13))
+    (when (= (present:gfx-win-wb-dirty-overlaps-p gva bytes) 1)
+      (mx-vk-flush-comp-wb-range present:*present* gva bytes 13))
+    (when (> (present:gfx-win-wb-prune-clean-range gva bytes) 0)
+      (present:present-vk-ssbo-reset-if-empty)
+      (mx-gpuown-cwb-release-pruned-range gva bytes)))
   (when (/= (mx-tic-tsc-pool-overlaps-p gva bytes) 0)
     (mx-tex-units-forget 0))
   (present:texcache-wrote gva bytes)
@@ -583,13 +607,14 @@
 (defun mx-before-read (gva bytes)
   "flush any overlapping GPU-resident compute writebacks, pending upload invalidations, and dirty render targets"
   (declare (type (unsigned-byte 64) gva bytes))
+  (mx-async-cwb-drain-range gva bytes)
   (when (/= (mx-zpass-pending-overlaps-p gva bytes) 0)
     (mx-zpass-flush))
   (when (and (= *mx-vk-flushing-comp-wb* 0) present:*present*)
     (cond
       ((and (/= *mx-gpuown-cwb-batch-drain* 0) (> (present:gfx-win-wb-count) 0))
        (mx-vk-flush-comp-wb present:*present* present:+pconc-wait-site-comp-wb-sel+))
-      ((and (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
+      ((and (> bytes 0) (= (present:gfx-win-wb-dirty-overlaps-p gva bytes) 1))
        (mx-vk-flush-comp-wb-range present:*present* gva bytes present:+pconc-wait-site-comp-wb-sel+))))
   (mx-vk-sync-rt-before-read gva bytes)
   nil)
@@ -600,6 +625,7 @@
   "Coalesce non-resident compute writebacks and disjoint eligible dirty non-resident color RTs into ONE
    present-flush + wait when both are pending, preserving chronological order on overlap and wb_size bounds."
   (declare (type present:present p) (type (unsigned-byte 32) caller) (ignorable caller))
+  (mx-async-cwb-drain-all)
   (mx-flush-comp-wb-and-rts-body p
     :enqueue-win-wb present:present-vk-enqueue-win-wb-marked
     :fallback-comp-wb (mx-vk-flush-comp-wb p present:+pconc-wait-site-comp-wb+)
@@ -622,8 +648,9 @@
                      (present:rtcache-finish-writeback s gva-s nil))))
 
 (defun mx-flush-targets-needed-p ()
-  "T when pending I2M writes, compute writebacks, dirty render targets, or zpass queries need MX-FLUSH-TARGETS."
-  (or (/= *mx-i2m-pending* 0)
+  "T when pending async CWB, I2M writes, compute writebacks, dirty render targets, or zpass queries need MX-FLUSH-TARGETS."
+  (or (> (mx-async-cwb-pending-count) 0)
+      (/= *mx-i2m-pending* 0)
       (> (present:gfx-win-wb-count) 0)
       (/= (present:rtcache-dirty-p) 0)
       (> *mx-zpass-n* 0)))
@@ -637,6 +664,7 @@
 
 (defun mx-flush-targets ()
   "flush pending upload invalidation, non-GPU-resident compute writebacks, and any dirty non-GPU-resident render target back to guest memory: before a signal"
+  (mx-async-cwb-drain-all)
   (mx-i2m-flush-all)
   (let ((p present:*present*)
         (wait-before (present:present-wait-gen)))
@@ -660,6 +688,7 @@
 
 (defun mx-flush-all-targets ()
   "flush pending upload invalidation, GPU-resident compute writebacks, and all dirty render targets back to guest memory"
+  (mx-async-cwb-drain-all)
   (mx-i2m-flush-all)
   (let ((p present:*present*)
         (wait-before (present:present-wait-gen)))
@@ -1268,6 +1297,7 @@
 (defun mx-vk-sync-targets (p gva bytes &optional (force 1))
   "write back dirty render targets overlapping [GVA, GVA + BYTES) (all if BYTES = 0); batches fitting color targets into one fence wait"
   (declare (type present:present p) (type (unsigned-byte 64) gva bytes) (type (unsigned-byte 8) force))
+  (mx-async-cwb-drain-all)
   (mx-sync-targets-batched p gva bytes force rc slot gva-s span
     (let* ((fmt (aref (present:rtc-guest-fmt rc) slot))
            (bpp (isel:mxgfx-texfmt-bytes fmt))
@@ -2580,6 +2610,7 @@
   (setq *mx-zpass-n* 0)
   (present:present-query-marks-reset)
   (mx-vb-wb-alias-reset)
+  (mx-async-cwb-reset)
   (present:rtcache-reset)
   (mx-vk-pt-tcs-close p)
   (present:present-close-progs p)
@@ -2648,6 +2679,7 @@
   (core:gpuuma-advance-present core:*gpuuma*)
   (core:gpuown-advance-present core:*gpuown*)
   (mx-gpuown-on-present)
+  (mx-async-cwb-poll)
   (present:present-show-target present:*present* gva width height flip-v))
 
 (defun mx-vk-target-for-cpu (p cpu-addr width height)
@@ -2901,6 +2933,17 @@
               *mx-dma-gpu-bl-copies* (+ *mx-dma-gpu-bl-copies* 1))
         t))))
 
+(define-mx-async-cwb-backend
+  :enqueue-fn present:present-vk-enqueue-win-wb-marked
+  :after-flush-form (setq present::*present-vk-flushing-wb* 0)
+  :timeline-submitted-fn present:present-vk-timeline-submitted
+  :timeline-completed-fn present:present-vk-timeline-completed
+  :wait-timeline-fn present:present-vk-wait-timeline
+  :wb-cap-form core:*gfx-writeback-chunk*
+  :wb-to-wmem-fn present:host-vkp-wb-to-wmem
+  :flushing-var *mx-vk-flushing-comp-wb*
+  :valid-va-fn mx-vk-valid-va-p)
+
 (defun mx-try-gpu-semaphore (a lo hi four-words)
   "Async GPU completion semaphore & timestamp release on Vulkan via present-write-gpu-semaphore -> 1/0."
   (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) lo hi four-words))
@@ -2922,6 +2965,8 @@
             (progn
               (mx-gpuown-cwb-snap-rollback)
               (mx-gpuown-prepare-writeback #xFFFFFFFF a (the (unsigned-byte 64) bytes)))))))
+  (when (/= (mx-async-cwb-try-defer-sem a lo hi four-words *maxwell-ticks*) 0)
+    (return-from mx-try-gpu-semaphore 1))
   0)
 
 (defun mx-vk-dma-post-write (dst dst-bytes32 dst-goff)
@@ -2934,6 +2979,7 @@
     (declare (type (unsigned-byte 64) dst-span))
     (mx-sem-shadow-invalidate-range dst dst-span)
     (present:gfx-win-wb-write-gen-bump)
+    (present:gfx-win-wb-touch-range dst dst-span)
     (present:present-tmemo-invalidate)
     (present:present-rt-tmemo-invalidate)
     (when (/= (mx-tic-tsc-pool-overlaps-p dst dst-span) 0)

@@ -184,7 +184,11 @@
            (adsp-pkg (find-package "SYS.NX.ADSP"))
            (adsp-drop (and adsp-pkg (find-symbol "ADSP-WAIT-DROP" adsp-pkg))))
       `(progn
-         (defun machine-before-save () (,(funcall of "SOC-STATE-NOTE")) (setq *state-version* +nx-state-version+) nil)
+         (defun machine-before-save ()
+           (,(find-symbol "MX-ASYNC-CWB-DRAIN-ALL" "DEV.GPU.NVGPU"))
+           (,(funcall of "SOC-STATE-NOTE"))
+           (setq *state-version* +nx-state-version+)
+           nil)
          (defun machine-before-load ()
            (,(funcall of "SOC-STATE-FORGET"))
            ,@(when adsp-drop `((,adsp-drop)))

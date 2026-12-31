@@ -1682,10 +1682,12 @@
           (setq *present-vk-flushing-wb* 0)
           ret)))))
 
-(defun present-vk-enqueue-win-wb-marked (p)
+(defun present-vk-enqueue-win-wb-marked (p &optional (dst-base 0) (keep-marked 0) (max-tail 0))
   "Enqueue GPU-to-writeback copy commands for windows marked in *GFX-WIN-SEL-MARK* (plus downward-in-age
-   transitive overlap closure) into P.wb_buf without flushing or waiting -> (values base wb-tail) or (values #xFFFFFFFF 0)."
-  (declare (type present p))
+   transitive overlap closure) into P.wb_buf starting at DST-BASE without flushing or waiting -> (values base wb-tail) or (values #xFFFFFFFF 0).
+   When KEEP-MARKED /= 0, upload-ring marked windows are also persisted into P.ssbo_buf before flush.
+   When MAX-TAIL > 0, coalesced and packed writes are strictly bounded by (min MAX-TAIL *gfx-writeback-limit*)."
+  (declare (type present p) (type u32 dst-base max-tail) (type u8 keep-marked))
   (let ((n (gfx-win-wb-count)))
     (declare (type u32 n))
     (when (or (= n 0) (/= (pr-in-flight p) 2))
@@ -1695,40 +1697,41 @@
       (when (or (= cnt 0) (<= hi lo))
         (return-from present-vk-enqueue-win-wb-marked (values #xFFFFFFFF 0)))
       (let ((span (- hi lo))
-            (live (gfx-win-wb-live-bytes-range)))
-        (declare (type u32 span live))
-        (when (= (present-vk-wb-windows-fit-p p live 1) 0)
+            (live (gfx-win-wb-live-bytes-range))
+            (cap-tail (if (and (> max-tail 0) (< max-tail *gfx-writeback-limit*)) max-tail *gfx-writeback-limit*)))
+        (declare (type u32 span live cap-tail))
+        (when (or (= (present-vk-wb-windows-fit-p p live 1) 0)
+                  (> (+ (the u64 dst-base) (the u64 live)) (the u64 cap-tail)))
           (return-from present-vk-enqueue-win-wb-marked (values #xFFFFFFFF 0)))
         (setq *present-vk-flushing-wb* 1)
         (when (= (pr-cb p) 0)
           (present-frame p))
         (present-end-pass p)
         ;; PRESENT-FLUSH skips PRESENT-VK-PERSIST-WIN-WB while *PRESENT-VK-FLUSHING-WB* = 1.
-        ;; Relocate all remaining unselected upload-ring windows into persistent P.ssbo_buf on the
-        ;; current slot CB before PRESENT-FLUSH flips PR-SLOT so later slots never reference this
-        ;; slot's upload-ring half; fall back to full flush when P.ssbo_buf is unavailable or full.
-        (when (= (present-vk-persist-win-wb p 1) 0)
+        ;; Relocate remaining upload-ring windows (or all when KEEP-MARKED /= 0) into persistent P.ssbo_buf
+        ;; before PRESENT-FLUSH flips PR-SLOT so later slots never reference this slot's upload-ring half.
+        (when (= (present-vk-persist-win-wb p (if (/= keep-marked 0) 0 1)) 0)
           (setq *present-vk-flushing-wb* 0)
           (return-from present-vk-enqueue-win-wb-marked (values #xFFFFFFFF 0)))
-        ;; Refresh marked span in case PRESENT-VK-COMPACT-SSBO relocated a marked SSBO window.
+        ;; Refresh marked span in case PRESENT-VK-COMPACT-SSBO or PERSIST relocated a marked window.
         (multiple-value-bind (lo2 hi2 cnt2) (gfx-win-wb-close-marks)
           (declare (type u32 lo2 hi2 cnt2) (ignore cnt2))
           (setq lo lo2 hi hi2 span (- hi2 lo2)))
         (let ((ok 0) (ret #xFFFFFFFF) (tail 0))
           (declare (type u8 ok) (type u32 ret tail))
-          (when (and (<= span *gfx-writeback-limit*)
+          (when (and (<= (+ (the u64 dst-base) (the u64 span)) (the u64 cap-tail))
                      (= (logand lo #x80000000) (logand (- hi 1) #x80000000))
                      (or (<= span live) (<= (- span live) 4096))
-                     (= (host-vkp-read-upload lo span) 0))
+                     (= (host-vkp-read-upload-at lo dst-base span) 0))
             (let ((sel 0))
               (declare (type u32 sel))
               (dotimes (i n)
                 (when (/= (gfx-win-wb-mark-p i) 0)
-                  (gfx-win-wb-set-pack-off sel (- (gfx-win-wb-off i) lo))
+                  (gfx-win-wb-set-pack-off sel (wrap 32 (+ dst-base (- (gfx-win-wb-off i) lo))))
                   (setq sel (+ sel 1)))))
-            (setq ok 1 ret lo tail span))
+            (setq ok 1 ret lo tail (wrap 32 (+ dst-base span))))
           (when (= ok 0)
-            (let ((dst 0) (sel 0) (all-ok 1))
+            (let ((dst dst-base) (sel 0) (all-ok 1))
               (declare (type u32 dst sel) (type u8 all-ok))
               (dotimes (i n)
                 (when (and (= all-ok 1) (/= (gfx-win-wb-mark-p i) 0))
@@ -1746,6 +1749,23 @@
           (when (= ok 0)
             (setq *present-vk-flushing-wb* 0))
           (if (= ok 1) (values ret tail) (values #xFFFFFFFF 0)))))))
+
+(defun present-vk-timeline-submitted ()
+  "Return the monotonic Vulkan timeline ticket of the most recently submitted command buffer."
+  (declare (values u64))
+  (host-vkp-timeline-submitted))
+
+(defun present-vk-timeline-completed ()
+  "Non-blocking poll of the monotonic Vulkan GPU timeline completion value."
+  (declare (values u64))
+  (host-vkp-timeline-completed))
+
+(defun present-vk-wait-timeline (ticket &optional (caller +pconc-wait-site-comp-wb-sel+))
+  "Targeted wait until the monotonic Vulkan GPU timeline reaches TICKET."
+  (declare (type u64 ticket) (type u32 caller))
+  (maybe-prof-wait caller (host-vkp-wait-timeline ticket))
+  (setq *present-wait-gen* (wrap 64 (+ *present-wait-gen* 1)))
+  nil)
 
 (defun present-vk-flush-win-wb-marked (p &optional (caller +pconc-wait-site-comp-wb-sel+))
   "Selectively read back the windows currently marked in *GFX-WIN-SEL-MARK* (plus their downward-in-age
@@ -1969,6 +1989,7 @@
         (setq *present-vk-ssbo-ptr* (wrap 32 (+ ssbo-off 16)))
         (gfx-win-wb-record addr bytes (logior ssbo-off #x80000000)))
       (gfx-win-wb-write-gen-bump)
+      (gfx-win-wb-touch-range addr (the u64 bytes))
       (present-stage-invalidate-range addr bytes)
       (present-cbuf-invalidate-range addr bytes)
       (gfx-so-invalidate-range addr (the u64 bytes))

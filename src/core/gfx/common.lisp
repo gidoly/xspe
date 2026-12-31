@@ -2080,7 +2080,8 @@ or clock (bit 63 = 0) when HW-watched across signals."
   (let ((wcap (build-value :gfx-wins 32)))
     `(progn
        (declaim (type (simple-array u64 (32)) *gfx-win-addr* *gfx-win-size*)
-                (type (simple-array u64 (,wcap)) *gfx-win-wb-addr* *gfx-win-sel-addr*)
+                (type (simple-array u64 (,wcap)) *gfx-win-wb-addr* *gfx-win-sel-addr*
+                                                 *gfx-win-wb-entry-gen* *gfx-win-wb-flushed-gen*)
                 (type (simple-array u32 (,wcap)) *gfx-win-wb-size* *gfx-win-wb-off*
                                                  *gfx-win-wb-pack*
                                                  *gfx-win-sel-size* *gfx-win-sel-off*)
@@ -2094,6 +2095,8 @@ or clock (bit 63 = 0) when HW-watched across signals."
        (defvar *gfx-win-wb-size* (make-array ,wcap :element-type 'u32 :initial-element 0))
        (defvar *gfx-win-wb-off*  (make-array ,wcap :element-type 'u32 :initial-element 0))
        (defvar *gfx-win-wb-pack* (make-array ,wcap :element-type 'u32 :initial-element 0))
+       (defvar *gfx-win-wb-entry-gen*   (make-array ,wcap :element-type 'u64 :initial-element 0))
+       (defvar *gfx-win-wb-flushed-gen* (make-array ,wcap :element-type 'u64 :initial-element 0))
        (defvar *gfx-win-sel-addr* (make-array ,wcap :element-type 'u64 :initial-element 0))
        (defvar *gfx-win-sel-size* (make-array ,wcap :element-type 'u32 :initial-element 0))
        (defvar *gfx-win-sel-off*  (make-array ,wcap :element-type 'u32 :initial-element 0))
@@ -2156,6 +2159,9 @@ or clock (bit 63 = 0) when HW-watched across signals."
 
 (defun gfx-win-wb-reset ()
   "Clear recorded storage-window writeback descriptors and reset next word offset (256-byte aligned)."
+  (dotimes (i *gfx-win-wb-count*)
+    (setf (aref *gfx-win-wb-entry-gen* i) 0
+          (aref *gfx-win-wb-flushed-gen* i) 0))
   (setq *gfx-win-wb-count* 0
         *gfx-win-wb-next-word* 448)
   (gfx-win-wb-gen-bump)
@@ -2375,11 +2381,47 @@ or clock (bit 63 = 0) when HW-watched across signals."
             (when (/= keep i)
               (setf (aref *gfx-win-wb-addr* keep) wa
                     (aref *gfx-win-wb-size* keep) ws32
-                    (aref *gfx-win-wb-off* keep) wo))
+                    (aref *gfx-win-wb-off* keep) wo
+                    (aref *gfx-win-wb-entry-gen* keep) (aref *gfx-win-wb-entry-gen* i)
+                    (aref *gfx-win-wb-flushed-gen* keep) (aref *gfx-win-wb-flushed-gen* i)))
             (setq keep (+ keep 1))))))
     (let ((removed (- n keep)))
       (declare (type u32 removed))
       (setq *gfx-win-wb-count* keep)
+      (when (> removed 0) (gfx-win-wb-gen-bump))
+      removed)))
+
+(defun gfx-win-wb-prune-clean-range (addr bytes)
+  "Remove any already-flushed/clean writeback windows overlapping [ADDR, ADDR + BYTES), preserving order -> removed count."
+  (declare (type u64 addr bytes))
+  (let ((n *gfx-win-wb-count*)
+        (keep 0))
+    (declare (type u32 n keep))
+    (when (or (= n 0) (= bytes 0)) (return-from gfx-win-wb-prune-clean-range 0))
+    (let ((end (present-u64-end addr bytes)))
+      (declare (type u64 end))
+      (dotimes (i n)
+        (let* ((wa (aref *gfx-win-wb-addr* i))
+               (ws32 (aref *gfx-win-wb-size* i))
+               (wo (aref *gfx-win-wb-off* i))
+               (ws (the u64 ws32))
+               (we (present-u64-end wa ws))
+               (eg (aref *gfx-win-wb-entry-gen* i))
+               (fg (aref *gfx-win-wb-flushed-gen* i)))
+          (declare (type u64 wa ws we eg fg) (type u32 ws32 wo))
+          (unless (and (< addr we) (< wa end)
+                       (/= fg 0) (>= fg eg))
+            (when (/= keep i)
+              (setf (aref *gfx-win-wb-addr* keep) wa
+                    (aref *gfx-win-wb-size* keep) ws32
+                    (aref *gfx-win-wb-off* keep) wo
+                    (aref *gfx-win-wb-entry-gen* keep) eg
+                    (aref *gfx-win-wb-flushed-gen* keep) fg))
+            (setq keep (+ keep 1))))))
+    (let ((removed (- n keep)))
+      (declare (type u32 removed))
+      (setq *gfx-win-wb-count* keep)
+      (when (= keep 0) (setq *gfx-win-wb-next-word* 448))
       (when (> removed 0) (gfx-win-wb-gen-bump))
       removed)))
 
@@ -2398,16 +2440,20 @@ or clock (bit 63 = 0) when HW-watched across signals."
           (setf (aref *gfx-win-wb-size* i) size)
           (gfx-win-wb-gen-bump))
         (gfx-win-wb-write-gen-bump)
+        (setf (aref *gfx-win-wb-entry-gen* i) *gfx-win-wb-write-gen*
+              (aref *gfx-win-wb-flushed-gen* i) 0)
         (return-from gfx-win-wb-record nil)))
     (when (< *gfx-win-wb-count* (+gfx-win-wb-cap+))
       (let ((k *gfx-win-wb-count*))
         (declare (type u32 k))
+        (gfx-win-wb-gen-bump)
+        (gfx-win-wb-write-gen-bump)
         (setf (aref *gfx-win-wb-addr* k) addr
               (aref *gfx-win-wb-size* k) size
               (aref *gfx-win-wb-off* k) buf-off
-              *gfx-win-wb-count* (+ k 1))
-        (gfx-win-wb-gen-bump)
-        (gfx-win-wb-write-gen-bump))))
+              (aref *gfx-win-wb-entry-gen* k) *gfx-win-wb-write-gen*
+              (aref *gfx-win-wb-flushed-gen* k) 0
+              *gfx-win-wb-count* (+ k 1)))))
   nil)
 
 (defun gfx-win-wb-count () *gfx-win-wb-count*)
@@ -2417,6 +2463,27 @@ or clock (bit 63 = 0) when HW-watched across signals."
 (defun gfx-win-wb-set-off (i off) (declare (type u32 i off)) (setf (aref *gfx-win-wb-off* i) off) nil)
 (defun gfx-win-wb-pack-off (i) (declare (type u32 i)) (aref *gfx-win-wb-pack* i))
 (defun gfx-win-wb-set-pack-off (i off) (declare (type u32 i off)) (setf (aref *gfx-win-wb-pack* i) off) nil)
+(defun gfx-win-wb-entry-gen (i) (declare (type u32 i)) (aref *gfx-win-wb-entry-gen* i))
+(defun gfx-win-wb-flushed-gen (i) (declare (type u32 i)) (aref *gfx-win-wb-flushed-gen* i))
+(defun gfx-win-wb-set-flushed-gen (i gen) (declare (type u32 i) (type u64 gen)) (setf (aref *gfx-win-wb-flushed-gen* i) gen) nil)
+(defun gfx-win-wb-touch-range (addr bytes)
+  "Mark any pending writeback window overlapping [ADDR, ADDR + BYTES) dirty (entry-gen = write-gen, flushed-gen = 0)."
+  (declare (type u64 addr bytes))
+  (let ((n *gfx-win-wb-count*))
+    (declare (type u32 n))
+    (when (and (> n 0) (> bytes 0))
+      (let ((end (present-u64-end addr bytes))
+            (gen *gfx-win-wb-write-gen*))
+        (declare (type u64 end gen))
+        (dotimes (i n)
+          (let* ((wa (aref *gfx-win-wb-addr* i))
+                 (ws (the u64 (aref *gfx-win-wb-size* i)))
+                 (we (present-u64-end wa ws)))
+            (declare (type u64 wa ws we))
+            (when (and (> ws 0) (< addr we) (< wa end))
+              (setf (aref *gfx-win-wb-entry-gen* i) gen
+                    (aref *gfx-win-wb-flushed-gen* i) 0)))))))
+  nil)
 (defun gfx-win-wb-mark-p (i) (declare (type u32 i)) (aref *gfx-win-sel-mark* i))
 
 (defun gfx-win-wb-marked-overlaps-p (addr bytes)
@@ -2543,7 +2610,9 @@ or clock (bit 63 = 0) when HW-watched across signals."
               (when (/= keep i)
                 (setf (aref *gfx-win-wb-addr* keep) wa
                       (aref *gfx-win-wb-size* keep) ws32
-                      (aref *gfx-win-wb-off* keep) wo))
+                      (aref *gfx-win-wb-off* keep) wo
+                      (aref *gfx-win-wb-entry-gen* keep) (aref *gfx-win-wb-entry-gen* i)
+                      (aref *gfx-win-wb-flushed-gen* keep) (aref *gfx-win-wb-flushed-gen* i)))
               (setq keep (+ keep 1))))))
     (setq *gfx-win-wb-count* keep)
     (when (= keep 0) (setq *gfx-win-wb-next-word* 448))
@@ -2567,6 +2636,33 @@ or clock (bit 63 = 0) when HW-watched across signals."
           (declare (type u64 wa ws we))
           (when (and (< addr we) (< wa end))
             (setf (aref *gfx-win-sel-mark* i) 1)))))
+    (multiple-value-bind (lo hi hits) (gfx-win-wb-close-marks)
+      (declare (ignore lo hi))
+      hits)))
+
+(defun gfx-win-wb-mark-dirty-range (addr bytes)
+  "Mark in *GFX-WIN-SEL-MARK* the downward-in-age transitive overlap closure of dirty/un-flushed
+   windows overlapping [ADDR, ADDR + BYTES) -> hit count (0 when all overlapping windows are clean)."
+  (declare (type u64 addr bytes))
+  (let ((n *gfx-win-wb-count*))
+    (declare (type u32 n))
+    (when (or (= n 0) (= bytes 0)) (return-from gfx-win-wb-mark-dirty-range 0))
+    (gfx-win-wb-mark-clear)
+    (let ((end (present-u64-end addr bytes))
+          (marked 0))
+      (declare (type u64 end) (type u32 marked))
+      (dotimes (i n)
+        (let* ((wa (aref *gfx-win-wb-addr* i))
+               (ws (the u64 (aref *gfx-win-wb-size* i)))
+               (we (present-u64-end wa ws))
+               (fg (aref *gfx-win-wb-flushed-gen* i))
+               (eg (aref *gfx-win-wb-entry-gen* i)))
+          (declare (type u64 wa ws we fg eg))
+          (when (and (< addr we) (< wa end)
+                     (or (= fg 0) (< fg eg)))
+            (setf (aref *gfx-win-sel-mark* i) 1)
+            (setq marked (+ marked 1)))))
+      (when (= marked 0) (return-from gfx-win-wb-mark-dirty-range 0)))
     (multiple-value-bind (lo hi hits) (gfx-win-wb-close-marks)
       (declare (ignore lo hi))
       hits)))
@@ -2602,6 +2698,25 @@ or clock (bit 63 = 0) when HW-watched across signals."
           (declare (type u64 wa ws we))
           (when (and (< addr we) (< wa end))
             (return-from gfx-win-wb-overlaps-p 1)))))))
+
+(defun gfx-win-wb-dirty-overlaps-p (addr bytes)
+  "Return 1 when any un-flushed/dirty pending writeback window overlaps [ADDR, ADDR + BYTES), else 0."
+  (declare (type u64 addr bytes))
+  (let ((n *gfx-win-wb-count*))
+    (declare (type u32 n))
+    (when (or (= n 0) (= bytes 0)) (return-from gfx-win-wb-dirty-overlaps-p 0))
+    (let ((end (present-u64-end addr bytes)))
+      (declare (type u64 end))
+      (dotimes (i n 0)
+        (let* ((wa (aref *gfx-win-wb-addr* i))
+               (ws (the u64 (aref *gfx-win-wb-size* i)))
+               (we (present-u64-end wa ws))
+               (fg (aref *gfx-win-wb-flushed-gen* i))
+               (eg (aref *gfx-win-wb-entry-gen* i)))
+          (declare (type u64 wa ws we fg eg))
+          (when (and (< addr we) (< wa end)
+                     (or (= fg 0) (< fg eg)))
+            (return-from gfx-win-wb-dirty-overlaps-p 1)))))))
 
 (defun gfx-win-wb-stats-reset ()
   "Reset deterministic compute storage-window coherence counters."

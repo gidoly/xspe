@@ -248,6 +248,20 @@
       (check "a runlist submitted since is the next batch's" (list (> before 0) (- (on) before)) '(t 0))
       (setq *gm20b-runlist-n* n))))
 (soc-advance 4000)
+;; what a batch leaves to the graphics chip (the presenter's ring of semaphores, here one sync point) is that batch's own:
+;; it lands at the batch's end, and none waits after it
+(let ((left 1) (count (symbol-function 'dev.gpu.nvgpu:mx-async-cwb-pending-count))
+      (drain (symbol-function 'dev.gpu.nvgpu:mx-async-cwb-drain-all)) (before (moved)))
+  (setf (symbol-function 'dev.gpu.nvgpu:mx-async-cwb-pending-count) (lambda () left)
+        (symbol-function 'dev.gpu.nvgpu:mx-async-cwb-drain-all)
+        (lambda () (when (> left 0) (setq left 0) (dev.gpu.nvgpu:maxwell-syncpt-incr 40)) nil))
+  (apply #'entry *c* (sp-incr 40))
+  (doorbell *c*)
+  (soc-advance 1)
+  (soc-advance 4000)
+  (check "what a batch left to the graphics chip lands with it" (list (- (moved) before) left) '(2 0))
+  (setf (symbol-function 'dev.gpu.nvgpu:mx-async-cwb-pending-count) count
+        (symbol-function 'dev.gpu.nvgpu:mx-async-cwb-drain-all) drain))
 ;; the tables of the SMMU have moved: the channels' work empties its own bank of the TLB, and counts no flush, as the
 ;; CPUs' thread may count one at the same time
 (soc-gpu-iova +iova+)

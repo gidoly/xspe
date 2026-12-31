@@ -405,8 +405,11 @@
    the image was found, else 0"
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height flip-v))
   (nv-gpu-wait-idle)
-  (let ((ok (mx-show gva width height flip-v)))
-    (declare (type (unsigned-byte 32) ok))
+  (let* ((pend-before (mx-async-cwb-pending-count))
+         (ok (mx-show gva width height flip-v)))
+    (declare (type (unsigned-byte 32) pend-before ok))
+    (when (/= (mx-async-cwb-pending-count) pend-before)
+      (nv-events-check))
     (vi-count-shown)
     ok))
 

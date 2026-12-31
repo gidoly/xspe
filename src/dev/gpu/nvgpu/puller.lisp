@@ -347,19 +347,54 @@
             (return-from mx-sem-shadow-met-p t))
           (return-from mx-sem-shadow-met-p nil))))))
 
-(declaim (notinline mx-wrote mx-wrote-dense mx-before-cb-write mx-before-sem-write mx-cpu-mem-will-write mx-cpu-mem-wrote mx-before-read mx-try-gpu-blit mx-try-gpu-vic mx-try-gpu-vic-multi mx-vic-slot-reset mx-vic-slot-add mx-nvdec-publish mx-nvdec-invalidate-ch mx-flush-targets mx-flush-all-targets mx-gpuown-mbox-drain mx-vk-const-word mx-invalidate-shader-cache mx-try-gpu-semaphore))
+(declaim (notinline mx-wrote mx-wrote-dense mx-before-cb-write mx-before-sem-write mx-cpu-mem-will-write mx-cpu-mem-wrote mx-before-read mx-try-gpu-blit mx-try-gpu-vic mx-try-gpu-vic-multi mx-vic-slot-reset mx-vic-slot-add mx-nvdec-publish mx-nvdec-invalidate-ch mx-flush-targets mx-flush-all-targets mx-gpuown-mbox-drain mx-vk-const-word mx-invalidate-shader-cache mx-try-gpu-semaphore mx-async-cwb-poll mx-async-cwb-reset mx-async-cwb-drain-all mx-async-cwb-drain-range mx-async-cwb-before-write mx-async-cwb-try-defer-syncpt mx-async-cwb-pending-count))
 (declaim (type (unsigned-byte 64) *mx-sem-gpu-writes*))
 (defparameter *mx-sem-gpu-writes* 0)
+
+(defun mx-async-cwb-pending-count ()
+  "Number of pending tickets in the async CWB readback + deferred semaphore ring (overridden by NX presenter)."
+  (declare (values (unsigned-byte 32)))
+  0)
+
+(defun mx-async-cwb-poll ()
+  "Non-blocking poll of completed async CWB readback + deferred semaphore tickets (overridden by NX presenter)."
+  nil)
+
+(defun mx-async-cwb-reset ()
+  "Reset async CWB readback + deferred semaphore ring state (overridden by NX presenter)."
+  nil)
+
+(defun mx-async-cwb-drain-all ()
+  "Blocking drain of all pending async CWB readback + deferred semaphore tickets (overridden by NX presenter)."
+  nil)
+
+(defun mx-async-cwb-drain-range (gva bytes)
+  "Blocking drain of any pending async CWB / deferred semaphore ticket overlapping [GVA, GVA + BYTES)."
+  (declare (type (unsigned-byte 64) gva bytes) (ignore gva bytes))
+  nil)
+
+(defun mx-async-cwb-before-write (gva bytes)
+  "Pre-write drain of any pending async CWB / deferred semaphore ticket overlapping [GVA, GVA + BYTES)."
+  (declare (type (unsigned-byte 64) gva bytes) (ignore gva bytes))
+  nil)
+
+(defun mx-async-cwb-try-defer-syncpt (sid)
+  "Defer syncpoint SID increment behind pending async CWB / semaphore tickets -> 1 if deferred, 0 to increment now."
+  (declare (type (unsigned-byte 32) sid) (ignore sid))
+  0)
 
 (defun mx-try-gpu-semaphore (a lo hi four-words)
   "Host-presenter override hook for async GPU completion semaphore & timestamp release -> 1 on GPU, 0 on CPU fallback."
   (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) lo hi four-words)
            (ignore a lo hi four-words))
   0)
-(defun mx-wrote (gva bytes)
-  "BYTES bytes from GPU address GVA were written by an engine. Here invalidates the semaphore shadow only:
-   a consumer of the GPU's writes (the presenter's texture cache, src/sys/nx/gpudraw.lisp) defines it again"
-  (declare (type (unsigned-byte 64) gva bytes))
+(defun mx-wrote (gva bytes &optional (pre 0))
+  "BYTES bytes from GPU address GVA were written by an engine (or PRE=1 for pre-write async CWB drain).
+   Here invalidates the semaphore shadow only: a consumer of the GPU's writes (src/sys/nx/gpudraw.lisp) defines it again"
+  (declare (type (unsigned-byte 64) gva bytes) (type (unsigned-byte 8) pre))
+  (when (= pre 1)
+    (mx-async-cwb-before-write gva bytes)
+    (return-from mx-wrote nil))
   (mx-sem-shadow-invalidate-range gva bytes)
   nil)
 
@@ -802,10 +837,12 @@
     (declare (type (unsigned-byte 32) sid))
     (if (/= sid +no-syncpt+)
         (when (= (logand gva #xFFF) 0) (maxwell-syncpt-incr sid))
-        (let ((refused *mx-unmapped*))
-          (declare (type (unsigned-byte 64) refused))
-          (pt-write gmmu 32 gva v)
-          (when (= refused *mx-unmapped*) (mx-wrote gva 4)))))
+        (progn
+          (mx-wrote gva 4 1)
+          (let ((refused *mx-unmapped*))
+            (declare (type (unsigned-byte 64) refused))
+            (pt-write gmmu 32 gva v)
+            (when (= refused *mx-unmapped*) (mx-wrote gva 4))))))
   nil)
 
 (defun mx-write32 (gva v)
@@ -813,8 +850,10 @@
   (let ((sid (mx-syncpt-shim-find gva)))
     (declare (type (unsigned-byte 32) sid))
     (if (/= sid +no-syncpt+)
-        (when (= (logand gva #xFFF) 0) (maxwell-syncpt-incr sid))
+        (when (and (= (logand gva #xFFF) 0) (= (mx-async-cwb-try-defer-syncpt sid) 0))
+          (maxwell-syncpt-incr sid))
         (progn
+          (mx-async-cwb-before-write gva 4)
           (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p gva 4) 0))
             (mx-zpass-flush))
           (let ((refused *mx-unmapped*))
@@ -835,6 +874,7 @@
 
 (defun mx-write8 (gva v)
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 8) v))
+  (mx-async-cwb-before-write gva 1)
   (when (and (> *mx-zpass-n* 0) (/= (mx-zpass-pending-overlaps-p gva 1) 0))
     (mx-zpass-flush))
   (let ((refused *mx-unmapped*))
@@ -932,6 +972,7 @@
   (mx-pool-range-reset)
   (mx-bloom-reset)
   (mx-sem-shadow-reset)
+  (mx-async-cwb-reset)
   nil)
 
 ;;; ---- waits (ScarletNX's gpu_park, park_met, park_over) --------------------------------------------------------
@@ -1120,8 +1161,9 @@
            (if (syncpointb-increment-p v)
                (progn (mx-zpass-flush)
                       (mx-i2m-flush-all)
-                      (maxwell-syncpt-incr sid)
-                      (mx-stream-note-signal +mx-q-3d+ (mx-stream-sync-id-sp sid) (maxwell-syncpt-read sid)))
+                      (when (= (mx-async-cwb-try-defer-syncpt sid) 0)
+                        (maxwell-syncpt-incr sid)
+                        (mx-stream-note-signal +mx-q-3d+ (mx-stream-sync-id-sp sid) (maxwell-syncpt-read sid))))
                (let ((wval (mx-puller ch +p-syncpoint-a+)))
                  (declare (type (unsigned-byte 32) wval))
                  (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-sp sid) wval)
@@ -1475,8 +1517,9 @@
         (mx-park ch +park-fence+ (aref *job-wait-id* k) (aref *job-wait-val* k) 1 now)))
     (if (and (= (aref *mx-park* ch) 0) (mx-run-entries k now))
         (progn (dotimes (i (aref *job-incs* k))
-                 (maxwell-syncpt-incr ch)
-                 (mx-stream-note-signal +mx-q-3d+ (mx-stream-sync-id-sp ch) (maxwell-syncpt-read ch)))
+                 (when (= (mx-async-cwb-try-defer-syncpt ch) 0)
+                   (maxwell-syncpt-incr ch)
+                   (mx-stream-note-signal +mx-q-3d+ (mx-stream-sync-id-sp ch) (maxwell-syncpt-read ch))))
                (setq *mx-jobs* (+ *mx-jobs* 1))
                t)
         nil)))
@@ -1496,6 +1539,7 @@
       (progn
         (when (< now *mx-now*) (setq now *mx-now*))
         (setq *mx-running* 1 *mx-now* now)
+        (mx-async-cwb-poll)
         (loop
           (let ((words *mx-words*) (jobs *mx-njobs*) (k 0))
             (declare (type (unsigned-byte 64) words) (type (unsigned-byte 32) jobs k))
@@ -1514,6 +1558,7 @@
                       (t (setf (aref *mx-held* ch) 1) (setq k (+ k 1))))))
             (when (and (= words *mx-words*) (= jobs *mx-njobs*) (= *mx-again* 0)) (return))))
         (mx-stream-flush)
+        (mx-async-cwb-poll)
         (setq *mx-running* 0)))
   nil)
 

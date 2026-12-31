@@ -858,6 +858,7 @@ uint32_t CTIL_N(host_dx12p_set_predication)(uint32_t src, uint64_t offset, uint3
 int32_t CTIL_N(host_dx12p_read_ssbo)(uint32_t src_off, uint32_t bytes);
 uint32_t CTIL_N(host_dx12p_write_gpu_sem)(uint32_t ssbo_off, uint32_t up_off, uint32_t four_words);
 int32_t CTIL_N(host_dx12p_read_ssbo_at)(uint32_t src_off, uint32_t dst_off, uint32_t bytes, uint32_t total_bytes);
+int32_t CTIL_N(host_dx12p_read_ssbo_ring)(uint32_t src_off, uint32_t dst_off, uint32_t bytes, uint32_t end_batch);
 int32_t CTIL_N(host_dx12p_sign_dxil)(uint8_t *bytes, uint32_t len);
 uint64_t CTIL_N(host_dx12p_shader_make)(const uint8_t *bytes, uint32_t len);
 void CTIL_N(host_dx12p_shader_free)(uint64_t handle);
@@ -887,6 +888,7 @@ void CTIL_N(host_dx12p_put_bytes)(uint32_t offset, const void *src, uint32_t byt
 void CTIL_N(host_dx12p_put_wmem)(uint32_t offset, uint64_t ea, uint32_t bytes);
 void CTIL_N(host_dx12p_get_wmem)(uint8_t *dst, uint32_t dst_off, uint64_t ea, uint32_t bytes);
 void CTIL_N(host_dx12p_wb_to_wmem)(uint32_t wb_off, uint64_t ea, uint32_t bytes);
+void CTIL_N(host_dx12p_wb_mapped_to_wmem)(uint32_t wb_off, uint64_t ea, uint32_t bytes);
 void CTIL_N(host_dx12p_zero)(uint32_t offset, uint32_t bytes);
 void CTIL_N(host_dx12p_put_constants)(uint32_t offset, const uint32_t *words, uint32_t bytes);
 uint64_t CTIL_N(host_dx12p_frame_begin)(void);
@@ -905,6 +907,9 @@ int32_t CTIL_N(host_dx12p_frame_present)(void);
 int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image);
 void CTIL_N(host_dx12p_wait)(void);
 void CTIL_N(host_dx12p_wait_last)(void);
+uint64_t CTIL_N(host_dx12p_timeline_submitted)(void);
+uint64_t CTIL_N(host_dx12p_timeline_completed)(void);
+void CTIL_N(host_dx12p_wait_timeline)(uint64_t ticket);
 void CTIL_N(host_dx12p_flush)(void);
 uint32_t CTIL_N(host_dx12p_query_begin)(void);
 void CTIL_N(host_dx12p_query_end)(void);

@@ -211,6 +211,9 @@ int32_t CTIL_N(host_vkp_read_image_rect)(uint32_t image, uint32_t x, uint32_t y,
 	uint32_t offset, uint32_t texel_bytes, uint32_t aspect);
 void CTIL_N(host_vkp_wait)(void);
 void CTIL_N(host_vkp_wait_last)(void);
+uint64_t CTIL_N(host_vkp_timeline_submitted)(void);
+uint64_t CTIL_N(host_vkp_timeline_completed)(void);
+void CTIL_N(host_vkp_wait_timeline)(uint64_t ticket);
 void CTIL_N(host_vkp_get_guest)(uint32_t ea, uint32_t offset, uint32_t bytes, uint32_t swap);
 void CTIL_N(host_vkp_get_guest_rect)(uint32_t ea, uint32_t offset, uint32_t row_bytes, uint32_t height,
 	uint32_t dst_pitch, uint32_t swap);
