@@ -146,12 +146,159 @@
 (defparameter *mx-gpuown-page-inited* 0)
 
 (defconstant +mx-gpuown-granule-shift+ 12)
-(defconstant +mx-gpuown-asked-cooldown+ 30)
-(defconstant +mx-gpuown-wrote-cooldown+ 15)
+(defconstant +mx-gpuown-asked-cooldown+ 1)
+(defconstant +mx-gpuown-wrote-cooldown+ 1)
+
+;; Adaptive per-granule exponential-backoff cooldown (1 -> 4 -> 16 -> 64 -> 256 presents) with quiet decay back to 1.
+(defconstant +mx-gpuown-acool-cap+ 1024)
+(defconstant +mx-gpuown-acool-mask+ 1023)
+(defconstant +mx-gpuown-acool-probe+ 4)
+(defconstant +mx-gpuown-acool-span-cap+ 256)
+(defconstant +mx-gpuown-acool-max-lvl+ 4)
+
+(declaim (type (simple-array (unsigned-byte 64) (1024)) *mx-gpuown-acool-key*)
+         (type (simple-array (unsigned-byte 32) (1024)) *mx-gpuown-acool-fault* *mx-gpuown-acool-decay*)
+         (type (simple-array (unsigned-byte 8) (1024)) *mx-gpuown-acool-lvl*))
+(defvar *mx-gpuown-acool-key* (make-array +mx-gpuown-acool-cap+ :element-type '(unsigned-byte 64) :initial-element 0))
+(defvar *mx-gpuown-acool-fault* (make-array +mx-gpuown-acool-cap+ :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *mx-gpuown-acool-decay* (make-array +mx-gpuown-acool-cap+ :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *mx-gpuown-acool-lvl* (make-array +mx-gpuown-acool-cap+ :element-type '(unsigned-byte 8) :initial-element 0))
+
+(defun mx-gpuown-adaptive-cool-reset ()
+  "Clear the per-granule adaptive cooldown table."
+  (dotimes (i +mx-gpuown-acool-cap+)
+    (setf (aref *mx-gpuown-acool-key* i) 0
+          (aref *mx-gpuown-acool-fault* i) 0
+          (aref *mx-gpuown-acool-decay* i) 0
+          (aref *mx-gpuown-acool-lvl* i) 0))
+  nil)
+
+(defun mx-gpuown-acool-hash (key)
+  (declare (type (unsigned-byte 64) key))
+  (logand (wrap 32 (logxor (ldb (byte 32 0) key) (ldb (byte 32 10) key) (ldb (byte 32 20) key)))
+          +mx-gpuown-acool-mask+))
+
+(defun mx-gpuown-acool-find (key)
+  "Find slot index for non-zero KEY in *MX-GPUOWN-ACOOL-KEY*, or +MX-GPUOWN-ACOOL-CAP+ if absent."
+  (declare (type (unsigned-byte 64) key))
+  (let ((h (mx-gpuown-acool-hash key)))
+    (declare (type (unsigned-byte 32) h))
+    (dotimes (p +mx-gpuown-acool-probe+)
+      (let ((idx (logand (+ h p) +mx-gpuown-acool-mask+)))
+        (declare (type (unsigned-byte 32) idx))
+        (let ((k (aref *mx-gpuown-acool-key* idx)))
+          (declare (type (unsigned-byte 64) k))
+          (when (= k key)
+            (return-from mx-gpuown-acool-find idx))
+          (when (= k 0)
+            (return-from mx-gpuown-acool-find +mx-gpuown-acool-cap+))))))
+  +mx-gpuown-acool-cap+)
+
+(defun mx-gpuown-acool-decay-slot (idx now)
+  "Decay slot IDX's backoff level toward 0 for quiet presents elapsed since its last decay timestamp."
+  (declare (type (unsigned-byte 32) idx now))
+  (let ((lvl (aref *mx-gpuown-acool-lvl* idx))
+        (ldec (aref *mx-gpuown-acool-decay* idx)))
+    (declare (type (unsigned-byte 8) lvl) (type (unsigned-byte 32) ldec))
+    (loop while (> lvl 0) do
+      (let ((step (ash 1 (+ (* 2 (the (unsigned-byte 32) lvl)) 1)))
+            (el (wrap 32 (- now ldec))))
+        (declare (type (unsigned-byte 32) step el))
+        (if (>= el step)
+            (setq ldec (wrap 32 (+ ldec step))
+                  lvl (- lvl 1))
+            (return))))
+    (setf (aref *mx-gpuown-acool-lvl* idx) lvl
+          (aref *mx-gpuown-acool-decay* idx) ldec)
+    lvl))
+
+(defun mx-gpuown-adaptive-cool-record (pa span)
+  "Record a CPU fault landing over [PA, PA + SPAN), escalating hot thrashing granules 1->4->16->64->256
+   and starting cold/decayed granules at 1 present."
+  (declare (type (unsigned-byte 64) pa span))
+  (when (or (= pa 0) (= span 0))
+    (return-from mx-gpuown-adaptive-cool-record nil))
+  (let* ((g0 (ash pa (- 0 +mx-gpuown-granule-shift+)))
+         (g1 (ash (wrap 64 (+ pa (- span 1))) (- 0 +mx-gpuown-granule-shift+)))
+         (now (core:go-present-seq core:*gpuown*))
+         (g g0)
+         (steps 0))
+    (declare (type (unsigned-byte 64) g0 g1 g) (type (unsigned-byte 32) now steps))
+    (loop while (and (<= g g1) (< steps +mx-gpuown-acool-span-cap+)) do
+      (let* ((key (wrap 64 (+ g 1)))
+             (h (mx-gpuown-acool-hash key))
+             (hit +mx-gpuown-acool-cap+)
+             (empty +mx-gpuown-acool-cap+)
+             (oldest h)
+             (oldest-age 0))
+        (declare (type (unsigned-byte 64) key)
+                 (type (unsigned-byte 32) h hit empty oldest oldest-age))
+        (dotimes (p +mx-gpuown-acool-probe+)
+          (let* ((idx (logand (+ h p) +mx-gpuown-acool-mask+))
+                 (k (aref *mx-gpuown-acool-key* idx)))
+            (declare (type (unsigned-byte 32) idx) (type (unsigned-byte 64) k))
+            (cond
+              ((= k key)
+               (setq hit idx)
+               (return))
+              ((= k 0)
+               (when (= empty +mx-gpuown-acool-cap+)
+                 (setq empty idx)))
+              (t
+               (let ((age (wrap 32 (- now (aref *mx-gpuown-acool-fault* idx)))))
+                 (declare (type (unsigned-byte 32) age))
+                 (when (>= age oldest-age)
+                   (setq oldest-age age oldest idx)))))))
+        (if (< hit +mx-gpuown-acool-cap+)
+            (let* ((lvl (mx-gpuown-acool-decay-slot hit now))
+                   (el (wrap 32 (- now (aref *mx-gpuown-acool-fault* hit))))
+                   (thrash-win (ash 1 (+ (* 2 (the (unsigned-byte 32) lvl)) 2))))
+              (declare (type (unsigned-byte 8) lvl) (type (unsigned-byte 32) el thrash-win))
+              (when (and (< el thrash-win) (< lvl +mx-gpuown-acool-max-lvl+))
+                (setq lvl (+ lvl 1)))
+              (setf (aref *mx-gpuown-acool-lvl* hit) lvl
+                    (aref *mx-gpuown-acool-fault* hit) now
+                    (aref *mx-gpuown-acool-decay* hit) now))
+            (let ((dst (if (< empty +mx-gpuown-acool-cap+) empty oldest)))
+              (declare (type (unsigned-byte 32) dst))
+              (setf (aref *mx-gpuown-acool-key* dst) key
+                    (aref *mx-gpuown-acool-lvl* dst) 0
+                    (aref *mx-gpuown-acool-fault* dst) now
+                    (aref *mx-gpuown-acool-decay* dst) now))))
+      (setq g (wrap 64 (+ g 1))
+            steps (+ steps 1))))
+  nil)
+
+(defun mx-gpuown-adaptive-cooldown-p (pa span)
+  "Return 1 if any 4 KiB granule in [PA, PA + SPAN) is within its adaptive per-granule cooldown window, else 0."
+  (declare (type (unsigned-byte 64) pa span))
+  (when (or (= pa 0) (= span 0))
+    (return-from mx-gpuown-adaptive-cooldown-p 0))
+  (let* ((g0 (ash pa (- 0 +mx-gpuown-granule-shift+)))
+         (g1 (ash (wrap 64 (+ pa (- span 1))) (- 0 +mx-gpuown-granule-shift+)))
+         (now (core:go-present-seq core:*gpuown*))
+         (g g0)
+         (steps 0))
+    (declare (type (unsigned-byte 64) g0 g1 g) (type (unsigned-byte 32) now steps))
+    (loop while (and (<= g g1) (< steps +mx-gpuown-acool-span-cap+)) do
+      (let ((idx (mx-gpuown-acool-find (wrap 64 (+ g 1)))))
+        (declare (type (unsigned-byte 32) idx))
+        (when (< idx +mx-gpuown-acool-cap+)
+          (let* ((lvl (aref *mx-gpuown-acool-lvl* idx))
+                 (win (ash 1 (* 2 (the (unsigned-byte 32) lvl))))
+                 (el (wrap 32 (- now (aref *mx-gpuown-acool-fault* idx)))))
+            (declare (type (unsigned-byte 8) lvl) (type (unsigned-byte 32) win el))
+            (when (< el win)
+              (return-from mx-gpuown-adaptive-cooldown-p 1))
+            (when (> lvl 0)
+              (mx-gpuown-acool-decay-slot idx now)))))
+      (setq g (wrap 64 (+ g 1))
+            steps (+ steps 1))))
+  0)
 
 (defun mx-gpuown-init-page-size ()
-  "Initialize core:*gpuown* with NX's 4 KiB granule, tight cooldown (30 asked / 15 wrote frames),
-   and host OS page size (16 KiB / 64 KiB host safe)."
+  "Initialize core:*gpuown* with NX's 4 KiB granule, 1-frame base cooldown floor (adaptive per-granule
+   backoff handles hot pages), and host OS page size (16 KiB / 64 KiB host safe)."
   (core:gpuown-init-host-page-size core:*gpuown*)
   (core:gpuown-configure core:*gpuown*
                          +mx-gpuown-granule-shift+
@@ -569,7 +716,9 @@ displaced overlapping owners are never lost on guard failure. Returns 1 on succe
   (mx-gpuown-release-slot slot)
   (let ((pa (mx-gpuown-contiguous-pa gva span)))
     (declare (type (unsigned-byte 64) pa))
-    (when (or (= pa 0) (/= (core:gpuown-granule-cooldown-p core:*gpuown* pa span) 0))
+    (when (or (= pa 0)
+              (/= (core:gpuown-granule-cooldown-p core:*gpuown* pa span) 0)
+              (/= (mx-gpuown-adaptive-cooldown-p pa span) 0))
       (return-from mx-gpuown-arm 0))
     (when (< (mx-gpuown-guard-span pa span 1) 0)
       (return-from mx-gpuown-arm 0))
@@ -694,7 +843,8 @@ Returns (values ok new-slot), where NEW-SLOT is the newly allocated CWB slot ind
                                    (= arm-pa (wrap 64 (+ cpa (- arm-gva cgva))))
                                    (= cpa (wrap 64 (+ arm-pa (- cgva arm-gva))))))
                       (setq merge c))))))))
-    (when (/= (core:gpuown-granule-cooldown-p o arm-pa arm-span) 0)
+    (when (or (/= (core:gpuown-granule-cooldown-p o arm-pa arm-span) 0)
+              (/= (mx-gpuown-adaptive-cooldown-p arm-pa arm-span) 0))
       (setq *mx-gpuown-cwb-fail-cooldown* (wrap 64 (+ *mx-gpuown-cwb-fail-cooldown* 1)))
       (return-from mx-gpuown-cwb-try-arm-run (values 0 +mx-gpuown-cwb-cap+)))
     ;; Verify merge candidate does not collide with any other CWB slot.
@@ -933,7 +1083,8 @@ fully protected, else 0."
                     (when (if (>= rp mp) (< (- rp mp) ms) (< (- mp rp) rs))
                       (setq *mx-gpuown-cwb-fail-overlap* (wrap 64 (+ *mx-gpuown-cwb-fail-overlap* 1)))
                       (return-from mx-gpuown-cwb-try-arm 0)))))
-              (when (/= (core:gpuown-granule-cooldown-p o rp rs) 0)
+              (when (or (/= (core:gpuown-granule-cooldown-p o rp rs) 0)
+                        (/= (mx-gpuown-adaptive-cooldown-p rp rs) 0))
                 (setq *mx-gpuown-cwb-fail-cooldown* (wrap 64 (+ *mx-gpuown-cwb-fail-cooldown* 1)))
                 (return-from mx-gpuown-cwb-try-arm 0))
               ;; Bound core:*gpuown* owner growth (1 new CWB owner + any existing owner strictly split in two).
@@ -1034,6 +1185,104 @@ fully protected, else 0."
             (aref *mx-gpuown-cwb-win-span* c) 0)))
   nil)
 
+(defun mx-gpuown-before-cwb-copy (gva bytes)
+  "Disarm and unguard ALL active gpuown guards (both CWB and RT, including PA-aliased and multi-page
+   spans) overlapping [GVA, GVA + BYTES) non-reentrantly BEFORE host_*_wb_to_wmem copies readback bytes
+   into guest WMEM. Prevents nested PAGE_NOACCESS/PAGE_READONLY write faults inside VEH guard_fault."
+  (declare (type (unsigned-byte 64) gva bytes))
+  (when (and (> gva 0) (> bytes 0) (> (core:go-owners-active core:*gpuown*) 0))
+    ;; Release any CWB slots directly matching GVA overlap first.
+    (dotimes (c +mx-gpuown-cwb-cap+)
+      (when (> (aref *mx-gpuown-cwb-pa* c) 0)
+        (let ((cgva (aref *mx-gpuown-cwb-gva* c))
+              (cspan (aref *mx-gpuown-cwb-span* c)))
+          (declare (type (unsigned-byte 64) cgva cspan))
+          (when (and (> cspan 0)
+                     (if (>= gva cgva) (< (- gva cgva) cspan) (< (- cgva gva) bytes)))
+            (mx-gpuown-release-slot (+ +mx-gpuown-cwb-base+ c))
+            (setf (aref *mx-gpuown-cwb-snap* c) 0)))))
+    ;; Walk every mapped physical run of [GVA, GVA + BYTES) and disarm any still-trapped host pages.
+    (when (> (core:go-owners-active core:*gpuown*) 0)
+      (let* ((o core:*gpuown*)
+             (ps (mx-gpuown-page-size))
+             (pmask (logxor #xFFFFFFFFFFFFFFFF (- ps 1)))
+             (end (if (> bytes (- #xFFFFFFFFFFFFFFFF gva)) #xFFFFFFFFFFFFFFFF (+ gva bytes)))
+             (cur gva))
+        (declare (type core:gpuown o) (type (unsigned-byte 64) ps pmask end cur))
+        (loop while (and (< cur end) (> (core:go-owners-active o) 0)) do
+          (let* ((rem (- end cur))
+                 (run (gmmu-translate-run cur rem))
+                 (rpa (ldb (byte 39 0) run))
+                 (rlen (ldb (byte 64 64) run))
+                 (step (if (> rlen 0) (min rlen rem) (min (- #x1000 (logand cur #xFFF)) rem))))
+            (declare (type (unsigned-byte 64) rem rpa rlen step) (type (unsigned-byte 128) run))
+            (when (> rpa 0)
+              (let* ((pg-lo (logand rpa pmask))
+                     (pg-hi (logand (wrap 64 (+ rpa step (- ps 1))) pmask)))
+                (declare (type (unsigned-byte 64) pg-lo pg-hi))
+                (when (and (> pg-hi pg-lo)
+                           (/= (core:gpuown-trapped-p o pg-lo (- pg-hi pg-lo)) 0))
+                  (let ((an (core:go-active-count o))
+                        (nrel 0)
+                        (np 0))
+                    (declare (type (unsigned-byte 32) an nrel np))
+                    (dotimes (ai an)
+                      (let ((s (aref (core:go-active o) ai)))
+                        (declare (type (unsigned-byte 32) s))
+                        (let ((eb (aref (core:go-base o) s))
+                              (es (aref (core:go-size o) s)))
+                          (declare (type (unsigned-byte 64) eb es))
+                          (when (and (> es 0) (< eb pg-hi) (< pg-lo (wrap 64 (+ eb es))))
+                            (when (< np core:+gpuown-max+)
+                              (setf (aref *mx-gpuown-rel-base* np) eb
+                                    (aref *mx-gpuown-rel-size* np) es)
+                              (setq np (+ np 1)))
+                            (when (= (aref (core:go-kind o) s) core:+gpuown-kind-owner+)
+                              (let* ((sib (aref (core:go-resource o) s))
+                                     (cwb-sib (if (>= sib +mx-gpuown-cwb-base+)
+                                                  (- sib +mx-gpuown-cwb-base+)
+                                                  +mx-gpuown-cwb-cap+)))
+                                (declare (type (unsigned-byte 32) sib cwb-sib))
+                                (when (< nrel core:+gpuown-max+)
+                                  (setf (aref *mx-gpuown-prep-slots* nrel) sib)
+                                  (setq nrel (+ nrel 1)))
+                                (cond
+                                  ((< sib core:+gpuown-max+)
+                                   (let ((spa (aref *mx-gpuown-pa* sib))
+                                         (sspan (aref *mx-gpuown-span* sib)))
+                                     (declare (type (unsigned-byte 64) spa sspan))
+                                     (when (and (> spa 0) (> sspan 0) (< np core:+gpuown-max+))
+                                       (setf (aref *mx-gpuown-rel-base* np) spa
+                                             (aref *mx-gpuown-rel-size* np) sspan)
+                                       (setq np (+ np 1))))
+                                   (setf (aref *mx-gpuown-gva* sib) 0
+                                         (aref *mx-gpuown-span* sib) 0
+                                         (aref *mx-gpuown-pa* sib) 0)
+                                   (core:rtcache-set-owned present:*rtcache* sib 0))
+                                  ((< cwb-sib +mx-gpuown-cwb-cap+)
+                                   (let ((spa (aref *mx-gpuown-cwb-pa* cwb-sib))
+                                         (sspan (aref *mx-gpuown-cwb-span* cwb-sib)))
+                                     (declare (type (unsigned-byte 64) spa sspan))
+                                     (when (and (> spa 0) (> sspan 0) (< np core:+gpuown-max+))
+                                       (setf (aref *mx-gpuown-rel-base* np) spa
+                                             (aref *mx-gpuown-rel-size* np) sspan)
+                                       (setq np (+ np 1))))
+                                   (setf (aref *mx-gpuown-cwb-gva* cwb-sib) 0
+                                         (aref *mx-gpuown-cwb-span* cwb-sib) 0
+                                         (aref *mx-gpuown-cwb-pa* cwb-sib) 0
+                                         (aref *mx-gpuown-cwb-win-gva* cwb-sib) 0
+                                         (aref *mx-gpuown-cwb-win-span* cwb-sib) 0
+                                         (aref *mx-gpuown-cwb-snap* cwb-sib) 0)))))))))
+                    (dotimes (ri nrel)
+                      (core:gpuown-release o (aref *mx-gpuown-prep-slots* ri)))
+                    (core:gpuown-invalidate o pg-lo (- pg-hi pg-lo))
+                    (dotimes (pi-idx np)
+                      (mx-gpuown-unguard-span (aref *mx-gpuown-rel-base* pi-idx)
+                                              (aref *mx-gpuown-rel-size* pi-idx)))
+                    (mx-gpuown-unguard-span pg-lo (- pg-hi pg-lo))))))
+            (setq cur (wrap 64 (+ cur step))))))))
+  nil)
+
 (defun mx-gpuown-cwb-release-range (gva bytes &optional (for-wmem-write 1))
   "Release compute-WB gpuown slots overlapping [GVA, GVA + BYTES). When FOR-WMEM-WRITE is non-zero
 (default), also ensure destination pages are unguarded before host_*_wb_to_wmem writes to guest WMEM."
@@ -1121,6 +1370,7 @@ ONLY when no remaining pending gfx-win-wb window overlaps that slot's rounded ho
           (aref *mx-gpuown-cwb-win-span* c) 0))
   (setq *mx-gpuown-cwb-faults-this-frame* 0
         *mx-gpuown-cwb-batch-drain* 0)
+  (mx-gpuown-adaptive-cool-reset)
   (mx-sem-shadow-reset)
   nil)
 
@@ -1656,6 +1906,12 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
                           (setq nsnap (mx-gpuown-collect-landed o lc2 nsnap)))))
                     (setq pg (wrap 64 (+ pg ps))))))))
           (setq idx (+ idx 1))))
+      ;; Record adaptive per-granule cooldown on landed spans BEFORE burst-drain (so burst-drain does not poison unrelated CWBs).
+      (dotimes (i nsnap)
+        (let ((sb (aref *mx-gpuown-snap-base* i))
+              (ss (aref *mx-gpuown-snap-size* i)))
+          (declare (type (unsigned-byte 64) sb ss))
+          (mx-gpuown-adaptive-cool-record sb ss)))
       ;; Burst-fault batch-drain guard: on >=2 CWB faults in one frame, release all remaining
       ;; currently armed CWB slots without poisoning their cooldowns and drain in 1 flush.
       (when (/= *mx-gpuown-land-hit-cwb* 0)
@@ -1673,7 +1929,8 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
                       (aref *mx-gpuown-cwb-span* c) 0
                       (aref *mx-gpuown-cwb-pa* c) 0
                       (aref *mx-gpuown-cwb-win-gva* c) 0
-                      (aref *mx-gpuown-cwb-win-span* c) 0)
+                      (aref *mx-gpuown-cwb-win-span* c) 0
+                      (aref *mx-gpuown-cwb-snap* c) 0)
                 (if (< nsnap core:+gpuown-max+)
                     (progn
                       (setf (aref *mx-gpuown-snap-base* nsnap) cpa
@@ -2371,7 +2628,7 @@ Returns the number of targets synchronized."
                          (sz (present:gfx-win-sel-size i))
                          (rel (present:gfx-win-wb-pack-off i)))
                      (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
-                     (dev.gpu.nvgpu::mx-gpuown-cwb-release-range gva (the (unsigned-byte 64) sz))
+                     (dev.gpu.nvgpu::mx-gpuown-before-cwb-copy gva (the (unsigned-byte 64) sz))
                      (present:gfx-paged-wb-wmem gva rel sz dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
                                                 ,comp-wb-to-wmem)))
                  (dotimes (i cnt)

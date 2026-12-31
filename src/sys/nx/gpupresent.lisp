@@ -205,7 +205,7 @@
                       (sz (present:gfx-win-wb-size i))
                       (rel (present:gfx-win-wb-pack-off i)))
                   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
-                  (dev.gpu.nvgpu::mx-gpuown-cwb-release-range gva (the (unsigned-byte 64) sz))
+                  (dev.gpu.nvgpu::mx-gpuown-before-cwb-copy gva (the (unsigned-byte 64) sz))
                   (present:gfx-paged-wb-wmem gva rel sz dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
                                              present:present-wb-to-wmem)))
               ;; Pass 2: invalidate caches and notify mx-wrote after all bytes are safely in guest WMEM.
@@ -228,7 +228,7 @@
                       (off (present:gfx-win-wb-off i)))
                   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz off))
                   (when (= (present:present-dx12-flush-win-wb-single p off sz caller) 0)
-                    (dev.gpu.nvgpu::mx-gpuown-cwb-release-range gva (the (unsigned-byte 64) sz))
+                    (dev.gpu.nvgpu::mx-gpuown-before-cwb-copy gva (the (unsigned-byte 64) sz))
                     (present:gfx-paged-wb-wmem gva 0 sz dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
                                                present:present-wb-to-wmem)
                     (present:present-stage-invalidate-range gva sz)
@@ -254,7 +254,7 @@
                     (sz (present:gfx-win-sel-size i))
                     (rel (present:gfx-win-wb-pack-off i)))
                 (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
-                (dev.gpu.nvgpu::mx-gpuown-cwb-release-range gva (the (unsigned-byte 64) sz))
+                (dev.gpu.nvgpu::mx-gpuown-before-cwb-copy gva (the (unsigned-byte 64) sz))
                 (present:gfx-paged-wb-wmem gva rel sz dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
                                            present:host-dx12p-wb-to-wmem)))
             ;; Pass 2: invalidate caches and notify mx-wrote after all bytes are safely in guest WMEM.
@@ -299,7 +299,7 @@
                           (sz (present:gfx-win-sel-size i))
                           (rel (present:gfx-win-wb-pack-off i)))
                       (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
-                      (dev.gpu.nvgpu::mx-gpuown-cwb-release-range gva (the (unsigned-byte 64) sz))
+                      (dev.gpu.nvgpu::mx-gpuown-before-cwb-copy gva (the (unsigned-byte 64) sz))
                       (present:gfx-paged-wb-wmem gva rel sz dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
                                                  present:host-dx12p-wb-to-wmem)))
                   (dotimes (i cnt)

@@ -22,19 +22,19 @@
   nil)
 
 (defun run-cwb-sem-shadow-unit ()
-  ;; 1. 4 KiB gpuown granule & tight cooldown (30 asked / 15 wrote)
+  ;; 1. 4 KiB gpuown granule & 1-frame base cooldown floor (adaptive backoff handles hot pages)
   (core:gpuown-reset core:*gpuown*)
   (mx-gpuown-init-page-size)
   (csu-check "granule-shift=12" (= (core:go-granule-shift core:*gpuown*) 12))
-  (csu-check "asked-cooldown=30" (= (core:go-asked-cooldown core:*gpuown*) 30))
-  (csu-check "wrote-cooldown=15" (= (core:go-wrote-cooldown core:*gpuown*) 15))
+  (csu-check "asked-cooldown=1" (= (core:go-asked-cooldown core:*gpuown*) 1))
+  (csu-check "wrote-cooldown=1" (= (core:go-wrote-cooldown core:*gpuown*) 1))
   ;; Touch page 0x100000 (4 KiB): page 0x100000 enters cooldown, adjacent 4 KiB page 0x101000 does NOT.
   (core:gpuown-begin core:*gpuown* #x100000 #x1000 1 0 1)
   (core:gpuown-touch core:*gpuown* #x100000 #x1000 0)
   (csu-check "page0-in-cooldown" (= (core:gpuown-granule-cooldown-p core:*gpuown* #x100000 #x1000) 1))
   (csu-check "page1-not-in-cooldown" (= (core:gpuown-granule-cooldown-p core:*gpuown* #x101000 #x1000) 0))
-  ;; Advance 31 presents -> asked cooldown (30 frames) expires.
-  (dotimes (k 31) (core:gpuown-advance-present core:*gpuown*))
+  ;; Advance 1 present -> 1-frame base cooldown expires.
+  (core:gpuown-advance-present core:*gpuown*)
   (csu-check "page0-cooldown-expired" (= (core:gpuown-granule-cooldown-p core:*gpuown* #x100000 #x1000) 0))
   (core:gpuown-reset core:*gpuown*)
 
@@ -396,7 +396,85 @@
           (csu-check "snap-reap-reuse-slot0" (= (aref *mx-gpuown-cwb-pa* 0) #x200000))
           (mx-gpuown-cwb-snap-rollback)
           (csu-check "snap-reap-rolled-back" (= (aref *mx-gpuown-cwb-pa* 0) 0))
-          (mx-gpuown-release-all))
+          (mx-gpuown-release-all)
+
+          ;; 6. mx-gpuown-before-cwb-copy: disarms sibling RT + CWB + PA-aliased multi-page guards before memcpy.
+          (maxwell-reset)
+          (gmmu-map #x400000 #x200000 #x10000 0)
+          (gmmu-map #x410000 #x220000 #x10000 0)
+          (gmmu-map #x500000 #x220000 #x10000 0) ; PA alias of #x410000
+          (gmmu-map #x600000 #x250000 #x10000 0) ; disjoint untouched page
+          (present:rtcache-reset)
+          (mx-gpuown-release-all)
+          (mx-gpuown-init-page-size)
+          (setq *mx-gpuown-trap-enabled* 1 *mx-gpuown-cwb-enabled* 1)
+          ;; Arm RT slot 0 at #x40F000 (PA #x20F000), CWB slot 0 at PA-aliased #x500000 (PA #x220000),
+          ;; and disjoint RT slot 1 at #x600000 (PA #x250000).
+          (let ((rc present:*rtcache*))
+            (setf (aref (present:rtc-image rc) 0) 1
+                  (aref (present:rtc-address rc) 0) #x40F000
+                  (aref (present:rtc-span-bytes rc) 0) #x1000
+                  (aref (present:rtc-image rc) 1) 2
+                  (aref (present:rtc-address rc) 1) #x600000
+                  (aref (present:rtc-span-bytes rc) 1) #x1000))
+          (csu-check "cwb-copy-arm-rt0=1" (= (mx-gpuown-arm 0 #x40F000 #x1000) 1))
+          (csu-check "cwb-copy-arm-rt1=1" (= (mx-gpuown-arm 1 #x600000 #x1000) 1))
+          (csu-check "cwb-copy-arm-cwb0=1" (= (mx-gpuown-cwb-try-arm #x500000 #x1000) 1))
+          ;; Disarm multi-page discontiguous CWB copy range #x40F000..#x411000 (PAs #x20F000 + #x220000).
+          (mx-gpuown-before-cwb-copy #x40F000 #x2000)
+          (csu-check "cwb-copy-pa0-untrapped" (= (core:gpuown-trapped-p core:*gpuown* #x20F000 #x1000) 0))
+          (csu-check "cwb-copy-pa1-untrapped" (= (core:gpuown-trapped-p core:*gpuown* #x220000 #x1000) 0))
+          (csu-check "cwb-copy-rt0-cleared" (= (aref *mx-gpuown-pa* 0) 0))
+          (csu-check "cwb-copy-rt0-unowned" (= (aref (core::rtc-owned present:*rtcache*) 0) 0))
+          (csu-check "cwb-copy-cwb0-cleared" (= (aref *mx-gpuown-cwb-pa* 0) 0))
+          (csu-check "cwb-copy-disjoint-rt1-kept" (= (core:gpuown-trapped-p core:*gpuown* #x250000 #x1000) 1))
+          (mx-gpuown-release-all)
+          (present:rtcache-reset)
+
+          ;; 7. Adaptive per-granule cooldown: 1 -> 4 -> 16 -> 64 -> 256 escalation + quiet decay back to 1.
+          (core:gpuown-reset core:*gpuown*)
+          (mx-gpuown-init-page-size)
+          (mx-gpuown-adaptive-cool-reset)
+          (csu-check "acool-cold=0" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 0))
+          ;; Fault 1 -> win=1 (cooldown at +0, clear at +1)
+          (mx-gpuown-adaptive-cool-record #x300000 #x1000)
+          (csu-check "acool-lvl0-active" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 1))
+          (csu-check "acool-adj-cold" (= (mx-gpuown-adaptive-cooldown-p #x301000 #x1000) 0))
+          (core:gpuown-advance-present core:*gpuown*)
+          (csu-check "acool-lvl0-expired" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 0))
+          ;; Fault 2 (rapid thrash) -> win=4 (active at +3, expired at +4)
+          (mx-gpuown-adaptive-cool-record #x300000 #x1000)
+          (dotimes (k 3) (core:gpuown-advance-present core:*gpuown*))
+          (csu-check "acool-lvl1-active-3" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 1))
+          (core:gpuown-advance-present core:*gpuown*)
+          (csu-check "acool-lvl1-expired-4" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 0))
+          ;; Fault 3 -> win=16
+          (mx-gpuown-adaptive-cool-record #x300000 #x1000)
+          (dotimes (k 15) (core:gpuown-advance-present core:*gpuown*))
+          (csu-check "acool-lvl2-active-15" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 1))
+          (core:gpuown-advance-present core:*gpuown*)
+          (csu-check "acool-lvl2-expired-16" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 0))
+          ;; Fault 4 -> win=64
+          (mx-gpuown-adaptive-cool-record #x300000 #x1000)
+          (dotimes (k 63) (core:gpuown-advance-present core:*gpuown*))
+          (csu-check "acool-lvl3-active-63" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 1))
+          (core:gpuown-advance-present core:*gpuown*)
+          (csu-check "acool-lvl3-expired-64" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 0))
+          ;; Fault 5 -> win=256 (clamped max)
+          (mx-gpuown-adaptive-cool-record #x300000 #x1000)
+          (dotimes (k 255) (core:gpuown-advance-present core:*gpuown*))
+          (csu-check "acool-lvl4-active-255" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 1))
+          (core:gpuown-advance-present core:*gpuown*)
+          (csu-check "acool-lvl4-expired-256" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 0))
+          ;; Quiet decay: advance 700 quiet presents (512+128+32+8=680) -> decays 256->64->16->4->1.
+          (dotimes (k 700) (core:gpuown-advance-present core:*gpuown*))
+          (csu-check "acool-decayed-ready" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 0))
+          ;; New fault after full quiet decay starts back at win=1 (not 256!).
+          (mx-gpuown-adaptive-cool-record #x300000 #x1000)
+          (csu-check "acool-post-decay-active-0" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 1))
+          (core:gpuown-advance-present core:*gpuown*)
+          (csu-check "acool-post-decay-expired-1" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 0))
+          (mx-gpuown-adaptive-cool-reset))
       (setf (symbol-function 'mx-gpuown-guard-span) orig-guard
             *mx-gpuown-trap-enabled* orig-trap
             *mx-gpuown-cwb-enabled* orig-cwb)))
