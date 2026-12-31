@@ -328,15 +328,33 @@
             (unless (and (= fz #x01000000) (= word #x9FC0) (= dn #x02000000))
               (error "fp_ftz_dn_fcmp: ~A (:trap) got fz=#x~X word=#x~X dn=#x~X" (car pair) fz word dn))))
         (dolist (pair (list (cons "fcvtzs-float-int-32" (list (cons '(:gpr isa.a64::rd) cvtt-w)))
-                            (cons "fcmgt-advsimd-reg" (list (cons '(:rf isel::vreg isa.a64::rd) fcmgt-mask)))))
+                            (cons "fcmgt-advsimd-reg" (list (cons '(:rf isel::vreg isa.a64::rd) fcmgt-mask)))
+                            (cons "lognot-over-cmp" (list (cons '(:gpr isa.a64::rd)
+                                                                (dn-op 'isa.x86::not.r/m32 fgt-bit))))
+                            (cons "vmap-over-vec-cmp" (list (cons '(:rf isel::vreg isa.a64::rd)
+                                                                  (dn-op 'isa.x86::vpandd.xmm.xmm.xmm/m128
+                                                                         (dn-op 'isa.x86::cmpps.xmm.xmm/m128.imm8 rn rm '(:leaf 1))
+                                                                         (dn-op 'isa.x86::cmpps.xmm.xmm/m128.imm8 rn rm '(:leaf 2))))))))
           (multiple-value-bind (fz word dn) (seeded-dyn-ftz-info 'isa.a64::a64 fz-only-grp (cdr pair))
             (unless (and (= fz #x01000000) (= word #x9FC0) (= dn 0))
               (error "fp_ftz_dn_fcmp: ~A got fz=#x~X word=#x~X dn=#x~X" (car pair) fz word dn))))
-        ;; 19. Slice 1 negative checks: non-sign-bit XOR, f32 sign mask on f64 addsd, SEXT over raw leaf float -> REJECTED
+        ;; Also verify fnmsub-float & vector sign-flip strip FZ+DN, and SEXT over :fp2i strips FZ
+        (let* ((fnmsub-core (dn-op '(:xmm isa.x86::vfmadd132ss.xmm.xmm.xmm/m32) rn-g neg-ra rm-g))
+               (vec-sflip (dn-op 'isa.x86::pxor.xmm.xmm/m128 mulps '(:leaf #x80000000800000008000000080000000))))
+          (dolist (pair (list (cons "fnmsub-float" (list (cons '(:rf isel::vreg isa.a64::rd) (dn-op 'isa.x86::vmovd.xmm.r32/m32 fnmsub-core))
+                                                         (cons '(:trap) (funcall nan32 fnmsub-core))))
+                              (cons "vec-pxor-sign-flip" (list (cons '(:rf isel::vreg isa.a64::rd) vec-sflip)
+                                                               (cons '(:trap) mul-trap)))))
+            (multiple-value-bind (fz word dn) (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp (cdr pair))
+              (unless (and (= fz #x01000000) (= word #x9FC0) (= dn #x02000000))
+                (error "fp_ftz_dn_fcmp: ~A got fz=#x~X word=#x~X dn=#x~X" (car pair) fz word dn)))))
+        ;; 19. Slice 1 negative checks: non-sign-bit XOR, f32 sign mask on f64 addsd (input & output), SEXT over raw leaf float -> REJECTED
         (let* ((addsd-g (dn-op '(:xmm isa.x86::addsd.xmm.xmm/m64) rn-g rm-g))
                (xor-7f (dn-op 'isa.x86::xor.r/m32.imm32 fnmul-core '(:leaf #x7FFFFFFF)))
                (xor-1 (dn-op 'isa.x86::xor.r/m32.imm32 fnmul-core '(:leaf 1)))
                (xor-f32-on-f64 (dn-op 'isa.x86::xor.r/m32.imm32 addsd-g '(:leaf #x80000000)))
+               (xor64-f32-in (dn-op 'isa.x86::xor.r/m64.r64 rn-g '(:leaf #x80000000)))
+               (addsd-bad-in (dn-op '(:xmm isa.x86::addsd.xmm.xmm/m64) xor64-f32-in rm-g))
                (sext-tl (find-if (lambda (tl)
                                    (let ((b (getf tl :body)))
                                      (and (consp b) (symbolp (car b))
@@ -354,6 +372,9 @@
                                (cons "f32-sign-mask-on-f64-addsd"
                                      (list (cons '(:rf isel::vreg isa.a64::rd) (dn-op 'isa.x86::vmovq.xmm.r64/m64 xor-f32-on-f64))
                                            (cons '(:trap) (funcall nan64 addsd-g))))
+                               (cons "f32-input-sign-flip-into-f64-addsd"
+                                     (list (cons '(:rf isel::vreg isa.a64::rd) (dn-op 'isa.x86::vmovq.xmm.r64/m64 addsd-bad-in))
+                                           (cons '(:trap) (funcall nan64 addsd-bad-in))))
                                (cons "cmp64-0x7FFFFFFF-not-sign-test"
                                      (list (cons '(:gpr isa.a64::rd)
                                                  (dn-op '(:cc isa.x86::cmp.r/m64.imm32 isa.x86::cmova.r64.r/m64)
@@ -363,6 +384,11 @@
                                                  (dn-op '(:cc isa.x86::cmp.r/m32.imm32 isa.x86::cmova.r64.r/m64)
                                                         addsd-g '(:leaf #x7FFFFFFF) '(:leaf 1) '(:leaf 0))))))))
           (when sext-tl
+            (multiple-value-bind (fz word dn)
+                (seeded-dyn-ftz-info 'isa.a64::a64 fz-only-grp
+                                     (list (cons '(:gpr isa.a64::rd) (dn-op (getf sext-tl :op) cvttss))))
+              (unless (and (= fz #x01000000) (= word #x9FC0) (= dn 0))
+                (error "fp_ftz_dn_fcmp: sext-over-fp2i got fz=#x~X word=#x~X dn=#x~X" fz word dn)))
             (push (cons "sext-over-raw-float"
                         (list (cons '(:gpr isa.a64::rd) (dn-op (getf sext-tl :op) rn-g))))
                   bad-list))
@@ -1141,8 +1167,8 @@
            (e-fcmgt (compile-one fcmgt-insn)))
       (declare (type u32 fmsub-insn fnmadd-insn fnmul-insn fcvtzs-insn fcmgt-insn
                      e-fmsub e-fnmadd e-fnmul e-fcvtzs e-fcmgt))
-      (dotimes (mode 2)
-        (let ((fpcr (if (= mode 0) #x03000000 0)))
+      (dotimes (mode 3)
+        (let ((fpcr (cond ((= mode 0) #x03000000) ((= mode 1) #x01000000) (t 0))))
           (declare (type u32 fpcr))
           ;; FMSUB: Sa - Sn*Sm (normals, DAZ subnormal, FTZ underflow, +-0, +-Inf -> 0 traps; NaN/0*Inf -> 1 trap)
           (diff-scalar3 e-fmsub fmsub-insn fpcr #x40000000 #x40400000 #x41200000 0 "fmsub normal")
