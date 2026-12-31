@@ -265,7 +265,70 @@ static int setting_word(const char *name, const char *v, const char *word, int *
 
 /* what a save state's load adds to the host's monotonic clock, so the guest's clock goes on from the saved one
  * on another boot (where the host's starts again from 0) */
+#ifdef CTIL_ONE_THREAD
 static int64_t guest_clock_shift_ns;
+
+static inline int64_t guest_clock_shift_load(void)
+{
+	return guest_clock_shift_ns;
+}
+
+static inline void guest_clock_shift_store(int64_t v)
+{
+	guest_clock_shift_ns = v;
+}
+#elif UINTPTR_MAX > 0xFFFFFFFFu
+static int64_t guest_clock_shift_ns;
+
+static inline int64_t guest_clock_shift_load(void)
+{
+	return __atomic_load_n(&guest_clock_shift_ns, __ATOMIC_ACQUIRE);
+}
+
+static inline void guest_clock_shift_store(int64_t v)
+{
+	__atomic_store_n(&guest_clock_shift_ns, v, __ATOMIC_RELEASE);
+}
+#else
+/* 32-bit hosts (including i486 without 8-byte lock-free atomics and ABIs with 4-byte-aligned int64_t):
+ * use a 32-bit seqlock so reads stay lock-free without 8-byte atomic ops; writers serialize via 32-bit
+ * CAS on the odd/even sequence counter, and readers must be non-signal-handler threads */
+static uint32_t guest_clock_shift_seq;
+static uint32_t guest_clock_shift_lo;
+static uint32_t guest_clock_shift_hi;
+
+static inline int64_t guest_clock_shift_load(void)
+{
+	uint32_t s1, s2, lo, hi;
+	for (;;) {
+		s1 = __atomic_load_n(&guest_clock_shift_seq, __ATOMIC_ACQUIRE);
+		if (s1 & 1u)
+			continue;
+		lo = __atomic_load_n(&guest_clock_shift_lo, __ATOMIC_RELAXED);
+		hi = __atomic_load_n(&guest_clock_shift_hi, __ATOMIC_RELAXED);
+		__atomic_thread_fence(__ATOMIC_ACQUIRE);
+		s2 = __atomic_load_n(&guest_clock_shift_seq, __ATOMIC_RELAXED);
+		if (s1 == s2)
+			return (int64_t)(((uint64_t)hi << 32) | (uint64_t)lo);
+	}
+}
+
+static inline void guest_clock_shift_store(int64_t v)
+{
+	uint64_t u = (uint64_t)v;
+	uint32_t s = __atomic_load_n(&guest_clock_shift_seq, __ATOMIC_RELAXED);
+	for (;;) {
+		s &= ~1u;
+		if (__atomic_compare_exchange_n(&guest_clock_shift_seq, &s, s + 1u,
+		                                1, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+			break;
+	}
+	__atomic_thread_fence(__ATOMIC_RELEASE);
+	__atomic_store_n(&guest_clock_shift_lo, (uint32_t)u, __ATOMIC_RELAXED);
+	__atomic_store_n(&guest_clock_shift_hi, (uint32_t)(u >> 32), __ATOMIC_RELAXED);
+	__atomic_store_n(&guest_clock_shift_seq, s + 2u, __ATOMIC_RELEASE);
+}
+#endif
 
 /* the guest's clock: the host's monotonic nanoseconds, shifted */
 static uint64_t guest_clock_ns(void)
@@ -273,7 +336,7 @@ static uint64_t guest_clock_ns(void)
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec +
-	       (uint64_t)__atomic_load_n(&guest_clock_shift_ns, __ATOMIC_ACQUIRE);
+	       (uint64_t)guest_clock_shift_load();
 }
 
 static uint64_t guest_clock_ticks(uint32_t hz)
@@ -359,10 +422,11 @@ uint64_t CTIL_N(host_timebase)(void)
 		static uint64_t tb_scale, tb_off;
 		static int64_t tb_shift;
 		static int tb_ready;
-		if (!tb_ready || tb_shift != guest_clock_shift_ns) {
+		int64_t shift = guest_clock_shift_load();
+		if (!tb_ready || tb_shift != shift) {
 			tb_scale = CTIL_N(host_tsc_scale)(79800000u);
 			tb_off = CTIL_N(host_tsc_offset)(79800000u);
-			tb_shift = guest_clock_shift_ns;
+			tb_shift = shift;
 			tb_ready = 1;
 		}
 		if (tb_scale != 0) {
@@ -383,7 +447,7 @@ static int host_a64_tsc_state;
 
 static void host_a64_tsc_init(void)
 {
-	int64_t shift = __atomic_load_n(&guest_clock_shift_ns, __ATOMIC_ACQUIRE);
+	int64_t shift = guest_clock_shift_load();
 	uint64_t scale = CTIL_N(host_tsc_scale)(19200000u);
 	if (scale != 0) {
 		host_a64_tsc_scale = scale;
@@ -406,7 +470,7 @@ uint64_t CTIL_N(host_a64_counter)(uint32_t hz)
 			st = __atomic_load_n(&host_a64_tsc_state, __ATOMIC_ACQUIRE);
 		}
 		if (__builtin_expect(st == 1 &&
-				__atomic_load_n(&guest_clock_shift_ns, __ATOMIC_ACQUIRE) == host_a64_tsc_shift, 1)) {
+				guest_clock_shift_load() == host_a64_tsc_shift, 1)) {
 			uint64_t tsc;
 			__asm__ volatile("lfence" ::: "memory");
 			tsc = __rdtsc();
@@ -6154,9 +6218,8 @@ int32_t CTIL_N(host_state_load)(void)
 	state_wide_load(f, path);
 	fclose(f);
 	clock_gettime(CLOCK_MONOTONIC, &ts);
-	__atomic_store_n(&guest_clock_shift_ns,
-			 (int64_t)(clock_ns - ((uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec)),
-			 __ATOMIC_RELEASE);
+	guest_clock_shift_store(
+		(int64_t)(clock_ns - ((uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec)));
 	control_path[0] = 0;
 	return 0;
 bad_saved:
