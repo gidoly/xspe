@@ -9,4 +9,5 @@ slice1-fma-fcvtzs-fcmgt: ok=1
 slice2-advsimd-vec-trap: ok=1
 frinta-fz16-prune: ok=1
 advsimd-2s-trap: ok=1
+advsimd-fcmp-fccmp: ok=1
 failures: 0
