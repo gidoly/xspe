@@ -58,9 +58,11 @@
 (defun card-chip (c)
   (declare (type card c)) (d3dnv-sm (cd-dev c)))
 (defun card-work (c kind)
-  "the 3D class was never tried on this channel"
   (declare (type card c))
   (declare (type u32 kind))
+  ;; +work-3d+ stays gated off on Windows WDDM: the documented #x0C84 NVDA/NV** compute channel
+  ;; descriptor does not allocate the 3D class (#xC997/#xC797) on subchannel 0 (Linux nvrm gets
+  ;; full #xC797/#xC997 support via NV_ESC_RM_ALLOC).
   (if (= kind gpucard:+work-compute+) (hostisa.nvrm:nvrm-compute-class-for-sm (d3dnv-sm (cd-dev c))) 0))
 
 (defun channel-open (c kinds bytes)
@@ -74,7 +76,8 @@
          (setf (cd-refusal c) 7 (cd-detail c) (d3dnv-sm (cd-dev c)))
          0)
         ((= (d3dkmt-nv-exec-open (cd-chan c) (cd-dev c) bytes) 0) (setf (cd-refusal c) 3) 0)
-        (t (setf (cd-refusal c) 0 (cd-kinds c) gpucard:+work-compute+) gpucard:+work-compute+)))
+        (t (setf (cd-refusal c) 0 (cd-kinds c) gpucard:+work-compute+)
+           gpucard:+work-compute+)))
 (defun channel-room (c)
   (declare (type card c)) 0)
 (defun work-align (c)

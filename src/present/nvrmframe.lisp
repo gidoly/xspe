@@ -27,5 +27,14 @@
 (defconstant +nv-blit-off+ #x1000)
 (defconstant +nv-tri-off+ #x2000)
 
+(defun nv3d-mem-write32 (handle off val)
+  (declare (type u64 handle off) (type u32 val))
+  (hostisa.nvrm:host-nvrm-map-write32 (wrap 32 handle) off val) nil)
+(defun nv3d-mem-read32 (handle off)
+  (declare (type u64 handle off))
+  (hostisa.nvrm:host-nvrm-map-read32 (wrap 32 handle) off))
+(defun nv3d-mem-fence () (hostisa.nvrm:host-nvrm-fence) nil)
+(defun nv3d-host-ws-handle () (wrap 64 (hostisa.nvrm::block-map gpucard::*card-0* 1)))
+
 (defun nv-3d-reset () (nv3d-surf-reset-all) nil)
 (defun nv-draws-status () (present-nv-sw-status) (nv3d-surf-status) (nv3d-refusal-status) nil)

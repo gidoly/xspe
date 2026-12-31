@@ -56,6 +56,11 @@
   (defun nvrm-3d-b197-value (m f n)
     (or (second (find (symbol-name n) (cdddr (dev.gpu.nvgpu:mx-field-find '(:host #xB197) m f)) :key (lambda (x) (symbol-name (first x))) :test #'string=))
         (error "nvrm: #xB197 ~A ~A has no value ~A" m f n)))
+  (defun nvrm-3d-c797-index (a) (apply #'dev.gpu.nvgpu:mx-method-index '(:host #xC797) (if (consp a) a (list a))))
+  (defun nvrm-3d-c797-field (m f) (rest (dev.gpu.nvgpu:mx-field-find '(:host #xC797) m f)))
+  (defun nvrm-3d-c797-value (m f n)
+    (or (second (find (symbol-name n) (cdddr (dev.gpu.nvgpu:mx-field-find '(:host #xC797) m f)) :key (lambda (x) (symbol-name (first x))) :test #'string=))
+        (error "nvrm: #xC797 ~A ~A has no value ~A" m f n)))
   (defun nvrm-3d-word-expand (field-fn value-fn method fields)
     (let ((const 0) (forms nil))
       (dolist (f fields)
@@ -147,6 +152,18 @@ integer; or a u32 form, of which the field takes its low bits."
   "Emit SENDS from #xB197 alone (Pascal's table, for Pascal-only methods such as SET_PROGRAM_REGION and SET_PIPELINE_PROGRAM) -> bytes."
   (nvrm-3d-emit-expand #'nvrm-3d-b197-index 'nvrm-3d-b197-word set32 arg-off sends))
 
+(defmacro nvrm-3d-c797-method (name &rest idx)
+  "Byte offset of method NAME (or element IDX) in #xC797 (Turing/Ampere/Ada 3D table)."
+  (* 4 (nvrm-3d-c797-index (cons name idx))))
+
+(defmacro nvrm-3d-c797-word (method &rest fields)
+  "Value of METHOD from #xC797 (Turing/Ampere/Ada 3D table)."
+  (nvrm-3d-word-expand #'nvrm-3d-c797-field #'nvrm-3d-c797-value method fields))
+
+(defmacro nvrm-3d-c797-emit-body (set32 arg-off &rest sends)
+  "Emit SENDS from #xC797 (Turing/Ampere/Ada 3D table, e.g. SET_PIPELINE_PROGRAM_ADDRESS_A/B) -> bytes."
+  (nvrm-3d-emit-expand #'nvrm-3d-c797-index 'nvrm-3d-c797-word set32 arg-off sends))
+
 (defmacro nvrm-3d-b197-rt-emit (head word rt va-hi va-lo width height fmt mem)
   "Emit #xB197 SET_COLOR_TARGET_{A..LAYER} + SET_COLOR_COMPRESSION for runtime RT (0..7) via HEAD/WORD."
   (let* ((base-a (nvrm-3d-b197-index '(set-color-target-a 0)))
@@ -194,6 +211,10 @@ integer; or a u32 form, of which the field takes its low bits."
 (defmacro nvrm-3d-input-methods ((gfx key zeros &rest keys) head word)
   "Emit GFX's vertex input for #xB197 (Pascal: uses SET_VERTEX_STREAM_LIMIT_A and SET_INDEX_BUFFER_C/D, unlike #xC797's SIZE_A/B)."
   `(dev.gpu.nvgpu::mx-input-methods ((:host #xB197) ,gfx ,key ,zeros ,@keys) ,head ,word))
+
+(defmacro nvrm-3d-c797-input-methods ((gfx key zeros &rest keys) head word)
+  "Emit GFX's vertex input for #xC797 (Turing/Ampere/Ada: uses SET_VERTEX_STREAM_SIZE_A/B and SET_INDEX_BUFFER_SIZE_A/B)."
+  `(dev.gpu.nvgpu::mx-input-methods ((:host #xC797) ,gfx ,key ,zeros ,@keys) ,head ,word))
 
 (defmacro define-nvrm-3d-color-key (name)
   "Define (NAME code) mapping guest :color texfmts to #xB197's SET_COLOR_TARGET_FORMAT value (same table in #xC797)."

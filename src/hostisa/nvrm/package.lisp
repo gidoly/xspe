@@ -20,8 +20,9 @@
     ;; The 3D class (cls3d.lisp): methods and words by the names of its tables
     #:nvrm-3d-method #:nvrm-3d-word #:nvrm-3d-color-format
     #:nvrm-3d-b197-method #:nvrm-3d-b197-word #:nvrm-3d-b197-emit-body #:nvrm-3d-b197-rt-emit
+    #:nvrm-3d-c797-method #:nvrm-3d-c797-word #:nvrm-3d-c797-emit-body
     #:nvrm-3d-state-known-p #:nvrm-3d-state-methods #:nvrm-3d-viewport-methods
-    #:define-nvrm-3d-vertex-key #:nvrm-3d-input-refusal #:nvrm-3d-input-methods
+    #:define-nvrm-3d-vertex-key #:nvrm-3d-input-refusal #:nvrm-3d-input-methods #:nvrm-3d-c797-input-methods
     #:define-nvrm-3d-color-key #:define-nvrm-3d-depth-key
     #:define-nvrm-3d-texture-key #:nvrm-3d-texture-refusal #:nvrm-3d-texture-head
     #:nvrm-3d-sampler-refusal #:nvrm-3d-sampler-head

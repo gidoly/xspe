@@ -614,7 +614,38 @@
             (chk "surf-evict-rb4" *nv3d-readbacks* 4)
             (nv3d-surf-reset-all)
 
-            ;; (i) present-sw-gpu-draw live sync-back guard (textured + sRGB refused) & hook refusal recording
+            ;; (i) #xC797/#xC997 (Turing/Ampere/Ada) refusal & pushbuffer emission tests
+            (chk "sm-c797-89" (nv3d-c797-sm-p 89) 1)
+            (chk "sm-c797-61" (nv3d-c797-sm-p 61) 0)
+            (chk "sm-3d-89"   (nv3d-3d-sm-p 89) 1)
+            (chk "sm-3d-100"  (nv3d-3d-sm-p 100) 0)
+            ;; Raw Switch SM53 shader refused on SM89 when native-prog-p = 0, accepted when native-prog-p = 1
+            (chk "refuse-sm53-on-89" (nv3d-draw-refusal g 89 1 #x8000 #x10000000 0 0) +nv3d-r-host+)
+            (chk "accept-native-on-89" (nv3d-draw-refusal g 89 1 #x8000 #x10000000 0 1) +nv3d-r-ok+)
+            ;; Emit #xC797 pushbuffer (c797-p = 1): 64-bit SET_PIPELINE_PROGRAM_ADDRESS_A/B, SET_VERTEX_STREAM_SIZE_A/B,
+            ;; SET_INDEX_BUFFER_SIZE_A/B, and NO Pascal SET_PROGRAM_REGION_A/B
+            (setf (gfx-ref g draw kind) (gfx-code draw-kind indexed)
+                  (gfx-ref g draw first) 0 (gfx-ref g draw count) 3
+                  (gfx-ref g index address) #x13000 (gfx-ref g index size) 12 (gfx-ref g index type) (gfx-code index-type uint32))
+            (chk "c797-stage-ok" (nv3d-stage-draw g st stg-map #x10000000 0 #x8000) +nv3d-r-ok+)
+            (let ((pb-len (nv3d-emit-draw g st pb-map 0 #x4000 #x200010000 128 0 0 0 0 1)))
+              (chk "c797-pb-nz" (> pb-len 0) t)
+              (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-program-region-a))
+                (declare (ignore w))
+                (chk "c797-no-pregion" f 0))
+              (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-c797-method set-pipeline-program-address-a 1))
+                (chk "c797-vs-a-f" f 1) (chk "c797-vs-a" w (wrap 32 (ash (nv3ds-vs-va st) -32))))
+              (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-c797-method set-pipeline-program-address-b 1))
+                (chk "c797-vs-b-f" f 1) (chk "c797-vs-b" w (wrap 32 (nv3ds-vs-va st))))
+              (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-c797-method set-pipeline-program-address-b 5))
+                (chk "c797-fs-b-f" f 1) (chk "c797-fs-b" w (wrap 32 (nv3ds-fs-va st))))
+              (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-c797-method set-vertex-stream-size-b 0))
+                (chk "c797-vss-f" f 1) (chk "c797-vss" w 48))
+              (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-c797-method set-index-buffer-size-b))
+                (chk "c797-ibs-f" f 1) (chk "c797-ibs" w 12)))
+            (setf (gfx-ref g draw kind) (gfx-code draw-kind direct))
+
+            ;; (j) present-sw-gpu-draw live sync-back guard (textured + sRGB refused) & hook refusal recording
             (let ((saved-ncolor *sw-ncolor*)
                   (srgb-code (dev.gpu.nvgpu::mx-color-texfmt (dev.gpu.nvgpu:mxv :3d set-color-target-format v a8bl8gl8rl8)))
                   (rgba-code (dev.gpu.nvgpu::mx-color-texfmt (dev.gpu.nvgpu:mxv :3d set-color-target-format v a8b8g8r8))))

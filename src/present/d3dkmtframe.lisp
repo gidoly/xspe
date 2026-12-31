@@ -10,7 +10,10 @@
 (in-package :present)
 
 (defmacro nv-label () "d3dkmt_nv")
-(defconstant +nv-kinds+ +work-compute+ "the 3D class was never tried on this channel")
+;; Compute-only on Windows WDDM: the documented #x0C84 NVDA/NV** channel descriptor does not
+;; allocate the 3D class (#xC997/#xC797) on subchannel 0, so present-sw-gpu-* stays safely off
+;; until a WDDM 3D class-allocation path is documented.
+(defconstant +nv-kinds+ +work-compute+)
 ;; the workspace, block 1: 64 KiB asked for make one of 128 KiB
 (defconstant +nv-workspace-bytes+ #x10000)
 (defconstant +nv-kern-off+ #x0400 "a caller's kernel (3 KiB)")
@@ -26,5 +29,14 @@
 (defconstant +nv-blit-off+ #x4000 "2 KiB")
 (defconstant +nv-tri-off+ #x4800 "6 KiB")
 
-(defun nv-3d-reset () nil)
-(defun nv-draws-status () (present-nv-sw-status) nil)
+(defun nv3d-mem-write32 (handle off val)
+  (declare (type u64 handle off) (type u32 val))
+  (hostisa.d3dkmt:host-d3dkmt-write-u32 (+ handle off) val) nil)
+(defun nv3d-mem-read32 (handle off)
+  (declare (type u64 handle off))
+  (hostisa.d3dkmt:host-d3dkmt-read-u32 (+ handle off)))
+(defun nv3d-mem-fence () nil)
+(defun nv3d-host-ws-handle () (hostisa.d3dkmt.nv::block-place gpucard::*card-0* 1))
+
+(defun nv-3d-reset () (nv3d-surf-reset-all) nil)
+(defun nv-draws-status () (present-nv-sw-status) (nv3d-surf-status) (nv3d-refusal-status) nil)
