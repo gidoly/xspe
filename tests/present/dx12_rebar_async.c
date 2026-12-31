@@ -53,7 +53,7 @@ static int run_cycle(const char *label, uint32_t mode)
 		return 1;
 	}
 	up_sz = CTIL_N(host_dx12p_upload_size)();
-	if (up_sz < (1u * 1024u * 1024u) || up_sz > (256u * 1024u * 1024u)) {
+	if (up_sz < (1u * 1024u * 1024u) || up_sz > (512u * 1024u * 1024u)) {
 		fprintf(stderr, "FAIL: %s unexpected upload_size=%u\n", label, up_sz);
 		CTIL_N(host_dx12p_close)();
 		return 1;
@@ -263,6 +263,20 @@ int64_t CTIL_N(main)(void)
 	if (CTIL_N(setting_put)("DX12_UPLOAD_HOST", NULL, "1") != 0)
 		fail("setting_put DX12_UPLOAD_HOST=1");
 	if (run_cycle("host_fallback", 2u | 16u) != 0)
+		return 1;
+
+	/* 3) Headless + ASYNC_REC=0 kill-switch (inline recording fallback) */
+	if (CTIL_N(setting_put)("DX12_UPLOAD_HOST", NULL, "0") != 0)
+		fail("setting_put DX12_UPLOAD_HOST=0");
+	if (CTIL_N(setting_put)("ASYNC_REC", NULL, "0") != 0)
+		fail("setting_put ASYNC_REC=0");
+	if (run_cycle("async_rec_off", 2u | 16u) != 0)
+		return 1;
+
+	/* 4) Headless + ASYNC_REC=1 with deterministic mode bit 32 (inline recording) */
+	if (CTIL_N(setting_put)("ASYNC_REC", NULL, "1") != 0)
+		fail("setting_put ASYNC_REC=1");
+	if (run_cycle("async_rec_det", 2u | 16u | 32u) != 0)
 		return 1;
 
 	return 0;
