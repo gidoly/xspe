@@ -247,8 +247,12 @@
   (rt-pitch (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
   (rt-tiled (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
   (rt-bh (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
+  (rt-w (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
+  (rt-h (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
   (z-va 0 :type u64)
-  (z-bh 0 :type u32))
+  (z-bh 0 :type u32)
+  (z-w 0 :type u32)
+  (z-h 0 :type u32))
 (defvar *nv3d-one-target* (make-nv3d-targets))
 (defvar *nv3d-live-targets* (make-nv3d-targets))
 (declaim (type nv3d-targets *nv3d-one-target* *nv3d-live-targets*))
@@ -874,7 +878,11 @@
                (rhi (wrap 32 (ash rva -32)))
                (rlo (wrap 32 rva))
                (rtiled (aref (nv3dt-rt-tiled targets) rt))
-               (rw (if (= rtiled 1) tw (aref (nv3dt-rt-pitch targets) rt)))
+               (rtw0 (aref (nv3dt-rt-w targets) rt))
+               (rth0 (aref (nv3dt-rt-h targets) rt))
+               (rtw (if (/= rtw0 0) rtw0 tw))
+               (rth (if (/= rth0 0) rth0 th))
+               (rw (if (= rtiled 1) rtw (aref (nv3dt-rt-pitch targets) rt)))
                (rfmt (nv3d-color-format (gfx-ref gfx color-target rt format)))
                (rbh (aref (nv3dt-rt-bh targets) rt))
                (rmem (if (= rtiled 1)
@@ -883,19 +891,22 @@
                            (layout :blocklinear) (third-dimension-control :third-dimension-defines-array-size))
                          (hostisa.nvrm:nvrm-3d-b197-word set-color-target-memory
                            (layout :pitch) (third-dimension-control :third-dimension-defines-array-size)))))
-          (declare (type u64 rva) (type u32 rhi rlo rtiled rw rfmt rbh rmem))
-          (hostisa.nvrm:nvrm-3d-b197-rt-emit pb-head pb-word rt rhi rlo rw th rfmt rmem)))
+          (declare (type u64 rva) (type u32 rhi rlo rtiled rtw0 rth0 rtw rth rw rfmt rbh rmem))
+          (hostisa.nvrm:nvrm-3d-b197-rt-emit pb-head pb-word rt rhi rlo rw rth rfmt rmem)))
       (emit (set-ct-select (target-count nrt) (target0 0) (target1 1) (target2 2) (target3 3)
                            (target4 4) (target5 5) (target6 6) (target7 7))
             (set-ct-mrt-enable (v :true))
             (set-srgb-write (enable (if (= any-srgb 1) 1 0))))
       (if (= has-z 1)
-          (emit (set-zt-a (offset-upper z-hi)) (set-zt-b (offset-lower z-lo))
-                (set-zt-format (v dfmt)) (set-zt-block-size (width :one-gob) (height zt-bh) (depth :one-gob))
-                (set-zt-array-pitch (v 0))
-                (set-zt-size-a (width tw)) (set-zt-size-b (height th))
-                (set-zt-size-c (third-dimension 1) (control :array-size-is-one))
-                (set-zt-layer (offset 0)) (set-zt-select (target-count 1)))
+          (let* ((zw0 (nv3dt-z-w targets)) (zh0 (nv3dt-z-h targets))
+                 (zw (if (/= zw0 0) zw0 tw)) (zh (if (/= zh0 0) zh0 th)))
+            (declare (type u32 zw0 zh0 zw zh))
+            (emit (set-zt-a (offset-upper z-hi)) (set-zt-b (offset-lower z-lo))
+                  (set-zt-format (v dfmt)) (set-zt-block-size (width :one-gob) (height zt-bh) (depth :one-gob))
+                  (set-zt-array-pitch (v 0))
+                  (set-zt-size-a (width zw)) (set-zt-size-b (height zh))
+                  (set-zt-size-c (third-dimension 1) (control :array-size-is-one))
+                  (set-zt-layer (offset 0)) (set-zt-select (target-count 1))))
           (emit (set-zt-select (target-count 0))))
       (if (= c797-p 1)
           (let ((vs-hi (wrap 32 (ash (nv3ds-vs-va st) -32))) (vs-lo (wrap 32 (nv3ds-vs-va st)))
@@ -987,8 +998,12 @@
           (aref (nv3dt-rt-pitch tgt) 0) target-pitch
           (aref (nv3dt-rt-tiled tgt) 0) (if (or (/= tiled-p 0) (/= depth-va 0)) 1 0)
           (aref (nv3dt-rt-bh tgt) 0) ct-bh
+          (aref (nv3dt-rt-w tgt) 0) 0
+          (aref (nv3dt-rt-h tgt) 0) 0
           (nv3dt-z-va tgt) depth-va
-          (nv3dt-z-bh tgt) zt-bh)
+          (nv3dt-z-bh tgt) zt-bh
+          (nv3dt-z-w tgt) 0
+          (nv3dt-z-h tgt) 0)
     (nv3d-emit-draw-mrt gfx st tgt pb-map pb-off pb-cap c797-p)))
 
 (defun nv3d-depth-hw-bpp (hw-zfmt)
@@ -1014,11 +1029,15 @@
       (return-from nv3d-sw-sync-refusal +nv3d-r-target+))
     (dotimes (rt nrt)
       (let* ((cfmt (gfx-ref gfx color-target rt format))
-             (hw (nv3d-color-format cfmt)))
-        (declare (type u32 cfmt hw))
+             (hw (nv3d-color-format cfmt))
+             (sl (aref *sw-cslot* rt)))
+        (declare (type u32 cfmt hw sl))
         (cond ((= hw lin-hw) (setq any-lin 1))
               ((= hw srgb-hw) (setq any-srgb 1))
-              (t (return-from nv3d-sw-sync-refusal +nv3d-r-target+)))))
+              (t (return-from nv3d-sw-sync-refusal +nv3d-r-target+)))
+        (dotimes (prev rt)
+          (when (= (aref *sw-cslot* prev) sl)
+            (return-from nv3d-sw-sync-refusal +nv3d-r-target+)))))
     (when (and (= any-srgb 1) (= any-lin 1))
       (return-from nv3d-sw-sync-refusal +nv3d-r-target+)))
   (let* ((dfmt (gfx-ref gfx depth-target format))
@@ -1032,7 +1051,10 @@
     (when (= has-z 1)
       (when (or (>= *sw-dslot* +sw-surfaces+)
                 (= (nv3d-depth-hw-bpp (nv3d-depth-format zfmt)) 0))
-        (return-from nv3d-sw-sync-refusal +nv3d-r-depth+))))
+        (return-from nv3d-sw-sync-refusal +nv3d-r-depth+))
+      (dotimes (rt *sw-ncolor*)
+        (when (= (aref *sw-cslot* rt) *sw-dslot*)
+          (return-from nv3d-sw-sync-refusal +nv3d-r-depth+)))))
   ;; Refuse textured draws on the live path until guest CB handle remapping is implemented.
   (dotimes (u 32)
     (when (/= (gfx-ref gfx texture u enable) 0)
@@ -1360,7 +1382,7 @@
                                        (type s32 px py) (type nv3d-targets tgts))
                               (when (or (= ws-map 0) (< px 0) (< py 0) (= pw 0) (= ph 0))
                                 (sync-active) (nv3d-note-refusal +nv3d-r-target+) (return-from present-sw-gpu-draw 0))
-                              (setf (nv3dt-nrt tgts) nrt (nv3dt-z-va tgts) 0 (nv3dt-z-bh tgts) 0)
+                              (setf (nv3dt-nrt tgts) nrt (nv3dt-z-va tgts) 0 (nv3dt-z-bh tgts) 0 (nv3dt-z-w tgts) 0 (nv3dt-z-h tgts) 0)
                               ;; Lay out and ensure residency for all active colour targets RT0..nrt-1
                               (dotimes (rt nrt)
                                 (let* ((sl (aref *sw-cslot* rt))
@@ -1386,7 +1408,9 @@
                                     (setf (aref (nv3dt-rt-va tgts) rt) va
                                           (aref (nv3dt-rt-pitch tgts) rt) pitch
                                           (aref (nv3dt-rt-tiled tgts) rt) tiled-p
-                                          (aref (nv3dt-rt-bh tgts) rt) 0)
+                                          (aref (nv3dt-rt-bh tgts) rt) 0
+                                          (aref (nv3dt-rt-w tgts) rt) tw
+                                          (aref (nv3dt-rt-h tgts) rt) th)
                                     (setq cur (+ off64 bytes)))))
                               ;; Lay out and ensure residency for optional blocklinear depth/stencil target
                               (when (= has-z 1)
@@ -1405,7 +1429,7 @@
                                     (sync-active) (nv3d-note-refusal +nv3d-r-space+) (return-from present-sw-gpu-draw 0))
                                   (when (= (nv3d-surf-ensure-gpu dsl zva zbytes dw dh (* dw bpp) hw-zfmt 1 0 1) 0)
                                     (sync-active) (nv3d-note-refusal +nv3d-r-space+) (return-from present-sw-gpu-draw 0))
-                                  (setf (nv3dt-z-va tgts) zva (nv3dt-z-bh tgts) 0)
+                                  (setf (nv3dt-z-va tgts) zva (nv3dt-z-bh tgts) 0 (nv3dt-z-w tgts) dw (nv3dt-z-h tgts) dh)
                                   (setq cur (+ zoff zbytes))))
                               (let ((stg-off64 (nv3d-align64 cur 256)))
                                 (declare (type u64 stg-off64))

@@ -721,12 +721,47 @@
             (chk "bl-size-16x16" (hostisa.nvrm:nvrm-3d-bl-size 64 16 0) 1024)
             (chk "bl-off-0-0" (hostisa.nvrm:nvrm-3d-bl-offset 0 0 64 0) 0)
             (chk "bl-off-0-8" (hostisa.nvrm:nvrm-3d-bl-offset 0 8 64 0) 512)
+            ;; Sub-rect blocklinear layout: surface dims (rt-w/h, z-w/h) in CT/ZT registers, pass rect in SURFACE_CLIP
+            (let ((sub-tgts (make-nv3d-targets)))
+              (setf (gfx-ref g pass x) 2 (gfx-ref g pass y) 4 (gfx-ref g pass width) 8 (gfx-ref g pass height) 6
+                    (gfx-ref g depth-target format) zf32-code
+                    (nv3dt-nrt sub-tgts) 1
+                    (aref (nv3dt-rt-va sub-tgts) 0) #x200010000
+                    (aref (nv3dt-rt-pitch sub-tgts) 0) 128
+                    (aref (nv3dt-rt-tiled sub-tgts) 0) 1
+                    (aref (nv3dt-rt-bh sub-tgts) 0) 0
+                    (aref (nv3dt-rt-w sub-tgts) 0) 32
+                    (aref (nv3dt-rt-h sub-tgts) 0) 24
+                    (nv3dt-z-va sub-tgts) #x300040000
+                    (nv3dt-z-bh sub-tgts) 0
+                    (nv3dt-z-w sub-tgts) 64
+                    (nv3dt-z-h sub-tgts) 48)
+              (let ((pb-len (nv3d-emit-draw-mrt g st sub-tgts pb-map 0 #x4000 0)))
+                (chk "subrect-pb-nz" (> pb-len 0) t)
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-surface-clip-horizontal))
+                  (chk "subrect-cliph-f" f 1) (chk "subrect-cliph-w" w (logior 2 (ash 8 16))))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-surface-clip-vertical))
+                  (chk "subrect-clipv-f" f 1) (chk "subrect-clipv-w" w (logior 4 (ash 6 16))))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-color-target-width 0))
+                  (chk "subrect-ctw-f" f 1) (chk "subrect-ctw-w" w 32))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-color-target-height 0))
+                  (chk "subrect-cth-f" f 1) (chk "subrect-cth-w" w 24))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-zt-size-a))
+                  (chk "subrect-ztw-f" f 1) (chk "subrect-ztw-w" w 64))
+                (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-zt-size-b))
+                  (chk "subrect-zth-f" f 1) (chk "subrect-zth-w" w 48)))
+              (setf (gfx-ref g pass x) 0 (gfx-ref g pass y) 0 (gfx-ref g pass width) 16 (gfx-ref g pass height) 16
+                    (gfx-ref g depth-target format) 0))
 
-            ;; (k) present-sw-gpu-draw live sync-back guard (textured refused, sRGB accepted) & hook refusal recording
+            ;; (k) present-sw-gpu-draw live sync-back guard (textured/dup-slot refused, sRGB accepted) & hook refusal recording
             (let ((saved-ncolor *sw-ncolor*)
+                  (saved-c0 (aref *sw-cslot* 0))
+                  (saved-c1 (aref *sw-cslot* 1))
+                  (saved-dslot *sw-dslot*)
                   (srgb-code (dev.gpu.nvgpu::mx-color-texfmt (dev.gpu.nvgpu:mxv :3d set-color-target-format v a8bl8gl8rl8)))
                   (rgba-code (dev.gpu.nvgpu::mx-color-texfmt (dev.gpu.nvgpu:mxv :3d set-color-target-format v a8b8g8r8))))
-              (setq *sw-ncolor* 1)
+              (setq *sw-ncolor* 1 *sw-dslot* 5)
+              (setf (aref *sw-cslot* 0) 3 (aref *sw-cslot* 1) 4)
               (chk "sync-ok-notex" (nv3d-sw-sync-refusal g) +nv3d-r-ok+)
               (setf (gfx-ref g texture 0 enable) 1)
               (chk "sync-refuse-tex" (nv3d-sw-sync-refusal g) +nv3d-r-tex+)
@@ -734,7 +769,18 @@
               (setf (gfx-ref g color-target 0 format) srgb-code)
               (chk "sync-ok-srgb" (nv3d-sw-sync-refusal g) +nv3d-r-ok+)
               (setf (gfx-ref g color-target 0 format) rgba-code)
-              (setq *sw-ncolor* saved-ncolor))
+              ;; Duplicate MRT colour slot guard & colour-vs-depth slot collision guard
+              (setq *sw-ncolor* 2)
+              (setf (gfx-ref g color-target count) 2 (gfx-ref g color-target 1 format) rgba-code)
+              (chk "sync-ok-mrt2" (nv3d-sw-sync-refusal g) +nv3d-r-ok+)
+              (setf (aref *sw-cslot* 1) 3)
+              (chk "sync-refuse-dupc" (nv3d-sw-sync-refusal g) +nv3d-r-target+)
+              (setq *sw-ncolor* 1 *sw-dslot* 3)
+              (setf (gfx-ref g color-target count) 1 (gfx-ref g depth-target format) zf32-code)
+              (chk "sync-refuse-czdup" (nv3d-sw-sync-refusal g) +nv3d-r-depth+)
+              (setf (gfx-ref g depth-target format) 0
+                    (aref *sw-cslot* 0) saved-c0 (aref *sw-cslot* 1) saved-c1)
+              (setq *sw-ncolor* saved-ncolor *sw-dslot* saved-dslot))
             (nv3d-reset-refusals)
             (chk "hook-refuse-ret" (present-sw-gpu-draw g) 0)
             (chk "hook-refuse-cnt" (aref *nv3d-refusal-counts* +nv3d-r-host+) 1)

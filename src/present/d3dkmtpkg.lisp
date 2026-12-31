@@ -43,7 +43,7 @@
     #:nv3d-staged #:make-nv3d-staged #:nv3ds-used #:nv3ds-ib-va
     #:nv3ds-vs-va #:nv3ds-fs-va #:nv3ds-region-va #:nv3ds-zeros-va #:nv3ds-vb-va #:nv3ds-cb-va #:nv3ds-cb-size
     #:nv3ds-tic-pool-va #:nv3ds-tsc-pool-va #:nv3ds-tex-count #:nv3ds-tex-mask #:nv3ds-tex-va
-    #:nv3d-targets #:make-nv3d-targets #:nv3dt-nrt #:nv3dt-rt-va #:nv3dt-rt-pitch #:nv3dt-rt-tiled #:nv3dt-rt-bh #:nv3dt-z-va #:nv3dt-z-bh
+    #:nv3d-targets #:make-nv3d-targets #:nv3dt-nrt #:nv3dt-rt-va #:nv3dt-rt-pitch #:nv3dt-rt-tiled #:nv3dt-rt-bh #:nv3dt-rt-w #:nv3dt-rt-h #:nv3dt-z-va #:nv3dt-z-bh #:nv3dt-z-w #:nv3dt-z-h
     #:nv3d-stage-draw #:nv3d-emit-draw-mrt #:nv3d-emit-draw
     #:nv3d-surface #:make-nv3d-surface #:*nv3d-surfs* #:*nv3d-gpu-draws* #:*nv3d-gpu-clears* #:*nv3d-uploads* #:*nv3d-readbacks*
     #:nv3d-surf-evict-range #:nv3d-surf-ensure-gpu #:nv3d-surf-mark-gpu-dirty #:nv3d-surf-sync-cpu #:nv3d-surf-forget #:nv3d-surf-sync-all #:nv3d-surf-reset-all #:nv3d-surf-status

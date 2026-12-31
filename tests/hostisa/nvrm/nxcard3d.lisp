@@ -175,7 +175,9 @@
     why))
 
 (defvar *nxc-staged* (present::make-nv3d-staged))
-(declaim (type present::nv3d-staged *nxc-staged*))
+(defvar *nxc-targets* (present::make-nv3d-targets))
+(declaim (type present::nv3d-staged *nxc-staged*)
+         (type present::nv3d-targets *nxc-targets*))
 (defconstant +nxc-scratch-off+ #x800 "scratch slice of *B3-MEM* after the 16x16x128B target, before +B3-PROGRAMS+")
 (defconstant +nxc-scratch-cap+ #x4800)
 (defun nxc-draw-nv3d (&optional (deep 0))
@@ -367,19 +369,27 @@
             (incf ok) (progn (incf bad) (setq *b3-bad* (+ *b3-bad* 1))))
         (setf (nxg color-target 0 format) lin-code))
       ;; 4. 2-RT MRT draw via nv3d-emit-draw-mrt
-      (let ((tgts (present:make-nv3d-targets)))
-        (declare (type present:nv3d-targets tgts))
+      (let ((tgts *nxc-targets*))
+        (declare (type present::nv3d-targets tgts))
         (setf (nxg color-target count) 2 (nxg blend count) 2
               (nxg color-target 1 format) (nxg color-target 0 format)
-              (present:nv3dt-nrt tgts) 2
-              (aref (present:nv3dt-rt-va tgts) 0) va
-              (aref (present:nv3dt-rt-va tgts) 1) (+ va #x800)
-              (aref (present:nv3dt-rt-pitch tgts) 0) 128
-              (aref (present:nv3dt-rt-pitch tgts) 1) 128
-              (aref (present:nv3dt-rt-tiled tgts) 0) 0
-              (aref (present:nv3dt-rt-tiled tgts) 1) 0)
-        (let ((len (if (= (present::nv3d-stage-draw gfx *nxc-staged* m va +nxc-scratch-off+ +nxc-scratch-cap+) 0)
-                       (present:nv3d-emit-draw-mrt gfx *nxc-staged* tgts pb-map pb-off (- pb-cap 20))
+              (present::nv3dt-nrt tgts) 2
+              (aref (present::nv3dt-rt-va tgts) 0) va
+              (aref (present::nv3dt-rt-va tgts) 1) (+ va #x800)
+              (aref (present::nv3dt-rt-pitch tgts) 0) 128
+              (aref (present::nv3dt-rt-pitch tgts) 1) 128
+              (aref (present::nv3dt-rt-tiled tgts) 0) 0
+              (aref (present::nv3dt-rt-tiled tgts) 1) 0
+              (aref (present::nv3dt-rt-w tgts) 0) 0
+              (aref (present::nv3dt-rt-w tgts) 1) 0
+              (aref (present::nv3dt-rt-h tgts) 0) 0
+              (aref (present::nv3dt-rt-h tgts) 1) 0
+              (present::nv3dt-z-va tgts) 0
+              (present::nv3dt-z-bh tgts) 0
+              (present::nv3dt-z-w tgts) 0
+              (present::nv3dt-z-h tgts) 0)
+        (let ((len (if (= (present::nv3d-stage-draw gfx *nxc-staged* (wrap 64 m) va +nxc-scratch-off+ +nxc-scratch-cap+) 0)
+                       (present::nv3d-emit-draw-mrt gfx *nxc-staged* tgts (wrap 64 pb-map) pb-off (- pb-cap 20))
                        0)))
           (declare (type u32 len))
           (if (and (> len 0) (= (run-pb len) 1))
