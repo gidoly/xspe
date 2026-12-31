@@ -466,9 +466,21 @@
                   (chk "pb-inv-tic-f" f 1) (chk "pb-inv-tic" w 0))
                 (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method invalidate-texture-data-cache))
                   (chk "pb-inv-tdc-f" f 1) (chk "pb-inv-tdc" w 0))))
+            ;; Texture opcode gating: accepted when tcount > 0, refused with +nv3d-r-tex+ when tcount == 0
+            (put-prog #x10400 fs-w0 (isa.nvsass:sm53-assemble 'isa.nvsass::texs))
+            (chk "accept-tex-op-with-tex" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-ok+)
             (setf (gfx-ref g texture 0 enable) 0)
+            (chk "refuse-tex-op-no-tex" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-tex+)
+            (put-prog #x10400 fs-w0 w-nop)
 
-            ;; (g) present-sw-gpu-draw hook refusal recording (zero silent drops)
+            ;; (g) present-sw-gpu-draw live sync-back guard (textured draw refused with +nv3d-r-tex+) & hook refusal recording
+            (let ((saved-ncolor *sw-ncolor*))
+              (setq *sw-ncolor* 1)
+              (chk "sync-ok-notex" (nv3d-sw-sync-refusal g) +nv3d-r-ok+)
+              (setf (gfx-ref g texture 0 enable) 1)
+              (chk "sync-refuse-tex" (nv3d-sw-sync-refusal g) +nv3d-r-tex+)
+              (setf (gfx-ref g texture 0 enable) 0)
+              (setq *sw-ncolor* saved-ncolor))
             (nv3d-reset-refusals)
             (chk "hook-refuse-ret" (present-sw-gpu-draw g) 0)
             (chk "hook-refuse-cnt" (aref *nv3d-refusal-counts* +nv3d-r-host+) 1)

@@ -211,6 +211,16 @@ integer; or a u32 form, of which the field takes its low bits."
   (declare (type gfx gfx) (type u32 u) (type (simple-array u32 (8)) words))
   (dev.gpu.nvgpu::mx-sampler-head gfx u words))
 
+(defun nvrm-3d-tex-row-bytes (comps width)
+  "Byte width of one row (or compressed block row) of WIDTH texels for TIC component layout COMPS."
+  (declare (type u32 comps width))
+  (dev.gpu.nvgpu::mx-tex-row-bytes comps width))
+
+(defun nvrm-3d-tex-block-rows (comps height)
+  "Number of block rows (or scanlines for uncompressed formats) of HEIGHT texels for TIC component layout COMPS."
+  (declare (type u32 comps height))
+  (dev.gpu.nvgpu::mx-tex-block-rows comps height))
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun nvrm-3d-sph-scalar (kind field)
     "(word width bit-in-word) of scalar SPH FIELD in KIND (:vtg, :ps, or :common checked equal in both)."
