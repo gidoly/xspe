@@ -2336,6 +2336,19 @@ xspe_lower_test(sched_unit_recheck NO_ECL WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT
     ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/unit_recheck.lisp)
 set_tests_properties(lower_sched_unit_recheck PROPERTIES TIMEOUT 30)
+# os-unit-count bounds sched-host-spawn-unlocked and skips in O(1) once all declared units run
+xspe_lower_test(sched_unit_spawn_bound NO_ECL WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
+    ${XSPE_LIB}
+    ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/table.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hooks.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/conc.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/wait.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/run.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/sched/unit_spawn_bound.lisp)
+set_tests_properties(lower_sched_unit_spawn_bound PROPERTIES TIMEOUT 30)
 # Direct virtual-core handoff on yield-to-any, grant-cancellation zero-leak, and spurious wake suppression
 xspe_lower_test(sched_yield_handoff WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}

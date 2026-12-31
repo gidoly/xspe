@@ -191,6 +191,8 @@
                      (sched-wmask-del *ar-dsp-wait-mask* me))))))
   nil)
 
+(defun os-unit-count () 2)
+
 (defun os-unit-ready-p (u)
   (declare (type u32 u))
   (cond ((= u +nv-gpu-unit+) (build-case (:gpu-thread (nv-gpu-due-p)) (t nil)))

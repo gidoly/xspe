@@ -180,7 +180,8 @@
               (type (simple-array (unsigned-byte 32) (,vm-max)) *vm-state*)
               (type (simple-array (unsigned-byte 8) (,vm-max)) *vm-perm* *vm-attr*)
               (type (unsigned-byte 32) *vm-count* *vm-said-full*)
-              (type (unsigned-byte 64) *vm-code* *vm-stack* *vm-heap* *vm-phys* *vm-unmap-gen* *vm-change-gen*))
+              (type (unsigned-byte 64) *vm-code* *vm-stack* *vm-heap* *vm-phys* *vm-unmap-gen* *vm-change-gen*
+                    *vm-heap-end-cache* *vm-heap-end-gen*))
      (defparameter *vm-addr* (make-array ,vm-max :element-type '(unsigned-byte 64) :initial-element 0))
      (defparameter *vm-state* (make-array ,vm-max :element-type '(unsigned-byte 32) :initial-element 0))
      (defparameter *vm-perm* (make-array ,vm-max :element-type '(unsigned-byte 8) :initial-element 0))
@@ -194,7 +195,9 @@
 (defparameter *vm-phys* 0)       ; the pages MapPhysicalMemory mapped (mem.c's g_phys_mapped)
 (defparameter *vm-unmap-gen* 0)  ; bumped whenever any VM block becomes free or inaccessible
 (defparameter *vm-change-gen* 0) ; bumped on every VM change or reset (for weak QueryMemory cache coherency)
-(define-run-variables *vm-unmap-gen* *vm-change-gen*)
+(defparameter *vm-heap-end-cache* 0)
+(defparameter *vm-heap-end-gen* #xFFFFFFFFFFFFFFFF)
+(define-run-variables *vm-unmap-gen* *vm-change-gen* *vm-heap-end-cache* *vm-heap-end-gen*)
 
 (defmacro with-vm-unmap-quiesce (&body body)
   "Under sched_lock: quiesce unlocked host threads (including weak SVCs) across VM unmap/zeroing."
@@ -216,26 +219,37 @@
 
 (defun vm-heap-end ()
   "upper bound of the first contiguous ms-normal + perm-rw block starting at the heap base, else 0"
-  (if (= *vm-heap* 0)
-      0
-      (let* ((hbase (aspace-heap-base))
-             (limit (+ hbase *vm-heap*))
-             (i (vm-index hbase))
-             (end hbase))
-        (declare (type (unsigned-byte 64) hbase limit end) (type (unsigned-byte 32) i))
-        (loop while (and (< i *vm-count*)
-                         (< (aref *vm-addr* i) limit)
-                         (= (aref *vm-state* i) ms-normal)
-                         (= (aref *vm-perm* i) perm-rw))
-              do (let ((be (vm-end i)))
-                   (declare (type (unsigned-byte 64) be))
-                   (setq end (if (< be limit) be limit))
-                   (setq i (+ i 1))))
-        (if (> end hbase) end 0))))
+  (if (= *vm-heap-end-gen* *vm-change-gen*)
+      *vm-heap-end-cache*
+      (let ((res (if (= *vm-heap* 0)
+                     0
+                     (let* ((hbase (aspace-heap-base))
+                            (limit (+ hbase *vm-heap*))
+                            (i (vm-index hbase))
+                            (end hbase))
+                       (declare (type (unsigned-byte 64) hbase limit end) (type (unsigned-byte 32) i))
+                       (loop while (and (< i *vm-count*)
+                                        (< (aref *vm-addr* i) limit)
+                                        (= (aref *vm-state* i) ms-normal)
+                                        (= (aref *vm-perm* i) perm-rw))
+                             do (let ((be (vm-end i)))
+                                  (declare (type (unsigned-byte 64) be))
+                                  (setq end (if (< be limit) be limit))
+                                  (setq i (+ i 1))))
+                       (if (> end hbase) end 0)))))
+        (declare (type (unsigned-byte 64) res))
+        (setq *vm-heap-end-cache* res
+              *vm-heap-end-gen* *vm-change-gen*)
+        res)))
 
 (defun vm-record-mapped (slot a)
   "cache the mapped writable VM block containing A in SLOT's 4-slot lock-free weak SVC ring"
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) a))
+  (let ((hbase (aspace-heap-base))
+        (hend (vm-heap-end)))
+    (declare (type (unsigned-byte 64) hbase hend))
+    (when (and (> hend hbase) (>= a hbase) (< a hend))
+      (return-from vm-record-mapped nil)))
   (let ((i (vm-index a)))
     (declare (type (unsigned-byte 32) i))
     (when (and (< i *vm-count*)
@@ -324,14 +338,18 @@
   (setf (aref *vm-addr* 0) 0 (aref *vm-state* 0) ms-free (aref *vm-perm* 0) perm-none (aref *vm-attr* 0) 0)
   (setq *vm-count* 1 *vm-code* 0 *vm-stack* 0 *vm-heap* 0 *vm-phys* 0 *vm-said-full* 0
         *vm-unmap-gen* (wrap 64 (+ *vm-unmap-gen* 1))
-        *vm-change-gen* (wrap 64 (+ *vm-change-gen* 1)))
+        *vm-change-gen* (wrap 64 (+ *vm-change-gen* 1))
+        *vm-heap-end-cache* 0
+        *vm-heap-end-gen* #xFFFFFFFFFFFFFFFF)
   (host-sched-epoch-set *vm-change-gen*)
   nil)
 
 (defun vm-state-loaded ()
   "Invalidate weak VM/QueryMemory caches and resync C-side sched_epoch after loading a saved state."
   (setq *vm-unmap-gen* (wrap 64 (+ *vm-unmap-gen* 1))
-        *vm-change-gen* (wrap 64 (+ *vm-change-gen* 1)))
+        *vm-change-gen* (wrap 64 (+ *vm-change-gen* 1))
+        *vm-heap-end-cache* 0
+        *vm-heap-end-gen* #xFFFFFFFFFFFFFFFF)
   (host-sched-epoch-set *vm-change-gen*)
   nil)
 
@@ -470,6 +488,11 @@
 (defun vm-writable (a size)
   "[A, A + SIZE) is in the space, mapped and writable: memory the kernel writes for the program"
   (declare (type (unsigned-byte 64) a size))
+  (let ((hbase (aspace-heap-base))
+        (hend (vm-heap-end)))
+    (declare (type (unsigned-byte 64) hbase hend))
+    (when (and (> hend hbase) (>= a hbase) (< a hend) (<= size (- hend a)))
+      (return-from vm-writable t)))
   (and (vm-in-space a size)
        (let ((i (vm-index a)) (end (+ a size)) (ok 1))
          (declare (type (unsigned-byte 32) i ok) (type (unsigned-byte 64) end))
@@ -482,6 +505,11 @@
 (defun vm-mapped (a size)
   "[A, A + SIZE) is in the space and mapped, whatever its permission (mem.c's mem_user_mapped)"
   (declare (type (unsigned-byte 64) a size))
+  (let ((hbase (aspace-heap-base))
+        (hend (vm-heap-end)))
+    (declare (type (unsigned-byte 64) hbase hend))
+    (when (and (> hend hbase) (>= a hbase) (< a hend) (<= size (- hend a)))
+      (return-from vm-mapped t)))
   (and (vm-in-space a size)
        (let ((i (vm-index a)) (end (+ a size)) (ok 1))
          (declare (type (unsigned-byte 32) i ok) (type (unsigned-byte 64) end))
@@ -596,7 +624,7 @@
              (cond ((or (> size budget) (> *vm-phys* (- budget size))) rc-limit-reached)
                    ((not (vm-range-ok a grow ms-free 0 perm-any 0 0)) rc-invalid-current-memory)
                    ((= (vm-change a grow 7 ms-normal perm-rw ma-all 0) 0) rc-out-of-resource)
-                   (t (setq *vm-heap* size) rc-ok))))
+                   (t (setq *vm-heap* size *vm-heap-end-gen* #xFFFFFFFFFFFFFFFF) rc-ok))))
           (t
            (let ((a (+ hbase size)) (n (- cur size)))
              (declare (type (unsigned-byte 64) a n))
@@ -604,7 +632,9 @@
                    (t (with-vm-unmap-quiesce
                         (if (= (vm-change a n 7 ms-free perm-none ma-all 0) 0)
                             rc-out-of-resource
-                            (progn (host-wmem-zero a n) (setq *vm-heap* size) rc-ok))))))))))
+                            (progn (host-wmem-zero a n)
+                                   (setq *vm-heap* size *vm-heap-end-gen* #xFFFFFFFFFFFFFFFF)
+                                   rc-ok))))))))))
 
 ;; The end of a run: the heap the program set, and what lies beside it. An
 ;; SDK program sets its heap to nearly all that GetInfo tells it (VM-TOTAL,

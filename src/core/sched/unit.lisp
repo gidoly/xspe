@@ -1230,7 +1230,8 @@
      units in slots 0..*UNIT-SLOT-BASE*-1 can delegate slots >= *UNIT-SLOT-BASE* cleanly."
     (flet ((each (none f) `(case u ,@(loop for name in names collect `(,(unit-number name) ,@(funcall f (lambda (fmt) (unit-symbol name fmt)) name))) (t ,none)))
            (h (base) (if prefix (intern (format nil "~A~A" (symbol-name prefix) (symbol-name base))) base)))
-      `((defun ,(h 'os-unit-ready-p) (u)
+      `((defun ,(h 'os-unit-count) () ,(+ *unit-slot-base* (length names)))
+        (defun ,(h 'os-unit-ready-p) (u)
           (declare (type (unsigned-byte 32) u))
           (or ,@(loop for name in names
                       collect `(and (= u ,(unit-number name)) (> ,(unit-symbol name "*~A-Q-COUNT*") 0) (= ,(unit-symbol name "*~A-BUSY*") 0)))))

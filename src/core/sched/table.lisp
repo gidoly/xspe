@@ -86,7 +86,7 @@
 
 ;; one host thread alone (sched-stop-world, the host mode)
 (declaim (type (unsigned-byte 8) *sched-world-stop* *thr-ready-dirty*)
-         (type (unsigned-byte 32) *sched-world-who* *sched-unlocked* *sched-main-unlocked* *sched-spawn-pending*)
+         (type (unsigned-byte 32) *sched-world-who* *sched-unlocked* *sched-main-unlocked* *sched-spawn-pending* *sched-unit-spawn-pending*)
          (type (unsigned-byte 64) *sched-core-busy* *sched-core-turn*)
          (type (simple-array (unsigned-byte 64) (4)) *thr-core-wait* *thr-waiting-bits* *thr-ready-bits* *thr-marked-bits*)
          (type (simple-array (unsigned-byte 64) (6)) *sched-stop-parked-mask* *sched-world-parked-mask*)
@@ -98,6 +98,7 @@
 (defparameter *sched-unlocked* 0 "the host threads running guest or unit code now, the lock let go")
 (defparameter *sched-main-unlocked* 0 "unlocked stream :BODY/:LEAVES depth currently entered by the main thread (THREAD-MAX)")
 (defparameter *sched-spawn-pending* 1 "1: a thread became ready or a prior start failed; scan in sched-host-spawn")
+(defparameter *sched-unit-spawn-pending* 1 "1: a declared unit may not yet have a started worker host thread; scan in sched-host-spawn")
 (defparameter *thr-ready-dirty* 0 "1: *THR-STATE* may have received a direct THREAD-READY write; sync *THR-READY-BITS* before scanning")
 (defparameter *sched-core-busy* 0 "bitmask of virtual guest cores currently running on a host thread (host mode)")
 (defparameter *sched-core-turn* 0 "monotonic turn counter for per-core host scheduling fairness")
@@ -242,7 +243,7 @@
                  :except (,@except *sched-host* *thr-host* *thr-weak* *thr-weak-stop* *thr-conc-weak* *thr-weak-ok*
                           *thr-turn* *thr-wait-start* *unit-host* *unit-running* *unit-parked* *unit-worker* *unit-active* *unit-shared-mask*
                           *sched-host-threads*
-                          *sched-world-stop* *sched-world-who* *sched-unlocked* *sched-main-unlocked* *sched-spawn-pending* *clock-host0*
+                          *sched-world-stop* *sched-world-who* *sched-unlocked* *sched-main-unlocked* *sched-spawn-pending* *sched-unit-spawn-pending* *clock-host0*
                           *sched-core-busy* *sched-core-turn* *thr-core-wait* *thr-held-core* *thr-core-grant*
                           *sched-yield-any*
                           *sched-stop-parked-mask* *sched-world-parked-mask*
@@ -309,7 +310,7 @@
     (setf (aref *unit-worker* u) (ldb (byte 8 0) u)))
   (setq *unit-active* 0 *unit-shared-mask* 0
         *thr-current* 0 *sched-seq* 0 *sched-switch* 0 *sched-yield-any* 0 *sched-core-busy* 0 *sched-core-turn* 0
-        *sched-spawn-pending* 1 *thr-ready-dirty* 0)
+        *sched-spawn-pending* 1 *sched-unit-spawn-pending* 1 *thr-ready-dirty* 0)
   nil)
 
 (defun sched-threads-reset ()

@@ -90,7 +90,7 @@
 
 (declaim (notinline os-setup os-call-p os-call os-call-weak os-weak-allow-p os-step os-step-host os-fault-p os-set-result os-timeout os-pick os-tick
                     os-expire os-next-deadline os-slice-begin os-slice-done os-slice-stop-p os-slice-usec os-host-tick os-exit-p os-busy-p os-idle-run
-                    os-units-dispatch os-unit-ready-p os-unit-recheck os-unit-begin os-unit-run os-unit-end os-unit-role
+                    os-units-dispatch os-unit-count os-unit-ready-p os-unit-recheck os-unit-begin os-unit-run os-unit-end os-unit-role
                     os-unit-worker-init os-unit-urgent-p os-unit-urgent-run
                     os-stall-dump os-host-core-limit os-host-quantum os-host-post-turn os-wait-word-ea sched-units-say-plan))
 
@@ -128,6 +128,7 @@
 (defun os-idle-run () 0)
 (defun os-stall-dump () nil)
 (defun os-units-dispatch () nil)
+(defun os-unit-count () unit-max)
 (defun os-unit-ready-p (u) (declare (type (unsigned-byte 32) u) (ignorable u)) nil)
 (defun os-unit-recheck (u) (declare (type (unsigned-byte 32) u) (ignorable u)) 0)
 (defun os-unit-begin (u) (declare (type (unsigned-byte 32) u) (ignorable u)) nil)

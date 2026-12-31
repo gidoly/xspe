@@ -760,6 +760,7 @@
   (when (< uid unit-max)
     (setq *unit-active* (logand *unit-active* (logxor #xFFFFFFFF (ash 1 uid))))
     (setf (aref *unit-worker* uid) (ldb (byte 8 0) uid))
+    (setq *sched-unit-spawn-pending* 1)
     (sched-unit-refresh-shared))
   nil)
 
@@ -788,6 +789,7 @@
           (setq best-load load best w)))
       (setq w (+ w 1)))
     (setf (aref *unit-worker* uid) (ldb (byte 8 0) best))
+    (setq *sched-unit-spawn-pending* 1)
     (sched-unit-refresh-shared)
     best))
 
