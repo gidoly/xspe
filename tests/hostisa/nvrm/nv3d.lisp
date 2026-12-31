@@ -577,12 +577,20 @@
                 (chk "surf-sync-all-idem" (nv3d-surf-sync-all #'mock-dn) 0)
                 (chk "surf-dn-still1" dn-calls 1)
                 ;; forget-slot on dirty GPU-resident slot 1 triggers 0 readbacks
-                (chk "surf-up-slot1" (nv3d-surf-ensure-gpu 1 #x40010000 4096 16 16 64 #xD5 0 0 0 #'mock-up) 1)
+                (chk "surf-up-slot1" (nv3d-surf-ensure-gpu 1 #x40010000 4096 16 16 64 #xD5 0 0 0 #'mock-up #'mock-dn) 1)
                 (nv3d-surf-mark-gpu-dirty 1)
                 (nv3d-surf-forget 1)
                 (chk "surf-forget-valid0" (nv3dsf-valid (aref *nv3d-surfs* 1)) 0)
                 (chk "surf-forget-rb0" (nv3d-surf-sync-all #'mock-dn) 0)
-                (chk "surf-dn-final1" dn-calls 1)))
+                (chk "surf-dn-final1" dn-calls 1)
+                ;; VA aliasing: Slot 0 dirty at #x40020000 -> Slot 1 claims same VA -> Slot 0 synced (readback) & forgotten first
+                (chk "surf-alias-s0-up" (nv3d-surf-ensure-gpu 0 #x40020000 4096 16 16 64 #xD5 0 0 0 #'mock-up #'mock-dn) 1)
+                (nv3d-surf-mark-gpu-dirty 0)
+                (chk "surf-alias-s1-up" (nv3d-surf-ensure-gpu 1 #x40020000 4096 16 16 64 #xD5 0 0 0 #'mock-up #'mock-dn) 1)
+                (chk "surf-alias-s0-evict" (nv3dsf-valid (aref *nv3d-surfs* 0)) 0)
+                (chk "surf-alias-s1-valid" (nv3dsf-valid (aref *nv3d-surfs* 1)) 1)
+                (chk "surf-alias-dn2" dn-calls 2)
+                (chk "surf-alias-rb2" *nv3d-readbacks* 2)))
             (nv3d-surf-reset-all)
 
             ;; (i) present-sw-gpu-draw live sync-back guard (textured draw refused with +nv3d-r-tex+) & hook refusal recording

@@ -251,8 +251,17 @@
   (setq *nv3d-gpu-draws* 0 *nv3d-gpu-clears* 0 *nv3d-uploads* 0 *nv3d-readbacks* 0)
   nil)
 
-(defun nv3d-surf-ensure-gpu (slot gpu-va bytes width height pitch format tiled-p bh is-depth &optional upload-fn)
-  "Ensure surface SLOT is GPU-owned with matching metadata (0-copy hit if already GPU-owned, else upload) -> 1 or 0."
+(defun nv3d-va-overlap-p (a0 alen b0 blen)
+  "1 when [A0, A0+ALEN) and [B0, B0+BLEN) overlap (overflow-safe u64 arithmetic), else 0."
+  (declare (type u64 a0 alen b0 blen))
+  (if (or (= alen 0) (= blen 0))
+      0
+      (if (<= a0 b0)
+          (if (< (- b0 a0) alen) 1 0)
+          (if (< (- a0 b0) blen) 1 0))))
+
+(defun nv3d-surf-ensure-gpu (slot gpu-va bytes width height pitch format tiled-p bh is-depth &optional upload-fn download-fn)
+  "Ensure surface SLOT is GPU-owned with matching metadata (0-copy hit if already GPU-owned, else evict any aliasing slots and upload) -> 1 or 0."
   (declare (type u32 slot width height pitch format tiled-p bh is-depth) (type u64 gpu-va bytes))
   (when (>= slot +nv3d-surf-cap+) (return-from nv3d-surf-ensure-gpu 0))
   (let ((s (aref *nv3d-surfs* slot)))
@@ -263,6 +272,15 @@
                (= (nv3dsf-format s) format) (= (nv3dsf-tiled-p s) tiled-p) (= (nv3dsf-bh s) bh)
                (= (nv3dsf-is-depth s) is-depth))
       (return-from nv3d-surf-ensure-gpu 1))
+    ;; Evict any other slot whose VRAM range overlaps [gpu-va, gpu-va + bytes) before overwriting it
+    (dotimes (j +nv3d-surf-cap+)
+      (when (/= j slot)
+        (let ((o (aref *nv3d-surfs* j)))
+          (declare (type nv3d-surface o))
+          (when (and (= (nv3dsf-valid o) 1)
+                     (= (nv3d-va-overlap-p gpu-va bytes (nv3dsf-gpu-va o) (nv3dsf-bytes o)) 1))
+            (nv3d-surf-sync-cpu j download-fn)
+            (nv3d-surf-forget j)))))
     (when upload-fn
       (when (= (funcall upload-fn slot gpu-va bytes width height pitch) 0)
         (return-from nv3d-surf-ensure-gpu 0)))
@@ -1018,7 +1036,7 @@
                               (when (>= (+ (wrap 64 ct-off) ct-bytes) (wrap 64 ws-end))
                                 (present-sw-gpu-sync-slot slot 0)
                                 (return-from present-sw-gpu-clear 0))
-                              (when (= (nv3d-surf-ensure-gpu slot ct-va ct-bytes tw th pitch fmt 0 0 0 #'nv3d-upload-sw-slot) 0)
+                              (when (= (nv3d-surf-ensure-gpu slot ct-va ct-bytes tw th pitch fmt 0 0 0 #'nv3d-upload-sw-slot #'nv3d-download-sw-slot) 0)
                                 (present-sw-gpu-sync-slot slot 0)
                                 (return-from present-sw-gpu-clear 0))
                               (let* ((x0 (wrap 32 cx)) (y0 (wrap 32 cy))
@@ -1033,6 +1051,9 @@
                                                 (hostisa.nvrm:nvrm-3d-emit-release-body put32 pb-len faddr (wrap 32 fval))))
                                      (tot-len (+ pb-len rel-len)))
                                 (declare (type u32 x0 y0 x1 y1 r g b a pb-len rel-len tot-len) (type u64 fval faddr))
+                                (when (> tot-len pb-cap)
+                                  (present-sw-gpu-sync-slot slot 0)
+                                  (return-from present-sw-gpu-clear 0))
                                 (hostisa.nvrm:host-nvrm-fence)
                                 (let ((sub (,g-submit +nv-card+ ,work-3d 1 pb-off tot-len)))
                                   (declare (type u64 sub))
@@ -1110,7 +1131,7 @@
                                 (let* ((ct-va (wrap 64 (+ ws-va (wrap 64 ct-off))))
                                        (fmt (hostisa.nvrm:nvrm-3d-b197-word set-color-target-format (v :a8b8g8r8))))
                                   (declare (type u64 ct-va) (type u32 fmt))
-                                  (when (= (nv3d-surf-ensure-gpu slot ct-va ct-bytes tw th pitch fmt 0 0 0 #'nv3d-upload-sw-slot) 0)
+                                  (when (= (nv3d-surf-ensure-gpu slot ct-va ct-bytes tw th pitch fmt 0 0 0 #'nv3d-upload-sw-slot #'nv3d-download-sw-slot) 0)
                                     (present-sw-gpu-sync-slot slot 0)
                                     (nv3d-note-refusal +nv3d-r-space+)
                                     (return-from present-sw-gpu-draw 0))
