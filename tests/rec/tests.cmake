@@ -1755,6 +1755,14 @@ xspe_eval_test(rec_regclass_derive EXPECT_NONZERO ${XSPE_CORE} ${XSPE_X86} ${XSP
 # its ABI alone; every x86-64 pair's against the table it wrote by hand; a pin without a reason refused
 xspe_eval_test(rec_regmapderive EXPECT_NONZERO ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${rec_core}/package.lisp ${rec_core}/regmap.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/spu/abi.lisp ${rec_t}/regmapderive.lisp)
+# dynamic GPR scratch-alias borrowing (respecting DEFINSN :fixed regs) and 64-entry constant-GPR table
+set(rec_gpr_borrow_regmap)
+xspe_rec_auto_regmap(rec_gpr_borrow_regmap "${rec_auto_gen}" mips x86)
+xspe_eval_test(rec_gpr_borrow_const
+    ${XSPE_CORE} ${XSPE_MIPS} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+    ${rec_core}/package.lisp ${rec_core}/regmap.lisp ${rec_gpr_borrow_regmap}
+    ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
+    ${rec_t}/gpr_borrow_const.lisp)
 # fewer instances in the table than the machine runs: refused, both counts said
 xspe_eval_test(rec_lcodemach EXPECT_NONZERO ${rec_lisp_pinned_mode} ${rec_t}/lcodemach.lisp)
 # the SPU plan search these three share

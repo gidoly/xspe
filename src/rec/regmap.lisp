@@ -201,15 +201,15 @@
                core::*isas*)
       found))
 
-  (defun host-fixed-scratch-regs (host &optional forms)
+  (defun host-fixed-scratch-regs (host &optional forms scan-body)
     "GPR names on HOST that DEFINSN :fixed operand specs require in :scratch (e.g. RAX, RCX/CL
-     on x86-64; EAX, ECX on IA-32; plus implicit body GPRs such as RDX/EDX when FORMS is given
-     or :fixed DX forms are loaded; nil on A64/RV64/PPC/SPU). Derived from loaded DEFINSN
-     specs + DEFABI, never hardcoded."
+     on x86-64; EAX, ECX on IA-32; plus implicit body GPRs such as RDX/EDX when FORMS or
+     SCAN-BODY is given or :fixed DX forms are loaded; nil on A64/RV64/PPC/SPU). Derived from
+     loaded DEFINSN specs + DEFABI, never hardcoded."
     (let ((isa (host-loaded-isa host)))
       (when isa
         (let* ((isa-info (find-isa isa))
-               (cache-key (and (null forms) (list host isa (core::isa-insn-count isa-info))))
+               (cache-key (and (null forms) (list host isa (core::isa-insn-count isa-info) (and scan-body t))))
                (cached (and cache-key (gethash cache-key *host-fixed-scratch-cache* :miss))))
           (if (and cache-key (not (eq cached :miss)))
               cached
@@ -222,7 +222,7 @@
                                 (isa-insn-list isa)))
                      (idxs nil))
                 (dolist (info infos)
-                  (multiple-value-bind (fr fw) (insn-fixed-gpr-indices info rf (and forms t))
+                  (multiple-value-bind (fr fw) (insn-fixed-gpr-indices info rf (or scan-body (and forms t)))
                     (dolist (i fr) (pushnew i idxs))
                     (dolist (i fw) (pushnew i idxs))))
                 (let ((names (loop for i in (sort idxs #'<)
@@ -719,10 +719,18 @@
       `(define-regmap ,(or key dkey) ,table :state ,(if gpr (and (integerp (rf-width gpr)) state) state)))))
 
 (defmacro define-regmap-tables ()
-  (let ((scratch (regmap-numbers :scratch)))
+  (let* ((scratch (regmap-numbers :scratch))
+         (host (rec-host-key))
+         (fixed-names (append (host-fixed-scratch-regs host nil t)
+                              (host-layer host :byte-regs)))
+         (fixed-mask (loop for i from 0 below (length scratch)
+                           for nm in (regmap :scratch)
+                           when (member (symbol-name nm) fixed-names :test #'string=)
+                             sum (ash 1 i))))
     `(progn
        (defconstant +rec-nscratch+ ,(length scratch))
        (defconstant +rec-scratch-mask+ ,(reduce #'logior (mapcar (lambda (r) (ash 1 r)) scratch)))
+       (defconstant +rec-fixed-scratch-mask+ ,fixed-mask)
        (declaim (type (simple-array u8 (,(length (host-callee-saved)))) *rec-saved*)
                 (type (simple-array u8 (,(length scratch))) *rec-scratch*))
        (defparameter *rec-saved*

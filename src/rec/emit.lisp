@@ -1039,38 +1039,56 @@
   "true when the instruction being counted executes its GPR writes unconditionally"
   (= *rec-pred-uncond* 1))
 
-(declaim (type u16 *rec-last-const-gpr*)
-         (type u64 *rec-last-const-val* *rec-const-folds*))
-(define-tls *rec-last-const-gpr* *rec-last-const-val* *rec-const-folds*)
-(defparameter *rec-last-const-gpr* #xFFFF
-  "guest GPR holding a known static constant from the immediately preceding instruction, or #xFFFF for none")
-(defparameter *rec-last-const-val* 0
-  "64-bit constant value known to be in *REC-LAST-CONST-GPR*")
+(declaim (type u64 *rec-const-valid* *rec-const-folds*)
+         (type (simple-array u64 (64)) *rec-const-val*))
+(define-tls *rec-const-valid* *rec-const-val* *rec-const-folds*)
+(defparameter *rec-const-valid* 0
+  "bitmask of guest GPRs (< 64) holding a known static constant in the current block")
+(defparameter *rec-const-val* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+  "64-bit static constant value known to be in guest GPR G when bit G of *REC-CONST-VALID* is set")
 (defparameter *rec-const-folds* 0
-  "count of 2-instruction constant-base ADD-imm folds performed in Pass 2")
+  "count of constant-base ADD-imm folds performed in Pass 2")
 
 (declaim (notinline rec-const-sure-p))
 (defun rec-const-sure-p ()
   "true when the instruction being emitted executes unconditionally (predicated guests set *rec-pred-uncond*)"
   (= *rec-pred-uncond* 1))
 
+(defun rec-clear-store-fwd ()
+  "invalidate immediate context-store forwarding while preserving the Pass-2 constant-GPR table"
+  (setq *rec-store-end* 0 *rec-store-dead* 0)
+  nil)
+
 (defun rec-clear-const-gpr ()
-  "invalidate the 1-entry Pass-2 constant-GPR fact and immediate context-store forwarding"
-  (setq *rec-last-const-gpr* #xFFFF *rec-store-end* 0 *rec-store-dead* 0)
+  "invalidate the per-block Pass-2 constant-GPR table and immediate context-store forwarding"
+  (setq *rec-const-valid* 0 *rec-store-end* 0 *rec-store-dead* 0)
   nil)
 
 (defun rec-clear-const-gpr-only ()
   "REC-CLEAR-CONST-GPR after an instruction whose code ends with a store that the next one may take from its register
    (REC-STATE-OUT-FITS, no jump to its end): the store's fact stays, but not where the instruction may be skipped"
-  (if (rec-const-sure-p) (setq *rec-last-const-gpr* #xFFFF) (rec-clear-const-gpr))
+  (if (rec-const-sure-p) (setq *rec-const-valid* 0) (rec-clear-const-gpr))
   nil)
 
+(defun rec-const-gpr-p (g)
+  "true when guest GPR G (< 64) holds a known static constant in the current block"
+  (declare (type u16 g))
+  (and (< g 64) (logbitp g *rec-const-valid*)))
+
+(defun rec-const-gpr-val (g)
+  "64-bit known static constant in guest GPR G (valid when REC-CONST-GPR-P is true)"
+  (declare (type u16 g))
+  (aref *rec-const-val* (logand g 63)))
+
 (defun rec-note-const-gpr (g val zero-gpr)
-  "record that guest GPR G now holds static constant VAL (unless G is ZERO-GPR, AOT, or predicated)"
+  "record that guest GPR G (< 64) now holds static constant VAL (unless G is ZERO-GPR, AOT, or predicated)"
   (declare (type u16 g zero-gpr) (type u64 val))
-  (if (and (= *rec-aot* 0) (rec-const-sure-p) (< g *rec-gprs-held*) (/= g zero-gpr))
-      (setq *rec-last-const-gpr* g *rec-last-const-val* val)
-      (setq *rec-last-const-gpr* #xFFFF))
+  (when (< g 64)
+    (if (and (= *rec-aot* 0) (= *rec-overrun* 0) (rec-const-sure-p) (< g *rec-gprs-held*) (/= g zero-gpr))
+        (progn
+          (setf (aref *rec-const-val* g) val)
+          (setq *rec-const-valid* (logior *rec-const-valid* (ash (the u64 1) g))))
+        (setq *rec-const-valid* (logandc2 *rec-const-valid* (ash (the u64 1) g)))))
   nil)
 
 (defconstant +rec-feat-load+       1 "block contains a guest memory read")
@@ -1257,7 +1275,8 @@
 (defun rec-gpr-out (g r)
   "guest GPR G = host register R"
   (declare (type u16 g) (type u8 r))
-  (when (= g *rec-last-const-gpr*) (setq *rec-last-const-gpr* #xFFFF))
+  (when (< g 64)
+    (setq *rec-const-valid* (logandc2 *rec-const-valid* (ash (the u64 1) g))))
   (let ((a (aref *rec-alias* g)))
     (if (/= a +no-reg+)
         (progn (rec-mov a r)
@@ -1266,14 +1285,20 @@
     nil))
 
 (defun rec-alias-slot (r)
-  "alias register R's place in *rec-alias-regs* (or *rec-nalias* + e for extra AOT aliases): its bit in *rec-dirty*,
+  "alias register R's place in *rec-alias-regs* (or *rec-nalias* + e for extra AOT aliases,
+   or *rec-nalias* + i for dynamically borrowed JIT scratch aliases): its bit in *rec-dirty*,
    which a guest of more than 64 GPRs (the C bitcode's 256) could not give each of them"
   (declare (type u8 r))
-  (let ((k 0))
-    (declare (type u8 k))
-    (dotimes (i *rec-nalias*) (when (= (aref *rec-alias-regs* i) r) (setq k i)))
-    (dotimes (e *rec-aot-extra-n*)
-      (when (= (aref *rec-aot-extra-reg* e) r) (setq k (+ *rec-nalias* e))))
+  (let ((k 0) (found 0))
+    (declare (type u8 k found))
+    (dotimes (i *rec-nalias*)
+      (when (= (aref *rec-alias-regs* i) r) (setq k i found 1)))
+    (when (= found 0)
+      (dotimes (e *rec-aot-extra-n*)
+        (when (= (aref *rec-aot-extra-reg* e) r) (setq k (+ *rec-nalias* e) found 1))))
+    (when (= found 0)
+      (dotimes (i +rec-nscratch+)
+        (when (= (aref *rec-scratch* i) r) (setq k (+ *rec-nalias* i) found 1))))
     k))
 
 ;;; ---- hot registers ---------------------------------------------------------------------------------
@@ -1283,8 +1308,11 @@
    register the map gives both roles (an alias and a scratch one, regmap.lisp)
    is the block's temporary when its instructions need that many at once (the
    first pass's *rec-temps-max*: rec-temp takes the scratch registers in
-   order), else an alias. A block of an ahead-of-time function's frame takes
-   the function's (*rec-aot-plan*)"
+   order), else an alias. In JIT blocks (*rec-aot-frame* = 0, *rec-nalias* > 0),
+   unused non-fixed scratch registers above (max *rec-temps-max* 2) are also
+   dynamically borrowed in reverse scratch order (never DEFINSN :fixed regs
+   in +rec-fixed-scratch-mask+). A block of an ahead-of-time function's frame
+   takes the function's (*rec-aot-plan*)"
   (dotimes (g *rec-gprs-held*) (setf (aref *rec-alias* g) +no-reg+))
   (setq *rec-alias-scratch* 0)
   (when (= *rec-aot-frame* 1)
@@ -1314,6 +1342,27 @@
             (setf (aref *rec-alias* best) r)
             (when (< idx +rec-nscratch+)
               (setq *rec-alias-scratch* (logior *rec-alias-scratch* (ash 1 idx)))))))))
+  (when (and (= *rec-aot* 0) (> *rec-nalias* 0))
+    (let ((keep (if (< *rec-temps-max* 2) 2 *rec-temps-max*)))
+      (declare (type u8 keep))
+      (dotimes (j +rec-nscratch+)
+        (let ((idx (- (- +rec-nscratch+ 1) j)))
+          (declare (type u8 idx))
+          (when (and (>= idx keep)
+                     (< (+ *rec-nalias* idx) 64)
+                     (not (logbitp idx +rec-fixed-scratch-mask+))
+                     (not (logbitp idx *rec-alias-scratch*)))
+            (let ((r (aref *rec-scratch* idx)))
+              (declare (type u8 r))
+              (unless (and (< r 32) (logbitp r *rec-held-host*))
+                (let ((best *rec-gprs-held*) (most 1))
+                  (declare (type u16 best) (type u8 most))
+                  (dotimes (g *rec-gprs-held*)
+                    (when (and (> (aref *rec-uses* g) most) (= (aref *rec-alias* g) +no-reg+))
+                      (setq best g most (aref *rec-uses* g))))
+                  (when (< best *rec-gprs-held*)
+                    (setf (aref *rec-alias* best) r)
+                    (setq *rec-alias-scratch* (logior *rec-alias-scratch* (ash 1 idx))))))))))))
   (rec-choose-vhot)
   nil)
 
@@ -1966,7 +2015,7 @@
         *rec-blk-known* 0 *rec-blk-dual-direct* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0
         *rec-blk-direct-jmp* +code-full+ *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+
         *rec-cell-imm2* 0 *rec-blk-direct-jmp2* +code-full+ *rec-blk-direct-miss2* 0 *rec-blk-direct-cmp2* +code-full+
-        *rec-last-const-gpr* #xFFFF *rec-last-const-val* 0 *rec-pred-uncond* 1
+        *rec-const-valid* 0 *rec-pred-uncond* 1
         *rec-store-end* 0 *rec-store-dead* 0
         *rec-blk-hook* 0 *rec-loop-body* 0 *rec-blk-self-loop* 0 *rec-blk-inline-flush* 0
         *rec-sl-reg* 0 *rec-sl-max-cost* 0
@@ -2195,7 +2244,7 @@
              (rec-self-loop-guest-ok-p)
              (not done)
              (> *rec-loop-body* 0)
-             (<= (+ *rec-pos* 80 (* 8 *rec-nalias*) (* 12 *rec-valias-n*)) *rec-code-limit*)
+             (<= (+ *rec-pos* 80 (* 8 (+ *rec-nalias* +rec-nscratch+)) (* 12 *rec-valias-n*)) *rec-code-limit*)
              (> n 0)
              (> cost 0)
              (< cost #x40000000)

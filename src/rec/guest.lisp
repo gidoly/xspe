@@ -307,6 +307,7 @@
              (declare (type u32 k saved-idx saved-nb) (type u8 prev-on) (type u64 saved-pc saved-word))
              (setq *rec-tcold-on* 0)
              (rec-seed-clear)
+             (rec-clear-const-gpr)
              (loop
                (when (>= k *rec-tcold-n*) (return))
                (rec-patch-rel32 (aref *rec-tcold-jmp* k))
@@ -374,7 +375,7 @@
    *rec-nalias* + 16 forms of 15 bytes, 2 more for the table probe's call where the block may end in one),
    pending space and trap cold stubs, and the pool, 16-aligned, with the
    values and reads the next instruction may add"
-  (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 15 (+ *rec-nalias* 32 (* 2 *rec-probe-room*)))
+  (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 15 (+ *rec-nalias* +rec-nscratch+ 32 (* 2 *rec-probe-room*)))
               (* 96 (+ *rec-scold-n* 1))
               (* +rec-tcold-bytes+ (+ *rec-tcold-n* +rec-insn-tcolds+))
               15 (* 16 (+ *rec-npool* (rec-pool-insn-room)))
@@ -1589,6 +1590,7 @@
                                              (type u8 p-known p-exn) (type u64 p-ext0 p-ext1))
                                     (rec-patch-rel32 taken-jmp)
                                     (rec-seed-clear)
+                                    (rec-clear-const-gpr)
                                     (setq *rec-dirty* d0 *rec-vdirty* vd0 *rec-fp-cur-word* fp0
                                           *rec-npc-set* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
                                           *rec-link-known* 0 *rec-blk-known* 0 *rec-cell-imm* 0

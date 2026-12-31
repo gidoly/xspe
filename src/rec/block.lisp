@@ -1895,7 +1895,7 @@
 (defun rec-prefix-stub-bytes ()
   "the most bytes one prefix exit's stub takes: at most 15 a form, the aliases' and the vector aliases' stores,
    FP mode restore, pc and npc (two forms each), the count and the jump"
-  (* 15 (+ *rec-nalias* *rec-valias-n* 7)))
+  (* 15 (+ *rec-nalias* +rec-nscratch+ *rec-valias-n* 7)))
 
 (defun rec-translate-key (pc key &optional (drop 1))
   "translate the block at guest address PC, in the guest's mode KEY (its

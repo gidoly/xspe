@@ -866,7 +866,7 @@
    operands A B C D (an unpinned temporary, free after the form) -> 1 when it saved X"
   (declare (type u8 x written a b c d))
   (if (and (= written 1) (rec-taken-p x)
-           (not (and (or (= x a) (= x b) (= x c) (= x d)) (not (rec-pinned-p x)))))
+           (not (and (rec-temp-p x) (or (= x a) (= x b) (= x c) (= x d)) (not (rec-pinned-p x)))))
       (progn (rec-save-reg x) 1)
       0))
 

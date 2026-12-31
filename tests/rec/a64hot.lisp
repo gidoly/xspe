@@ -1255,6 +1255,22 @@
                        :initial-contents (list ,(w 'isa.a64::adrp :rd 8 :immlo 1 :immhi 0)
                                                ,(w 'isa.a64::add-addsub-imm-64 :rd 31 :rn 8 :imm12 #x10 :sh 0)
                                                ,(w 'isa.a64::add-addsub-imm-64 :rd 9 :rn 31 :imm12 #x20 :sh 0)
+                                               ,(w 'isa.a64::brk :imm16 0))))
+       ;; 7. Interleaved 2-register constant-base ADRP/ADD/LDR + selective invalidation:
+       ;;    ADRP X8, +0x1000; ADRP X11, +0x2000; ADD X9, X8, #0x123 (fold 1);
+       ;;    LDR X12, [X11, #0] (invalidates only X12); ADD X13, X11, #0x456 (fold 2);
+       ;;    ADD X8, X8, X12 (invalidates only X8); ADD X14, X8, #0x10 (no fold);
+       ;;    ADD X15, X11, #0x20 (fold 3); BRK #0
+       (defparameter *cf-interleaved-words*
+         (make-array 9 :element-type '(unsigned-byte 32)
+                       :initial-contents (list ,(w 'isa.a64::adrp :rd 8 :immlo 1 :immhi 0)
+                                               ,(w 'isa.a64::adrp :rd 11 :immlo 2 :immhi 0)
+                                               ,(w 'isa.a64::add-addsub-imm-64 :rd 9 :rn 8 :imm12 #x123 :sh 0)
+                                               ,(w 'isa.a64::ldr-64-uimm :rt 12 :rn 11 :imm12 0)
+                                               ,(w 'isa.a64::add-addsub-imm-64 :rd 13 :rn 11 :imm12 #x456 :sh 0)
+                                               ,(w 'isa.a64::add-addsub-shift-64 :rd 8 :rn 8 :rm 12 :shift 0 :imm6 0)
+                                               ,(w 'isa.a64::add-addsub-imm-64 :rd 14 :rn 8 :imm12 #x10 :sh 0)
+                                               ,(w 'isa.a64::add-addsub-imm-64 :rd 15 :rn 11 :imm12 #x20 :sh 0)
                                                ,(w 'isa.a64::brk :imm16 0)))))))
 
 (define-cfold-words)
@@ -1361,6 +1377,20 @@
     (hot-zero-cpu *hb* +hot-org+) (setq nb (rec-run *hb* +hot-none+ 100))
     (when (or (/= na nb) (not (hot-same-p *ha* *hb*)) (/= (- *rec-const-folds* f0) 2))
       (host-write-string "FAIL pc-const-fold spchain: folds=") (host-write-udec (- *rec-const-folds* f0))
+      (host-newline)
+      (return-from run-pc-const-fold nil)))
+  ;; 7. Interleaved 2-register constant-base ADRP/ADD/LDR + selective invalidation -> 3 folds, bit-exact
+  (rec-reset)
+  (dotimes (i 9) (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *cf-interleaved-words* i)))
+  (host-wmem-write32 (+ +hot-org+ #x2000) #xCAFEBABE)
+  (host-wmem-write32 (+ +hot-org+ #x2004) #x00001234)
+  (let ((f0 *rec-const-folds*) (na 0) (nb 0))
+    (declare (type u64 f0) (type u32 na nb))
+    (hot-zero-cpu *ha* +hot-org+) (setq na (a64-run *ha* +hot-none+ 100))
+    (hot-zero-cpu *hb* +hot-org+) (setq nb (rec-run *hb* +hot-none+ 100))
+    (when (or (/= na nb) (not (hot-same-p *ha* *hb*)) (/= (- *rec-const-folds* f0) 3))
+      (host-write-string "FAIL pc-const-fold interleaved: folds=") (host-write-udec (- *rec-const-folds* f0))
+      (host-write-string " same=") (host-write-udec (if (hot-same-p *ha* *hb*) 1 0))
       (host-newline)
       (return-from run-pc-const-fold nil)))
   t)

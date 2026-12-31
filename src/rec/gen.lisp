@@ -5769,9 +5769,18 @@
                                       (writes-slot (or (some (lambda (w) (member (caar w) '(:slot :field))) (third v))
                                                        (some (lambda (u) (some (lambda (w) (member (caar w) '(:slot :field))) (third u)))
                                                              fallback)))
-                                      (post-const (append (if prod-rd
-                                                              `((rec-note-const-gpr ,prod-rd (wrap 64 ,prod-expr) ,zero-gpr))
-                                                              (if (fits-store-write (third v)) '((rec-clear-const-gpr-only)) '((rec-clear-const-gpr))))
+                                      (has-call (some (lambda (w) (eq (caar w) :call)) (third v)))
+                                      (keep-const (and pure-v (not has-call)))
+                                      (post-const (append (cond (prod-rd
+                                                                 `((rec-note-const-gpr ,prod-rd (wrap 64 ,prod-expr) ,zero-gpr)))
+                                                                (keep-const
+                                                                 (if (fits-store-write (third v))
+                                                                     '((unless (rec-const-sure-p) (rec-clear-store-fwd)))
+                                                                     '((rec-clear-store-fwd))))
+                                                                ((fits-store-write (third v))
+                                                                 '((rec-clear-const-gpr-only)))
+                                                                (t
+                                                                 '((rec-clear-const-gpr))))
                                                           (when writes-slot '((rec-seed-clear))))))
                                  `((and ,@(variant-cond-guards v))
                                    (if emit
@@ -5790,8 +5799,8 @@
                                                `((if (and (= *rec-aot* 0) (rec-const-sure-p)
                                                           ,@(when fold-rz `((/= ,fold-rn ,fold-rz)))
                                                           ,@(when fold-wz `((/= ,fold-rd ,fold-wz)))
-                                                          (= *rec-last-const-gpr* ,fold-rn))
-                                                     (let* ((folded (wrap ,fold-gw (+ *rec-last-const-val* ,fold-imm)))
+                                                          (rec-const-gpr-p ,fold-rn))
+                                                     (let* ((folded (wrap ,fold-gw (+ (rec-const-gpr-val ,fold-rn) ,fold-imm)))
                                                             (want (rec-gpr-want ,fold-rd))
                                                             (r (rec-const-in-want folded want)))
                                                        (declare (type u64 folded) (type u8 want r))
@@ -5899,6 +5908,8 @@
          nil)
        (defun rec-undo-load ()
          (setq *rec-undo* 0 ,@(loop for v in vs append (list (first v) (third v))))
+         ;; an aborted emitter may have overwritten *rec-const-val* entries before overrun
+         (rec-clear-const-gpr)
          ;; its temporaries are free, as before the instruction
          (rec-begin-insn)
          nil))))
@@ -5915,7 +5926,7 @@
   (*rec-npc-set* u8) (*rec-writes-npc* u8) (*rec-no-sync* u8) (*rec-two-ways* u8)
   ;; the counts of what was written and Pass-2 constant-GPR fold TLS state
   (*rec-field-commits* u64) (*rec-field-dead* u64) (*rec-contract-natives* u64)
-  (*rec-last-const-gpr* u16) (*rec-last-const-val* u64) (*rec-const-folds* u64))
+  (*rec-const-folds* u64))
 
 (defmacro define-rec-refused (name isa)
   "(NAME ix): say, once an instruction, that the emitter of ISA's instruction IX (its decoder's index) was taken
