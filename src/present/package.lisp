@@ -292,9 +292,11 @@
     #:+texdec-etc2-rgb+ #:+texdec-etc2-rgb-a1+ #:+texdec-etc2-rgba+
     #:+texdec-eac-unorm+ #:+texdec-eac-snorm+ #:+texdec-eacx2-unorm+ #:+texdec-eacx2-snorm+
     #:texdec-kind-of-codec #:texdec-format-kind #:texdec-format-block-w #:texdec-format-block-h
-    #:+texdec-flag-bl+ #:+texdec-flag-bl-swap+ #:+texdec-flag-bl-bh-shift+ #:texdec-bl-flags
+    #:+texdec-flag-bl+ #:+texdec-flag-bl-swap+ #:+texdec-flag-bl-bh-shift+ #:+texdec-flag-levels-shift+ #:texdec-bl-flags
+    #:+texdec-multimip-min+ #:+texdec-multimip-max+ #:+texdec-mip-desc-words+
+    #:+texdec-max-dispatch-x+ #:+texdec-max-dispatch-y+
     #:*present-astc-bc7* #:present-set-astc-bc7 #:present-astc-bc7-enabled-p
-    #:texdec-build-module #:texdec-dispatch #:texdec-dispatch-block #:texdec-close
+    #:texdec-build-module #:texdec-dispatch #:texdec-dispatch-block #:texdec-dispatch-mips #:texdec-close
     #:detile-begin #:detile-div #:detile-rem #:detile-store #:detile-pipeline-of #:detile-run #:detile-dispatch-to-image
     #:detile-block-room-p #:detile-place #:detile-reserve #:*detile-out* #:*detile-dst*
     ;; shared core:grv depth/stencil readback pack shader (depthpack.lisp)

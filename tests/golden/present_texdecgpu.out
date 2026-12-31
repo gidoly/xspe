@@ -31,6 +31,8 @@ ASTC-NPOT-12x10 texels 12467 differ 0
 ASTC-NPOT-12x12 texels 12467 differ 0
 ASTC-16x16-4x4 texels 256 differ 0
 ASTC-32x32-5x5 texels 1024 differ 0
+ASTC-MULTIMIP-4x4 texels 1360 differ 0
+ASTC-MULTIMIP-6x6 texels 862 differ 0
 ETC2-RGB texels 32 differ 0
 ETC2-RGB-A1 texels 16 differ 0
 ETC2-RGBA texels 16 differ 0

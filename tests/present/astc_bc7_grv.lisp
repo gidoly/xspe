@@ -306,7 +306,51 @@
     (ab-run-perblock-nonsolid-case "perblk-12x12-13x11-nonsolid" 13 11 12 12 0)
     (ab-check-recip-18)
 
-    ;; 2. Compile via grvspv (Vulkan compute SPIR-V)
+    ;; 2. Verify compact local frame (<= 64w, down from 77w) and BC7 Mode 6 PSNR on smooth RGB & RGBA gradients
+    (ab-check "astc->bc7 frame<=61w" (<= (texdecg-frame +texdec-astc+ 2) 61) t)
+    (ab-check "astc->bc7 scratch-need=0" (sxg-cd-scratch-words (texdecg-frame +texdec-astc+ 2) 1) 0)
+    (let ((mse-rgb 0) (mse-rgba 0))
+      ;; Smooth opaque RGB gradient
+      (dotimes (y 4)
+        (dotimes (x 4)
+          (core::bc7-px-set (+ (* y 4) x)
+                            (logior (+ 20 (* x 60)) (ash (- 220 (* x 50)) 8) (ash (+ 40 (* x 40)) 16) (ash 255 24)))))
+      (core::bc7-encode-mode6)
+      (dotimes (y 4)
+        (dotimes (x 4)
+          (let* ((want (aref core::*bc7-px* (+ (* y 4) x)))
+                 (got (core::bc7-texel (aref core::*bc7-out* 0) (aref core::*bc7-out* 1)
+                                       (aref core::*bc7-out* 2) (aref core::*bc7-out* 3) x y))
+                 (dr (- (logand got 255) (logand want 255)))
+                 (dg (- (logand (ash got -8) 255) (logand (ash want -8) 255)))
+                 (db (- (logand (ash got -16) 255) (logand (ash want -16) 255)))
+                 (da (- (ash got -24) (ash want -24))))
+            (setq mse-rgb (+ mse-rgb (* dr dr) (* dg dg) (* db db) (* da da))))))
+      ;; Smooth diagonal RGBA gradient
+      (dotimes (y 4)
+        (dotimes (x 4)
+          (let ((t4 (+ x y)))
+            (core::bc7-px-set (+ (* y 4) x)
+                              (logior (- 240 (* t4 30)) (ash (+ 10 (* t4 32)) 8)
+                                      (ash (- 200 (* t4 25)) 16) (ash (- 255 (* t4 35)) 24))))))
+      (core::bc7-encode-mode6)
+      (dotimes (y 4)
+        (dotimes (x 4)
+          (let* ((want (aref core::*bc7-px* (+ (* y 4) x)))
+                 (got (core::bc7-texel (aref core::*bc7-out* 0) (aref core::*bc7-out* 1)
+                                       (aref core::*bc7-out* 2) (aref core::*bc7-out* 3) x y))
+                 (dr (- (logand got 255) (logand want 255)))
+                 (dg (- (logand (ash got -8) 255) (logand (ash want -8) 255)))
+                 (db (- (logand (ash got -16) 255) (logand (ash want -16) 255)))
+                 (da (- (ash got -24) (ash want -24))))
+            (setq mse-rgba (+ mse-rgba (* dr dr) (* dg dg) (* db db) (* da da))))))
+      ;; 64 channels total: PSNR >= 42 dB => total SSE <= 262 (MSE <= 4.10); >= 38 dB => total SSE <= 659
+      (ab-check "bc7-opaque-grad PSNR>=42dB" (<= mse-rgb 262) t)
+      (ab-check "bc7-rgba-grad PSNR>=38dB" (<= mse-rgba 659) t)
+      (format t "bc7enc quality: opaque-grad SSE=~D/64, rgba-grad SSE=~D/64 (frame=~Dw)~%"
+              mse-rgb mse-rgba (texdecg-frame +texdec-astc+ 2)))
+
+    ;; 3. Compile via grvspv (Vulkan compute SPIR-V)
     (setq isel::*grv-group-log2* 6
           *sxg-cd-priv-binding* 3 *sxg-cd-priv-shift* 2
           isel:*gs-sb-flat* 1 isel:*gs-sb-set* 1 isel:*gs-sb-base* 2 isel:*gs-sb-readonly* 0

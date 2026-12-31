@@ -293,11 +293,14 @@
     #:texrepackgrv-ds-mode-of-comps #:texrepackgrv-body
     #:present-gpu-texrepack-to-tex #:present-gpu-texrepack-buf #:*present-texrepack-gpu-dispatches*
     #:host-dx12p-idxrepack-dispatch #:host-dx12p-idxrepack-so-dispatch #:host-dx12p-idxrepack-gpu-va
-    #:host-dx12p-texdec-init-pool #:host-dx12p-texdec-dispatch-to-tex
-    #:present-texture-gpu-detile #:present-dx12-detile-reset #:present-reserve-upload
+    #:host-dx12p-texdec-init-pool #:host-dx12p-texdec-dispatch-to-tex #:host-dx12p-texdec-dispatch-mips-to-tex
+    #:present-texture-gpu-detile #:present-texture-gpu-detile-mips #:present-dx12-detile-reset #:present-reserve-upload
     #:+texdec-astc+ #:+texdec-etc2-rgb+ #:+texdec-etc2-rgba+ #:+texdec-etc2-punch+
     #:+texdec-eac-unorm+ #:+texdec-eac-snorm+ #:+texdec-eac-rg-unorm+ #:+texdec-eac-rg-snorm+ #:+texdec-e5b9g9r9+
-    #:+texdec-flag-bl+ #:+texdec-flag-bl-swap+ #:+texdec-flag-bl-bh-shift+ #:texdec-bl-flags
+    #:+texdec-flag-bl+ #:+texdec-flag-bl-swap+ #:+texdec-flag-bl-bh-shift+ #:+texdec-flag-levels-shift+ #:texdec-bl-flags
+    #:+texdec-multimip-min+ #:+texdec-multimip-max+ #:+texdec-mip-desc-words+
+    #:+texdec-max-dispatch-x+ #:+texdec-max-dispatch-y+
+    #:dx12-texdec-prepare-mips #:dx12-texdec-dispatch-mips #:*dx12-texdec-multimip-levels*
     #:host-dx12p-execute-indirect #:host-dx12p-write-gpu-sem
     #:host-dx12p-set-predication
     #:host-dx12p-query-begin #:host-dx12p-query-end #:host-dx12p-query-room

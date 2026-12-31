@@ -28,6 +28,7 @@
 (defvar *present-dx12-img-fmt* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *present-dx12-img-size* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *present-dx12-img-layers* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 1))
+(defvar *present-dx12-img-levels* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 1))
 
 (defun present-dx12-trace-reset (&optional trace)
   (setq *present-dx12-trace* (if trace (list :start) nil)
@@ -264,7 +265,8 @@
     (when (< id (length *present-dx12-img-fmt*))
       (setf (aref *present-dx12-img-fmt* id) format
             (aref *present-dx12-img-size* id) (logior (logand width #xFFFF) (ash (logand height #xFFFF) 16))
-            (aref *present-dx12-img-layers* id) (max 1 layers)))
+            (aref *present-dx12-img-layers* id) (max 1 layers)
+            (aref *present-dx12-img-levels* id) (max 1 levels)))
     (dx12p-trace "texture" id width height depth layers levels format flags)
     id))
 
@@ -429,6 +431,16 @@
                detile-cbv-off dec-cbv-off dec-hdr-up-off dec-hdr-uav-off
                detile-gx detile-gy dec-gx dec-gy dst-byte-off image level layer x y z width height depth)
   (if (or (= dec-pso 0) (= image 0) (= width 0) (= height 0) (= dec-gx 0) (= dec-gy 0)) 0 1))
+
+(defhost host-dx12p-texdec-dispatch-mips-to-tex ((dec-pso u64) (upload-off u32) (src-total-bytes u32)
+                                                 (dec-cbv-off u32) (dec-gx u32) (dec-gy u32)
+                                                 (image u32) (first-level u32) (level-count u32) (layer u32)) u32
+  (dx12p-trace "texdec-dispatch-mips-to-tex" dec-pso upload-off src-total-bytes dec-cbv-off dec-gx dec-gy
+               image first-level level-count layer)
+  (let ((t-levels (if (< image (length *present-dx12-img-levels*)) (aref *present-dx12-img-levels* image) 1)))
+    (if (or (= dec-pso 0) (= image 0) (= level-count 0) (> level-count 16) (= dec-gx 0) (= dec-gy 0)
+            (>= first-level t-levels) (> level-count (- t-levels first-level)))
+        0 1)))
 
 (defhost host-dx12p-execute-indirect ((kind u32) (arg-src u32) (arg-off u64)
                                       (count-src u32) (count-off u64) (max-count u32) (stride u32)) u32

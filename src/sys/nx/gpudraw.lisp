@@ -952,7 +952,8 @@
               :row-bytes-fn mx-tex-row-bytes :block-rows-fn mx-tex-block-rows
               :mip-bh-fn isel:mxgfx-mip-bh :mip-bd-fn isel:mxgfx-mip-bd
               :bl-size-fn mx-bl-size :band-step-fn mx-band-step :bl-gobs-x-fn mx-bl-gobs-x
-              :on-refuse refuse :on-made (progn (setq *mx-vk-tex-made* (+ *mx-vk-tex-made* 1)) (mx-vk-tex-bloom-sync) (mx-tex-bloom-add taddr total-bytes)))))))))
+              :on-refuse refuse :on-made (progn (setq *mx-vk-tex-made* (+ *mx-vk-tex-made* 1)) (mx-vk-tex-bloom-sync) (mx-tex-bloom-add taddr total-bytes))
+              :t239 (mx-model-case (:ga10f 1) (t 0)))))))))
 
 (defun mx-vk-texture (p ch u handle)
   "texture and sampler unit U of *MX-GFX* from HANDLE through channel CH's pools -> image, or 0"

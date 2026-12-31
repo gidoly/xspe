@@ -102,6 +102,12 @@
 (defconstant +texdec-flag-bl+ 8 "header word 7 bit 3: 16B compressed blocks use 2D block-linear layout")
 (defconstant +texdec-flag-bl-swap+ 16 "header word 7 bit 4: alternate GOB bit-5/6 swizzle variant")
 (defconstant +texdec-flag-bl-bh-shift+ 8 "header word 7 bits 8..10: block height log2 GOBs (0..5)")
+(defconstant +texdec-flag-levels-shift+ 16 "header word 7 bits 16..20: multi-mip level count (0 = single-mip fast path, 2..16 = batched mips)")
+(defconstant +texdec-multimip-min+ 2 "min contiguous mip levels required to use multi-mip batch dispatch")
+(defconstant +texdec-multimip-max+ 16 "max contiguous mip levels packed into a single multi-mip texdecg dispatch")
+(defconstant +texdec-mip-desc-words+ 8 "u32 words per mip level descriptor at header word 16..16+8*levels-1")
+(defconstant +texdec-max-dispatch-x+ 32768 "max X workgroup dimension per compute dispatch (<= 65535 D3D12/VK floor)")
+(defconstant +texdec-max-dispatch-y+ 65535 "max Y workgroup dimension per compute dispatch (D3D12/VK floor)")
 
 (defun texdec-bl-flags (bl-bh &optional (swap 0))
   "Pack header word 7 flags for fused 2D block-linear compressed decode/transcode."
