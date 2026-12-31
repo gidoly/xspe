@@ -590,7 +590,7 @@
            (dec-gx (min dec-groups 32768))
            (dec-gy (floor (+ dec-groups dec-gx -1) dec-gx))
            (total-lanes (* 64 dec-gx dec-gy))
-           (frame (texdecg-frame kind (if bc7 2 0)))
+           (frame (sxg-cd-scratch-words (texdecg-frame kind (if bc7 2 0))))
            (scratch-need (* total-lanes frame 4))
            (out-pitch-bytes (logand (+ (if bc7 (* (the (unsigned-byte 64) bc7-nx) 16) (* (the (unsigned-byte 64) width) out-bpp)) 255) (lognot 255)))
            (out-bytes (* out-pitch-bytes (if bc7 bc7-ny height)))
@@ -603,7 +603,7 @@
                (type (unsigned-byte 64) texels invocs dec-groups dec-gx dec-gy total-lanes scratch-need
                      out-pitch-bytes out-bytes src-total lin-bytes dec-hdr-uav-off lin-end dst-byte-off))
       (if (or (> dec-gy 65535)
-              (> (+ soff scratch-need) +dx12-texdec-buf-bytes+)
+              (and (> scratch-need 0) (> (+ soff scratch-need) +dx12-texdec-buf-bytes+))
               (> (+ dst-byte-off out-bytes) +dx12-detile-window+))
           0
           1))))
@@ -706,7 +706,7 @@
            (dec-gy (floor (+ dec-groups dec-gx -1) dec-gx))
            (dec-inv-row (* 64 dec-gx))
            (total-lanes (* 64 (the (unsigned-byte 64) dec-gx) dec-gy))
-           (frame (texdecg-frame kind (if bc7 2 0)))
+           (frame (sxg-cd-scratch-words (texdecg-frame kind (if bc7 2 0))))
            (scratch-need (* total-lanes frame 4))
            (out-pitch-bytes (logand (+ (if bc7 (* bc7-nx 16) (* width out-bpp)) 255) (lognot 255)))
            (out-stride-texels (floor out-pitch-bytes (if bc7 16 out-bpp)))
@@ -721,7 +721,7 @@
                (type (unsigned-byte 64) total-lanes scratch-need out-bytes
                      src-total64 lin-bytes64 dec-hdr-uav-off64 lin-end64 dst-byte-off64))
       (when (or (> dec-gy 65535)
-                (> (+ soff scratch-need) +dx12-texdec-buf-bytes+)
+                (and (> scratch-need 0) (> (+ soff scratch-need) +dx12-texdec-buf-bytes+))
                 (> (+ dst-byte-off64 out-bytes) +dx12-detile-window+))
         (return-from dx12-texdec-dispatch 0))
       (let* ((src-total (wrap 32 src-total64))
@@ -789,7 +789,7 @@
           (present-put32 (+ hdr 32) bw)
           (present-put32 (+ hdr 36) bh)
           (present-put32 (+ hdr 40) 0)     ; pool byte offset in u2
-          (present-put32 (+ hdr 44) soff)  ; scratch byte offset in u2
+          (present-put32 (+ hdr 44) (if (= scratch-need 0) 0 soff)) ; scratch byte offset in u2 (0 when local alloca)
           (present-put32 (+ hdr 48) (texdec-recip-18 bw))
           (present-put32 (+ hdr 52) (texdec-recip-18 bh))
           (present-put32 (+ hdr 56) out-stride-texels)

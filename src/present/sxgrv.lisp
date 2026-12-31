@@ -244,6 +244,22 @@
                         addr v 3))
   nil)
 
+(defun sxg-local-load (addr)
+  "dword at byte ADDR of the invocation's private local memory (ordered on binding 3's state)"
+  (declare (type u32 addr))
+  (sxg-read 3
+            (isel::grv-node (isel::grv-kind "local-load") (isel::grv-type-of "local-load") 0 (aref *sxg-state* 3)
+                            addr 0 2)))
+
+(defun sxg-local-store (addr v)
+  "store u32 V to byte ADDR of the invocation's private local memory (ordered on binding 3's state)"
+  (declare (type u32 addr v))
+  (sxg-join 3)
+  (setf (aref *sxg-state* 3)
+        (isel::grv-node (isel::grv-kind "local-store") (isel::grv-type-of "local-store") 0 (aref *sxg-state* 3)
+                        addr v 3))
+  nil)
+
 (defun sxg-image-load (binding u v)
   "texel (U, V) of image BINDING (its binding table index)"
   (declare (type u32 binding u v))
