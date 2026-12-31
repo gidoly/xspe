@@ -1,0 +1,8 @@
+predicates OK
+1200x900-bh4-z24s8 active-mis=0 pad-mis=0 guard-mis=0
+1600x900-bh4-rgba8 active-mis=0 pad-mis=0 guard-mis=0
+64x5-bh2-tail-only active-mis=0 pad-mis=0 guard-mis=0
+64x20-bh2-gobs+tail active-mis=0 pad-mis=0 guard-mis=0
+64x40-bh2-blk+gob active-mis=0 pad-mis=0 guard-mis=0
+64x20-bh2-unaligned-gva active-mis=0 pad-mis=0 guard-mis=0
+[exit 0]
