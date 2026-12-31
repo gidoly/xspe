@@ -1078,21 +1078,28 @@
                       (dotimes (i ,(gff-index f))
                         (setf (aref da i) (aref sa i))))
                    `(setf (,acc dst) (,acc src))))))
-      (let* ((known (append skip-groups always-groups '("STREAM-OUT-SLOT")
+      (let* ((known (append skip-groups always-groups '("STREAM-OUT-SLOT" "IMMEDIATE")
                             (loop for (_ . gs) in bit-groups append gs)))
              (other-forms (loop for f in *gfx-fields*
                                 unless (member (symbol-name (gff-group f)) known :test #'string=)
                                 collect (copy-form f)))
+             (immediate-forms (loop for f in *gfx-fields*
+                                    when (string= (symbol-name (gff-group f)) "IMMEDIATE")
+                                    collect (copy-form f)))
              (so-slot-forms (loop for f in *gfx-fields*
                                   when (string= (symbol-name (gff-group f)) "STREAM-OUT-SLOT")
                                   collect (copy-form f))))
         `(defun gfx-copy-draw-state-dirty (dst src mask)
            "Copy only the dirty groups named by MASK from core:gfx state SRC into DST (always copying DRAW,
-            CONDITION, and PRIMITIVE; copying the 512 STREAM-OUT-SLOTs only when stream-out is enabled)."
+            CONDITION, and PRIMITIVE; copying IMMEDIATE whenever src or dst count is non-zero; copying the
+            512 STREAM-OUT-SLOTs only when stream-out is enabled)."
            (declare (type gfx dst src) (type (unsigned-byte 32) mask))
            ,@(loop for f in *gfx-fields*
                    when (member (symbol-name (gff-group f)) always-groups :test #'string=)
                    collect (copy-form f))
+           (when (or (/= (gfx-ref src immediate count) 0)
+                     (/= (gfx-ref dst immediate count) 0))
+             ,@immediate-forms)
            ,@(loop for (bit . gs) in bit-groups
                    collect `(when (/= (logand mask ,bit) 0)
                               ,@(loop for f in *gfx-fields*

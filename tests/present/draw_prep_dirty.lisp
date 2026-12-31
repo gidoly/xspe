@@ -129,7 +129,48 @@
     ;; Full mask #xFFFF copies everything
     (core:gfx-copy-draw-state-dirty dst src #xFFFF)
     (dpd-check "full dirty copy copies viewport" (= (core:gfx-ref dst viewport 0 width) 640.0))
-    (dpd-check "full dirty copy copies cb" (= (core:gfx-ref dst constant-buffer 5 address) #x900000)))
+    (dpd-check "full dirty copy copies cb" (= (core:gfx-ref dst constant-buffer 5 address) #x900000))
+    ;; 6. IMMEDIATE vertices copied on same-channel mask=0 when count /= 0, and cleared when src returns to 0
+    (setf (core:gfx-ref src immediate count) 2
+          (core:gfx-ref src immediate 0 x) 1234
+          (core:gfx-ref src immediate 0 color) #xAABBCCDD
+          (core:gfx-ref dst immediate count) 0
+          (core:gfx-ref dst immediate 0 x) 0
+          (core:gfx-ref dst immediate 0 color) 0)
+    (core:gfx-copy-draw-state-dirty dst src 0)
+    (dpd-check "mask=0 copies non-zero immediate count" (= (core:gfx-ref dst immediate count) 2))
+    (dpd-check "mask=0 copies immediate vertex x" (= (core:gfx-ref dst immediate 0 x) 1234))
+    (dpd-check "mask=0 copies immediate vertex color" (= (core:gfx-ref dst immediate 0 color) #xAABBCCDD))
+    (setf (core:gfx-ref src immediate count) 0)
+    (core:gfx-copy-draw-state-dirty dst src 0)
+    (dpd-check "mask=0 clears stale dst immediate count" (= (core:gfx-ref dst immediate count) 0)))
+
+  ;; 7. Two-channel switch bumps *mx-vb-bind-gen* and *mx-cb-bind-gen* and triggers gfx-sync-draw-inputs scan
+  (progn
+    (mx-3d-reset 0)
+    (mx-3d-reset 1)
+    (mx-3d-derive 0 3)
+    (let ((vb0 *mx-vb-bind-gen*)
+          (cb0 *mx-cb-bind-gen*)
+          (scans 0))
+      (flet ((rec (addr sz)
+               (declare (ignore addr sz))
+               (setq scans (+ scans 1))
+               nil))
+        ;; Switch ch 0 -> ch 1 via mx-3d-derive-dirty: must bump VB/CB gens and set copy-dirty #xFFFF
+        (setq *mx-3d-copy-dirty* 0)
+        (mx-3d-derive-dirty 1 3)
+        (dpd-check "channel switch bumps vb-bind-gen" (/= *mx-vb-bind-gen* vb0))
+        (dpd-check "channel switch bumps cb-bind-gen" (/= *mx-cb-bind-gen* cb0))
+        (dpd-check "channel switch sets copy-dirty #xFFFF" (= *mx-3d-copy-dirty* #xFFFF))
+        ;; Simulate draw input sync seeing the bumped gens on channel 1
+        (setf (core:gfx-ref *mx-gfx* vertex-buffer 0 address) #x400000
+              (core:gfx-ref *mx-gfx* vertex-buffer 0 size) 256
+              (core:gfx-ref *mx-gfx* constant-buffer 0 address) #x410000
+              (core:gfx-ref *mx-gfx* constant-buffer 0 size) 256)
+        (core:gfx-sync-draw-inputs *mx-gfx* #x100000000 t rec
+                                   (/= *mx-vb-bind-gen* vb0) (/= *mx-cb-bind-gen* cb0) nil)
+        (dpd-check "channel switch triggers VB+CB sync scans" (= scans 2)))))
 
   (format t "PASS: draw_prep_dirty~%"))
 

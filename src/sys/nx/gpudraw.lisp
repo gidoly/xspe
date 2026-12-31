@@ -556,10 +556,12 @@
   (when (= remapped 1) (setq present::*texcache-all-due* 1))
   nil)
 
-(declaim (type (unsigned-byte 64) *mx-vk-sync-vb-gen* *mx-vk-sync-cb-gen* *mx-vk-sync-rt-gen*))
+(declaim (type (unsigned-byte 64) *mx-vk-sync-vb-gen* *mx-vk-sync-cb-gen* *mx-vk-sync-rt-gen*)
+         (type (unsigned-byte 32) *mx-vk-sync-ch*))
 (defparameter *mx-vk-sync-vb-gen* 0)
 (defparameter *mx-vk-sync-cb-gen* 0)
 (defparameter *mx-vk-sync-rt-gen* 0)
+(defparameter *mx-vk-sync-ch* #xFFFFFFFF)
 
 (defun mx-vk-sync-rt-before-read-no-i2m (gva bytes)
   "Flush any dirty render target overlapping [GVA, GVA + BYTES) back to guest memory (caller already ran mx-i2m-flush-all)."
@@ -2133,8 +2135,9 @@
            (vb-gen *mx-vb-bind-gen*)
            (cb-gen *mx-cb-bind-gen*)
            (rt-gen (present:rtcache-dirty-set-gen))
-           (vb-dirty (/= vb-gen *mx-vk-sync-vb-gen*))
-           (cb-dirty (/= cb-gen *mx-vk-sync-cb-gen*))
+           (ch-dirty (/= ch *mx-vk-sync-ch*))
+           (vb-dirty (or ch-dirty (/= vb-gen *mx-vk-sync-vb-gen*)))
+           (cb-dirty (or ch-dirty (/= cb-gen *mx-vk-sync-cb-gen*)))
            (rt-dirty (/= rt-gen *mx-vk-sync-rt-gen*)))
       (declare (type (unsigned-byte 64) vb-gen cb-gen rt-gen))
       (mx-i2m-flush-all)
@@ -2142,7 +2145,8 @@
                             vb-dirty cb-dirty rt-dirty)
       (setq *mx-vk-sync-vb-gen* vb-gen
             *mx-vk-sync-cb-gen* cb-gen
-            *mx-vk-sync-rt-gen* rt-gen))
+            *mx-vk-sync-rt-gen* rt-gen
+            *mx-vk-sync-ch* ch))
     (present:present-frame p)
     (mx-stage-look)
     (let ((zpass (mx-zpass-state ch)))
