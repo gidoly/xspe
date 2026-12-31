@@ -1,5 +1,5 @@
-;;;; cwb_sem_shadow_unit.lisp - Unit test for Commit 1:
-;;;;   1. NX core:*gpuown* 4 KiB granule (shift 12) + tight cooldown (30 asked / 15 wrote frames),
+;;;; cwb_sem_shadow_unit.lisp - Unit test for NX gpuown / CWB / semaphore shadow:
+;;;;   1. NX core:*gpuown* 4 KiB granule (shift 12) + 1-frame base cooldown floor + adaptive backoff,
 ;;;;      verifying adjacent 4 KiB pages do not share cooldown (unlike the old 64 KiB granule).
 ;;;;   2. Maxwell GPU semaphore shadow table: EQ & wrapping ACQ_GEQ hits, plus strict invalidation on
 ;;;;      mx-wrote, mx-before-cb-write, PA range (gpuown/CPU write), GMMU remap/unmap, and maxwell-reset.
@@ -421,13 +421,30 @@
           (csu-check "cwb-copy-arm-rt1=1" (= (mx-gpuown-arm 1 #x600000 #x1000) 1))
           (csu-check "cwb-copy-arm-cwb0=1" (= (mx-gpuown-cwb-try-arm #x500000 #x1000) 1))
           ;; Disarm multi-page discontiguous CWB copy range #x40F000..#x411000 (PAs #x20F000 + #x220000).
-          (mx-gpuown-before-cwb-copy #x40F000 #x2000)
-          (csu-check "cwb-copy-pa0-untrapped" (= (core:gpuown-trapped-p core:*gpuown* #x20F000 #x1000) 0))
-          (csu-check "cwb-copy-pa1-untrapped" (= (core:gpuown-trapped-p core:*gpuown* #x220000 #x1000) 0))
-          (csu-check "cwb-copy-rt0-cleared" (= (aref *mx-gpuown-pa* 0) 0))
-          (csu-check "cwb-copy-rt0-unowned" (= (aref (core::rtc-owned present:*rtcache*) 0) 0))
-          (csu-check "cwb-copy-cwb0-cleared" (= (aref *mx-gpuown-cwb-pa* 0) 0))
-          (csu-check "cwb-copy-disjoint-rt1-kept" (= (core:gpuown-trapped-p core:*gpuown* #x250000 #x1000) 1))
+          ;; Verify non-reentrancy in Pass 1 (0 mx-before-read calls), unguarding, and Pass-2 sibling flush drain.
+          (let ((orig-br (symbol-function 'mx-before-read))
+                (sib-base *mx-gpuown-cwb-sib-top*))
+            (unwind-protect
+                (progn
+                  (setq *csu-events* nil)
+                  (setf (symbol-function 'mx-before-read)
+                        (lambda (gva bytes)
+                          (push (list gva bytes) *csu-events*)
+                          nil))
+                  (mx-gpuown-before-cwb-copy #x40F000 #x2000)
+                  (csu-check "cwb-copy-non-reentrant-pass1" (null *csu-events*))
+                  (csu-check "cwb-copy-pa0-untrapped" (= (core:gpuown-trapped-p core:*gpuown* #x20F000 #x1000) 0))
+                  (csu-check "cwb-copy-pa1-untrapped" (= (core:gpuown-trapped-p core:*gpuown* #x220000 #x1000) 0))
+                  (csu-check "cwb-copy-rt0-cleared" (= (aref *mx-gpuown-pa* 0) 0))
+                  (csu-check "cwb-copy-rt0-unowned" (= (aref (core::rtc-owned present:*rtcache*) 0) 0))
+                  (csu-check "cwb-copy-cwb0-cleared" (= (aref *mx-gpuown-cwb-pa* 0) 0))
+                  (csu-check "cwb-copy-disjoint-rt1-kept" (= (core:gpuown-trapped-p core:*gpuown* #x250000 #x1000) 1))
+                  (csu-check "cwb-copy-sibs-recorded" (= (- *mx-gpuown-cwb-sib-top* sib-base) 2))
+                  (mx-gpuown-flush-disarmed-siblings sib-base)
+                  (csu-check "cwb-copy-sibs-drained-top" (= *mx-gpuown-cwb-sib-top* sib-base))
+                  (csu-check "cwb-copy-sibs-flushed"
+                             (equal (nreverse *csu-events*) '((#x40F000 #x1000) (#x500000 #x1000)))))
+              (setf (symbol-function 'mx-before-read) orig-br)))
           (mx-gpuown-release-all)
           (present:rtcache-reset)
 
@@ -436,7 +453,9 @@
           (mx-gpuown-init-page-size)
           (mx-gpuown-adaptive-cool-reset)
           (csu-check "acool-cold=0" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 0))
-          ;; Fault 1 -> win=1 (cooldown at +0, clear at +1)
+          ;; Fault 1 + duplicate same-present (el == 0) faults -> stays at win=1 (never multi-escalates!)
+          (mx-gpuown-adaptive-cool-record #x300000 #x1000)
+          (mx-gpuown-adaptive-cool-record #x300000 #x1000)
           (mx-gpuown-adaptive-cool-record #x300000 #x1000)
           (csu-check "acool-lvl0-active" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 1))
           (csu-check "acool-adj-cold" (= (mx-gpuown-adaptive-cooldown-p #x301000 #x1000) 0))
@@ -474,6 +493,21 @@
           (csu-check "acool-post-decay-active-0" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 1))
           (core:gpuown-advance-present core:*gpuown*)
           (csu-check "acool-post-decay-expired-1" (= (mx-gpuown-adaptive-cooldown-p #x300000 #x1000) 0))
+          ;; >4 colliding keys in same hash bucket (key = (logior (ash i 10) i) -> hash 0 for i=1..5)
+          ;; evict oldest entry cleanly while keeping newest active.
+          (mx-gpuown-adaptive-cool-reset)
+          (mx-gpuown-adaptive-cool-record (ash #x400 12) #x1000)
+          (core:gpuown-advance-present core:*gpuown*)
+          (mx-gpuown-adaptive-cool-record (ash #x801 12) #x1000)
+          (core:gpuown-advance-present core:*gpuown*)
+          (mx-gpuown-adaptive-cool-record (ash #xC02 12) #x1000)
+          (core:gpuown-advance-present core:*gpuown*)
+          (mx-gpuown-adaptive-cool-record (ash #x1003 12) #x1000)
+          (core:gpuown-advance-present core:*gpuown*)
+          ;; 5th colliding key must evict oldest (key #x401) and stay active in cooldown.
+          (mx-gpuown-adaptive-cool-record (ash #x1404 12) #x1000)
+          (csu-check "acool-evict-newest-active" (= (mx-gpuown-adaptive-cooldown-p (ash #x1404 12) #x1000) 1))
+          (csu-check "acool-evict-oldest-gone" (= (mx-gpuown-acool-find #x401) +mx-gpuown-acool-cap+))
           (mx-gpuown-adaptive-cool-reset))
       (setf (symbol-function 'mx-gpuown-guard-span) orig-guard
             *mx-gpuown-trap-enabled* orig-trap

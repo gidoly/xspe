@@ -254,7 +254,7 @@
                    (el (wrap 32 (- now (aref *mx-gpuown-acool-fault* hit))))
                    (thrash-win (ash 1 (+ (* 2 (the (unsigned-byte 32) lvl)) 2))))
               (declare (type (unsigned-byte 8) lvl) (type (unsigned-byte 32) el thrash-win))
-              (when (and (< el thrash-win) (< lvl +mx-gpuown-acool-max-lvl+))
+              (when (and (> el 0) (< el thrash-win) (< lvl +mx-gpuown-acool-max-lvl+))
                 (setq lvl (+ lvl 1)))
               (setf (aref *mx-gpuown-acool-lvl* hit) lvl
                     (aref *mx-gpuown-acool-fault* hit) now
@@ -1185,10 +1185,42 @@ fully protected, else 0."
             (aref *mx-gpuown-cwb-win-span* c) 0)))
   nil)
 
+(defconstant +mx-gpuown-cwb-sib-cap+ 512)
+(declaim (type (simple-array (unsigned-byte 64) (512)) *mx-gpuown-cwb-sib-gva* *mx-gpuown-cwb-sib-span*)
+         (type (unsigned-byte 32) *mx-gpuown-cwb-sib-top*))
+(defvar *mx-gpuown-cwb-sib-gva* (make-array +mx-gpuown-cwb-sib-cap+ :element-type '(unsigned-byte 64) :initial-element 0))
+(defvar *mx-gpuown-cwb-sib-span* (make-array +mx-gpuown-cwb-sib-cap+ :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-gpuown-cwb-sib-top* 0)
+
+(defun mx-gpuown-cwb-sib-push (gva span)
+  "Record a disarmed co-resident sibling (GVA, SPAN) for deferred Pass-2 flush after P.wb_buf drains."
+  (declare (type (unsigned-byte 64) gva span))
+  (when (and (> gva 0) (> span 0) (< *mx-gpuown-cwb-sib-top* +mx-gpuown-cwb-sib-cap+))
+    (setf (aref *mx-gpuown-cwb-sib-gva* *mx-gpuown-cwb-sib-top*) gva
+          (aref *mx-gpuown-cwb-sib-span* *mx-gpuown-cwb-sib-top*) span)
+    (setq *mx-gpuown-cwb-sib-top* (+ *mx-gpuown-cwb-sib-top* 1)))
+  nil)
+
+(defun mx-gpuown-flush-disarmed-siblings (base)
+  "Flush all disarmed co-resident sibling ranges pushed since BASE via mx-before-read (after *mx-*-flushing-comp-wb* clears)."
+  (declare (type (unsigned-byte 32) base))
+  (let ((top *mx-gpuown-cwb-sib-top*))
+    (declare (type (unsigned-byte 32) top))
+    (when (> top base)
+      (let ((i base))
+        (declare (type (unsigned-byte 32) i))
+        (loop while (< i top) do
+          (mx-before-read (aref *mx-gpuown-cwb-sib-gva* i)
+                          (aref *mx-gpuown-cwb-sib-span* i))
+          (setq i (+ i 1))))
+      (setq *mx-gpuown-cwb-sib-top* base)))
+  nil)
+
 (defun mx-gpuown-before-cwb-copy (gva bytes)
   "Disarm and unguard ALL active gpuown guards (both CWB and RT, including PA-aliased and multi-page
    spans) overlapping [GVA, GVA + BYTES) non-reentrantly BEFORE host_*_wb_to_wmem copies readback bytes
-   into guest WMEM. Prevents nested PAGE_NOACCESS/PAGE_READONLY write faults inside VEH guard_fault."
+   into guest WMEM. Co-resident disarmed siblings are recorded in *MX-GPUOWN-CWB-SIB-* for deferred Pass-2
+   flush via MX-GPUOWN-FLUSH-DISARMED-SIBLINGS after P.wb_buf drains and *MX-*-FLUSHING-COMP-WB* clears."
   (declare (type (unsigned-byte 64) gva bytes))
   (when (and (> gva 0) (> bytes 0) (> (core:go-owners-active core:*gpuown*) 0))
     ;; Release any CWB slots directly matching GVA overlap first.
@@ -1248,10 +1280,13 @@ fully protected, else 0."
                                   (setq nrel (+ nrel 1)))
                                 (cond
                                   ((< sib core:+gpuown-max+)
-                                   (let ((spa (aref *mx-gpuown-pa* sib))
-                                         (sspan (aref *mx-gpuown-span* sib)))
-                                     (declare (type (unsigned-byte 64) spa sspan))
-                                     (when (and (> spa 0) (> sspan 0) (< np core:+gpuown-max+))
+                                   (let ((sgva (aref *mx-gpuown-gva* sib))
+                                         (sspan (aref *mx-gpuown-span* sib))
+                                         (spa (aref *mx-gpuown-pa* sib)))
+                                     (declare (type (unsigned-byte 64) sgva sspan spa))
+                                     (mx-gpuown-cwb-sib-push sgva sspan)
+                                     (when (and (> spa 0) (> sspan 0) (or (/= spa eb) (/= sspan es))
+                                                (< np core:+gpuown-max+))
                                        (setf (aref *mx-gpuown-rel-base* np) spa
                                              (aref *mx-gpuown-rel-size* np) sspan)
                                        (setq np (+ np 1))))
@@ -1260,10 +1295,13 @@ fully protected, else 0."
                                          (aref *mx-gpuown-pa* sib) 0)
                                    (core:rtcache-set-owned present:*rtcache* sib 0))
                                   ((< cwb-sib +mx-gpuown-cwb-cap+)
-                                   (let ((spa (aref *mx-gpuown-cwb-pa* cwb-sib))
-                                         (sspan (aref *mx-gpuown-cwb-span* cwb-sib)))
-                                     (declare (type (unsigned-byte 64) spa sspan))
-                                     (when (and (> spa 0) (> sspan 0) (< np core:+gpuown-max+))
+                                   (let ((sgva (aref *mx-gpuown-cwb-gva* cwb-sib))
+                                         (sspan (aref *mx-gpuown-cwb-span* cwb-sib))
+                                         (spa (aref *mx-gpuown-cwb-pa* cwb-sib)))
+                                     (declare (type (unsigned-byte 64) sgva sspan spa))
+                                     (mx-gpuown-cwb-sib-push sgva sspan)
+                                     (when (and (> spa 0) (> sspan 0) (or (/= spa eb) (/= sspan es))
+                                                (< np core:+gpuown-max+))
                                        (setf (aref *mx-gpuown-rel-base* np) spa
                                              (aref *mx-gpuown-rel-size* np) sspan)
                                        (setq np (+ np 1))))
@@ -1369,7 +1407,8 @@ ONLY when no remaining pending gfx-win-wb window overlaps that slot's rounded ho
           (aref *mx-gpuown-cwb-win-gva* c) 0
           (aref *mx-gpuown-cwb-win-span* c) 0))
   (setq *mx-gpuown-cwb-faults-this-frame* 0
-        *mx-gpuown-cwb-batch-drain* 0)
+        *mx-gpuown-cwb-batch-drain* 0
+        *mx-gpuown-cwb-sib-top* 0)
   (mx-gpuown-adaptive-cool-reset)
   (mx-sem-shadow-reset)
   nil)
@@ -2620,8 +2659,9 @@ Returns the number of targets synchronized."
                ;; Single batched flush + wait for both compute-wb and coalesced RTs.
                ,flush-wait
                ;; Unpack compute writebacks first.
-               (let ((cnt (present:gfx-win-wb-extract-marked)))
-                 (declare (type (unsigned-byte 32) cnt))
+               (let ((cnt (present:gfx-win-wb-extract-marked))
+                     (sib-base dev.gpu.nvgpu::*mx-gpuown-cwb-sib-top*))
+                 (declare (type (unsigned-byte 32) cnt sib-base))
                  (setq ,flushing-var 1)
                  (dotimes (i cnt)
                    (let ((gva (present:gfx-win-sel-addr i))
@@ -2638,7 +2678,9 @@ Returns the number of targets synchronized."
                      (present:present-stage-invalidate-range gva sz)
                      (present:present-cbuf-invalidate-range gva sz)
                      (dev.gpu.nvgpu::mx-wrote gva sz)))
-                 (setq ,flushing-var 0))
+                 (setq ,flushing-var 0)
+                 ;; Flush any co-resident disarmed siblings AFTER P.wb_buf drains and flushing-var clears.
+                 (dev.gpu.nvgpu::mx-gpuown-flush-disarmed-siblings sib-base))
                ;; Unpack coalesced color RTs.
                (dotimes (k ,enq-n)
                  (let* ((,slot-sym (aref dev.gpu.nvgpu::*mx-coal-slot* k))
