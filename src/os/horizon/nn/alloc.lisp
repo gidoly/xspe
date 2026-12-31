@@ -58,9 +58,9 @@
 (defconstant +alloc-copy-walk+ 64)
 (defconstant +alloc-copy-window+ 24)
 (defconstant +alloc-copy-skips+ 48)
-(defconstant +alloc-scan+ 128)
+(defconstant +alloc-scan+ 512)
 (defconstant +alloc-tail-depth+ 2)
-(defconstant +alloc-walk-values+ (+ (* 2 128) 32))
+(defconstant +alloc-walk-values+ (+ (* 2 512) 32))
 
 (declaim (type (unsigned-byte 64) *alloc-top* *alloc-mapped* *alloc-sym-len* *alloc-walk-furthest*
                *alloc-made-known* *alloc-del-end* *alloc-copy-first* *alloc-fresh-at* *alloc-by-block*
@@ -76,8 +76,8 @@
          (type (simple-array (unsigned-byte 64) (96)) *alloc-sigs*)
          (type (simple-array (unsigned-byte 32) (12)) *alloc-nloads*)
          (type (simple-array (unsigned-byte 16) (96)) *alloc-val-reg*)
-         (type (simple-array (unsigned-byte 16) (864)) *alloc-val-obj* *alloc-val-tbl*)
-         (type (simple-array (unsigned-byte 8) (864)) *alloc-val-ask*))
+         (type (simple-array (unsigned-byte 16) (3168)) *alloc-val-obj* *alloc-val-tbl*)
+         (type (simple-array (unsigned-byte 8) (3168)) *alloc-val-ask*))
 (defparameter *alloc-top* +alloc-lo+)          ; the bump pointer
 (defparameter *alloc-mapped* +alloc-lo+)       ; the end of the pages in the memory map (vm-alloc-map)
 (defparameter *alloc-free* (make-array 40 :element-type '(unsigned-byte 64) :initial-element 0)) ; by class
@@ -109,9 +109,9 @@
 (defparameter *alloc-kept-mod* 0)
 (defparameter *alloc-kept-off* 0)
 (defparameter *alloc-val-reg* (make-array 96 :element-type '(unsigned-byte 16) :initial-element 0))
-(defparameter *alloc-val-obj* (make-array 864 :element-type '(unsigned-byte 16) :initial-element 0))
-(defparameter *alloc-val-tbl* (make-array 864 :element-type '(unsigned-byte 16) :initial-element 0))
-(defparameter *alloc-val-ask* (make-array 864 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *alloc-val-obj* (make-array 3168 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *alloc-val-tbl* (make-array 3168 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *alloc-val-ask* (make-array 3168 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defun alloc-reset ()
   (setq *alloc-top* +alloc-lo+ *alloc-mapped* +alloc-lo+ *alloc-foreign* 0 *alloc-twice* 0 *alloc-said* 0
@@ -1003,7 +1003,8 @@
                          (alloc-object-call-impl a ssz 0 +alloc-tail-depth+))
                 (setq *alloc-fresh-kind* kind *alloc-fresh-at* a))
               (when (and (= *alloc-by-block* 0) (>= kind 20) (<= kind 31)
-                         (alloc-object-call-impl a ssz 1 +alloc-tail-depth+))
+                         (or (alloc-object-call-impl a ssz 1 +alloc-tail-depth+)
+                             (alloc-object-call-impl a ssz 0 +alloc-tail-depth+)))
                 (setq *alloc-by-block* a))))))))
   (and (/= *alloc-fresh-kind* 0) (/= *alloc-by-block* 0)))
 

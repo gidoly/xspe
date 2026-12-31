@@ -155,14 +155,29 @@ _ZN2nn2os6detail36InternalCriticalSectionImplByHorizon5EnterEv:
 _ZN2nn2os6detail36InternalCriticalSectionImplByHorizon5LeaveEv:
         mov     w0, #0x77
         ret
+        .global _ZN2nn2os6detail36InternalCriticalSectionImplByHorizon8TryEnterEv
+        .type   _ZN2nn2os6detail36InternalCriticalSectionImplByHorizon8TryEnterEv, %function
+_ZN2nn2os6detail36InternalCriticalSectionImplByHorizon8TryEnterEv:
+        mov     w0, #0x77
+        ret
         .global _ZN2nn2os6detail38InternalConditionVariableImplByHorizon4WaitEPNS1_23InternalCriticalSectionE
         .type   _ZN2nn2os6detail38InternalConditionVariableImplByHorizon4WaitEPNS1_23InternalCriticalSectionE, %function
 _ZN2nn2os6detail38InternalConditionVariableImplByHorizon4WaitEPNS1_23InternalCriticalSectionE:
         mov     w0, #0x77
         ret
+        .global _ZN2nn2os6detail38InternalConditionVariableImplByHorizon9TimedWaitEPNS1_23InternalCriticalSectionERKNS1_13TimeoutHelperE
+        .type   _ZN2nn2os6detail38InternalConditionVariableImplByHorizon9TimedWaitEPNS1_23InternalCriticalSectionERKNS1_13TimeoutHelperE, %function
+_ZN2nn2os6detail38InternalConditionVariableImplByHorizon9TimedWaitEPNS1_23InternalCriticalSectionERKNS1_13TimeoutHelperE:
+        mov     w0, #0x77
+        ret
         .global _ZN2nn2os6detail38InternalConditionVariableImplByHorizon6SignalEv
         .type   _ZN2nn2os6detail38InternalConditionVariableImplByHorizon6SignalEv, %function
 _ZN2nn2os6detail38InternalConditionVariableImplByHorizon6SignalEv:
+        mov     w0, #0x77
+        ret
+        .global _ZN2nn2os6detail38InternalConditionVariableImplByHorizon9BroadcastEv
+        .type   _ZN2nn2os6detail38InternalConditionVariableImplByHorizon9BroadcastEv, %function
+_ZN2nn2os6detail38InternalConditionVariableImplByHorizon9BroadcastEv:
         mov     w0, #0x77
         ret
         .global _ZN2nn2os11SleepThreadENS_8TimeSpanE

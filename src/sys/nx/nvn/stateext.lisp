@@ -107,6 +107,18 @@
              (logior (nvn-sample-location-q (nr32 at)) (ash (nvn-sample-location-q (nr32 (+ at 4))) 4))))))
   nil)
 
+(defun nvn-multisample-state-get-sample-locations (s first n xy)
+  "write N pairs of floats {x, y} at XY from quantized locations FIRST..; an invalid range writes nothing"
+  (declare (type (unsigned-byte 64) s xy) (type (signed-byte 32) first n))
+  (unless (or (< first 0) (> first 16) (< n 0) (> n (- 16 first)) (and (> n 0) (= xy 0)))
+    (dotimes (i n)
+      (let* ((b (nr8 (+ s +ms-locations+ (wrap 32 (+ first i)))))
+             (at (+ xy (* 8 i))))
+        (declare (type (unsigned-byte 32) b) (type (unsigned-byte 64) at))
+        (nw32 at (f32-bits (* (float (logand b 15) 1.0) 0.0625)))
+        (nw32 (+ at 4) (f32-bits (* (float (ash b -4) 1.0) 0.0625))))))
+  nil)
+
 ;;; ---- the hooks ------------------------------------------------------------------------------------------------
 
 (defhook nvn-blend-state-set-advanced-mode "nvnBlendStateSetAdvancedMode"
@@ -188,3 +200,6 @@
 (defhook nvn-multisample-state-set-sample-locations "nvnMultisampleStateSetSampleLocations"
   :family state :ret :void :args ((s :addr) (first :i32) (n :i32) (xy :addr)) :nvn-ret nvn-void :nvn-args (nvn-nvnmultisamplestate* nvn-int nvn-int nvn-const-float*)
   (nvn-multisample-state-set-sample-locations s first n xy))
+(defhook nvn-multisample-state-get-sample-locations "nvnMultisampleStateGetSampleLocations"
+  :family state :ret :void :args ((s :addr) (first :i32) (n :i32) (xy :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvnmultisamplestate* nvn-int nvn-int nvn-float*)
+  (nvn-multisample-state-get-sample-locations s first n xy))

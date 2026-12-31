@@ -200,4 +200,50 @@
 (check-eq "case5 alloc-kept returns 0 for direct-call free" (alloc-kept) 0)
 (check-eq "case5 hook-install keeps alloc hooks" (list (hook-install) *hook-undescribed*) '(2 0))
 
+;; Case 6: os-sync-ready gates family OS-SYNC on all 7 InternalCriticalSection/InternalConditionVariable writers.
+(let ((writers '("_ZN2nn2os6detail36InternalCriticalSectionImplByHorizon5EnterEv"
+                 "_ZN2nn2os6detail36InternalCriticalSectionImplByHorizon8TryEnterEv"
+                 "_ZN2nn2os6detail36InternalCriticalSectionImplByHorizon5LeaveEv"
+                 "_ZN2nn2os6detail38InternalConditionVariableImplByHorizon6SignalEv"
+                 "_ZN2nn2os6detail38InternalConditionVariableImplByHorizon9BroadcastEv"
+                 "_ZN2nn2os6detail38InternalConditionVariableImplByHorizon4WaitEPNS1_23InternalCriticalSectionE"
+                 "_ZN2nn2os6detail38InternalConditionVariableImplByHorizon9TimedWaitEPNS1_23InternalCriticalSectionERKNS1_13TimeoutHelperE")))
+  ;; 6a: missing one writer disables all os-sync hooks (including LockMutex and SleepThread)
+  (setup-synth-module
+    (append (loop for w in (butlast writers) for i from 0
+                  collect (list w (+ #x1100 (* i 8)) 4 (list (enc-ret))))
+            (list (list "_ZN2nn2os9LockMutexEPNS0_9MutexTypeE" #x1200 4 (list (enc-ret)))
+                  (list "_ZN2nn2os11SleepThreadENS_8TimeSpanE" #x1208 4 (list (enc-ret))))))
+  (check-eq "case6a os-sync-ready false when 1 writer missing" (os-sync-ready) nil)
+  (check-eq "case6a hook-install disables all os-sync hooks" (list (hook-install) *hook-undescribed*) '(0 8))
+  ;; 6b: all 7 writers present enables os-sync hooks
+  (setup-synth-module
+    (append (loop for w in writers for i from 0
+                  collect (list w (+ #x1100 (* i 8)) 4 (list (enc-ret))))
+            (list (list "_ZN2nn2os9LockMutexEPNS0_9MutexTypeE" #x1200 4 (list (enc-ret)))
+                  (list "_ZN2nn2os11SleepThreadENS_8TimeSpanE" #x1208 4 (list (enc-ret))))))
+  (check-eq "case6b os-sync-ready true when all 7 writers present" (os-sync-ready) t)
+  (check-eq "case6b hook-install installs all 9 os-sync hooks" (list (hook-install) *hook-undescribed*) '(9 0)))
+
+;; Case 7: pacibsp prologue + large inlined _ZdlPvm (> 128 insns before vtable call) alongside vtable-calling _Znwm
+(let ((big-del (append (list #xD503237F)                      ; pacibsp
+                       (make-list 180 :initial-element #xD503201F) ; 180 nops (past old 128-insn scan cap)
+                       (list (enc-ldr-uoff 0 8 0)             ; ldr x0, [x8]
+                             (enc-ldr-uoff 8 0 0)             ; ldr x8, [x0]
+                             (enc-ldr-uoff 3 8 48)            ; ldr x3, [x8, #48]
+                             #xD63F0060                       ; blr x3
+                             #xD65F0FFF))))                   ; retab
+  (setup-synth-module
+    (list (list "_Znwm" #x1100 24
+                (list #xD503237F                              ; pacibsp
+                      (enc-ldr-uoff 0 8 0)                    ; ldr x0, [x8]
+                      (enc-ldr-uoff 8 0 0)                    ; ldr x8, [x0]
+                      (enc-ldr-uoff 3 8 48)                   ; ldr x3, [x8, #48]
+                      #xD61F0060                              ; br x3
+                      #xD65F0FFF))                            ; retab
+          (list "_ZdlPvm" #x1200 (* (length big-del) 4) big-del)))
+  (alloc-reset)
+  (check-eq "case7 alloc-new-shape rejects pacibsp + large inlined _ZdlPvm" (alloc-new-shape (+ +mod-base+ #x1100)) nil)
+  (check-eq "case7 hook-install leaves _Znwm unhooked" (list (hook-install) *hook-undescribed*) '(1 1)))
+
 (format t "nnalloc_check_fails=~D~%" *fails*)

@@ -35,6 +35,10 @@ ok ounce 0xC9 fragment early-z clear: (1 0)
 ok ounce 0xC9 fragment neighbors ignore early-z and preserve compute bx: (1 0 524304)
 ok ounce 0xC9 compute 0x58 u32 with byte 3 set does not set early-z: (1 0 524304)
 ok ounce 0xC9 compute 0x58 u32 + fragment 0x5B early-z coexist: (1 1 524304)
+ok ounce 0xC9 format 17 accepted: 1
+ok proc nvnMultisampleStateGetSampleLocations nonzero: T
+ok multisample get sample locations valid: (1048576000 1061158912 1056964608 1040187392)
+ok multisample get sample locations invalid/null ignored: 3735928559
 ok ounce storage pool gva equals cpu address: 68720525312
 ok ounce virtual pool gva past 39-bit space: T
 ok ounce GA10F conservative raster dilate + VRS state: (2 1 2097216 47205 1 0)

@@ -416,6 +416,30 @@ _ZNK2nn2os6detail36InternalCriticalSectionImplByHorizon23IsLockedByCurrentThread
         nop
         mov     w0, #0x77
         ret
+        .global _ZN2nn2os6detail38InternalConditionVariableImplByHorizon6SignalEv
+        .type   _ZN2nn2os6detail38InternalConditionVariableImplByHorizon6SignalEv, %function
+_ZN2nn2os6detail38InternalConditionVariableImplByHorizon6SignalEv:
+        nop
+        mov     w0, #0x77
+        ret
+        .global _ZN2nn2os6detail38InternalConditionVariableImplByHorizon9BroadcastEv
+        .type   _ZN2nn2os6detail38InternalConditionVariableImplByHorizon9BroadcastEv, %function
+_ZN2nn2os6detail38InternalConditionVariableImplByHorizon9BroadcastEv:
+        nop
+        mov     w0, #0x77
+        ret
+        .global _ZN2nn2os6detail38InternalConditionVariableImplByHorizon4WaitEPNS1_23InternalCriticalSectionE
+        .type   _ZN2nn2os6detail38InternalConditionVariableImplByHorizon4WaitEPNS1_23InternalCriticalSectionE, %function
+_ZN2nn2os6detail38InternalConditionVariableImplByHorizon4WaitEPNS1_23InternalCriticalSectionE:
+        nop
+        mov     w0, #0x77
+        ret
+        .global _ZN2nn2os6detail38InternalConditionVariableImplByHorizon9TimedWaitEPNS1_23InternalCriticalSectionERKNS1_13TimeoutHelperE
+        .type   _ZN2nn2os6detail38InternalConditionVariableImplByHorizon9TimedWaitEPNS1_23InternalCriticalSectionERKNS1_13TimeoutHelperE, %function
+_ZN2nn2os6detail38InternalConditionVariableImplByHorizon9TimedWaitEPNS1_23InternalCriticalSectionERKNS1_13TimeoutHelperE:
+        nop
+        mov     w0, #0x77
+        ret
         .global _ZN2nn2os12SdkMutexType10InitializeEv
         .type   _ZN2nn2os12SdkMutexType10InitializeEv, %function
 _ZN2nn2os12SdkMutexType10InitializeEv:

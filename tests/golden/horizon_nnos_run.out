@@ -1,5 +1,5 @@
-hooks: 16 functions take their hook, 0 declared run their own code, 0 of no version that holds, 1 aliases
-sites                                        00000010
+hooks: 19 functions take their hook, 0 declared run their own code, 0 of no version that holds, 1 aliases
+sites                                        00000013
   aliases                                    00000001
 main's handle                                00008000
 stop                                         00000006

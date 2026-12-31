@@ -18,5 +18,16 @@ case4 hook-install disables alloc hooks: ok
 case5 alloc-kept returns 0 for direct-call free: ok
 hooks: 2 functions take their hook, 0 declared run their own code, 0 of no version that holds, 0 aliases
 case5 hook-install keeps alloc hooks: ok
+case6a os-sync-ready false when 1 writer missing: ok
+hooks: the os_sync family is off: the game's SDK doesn't export every function that writes nn::os's lock and condition variable words
+case6a hook-install disables all os-sync hooks: ok
+case6b os-sync-ready true when all 7 writers present: ok
+hooks: 9 functions take their hook, 0 declared run their own code, 0 of no version that holds, 0 aliases
+case6b hook-install installs all 9 os-sync hooks: ok
+hooks: module 0 uses a block-indexed heap at 0x0008001200: operator new keeps its own code
+case7 alloc-new-shape rejects pacibsp + large inlined _ZdlPvm: ok
+hooks: module 0 uses a block-indexed heap at 0x0008001200: operator new keeps its own code
+hooks: 1 functions take their hook, 1 declared run their own code, 0 of no version that holds, 0 aliases
+case7 hook-install leaves _Znwm unhooked: ok
 nnalloc_check_fails=0
 [exit 0]

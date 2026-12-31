@@ -218,6 +218,14 @@
                      when (and (hook-described-decl-p d) (eq (getf (second d) :family) 'alloc))
                        collect `(,i t))
              (t nil)))
+         (defun hook-os-sync-p (k)
+           "T when described entry K belongs to family OS-SYNC"
+           (declare (type (unsigned-byte 32) k))
+           (case k
+             ,@(loop for d in decls for i from 0
+                     when (and (hook-described-decl-p d) (eq (getf (second d) :family) 'os-sync))
+                       collect `(,i t))
+             (t nil)))
          ,@(if checks
                `((defun hook-check-p (k addr)
                    "T when entry K's :check predicate accepts the function at ADDR"
@@ -745,6 +753,43 @@
           (= ,len ,(length sym))
           (bytes-at-p ,addr ,sym))))
 
+(defmacro hook-os-sync-writer-bit (addr h len)
+  "bit 0..6 when ADDR (hash H, length LEN) names one of the 7 InternalCriticalSectionImplByHorizon /
+   InternalConditionVariableImplByHorizon word writers (ScarletNX os_sync.c: os_sync_ready), else 0"
+  (let ((syms '("_ZN2nn2os6detail36InternalCriticalSectionImplByHorizon5EnterEv"
+                "_ZN2nn2os6detail36InternalCriticalSectionImplByHorizon8TryEnterEv"
+                "_ZN2nn2os6detail36InternalCriticalSectionImplByHorizon5LeaveEv"
+                "_ZN2nn2os6detail38InternalConditionVariableImplByHorizon6SignalEv"
+                "_ZN2nn2os6detail38InternalConditionVariableImplByHorizon9BroadcastEv"
+                "_ZN2nn2os6detail38InternalConditionVariableImplByHorizon4WaitEPNS1_23InternalCriticalSectionE"
+                "_ZN2nn2os6detail38InternalConditionVariableImplByHorizon9TimedWaitEPNS1_23InternalCriticalSectionERKNS1_13TimeoutHelperE")))
+    `(cond ,@(loop for sym in syms for bit from 0
+                   collect `((and (= ,h ,(hook-fnv sym)) (= ,len ,(length sym)) (bytes-at-p ,addr ,sym))
+                             ,(ash 1 bit)))
+           (t 0))))
+
+(defun os-sync-ready ()
+  "T when loaded modules export all 7 nn::os lock/condition-variable word writers (ScarletNX os_sync_ready)"
+  (let ((seen 0))
+    (declare (type (unsigned-byte 32) seen))
+    (dotimes (m *mod-count*)
+      (let ((base (aref *mod-base* m)))
+        (declare (type (unsigned-byte 64) base))
+        (dotimes (i (aref *mod-nsyms* m))
+          (let* ((s (+ base (aref *mod-symtab* m) (* i +sym-size+)))
+                 (info (wr8 (+ s 4))) (shndx (ash (wr32 (+ s 4)) -16)) (value (wr64 (+ s 8))))
+            (declare (type (unsigned-byte 64) s value) (type (unsigned-byte 32) info shndx))
+            (when (and (= (logand info 15) 2) (or (= (ash info -4) 1) (= (ash info -4) 2))
+                       (/= shndx 0) (/= value 0))
+              (let* ((name-addr (+ base (aref *mod-strtab* m) (wr32 s)))
+                     (h (hook-name-hash name-addr))
+                     (bit (hook-os-sync-writer-bit name-addr h *label-part*)))
+                (declare (type (unsigned-byte 64) name-addr h) (type (unsigned-byte 32) bit))
+                (when (/= bit 0)
+                  (setq seen (logior seen bit))
+                  (when (= seen #x7F) (return-from os-sync-ready t)))))))))
+    (= seen #x7F)))
+
 (defconstant +fnv-znwm+ #.(hook-fnv "_Znwm"))
 (defconstant +fnv-zdlpv+ #.(hook-fnv "_ZdlPv"))
 (defconstant +fnv-prepo-add+ #.(hook-fnv "_ZN2nn5prepo10PlayReport3AddEPKcRKNS0_10Any64BitIdE"))
@@ -783,7 +828,10 @@
   (when (= *npdm-is64* 0)
     (say 1 "hooks: 32-bit program (AArch32): skipping A64 nn hooks")
     (return-from hook-install 0))
-  (let ((alloc-off (/= (alloc-kept) 0)))
+  (let ((alloc-off (/= (alloc-kept) 0))
+        (os-sync-off (not (os-sync-ready)))
+        (os-sync-said 0))
+    (declare (type (unsigned-byte 8) os-sync-said))
     (dotimes (m *mod-count*)
       (setf (aref *hook-mod-sdk* m) (module-version m 1) (aref *hook-mod-movie* m) (module-version m 3))
       (let ((base (aref *mod-base* m)))
@@ -814,7 +862,11 @@
                     (cond ((< k 0) (setq *hook-missed* (+ *hook-missed* 1)))
                           ((or (not (hook-patchable-p k))
                                (and alloc-off (hook-alloc-p k))
+                               (and os-sync-off (hook-os-sync-p k))
                                (not (hook-check-p k (+ base value))))
+                           (when (and os-sync-off (hook-os-sync-p k) (= os-sync-said 0))
+                             (setq os-sync-said 1)
+                             (say 1 "hooks: the os_sync family is off: the game's SDK doesn't export every function that writes nn::os's lock and condition variable words"))
                            (setq *hook-undescribed* (+ *hook-undescribed* 1)))
                           (t (hook-stage-site (+ base value) k)))))))))))
     ;; patch guest entries only after all :check scans (alloc-new-shape, alloc-vector-shape) finish on clean text
