@@ -353,11 +353,26 @@
                                            (cons '(:trap) (funcall nan32 fnmul-core))))
                                (cons "f32-sign-mask-on-f64-addsd"
                                      (list (cons '(:rf isel::vreg isa.a64::rd) (dn-op 'isa.x86::vmovq.xmm.r64/m64 xor-f32-on-f64))
-                                           (cons '(:trap) (funcall nan64 addsd-g)))))))
+                                           (cons '(:trap) (funcall nan64 addsd-g))))
+                               (cons "cmp64-0x7FFFFFFF-not-sign-test"
+                                     (list (cons '(:gpr isa.a64::rd)
+                                                 (dn-op '(:cc isa.x86::cmp.r/m64.imm32 isa.x86::cmova.r64.r/m64)
+                                                        rn-g '(:leaf #x7FFFFFFF) '(:leaf 1) '(:leaf 0)))))
+                               (cons "f32-sign-test-on-f64-addsd"
+                                     (list (cons '(:gpr isa.a64::rd)
+                                                 (dn-op '(:cc isa.x86::cmp.r/m32.imm32 isa.x86::cmova.r64.r/m64)
+                                                        addsd-g '(:leaf #x7FFFFFFF) '(:leaf 1) '(:leaf 0))))))))
           (when sext-tl
             (push (cons "sext-over-raw-float"
                         (list (cons '(:gpr isa.a64::rd) (dn-op (getf sext-tl :op) rn-g))))
                   bad-list))
+          ;; Also verify f32-sign-mask-on-f64-addsd is rejected under fz-only-grp (no :trap)
+          (multiple-value-bind (fz word dn)
+              (seeded-dyn-ftz-info 'isa.a64::a64 fz-only-grp
+                                   (list (cons '(:rf isel::vreg isa.a64::rd)
+                                               (dn-op 'isa.x86::vmovq.xmm.r64/m64 xor-f32-on-f64))))
+            (unless (and (= fz 0) (= word 0) (= dn 0))
+              (error "fp_ftz_dn_fcmp: f32-sign-mask-on-f64-addsd (fz-only) was not rejected: fz=#x~X word=#x~X dn=#x~X" fz word dn)))
           (dolist (bad bad-list)
             (multiple-value-bind (fz word dn) (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp (cdr bad))
               (unless (and (= fz 0) (= word 0) (= dn 0))
