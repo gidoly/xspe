@@ -65,6 +65,43 @@
   (t-check "separate sampler: geometry slot 4" (bank64 2 2 (+ #x568 32)) #x11)
   (t-check "image: tess eval slot 2" (bank64 4 2 (+ #x120 16)) #xABCD)
   (t-check "vertex slot 0 untouched by the 33-handle bind" (bank64 0 2 #x20) 0)
+
+  ;; bind-handle 6-word (24-byte) packet layout with lo(handle) at +0x10 and in-place patch replay
+  (nvn-cmd-begin-recording cb)
+  (let ((cmd-start (nr64 (+ cb +cb-cmd-cpu-cur+)))
+        (gva (nvn-bank-gpu +nvn-stage-fragment+ 2))
+        (slot-off (+ +bank2-tex+ (* 8 5))))
+    (nvn-cmd-bind-handle cb +nvn-stage-fragment+ +bank2-tex+ 5 #x0123456789ABCDEF)
+    (let ((cmd-bytes (- (nr64 (+ cb +cb-cmd-cpu-cur+)) cmd-start)))
+      (nw64 (+ handles #x48) (nvn-cmd-end-recording cb))
+      (t-check "bind-handle 6-word layout (lo at +0x10, hi at +0x14)"
+               (list cmd-bytes
+                     (nr32 (+ cmd-start #x00))
+                     (nr32 (+ cmd-start #x04))
+                     (nr32 (+ cmd-start #x08))
+                     (nr32 (+ cmd-start #x0C))
+                     (nr32 (+ cmd-start #x10))
+                     (nr32 (+ cmd-start #x14)))
+               (list 24
+                     (pb-header +pb-increasing+ +nvn-sub-3d+ (mxr :3d set-constant-buffer-selector-b) 5)
+                     (ldb (byte 8 32) gva)
+                     (ldb (byte 32 0) gva)
+                     slot-off
+                     #x89ABCDEF
+                     #x01234567))
+      (nvn-queue-submit-commands q 1 (+ handles #x48))
+      (nvn-queue-finish q)
+      (t-check "bind-handle initial replay" (bank64 1 2 slot-off) #x0123456789ABCDEF)
+      ;; patch 32-bit lo(handle) word at +0x10 in-place and replay the same command handle
+      (nw32 (+ cmd-start #x10) #xCAFEBABE)
+      (nvn-queue-submit-commands q 1 (+ handles #x48))
+      (nvn-queue-finish q)
+      (t-check "bind-handle in-place +0x10 patch replay preserves offset and neighbors"
+               (list (bank64 1 2 slot-off)
+                     (bank64 1 2 (- slot-off 8))
+                     (bank64 1 2 (+ slot-off 8))
+                     (mx-r3d ch (mxr :3d load-constant-buffer-offset)))
+               (list #x01234567CAFEBABE 0 0 (+ slot-off 8)))))
   (t-check "storage buffer: geometry 2" (list (bank64 2 0 (+ #x410 32)) (bank32 2 0 (+ #x410 40)))
            (list #x123456789 #x400))
   (t-check "storage buffers: compute 1 2"

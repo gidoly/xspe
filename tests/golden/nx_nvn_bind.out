@@ -9,6 +9,9 @@ ok separate textures (deferred): fragment 0 1 2: (17 34 51)
 ok separate sampler: geometry slot 4: 17
 ok image: tess eval slot 2: 43981
 ok vertex slot 0 untouched by the 33-handle bind: 0
+ok bind-handle 6-word layout (lo at +0x10, hi at +0x14): (24 537200865 0 17800192 72 2309737967 19088743)
+ok bind-handle initial replay: 81985529216486895
+ok bind-handle in-place +0x10 patch replay preserves offset and neighbors: (81985530312440510 0 0 80)
 ok storage buffer: geometry 2: (4886718345 1024)
 ok storage buffers: compute 1 2: (33554432 128 50331648 256)
 ok uniform buffers: fragment slots 4 5: (33554432 50331648)
@@ -34,7 +37,7 @@ ok compute UBO tracking (slots 1, 3, 4): (67108864 512 83886080 256 100663296 12
 ok hook-trap SetViewport negative w: (0 47185920)
 ok hook-trap SetViewport/SetScissor negative origin & extent: (6553600 13107200 0 1310720)
 ok hook-trap SetViewport/SetScissor/SetScissors s32 overflow & 16-bit end clamp: (4288348260 4281794760 4294967295 0 4294967295 0)
-ok null array bind hook-traps emit nothing: 213
+ok null array bind hook-traps emit nothing: 215
 ok null colors SetRenderTargets emits only CT/ZT unbind: 2
 ok deferred binds untouched before submit: (34 0 0)
 ok deferred binds observe post-record guest updates at submit: (2449 2450 135266304 128 136314880)
