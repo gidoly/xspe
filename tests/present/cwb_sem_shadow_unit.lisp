@@ -508,6 +508,99 @@
           (mx-gpuown-adaptive-cool-record (ash #x1404 12) #x1000)
           (csu-check "acool-evict-newest-active" (= (mx-gpuown-adaptive-cooldown-p (ash #x1404 12) #x1000) 1))
           (csu-check "acool-evict-oldest-gone" (= (mx-gpuown-acool-find #x401) +mx-gpuown-acool-cap+))
+          (mx-gpuown-adaptive-cool-reset)
+
+          ;; 8. Separate semaphore-address adaptive backoff from CWB-window arming + batch-drain cap:
+          ;;    (a) Semaphore-address arming (check-acool=1) respects multi-frame adaptive backoff.
+          ;;    (b) CWB-window arming (default check-acool=0) skips multi-frame adaptive backoff once
+          ;;        the base 1-frame core:gpuown-granule-cooldown-p expires (single-run and multi-run).
+          ;;    (c) batch-drain still bounds same-frame CWB faults to <=2/frame in 1 flush.
+          (maxwell-reset)
+          (gmmu-map #x700000 #x310000 #x10000 0)
+          (gmmu-map #x710000 #x320000 #x10000 0)
+          (gmmu-map #x720000 #x330000 #x1000 0)
+          (gmmu-map #x721000 #x340000 #x1000 0) ; non-contiguous 2-run window at #x720000..#x722000
+          (mx-gpuown-release-all)
+          (core:gpuown-reset core:*gpuown*)
+          (mx-gpuown-init-page-size)
+          (mx-gpuown-adaptive-cool-reset)
+          (mx-gpuown-on-present)
+          (setq *mx-gpuown-trap-enabled* 1 *mx-gpuown-cwb-enabled* 1)
+          (let ((orig-br (symbol-function 'mx-before-read))
+                (br-calls 0)
+                (saw-batch 0))
+            (unwind-protect
+                (progn
+                  (setf (symbol-function 'mx-before-read)
+                        (lambda (gva bytes)
+                          (declare (ignore gva bytes))
+                          (setq br-calls (+ br-calls 1))
+                          (when (/= *mx-gpuown-cwb-batch-drain* 0)
+                            (setq saw-batch (+ saw-batch 1)))
+                          nil))
+                  ;; Escalate PA #x310000 and multi-run PA #x330000 to adaptive lvl 1 (win=4 presents):
+                  ;; fault 1 at present T, advance 1 present, fault 2 at present T+1 -> win=4.
+                  (csu-check "sep-arm-s1=1" (= (mx-gpuown-cwb-try-arm #x700000 #x1000) 1))
+                  (csu-check "sep-land-s1=1" (= (mx-gpuown-land #x310000 0) 1))
+                  (core:gpuown-advance-present core:*gpuown*)
+                  (mx-gpuown-on-present)
+                  (csu-check "sep-arm-s2=1" (= (mx-gpuown-cwb-try-arm #x700000 #x1000) 1))
+                  (csu-check "sep-land-s2=1" (= (mx-gpuown-land #x310000 0) 1))
+                  (csu-check "sep-arm-m1=1" (= (mx-gpuown-cwb-try-arm #x720000 #x2000) 1))
+                  (csu-check "sep-land-m1=1" (= (mx-gpuown-land #x330000 0) 1))
+                  (core:gpuown-advance-present core:*gpuown*)
+                  (mx-gpuown-on-present)
+                  ;; For #x700000 we are now at +1 present (base cooldown expired, adaptive lvl 1 active!).
+                  (csu-check "sep-single-base-exp" (= (core:gpuown-granule-cooldown-p core:*gpuown* #x310000 #x1000) 0))
+                  (csu-check "sep-single-acool-on" (= (mx-gpuown-adaptive-cooldown-p #x310000 #x1000) 1))
+                  ;; (a) Semaphore-address arming (check-acool=1) MUST stay blocked at +1..+3 presents.
+                  (csu-check "sep-sem-blocked-p1" (= (mx-gpuown-cwb-try-arm #x700000 4 0 1) 0))
+                  ;; (b) CWB-window arming (check-acool=0) MUST succeed at +1 present despite adaptive cooldown.
+                  (csu-check "sep-cwb-single-armed-p1" (= (mx-gpuown-cwb-try-arm #x700000 #x1000) 1))
+                  (mx-gpuown-cwb-release-all)
+                  ;; Multi-run fault 2 on #x720000 -> escalates PA #x330000/#x340000 to lvl 1 (win=4).
+                  (csu-check "sep-arm-m2=1" (= (mx-gpuown-cwb-try-arm #x720000 #x2000) 1))
+                  (csu-check "sep-land-m2=1" (= (mx-gpuown-land #x330000 0) 1))
+                  ;; At +0 present: base 1-frame cooldown still blocks multi-run CWB arming.
+                  (csu-check "sep-cwb-multi-base-blk" (= (mx-gpuown-cwb-try-arm #x720000 #x2000) 0))
+                  (core:gpuown-advance-present core:*gpuown*)
+                  (mx-gpuown-on-present)
+                  ;; At +1 present for multi-run (and +2 for single):
+                  (csu-check "sep-multi-base-exp" (= (core:gpuown-granule-cooldown-p core:*gpuown* #x330000 #x1000) 0))
+                  (csu-check "sep-multi-acool-on" (= (mx-gpuown-adaptive-cooldown-p #x330000 #x1000) 1))
+                  (csu-check "sep-sem-multi-blocked-p1" (= (mx-gpuown-cwb-try-arm #x720000 #x2000 0 1) 0))
+                  (csu-check "sep-cwb-multi-armed-p1" (= (mx-gpuown-cwb-try-arm #x720000 #x2000) 1))
+                  (mx-gpuown-cwb-release-all)
+                  ;; Single-run semaphore still blocked at +2 and +3, then succeeds at +4 when adaptive expires.
+                  (csu-check "sep-sem-blocked-p2" (= (mx-gpuown-cwb-try-arm #x700000 4 0 1) 0))
+                  (core:gpuown-advance-present core:*gpuown*)
+                  (mx-gpuown-on-present)
+                  (csu-check "sep-sem-blocked-p3" (= (mx-gpuown-cwb-try-arm #x700000 4 0 1) 0))
+                  (core:gpuown-advance-present core:*gpuown*)
+                  (mx-gpuown-on-present)
+                  (csu-check "sep-single-acool-exp" (= (mx-gpuown-adaptive-cooldown-p #x310000 #x1000) 0))
+                  (csu-check "sep-sem-armed-p4" (= (mx-gpuown-cwb-try-arm #x700000 4 0 1) 1))
+                  (mx-gpuown-cwb-release-all)
+                  ;; (c) batch-drain still bounds same-frame CWB faults to <=2/frame and drains remaining in 1 flush.
+                  (core:gpuown-advance-present core:*gpuown*)
+                  (mx-gpuown-on-present)
+                  (csu-check "bd-arm-w0=1" (= (mx-gpuown-cwb-try-arm #x700000 #x1000) 1))
+                  (csu-check "bd-arm-w1=1" (= (mx-gpuown-cwb-try-arm #x710000 #x1000) 1))
+                  (csu-check "bd-arm-w2=1" (= (mx-gpuown-cwb-try-arm #x720000 #x2000) 1))
+                  (setq br-calls 0 saw-batch 0)
+                  (csu-check "bd-fault1=1" (= (mx-gpuown-land #x310000 0) 1))
+                  (csu-check "bd-fault1-cnt=1" (= *mx-gpuown-cwb-faults-this-frame* 1))
+                  (csu-check "bd-fault1-nobatch" (= saw-batch 0))
+                  (csu-check "bd-fault1-w2-still-armed" (< (core:gpuown-lookup core:*gpuown* #x330000 #x1000) core:+gpuown-max+))
+                  (setq br-calls 0 saw-batch 0)
+                  (csu-check "bd-fault2=1" (= (mx-gpuown-land #x320000 0) 1))
+                  (csu-check "bd-fault2-cnt=2" (= *mx-gpuown-cwb-faults-this-frame* 2))
+                  (csu-check "bd-fault2-batch=1" (= saw-batch 1))
+                  (csu-check "bd-fault2-1flush" (= br-calls 1))
+                  (csu-check "bd-fault2-all-drained" (= (core:go-owners-active core:*gpuown*) 0))
+                  (csu-check "bd-fault2-w2-uncooled" (= (core:gpuown-granule-cooldown-p core:*gpuown* #x330000 #x1000) 0)))
+              (setf (symbol-function 'mx-before-read) orig-br)))
+          (mx-gpuown-release-all)
           (mx-gpuown-adaptive-cool-reset))
       (setf (symbol-function 'mx-gpuown-guard-span) orig-guard
             *mx-gpuown-trap-enabled* orig-trap

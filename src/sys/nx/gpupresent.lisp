@@ -2777,7 +2777,7 @@
                (= (core:rtcache-dirty-overlaps-p a (the (unsigned-byte 64) bytes)) 0)
                (/= (mx-gpuown-try-protect-all) 0))
       (mx-gpuown-cwb-snap-take)
-      (when (/= (mx-gpuown-cwb-try-arm a (the (unsigned-byte 64) bytes) 0) 0)
+      (when (/= (mx-gpuown-cwb-try-arm a (the (unsigned-byte 64) bytes) 0 1) 0)
         (if (and (/= (mx-gpuown-non-resident-rts-protected-p) 0)
                  (/= (present:present-write-gpu-semaphore p a lo hi four-words *maxwell-ticks*) 0))
             (progn
