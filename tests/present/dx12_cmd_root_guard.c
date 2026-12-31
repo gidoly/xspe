@@ -448,13 +448,62 @@ int64_t CTIL_N(main)(void)
 		}
 	}
 
+	/* 8) Verify host_dx12p_slot() and host_dx12p_cmd() accurately report C-internal flushes
+	 *    (including host_dx12p_read_ssbo_at reopening P.cl on the next slot). */
+	{
+		uint32_t s0, s1, s2;
+		uint64_t cl8, cl8_after;
+		cl8 = CTIL_N(host_dx12p_frame_begin)();
+		s0 = CTIL_N(host_dx12p_slot)();
+		if (!cl8 || CTIL_N(host_dx12p_cmd)() != cl8) {
+			fprintf(stderr, "FAIL: phase 8 frame_begin cmd mismatch cl8=%llu cmd=%llu\n",
+				(unsigned long long)cl8, (unsigned long long)CTIL_N(host_dx12p_cmd)());
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		/* First read_ssbo_at ensures wb_staging and sets wb_pending=1 (dst_off + bytes == total_bytes). */
+		if (CTIL_N(host_dx12p_read_ssbo_at)(0u, 0u, 256u, 256u) != 0) {
+			fprintf(stderr, "FAIL: phase 8 first host_dx12p_read_ssbo_at\n");
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		s0 = CTIL_N(host_dx12p_slot)();
+		/* Second read_ssbo_at with dst_off=0 triggers exactly one C-internal flush + reopen. */
+		if (CTIL_N(host_dx12p_read_ssbo_at)(256u, 0u, 256u, 256u) != 0) {
+			fprintf(stderr, "FAIL: phase 8 second host_dx12p_read_ssbo_at\n");
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		s1 = CTIL_N(host_dx12p_slot)();
+		cl8_after = CTIL_N(host_dx12p_cmd)();
+		{
+			uint32_t infl = CTIL_N(host_dx12p_in_flight)();
+			uint32_t want_s1 = infl ? (s0 + 1u) % infl : 0u;
+			if (s1 != want_s1 || cl8_after == 0u) {
+				fprintf(stderr, "FAIL: phase 8 expected C-internal flush slot=%u (got %u, infl=%u) and reopened cmd (%llu)\n",
+					want_s1, s1, infl, (unsigned long long)cl8_after);
+				CTIL_N(host_dx12p_close)();
+				return 1;
+			}
+			CTIL_N(host_dx12p_flush)();
+			s2 = CTIL_N(host_dx12p_slot)();
+			if (CTIL_N(host_dx12p_cmd)() != 0u || s2 != (infl ? (s1 + 1u) % infl : 0u)) {
+				fprintf(stderr, "FAIL: phase 8 post-flush state slot=%u (was %u, infl=%u) cmd=%llu\n",
+					s2, s1, infl, (unsigned long long)CTIL_N(host_dx12p_cmd)());
+				CTIL_N(host_dx12p_close)();
+				return 1;
+			}
+		}
+		CTIL_N(host_dx12p_wait)();
+	}
+
 	errs = CTIL_N(host_dx12p_debug_errors)();
 	CTIL_N(host_dx12p_close)();
 	if (errs != 0) {
 		fprintf(stderr, "FAIL: debug_errors=%d\n", (int)errs);
 		return 1;
 	}
-	printf("OK dx12_cmd_root_guard frames=64 locked_draws=%ld drops_phase4=0 phase5=ok phase6=ok phase7=ok errs=%d\n",
+	printf("OK dx12_cmd_root_guard frames=64 locked_draws=%ld drops_phase4=0 phase5=ok phase6=ok phase7=ok phase8=ok errs=%d\n",
 	       (long)lctx.draws, (int)errs);
 	return 0;
 #endif

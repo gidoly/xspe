@@ -134,7 +134,7 @@
     #:present-replay-async-poll #:present-replay-async-pump
     #:present-replay-async-pending #:present-replay-async-stats
     #:present-replay-async-reset
-    #:present-frame #:present-frame-end #:present-wait #:present-wait-last #:present-flush
+    #:present-frame #:present-frame-end #:present-wait #:present-wait-last #:present-flush #:present-sync-c-flush
     #:present-cmd-lock #:present-cmd-unlock
     #:present-target #:present-target-shared #:present-target-export-handle #:present-target-import-handle
     #:present-handle-close
@@ -305,7 +305,7 @@
     #:host-dx12p-texture-slots #:host-dx12p-bind-cbv-table #:host-dx12p-bind-textures #:host-dx12p-shader-make #:host-dx12p-shader-free
     #:host-dx12p-upload-buffer #:host-dx12p-upload-gpu-va #:host-dx12p-upload-size
     #:host-dx12p-ssbo-size #:host-dx12p-cs-cb-size #:host-dx12p-writeback-size #:host-dx12p-tex-stage-slot-size
-    #:host-dx12p-in-flight #:host-dx12p-recording
+    #:host-dx12p-in-flight #:host-dx12p-recording #:host-dx12p-slot #:host-dx12p-cmd
     #:host-dx12p-put8 #:host-dx12p-put16 #:host-dx12p-put32 #:host-dx12p-put-wmem #:host-dx12p-zero #:host-dx12p-get
     #:host-dx12p-frame-begin #:host-dx12p-frame-prepare #:host-dx12p-frame-submit #:host-dx12p-set-flip-v
     #:host-dx12p-set-present-blit #:host-dx12p-set-present-blit-flip-h #:host-dx12p-set-present-blit-depth #:host-dx12p-set-present-blit-ds #:host-dx12p-blit-image

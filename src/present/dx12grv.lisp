@@ -1462,6 +1462,7 @@
           (let ((ok (host-dx12p-detile-dispatch-readback pso src-up src-total cbv-off
                                                          dst-byte-off dst-bytes gx gy 0 0)))
             (declare (type u32 ok))
+            (present-sync-c-flush p)
             (setf (pr-pipeline p) 0
                   (pr-dyn-rt-valid p) 0)
             (present-invalidate-dyn-state p)
@@ -1715,6 +1716,7 @@
                   (setq ok (host-dx12p-detile-dispatch-readback
                             pso src-up src-total cbv-off dst-byte-off dst-lim gx gy
                             preserve-dst dst-up)))
+                (present-sync-c-flush p)
                 (setf (pr-pipeline p) 0
                       (pr-dyn-rt-valid p) 0)
                 (when (= ok 0)
@@ -1880,6 +1882,7 @@
                                                                dst-byte-off dst-total-bytes gx gy
                                                                need-preserve dst-up)))
                   (declare (type u32 ok))
+                  (present-sync-c-flush p)
                   (setf (pr-pipeline p) 0
                         (pr-dyn-rt-valid p) 0)
                   (when (= ok 0)

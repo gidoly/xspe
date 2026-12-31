@@ -236,5 +236,18 @@ ok dx12 vrepack upload-full returns 0
 ok dx12 vrepack sets *dx12-upload-full* = 1
 ok dx12 vpad upload-full returns 0
 ok dx12 vpad sets *dx12-upload-full* = 1
+ok 36a present-frame syncs pr-slot from C
+ok 36a present-frame upload slice matches C slot 1
+ok 36b read-image-rect C-flush syncs pr-slot
+ok 36b read-image-rect C-flush syncs pr-cmd
+ok 36b read-image-rect C-flush resets upload to slot 0
+ok 36b read-image-rect C-flush clears pipeline
+ok 36b read-image-rect C-flush clears kept-valid
+ok 36b read-image-rect C-flush rebinds root sig
+ok 36c read-ssbo-at C-flush syncs pr-slot
+ok 36c read-ssbo-at C-flush syncs pr-cmd
+ok 36c read-ssbo-at C-flush resets upload to slot 1
+ok 36c read-ssbo-at C-flush rebinds root sig
+ok 36d present-end-cmd mirrors C slot when C did not advance
 PASS: dx12_opt_parity
 [exit 0]

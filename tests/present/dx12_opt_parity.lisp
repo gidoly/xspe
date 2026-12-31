@@ -2385,6 +2385,68 @@
               (symbol-function 'present-wait-last) orig-wl
               (symbol-function 'present-wait) orig-w)))
 
+    ;; 36. C-internal flush slot/cmd reconciliation (present-sync-c-flush, present-frame, present-end-cmd):
+    ;;     a C-internal flush inside host-dx12p-read-ssbo-at / host-dx12p-read-image-rect advances P.slot and
+    ;;     reopens P.cl; Lisp must sync (pr-slot p), (pr-cmd p), upload-ring slice, and rebind root signature.
+    (let ((orig-read-rect (symbol-function 'host-dx12p-read-image-rect))
+          (orig-read-ssbo-at (symbol-function 'host-dx12p-read-ssbo-at))
+          (orig-set-rs (symbol-function 'host-dx12-cmd-set-graphics-root-signature))
+          (rs-binds nil))
+      (unwind-protect
+           (progn
+             (present-flush p)
+             (setq *present-dx12-slot* 1 *present-dx12-cmd* 0)
+             (setf (pr-slot p) 0 (pr-cmd p) 0)
+             ;; present-frame must query host-dx12p-slot AFTER frame-begin and BEFORE present-reset-upload
+             (present-frame p)
+             (let ((slice (floor (host-dx12p-upload-size) (max 1 (host-dx12p-in-flight)))))
+               (check "36a present-frame syncs pr-slot from C" (pr-slot p) 1)
+               (check "36a present-frame upload slice matches C slot 1" (pr-upload p) slice))
+             ;; Simulate C-internal flush in host-dx12p-read-image-rect advancing slot 1 -> 0 with new cmd #x9002
+             (setf (pr-pipeline p) #xCAFE (pr-kept-valid p) 1)
+             (setf (symbol-function 'host-dx12-cmd-set-graphics-root-signature)
+                   (lambda (cmd rs) (push (list cmd rs) rs-binds) nil)
+                   (symbol-function 'host-dx12p-read-image-rect)
+                   (lambda (img x y w h off tb asp)
+                     (declare (ignore img x y w h off tb asp))
+                     (setq *present-dx12-slot* 0 *present-dx12-cmd* #x9002)
+                     0)
+                   (symbol-function 'host-dx12p-read-ssbo-at)
+                   (lambda (src dst sz live)
+                     (declare (ignore src dst sz live))
+                     (setq *present-dx12-slot* 1 *present-dx12-cmd* #x9003)
+                     0))
+             (present-read-rect-enqueue p 1 0 0 4 4 0 4 0)
+             (check "36b read-image-rect C-flush syncs pr-slot" (pr-slot p) 0)
+             (check "36b read-image-rect C-flush syncs pr-cmd" (pr-cmd p) #x9002)
+             (check "36b read-image-rect C-flush resets upload to slot 0" (pr-upload p) 0)
+             (check "36b read-image-rect C-flush clears pipeline" (pr-pipeline p) 0)
+             (check "36b read-image-rect C-flush clears kept-valid" (pr-kept-valid p) 0)
+             (check "36b read-image-rect C-flush rebinds root sig" (caar rs-binds) #x9002)
+             ;; Simulate C-internal flush in host-dx12p-read-ssbo-at advancing slot 0 -> 1 with new cmd #x9003
+             (setq rs-binds nil)
+             (setf (pr-pipeline p) #xBEEF (pr-kept-valid p) 1)
+             (gfx-win-wb-reset)
+             (gfx-win-wb-record #x10000 256 0)
+             (gfx-win-wb-record #x20000 256 8192)
+             (gfx-win-wb-mark-clear)
+             (gfx-win-wb-mark-set 0)
+             (gfx-win-wb-mark-set 1)
+             (present-dx12-enqueue-win-wb-marked p)
+             (let ((slice (floor (host-dx12p-upload-size) (max 1 (host-dx12p-in-flight)))))
+               (check "36c read-ssbo-at C-flush syncs pr-slot" (pr-slot p) 1)
+               (check "36c read-ssbo-at C-flush syncs pr-cmd" (pr-cmd p) #x9003)
+               (check "36c read-ssbo-at C-flush resets upload to slot 1" (pr-upload p) slice)
+               (check "36c read-ssbo-at C-flush rebinds root sig" (caar rs-binds) #x9003))
+             (gfx-win-wb-reset)
+             ;; present-end-cmd must read C's actual slot rather than blindly incrementing
+             (setq *present-dx12-slot* 1 *present-dx12-cmd* 0)
+             (present-end-cmd p)
+             (check "36d present-end-cmd mirrors C slot when C did not advance" (pr-slot p) 1))
+        (setf (symbol-function 'host-dx12p-read-image-rect) orig-read-rect
+              (symbol-function 'host-dx12p-read-ssbo-at) orig-read-ssbo-at
+              (symbol-function 'host-dx12-cmd-set-graphics-root-signature) orig-set-rs)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

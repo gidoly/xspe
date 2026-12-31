@@ -7655,6 +7655,8 @@ uint32_t CTIL_N(host_dx12p_upload_chunk)(void) { return P.upload_chunk; }
 uint32_t CTIL_N(host_dx12p_in_flight)(void) { return DX12P_IN_FLIGHT; }
 #endif
 uint32_t CTIL_N(host_dx12p_recording)(void) { return (uint32_t)P.recording; }
+uint32_t CTIL_N(host_dx12p_slot)(void) { return P.open ? P.slot : 0u; }
+uint64_t CTIL_N(host_dx12p_cmd)(void) { return (P.open && P.recording) ? (uint64_t)(uintptr_t)P.cl : 0u; }
 
 static inline uint8_t *upload_write_ptr(uint32_t offset, uint32_t bytes)
 {
