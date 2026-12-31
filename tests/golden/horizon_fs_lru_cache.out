@@ -5,7 +5,8 @@ deep n=11 txt="AutoStageOK"
 sub dir cnt=1 read=1 name="deep.txt" type=1 size=11
 mount2 rc=0 reused=1
 interleave4 ok=1 misses=4 hits=8 occ=4
-evict20 ok=1 misses=20 hits=12 occ=16
-post f19=(20 13) f00=(21 13) occ=16
+evict20 ok=1 misses=20 hits=12 occ=12
+post f19=(20 13) f00=(21 13) occ=12
+pinned kept=1 occ=12
 closed occ=0
 [exit 0]

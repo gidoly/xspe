@@ -23,13 +23,8 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-
-#if defined(_MSC_VER)
-#define FILERD_TLS __declspec(thread)
-#else
-#define FILERD_TLS __thread
-#endif
 
 #define FILERD_BATCH 64u /* the most pieces of a batch */
 
@@ -192,13 +187,54 @@ static int64_t filerd_batch(uint32_t h, HANDLE fh, const struct filerd_piece *p,
 #define FILERD_OPEN_FLAGS FILE_FLAG_OVERLAPPED
 
 static uint8_t fr_joined[HOST_FILE_MAX]; /* 1: the handle is opened FILE_FLAG_OVERLAPPED */
-static FILERD_TLS HANDLE fr_tls_ev[FILERD_BATCH];
+
+struct fr_tls_events {
+	HANDLE ev[FILERD_BATCH];
+};
+
+static INIT_ONCE fr_fls_once = INIT_ONCE_STATIC_INIT;
+static DWORD fr_fls_idx = FLS_OUT_OF_INDEXES;
+
+static VOID WINAPI fr_tls_cleanup(PVOID data)
+{
+	struct fr_tls_events *e = (struct fr_tls_events *)data;
+	if (!e)
+		return;
+	for (unsigned i = 0; i < FILERD_BATCH; i++) {
+		if (e->ev[i])
+			CloseHandle(e->ev[i]);
+	}
+	free(e);
+}
+
+static BOOL CALLBACK fr_fls_init(PINIT_ONCE once, PVOID param, PVOID *ctx)
+{
+	(void)once;
+	(void)param;
+	(void)ctx;
+	fr_fls_idx = FlsAlloc(fr_tls_cleanup);
+	return TRUE;
+}
 
 static HANDLE fr_thread_event(unsigned slot)
 {
-	if (!fr_tls_ev[slot])
-		fr_tls_ev[slot] = CreateEventW(NULL, TRUE, FALSE, NULL);
-	return fr_tls_ev[slot];
+	struct fr_tls_events *e;
+	InitOnceExecuteOnce(&fr_fls_once, fr_fls_init, NULL, NULL);
+	if (fr_fls_idx == FLS_OUT_OF_INDEXES)
+		return NULL;
+	e = (struct fr_tls_events *)FlsGetValue(fr_fls_idx);
+	if (!e) {
+		e = (struct fr_tls_events *)calloc(1, sizeof *e);
+		if (!e)
+			return NULL;
+		if (!FlsSetValue(fr_fls_idx, e)) {
+			free(e);
+			return NULL;
+		}
+	}
+	if (!e->ev[slot])
+		e->ev[slot] = CreateEventW(NULL, TRUE, FALSE, NULL);
+	return e->ev[slot];
 }
 
 static int filerd_opened(uint32_t h, HANDLE fh)
@@ -236,15 +272,15 @@ static int64_t filerd_batch(uint32_t h, HANDLE fh, const struct filerd_piece *p,
 		ov[0].Offset = (DWORD)(p[0].off & 0xFFFFFFFFu);
 		ov[0].OffsetHigh = (DWORD)(p[0].off >> 32);
 		ov[0].hEvent = ev;
-		if (!ReadFile(fh, p[0].dst, p[0].len, &got, &ov[0])) {
+		if (!ReadFile(fh, p[0].dst, p[0].len, NULL, &ov[0])) {
 			DWORD err = GetLastError();
 			if (err == ERROR_HANDLE_EOF)
 				return 0;
 			if (err != ERROR_IO_PENDING)
 				return -1;
-			if (!GetOverlappedResult(fh, &ov[0], &got, TRUE))
-				return GetLastError() == ERROR_HANDLE_EOF ? 0 : -1;
 		}
+		if (!GetOverlappedResult(fh, &ov[0], &got, TRUE))
+			return GetLastError() == ERROR_HANDLE_EOF ? 0 : -1;
 		return (int64_t)got;
 	}
 	/* Multi-piece batch: issue all pieces asynchronously with per-thread events (zero global IOCP contention). */

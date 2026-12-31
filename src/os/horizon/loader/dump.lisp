@@ -893,6 +893,15 @@
         ((= *dump-romfs-mode* 2) (nca-read 1 *romfs-upd-sec* (+ *dump-romfs-at* off) ea n))
         (t (nca-read 0 *romfs-base-sec* (+ *dump-romfs-at* off) ea n))))
 
+(defun dump-romfs-direct-span (off n)
+  "When the dump RomFS is a non-compressed, non-BKTR, plaintext NCA span for [OFF, OFF+N),
+   return (values 1 host-handle file-offset); else (values 0 0 0)."
+  (declare (type u64 off) (type u32 n))
+  (cond ((/= *romfs-comp* 0) (values 0 0 0))
+        ((= *dump-romfs-mode* 1) (values 0 0 0))
+        ((= *dump-romfs-mode* 2) (nca-plain-direct-span 1 *romfs-upd-sec* (+ *dump-romfs-at* off) n))
+        (t (nca-plain-direct-span 0 *romfs-base-sec* (+ *dump-romfs-at* off) n))))
+
 (defun dump-romfs-read-wide (off dst n)
   "Direct-to-wide fast path for N bytes at OFF of the program's RomFS into wide DST.
    Returns 1 on complete success, or 0 to fall back to staged dump-romfs-read + copy-to-wide."

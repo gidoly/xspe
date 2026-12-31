@@ -25,6 +25,7 @@
 #define FILERD_LET(call, at, len) ((void)(call), (void)(at), (void)(len))
 #define FILERD_DONE(call) ((void)(call))
 #define FILERD_MAPPED(dst, len) ((void)(dst), (void)(len))
+#define FILERD_COW_OK(dst, len) 0
 #endif
 
 #define HOST_FILE_MAX 4
@@ -135,6 +136,10 @@ static void run_worker(struct worker_arg *a)
 				break;
 			}
 		}
+#if defined(CTIL_FILE_MMAP)
+		if (a->tid == 0 && (iter % 50u) == 25u)
+			filerd_forget(0);
+#endif
 	}
 	free(buf);
 }
@@ -198,6 +203,7 @@ int main(int argc, char **argv)
 		}
 
 		HANDLE th[NUM_THREADS];
+		unsigned spawned = 0;
 		for (unsigned t = 0; t < NUM_THREADS; t++) {
 			args[t].tid = t;
 			args[t].fh = fh;
@@ -205,11 +211,14 @@ int main(int argc, char **argv)
 			th[t] = CreateThread(NULL, 0, worker_entry, &args[t], 0, NULL);
 			if (!th[t]) {
 				fprintf(stderr, "FAIL: CreateThread %u\n", t);
-				return 2;
+				failed = 1;
+				break;
 			}
+			spawned++;
 		}
-		WaitForMultipleObjects(NUM_THREADS, th, TRUE, INFINITE);
-		for (unsigned t = 0; t < NUM_THREADS; t++) {
+		if (spawned > 0)
+			WaitForMultipleObjects(spawned, th, TRUE, INFINITE);
+		for (unsigned t = 0; t < spawned; t++) {
 			CloseHandle(th[t]);
 			if (args[t].errors != 0) {
 				printf("FAIL thread %u: %d errors\n", t, args[t].errors);
@@ -233,16 +242,19 @@ int main(int argc, char **argv)
 		free(data);
 
 		pthread_t th[NUM_THREADS];
+		unsigned spawned = 0;
 		for (unsigned t = 0; t < NUM_THREADS; t++) {
 			args[t].tid = t;
 			args[t].fd = fd;
 			args[t].errors = 0;
 			if (pthread_create(&th[t], NULL, worker_entry, &args[t]) != 0) {
 				perror("pthread_create");
-				return 2;
+				failed = 1;
+				break;
 			}
+			spawned++;
 		}
-		for (unsigned t = 0; t < NUM_THREADS; t++) {
+		for (unsigned t = 0; t < spawned; t++) {
 			pthread_join(th[t], NULL);
 			if (args[t].errors != 0) {
 				printf("FAIL thread %u: %d errors\n", t, args[t].errors);

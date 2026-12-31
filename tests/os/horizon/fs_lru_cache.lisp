@@ -1,4 +1,5 @@
-;;;; Regression test for 16-slot LRU romfs-file-read handle cache and auto-staged MountRom(cache=0).
+;;;; Regression test for 12-slot LRU romfs-file-read handle cache (with pin-safe eviction)
+;;;; and auto-staged MountRom(cache=0).
 (in-package :os.horizon.nn)
 
 (defconstant +base+ #x06100000)
@@ -20,7 +21,7 @@
     (os.horizon.fs:romfs-init p (length dir))))
 
 (defun lru-occupied ()
-  (loop for i below 16 count (/= (aref os.horizon.fs::*romfs-open-node* i) 0)))
+  (loop for i below os.horizon.fs::romfs-open-slots count (/= (aref os.horizon.fs::*romfs-open-node* i) 0)))
 
 (kernel-reset)
 (stage-reset)
@@ -87,7 +88,7 @@
               rm2 (if (and (= *stage-top* top-before) (= *nnfs-rom-stage-dhash* dhash-before)) 1 0)))
     (hk/nnfs-unmount *cpu* p0))
 
-  ;; 2. 16-slot LRU open-file handle cache: interleaved reads across 4 files
+  ;; 2. 12-slot LRU open-file handle cache: interleaved reads across 4 files
   (os.horizon.fs::romfs-close-open)
   (dotimes (k 20)
     (put-cstr p0 (format nil "rom:/f~2,'0D.bin" k))
@@ -107,7 +108,7 @@
     (format t "interleave4 ok=~D misses=~D hits=~D occ=~D~%"
             ok os.horizon.fs::*romfs-open-misses* os.horizon.fs::*romfs-open-hits* (lru-occupied)))
 
-  ;; 3. Read all 20 files (>16 slots): verify clean LRU eviction, exact data, and 16 occupied slots
+  ;; 3. Read all 20 files (>12 slots): verify clean LRU eviction, exact data, and 12 occupied slots
   (let ((ok 1))
     (dotimes (k 20)
       (ww64 out 0)
@@ -129,6 +130,18 @@
     (hk/nnfs-read-file *cpu* out (aref handles 0) 0 buf 16)
     (format t "post f19=(~D ~D) f00=(~D ~D) occ=~D~%"
             m1 h1 os.horizon.fs::*romfs-open-misses* os.horizon.fs::*romfs-open-hits* (lru-occupied)))
+
+  ;; 5. Pinned-slot eviction skip: pin slot 0, sweep 15 other files -> slot 0 stays pinned & un-evicted
+  (let ((pinned-node (aref os.horizon.fs::*romfs-open-node* 0))
+        (pinned-h (aref os.horizon.fs::*romfs-open-h* 0)))
+    (setf (aref os.horizon.fs::*romfs-open-pin* 0) 1)
+    (dotimes (k 15)
+      (hk/nnfs-read-file *cpu* out (aref handles (+ k 4)) 0 buf 16))
+    (let ((kept (if (and (= (aref os.horizon.fs::*romfs-open-node* 0) pinned-node)
+                         (= (aref os.horizon.fs::*romfs-open-h* 0) pinned-h))
+                    1 0)))
+      (setf (aref os.horizon.fs::*romfs-open-pin* 0) 0)
+      (format t "pinned kept=~D occ=~D~%" kept (lru-occupied))))
 
   (dotimes (k 20) (hk/nnfs-close-file *cpu* (aref handles k)))
   (os.horizon.fs::romfs-close-open)

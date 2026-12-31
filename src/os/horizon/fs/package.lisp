@@ -20,7 +20,8 @@
     ;; a guest path (path.lisp)
     #:fs-path-read #:*fs-norm* #:*fs-norm-len*
     ;; the RomFS (romfs.lisp)
-    #:romfs-init #:romfs-init-dump #:romfs-init-nro #:romfs-read #:romfs-read-flat #:*romfs-size* #:*romfs-kind* #:+romfs-none+ #:+romfs-image+
+    #:romfs-init #:romfs-init-dump #:romfs-init-nro #:romfs-read #:romfs-read-flat
+    #:romfs-read-direct-begin #:romfs-read-direct-end #:*romfs-size* #:*romfs-kind* #:+romfs-none+ #:+romfs-image+
     #:+romfs-built+ #:+romfs-dump+
     #:*romfs-dirs* #:*romfs-files* #:*romfs-meta-size* #:*romfs-data-off* #:*romfs-gen*
     ;; the system data by its id (sysdata.lisp)
@@ -30,7 +31,7 @@
     #:fss-commit #:fss-delete-save #:fss-delete-save-by-id #:fss-save-exists-p #:fss-save-size #:fs-set-save-root
     #:fs-create #:fs-remove
     #:fs-rename #:fs-entry-type #:fs-file-open #:fs-dir-open #:fs-time-stamp #:*fs-out* #:file-read
-    #:file-read-begin #:file-read-do #:file-write
+    #:file-read-begin #:file-read-staged #:file-read-end #:file-write
     #:file-flush #:file-set-size #:file-size #:file-close #:dir-read #:dir-count #:dir-close #:fs-files-reset
     #:fs-free-space #:fs-total-space #:*fss-used* #:*file-used* #:*dir-used*
     ;; the launch (files.lisp)

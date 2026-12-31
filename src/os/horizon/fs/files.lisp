@@ -83,8 +83,8 @@
 (declaim (type (simple-array u8 (4096)) *fss-root* *fss-base*)
          (type (simple-array u32 (16)) *fss-root-len* *fss-base-len* *dir-path-len* *dir-mode* *dir-next*)
          (type (simple-array u8 (16)) *fss-used* *fss-readonly* *fss-journaled* *dir-used*)
-         (type (simple-array u8 (32)) *file-used* *file-is-host* *file-size-valid*)
-         (type (simple-array u32 (32)) *file-h* *file-mode* *file-fss* *copy-idx*)
+         (type (simple-array u8 (32)) *file-used* *file-is-host* *file-size-valid* *file-closing*)
+         (type (simple-array u32 (32)) *file-h* *file-mode* *file-fss* *file-pin* *copy-idx*)
          (type (simple-array u64 (32)) *file-size-cache*)
          (type (simple-array u8 (16640)) *dir-path*)
          (type (simple-array u8 (256)) *fs-save-root*)
@@ -99,9 +99,11 @@
 (defparameter *file-used* (make-array 32 :element-type 'u8 :initial-element 0))
 (defparameter *file-is-host* (make-array 32 :element-type 'u8 :initial-element 0))
 (defparameter *file-size-valid* (make-array 32 :element-type 'u8 :initial-element 0))
+(defparameter *file-closing* (make-array 32 :element-type 'u8 :initial-element 0))
 (defparameter *file-h* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *file-mode* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *file-fss* (make-array 32 :element-type 'u32 :initial-element fs-none))
+(defparameter *file-pin* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *file-size-cache* (make-array 32 :element-type 'u64 :initial-element 0))
 (defparameter *copy-idx* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *dir-used* (make-array 16 :element-type 'u8 :initial-element 0))
@@ -136,12 +138,13 @@
           (host-file-close (aref *file-h* i))
           (host-fs-close (aref *file-h* i))))
     (setf (aref *file-used* i) 0 (aref *file-is-host* i) 0 (aref *file-fss* i) fs-none
-          (aref *file-size-valid* i) 0 (aref *file-size-cache* i) 0))
+          (aref *file-size-valid* i) 0 (aref *file-size-cache* i) 0
+          (aref *file-pin* i) 0 (aref *file-closing* i) 0))
   (dotimes (i fss-max)
     (setf (aref *fss-used* i) 0 (aref *fss-readonly* i) 0
           (aref *fss-journaled* i) 0 (aref *fss-base-len* i) 0))
   (dotimes (i dir-max) (setf (aref *dir-used* i) 0))
-  (setq *fs-full* 0 *fs-open-lock-ea* 0 *fs-stage-lock-ea* 0)
+  (setq *fs-full* 0)
   nil)
 
 (defun fs-say-full (bit what max)
@@ -991,29 +994,37 @@
         sz)))
 
 (defun file-read-begin (f off size)
-  "Validate file F for reading SIZE bytes at OFF under the machine lock -> (values rc h is-host n).
-   When RC == RC-OK and N > 0, caller may release the machine lock and call (FILE-READ-DO H IS-HOST OFF DST N)."
+  "Under machine lock: validate file F for reading SIZE bytes at OFF and pin F when N > 0 -> (values rc h is-host n).
+   Caller MUST pair RC == RC-OK with N > 0 with (FILE-READ-END F) under machine lock."
   (declare (type u32 f) (type u64 off size))
+  (when (or (>= f file-max) (= (aref *file-used* f) 0) (/= (aref *file-closing* f) 0))
+    (return-from file-read-begin (values rc-fs-target-not-found 0 0 0)))
   (let ((end (file-size f)))
     (declare (type u64 end))
     (cond
       ((= (logand (aref *file-mode* f) 1) 0) (values rc-fs-read-unpermitted 0 0 0))
       ((= size 0) (values rc-ok 0 0 0))
       ((> off end) (values rc-fs-out-of-range 0 0 0))
-      (t (values rc-ok (aref *file-h* f) (aref *file-is-host* f) (min size (- end off)))))))
+      (t (let ((n (min size (- end off))))
+           (declare (type u64 n))
+           (when (> n 0)
+             (setf (aref *file-pin* f) (+ (aref *file-pin* f) 1)))
+           (values rc-ok (aref *file-h* f) (aref *file-is-host* f) n))))))
 
-(defun file-read-do (h is-host off dst n)
-  "Read up to N bytes from handle H (IS-HOST=1 host file, 0 host-fs) at OFF into wide DST -> bytes read (>= 0), or -1 on error.
-   Safe to call without holding the machine lock."
+(defun file-read-end (f)
+  "Under machine lock: unpin file slot F and complete any deferred FILE-CLOSE once pin reaches 0."
+  (declare (type u32 f))
+  (when (< f file-max)
+    (when (> (aref *file-pin* f) 0)
+      (setf (aref *file-pin* f) (- (aref *file-pin* f) 1)))
+    (when (and (= (aref *file-pin* f) 0) (= (aref *file-closing* f) 1))
+      (file-close f)))
+  nil)
+
+(defun file-read-staged (h is-host off dst n)
+  "Under machine lock: staged fallback reading up to N bytes from handle H at OFF into wide DST -> bytes (>= 0) or -1."
   (declare (type u32 h) (type u8 is-host) (type u64 off dst n))
-  (when (= n 0) (return-from file-read-do 0))
-  ;; Direct-to-wide lock-free fast path for host files
-  (when (and (= is-host 1) (<= n #x40000000))
-    (let ((got (host-file-read-wide h off dst (wrap 32 n))))
-      (declare (type (signed-byte 64) got))
-      (when (= got n)
-        (return-from file-read-do got))))
-  (fs-spin-lock *fs-stage-lock-ea*)
+  (when (= n 0) (return-from file-read-staged 0))
   (let ((done 0) (top *stage-top*) (buf (stage-alloc (wrap 32 (min fs-chunk n)))) (err 0))
     (declare (type u64 done) (type u32 top buf) (type u8 err))
     (if (= buf 0)
@@ -1030,7 +1041,6 @@
                     (t (host-wmem-copy-from-flat (+ dst done) buf (wrap 32 got))
                        (setq done (+ done got))))))))
     (setq *stage-top* top)
-    (fs-spin-unlock *fs-stage-lock-ea*)
     (if (/= err 0) -1 (sext 64 done))))
 
 (defun file-read (f off dst size)
@@ -1042,8 +1052,13 @@
     (declare (type u32 rc h) (type u8 is-host) (type u64 n))
     (if (or (/= rc rc-ok) (= n 0))
         rc
-        (let ((got (file-read-do h is-host off dst n)))
+        (let ((got (if (and (= is-host 1) (<= n #x40000000))
+                       (let ((d (host-file-read-wide h off dst (wrap 32 n))))
+                         (declare (type (signed-byte 64) d))
+                         (if (= d n) d (file-read-staged h is-host off dst n)))
+                       (file-read-staged h is-host off dst n))))
           (declare (type (signed-byte 64) got))
+          (file-read-end f)
           (if (< got 0)
               rc-fs-usable-space-not-enough
               (progn
@@ -1104,11 +1119,15 @@
 (defun file-close (f)
   (declare (type u32 f))
   (when (and (< f file-max) (= (aref *file-used* f) 1))
-    (if (= (aref *file-is-host* f) 1)
-        (host-file-close (aref *file-h* f))
-        (host-fs-close (aref *file-h* f)))
-    (setf (aref *file-used* f) 0 (aref *file-is-host* f) 0 (aref *file-fss* f) fs-none
-          (aref *file-size-valid* f) 0 (aref *file-size-cache* f) 0))
+    (if (> (aref *file-pin* f) 0)
+        (setf (aref *file-closing* f) 1)
+        (progn
+          (if (= (aref *file-is-host* f) 1)
+              (host-file-close (aref *file-h* f))
+              (host-fs-close (aref *file-h* f)))
+          (setf (aref *file-used* f) 0 (aref *file-is-host* f) 0 (aref *file-fss* f) fs-none
+                (aref *file-size-valid* f) 0 (aref *file-size-cache* f) 0
+                (aref *file-closing* f) 0))))
   nil)
 
 ;;; ---- directories --------------------------------------------------------------------------
@@ -1220,7 +1239,6 @@
    folder: the RomFS among its assets when it has one (romfs-init-nro), else none"
   (declare (type u32 dir len))
   (fs-temp-empty)
-  (fs-locks-ensure)
   (cond ((= *program-dump* 1) (romfs-init-dump))
         ((and (= len 0) (> *nro-romfs-size* 0)) (romfs-init-nro))
         ((= len 0) (say 1 "fs: an NRO has no game folder: no RomFS"))

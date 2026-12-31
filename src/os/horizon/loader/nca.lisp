@@ -1198,6 +1198,24 @@
                    (t (say 0 ": section " (udec sec) " is of encryption " (udec c) ": not read")))
              -1))))
 
+(defun nca-plain-direct-span (k sec off n)
+  "When slot K's section SEC is a non-NCZ, non-sparse, plaintext NCA span containing [OFF, OFF+N),
+   return (values 1 host-handle file-offset); else (values 0 0 0)."
+  (declare (type u32 k sec n) (type u64 off))
+  (let* ((fsh (nca-fsh k sec))
+         (c (nca-sec-crypt k sec))
+         (start (nca-sec-start k sec))
+         (end (nca-sec-end k sec))
+         (h (aref *nca-h* k)))
+    (declare (type u32 fsh c) (type u64 start end) (type (signed-byte 32) h))
+    (if (and (>= h 0)
+             (= (aref *nca-ncz* k) 0)
+             (= (at16 fsh #x170) 0)
+             (<= (+ off n) (- end start))
+             (or (= (aref *nca-plain* k) 1) (= c 1)))
+        (values 1 (wrap 32 h) (+ (aref *nca-at* k) start off))
+        (values 0 0 0))))
+
 (defun nca-read-wide-direct (k sec off dst n)
   "Zero-copy direct-to-wide fast path for non-NCZ, non-sparse plaintext/AES-CTR NCA section reads.
    Returns 1 on complete success, or 0 to fall back to staged nca-read + host-wmem-copy-from-flat
