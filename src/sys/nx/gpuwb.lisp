@@ -626,6 +626,23 @@ Returns 1 if SLOT is now GPU-owned (caller may skip eager writeback), else 0."
           1
           0))))
 
+(declaim (type (simple-array (unsigned-byte 8) (256)) *mx-gpuown-cwb-snap*))
+(defvar *mx-gpuown-cwb-snap* (make-array +mx-gpuown-cwb-cap+ :element-type '(unsigned-byte 8) :initial-element 0))
+
+(defun mx-gpuown-cwb-resource-live-p (o c)
+  "Return 1 if any active owner in O still holds CWB resource (+ +MX-GPUOWN-CWB-BASE+ C), else 0."
+  (declare (type core:gpuown o) (type (unsigned-byte 32) c))
+  (let ((res (+ +mx-gpuown-cwb-base+ c))
+        (an (core:go-active-count o)))
+    (declare (type (unsigned-byte 32) res an))
+    (dotimes (ai an)
+      (let ((s (aref (core:go-active o) ai)))
+        (declare (type (unsigned-byte 32) s))
+        (when (and (= (aref (core:go-kind o) s) core:+gpuown-kind-owner+)
+                   (= (aref (core:go-resource o) s) res))
+          (return-from mx-gpuown-cwb-resource-live-p 1)))))
+  0)
+
 (defun mx-gpuown-cwb-try-arm-run (arm-gva arm-span arm-pa allow-merge &optional (win-gva arm-gva) (win-span arm-span))
   "Arm a single contiguous physical run [ARM-GVA, ARM-GVA + ARM-SPAN) -> ARM-PA in core:*gpuown*.
 When ALLOW-MERGE is 1, adjacent contiguous CWB slots may coalesce; when 0 (multi-run arming),
@@ -644,20 +661,21 @@ Returns (values ok new-slot), where NEW-SLOT is the newly allocated CWB slot ind
               (setq free c))
             (let* ((cgva (aref *mx-gpuown-cwb-gva* c))
                    (cspan (aref *mx-gpuown-cwb-span* c))
-                   (cs (core:gpuown-lookup o cpa 4))
+                   (cs (core:gpuown-lookup o cpa 1))
                    (live-p (and (< cs core:+gpuown-max+)
                                 (= (aref (core:go-resource o) cs) (+ +mx-gpuown-cwb-base+ c))
                                 (= (aref (core:go-base o) cs) cpa)
                                 (= (aref (core:go-size o) cs) cspan))))
               (declare (type (unsigned-byte 64) cgva cspan) (type (unsigned-byte 32) cs))
               (if (not live-p)
-                  ;; Reap stale displaced CWB slot so it never leaks or collides with future arms.
-                  (progn
+                  ;; Reap only fully dead CWB slots (no remaining trimmed/split piece in core:*gpuown*).
+                  (when (= (mx-gpuown-cwb-resource-live-p o c) 0)
                     (setf (aref *mx-gpuown-cwb-gva* c) 0
                           (aref *mx-gpuown-cwb-span* c) 0
                           (aref *mx-gpuown-cwb-pa* c) 0
                           (aref *mx-gpuown-cwb-win-gva* c) 0
-                          (aref *mx-gpuown-cwb-win-span* c) 0)
+                          (aref *mx-gpuown-cwb-win-span* c) 0
+                          (aref *mx-gpuown-cwb-snap* c) 0)
                     (when (= free +mx-gpuown-cwb-cap+)
                       (setq free c)))
                   (progn
@@ -840,19 +858,28 @@ fully protected, else 0."
                   (when (> cpa 0)
                     (let* ((cgva (aref *mx-gpuown-cwb-gva* c))
                            (cspan (aref *mx-gpuown-cwb-span* c))
-                           (cs (core:gpuown-lookup o cpa 4))
+                           (cs (core:gpuown-lookup o cpa 1))
                            (live-p (and (< cs core:+gpuown-max+)
                                         (= (aref (core:go-resource o) cs) (+ +mx-gpuown-cwb-base+ c))
                                         (= (aref (core:go-base o) cs) cpa)
                                         (= (aref (core:go-size o) cs) cspan))))
                       (declare (type (unsigned-byte 64) cgva cspan) (type (unsigned-byte 32) cs))
                       (if (not live-p)
-                          ;; Reap stale displaced CWB slot rather than failing with fail-overlap.
-                          (setf (aref *mx-gpuown-cwb-gva* c) 0
-                                (aref *mx-gpuown-cwb-span* c) 0
-                                (aref *mx-gpuown-cwb-pa* c) 0
-                                (aref *mx-gpuown-cwb-win-gva* c) 0
-                                (aref *mx-gpuown-cwb-win-span* c) 0)
+                          (if (= (mx-gpuown-cwb-resource-live-p o c) 0)
+                              ;; Reap fully dead CWB slot and credit free-cnt + clear rollback snap.
+                              (progn
+                                (setf (aref *mx-gpuown-cwb-gva* c) 0
+                                      (aref *mx-gpuown-cwb-span* c) 0
+                                      (aref *mx-gpuown-cwb-pa* c) 0
+                                      (aref *mx-gpuown-cwb-win-gva* c) 0
+                                      (aref *mx-gpuown-cwb-win-span* c) 0
+                                      (aref *mx-gpuown-cwb-snap* c) 0)
+                                (setq free-cnt (+ free-cnt 1)))
+                              ;; Partially trimmed/split piece still live: do not reap, reject overlap.
+                              (when (and (> cspan 0)
+                                         (if (>= rp cpa) (< (- rp cpa) cspan) (< (- cpa rp) rs)))
+                                (setq *mx-gpuown-cwb-fail-overlap* (wrap 64 (+ *mx-gpuown-cwb-fail-overlap* 1)))
+                                (return-from mx-gpuown-cwb-try-arm 0)))
                           (when (and (> cspan 0)
                                      (if (>= rp cpa) (< (- rp cpa) cspan) (< (- cpa rp) rs)))
                             (let ((consistent-p (if (>= rp cpa)
@@ -987,9 +1014,6 @@ fully protected, else 0."
           (aref *mx-gpuown-cwb-win-gva* c) 0
           (aref *mx-gpuown-cwb-win-span* c) 0))
   nil)
-
-(declaim (type (simple-array (unsigned-byte 8) (256)) *mx-gpuown-cwb-snap*))
-(defvar *mx-gpuown-cwb-snap* (make-array +mx-gpuown-cwb-cap+ :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defun mx-gpuown-cwb-snap-take ()
   "Snapshot which CWB slots are occupied before a tentative arm (for exact rollback on failure)."

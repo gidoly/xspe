@@ -345,7 +345,58 @@
           ;; Multi-run span covering #x40F000..#x411000 (2 discontiguous PA runs: #x20F000 and #x220000).
           (csu-check "stale-cwb-multi-reap-arm=1" (= (mx-gpuown-cwb-try-arm #x40F000 #x2000) 1))
           (csu-check "stale-cwb-multi-no-overlap-fail" (= *mx-gpuown-cwb-fail-overlap* 0))
-          (core:gpuown-reset core:*gpuown*))
+          ;; 5C: Partially displaced (trimmed/split) live CWB slot must NOT be reaped.
+          (core:gpuown-reset core:*gpuown*)
+          (mx-gpuown-release-all)
+          (mx-gpuown-init-page-size)
+          (mx-gpuown-cwb-fail-reset)
+          (csu-check "partial-disp-arm-orig=1" (= (mx-gpuown-cwb-try-arm #x400000 #x2000) 1))
+          (csu-check "partial-disp-slot0-pa" (= (aref *mx-gpuown-cwb-pa* 0) #x200000))
+          ;; Displace first page (#x200000..#x201000) with RT resource 0, leaving #x201000..#x202000 live in CWB slot 0.
+          (core:gpuown-begin core:*gpuown* #x200000 #x1000 0 0 99)
+          (csu-check "partial-disp-resource-live=1" (= (mx-gpuown-cwb-resource-live-p core:*gpuown* 0) 1))
+          ;; Single-run re-arm at #x400000 must NOT reap slot 0 (allocates fresh slot 1 instead).
+          (csu-check "partial-disp-single-rearm=1" (= (mx-gpuown-cwb-try-arm #x400000 #x1000) 1))
+          (csu-check "partial-disp-slot0-preserved" (= (aref *mx-gpuown-cwb-pa* 0) #x200000))
+          ;; Multi-run overlapping partially displaced slot 0 must NOT reap slot 0 and must fail-overlap.
+          (mx-gpuown-cwb-fail-reset)
+          (csu-check "partial-disp-multi-reject=0" (= (mx-gpuown-cwb-try-arm #x400000 #x12000) 0))
+          (csu-check "partial-disp-multi-overlap-fail" (> *mx-gpuown-cwb-fail-overlap* 0))
+          (csu-check "partial-disp-slot0-still-preserved" (= (aref *mx-gpuown-cwb-pa* 0) #x200000))
+          ;; 5D: 1..3-byte CWB run adjacent to another owner must NOT be falsely reaped (lookup width=1).
+          (mx-gpuown-release-all)
+          (mx-gpuown-init-page-size)
+          (mx-gpuown-cwb-fail-reset)
+          (core:gpuown-begin core:*gpuown* #x200000 2 (+ +mx-gpuown-cwb-base+ 0) 0 100)
+          (core:gpuown-begin core:*gpuown* #x200002 4 0 0 101)
+          (setf (aref *mx-gpuown-cwb-gva* 0) #x400000
+                (aref *mx-gpuown-cwb-span* 0) 2
+                (aref *mx-gpuown-cwb-pa* 0) #x200000)
+          (csu-check "small-2b-adj-hit=1" (= (mx-gpuown-cwb-try-arm #x400000 2) 1))
+          (csu-check "small-2b-adj-not-reaped" (= (aref *mx-gpuown-cwb-pa* 0) #x200000))
+          ;; 5E: Full-table dead stale reaping increments free-cnt in multi-run so arm succeeds without fail-cap.
+          (mx-gpuown-release-all)
+          (mx-gpuown-init-page-size)
+          (mx-gpuown-cwb-fail-reset)
+          (dotimes (c +mx-gpuown-cwb-cap+)
+            (setf (aref *mx-gpuown-cwb-gva* c) (+ #x800000 (* c #x1000))
+                  (aref *mx-gpuown-cwb-span* c) #x1000
+                  (aref *mx-gpuown-cwb-pa* c) (+ #x300000 (* c #x1000))))
+          (csu-check "full-table-multi-reap-arm=1" (= (mx-gpuown-cwb-try-arm #x40F000 #x2000) 1))
+          (csu-check "full-table-multi-no-cap-fail" (= *mx-gpuown-cwb-fail-cap* 0))
+          ;; 5F: mx-gpuown-cwb-snap-rollback rolls back a slot reused after reaping a dead stale entry.
+          (mx-gpuown-release-all)
+          (mx-gpuown-init-page-size)
+          (mx-gpuown-cwb-fail-reset)
+          (setf (aref *mx-gpuown-cwb-gva* 0) #x400000
+                (aref *mx-gpuown-cwb-span* 0) #x1000
+                (aref *mx-gpuown-cwb-pa* 0) #x200000)
+          (mx-gpuown-cwb-snap-take)
+          (csu-check "snap-reap-reuse-arm=1" (= (mx-gpuown-cwb-try-arm #x400000 #x1000) 1))
+          (csu-check "snap-reap-reuse-slot0" (= (aref *mx-gpuown-cwb-pa* 0) #x200000))
+          (mx-gpuown-cwb-snap-rollback)
+          (csu-check "snap-reap-rolled-back" (= (aref *mx-gpuown-cwb-pa* 0) 0))
+          (mx-gpuown-release-all))
       (setf (symbol-function 'mx-gpuown-guard-span) orig-guard
             *mx-gpuown-trap-enabled* orig-trap
             *mx-gpuown-cwb-enabled* orig-cwb)))
