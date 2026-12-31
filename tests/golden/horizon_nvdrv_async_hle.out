@@ -1,0 +1,59 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+sm GetServiceHandle nvdrv: 0
+
+---- nvdrv async: non-worker / deterministic / MLE baseline
+ok: nv-gpu-async-worker-p is NIL when not in host mode
+ok: non-worker: SYNCPT_READ still drains
+ok: non-worker: EVENT_WAIT_ASYNC still drains
+ok: non-worker: SYNCPT_WAIT(timeout=0) still drains
+ok: non-worker: GET_GPU_TIME still drains
+ok: non-worker: NVMAP_PARAM still drains
+ok: non-worker: NVMAP_FREE still drains
+ok: nv-gpu-async-worker-p is NIL when deterministic=1
+ok: nv-gpu-async-worker-p is NIL when unit-host=0
+
+---- nvdrv async: active :gpu-thread worker mode
+ok: nv-gpu-async-worker-p is T with :gpu-thread + host + conc + unit-host=1
+ok: ctrl SYNCPT_READ (#x14) skips wait-idle
+ok: ctrl SYNCPT_READ_MAX (#x1A) skips wait-idle
+ok: ctrl GET_CONFIG (#x1B) skips wait-idle
+ok: ctrl MODULE_MUTEX (#x17) skips wait-idle
+ok: ctrl MODULE_REGRDWR (#x18) skips wait-idle
+ok: ctrl EVENT_CLEAR_WAIT (#x1C) skips wait-idle
+ok: ctrl EVENT_WAIT_ASYNC (#x1E) skips wait-idle
+ok: ctrl EVENT_REGISTER (#x1F) skips wait-idle
+ok: ctrl EVENT_UNREGISTER (#x20) skips wait-idle
+ok: ctrl EVENT_KILL (#x21) skips wait-idle
+ok: ctrl SYNCPT_INCR (#x15) still drains
+ok: ctrl SYNCPT_WAIT (#x16) timeout=0 skips wait-idle
+ok: ctrl SYNCPT_WAITEX (#x19) timeout=0 skips wait-idle
+ok: ctrl EVENT_WAIT (#x1D) timeout=0 skips wait-idle
+ok: ctrl SYNCPT_WAIT (#x16) already-reached skips wait-idle
+ok: ctrl SYNCPT_WAIT (#x16) unreached + timeout>0 drains
+ok: ctrlgpu GET_GPU_TIME (#x1C) skips wait-idle
+ok: ctrlgpu GET_CHARACTERISTICS (#x05) skips wait-idle
+ok: ctrlgpu GET_TPC_MASKS (#x06) skips wait-idle
+ok: ctrlgpu NUM_VSMS (#x13) skips wait-idle
+ok: ctrlgpu VSMS_MAPPING (#x14) skips wait-idle
+ok: ctrlgpu PMU_GET_GPU_LOAD (#x15) skips wait-idle
+ok: nvmap CREATE (1) skips wait-idle
+ok: nvmap FROM_ID (3) skips wait-idle
+ok: nvmap ALLOC (4) skips wait-idle
+ok: nvmap PARAM (9) skips wait-idle
+ok: nvmap GET_ID (#xE) skips wait-idle
+ok: nvmap FREE (5) still drains
+ok: ctrl-event-wait async=1 returns nv-timeout without running GPU
+
+---- nvdrv async: *nv-tex-forget-pending* defer and drain
+ok: when *nv-gpu-busy*=1, forget is deferred (pending=1, calls=0)
+ok: nv-gpu-run-unlocked drains *nv-tex-forget-pending* (pending=0, calls=1)
+ok: when *nv-gpu-busy*=0, forget runs immediately (pending=0, calls=2)
+ok: mx-flush-targets-needed-p is NIL when i2m and zpass are 0
+ok: nv-syncpt-ok-flush clean path bumps coherence without full flush
+ok: mx-flush-targets-needed-p is T when *mx-i2m-pending* /= 0
+ok: nv-syncpt-ok-flush with *mx-i2m-pending* runs full mx-flush-targets
+ok: nv-gpu-work-pending-p is NIL when completely idle
+ok: nv-gpu-work-pending-p is T when direct-submitted *mx-njobs* > 0
+ok: nv-gpu-work-pending-p is T when *nv-gpu-kick* = 1
+ok: nvdrv-reset clears *nv-tex-forget-pending*
+[exit 0]

@@ -265,7 +265,8 @@
   (gsv-syncpoint-request e))
 
 (defun nv-syncpt-hook ()
-  (gsv-syncpt-changed))
+  (gsv-syncpt-changed)
+  (vi-frames-check-ready))
 
 (defun fsp-save-size (type journal)
   (declare (type (unsigned-byte 32) type journal))

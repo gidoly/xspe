@@ -621,6 +621,20 @@
                      (present:present-cbuf-invalidate-range gva-s span)
                      (present:rtcache-finish-writeback s gva-s nil))))
 
+(defun mx-flush-targets-needed-p ()
+  "T when pending I2M writes, compute writebacks, dirty render targets, or zpass queries need MX-FLUSH-TARGETS."
+  (or (/= *mx-i2m-pending* 0)
+      (> (present:gfx-win-wb-count) 0)
+      (/= (present:rtcache-dirty-p) 0)
+      (> *mx-zpass-n* 0)))
+
+(defun mx-syncpt-bump-coherence ()
+  "Preserve texture-cache / barrier / rt-tmemo coherence when MX-FLUSH-TARGETS is skipped on a clean syncpt wait."
+  (present:texcache-signal)
+  (mx-bump-tex-barrier-gen)
+  (present:present-rt-tmemo-invalidate)
+  nil)
+
 (defun mx-flush-targets ()
   "flush pending upload invalidation, non-GPU-resident compute writebacks, and any dirty non-GPU-resident render target back to guest memory: before a signal"
   (mx-i2m-flush-all)

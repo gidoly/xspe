@@ -437,6 +437,18 @@
   (declare (type (unsigned-byte 32) ch) (ignorable ch))
   nil)
 
+(declaim (notinline mx-flush-targets-needed-p))
+(defun mx-flush-targets-needed-p ()
+  "T when pending I2M writes, CPU-visible writebacks, dirty render targets, or zpass queries require MX-FLUSH-TARGETS.
+   Here (or (/= *MX-I2M-PENDING* 0) (> *MX-ZPASS-N* 0)): src/sys/nx/gpudraw.lisp and gpupresent.lisp override it."
+  (or (/= *mx-i2m-pending* 0) (> *mx-zpass-n* 0)))
+
+(declaim (notinline mx-syncpt-bump-coherence))
+(defun mx-syncpt-bump-coherence ()
+  "Bump texture-cache / barrier coherence counters on syncpoint wait when MX-FLUSH-TARGETS is skipped.
+   Here NIL: src/sys/nx/gpudraw.lisp and gpupresent.lisp override it for GPU presenters."
+  nil)
+
 (defun mx-flush-targets ()
   "write every CPU-uncached dirty render target back to guest memory. Here nothing: src/sys/nx/gpudraw.lisp defines it again"
   nil)

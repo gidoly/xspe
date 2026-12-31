@@ -376,15 +376,20 @@
   (vi-wake)
   nil)
 
-(defun vi-fences-reached-p (k)
+(defun vi-fences-reached-now-p (k)
+  "T when all fences of queued slot K are already reached (never calls nv-gpu-wait-idle)."
   (declare (type (unsigned-byte 32) k))
-  (when (> (aref *vi-nfences* k) 0)
-    (nv-gpu-wait-idle))
   (let ((ok t))
     (dotimes (i (aref *vi-nfences* k))
       (unless (maxwell-syncpt-reached-p (aref *vi-fence-id* (+ (* k 4) i)) (aref *vi-fence-val* (+ (* k 4) i)))
         (setq ok nil)))
     ok))
+
+(defun vi-fences-reached-p (k)
+  (declare (type (unsigned-byte 32) k))
+  (when (> (aref *vi-nfences* k) 0)
+    (nv-gpu-wait-idle))
+  (vi-fences-reached-now-p k))
 
 (defun vi-count-shown ()
   "a frame of the shown layer counted as shown"
@@ -417,11 +422,11 @@
     (if (/= ok 0) 1
         (mx-show-buffer cpu width height pitch layout bhl format 0 0 width height xfm bytes))))
 
-(defun vi-show-slot (k)
+(defun vi-show-slot (k &optional (wait-idle t))
   "queued slot K's NvGraphicBuffer resolved through nvmap to MX-SHOW-BUFFER -> 1 when a GPU target or guest frame
    buffer was shown, else 0 (ported from ScarletNX's QueueBuffer and vi_show_buffer, [SCARLETNX])"
   (declare (type (unsigned-byte 32) k))
-  (nv-gpu-wait-idle)
+  (when wait-idle (nv-gpu-wait-idle))
   (let* ((w (gb32 k nv-gbuf-width-at)) (h (gb32 k nv-gbuf-height-at)) (fmt (gb32 k nv-gbuf-format-at))
          (nvmap (gb32 k nv-gbuf-nvmap-id-at))
          (layout (gb32 k nv-gbuf-layout-at)) (pitch (gb32 k nv-gbuf-pitch-at)) (off (gb32 k nv-gbuf-offset-at))
@@ -441,17 +446,28 @@
                     (aref *vi-crop* (+ (* k 4) 2)) (aref *vi-crop* (+ (* k 4) 3))
                     (logand (aref *vi-transform* k) 7) cpu-bytes)))
 
+(declaim (type (unsigned-byte 8) *vi-frames-checking*))
+(defparameter *vi-frames-checking* 0)
+
+(defun vi-frames-check-ready ()
+  "Non-re-entrant check of queued frames whose fences are already reached (never re-enters nv-gpu-wait-idle)."
+  (when (and (= *vi-frames-checking* 0) (= *nv-gpu-busy* 0))
+    (setq *vi-frames-checking* 1)
+    (dotimes (k (* vi-layers vi-slots))
+      (when (and (= (aref *vi-state* k) slot-queued) (vi-fences-reached-now-p k))
+        (when (= (floor k vi-slots) vi-shown)
+          (vi-count-shown)
+          (when (and (= (vi-show-slot k nil) 0) (ipc-say-once #x56490004))
+            (ipc-say 1 "vi: a frame of " (udec (gb32 k 4)) "x" (udec (gb32 k 8))
+                     " is done; nothing shows it yet (the presenter shows no target of this GPU)")))
+        (vi-slot-free k)))
+    (setq *vi-frames-checking* 0))
+  nil)
+
 (defun vi-frames-check ()
   "each queued frame whose fences are reached: shown when its layer is the display's, then free"
   (nv-gpu-wait-idle)
-  (dotimes (k (* vi-layers vi-slots))
-    (when (and (= (aref *vi-state* k) slot-queued) (vi-fences-reached-p k))
-      (when (= (floor k vi-slots) vi-shown)
-        (vi-count-shown)
-        (when (and (= (vi-show-slot k) 0) (ipc-say-once #x56490004))
-          (ipc-say 1 "vi: a frame of " (udec (gb32 k 4)) "x" (udec (gb32 k 8))
-                   " is done; nothing shows it yet (the presenter shows no target of this GPU)")))
-      (vi-slot-free k)))
+  (vi-frames-check-ready)
   nil)
 
 (defun vi-free-slot (l)
@@ -526,8 +542,15 @@
                (t (parcel-flat-gbuf (vi-slot l s))))))
       (3                                      ; DEQUEUE_BUFFER
        ;; async, width, height, format, usage: the buffers are the program's own, whatever it asks
-       (nv-gpu-run)
-       (vi-frames-check)
+       (if (nv-gpu-async-worker-p)
+           (progn
+             (vi-frames-check-ready)
+             (if (= (vi-free-slot l) vi-slots)
+                 (progn (nv-gpu-wait-idle) (vi-frames-check))
+                 (when (or (/= *nv-stage-njobs* 0) (/= *mx-njobs* 0))
+                   (nv-gpu-kick))))
+           (progn (nv-gpu-run)
+                  (vi-frames-check)))
        (let ((s (vi-free-slot l)))
          (declare (type (unsigned-byte 32) s))
          (cond ((= s vi-slots)
@@ -546,8 +569,13 @@
                    (= (aref *vi-has-buf* (vi-slot l s)) 0))
                (setq status bq-bad-value)
                (progn (vi-queue l s q)
-                      (nv-gpu-run)
-                      (vi-frames-check))))))
+                      (if (nv-gpu-async-worker-p)
+                          (if (not (vi-fences-reached-now-p (vi-slot l s)))
+                              (nv-gpu-kick)
+                              (progn (nv-gpu-wait-idle)
+                                     (vi-frames-check)))
+                          (progn (nv-gpu-run)
+                                 (vi-frames-check))))))))
       (8                                      ; CANCEL_BUFFER
        (let ((s (parcel-u32)))
          (when (and (< s vi-slots) (= (aref *vi-state* (vi-slot l s)) slot-dequeued))
@@ -1317,6 +1345,7 @@
     (setf (aref *vi-state* k) slot-free (aref *vi-has-buf* k) 0 (aref *vi-nfences* k) 0 (aref *vi-freed* k) 0))
   (dotimes (i +vi-events+) (event-clear (+ +ev-vi+ i)))
   (setq *vi-appletdraw-ev* event-max
+        *vi-frames-checking* 0
         *vi-parcel-busy* 0 *vi-parcel-waiters* 0
         *vi-next-stray* 0 *vi-frees* 0 *vi-shown* 0 *vi-slice-start* 0 *vi-dropped* 0 *vi-last-vsync* 0
         *vi-vsync-base* 0 *vi-vsync-seq* 0 *vi-vsync-hz* 60 *vi-parks* 0 *vi-out-n* 0
