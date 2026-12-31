@@ -13,7 +13,7 @@
 (defvar *cwb-dx12-guest* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun present-guest-put (at address bytes)
-  "Test guest memory hook for 1-sided upload-to-CWB DMA at VA #x300000 (64B) and #x301000 (5B)."
+  "Test guest memory hook for 1-sided upload-to-CWB and multi-window DMA."
   (declare (type u32 at bytes) (type u64 address))
   (when (and (= address #x300000) (= bytes 64))
     (dotimes (i 16)
@@ -22,6 +22,10 @@
   (when (and (= address #x301000) (= bytes 5))
     (present-put32 at #x44332211)
     (present-put32 (wrap 32 (+ at 4)) #x00000055)
+    (return-from present-guest-put 1))
+  (when (and (= address #x700020) (= bytes 32))
+    (dotimes (i 8)
+      (present-put32 (wrap 32 (+ at (* 4 i))) (logior #xCC000000 i)))
     (return-from present-guest-put 1))
   0)
 
@@ -85,6 +89,38 @@
             (loop for i from 2 below 16 do
               (when (/= (host-dx12p-get (wrap 32 (+ o1 (* 4 i))) 4) (logior #xA5000000 i))
                 (setq mismatches (+ mismatches 1)))))))
+    (gfx-win-wb-reset)
+
+    ;; Part 1D: Multi-window + CPU-gap GPU DMA (src = [W1 32B][CPU gap 32B][W2 32B] -> new dst 96B)
+    (present-frame p)
+    (let ((up-mw (present-reserve-upload p 64 16 0)))
+      (declare (type u32 up-mw))
+      (if (= up-mw #xFFFFFFFF)
+          (setq mismatches (+ mismatches 1))
+          (progn
+            (dotimes (i 8)
+              (present-put32 (wrap 32 (+ up-mw (* 4 i))) (logior #xAA000000 i))
+              (present-put32 (wrap 32 (+ up-mw 32 (* 4 i))) (logior #xBB000000 i)))
+            (host-dx12p-bind-uav-u1 0 up-mw 64)
+            (gfx-win-wb-set-next-word 64)
+            (gfx-win-wb-record #x700000 32 0)
+            (gfx-win-wb-record #x700040 32 32)
+            (let ((dst-new (present-dx12-dma-copy-to-new-cwb p #x700000 #x710000 96)))
+              (declare (type u32 dst-new))
+              (when (or (= dst-new #xFFFFFFFF)
+                        (/= (gfx-win-wb-locate #x710000 96) dst-new))
+                (setq mismatches (+ mismatches 1))))
+            (let ((wb-mw (present-dx12-flush-win-wb p)))
+              (declare (type u32 wb-mw))
+              (if (= wb-mw #xFFFFFFFF)
+                  (setq mismatches (+ mismatches 1))
+                  (let ((od (gfx-win-wb-pack-off 2)))
+                    (declare (type u32 od))
+                    (dotimes (i 8)
+                      (when (or (/= (host-dx12p-get (wrap 32 (+ od (* 4 i))) 4) (logior #xAA000000 i))
+                                (/= (host-dx12p-get (wrap 32 (+ od 32 (* 4 i))) 4) (logior #xCC000000 i))
+                                (/= (host-dx12p-get (wrap 32 (+ od 64 (* 4 i))) 4) (logior #xBB000000 i)))
+                        (setq mismatches (+ mismatches 1))))))))))
     (gfx-win-wb-reset)
 
     ;; Part 2: Multi-layer (2 layers) + multi-mip (2 levels) RGBA8 and 2-mip BC1 block-linear tex-cwb-copy

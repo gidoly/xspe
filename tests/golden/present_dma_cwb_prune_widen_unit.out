@@ -1,0 +1,2 @@
+PASS: present_dma_cwb_prune_widen_unit fails=0
+[exit 0]

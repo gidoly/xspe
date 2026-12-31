@@ -1195,6 +1195,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         ${CMAKE_CURRENT_BINARY_DIR}/present_cwb_stall_vk_gpu)
 endif()
 xspe_eval_test(present_cwb_sem_shadow_unit ${present_mx_blit_vk_lisp} ${present_t}/cwb_sem_shadow_unit.lisp)
+xspe_eval_test(present_dma_cwb_prune_widen_unit ${present_mx_blit_vk_lisp} ${present_t}/dma_cwb_prune_widen_unit.lisp)
 # Shared SM53 -> SPIR-V plan search (src/sys/nx/gpuvk-sm53.lisp, MX-DEFINE-SPV) warmed once for all present_mx_lisp tests
 xspe_search_fixture(present_nx_search TESTS ${present_nx_search_tests} INPUT ${present_mx_lisp})
 # the T239 (GA10F) block linear detile shader (src/present/detile.lisp from mx-bl-offset): SPIR-V module built and

@@ -172,7 +172,7 @@
     #:dmagrv-body #:dx12-dmagrv-pso-of #:present-dmagrv-dispatch-ssbo #:*present-dmagrv-dispatches*
     #:pvr-hits #:pvr-misses
     #:+gfx-win-cap+ #:+gfx-win-wb-cap+ #:gfx-win-reset #:gfx-win-add #:gfx-win-count #:gfx-win-addr #:gfx-win-size
-    #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-locate #:gfx-win-wb-span-from #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word
+    #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-locate #:gfx-win-wb-span-from #:gfx-win-wb-gap-from #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word
     #:gfx-win-wb-record #:gfx-win-wb-count #:gfx-win-wb-gen #:gfx-win-wb-write-gen #:gfx-win-wb-write-gen-bump #:gfx-win-wb-addr #:gfx-win-wb-size #:gfx-win-wb-off #:gfx-win-wb-set-off
     #:gfx-win-wb-span #:gfx-win-wb-span-range #:gfx-win-wb-extract-range
     #:gfx-win-wb-mark-clear #:gfx-win-wb-mark-set #:gfx-win-wb-close-marks #:gfx-win-wb-extract-marked
@@ -314,7 +314,7 @@
     #:host-dx12p-frame-present #:host-dx12p-frame-end
     #:host-dx12p-wait #:host-dx12p-wait-last #:host-dx12p-flush #:host-dx12p-read-image-rect #:host-dx12p-d24-wb-is-float
     #:host-dx12p-read-ssbo-at #:host-dx12p-copy-ssbo #:host-dx12p-copy-up-to-ssbo #:host-dx12p-cs-barrier #:host-dx12p-copy-ssbo-to-tex
-    #:present-dx12-dma-copy-to-new-cwb #:present-dx12-dma-upload-to-cwb
+    #:present-dx12-dma-copy-to-cwb #:present-dx12-dma-copy-to-new-cwb #:present-dx12-dma-upload-to-cwb
     #:host-dx12p-pixel #:host-dx12p-dump
     #:host-dx12p-so-buf-make #:host-dx12p-so-buf-free #:host-dx12p-so-barrier #:host-dx12p-so-bind
     #:*present-so-active* #:*present-so-param-off* #:*present-so-buf*
