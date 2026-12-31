@@ -6557,7 +6557,7 @@ static uint32_t code_run(uint32_t entry, void *cpu, uint8_t *mem)
 		code_chain_zero_total();
 		fastmem_armed = 1;
 		code_inside++;
-		if (sigsetjmp(fastmem_env, 0) != 0) { /* no signal mask kept: a system call, and guard_fault changes none */
+		if (sigsetjmp(fastmem_env, 1) != 0) { /* save/restore signal mask so repeated fastmem faults never see SIGSEGV/SIGBUS masked */
 			code_inside--;
 			fastmem_armed = prev_armed;
 			if (prev_armed)
@@ -6948,7 +6948,7 @@ static __attribute__((noinline)) uint32_t code_run_chain_fastmem(uint32_t (*fn)(
 		memcpy(&prev_env, &fastmem_env, sizeof prev_env);
 	fastmem_armed = 1;
 	code_inside++;
-	if (sigsetjmp(fastmem_env, 0) != 0) { /* no signal mask kept: a system call, and guard_fault changes none */
+	if (sigsetjmp(fastmem_env, 1) != 0) { /* save/restore signal mask so repeated fastmem faults never see SIGSEGV/SIGBUS masked */
 		code_inside--;
 		fastmem_armed = prev_armed;
 		if (prev_armed)

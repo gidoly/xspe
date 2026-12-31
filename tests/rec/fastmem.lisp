@@ -269,4 +269,24 @@
         (setf (aref (a64-x *fm-b*) 3) (+ +fm-data+ #x100))
         (fm-check "vec128-oob-load" na nb
                   (and vok (fm-same-p *fm-a* *fm-b*) (> *rec-fastmem-faults* f0))))))
+
+  ;; Test 7: Full-space :fastmem t has nil rec-wide-space-mask-bits and survives repeated faults
+  (let ((mask-ok #.(if (and (getf (core::find-mem 'isa.a64::a64 nil) :fastmem)
+                            (null (rec-wide-space-mask-bits (getf (core::find-mem 'isa.a64::a64 nil) :space))))
+                       1 0))
+        (pc +fm-org+)
+        (f0 *rec-fastmem-faults*))
+    (declare (type u8 mask-ok) (type u64 pc f0))
+    (fm-load-prog pc *fm-p1*)
+    (fm-reset-cpu *fm-a* pc)
+    (setf (aref (a64-x *fm-a*) 1) +fm-oob+)
+    (let ((na (a64-run *fm-a* +fm-none+ 100)))
+      (fm-reset-cpu *fm-b* pc)
+      (setf (aref (a64-x *fm-b*) 1) +fm-oob+)
+      (let ((nb1 (rec-run *fm-b* +fm-none+ 100)))
+        (fm-reset-cpu *fm-b* pc)
+        (setf (aref (a64-x *fm-b*) 1) +fm-oob+)
+        (let ((nb2 (rec-run *fm-b* +fm-none+ 100)))
+          (fm-check "repeated-fault-unmasked" na nb2
+                    (and (= mask-ok 1) (= nb1 na) (fm-same-p *fm-a* *fm-b*) (>= *rec-fastmem-faults* (+ f0 2))))))))
   0)

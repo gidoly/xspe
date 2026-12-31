@@ -202,7 +202,8 @@
   (if (a64-has :mmu)
       ;; a57: every access a body makes is a virtual address, translated (mmu.lisp's A64-VA-READ8 ..)
       '(defmem a64 :order :le :addr-width 64 :bus a64-va :space 64)
-      `(defmem a64 :order :le :addr-width 64 :space ,(if (build-has :hle) 64 39) :fastmem ,(and (build-has :hle) t))))
+      (let ((fm (and (or (build-has :hle) (build-has :services)) t)))
+        `(defmem a64 :order :le :addr-width 64 :space ,(if fm 64 39) :fastmem ,fm))))
 (define-a64-mem)
 
 ;;; register 31 by the encoding: the zero register, or the stack pointer

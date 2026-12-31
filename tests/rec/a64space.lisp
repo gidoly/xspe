@@ -263,4 +263,13 @@
                      (= (aref (a64-x *sp-b*) 8) #xF0E1D2C3B4A59687)
                      (= (aref (a64-x *sp-b*) 1) edge)
                      (= *rec-fastmem-faults* f0))))))
+
+  ;; 9. Verify rec-wide-space-mask-bits keeps safety mask when gb < space and returns nil when gb == space
+  (sp-say "mask-bits-check"
+          (= #.(if (and (getf (core::find-mem 'isa.a64::a64 nil) :fastmem)
+                        (eql (rec-wide-space-mask-bits 64) 37)
+                        (eql (rec-wide-space-mask-bits 39) 37)
+                        (null (rec-wide-space-mask-bits 37)))
+                   1 0)
+             1))
   0)
