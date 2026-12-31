@@ -549,7 +549,7 @@
                 (chk "remap-live-ok" (nv3d-stage-draw g st stg-map #x10000000 0 #x8000 0 1) +nv3d-r-ok+)
                 (chk "remap-dry-eq" (nv3ds-used dry-st) (nv3ds-used st))
                 (chk "remap-bank-3" (nv3ds-bindless-bank st) 3)
-                (let* ((sidx (+ 18 3))
+                (let* ((sidx (+ 36 3))
                        (cb-off (wrap 32 (- (aref (nv3ds-cb-va st) sidx) #x10000000)))
                        (patched (nv3d-mem-read32 stg-map (+ (wrap 64 cb-off) #x24)))
                        (guest-after (present-sw-read32 (+ #x15000 #x24))))
@@ -587,7 +587,7 @@
                 ;; valid 2-unit remap at #x24 and #x30 -> both patched, guest intact
                 (setf (aref *sw-tx-hoff* 1) #x30)
                 (chk "remap-2u-ok" (nv3d-stage-draw g st stg-map #x10000000 0 #x8000 0 1) +nv3d-r-ok+)
-                (let* ((sidx (+ 18 3))
+                (let* ((sidx (+ 36 3))
                        (cb-off (wrap 32 (- (aref (nv3ds-cb-va st) sidx) #x10000000)))
                        (p0 (nv3d-mem-read32 stg-map (+ (wrap 64 cb-off) #x24)))
                        (p1 (nv3d-mem-read32 stg-map (+ (wrap 64 cb-off) #x30))))
@@ -1112,6 +1112,154 @@
                   (chk "srgb-bl-clr-mem" (and (= f 1) (= v (hostisa.nvrm:nvrm-3d-b197-word set-color-target-memory
                                                               (block-width :one-gob) (block-height 3) (block-depth :one-gob)
                                                               (layout :blocklinear) (third-dimension-control :third-dimension-defines-array-size)))) t))))
+
+            ;; (n) PR 10: Compute<->3D VRAM Interop, Hardware Geometry Shaders & Stream-Out
+            ;; n.1: Compute<->3D VRAM interop & WFI barrier
+            (nv3d-surf-reset-all)
+            (nv3d-batch-reset)
+            (let ((g-surf #x880000) (v-surf #x50000000))
+              (chk "iop-ensure" (nv3d-surf-ensure-gpu 0 v-surf 4096 32 32 128 #xD5 0 0 0 g-surf) 1)
+              (chk "iop-find" (nv3d-surf-find-guest g-surf) 0)
+              (chk "iop-gpu-va" (nv3d-interop-gpu-va g-surf) v-surf)
+              ;; Queue a 3D op into slot 0, then call before-compute -> flushes batch & increments counter
+              (setf (aref *nv3d-b-count* 0) 1 (aref *nv3d-b-pb-pos* 0) 64)
+              (chk "iop-before-comp" (nv3d-interop-before-compute) 1)
+              (chk "iop-3d2c" *nv3d-interop-3d-to-comp* 1)
+              ;; After-compute marks slot 0 dirty & arms WFI
+              (nv3d-interop-after-compute g-surf)
+              (chk "iop-dirty" (nv3dsf-dirty (aref *nv3d-surfs* 0)) 1)
+              (chk "iop-wfi-arm" *nv3d-need-wfi* 1)
+              (chk "iop-c23d" *nv3d-interop-comp-to-3d* 1)
+              ;; Next 3D emit emits WAIT_FOR_IDLE (#x44) and clears *nv3d-need-wfi*
+              (chk "iop-stg" (nv3d-stage-draw g st stg-map #x30000000 0 #x40000 0) +nv3d-r-ok+)
+              (let ((len (nv3d-emit-draw g st pb-map 0 #x4000 #x20000000 256)))
+                (chk "iop-emit" (> len 0) t)
+                (chk "iop-wfi-clr" *nv3d-need-wfi* 0)
+                (multiple-value-bind (f v) (pb-find-method pb-map len (hostisa.nvrm:nvrm-3d-b197-method wait-for-idle))
+                  (chk "iop-wfi-m" (and (= f 1) (= v 0)) t))))
+            (nv3d-surf-reset-all)
+            (nv3d-batch-reset)
+
+            ;; n.2: Hardware Geometry Shaders (#xB197 & #xC797 + invalid SPH / LDG refusals)
+            (let* ((gs-ok #x10800) (gs-bad-sph #x10C00) (gs-ldg #x10E00)
+                   (gs-w0 (logior (ash (hostisa.nvrm:nvrm-3d-sph-val :vtg sph-type type-01-vtg) 0)
+                                  (ash 3 5)
+                                  (ash (hostisa.nvrm:nvrm-3d-sph-val :vtg shader-type geometry) 10)))
+                   (vs-w0 (logior (ash (hostisa.nvrm:nvrm-3d-sph-val :vtg sph-type type-01-vtg) 0)
+                                  (ash 3 5)
+                                  (ash (hostisa.nvrm:nvrm-3d-sph-val :vtg shader-type vertex) 10)))
+                   (exit-w64 #xE30000000007000F)
+                   (ldg-w64  #xEED0000000070000))
+              (put-prog gs-ok gs-w0 exit-w64)
+              (put-prog gs-bad-sph vs-w0 exit-w64)
+              (put-prog gs-ldg gs-w0 ldg-w64)
+              ;; Valid GS
+              (setf (gfx-ref g program (gfx-code shade-stage geometry) identity) gs-ok)
+              (chk "gs-ref-ok" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-ok+)
+              (let ((dry-u (nv3ds-used *nv3d-dry*)))
+                (chk "gs-stg-ok" (nv3d-stage-draw g st stg-map #x30000000 0 #x40000 0) +nv3d-r-ok+)
+                (chk "gs-dry-eq" (nv3ds-used st) dry-u)
+                (chk "gs-has" (nv3ds-has-gs st) 1)
+                (chk "gs-va" (/= (nv3ds-gs-va st) 0) t)
+                ;; #xB197 emit
+                (let ((len-b (nv3d-emit-draw g st pb-map 0 #x4000 #x20000000 256 0 0 0 0 0)))
+                  (chk "gs-b197-len" (> len-b 0) t)
+                  (multiple-value-bind (f v) (pb-find-method pb-map len-b (hostisa.nvrm:nvrm-3d-b197-method set-pipeline-shader 4))
+                    (chk "gs-b197-en" (and (= f 1) (= (logand v 1) 1)) t))
+                  (multiple-value-bind (f v) (pb-find-method pb-map len-b (hostisa.nvrm:nvrm-3d-b197-method set-pipeline-program 4))
+                    (chk "gs-b197-off" (and (= f 1) (= v (wrap 32 (- (nv3ds-gs-va st) (nv3ds-region-va st))))) t)))
+                ;; #xC797 emit
+                (let ((len-c (nv3d-emit-draw g st pb-map 0 #x4000 #x20000000 256 0 0 0 0 1)))
+                  (chk "gs-c797-len" (> len-c 0) t)
+                  (multiple-value-bind (f v) (pb-find-method pb-map len-c (hostisa.nvrm:nvrm-3d-c797-method set-pipeline-program-address-b 4))
+                    (chk "gs-c797-lo" (and (= f 1) (= v (wrap 32 (nv3ds-gs-va st)))) t))))
+              ;; Invalid SPH -> +nv3d-r-prog+
+              (setf (gfx-ref g program (gfx-code shade-stage geometry) identity) gs-bad-sph)
+              (chk "gs-bad-sph" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-prog+)
+              ;; LDG in GS -> +nv3d-r-global+
+              (setf (gfx-ref g program (gfx-code shade-stage geometry) identity) gs-ldg)
+              (chk "gs-ldg-ref" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-global+)
+              ;; TEXS in GS refused even when texture 0 is enabled (GS CB remap not yet wired)
+              (let ((gs-tex #x11000))
+                (put-prog gs-tex gs-w0 (isa.nvsass:sm53-assemble 'isa.nvsass::texs))
+                (setf (gfx-ref g program (gfx-code shade-stage geometry) identity) gs-tex
+                      (gfx-ref g texture 0 enable) 1)
+                (chk "gs-tex-ref" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-tex+)
+                (chk "gs-tex-stg" (nv3d-stage-draw g st 0 #x30000000 0 #x40000 0) +nv3d-r-tex+)
+                (setf (gfx-ref g texture 0 enable) 0))
+              (setf (gfx-ref g program (gfx-code shade-stage geometry) identity) 0))
+
+            ;; n.3: Hardware Stream-Out (1-buffer & 2-buffer emit across #xB197 & #xC797 + refusals)
+            (let ((so0 #x1C000) (so1 #x1C400))
+              (dotimes (b 4)
+                (setf (gfx-ref g stream-out-buffer b address) 0 (gfx-ref g stream-out-buffer b buffer) 0
+                      (gfx-ref g stream-out-buffer b offset) 0 (gfx-ref g stream-out-buffer b size) 0
+                      (gfx-ref g stream-out-buffer b stride) 0 (gfx-ref g stream-out-buffer b comp-count) 0
+                      (gfx-ref g stream-out-buffer b stream) 0))
+              ;; Refusal: stream-out enabled with 0 active buffers -> +nv3d-r-state+
+              (setf (gfx-ref g stream-out enable) 1)
+              (chk "so-empty-ref" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-state+)
+              ;; Configure buffer 0: 4 position comps + 4 varying0 comps (stride=32, size=512)
+              (setf (gfx-ref g stream-out-buffer 0 address) so0 (gfx-ref g stream-out-buffer 0 size) 512
+                    (gfx-ref g stream-out-buffer 0 stride) 32 (gfx-ref g stream-out-buffer 0 comp-count) 8
+                    (gfx-ref g stream-out-buffer 0 stream) 0)
+              (dotimes (c 4)
+                (setf (gfx-ref g stream-out-slot c kind) (gfx-code shade-slot position)
+                      (gfx-ref g stream-out-slot c index) 0 (gfx-ref g stream-out-slot c comp) c)
+                (setf (gfx-ref g stream-out-slot (+ 4 c) kind) (gfx-code shade-slot varying)
+                      (gfx-ref g stream-out-slot (+ 4 c) index) 0 (gfx-ref g stream-out-slot (+ 4 c) comp) c))
+              ;; Refusal: unaligned stride (14) -> +nv3d-r-state+
+              (setf (gfx-ref g stream-out-buffer 0 stride) 14)
+              (chk "so-unalign-ref" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-state+)
+              ;; Refusal: stride 0 -> +nv3d-r-state+
+              (setf (gfx-ref g stream-out-buffer 0 stride) 0)
+              (chk "so-str0-ref" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-state+)
+              ;; Refusal: stream >= 4 -> +nv3d-r-state+
+              (setf (gfx-ref g stream-out-buffer 0 stride) 32 (gfx-ref g stream-out-buffer 0 stream) 4)
+              (chk "so-strm4-ref" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-state+)
+              ;; Refusal: address 0 -> +nv3d-r-state+
+              (setf (gfx-ref g stream-out-buffer 0 stream) 0 (gfx-ref g stream-out-buffer 0 address) 0)
+              (chk "so-addr0-ref" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-state+)
+              ;; Refusal: scratch OOB -> +nv3d-r-space+
+              (setf (gfx-ref g stream-out-buffer 0 address) so0 (gfx-ref g stream-out-buffer 0 size) #x80000)
+              (chk "so-oob-ref" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-space+)
+              ;; Valid 1-buffer & 2-buffer Stream-Out
+              (setf (gfx-ref g stream-out-buffer 0 size) 512
+                    (gfx-ref g stream-out-buffer 1 address) so1 (gfx-ref g stream-out-buffer 1 size) 256
+                    (gfx-ref g stream-out-buffer 1 stride) 16 (gfx-ref g stream-out-buffer 1 comp-count) 4
+                    (gfx-ref g stream-out-buffer 1 stream) 1)
+              (dotimes (c 4)
+                (setf (gfx-ref g stream-out-slot (+ 128 c) kind) (gfx-code shade-slot varying)
+                      (gfx-ref g stream-out-slot (+ 128 c) index) 1 (gfx-ref g stream-out-slot (+ 128 c) comp) c))
+              (chk "so-2buf-ref" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-ok+)
+              (let ((dry-u (nv3ds-used *nv3d-dry*)))
+                (chk "so-2buf-stg" (nv3d-stage-draw g st stg-map #x30000000 0 #x40000 0) +nv3d-r-ok+)
+                (chk "so-2buf-dry" (nv3ds-used st) dry-u)
+                (chk "so-2buf-va0" (/= (aref (nv3ds-so-va st) 0) 0) t)
+                (chk "so-2buf-va1" (/= (aref (nv3ds-so-va st) 1) 0) t)
+                (let ((len-b (nv3d-emit-draw g st pb-map 0 #x4000 #x20000000 256 0 0 0 0 0))
+                      (len-c (nv3d-emit-draw g st pb-map 0 #x4000 #x20000000 256 0 0 0 0 1)))
+                  (chk "so-b197-len" (> len-b 0) t)
+                  (chk "so-c797-len" (> len-c 0) t)
+                  (multiple-value-bind (f v) (pb-find-method pb-map len-c (hostisa.nvrm:nvrm-3d-b197-method set-stream-output))
+                    (chk "so-en" (and (= f 1) (= v 1)) t))
+                  (multiple-value-bind (f v) (pb-find-method pb-map len-c (hostisa.nvrm:nvrm-3d-b197-method set-stream-out-control-stride 0))
+                    (chk "so-str0" (and (= f 1) (= v 32)) t))
+                  (multiple-value-bind (f v) (pb-find-method pb-map len-c (hostisa.nvrm:nvrm-3d-b197-method set-stream-out-control-stride 1))
+                    (chk "so-str1" (and (= f 1) (= v 16)) t))
+                  (multiple-value-bind (f v) (pb-find-method pb-map len-c (hostisa.nvrm:nvrm-3d-b197-method set-stream-out-layout-select 0 0))
+                    (chk "so-lay00" (and (= f 1) (= v #x1F1E1D1C)) t))
+                  (multiple-value-bind (f v) (pb-find-method pb-map len-c (hostisa.nvrm:nvrm-3d-b197-method set-stream-out-layout-select 0 1))
+                    (chk "so-lay01" (and (= f 1) (= v #x23222120)) t))
+                  (multiple-value-bind (f v) (pb-find-method pb-map len-c (hostisa.nvrm:nvrm-3d-b197-method set-stream-out-layout-select 1 0))
+                    (chk "so-lay10" (and (= f 1) (= v #x27262524)) t))))
+              ;; Guard: so-va == 0 when stream-out enabled -> emit returns 0
+              (setf (aref (nv3ds-so-va st) 0) 0)
+              (chk "so-va0-guard" (nv3d-emit-draw g st pb-map 0 #x4000 #x20000000 256) 0)
+              ;; Guard: live sw-sync path refuses stream-out until HW readback is wired (zero silent data loss)
+              (chk "so-live-swsync-ref" (nv3d-sw-sync-refusal g) +nv3d-r-state+)
+              ;; Restore stream-out disabled
+              (setf (gfx-ref g stream-out enable) 0))
 
             ;; (k2) present-sw-gpu-draw hook refusal recording (zero silent drops)
             (nv3d-reset-refusals)

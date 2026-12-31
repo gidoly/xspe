@@ -446,6 +446,46 @@ integer; or a u32 form, of which the field takes its low bits."
          (clear-surface (z-enable (if (/= ,z-en 0) 1 0)) (stencil-enable (if (/= ,s-en 0) 1 0))
                         (mrt-select 0) (rt-array-index 0))))))
 
+(defmacro nvrm-3d-emit-wfi-body (set32 arg-off)
+  "Emit WAIT_FOR_IDLE + shader & texture data cache invalidations on the 3D subchannel -> bytes."
+  `(nvrm-3d-emit-body ,set32 ,arg-off
+     (wait-for-idle (v 0))
+     (invalidate-shader-caches (instruction :true) (data :true) (constant :true))
+     (invalidate-texture-data-cache (lines :all))))
+
+(defmacro nvrm-3d-emit-so-buffer-body (head word idx enable va size start-offset)
+  "Emit SET_STREAM_OUT_BUFFER_{ENABLE,ADDRESS_A,ADDRESS_B,SIZE,LOAD_WRITE_POINTER} for buffer IDX (0..3)."
+  (let ((i (gensym "SOI")) (en (gensym "SOEN")) (v (gensym "SOVA")) (sz (gensym "SOSZ")) (off (gensym "SOOFF"))
+        (base (nvrm-3d-method-index '(set-stream-out-buffer-enable 0)))
+        (stride (- (nvrm-3d-method-index '(set-stream-out-buffer-enable 1))
+                   (nvrm-3d-method-index '(set-stream-out-buffer-enable 0)))))
+    `(let ((,i ,idx) (,en ,enable) (,v ,va) (,sz ,size) (,off ,start-offset))
+       (declare (type u32 ,i ,en ,sz ,off) (type u64 ,v))
+       (if (/= ,en 0)
+           (progn
+             (,head (+ ,base (* ,i ,stride)) 5)
+             (,word (nvrm-3d-b197-word set-stream-out-buffer-enable (v :true)))
+             (,word (wrap 32 (ash ,v -32)))
+             (,word (wrap 32 ,v))
+             (,word ,sz)
+             (,word ,off))
+           (progn
+             (,head (+ ,base (* ,i ,stride)) 1)
+             (,word (nvrm-3d-b197-word set-stream-out-buffer-enable (v :false))))))))
+
+(defmacro nvrm-3d-emit-so-control-body (head word idx stream comp-count stride-bytes)
+  "Emit SET_STREAM_OUT_CONTROL_{STREAM,COMPONENT_COUNT,STRIDE} for buffer IDX (0..3)."
+  (let ((i (gensym "SOI")) (st (gensym "SOST")) (cc (gensym "SOCC")) (sb (gensym "SOSB"))
+        (base (nvrm-3d-method-index '(set-stream-out-control-stream 0)))
+        (stride (- (nvrm-3d-method-index '(set-stream-out-control-stream 1))
+                   (nvrm-3d-method-index '(set-stream-out-control-stream 0)))))
+    `(let ((,i ,idx) (,st ,stream) (,cc ,comp-count) (,sb ,stride-bytes))
+       (declare (type u32 ,i ,st ,cc ,sb))
+       (,head (+ ,base (* ,i ,stride)) 3)
+       (,word (nvrm-3d-b197-word set-stream-out-control-stream (select ,st)))
+       (,word (nvrm-3d-b197-word set-stream-out-control-component-count (max ,cc)))
+       (,word ,sb))))
+
 (defmacro nvrm-3d-color-format (name)
   "the SET_COLOR_TARGET_FORMAT value NAME, a keyword"
   (nvrm-3d-value 'set-color-target-format 'v name))
