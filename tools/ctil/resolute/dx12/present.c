@@ -8982,32 +8982,6 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 	flip_v = P.flip_v;
 	P.flip_v = 0u;
 	P.last_shown_flip_v = flip_v;
-	if (!P.window && !src) {
-		const char *dump_dir = CTIL_N(setting)("PRESENT_DUMP");
-		if (!(dump_dir && dump_dir[0])) {
-			CTIL_N(dx12_cmd_lock)();
-			P.pending_present_mode = 0;
-			if (!P.recording && !P.wb_pending) {
-				s = P.slot;
-				if (P.slot_submit_seq[s] == 0 && P.slot_fence_val[s] > 0 && P.fence) {
-					uint64_t completed = ID3D12Fence_GetCompletedValue(P.fence);
-					if (gpu_timeline_note_completed(&P.tl, completed) &&
-					    completed >= P.slot_fence_val[s]) {
-						P.slot_fence_val[s] = 0;
-						drain_retire(s);
-					}
-				}
-				P.slot = (s + 1u) % DX12P_IN_FLIGHT;
-				P.cmd_gen++;
-				P.last_shown_img = image;
-				P.read_stale = 0;
-				P.frames++;
-				CTIL_N(dx12_cmd_unlock)();
-				return 0;
-			}
-			CTIL_N(dx12_cmd_unlock)();
-		}
-	}
 
 #if DX12P_WINDOW
 	if (P.window && P.swapchain) {
@@ -9156,6 +9130,25 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 		if (!need_dump) {
 			CTIL_N(dx12_cmd_lock)();
 			P.pending_present_mode = 0;
+			if (!P.recording && !P.wb_pending) {
+				s = P.slot;
+				if (P.slot_submit_seq[s] == 0 && P.slot_fence_val[s] > 0 && P.fence) {
+					uint64_t completed = ID3D12Fence_GetCompletedValue(P.fence);
+					if (gpu_timeline_note_completed(&P.tl, completed) &&
+					    completed >= P.slot_fence_val[s]) {
+						P.slot_fence_val[s] = 0;
+						drain_retire(s);
+					}
+				}
+				P.slot = (s + 1u) % DX12P_IN_FLIGHT;
+				P.cmd_gen++;
+				P.last_shown_img = image;
+				P.read_stale = (src != NULL);
+				P.frames++;
+				P.pending_present_mode = src ? 3 : 0;
+				CTIL_N(dx12_cmd_unlock)();
+				return async_submit_err(&P.submit_q) ? -1 : 0;
+			}
 			if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
 				CTIL_N(dx12_cmd_unlock)();
 				return -1;
