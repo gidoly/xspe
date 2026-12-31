@@ -878,6 +878,7 @@
       :flush-range-form (mx-dx12-flush-comp-wb-range p addr span 14))
     (let ((img (present:present-dx12gfx-clear-gfx p *mx-gfx* mx-dx12-valid-va-p)))
       (declare (type (unsigned-byte 32) img))
+      (setq dev.gpu.nvgpu:*mx-3d-copy-dirty* (logior dev.gpu.nvgpu:*mx-3d-copy-dirty* #x002))
       (mx-dx12-note-rt-bloom *mx-gfx*)
       (unless (= img 0)
         (setq *mx-dx12-last-image* img)))) nil)

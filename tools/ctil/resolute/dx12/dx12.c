@@ -2340,11 +2340,20 @@ uint32_t CTIL_N(dx12_complete_input_layout)(const void *vs_bc, uint64_t vs_sz,
 {
 	const uint8_t *b = (const uint8_t *)vs_bc;
 	uint32_t chunk_count, ci;
+	D3D12_INPUT_CLASSIFICATION slot0_cls = D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
+	UINT slot0_step = 0u;
 	if (!b || vs_sz < 32u || memcmp(b, "DXBC", 4) != 0)
 		return num_elems;
 	chunk_count = dx12_read_u32_le(b + 28u);
 	if (chunk_count > 64u || 32u + (uint64_t)chunk_count * 4u > vs_sz)
 		return num_elems;
+	for (ci = 0; ci < num_elems; ci++) {
+		if (elems[ci].InputSlot == 0u) {
+			slot0_cls = elems[ci].InputSlotClass;
+			slot0_step = elems[ci].InstanceDataStepRate;
+			break;
+		}
+	}
 	for (ci = 0; ci < chunk_count; ci++) {
 		uint32_t off = dx12_read_u32_le(b + 32u + (size_t)ci * 4u);
 		uint32_t csz, elem_count, rec_sz, k;
@@ -2399,8 +2408,8 @@ uint32_t CTIL_N(dx12_complete_input_layout)(const void *vs_bc, uint64_t vs_sz,
 								   : DXGI_FORMAT_R32G32B32A32_FLOAT);
 			elems[num_elems].InputSlot = 0u;
 			elems[num_elems].AlignedByteOffset = 0u;
-			elems[num_elems].InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
-			elems[num_elems].InstanceDataStepRate = 0u;
+			elems[num_elems].InputSlotClass = slot0_cls;
+			elems[num_elems].InstanceDataStepRate = slot0_step;
 			num_elems++;
 		}
 		break;

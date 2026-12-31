@@ -130,6 +130,13 @@
     (core:gfx-copy-draw-state-dirty dst src #xFFFF)
     (dpd-check "full dirty copy copies viewport" (= (core:gfx-ref dst viewport 0 width) 640.0))
     (dpd-check "full dirty copy copies cb" (= (core:gfx-ref dst constant-buffer 5 address) #x900000))
+    ;; Bit #x100 propagates vertex-stamp vfmt-gen (while mask=0 skips it)
+    (setf (core:gfx-ref src vertex-stamp vfmt-gen) 77
+          (core:gfx-ref dst vertex-stamp vfmt-gen) 11)
+    (core:gfx-copy-draw-state-dirty dst src 0)
+    (dpd-check "mask=0 skips clean vertex-stamp vfmt-gen" (= (core:gfx-ref dst vertex-stamp vfmt-gen) 11))
+    (core:gfx-copy-draw-state-dirty dst src #x100)
+    (dpd-check "mask #x100 propagates vertex-stamp vfmt-gen" (= (core:gfx-ref dst vertex-stamp vfmt-gen) 77))
     ;; 6. IMMEDIATE vertices copied on same-channel mask=0 when count /= 0, and cleared when src returns to 0
     (setf (core:gfx-ref src immediate count) 2
           (core:gfx-ref src immediate 0 x) 1234

@@ -1067,7 +1067,7 @@
             (#x020 . ("STREAM-OUT" "STREAM-OUT-BUFFER"))
             (#x040 . ("CONSTANT-BUFFER"))
             (#x080 . ("PROGRAM"))
-            (#x100 . ("VERTEX-ATTRIBUTE" "VERTEX-BINDING"))
+            (#x100 . ("VERTEX-ATTRIBUTE" "VERTEX-BINDING" "VERTEX-STAMP"))
             (#x200 . ("VERTEX-BUFFER" "INDEX" "TESS-LEVEL-OUTER" "TESS-LEVEL-INNER"))))
         (always-groups '("DRAW" "CONDITION" "PRIMITIVE"))
         (skip-groups '("TEXTURE" "SAMPLER")))
