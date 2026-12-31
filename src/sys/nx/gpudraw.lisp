@@ -556,15 +556,26 @@
   (when (= remapped 1) (setq present::*texcache-all-due* 1))
   nil)
 
-(defun mx-vk-sync-rt-before-read (gva bytes)
-  "flush any pending upload invalidation and any dirty render target overlapping [GVA, GVA + BYTES) back to guest memory"
+(declaim (type (unsigned-byte 64) *mx-vk-sync-vb-gen* *mx-vk-sync-cb-gen* *mx-vk-sync-rt-gen*))
+(defparameter *mx-vk-sync-vb-gen* 0)
+(defparameter *mx-vk-sync-cb-gen* 0)
+(defparameter *mx-vk-sync-rt-gen* 0)
+
+(defun mx-vk-sync-rt-before-read-no-i2m (gva bytes)
+  "Flush any dirty render target overlapping [GVA, GVA + BYTES) back to guest memory (caller already ran mx-i2m-flush-all)."
   (declare (type (unsigned-byte 64) gva bytes))
-  (mx-i2m-flush-all)
   (let ((p present:*present*))
     (when (and (= (present:pr-open p) 1) (> bytes 0)
                (/= (present:rtcache-dirty-p) 0)
                (/= (mx-rt-bloom-hit-p gva bytes) 0))
       (mx-vk-sync-targets p gva bytes 1)))
+  nil)
+
+(defun mx-vk-sync-rt-before-read (gva bytes)
+  "flush any pending upload invalidation and any dirty render target overlapping [GVA, GVA + BYTES) back to guest memory"
+  (declare (type (unsigned-byte 64) gva bytes))
+  (mx-i2m-flush-all)
+  (mx-vk-sync-rt-before-read-no-i2m gva bytes)
   nil)
 
 (defun mx-before-read (gva bytes)
@@ -2118,9 +2129,20 @@
               (and tess-on (or (= (present:host-vkp-tess-ok) 0)
                                (= (gfx-ref gfx stream-out enable) 1))))
       (return-from mx-vk-draw (mx-vk-unshaded p 2)))
-    (gfx-sync-draw-inputs *mx-gfx* +gmmu-va-limit+
-                          (/= (present:rtcache-dirty-p) 0)
-                          mx-vk-sync-rt-before-read)
+    (let* ((rt-dirty-p (/= (present:rtcache-dirty-p) 0))
+           (vb-gen *mx-vb-bind-gen*)
+           (cb-gen *mx-cb-bind-gen*)
+           (rt-gen (present:rtcache-dirty-set-gen))
+           (vb-dirty (/= vb-gen *mx-vk-sync-vb-gen*))
+           (cb-dirty (/= cb-gen *mx-vk-sync-cb-gen*))
+           (rt-dirty (/= rt-gen *mx-vk-sync-rt-gen*)))
+      (declare (type (unsigned-byte 64) vb-gen cb-gen rt-gen))
+      (mx-i2m-flush-all)
+      (gfx-sync-draw-inputs *mx-gfx* +gmmu-va-limit+ rt-dirty-p mx-vk-sync-rt-before-read-no-i2m
+                            vb-dirty cb-dirty rt-dirty)
+      (setq *mx-vk-sync-vb-gen* vb-gen
+            *mx-vk-sync-cb-gen* cb-gen
+            *mx-vk-sync-rt-gen* rt-gen))
     (present:present-frame p)
     (mx-stage-look)
     (let ((zpass (mx-zpass-state ch)))

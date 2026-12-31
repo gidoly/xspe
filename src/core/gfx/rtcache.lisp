@@ -54,6 +54,7 @@
         :type (simple-array (unsigned-byte 32) (,n)))
        (dirty-count 0 :type (unsigned-byte 32))
        (unowned-dirty 0 :type (unsigned-byte 32))
+       (dirty-set-gen 0 :type (unsigned-byte 64))
        (probe-steps 0 :type (unsigned-byte 64))
        (write-gen (make-array ,n :element-type '(unsigned-byte 64) :initial-element 0)
         :type (simple-array (unsigned-byte 64) (,n)))
@@ -318,6 +319,15 @@
           (setq cur-b (logand (+ cur-b 1) (+rtcache-ht-mask+)))))))
   nil)
 
+(defun rtcache-bump-dirty-set-gen (rc)
+  "Advance RC's dirty-set-gen (wrapping 64-bit, skipping 0)."
+  (declare (type rtcache rc))
+  (let ((g (wrap 64 (+ (rtc-dirty-set-gen rc) 1))))
+    (declare (type (unsigned-byte 64) g))
+    (when (= g 0) (setq g 1))
+    (setf (rtc-dirty-set-gen rc) g))
+  nil)
+
 (defun rtcache-dirty-add (rc slot)
   "Insert SLOT into RC's compact dirty list if not already present."
   (declare (type rtcache rc) (type (unsigned-byte 32) slot))
@@ -329,7 +339,8 @@
               (aref dp slot) pos
               (rtc-dirty-count rc) (+ pos 1))
         (when (= (aref (rtc-owned rc) slot) 0)
-          (setf (rtc-unowned-dirty rc) (+ (rtc-unowned-dirty rc) 1))))))
+          (setf (rtc-unowned-dirty rc) (+ (rtc-unowned-dirty rc) 1)))
+        (rtcache-bump-dirty-set-gen rc))))
   nil)
 
 (defun rtcache-dirty-remove (rc slot)
@@ -464,6 +475,7 @@
         (rtc-next rc) 0
         (rtc-occupied rc) 0
         (rtc-last-slot rc) (+rtcache-entries+))
+  (rtcache-bump-dirty-set-gen rc)
   nil)
 
 (defun rtcache-reset ()
@@ -705,6 +717,11 @@
            (type (unsigned-byte 64) address span-bytes))
   (when (and (= reset-p 0) (/= span-bytes (aref (rtc-span-bytes rc) slot)))
     (rtcache-set-owned rc slot 0))
+  (when (and (= reset-p 0)
+             (/= (aref (rtc-dirty rc) slot) 0)
+             (or (/= address (aref (rtc-address rc) slot))
+                 (/= span-bytes (aref (rtc-span-bytes rc) slot))))
+    (rtcache-bump-dirty-set-gen rc))
   (setf (aref (rtc-guest-fmt rc) slot) guest-fmt
         (aref (rtc-layout rc) slot) layout
         (aref (rtc-pitch rc) slot) pitch
@@ -969,6 +986,10 @@
 (defun rtcache-dirty-p ()
   "1 when any cached render target is currently dirty, else 0."
   (if (/= (rtc-dirty-count *rtcache*) 0) 1 0))
+
+(defun rtcache-dirty-set-gen ()
+  "Monotonic generation bumped when a slot becomes dirty, a dirty slot's range changes, or rtcache resets."
+  (rtc-dirty-set-gen *rtcache*))
 
 (defun rtcache-attached-p (gfx image &optional (active-depth-only t))
   "Non-nil when render target IMAGE is currently attached as an active color or depth target in GFX."

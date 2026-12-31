@@ -510,6 +510,15 @@
   (dx12p-trace "texture-slots" srv-slot smp-slot)
   nil)
 
+(defhost host-dx12p-bind-inline-cbvs ((count u32)
+                                      (slots (simple-array (unsigned-byte 32) (32)))
+                                      (offsets (simple-array (unsigned-byte 32) (32)))
+                                      (direct-gvas (simple-array (unsigned-byte 64) (32))))
+    nil
+  (declare (ignore slots offsets direct-gvas))
+  (dx12p-trace "bind-inline-cbvs" count)
+  nil)
+
 (defhost host-dx12p-bind-cbv-table ((root-slot u32)
                                     (stage u32)
                                     (count u32)

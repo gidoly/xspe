@@ -2088,8 +2088,14 @@
       ;; Refresh GPU condition before copying draw state into PG, staging SSBOs, or touching SO.
       (when (= (dev.gpu.nvgpu::mx-dx12-refresh-gpu-condition p ch) 0)
         (return-from mx-dx12-draw nil))
-      (let ((pg (mx-dx12-gfx)))
-        (core:gfx-copy-draw-state pg gfx)
+      (let* ((pg (mx-dx12-gfx))
+             (copy-dirty dev.gpu.nvgpu:*mx-3d-copy-dirty*)
+             (vp-sc-dirty (/= (logand copy-dirty #x003) 0))
+             ;; DX12 finish-draw mutates targets/blend/vformat/vbufs in-place on PG; always refresh those,
+             ;; plus viewports/scissors whenever targets or viewports changed so normalize/clamp never double-flips.
+             (copy-mask (logior copy-dirty #x311 (if vp-sc-dirty #x002 0))))
+        (declare (type (unsigned-byte 32) copy-dirty copy-mask))
+        (core:gfx-copy-draw-state-dirty pg gfx copy-mask)
         (setf (gfx-ref pg program (gfx-code shade-stage tess-control) identity) hs
               (gfx-ref pg program (gfx-code shade-stage tess-eval) identity) ds
               (gfx-ref pg program (gfx-code shade-stage geometry) identity) gs-prog)
@@ -2101,8 +2107,9 @@
           (mx-dx12-unshaded 3) (return-from mx-dx12-draw nil))
         (setq *mx-dx12-ch* ch)
         (dev.gpu.nvgpu::mx-i2m-flush-all)
-        (gpu-gfx-normalize-viewports pg)
-        (gfx-clamp-scissors pg gfx (max 1 (gfx-ref gfx pass width)) (max 1 (gfx-ref gfx pass height)))
+        (when vp-sc-dirty
+          (gpu-gfx-normalize-viewports pg)
+          (gfx-clamp-scissors pg gfx (max 1 (gfx-ref gfx pass width)) (max 1 (gfx-ref gfx pass height))))
         (mx-dx12-flush-comp-wb-for-gfx p pg)
         (let* ((vs-win (if (logbitp 63 (aref *mx-dx12-mask* 0)) 1 0))
                (ps-win (if (logbitp 63 (aref *mx-dx12-mask* 1)) 1 0))
@@ -2245,7 +2252,8 @@
                         (setq dev.gpu.nvgpu::*mx-zpass-missed* (+ dev.gpu.nvgpu::*mx-zpass-missed* 1)))
                       (when (/= (present:pr-dyn-draws p) dyn-before)
                         (setq dev.gpu.nvgpu:*mx-3d-dyn-dirty* 0))
-                      (setq dev.gpu.nvgpu:*mx-3d-pso-dirty* 0)
+                      (setq dev.gpu.nvgpu:*mx-3d-pso-dirty* 0
+                            dev.gpu.nvgpu:*mx-3d-copy-dirty* 0)
                       (when (= so-on 1) (mx-dx12-so-finish pg))
                       (when (/= win-written 0)
                         (present:present-dx12-commit-ssbo-wb)

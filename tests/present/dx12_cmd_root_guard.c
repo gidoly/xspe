@@ -356,7 +356,10 @@ int64_t CTIL_N(main)(void)
 	{
 		uint32_t drops6_before, drops6_after;
 		uint64_t cbv_vas[1] = { CTIL_N(host_dx12p_upload_gpu_va)(0u) };
+		uint32_t cbv_offs[1] = { 0u };
 		uint32_t cbv_szs[1] = { 256u };
+		uint32_t inline_slots[1] = { 0u };
+		uint64_t inline_gvas[1] = { 0u };
 		uint32_t srvs[16];
 		uint32_t smps[16];
 		uint32_t uav_imgs[8];
@@ -377,6 +380,7 @@ int64_t CTIL_N(main)(void)
 			CTIL_N(host_dx12p_close)();
 			return 1;
 		}
+		CTIL_N(host_dx12p_bind_inline_cbvs)(1u, inline_slots, cbv_offs, inline_gvas);
 		CTIL_N(host_dx12p_bind_cbv_table)(31u, 0u, 1u, cbv_vas, cbv_szs);
 		CTIL_N(host_dx12p_bind_textures)(0u, srvs, smps);
 		uav_rc = CTIL_N(host_dx12p_gfx_bind_uavs)(1u, uav_imgs, uav_dims);
@@ -384,7 +388,7 @@ int64_t CTIL_N(main)(void)
 		CTIL_N(host_dx12p_flush)();
 		CTIL_N(host_dx12p_wait)();
 		drops6_after = CTIL_N(host_dx12p_guard_drops)();
-		if (uav_rc != 0 || so_rc != 0u || drops6_after < drops6_before + 2u) {
+		if (uav_rc != 0 || so_rc != 0u || drops6_after < drops6_before + 3u) {
 			fprintf(stderr,
 				"FAIL: phase 6 present root-table guard (uav_rc=%d so_rc=%u before=%u after=%u)\n",
 				(int)uav_rc, so_rc, drops6_before, drops6_after);
@@ -670,6 +674,52 @@ int64_t CTIL_N(main)(void)
 		CTIL_N(host_dx12p_image_free)(img2);
 		CTIL_N(host_dx12p_sampler_free)(smp2);
 		CTIL_N(host_dx12_release)(rs9);
+	}
+
+	/* 9) 14-slot batched inline CBV bind (mixing upload offsets + direct GPU VAs) with 0 debug errors. */
+	{
+		Dx12RootParamDesc params[14];
+		Dx12RootSignatureDesc rs_desc;
+		uint64_t cbv14_rs, cl9;
+		uint32_t slots[14], offs[14], i;
+		uint64_t gvas[14];
+		uint32_t drops9_before, drops9_after;
+
+		memset(params, 0, sizeof params);
+		for (i = 0u; i < 14u; i++) {
+			params[i].parameter_type = DX12_ROOT_PARAMETER_TYPE_CBV;
+			params[i].shader_visibility = DX12_SHADER_VISIBILITY_ALL;
+			params[i].shader_register = i;
+			slots[i] = i;
+			offs[i] = i * 256u;
+			gvas[i] = (i & 1u) ? (va + (uint64_t)(i * 256u)) : 0u;
+		}
+		memset(&rs_desc, 0, sizeof rs_desc);
+		rs_desc.parameters = params;
+		rs_desc.num_parameters = 14u;
+		cbv14_rs = CTIL_N(host_dx12_create_root_signature)(dev, (uint64_t)(uintptr_t)&rs_desc);
+		cl9 = CTIL_N(host_dx12p_frame_begin)();
+		if (!cbv14_rs || !cl9) {
+			fprintf(stderr, "FAIL: phase 9 setup (rs=%llu cl9=%llu)\n",
+				(unsigned long long)cbv14_rs, (unsigned long long)cl9);
+			if (cbv14_rs)
+				CTIL_N(host_dx12_release)(cbv14_rs);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		drops9_before = CTIL_N(host_dx12p_guard_drops)();
+		CTIL_N(host_dx12_cmd_set_graphics_root_signature)(cl9, cbv14_rs);
+		CTIL_N(host_dx12p_bind_inline_cbvs)(14u, slots, offs, gvas);
+		CTIL_N(host_dx12p_flush)();
+		CTIL_N(host_dx12p_wait)();
+		drops9_after = CTIL_N(host_dx12p_guard_drops)();
+		CTIL_N(host_dx12_release)(cbv14_rs);
+		if (drops9_after != drops9_before) {
+			fprintf(stderr, "FAIL: phase 9 batched inline CBVs dropped (%u -> %u)\n",
+				drops9_before, drops9_after);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
 	}
 
 	errs = CTIL_N(host_dx12p_debug_errors)();

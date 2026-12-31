@@ -697,9 +697,10 @@
     (mx-derive-tests ch gfx)
     (mx-derive-blend ch gfx)
     (mx-derive-input ch gfx topology)
-    (mx-derive-constants ch gfx)
+    (mx-derive-constants-dirty ch gfx t)
     (mx-derive-stream-out ch gfx))
   (setf (aref *mx-3d-dirty* ch) 0
+        *mx-3d-copy-dirty* #xFFFF
         *mx-3d-last-ch* ch
         *mx-3d-last-topology* topology
         *mx-3d-dyn-dirty* 63
@@ -749,11 +750,12 @@
     (when (/= topology *mx-3d-last-topology*)
       (setq dyn (logior dyn #x08) pso 1))
     (when (/= (logand dirty #x040) 0)
-      (mx-derive-constants ch gfx))
+      (mx-derive-constants-dirty ch gfx (not same-ch)))
     (when (/= (logand dirty #x020) 0)
       (mx-derive-stream-out ch gfx)
       (setq pso 1))
     (setf (aref *mx-3d-dirty* ch) 0
+          *mx-3d-copy-dirty* (if same-ch (logior *mx-3d-copy-dirty* dirty) #xFFFF)
           *mx-3d-last-ch* ch
           *mx-3d-last-topology* topology
           *mx-3d-dyn-dirty* (logior *mx-3d-dyn-dirty* dyn)

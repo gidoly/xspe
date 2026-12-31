@@ -72,7 +72,7 @@
     #:rtc-depth-p #:rtc-dirty #:rtc-write-gen #:rtc-next
     #:rtc-use #:rtc-use-stamp #:rtc-evicted #:rtc-evicted-dirty
     #:rtcache-clear-slot #:rtcache-reset #:rtcache-slot-of #:rtcache-at #:rtcache-dims
-    #:rtcache-host-fmt #:rtcache-write-gen #:rtcache-epoch #:rtcache-dirty-p #:rtcache-occupied-p #:rtcache-mark-dirty
+    #:rtcache-host-fmt #:rtcache-write-gen #:rtcache-epoch #:rtcache-dirty-p #:rtcache-dirty-set-gen #:rtcache-occupied-p #:rtcache-mark-dirty
     #:rtcache-touch-slot #:rtcache-touch #:rtcache-oldest-of
     #:rtcache-active-clear #:rtcache-active-set #:rtcache-active-p
     #:rtcache-finish-writeback #:rtcache-overlaps-p #:rtcache-find-match #:rtcache-pick-slot

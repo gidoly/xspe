@@ -29,11 +29,13 @@
 
 (declaim (type (simple-array (unsigned-byte 64) (11520)) *mx-cb-addr*)
          (type (simple-array (unsigned-byte 32) (11520)) *mx-cb-size*)
+         (type (simple-array (unsigned-byte 32) (640)) *mx-cb-stage-dirty*)
          (type (simple-array (unsigned-byte 32) (65536)) *mx-root-3d* *mx-root-comp*)
          (type (simple-array (unsigned-byte 32) (128)) *mx-root-tbl-3d* *mx-root-off-3d*
                *mx-root-tbl-comp* *mx-root-off-comp*))
 (defparameter *mx-cb-addr* (make-array 11520 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-cb-size* (make-array 11520 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-cb-stage-dirty* (make-array 640 :element-type '(unsigned-byte 32) :initial-element #x3FFFF))
 (defparameter *mx-root-3d* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-root-comp* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-root-tbl-3d* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -103,6 +105,9 @@
 (defun mx-cb-reset (ch)
   (declare (type (unsigned-byte 32) ch))
   (dotimes (i 90) (setf (aref *mx-cb-addr* (+ (* ch 90) i)) 0 (aref *mx-cb-size* (+ (* ch 90) i)) 0))
+  (dotimes (s +mx-cb-groups+)
+    (setf (aref *mx-cb-stage-dirty* (+ (* ch +mx-cb-groups+) s)) #x3FFFF))
+  (setf (aref *mx-3d-dirty* ch) (logior (aref *mx-3d-dirty* ch) #x40))
   (mx-root-reset ch)
   (mx-bump-cb-bind-gen)
   nil)
@@ -127,7 +132,12 @@
         (when (or (/= (aref *mx-cb-addr* idx) new-a)
                   (/= (aref *mx-cb-size* idx) new-s))
           (setf (aref *mx-cb-addr* idx) new-a
-                (aref *mx-cb-size* idx) new-s)
+                (aref *mx-cb-size* idx) new-s
+                (aref *mx-3d-dirty* ch) (logior (aref *mx-3d-dirty* ch) #x40))
+          (let ((sd-idx (+ (* ch +mx-cb-groups+) s)))
+            (declare (type (unsigned-byte 32) sd-idx))
+            (setf (aref *mx-cb-stage-dirty* sd-idx)
+                  (logior (aref *mx-cb-stage-dirty* sd-idx) (ash 1 k))))
           (mx-bump-cb-bind-gen)))))
   nil)
 
@@ -155,4 +165,36 @@
           (gs constant-buffer i size) (aref *mx-cb-size* (+ (* ch 90) i))
           (gs constant-buffer i buffer) 0
           (gs constant-buffer i offset) 0))
+  nil)
+
+(defun mx-derive-constants-dirty (ch gfx full-p)
+  "Derive only dirty constant-buffer slots of channel CH into GFX (or all 90 slots when FULL-P), clearing per-stage dirty masks."
+  (declare (type (unsigned-byte 32) ch) (type gfx gfx))
+  (let ((sd-base (* ch +mx-cb-groups+)))
+    (declare (type (unsigned-byte 32) sd-base))
+    (if full-p
+        (progn
+          (mx-derive-constants ch gfx)
+          (dotimes (s +mx-cb-groups+)
+            (setf (aref *mx-cb-stage-dirty* (+ sd-base s)) 0)))
+        (let ((ch-base (* ch 90)))
+          (declare (type (unsigned-byte 32) ch-base))
+          (dotimes (s +mx-cb-groups+)
+            (let ((m (logand (aref *mx-cb-stage-dirty* (+ sd-base s)) #x3FFFF)))
+              (declare (type (unsigned-byte 32) m))
+              (when (/= m 0)
+                (setf (aref *mx-cb-stage-dirty* (+ sd-base s)) 0)
+                (let ((s-base (* s +mx-cb-slots+)))
+                  (declare (type (unsigned-byte 32) s-base))
+                  (loop while (/= m 0) do
+                    (let* ((lsb (logand m (- 0 m)))
+                           (k (- (integer-length lsb) 1))
+                           (slot (+ s-base k))
+                           (idx (+ ch-base slot)))
+                      (declare (type (unsigned-byte 32) lsb k slot idx))
+                      (setf (gs constant-buffer slot address) (aref *mx-cb-addr* idx)
+                            (gs constant-buffer slot size) (aref *mx-cb-size* idx)
+                            (gs constant-buffer slot buffer) 0
+                            (gs constant-buffer slot offset) 0)
+                      (setq m (logand m (- m 1))))))))))))
   nil)

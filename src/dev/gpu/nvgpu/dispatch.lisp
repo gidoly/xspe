@@ -50,11 +50,11 @@
                      (when (= mm bindless-m) (mx-bump-tex-pool-gen)))
                    (let ((bits (aref *mx-3d-dirty-lut* mm)))
                      (declare (type (unsigned-byte 16) bits))
-                     (when (and (/= bits 0) (or (= bits #x40) changed))
+                     (when (and (/= bits 0) changed)
                        (setq dirty-acc (logior dirty-acc bits))
-                       (when changed
-                         (when (/= (logand bits #x080) 0) (mx-bump-prog-gen))
-                         (when (/= (logand bits #x001) 0) (mx-bump-rt-gen)))))))
+                       (when (/= (logand bits #x080) 0) (mx-bump-prog-gen))
+                       (when (/= (logand bits #x001) 0) (mx-bump-rt-gen))
+                       (when (/= (logand bits #x200) 0) (mx-bump-vb-bind-gen))))))
                (progn
                  (setf (aref *mx-3d-dirty* ,ch) dirty-acc)
                  (mx-3d-method ,ch mm v (if (and (= ,i-var last-i) (/= ,ends-header 0)) 1 0))

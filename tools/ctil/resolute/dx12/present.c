@@ -6581,6 +6581,30 @@ void CTIL_N(host_dx12p_texture_slots)(uint32_t srv_slot, uint32_t smp_slot)
 	}
 }
 
+void CTIL_N(host_dx12p_bind_inline_cbvs)(uint32_t count, const uint32_t *slots, const uint32_t *offsets,
+	const uint64_t *direct_gvas)
+{
+	uint32_t i;
+
+	if (!P.open || !P.cl || count == 0u || count > 32u || !slots || !offsets || !direct_gvas)
+		return;
+	CTIL_N(dx12_cmd_lock)();
+	if (!P.recording) {
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
+	if (!CTIL_N(dx12_cmd_has_graphics_rs_locked)((uint64_t)(uintptr_t)P.cl)) {
+		CTIL_N(dx12_cmd_note_rs_drop_locked)("host_dx12p_bind_inline_cbvs", (uint64_t)(uintptr_t)P.cl);
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
+	for (i = 0u; i < count; i++) {
+		uint64_t va = direct_gvas[i] ? direct_gvas[i] : (P.upload_gpu_va + (uint64_t)offsets[i]);
+		ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(P.cl, slots[i], va);
+	}
+	CTIL_N(dx12_cmd_unlock)();
+}
+
 void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint32_t count, const uint64_t *gpu_vas,
 	const uint32_t *sizes)
 {

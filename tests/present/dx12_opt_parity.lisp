@@ -2564,6 +2564,71 @@
               (symbol-function 'host-dx12p-cs-cb-size) orig-cb-sz
               (symbol-function 'present-guest-put) orig-gp)))
 
+    ;; (37) Batched inline CBVs (host-dx12p-bind-inline-cbvs): single call for 4 CBVs, 0 calls on
+    ;;      repeat (4 cache skips), and single call for mixed upload-ring + direct-GVA draw.
+    (let ((orig-batch (symbol-function 'host-dx12p-bind-inline-cbvs))
+          (orig-stage-gpu (symbol-function 'present-dx12-stage-cb-gpu))
+          (g (make-gfx))
+          (batch-log nil))
+      (unwind-protect
+           (progn
+             (present-frame p)
+             (present-cbuf-invalidate)
+             (present-cbuf-reset-bound)
+             (setf (pcb-bind-skipped *present-cbufcache*) 0
+                   (gfx-ref g constant-buffer 0 address) #x720000
+                   (gfx-ref g constant-buffer 0 size) 256
+                   (gfx-ref g constant-buffer 1 address) #x721000
+                   (gfx-ref g constant-buffer 1 size) 256
+                   (gfx-ref g constant-buffer 2 address) #x722000
+                   (gfx-ref g constant-buffer 2 size) 256
+                   (gfx-ref g constant-buffer 3 address) #x723000
+                   (gfx-ref g constant-buffer 3 size) 256
+                   (symbol-function 'host-dx12p-bind-inline-cbvs)
+                   (lambda (cnt slots offs gvas)
+                     (let ((items nil))
+                       (dotimes (i cnt)
+                         (push (list (aref slots i) (aref offs i) (aref gvas i)) items))
+                       (push (list cnt (nreverse items)) batch-log))
+                     nil))
+             ;; Draw 1: 4 inline CBVs -> 1 batched call with count=4
+             (unless (= (present-bind-constants p g 0 15 #xF 0) 1)
+               (error "dx12_opt_parity: (37a) batched 4-CBV bind failed"))
+             (unless (and (= (length batch-log) 1) (= (first (first batch-log)) 4))
+               (error "dx12_opt_parity: (37b) expected 1 batch call of 4, got ~S" batch-log))
+             ;; Draw 2: identical 4 inline CBVs -> 0 batch calls, 4 cache skips
+             (setf (pr-draws p) (+ (pr-draws p) 1))
+             (let ((sk0 (pcb-bind-skipped *present-cbufcache*)))
+               (unless (= (present-bind-constants p g 0 15 #xF 0) 1)
+                 (error "dx12_opt_parity: (37c) repeat 4-CBV bind failed"))
+               (unless (and (= (length batch-log) 1)
+                            (= (- (pcb-bind-skipped *present-cbufcache*) sk0) 4))
+                 (error "dx12_opt_parity: (37d) repeat 4-CBV expected 0 calls & 4 skips, got log=~D skips=~D"
+                        (length batch-log) (- (pcb-bind-skipped *present-cbufcache*) sk0))))
+             ;; Draw 3: slot 1 changes upload offset + slot 2 uses direct GPU VA (mixed upload+direct) -> 1 batch of 2
+             (setf (pr-draws p) (+ (pr-draws p) 1)
+                   (gfx-ref g constant-buffer 1 address) #x724000
+                   (gfx-ref g constant-buffer 1 size) 256)
+             (gfx-win-wb-reset)
+             (gfx-win-wb-record #x722000 256 0)
+             (setf (symbol-function 'present-dx12-stage-cb-gpu)
+                   (lambda (pr addr sz pad allow-direct)
+                     (declare (ignore pr sz pad allow-direct))
+                     (if (= addr #x722000) #xDEAD0000 0)))
+             (unless (= (present-bind-constants p g 0 15 #xF 0) 1)
+               (error "dx12_opt_parity: (37e) mixed upload+direct bind failed"))
+             (let* ((last-call (first batch-log))
+                    (cnt (first last-call))
+                    (items (second last-call)))
+               (unless (and (= (length batch-log) 2)
+                            (= cnt 2)
+                            (= (first (first items)) 1) (= (third (first items)) 0)
+                            (= (first (second items)) 2) (= (third (second items)) #xDEAD0000))
+                 (error "dx12_opt_parity: (37f) mixed batch mismatch got=~S" last-call)))
+             (gfx-win-wb-reset))
+        (setf (symbol-function 'host-dx12p-bind-inline-cbvs) orig-batch
+              (symbol-function 'present-dx12-stage-cb-gpu) orig-stage-gpu)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

@@ -217,7 +217,7 @@
     #:rtc-depth-p #:rtc-dirty #:rtc-write-gen #:rtc-next
     #:rtc-use #:rtc-use-stamp #:rtc-evicted #:rtc-evicted-dirty
     #:rtcache-clear-slot #:rtcache-reset #:rtcache-slot-of #:rtcache-at #:rtcache-dims
-    #:rtcache-host-fmt #:rtcache-write-gen #:rtcache-epoch #:rtcache-dirty-p #:rtcache-occupied-p #:rtcache-mark-dirty #:rtcache-finish-writeback #:rtcache-overlaps-p
+    #:rtcache-host-fmt #:rtcache-write-gen #:rtcache-epoch #:rtcache-dirty-p #:rtcache-dirty-set-gen #:rtcache-occupied-p #:rtcache-mark-dirty #:rtcache-finish-writeback #:rtcache-overlaps-p
     #:rtcache-touch-slot #:rtcache-touch #:rtcache-oldest-of
     #:rtcache-active-clear #:rtcache-active-set #:rtcache-active-p
     #:rtcache-find-match #:rtcache-pick-slot #:rtcache-record #:rtcache-attached-p
@@ -304,7 +304,7 @@
     #:host-dx12p-query-mark #:host-dx12p-query-mark-read #:host-dx12p-query-marks-reset
     #:host-dx12p-query-copy-mark #:host-dx12p-qpred-dispatch
     #:host-dx12p-srv-make #:host-dx12p-srv-free #:host-dx12p-sampler-make #:host-dx12p-sampler-free
-    #:host-dx12p-texture-slots #:host-dx12p-bind-cbv-table #:host-dx12p-bind-textures #:host-dx12p-sign-dxil #:host-dx12p-shader-make #:host-dx12p-shader-free
+    #:host-dx12p-texture-slots #:host-dx12p-bind-inline-cbvs #:host-dx12p-bind-cbv-table #:host-dx12p-bind-textures #:host-dx12p-sign-dxil #:host-dx12p-shader-make #:host-dx12p-shader-free
     #:host-dx12p-upload-buffer #:host-dx12p-upload-gpu-va #:host-dx12p-upload-size
     #:host-dx12p-ssbo-size #:host-dx12p-cs-cb-size #:host-dx12p-writeback-size #:host-dx12p-tex-stage-slot-size
     #:host-dx12p-in-flight #:host-dx12p-recording #:host-dx12p-slot #:host-dx12p-cmd #:host-dx12p-cmd-gen

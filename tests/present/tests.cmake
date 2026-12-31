@@ -1227,6 +1227,9 @@ xspe_eval_test(present_dx12_refusal ${XSPE_CORE} ${present_t}/texrefmt.lisp ${PR
 xspe_eval_test(present_dx12_null_unit ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/dx12null.lisp)
 # DX12 staged-buffer cache, cbuf dedup/continuation/elision, and dynamic-state dirty bitmask parity
 xspe_eval_test(present_dx12_opt_parity ${XSPE_CORE} ${present_t}/mtlvfmt.lisp ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/dx12_opt_parity.lisp)
+# Shared Maxwell draw-prep dirty-bit fast path, rtcache-dirty-set-gen, gfx-sync-draw-inputs, gfx-copy-draw-state-dirty
+add_test(NAME present_draw_prep_dirty
+    COMMAND $<TARGET_FILE:ctil> --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/rtcache.lisp ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B} ${present_t}/draw_prep_dirty.lisp)
 # DX12 persistent VB/IB buffer cache, kept-end gating, and pr-cmd/pr-uploads promotion guards (#6098)
 xspe_eval_test(present_dx12_pbuf_vb_ib ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/dx12_pbuf_vb_ib.lisp)
 # DX12 optional dynamic-state ops (CommandList1/8/9), PSO-key masking, and DX12_OFF fallback
