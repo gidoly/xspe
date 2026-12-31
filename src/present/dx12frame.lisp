@@ -1877,7 +1877,6 @@
             (cond
               ((and (= xfm 0) (not misaligned))
                (setf (aref (gfx-vertex-attribute-format g) i) dxf
-                     (aref *dx12-vfmt-cache-dxf* i) dxf
                      attr-mask (logior attr-mask (ash 1 i))
                      vb-mask (logior vb-mask (ash 1 slot))))
               ((or (= xfm 1) misaligned)
@@ -1933,6 +1932,14 @@
                     (gfx-ref g vertex-binding b stride) aligned)
               (setq vb-mask (logand vb-mask (lognot (ash 1 b)))))))))
     (when (and (/= fg 0) (= *dx12-vrepack-count* 0) (= *dx12-vpad-mask* 0))
+      (let ((am attr-mask))
+        (declare (type u32 am))
+        (loop while (/= am 0) do
+          (let* ((lsb (logand am (wrap 32 (- 0 am))))
+                 (i (- (integer-length lsb) 1)))
+            (declare (type u32 lsb i))
+            (setq am (logand am (- am 1)))
+            (setf (aref *dx12-vfmt-cache-dxf* i) (aref (gfx-vertex-attribute-format g) i)))))
       (setq *dx12-vfmt-cache-gen* fg
             *dx12-vfmt-cache-vb-mask* vb-mask
             *dx12-vfmt-cache-attr-mask* attr-mask))

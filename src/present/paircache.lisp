@@ -314,13 +314,15 @@
         (declare (type u64 sto-writes))
         (setq ok (if (= sto-writes 0)
                      0
-                     (prog1
-                         (vk-emit-descriptor-set *present-arena* (pr-cb p) (pr-layout p) (pr-device p)
-                                                 (host-vkp-frag-sto-pool) (host-vkp-frag-sto-set-layout)
-                                                 (+ (logcount sm) (if (= color-view 0) 0 1)) sto-writes 3)
+                     (let ((em (vk-emit-descriptor-set *present-arena* (pr-cb p) (pr-layout p) (pr-device p)
+                                                       (host-vkp-frag-sto-pool) (host-vkp-frag-sto-set-layout)
+                                                       (+ (logcount sm) (if (= color-view 0) 0 1)) sto-writes 3)))
+                       (declare (type u32 em))
                        (present-vkcache-invalidate-binds)
-                       (setq *present-frag-sto-bound-cb* (pr-cb p)
-                             *present-frag-sto-bound-mask* sm)))))
+                       (when (/= em 0)
+                         (setq *present-frag-sto-bound-cb* (pr-cb p)
+                               *present-frag-sto-bound-mask* sm))
+                       em))))
       (vka-reset *present-arena*))
     ok))
 
