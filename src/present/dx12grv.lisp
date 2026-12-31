@@ -1292,6 +1292,7 @@
                                                 src-off src-pitch aux-off aux-pitch
                                                 dst-off dst-bytes gx gy)))
               (declare (type u32 ok))
+              (present-sync-c-flush p)
               (setf (pr-pipeline p) 0
                     (pr-dyn-rt-valid p) 0)
               (present-invalidate-dyn-state p)

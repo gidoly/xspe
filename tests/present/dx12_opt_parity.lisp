@@ -2442,7 +2442,33 @@
              ;; present-end-cmd must read C's actual slot rather than blindly incrementing
              (setq *present-dx12-slot* 1 *present-dx12-cmd* 0)
              (present-end-cmd p)
-             (check "36d present-end-cmd mirrors C slot when C did not advance" (pr-slot p) 1))
+             (check "36d present-end-cmd mirrors C slot when C did not advance" (pr-slot p) 1)
+             ;; 36e: DX12P_IN_FLIGHT = 1 — slot wraps 0 -> 0 and cmd reuses #x9001; cmd_gen alone triggers sync
+             (let ((orig-inf (symbol-function 'host-dx12p-in-flight)))
+               (unwind-protect
+                    (progn
+                      (setf (symbol-function 'host-dx12p-in-flight) (lambda () 1))
+                      (setq *present-dx12-slot* 0 *present-dx12-cmd* 0)
+                      (setf (pr-slot p) 0 (pr-cmd p) 0)
+                      (present-frame p)
+                      (let ((g0 (pr-cmd-gen p)))
+                        (setq rs-binds nil)
+                        (setf (pr-upload p) 4096 (pr-pipeline p) #xD00D (pr-kept-valid p) 1)
+                        (setf (symbol-function 'host-dx12p-read-image-rect)
+                              (lambda (img x y w h off tb asp)
+                                (declare (ignore img x y w h off tb asp))
+                                ;; Same slot 0, same cmd #x9001, only cmd_gen advances (submit + reopen)
+                                (setq *present-dx12-slot* 0
+                                      *present-dx12-cmd* #x9001
+                                      *present-dx12-cmd-gen* (+ *present-dx12-cmd-gen* 2))
+                                0))
+                        (present-read-rect-enqueue p 1 0 0 4 4 0 4 0)
+                        (check "36e in-flight=1 C-flush syncs pr-cmd-gen" (pr-cmd-gen p) (+ g0 2))
+                        (check "36e in-flight=1 C-flush resets upload to 0" (pr-upload p) 0)
+                        (check "36e in-flight=1 C-flush clears pipeline" (pr-pipeline p) 0)
+                        (check "36e in-flight=1 C-flush clears kept-valid" (pr-kept-valid p) 0)
+                        (check "36e in-flight=1 C-flush rebinds root sig" (caar rs-binds) #x9001)))
+                 (setf (symbol-function 'host-dx12p-in-flight) orig-inf))))
         (setf (symbol-function 'host-dx12p-read-image-rect) orig-read-rect
               (symbol-function 'host-dx12p-read-ssbo-at) orig-read-ssbo-at
               (symbol-function 'host-dx12-cmd-set-graphics-root-signature) orig-set-rs)))

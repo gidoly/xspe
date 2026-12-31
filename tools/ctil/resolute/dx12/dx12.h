@@ -869,6 +869,7 @@ uint32_t CTIL_N(host_dx12p_in_flight)(void);
 uint32_t CTIL_N(host_dx12p_recording)(void);
 uint32_t CTIL_N(host_dx12p_slot)(void);
 uint64_t CTIL_N(host_dx12p_cmd)(void);
+uint64_t CTIL_N(host_dx12p_cmd_gen)(void);
 void CTIL_N(host_dx12p_put8)(uint32_t offset, uint32_t value);
 void CTIL_N(host_dx12p_put16)(uint32_t offset, uint32_t value);
 void CTIL_N(host_dx12p_put32)(uint32_t offset, uint32_t value);

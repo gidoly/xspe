@@ -13,6 +13,9 @@
 (defvar *present-dx12-open* 0)
 (defvar *present-dx12-width* 0)
 (defvar *present-dx12-height* 0)
+(defvar *present-dx12-slot* 0)
+(defvar *present-dx12-cmd* 0)
+(defvar *present-dx12-cmd-gen* 0)
 (defvar *present-dx12-next-img* 1)
 (defvar *present-dx12-next-srv* 513)
 (defvar *present-dx12-next-smp* 1)
@@ -31,6 +34,9 @@
         *present-dx12-open* 0
         *present-dx12-width* 0
         *present-dx12-height* 0
+        *present-dx12-slot* 0
+        *present-dx12-cmd* 0
+        *present-dx12-cmd-gen* 0
         *present-dx12-next-img* 1
         *present-dx12-next-srv* 513
         *present-dx12-next-smp* 1
@@ -57,12 +63,15 @@
       (progn
         (setq *present-dx12-open* 1
               *present-dx12-width* width
-              *present-dx12-height* height)
+              *present-dx12-height* height
+              *present-dx12-slot* 0
+              *present-dx12-cmd* 0
+              *present-dx12-cmd-gen* 0)
         0)))
 
 (defhost host-dx12p-close () nil
   (dx12p-trace "close")
-  (setq *present-dx12-open* 0 *present-dx12-slot* 0 *present-dx12-cmd* 0)
+  (setq *present-dx12-open* 0 *present-dx12-slot* 0 *present-dx12-cmd* 0 *present-dx12-cmd-gen* 0)
   nil)
 
 (defhost host-dx12p-device () u64 #x1001)
@@ -547,11 +556,10 @@
 (defhost host-dx12p-cs-cb-size () u32 (ash (host-dx12p-ssbo-size) -5))
 (defhost host-dx12p-writeback-size () u32 (ash (host-dx12p-ssbo-size) -2))
 (defhost host-dx12p-tex-stage-slot-size () u32 (floor (host-dx12p-upload-size) (host-dx12p-in-flight)))
-(defvar *present-dx12-slot* 0)
-(defvar *present-dx12-cmd* 0)
 (defhost host-dx12p-recording () u32 (if (/= *present-dx12-cmd* 0) 1 0))
 (defhost host-dx12p-slot () u32 *present-dx12-slot*)
 (defhost host-dx12p-cmd () u64 *present-dx12-cmd*)
+(defhost host-dx12p-cmd-gen () u64 *present-dx12-cmd-gen*)
 
 (defhost host-dx12p-put8 ((offset u32) (value u32)) nil
   (when (< offset (length *present-dx12-upload*))
@@ -636,7 +644,8 @@
 
 (defhost host-dx12p-frame-begin () u64
   (dx12p-trace "frame-begin")
-  (setq *present-dx12-cmd* #x9001)
+  (setq *present-dx12-cmd* #x9001
+        *present-dx12-cmd-gen* (+ *present-dx12-cmd-gen* 1))
   #x9001)
 
 (defhost host-dx12p-frame-prepare ((image u32)) s32
@@ -646,7 +655,8 @@
 (defhost host-dx12p-frame-submit ((image u32)) s32
   (dx12p-trace "frame-submit" image)
   (setq *present-dx12-cmd* 0
-        *present-dx12-slot* (mod (+ *present-dx12-slot* 1) (max 1 (host-dx12p-in-flight))))
+        *present-dx12-slot* (mod (+ *present-dx12-slot* 1) (max 1 (host-dx12p-in-flight)))
+        *present-dx12-cmd-gen* (+ *present-dx12-cmd-gen* 1))
   0)
 
 (defhost host-dx12p-set-flip-v ((flip u32)) nil
@@ -693,7 +703,8 @@
   (dx12p-trace "flush")
   (when (/= *present-dx12-cmd* 0)
     (setq *present-dx12-cmd* 0
-          *present-dx12-slot* (mod (+ *present-dx12-slot* 1) (max 1 (host-dx12p-in-flight)))))
+          *present-dx12-slot* (mod (+ *present-dx12-slot* 1) (max 1 (host-dx12p-in-flight)))
+          *present-dx12-cmd-gen* (+ *present-dx12-cmd-gen* 1)))
   nil)
 
 (defhost host-dx12p-read-image-rect ((image u32) (x u32) (y u32) (width u32) (height u32)

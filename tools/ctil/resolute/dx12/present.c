@@ -202,6 +202,7 @@ static struct {
 	uint32_t slot;
 	uint32_t last_submit_slot;
 	int recording;
+	uint64_t cmd_gen;
 	D3D12_RESOURCE_BARRIER pending_barriers[DX12P_BARRIER_BATCH_MAX];
 	uint32_t pending_barrier_n;
 	/* Descriptor heaps */
@@ -1046,6 +1047,7 @@ static uint64_t dx12_submit_closed_cl(uint32_t s, int sync_direct)
 	if (P.wb_pending && P.wb_fence_val == 0)
 		P.wb_fence_val = val;
 	P.slot = (s + 1u) % DX12P_IN_FLIGHT;
+	P.cmd_gen++;
 	if (sync_direct) {
 		ID3D12CommandList *lists[1];
 		P.slot_submit_seq[s] = 0;
@@ -7657,6 +7659,7 @@ uint32_t CTIL_N(host_dx12p_in_flight)(void) { return DX12P_IN_FLIGHT; }
 uint32_t CTIL_N(host_dx12p_recording)(void) { return (uint32_t)P.recording; }
 uint32_t CTIL_N(host_dx12p_slot)(void) { return P.open ? P.slot : 0u; }
 uint64_t CTIL_N(host_dx12p_cmd)(void) { return (P.open && P.recording) ? (uint64_t)(uintptr_t)P.cl : 0u; }
+uint64_t CTIL_N(host_dx12p_cmd_gen)(void) { return P.open ? P.cmd_gen : 0u; }
 
 static inline uint8_t *upload_write_ptr(uint32_t offset, uint32_t bytes)
 {
@@ -7900,6 +7903,7 @@ uint64_t CTIL_N(host_dx12p_frame_begin)(void)
 	CTIL_N(dx12_cmd_state_reset)((uint64_t)(uintptr_t)P.cl);
 	P.pending_barrier_n = 0u;
 	P.recording = 1;
+	P.cmd_gen++;
 	cl_val = (uint64_t)(uintptr_t)P.cl;
 	CTIL_N(dx12_cmd_unlock)();
 	CTIL_N(dx12_poll_debug_messages)("frame_begin");
@@ -8892,6 +8896,7 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 					}
 				}
 				P.slot = (s + 1u) % DX12P_IN_FLIGHT;
+				P.cmd_gen++;
 				P.last_shown_img = image;
 				P.read_stale = 0;
 				P.frames++;
@@ -9036,6 +9041,7 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 			P.wb_fence_val = val;
 		P.sc_buf_fence[bb] = val;
 		P.slot = (s + 1u) % DX12P_IN_FLIGHT;
+		P.cmd_gen++;
 		P.pending_present_mode = 1;
 		CTIL_N(dx12_cmd_unlock)();
 		return async_submit_err(&P.submit_q) ? -1 : 0;
@@ -9075,6 +9081,7 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 			if (P.wb_pending && P.wb_fence_val == 0)
 				P.wb_fence_val = val;
 			P.slot = (s + 1u) % DX12P_IN_FLIGHT;
+			P.cmd_gen++;
 			P.last_shown_img = image;
 			P.read_stale = (src != NULL);
 			P.frames++;
@@ -9136,6 +9143,7 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 	if (P.wb_pending && P.wb_fence_val == 0)
 		P.wb_fence_val = val;
 	P.slot = (s + 1u) % DX12P_IN_FLIGHT;
+	P.cmd_gen++;
 	P.dump_fp = fp;
 	P.dump_total_bytes = total_bytes;
 	P.dump_image = image;

@@ -590,6 +590,7 @@
       (setf (pr-slot p) (logand (host-dx12p-slot) #xFF))
       (present-reset-upload p)
       (setf (pr-cmd p) cmd
+            (pr-cmd-gen p) (host-dx12p-cmd-gen)
             (pr-pipeline p) 0)
       (present-invalidate-dyn-state p)
       (present-cbuf-reset-bound)
@@ -602,6 +603,7 @@
   "Reset current command-list/PSO state and sync the frame-in-flight slot on P from C."
   (declare (type present p))
   (setf (pr-cmd p) 0
+        (pr-cmd-gen p) (host-dx12p-cmd-gen)
         (pr-pipeline p) 0
         (pr-kept-valid p) 0
         (pr-slot p) (logand (host-dx12p-slot) #xFF))
@@ -616,11 +618,13 @@
   "Reconcile Lisp presenter slot/cmd/upload/root-sig state on P after any C call that may flush internally."
   (declare (type present p))
   (let ((cslot (logand (host-dx12p-slot) #xFF))
-        (ccmd (host-dx12p-cmd)))
-    (declare (type u8 cslot) (type u64 ccmd))
-    (when (or (/= cslot (pr-slot p)) (/= ccmd (pr-cmd p)))
+        (ccmd (host-dx12p-cmd))
+        (cgen (host-dx12p-cmd-gen)))
+    (declare (type u8 cslot) (type u64 ccmd cgen))
+    (when (or (/= cslot (pr-slot p)) (/= ccmd (pr-cmd p)) (/= cgen (pr-cmd-gen p)))
       (setf (pr-slot p) cslot
             (pr-cmd p) ccmd
+            (pr-cmd-gen p) cgen
             (pr-pipeline p) 0
             (pr-kept-valid p) 0)
       (present-reset-upload p)
@@ -6303,10 +6307,19 @@
   "0 on success, -1 if presenter is not open, -2 if dump failed"
   (declare (type string path))
   (if (= (pr-open *present*) 1)
-      (if (= (host-dx12p-dump path) 0) 0 -2)
+      (let ((rc (host-dx12p-dump path)))
+        (declare (type s32 rc))
+        (present-sync-c-flush *present*)
+        (if (= rc 0) 0 -2))
       -1))
 
-(defun present-pixel (x y) (declare (type u32 x y)) (host-dx12p-pixel x y))
+(defun present-pixel (x y)
+  (declare (type u32 x y))
+  (let ((px (host-dx12p-pixel x y)))
+    (declare (type u32 px))
+    (when (= (pr-open *present*) 1)
+      (present-sync-c-flush *present*))
+    px))
 (defun present-debug-errors () (host-dx12p-debug-errors))
 
 (defun present-dx12-dispatch-uav (cs-bytes cs-len w0 w1 out-img)

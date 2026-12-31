@@ -21,6 +21,7 @@
   (cs-pso-count 0 :type u32)
   (cs-pso-next 0 :type u32)
   (cmd 0 :type u64)
+  (cmd-gen 0 :type u64)
   (arena (make-dx12-arena) :type dx12-arena)
   (shader-arena (make-dx12-arena) :type dx12-arena)
   (vs-ptr 0 :type u64)

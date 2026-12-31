@@ -550,7 +550,10 @@
 (defun present-dx12gfx-wb-read (image x y width height offset texel-bytes plane)
   (declare (type u32 image x y width height offset texel-bytes plane))
   (present-pass-targets-invalidate)
-  (host-dx12p-read-image-rect image x y width height offset texel-bytes plane))
+  (let ((rc (host-dx12p-read-image-rect image x y width height offset texel-bytes plane)))
+    (declare (type s32 rc))
+    (present-sync-c-flush *present*)
+    rc))
 
 (defun present-format-why (code use)
   "why Direct3D 12 has no format for guest format CODE for USE"

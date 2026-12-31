@@ -249,5 +249,10 @@ ok 36c read-ssbo-at C-flush syncs pr-cmd
 ok 36c read-ssbo-at C-flush resets upload to slot 1
 ok 36c read-ssbo-at C-flush rebinds root sig
 ok 36d present-end-cmd mirrors C slot when C did not advance
+ok 36e in-flight=1 C-flush syncs pr-cmd-gen
+ok 36e in-flight=1 C-flush resets upload to 0
+ok 36e in-flight=1 C-flush clears pipeline
+ok 36e in-flight=1 C-flush clears kept-valid
+ok 36e in-flight=1 C-flush rebinds root sig
 PASS: dx12_opt_parity
 [exit 0]
