@@ -1,0 +1,1 @@
+rec_discover_jtbl: rel(ldrsw/bhi=3,bhs=1,ldrb=3,ldrh=2) pool(lit+blr+ptrtbl=4) neg=0 cap<=512 reg=ok

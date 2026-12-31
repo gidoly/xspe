@@ -345,6 +345,7 @@
          (fn-b (and p (find-symbol "REC-A64-DISC-BEGIN" p)))
          (fn-s (and p (find-symbol "REC-A64-DISC-SEED" p)))
          (fn-r (and p (find-symbol "REC-A64-DISC-RTTI-SEED" p)))
+         (fn-ro (and p (find-symbol "REC-A64-DISC-ADD-RODATA" p)))
          (fn-c (and p (find-symbol "REC-A64-DISC-SET-CONTENT-ID" p)))
          (fn-p (and p (find-symbol "REC-A64-DISC-PRETRANSLATE" p)))
          (en   (and p (find-symbol "*REC-ENABLED*" p))))
@@ -353,6 +354,15 @@
              0
              (progn
                (,fn-b)
+               ,@(when fn-ro
+                   `((let ((rsize (aref *mod-ro-size* ,m)))
+                       (declare (type u64 rsize))
+                       (when (> rsize 0)
+                         (let* ((rlo (wrap 64 (+ (aref *mod-base* ,m) (aref *mod-ro* ,m))))
+                                (rhi (wrap 64 (+ rlo rsize))))
+                           (declare (type u64 rlo rhi))
+                           (when (< rlo rhi)
+                             (,fn-ro rlo rhi)))))))
                (,fn-s ,tlo ,tlo ,thi)
                (when (and (>= ,entry ,tlo) (< ,entry ,thi) (/= ,entry ,tlo))
                  (,fn-s ,entry ,tlo ,thi))

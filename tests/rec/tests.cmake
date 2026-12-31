@@ -1385,6 +1385,10 @@ xspe_eval_test(rec_devirt_ppc ${XSPE_CORE} ${rec_devirt_ppc_isa} ${XSPE_ISEL_COR
 xspe_lower_run(rec_discover rec_discover NO_ECL ${XSPE_CORE} ${XSPE_A64_EL0} ${rec_devirt_ppc_isa} ${XSPE_ISEL_CORE}
     ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/discover.lisp
     ${CMAKE_CURRENT_LIST_DIR}/discover.lisp)
+# declarative DEFINSN static jump-table & constant-pool code-pointer discovery (A64, lowered to C99)
+xspe_lower_run(rec_discover_jtbl rec_discover_jtbl NO_ECL ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE}
+    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/discover.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/discover_jtbl.lisp)
 xspe_eval_test(rec_ibranch ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE}
     ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/devirt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/devirtimg.lisp ${CMAKE_CURRENT_LIST_DIR}/ibranch.lisp)
