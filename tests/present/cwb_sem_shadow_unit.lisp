@@ -508,7 +508,15 @@
           (mx-gpuown-adaptive-cool-record (ash #x1404 12) #x1000)
           (csu-check "acool-evict-newest-active" (= (mx-gpuown-adaptive-cooldown-p (ash #x1404 12) #x1000) 1))
           (csu-check "acool-evict-oldest-gone" (= (mx-gpuown-acool-find #x401) +mx-gpuown-acool-cap+))
-          (mx-gpuown-adaptive-cool-reset))
+          (mx-gpuown-adaptive-cool-reset)
+
+          ;; 8. NVDEC published flag reset on gmmu-reset and invalidate-ch #xFFFFFFFF.
+          (setq *mx-nvdec-published* 1)
+          (mx-nvdec-invalidate-ch #xFFFFFFFF)
+          (csu-check "nvdec-pub-clear-ch" (= *mx-nvdec-published* 0))
+          (setq *mx-nvdec-published* 1)
+          (gmmu-reset)
+          (csu-check "nvdec-pub-clear-reset" (= *mx-nvdec-published* 0)))
       (setf (symbol-function 'mx-gpuown-guard-span) orig-guard
             *mx-gpuown-trap-enabled* orig-trap
             *mx-gpuown-cwb-enabled* orig-cwb)))

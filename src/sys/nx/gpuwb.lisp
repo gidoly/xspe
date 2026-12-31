@@ -637,7 +637,11 @@ and unguard all overlapping owners across every host page of SLOT's span, then f
     (setq *mx-gpuown-evict-top* base))
   nil)
 
+(declaim (type (unsigned-byte 8) *mx-nvdec-published*))
+(defparameter *mx-nvdec-published* 0)
+
 (defun mx-gpuown-on-gmmu-reset ()
+  (setq *mx-nvdec-published* 0)
   (mx-gpuown-release-all)
   (when (/= (present:present-wpg-tracked-p) 0)
     (present:present-wpg-mark-all))
@@ -4471,7 +4475,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
 (defun mx-nvdec-invalidate-gva (gva bytes)
   "Invalidate any GPU-staged NVDEC NV12 slot whose 39-bit guest PA/WMEM span overlaps GPU VA range [GVA, GVA + BYTES)."
   (declare (type (unsigned-byte 64) gva bytes))
-  (when (or (= bytes 0) (>= gva +gmmu-va-limit+))
+  (when (or (= *mx-nvdec-published* 0) (= bytes 0) (>= gva +gmmu-va-limit+))
     (return-from mx-nvdec-invalidate-gva nil))
   (let ((va gva) (rem bytes))
     (declare (type (unsigned-byte 64) va rem))
@@ -4523,12 +4527,18 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
       (return-from mx-nvdec-publish 0))
     (when (and (/= bh 255) (mx-model-case (:ga10f t) (t nil)))
       (return-from mx-nvdec-publish 0))
-    (present:present-nvdec-publish p (ldb (byte 39 0) luma-ea) luma-lim
-                                   (ldb (byte 39 0) chroma-ea) chroma-lim
-                                   y-pitch uv-pitch bh ch)))
+    (let ((slot (present:present-nvdec-publish p (ldb (byte 39 0) luma-ea) luma-lim
+                                               (ldb (byte 39 0) chroma-ea) chroma-lim
+                                               y-pitch uv-pitch bh ch)))
+      (declare (type (unsigned-byte 32) slot))
+      (when (/= slot 0)
+        (setq *mx-nvdec-published* 1))
+      slot)))
 
 (defun mx-nvdec-invalidate-ch (ch)
   "Invalidate cached GPU-resident NVDEC frames belonging to channel CH."
   (declare (type (unsigned-byte 32) ch))
+  (when (= ch #xFFFFFFFF)
+    (setq *mx-nvdec-published* 0))
   (present:present-nvdec-invalidate-ch ch)
   nil)

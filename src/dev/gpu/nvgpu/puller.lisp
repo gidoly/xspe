@@ -180,7 +180,9 @@
          (type (simple-array (unsigned-byte 32) (64)) *mx-sem-shadow-val*)
          (type (simple-array (unsigned-byte 8) (64)) *mx-sem-shadow-bytes*)
          (type (unsigned-byte 32) *mx-sem-shadow-next* *mx-sem-shadow-live*)
-         (type (unsigned-byte 64) *mx-sem-shadow-hits*))
+         (type (unsigned-byte 64) *mx-sem-shadow-hits*
+               *mx-sem-shadow-gva-lo* *mx-sem-shadow-gva-hi*
+               *mx-sem-shadow-pa-lo* *mx-sem-shadow-pa-hi*))
 (defparameter *mx-sem-shadow-gva*    (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-sem-shadow-pa*     (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-sem-shadow-wclock* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -189,6 +191,10 @@
 (defparameter *mx-sem-shadow-next*   0)
 (defparameter *mx-sem-shadow-live*   0)
 (defparameter *mx-sem-shadow-hits*   0)
+(defparameter *mx-sem-shadow-gva-lo* #xFFFFFFFFFFFFFFFF)
+(defparameter *mx-sem-shadow-gva-hi* 0)
+(defparameter *mx-sem-shadow-pa-lo*  #xFFFFFFFFFFFFFFFF)
+(defparameter *mx-sem-shadow-pa-hi*  0)
 
 (defun mx-sem-shadow-reset ()
   "Clear the Maxwell GPU-to-GPU semaphore shadow table."
@@ -200,57 +206,76 @@
           (aref *mx-sem-shadow-bytes* i) 0))
   (setq *mx-sem-shadow-next* 0
         *mx-sem-shadow-live* 0
-        *mx-sem-shadow-hits* 0)
+        *mx-sem-shadow-hits* 0
+        *mx-sem-shadow-gva-lo* #xFFFFFFFFFFFFFFFF
+        *mx-sem-shadow-gva-hi* 0
+        *mx-sem-shadow-pa-lo*  #xFFFFFFFFFFFFFFFF
+        *mx-sem-shadow-pa-hi*  0)
   nil)
 
 (defun mx-sem-shadow-invalidate-pa-range (pa bytes)
   "Invalidate any GPU semaphore shadow entry overlapping wide PA span [PA, PA + BYTES)."
   (declare (type (unsigned-byte 64) pa bytes))
   (when (and (> *mx-sem-shadow-live* 0) (> pa 0) (> bytes 0))
-    (dotimes (i +mx-sem-shadow-cap+)
-      (let ((sp (aref *mx-sem-shadow-pa* i)))
-        (declare (type (unsigned-byte 64) sp))
-        (when (/= sp 0)
-          (let ((sb (the (unsigned-byte 64) (aref *mx-sem-shadow-bytes* i))))
-            (declare (type (unsigned-byte 64) sb))
-            (when (if (>= pa sp) (< (- pa sp) sb) (< (- sp pa) bytes))
-              (setf (aref *mx-sem-shadow-gva* i) 0
-                    (aref *mx-sem-shadow-pa* i) 0
-                    (aref *mx-sem-shadow-bytes* i) 0)
-              (when (> *mx-sem-shadow-live* 0)
-                (setq *mx-sem-shadow-live* (- *mx-sem-shadow-live* 1)))))))))
+    (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF pa)) #xFFFFFFFFFFFFFFFF (+ pa bytes))))
+      (declare (type (unsigned-byte 64) end))
+      (when (and (< pa *mx-sem-shadow-pa-hi*) (> end *mx-sem-shadow-pa-lo*))
+        (dotimes (i +mx-sem-shadow-cap+)
+          (let ((sp (aref *mx-sem-shadow-pa* i)))
+            (declare (type (unsigned-byte 64) sp))
+            (when (/= sp 0)
+              (let ((sb (the (unsigned-byte 64) (aref *mx-sem-shadow-bytes* i))))
+                (declare (type (unsigned-byte 64) sb))
+                (when (if (>= pa sp) (< (- pa sp) sb) (< (- sp pa) bytes))
+                  (setf (aref *mx-sem-shadow-gva* i) 0
+                        (aref *mx-sem-shadow-pa* i) 0
+                        (aref *mx-sem-shadow-bytes* i) 0)
+                  (when (> *mx-sem-shadow-live* 0)
+                    (setq *mx-sem-shadow-live* (- *mx-sem-shadow-live* 1))))))))
+        (when (= *mx-sem-shadow-live* 0)
+          (setq *mx-sem-shadow-gva-lo* #xFFFFFFFFFFFFFFFF
+                *mx-sem-shadow-gva-hi* 0
+                *mx-sem-shadow-pa-lo*  #xFFFFFFFFFFFFFFFF
+                *mx-sem-shadow-pa-hi*  0)))))
   nil)
 
 (defun mx-sem-shadow-invalidate-range (gva bytes)
   "Invalidate any GPU semaphore shadow entry overlapping GPU VA span [GVA, GVA + BYTES) or its PA aliases."
   (declare (type (unsigned-byte 64) gva bytes))
   (when (and (> *mx-sem-shadow-live* 0) (> bytes 0))
-    (dotimes (i +mx-sem-shadow-cap+)
-      (let ((sg (aref *mx-sem-shadow-gva* i)))
-        (declare (type (unsigned-byte 64) sg))
-        (when (/= sg 0)
-          (let ((sb (the (unsigned-byte 64) (aref *mx-sem-shadow-bytes* i))))
-            (declare (type (unsigned-byte 64) sb))
-            (when (if (>= gva sg) (< (- gva sg) sb) (< (- sg gva) bytes))
-              (setf (aref *mx-sem-shadow-gva* i) 0
-                    (aref *mx-sem-shadow-pa* i) 0
-                    (aref *mx-sem-shadow-bytes* i) 0)
-              (when (> *mx-sem-shadow-live* 0)
-                (setq *mx-sem-shadow-live* (- *mx-sem-shadow-live* 1))))))))
-    (when (and (> *mx-sem-shadow-live* 0) (> gva 0))
-      (let ((cur gva)
-            (end (if (> bytes (- #xFFFFFFFFFFFFFFFF gva)) #xFFFFFFFFFFFFFFFF (+ gva bytes))))
-        (declare (type (unsigned-byte 64) cur end))
-        (loop while (and (< cur end) (> *mx-sem-shadow-live* 0)) do
-          (let* ((rem (- end cur))
-                 (run (gmmu-translate-run cur rem))
-                 (rpa (ldb (byte 39 0) run))
-                 (rlen (ldb (byte 64 64) run))
-                 (step (if (> rlen 0) (min rlen rem) (min (- #x1000 (logand cur #xFFF)) rem))))
-            (declare (type (unsigned-byte 64) rem rpa rlen step) (type (unsigned-byte 128) run))
-            (when (> rpa 0)
-              (mx-sem-shadow-invalidate-pa-range rpa step))
-            (setq cur (wrap 64 (+ cur step))))))))
+    (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF gva)) #xFFFFFFFFFFFFFFFF (+ gva bytes))))
+      (declare (type (unsigned-byte 64) end))
+      (when (and (< gva *mx-sem-shadow-gva-hi*) (> end *mx-sem-shadow-gva-lo*))
+        (dotimes (i +mx-sem-shadow-cap+)
+          (let ((sg (aref *mx-sem-shadow-gva* i)))
+            (declare (type (unsigned-byte 64) sg))
+            (when (/= sg 0)
+              (let ((sb (the (unsigned-byte 64) (aref *mx-sem-shadow-bytes* i))))
+                (declare (type (unsigned-byte 64) sb))
+                (when (if (>= gva sg) (< (- gva sg) sb) (< (- sg gva) bytes))
+                  (setf (aref *mx-sem-shadow-gva* i) 0
+                        (aref *mx-sem-shadow-pa* i) 0
+                        (aref *mx-sem-shadow-bytes* i) 0)
+                  (when (> *mx-sem-shadow-live* 0)
+                    (setq *mx-sem-shadow-live* (- *mx-sem-shadow-live* 1))))))))
+        (when (= *mx-sem-shadow-live* 0)
+          (setq *mx-sem-shadow-gva-lo* #xFFFFFFFFFFFFFFFF
+                *mx-sem-shadow-gva-hi* 0
+                *mx-sem-shadow-pa-lo*  #xFFFFFFFFFFFFFFFF
+                *mx-sem-shadow-pa-hi*  0)))
+      (when (and (> *mx-sem-shadow-live* 0) (> gva 0))
+        (let ((cur gva))
+          (declare (type (unsigned-byte 64) cur))
+          (loop while (and (< cur end) (> *mx-sem-shadow-live* 0)) do
+            (let* ((rem (- end cur))
+                   (run (gmmu-translate-run cur rem))
+                   (rpa (ldb (byte 39 0) run))
+                   (rlen (ldb (byte 64 64) run))
+                   (step (if (> rlen 0) (min rlen rem) (min (- #x1000 (logand cur #xFFF)) rem))))
+              (declare (type (unsigned-byte 64) rem rpa rlen step) (type (unsigned-byte 128) run))
+              (when (> rpa 0)
+                (mx-sem-shadow-invalidate-pa-range rpa step))
+              (setq cur (wrap 64 (+ cur step)))))))))
   nil)
 
 (defun mx-sem-shadow-record (gva val bytes)
@@ -276,14 +301,22 @@
               (aref *mx-sem-shadow-pa* slot) pa
               (aref *mx-sem-shadow-wclock* slot) (core:host-wmem-watch-clock)
               (aref *mx-sem-shadow-val* slot) val
-              (aref *mx-sem-shadow-bytes* slot) span))))
+              (aref *mx-sem-shadow-bytes* slot) span)
+        (let ((gend (if (> span (- #xFFFFFFFFFFFFFFFF gva)) #xFFFFFFFFFFFFFFFF (+ gva span)))
+              (pend (if (> span (- #xFFFFFFFFFFFFFFFF pa)) #xFFFFFFFFFFFFFFFF (+ pa span))))
+          (declare (type (unsigned-byte 64) gend pend))
+          (when (< gva *mx-sem-shadow-gva-lo*) (setq *mx-sem-shadow-gva-lo* gva))
+          (when (> gend *mx-sem-shadow-gva-hi*) (setq *mx-sem-shadow-gva-hi* gend))
+          (when (< pa *mx-sem-shadow-pa-lo*) (setq *mx-sem-shadow-pa-lo* pa))
+          (when (> pend *mx-sem-shadow-pa-hi*) (setq *mx-sem-shadow-pa-hi* pend))))))
   nil)
 
 (defun mx-sem-shadow-met-p (gva val geq)
   "Return T when GVA has a valid, uninvalidated GPU semaphore shadow entry satisfying (= cur val) or
    wrapping GEQ (when GEQ=1), avoiding a CPU readback stall; returns NIL otherwise."
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) val) (type (unsigned-byte 8) geq))
-  (when (or (= *mx-sem-shadow-live* 0) (= gva 0))
+  (when (or (= *mx-sem-shadow-live* 0) (= gva 0)
+            (< gva *mx-sem-shadow-gva-lo*) (>= gva *mx-sem-shadow-gva-hi*))
     (return-from mx-sem-shadow-met-p nil))
   (dotimes (i +mx-sem-shadow-cap+ nil)
     (when (= (aref *mx-sem-shadow-gva* i) gva)
@@ -301,6 +334,11 @@
                 (aref *mx-sem-shadow-bytes* i) 0)
           (when (> *mx-sem-shadow-live* 0)
             (setq *mx-sem-shadow-live* (- *mx-sem-shadow-live* 1)))
+          (when (= *mx-sem-shadow-live* 0)
+            (setq *mx-sem-shadow-gva-lo* #xFFFFFFFFFFFFFFFF
+                  *mx-sem-shadow-gva-hi* 0
+                  *mx-sem-shadow-pa-lo*  #xFFFFFFFFFFFFFFFF
+                  *mx-sem-shadow-pa-hi*  0))
           (return-from mx-sem-shadow-met-p nil))
         (let ((cur (aref *mx-sem-shadow-val* i)))
           (declare (type (unsigned-byte 32) cur))
@@ -452,20 +490,27 @@
 
 ;; the guest's memory that the card alone sees: the pools whose flags say that the CPU has no access, or that it says when
 ;; it has written (src/sys/nx/nvn/pool.lisp adds and removes them as it maps)
-(declaim (type gfx-ranges *mx-resident*))
+(declaim (type gfx-ranges *mx-resident*)
+         (type (unsigned-byte 64) *mx-res-last-base* *mx-res-last-end*))
 (defparameter *mx-resident* (make-gfx-ranges))
+(defparameter *mx-res-last-base* 0)
+(defparameter *mx-res-last-end* 0)
 (declaim (type u8 *mx-res-said*))
 (defparameter *mx-res-said* 0)
 (define-run-variables *mx-res-said*)
 
 (defun mx-gpu-resident-reset ()
   "clear all GPU-resident pool ranges"
+  (setq *mx-res-last-base* 0
+        *mx-res-last-end* 0)
   (gfx-ranges-clear *mx-resident*)
   nil)
 
 (defun mx-gpu-resident-add (gva size)
   "record [GVA, GVA + SIZE) as GPU-resident (CPU_NO_ACCESS or explicit-invalidate CPU_CACHED)"
   (declare (type (unsigned-byte 64) gva size))
+  (setq *mx-res-last-base* 0
+        *mx-res-last-end* 0)
   (when (and (> size 0) (/= (mx-valid-va-p gva) 0))
     (let ((end (wrap 64 (+ gva size))))
       (declare (type (unsigned-byte 64) end))
@@ -477,6 +522,8 @@
 (defun mx-gpu-resident-remove (gva size)
   "remove or trim [GVA, GVA + SIZE) from the GPU-resident range table"
   (declare (type (unsigned-byte 64) gva size))
+  (setq *mx-res-last-base* 0
+        *mx-res-last-end* 0)
   (when (> size 0)
     (let ((end (wrap 64 (+ gva size))))
       (declare (type (unsigned-byte 64) end))
@@ -495,21 +542,32 @@
   (declare (type (unsigned-byte 64) gva bytes))
   (when (or (= bytes 0) (> bytes (- #xFFFFFFFFFFFFFFFF gva)))
     (return-from mx-gpu-resident-span-p 0))
-  (let* ((end (+ gva bytes))
-         (n (grs-n *mx-resident*))
-         (bases (grs-base *mx-resident*))
-         (ends (grs-end *mx-resident*))
-         (lo 0)
-         (hi n))
-    (declare (type (unsigned-byte 64) end)
-             (type (unsigned-byte 32) n lo hi))
-    (loop while (< lo hi) do
-      (let ((mid (ash (+ lo hi) -1)))
-        (declare (type (unsigned-byte 32) mid))
-        (if (> (aref ends mid) gva)
-            (setq hi mid)
-            (setq lo (+ mid 1)))))
-    (if (and (< lo n) (<= (aref bases lo) gva) (<= end (aref ends lo))) 1 0)))
+  (let ((end (+ gva bytes)))
+    (declare (type (unsigned-byte 64) end))
+    (when (and (<= *mx-res-last-base* gva) (<= end *mx-res-last-end*))
+      (return-from mx-gpu-resident-span-p 1))
+    (let ((n (grs-n *mx-resident*)))
+      (declare (type (unsigned-byte 32) n))
+      (when (= n 0)
+        (return-from mx-gpu-resident-span-p 0))
+      (let ((bases (grs-base *mx-resident*))
+            (ends (grs-end *mx-resident*)))
+        (when (or (< gva (aref bases 0)) (> end (aref ends (- n 1))))
+          (return-from mx-gpu-resident-span-p 0))
+        (let ((lo 0) (hi n))
+          (declare (type (unsigned-byte 32) lo hi))
+          (loop while (< lo hi) do
+            (let ((mid (ash (+ lo hi) -1)))
+              (declare (type (unsigned-byte 32) mid))
+              (if (> (aref ends mid) gva)
+                  (setq hi mid)
+                  (setq lo (+ mid 1)))))
+          (if (and (< lo n) (<= (aref bases lo) gva) (<= end (aref ends lo)))
+              (progn
+                (setq *mx-res-last-base* (aref bases lo)
+                      *mx-res-last-end* (aref ends lo))
+                1)
+              0))))))
 
 ;; Active mapped NVN memory pool GPU VA ranges (base + pool size) for indexed indirect IB span resolution.
 (declaim (type gfx-ranges *mx-pool-ranges*))

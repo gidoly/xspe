@@ -17,3 +17,5 @@ tic fmt rgbx8_unorm 4
 tic fmt bgrx8_unorm 12
 tic fmt bgra8_unorm 12
 tic fmt rgbx8_uint 11
+resident span mru ok 1
+bytes hash unit ok 1
