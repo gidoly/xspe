@@ -5,4 +5,4 @@ gamma: 4568 bytes, dxbc 1, hash 9D95E5E9, float 0, approximate nodes 0, result w
 theta: 4808 bytes, dxbc 1, hash 9ADCD332, float 0, approximate nodes 0, result words 4
 mem: 4648 bytes, dxbc 1, hash AFE63ED4, float 0, approximate nodes 0, result words 8
 atomic: 4704 bytes, dxbc 1, hash 7A692473, float 0, approximate nodes 0, result words 8
-float: 10172 bytes, dxbc 1, hash DA8283B7, float 1, approximate nodes 0, result words 32
+float: 10188 bytes, dxbc 1, hash 6C0B514F, float 1, approximate nodes 0, result words 32

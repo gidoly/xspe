@@ -652,11 +652,11 @@
              (declare (type u32 a b c d c1 c2))
              (setf (aref *gd-id* x) (if (/= tcty 0) (isa.dxil:dxil-emit-texture-load-i32 m srv d a c1 c2) (isa.dxil:dxil-emit-texture-load m srv d a c1 c2)))))
         (2 (let* ((a (gd-sample-arg x 0 uf)) (b (gd-sample-arg x 1 uf)) (c (gd-sample-arg x 2 uf)) (d (gd-sample-arg x 3 uf))
-                  (c2 (if (or (= dim 3) (logtest flags 4)) c uf)))
-             (declare (type u32 a b c d c2))
-             (setf (aref *gd-id* x) (cond ((/= tcty 0) (isa.dxil:dxil-emit-texture-gather-i32 m srv smp a b c2 uf lod))
-                                          ((logtest flags 2) (isa.dxil:dxil-emit-texture-gather-cmp m srv smp a b c2 uf lod d))
-                                          (t (isa.dxil:dxil-emit-texture-gather m srv smp a b c2 uf lod))))))
+                  (c2 (if (or (= dim 3) (logtest flags 4)) c uf)) (c3 (if (and (= dim 3) (logtest flags 4)) (isa.dxil:dxil-const-f32 m 0) uf)))
+             (declare (type u32 a b c d c2 c3))
+             (setf (aref *gd-id* x) (cond ((/= tcty 0) (isa.dxil:dxil-emit-texture-gather-i32 m srv smp a b c2 c3 lod))
+                                          ((logtest flags 2) (isa.dxil:dxil-emit-texture-gather-cmp m srv smp a b c2 c3 lod d))
+                                          (t (isa.dxil:dxil-emit-texture-gather m srv smp a b c2 c3 lod))))))
         (otherwise
          (let ((res (isa.dxil:dxil-emit-sample-tex
                      m srv smp what dim lod flags tcty *gd-use-iface* frag nargs uf

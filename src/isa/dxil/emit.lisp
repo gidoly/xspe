@@ -2413,8 +2413,11 @@
                                (g3 (if (= what 4) a6 a7)) (g4 (if (= what 4) a7 a8)) (g5 (if (= what 4) a8 a9)))
                            (declare (type u32 g0 g1 g2 g3 g4 g5))
                            (dxil-emit-sample-grad m srv smp c0 c1 c2 c3 g0
-                                                  (if (> dim 0) g1 uf) (if (> dim 1) g2 uf)
-                                                  g3 (if (> dim 0) g4 uf) (if (> dim 1) g5 uf)))))
+                                                  (if (> dim 0) g1 (if (= use-iface 1) (dxil-const-f32 m 0) uf))
+                                                  (if (> dim 1) g2 uf)
+                                                  g3
+                                                  (if (> dim 0) g4 (if (= use-iface 1) (dxil-const-f32 m 0) uf))
+                                                  (if (> dim 1) g5 uf)))))
                     (t #xFFFFFFFE)))))))
 
 (defun dxil-reemit-pcf-allocas (m slots slot-n has-local)

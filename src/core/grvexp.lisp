@@ -404,7 +404,8 @@
          (nan (grv "bor" (grv "bor" nan-a nan-b) (grv "bor" (grv "band" inf-a inf-b) (grv "band" zero-a zero-b))))
          (inf (grv "bor" inf-a zero-b)) (zero (grv "bor" zero-a inf-b))
          (ma (grvx-norm aa)) (ea *grvx-e*)
-         (mb (grvx-norm ab)) (eb *grvx-e*)
+         (mb-raw (grvx-norm ab)) (eb *grvx-e*)
+         (mb (grvx-sel zero-b (gx #x800000) mb-raw))
          ;; ma * 2^25 / mb in four steps: 9, 8, 8 and 1 bits
          (q1 (grvx-div-step ma mb 8)) (r1 *grvx-r*)
          (q2 (grvx-div-step r1 mb 8)) (r2 *grvx-r*)
@@ -433,7 +434,7 @@
          (ovf (grv "bor" (grv "band" (grv "bnot" tiny) (grv "slt" (gx 254) e))
                    (grv "ule" (gx #x7F800000) bits)))
          (fin (grv "or" s (grvx-sel ovf (gx #x7F800000) bits))))
-    (declare (type u32 s aa ab nan-a nan-b inf-a inf-b zero-a zero-b nan inf zero ma ea mb eb q1 r1 q2 r2 q3 r3
+    (declare (type u32 s aa ab nan-a nan-b inf-a inf-b zero-a zero-b nan inf zero ma ea mb-raw mb eb q1 r1 q2 r2 q3 r3
                    q4 r4 q sticky big m e tiny shn sh lost st m2 mant rb st2 up mr bits ovf fin))
     (grvx-sel nan (gx #x7FC00000)
               (grvx-sel inf (grv "or" s (gx #x7F800000))
