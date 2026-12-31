@@ -48,7 +48,7 @@
 (defconstant ncz-block-hdr #x18)
 (defconstant ncz-secs-max #x10000)
 (defconstant ncz-block-max #x4000000) ; 64 MiB block/solid staging cap
-(defconstant ncz-lru-slots 8)         ; per-NCA-slot LRU cache for decompressed NCZ blocks
+(defconstant ncz-lru-slots 32)        ; per-NCA-slot LRU cache for decompressed NCZ blocks
 (defconstant nca-aes-cache-slots 4)   ; last 4 expanded AES-128-CTR round-key schedules
 (defconstant nca-sec-slots (* nca-slots 4))
 (defconstant bk-node #x4000)
@@ -64,8 +64,8 @@
                *nca-ncz-cache* *nca-ncz-cache-sz*)
          (type (simple-array u32 (12)) *nca-sparse-state* *nca-sparse-tbl* *nca-sparse-count*)
          (type (simple-array u64 (12)) *nca-sparse-end* *nca-sparse-phys* *nca-sparse-meta-end*)
-         (type (simple-array u32 (24)) *nca-ncz-blk-buf* *nca-ncz-blk-cap*)
-         (type (simple-array u64 (24)) *nca-ncz-blk-id* *nca-ncz-blk-used*)
+         (type (simple-array u32 (96)) *nca-ncz-blk-buf* *nca-ncz-blk-cap*)
+         (type (simple-array u64 (96)) *nca-ncz-blk-id* *nca-ncz-blk-used*)
          (type (simple-array u8 (4)) *nca-aes-valid*)
          (type (simple-array u64 (4)) *nca-aes-key-lo* *nca-aes-key-hi* *nca-aes-used*)
          (type (simple-array u8 (704)) *nca-aes-rk*)
@@ -96,10 +96,10 @@
 (defparameter *nca-ncz-cache* (make-array 3 :element-type 'u32 :initial-element 0))
 (defparameter *nca-ncz-cache-sz* (make-array 3 :element-type 'u32 :initial-element 0))
 (defparameter *nca-ncz-cache-id* (make-array 3 :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
-(defparameter *nca-ncz-blk-buf* (make-array 24 :element-type 'u32 :initial-element 0))
-(defparameter *nca-ncz-blk-cap* (make-array 24 :element-type 'u32 :initial-element 0))
-(defparameter *nca-ncz-blk-id* (make-array 24 :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
-(defparameter *nca-ncz-blk-used* (make-array 24 :element-type 'u64 :initial-element 0))
+(defparameter *nca-ncz-blk-buf* (make-array 96 :element-type 'u32 :initial-element 0))
+(defparameter *nca-ncz-blk-cap* (make-array 96 :element-type 'u32 :initial-element 0))
+(defparameter *nca-ncz-blk-id* (make-array 96 :element-type 'u64 :initial-element #xFFFFFFFFFFFFFFFF))
+(defparameter *nca-ncz-blk-used* (make-array 96 :element-type 'u64 :initial-element 0))
 (defparameter *nca-ncz-blk-clock* 0)
 (defparameter *nca-ncz-blk-hits* 0)
 (defparameter *nca-ncz-blk-misses* 0)

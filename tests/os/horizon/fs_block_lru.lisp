@@ -1,4 +1,4 @@
-;;;; Regression test for 8-slot LRU compressed block caches (comp-read LZ4 & ncz-block-load)
+;;;; Regression test for 32-slot LRU compressed block caches (comp-read LZ4 & ncz-block-load)
 ;;;; and 4-slot AES-128-CTR key-schedule cache (nca-ctr-decrypt).
 (in-package :os.horizon)
 
@@ -31,11 +31,11 @@
       (when (/= (mem-read 8 (+ buf j)) (test-pat-byte blk j))
         (setq ok 0)))))
 
-;; 1. 8-slot LRU LZ4 compressed block cache (comp-read)
+;; 1. 32-slot LRU LZ4 compressed block cache (comp-read)
 (stage-reset)
 (dump-reset)
 
-(let* ((nblk 10)
+(let* ((nblk 34)
        (blk-sz 32)
        (pblk 34) ; token #xF0 (15 literal len) + extra len 17 + 32 literal bytes
        (sec-bytes
@@ -51,10 +51,10 @@
   (setf (aref *nca-h* 0) h
         (aref *nca-at* 0) 0
         (aref *nca-plain* 0) 0)
-  ;; Section 1: [0, 0x400), crypt=1 (none), plain host-file-backed section
+  ;; Section 1: [0, 0x800), crypt=1 (none), plain host-file-backed section
   (guest-zero (aref *nca-hdr* 0) nca-header-bytes)
   (put-u32 (+ (aref *nca-hdr* 0) #x250) 0)
-  (put-u32 (+ (aref *nca-hdr* 0) #x254) 2)
+  (put-u32 (+ (aref *nca-hdr* 0) #x254) 4)
   (mem-write 8 (+ (nca-fsh 0 1) 4) 1)
   (dotimes (i nblk)
     (let ((e (+ tbl (* i bk-comp-bytes))))
@@ -74,20 +74,20 @@
     (format t "comp_interleave4 ok=~D misses=~D hits=~D occ=~D~%"
             ok *comp-lru-misses* *comp-lru-hits* (comp-lru-occupied)))
 
-  ;; 1b. Expand to all 8 slots x 2 rounds -> 8 misses, 20 hits
+  ;; 1b. Expand to all 32 slots x 2 rounds -> 32 misses, 44 hits
   (let ((ok 1))
     (dotimes (round 2)
       (declare (ignore round))
-      (dotimes (b 8)
+      (dotimes (b 32)
         (when (/= (comp-read 0 1 0 tbl nblk (* nblk blk-sz) (* b blk-sz) out blk-sz) 0)
           (setq ok 0))
         (when (= (check-block out b blk-sz) 0) (setq ok 0))))
-    (format t "comp_interleave8 ok=~D misses=~D hits=~D occ=~D~%"
+    (format t "comp_interleave32 ok=~D misses=~D hits=~D occ=~D~%"
             ok *comp-lru-misses* *comp-lru-hits* (comp-lru-occupied)))
 
-  ;; 1c. Read 8,9 (evict 0,1), then 2..7 (6 hits), then 0 (miss, evict 8)
+  ;; 1c. Read 32,33 (evict 0,1), then 2..31 (30 hits), then 0 (miss, evict 32)
   (let ((ok 1))
-    (dolist (b '(8 9 2 3 4 5 6 7 0))
+    (dolist (b '(32 33 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 0))
       (when (/= (comp-read 0 1 0 tbl nblk (* nblk blk-sz) (* b blk-sz) out blk-sz) 0)
         (setq ok 0))
       (when (= (check-block out b blk-sz) 0) (setq ok 0)))
@@ -95,16 +95,16 @@
             ok *comp-lru-misses* *comp-lru-hits* (comp-lru-occupied)))
 
   (host-file-close (wrap 32 h))
-  ;; 1d. Rewind safety: stage-reset + comp-cache-sync invalidates all 8 slots
+  ;; 1d. Rewind safety: stage-reset + comp-cache-sync invalidates all 32 slots
   (stage-reset)
   (comp-cache-sync)
   (format t "comp_sync occ=~D~%" (comp-lru-occupied)))
 
-;; 2. 8-slot LRU NCZ block cache (ncz-block-load)
+;; 2. 32-slot LRU NCZ block cache (ncz-block-load)
 (stage-reset)
 (nca-reset)
 
-(let* ((nblk 10)
+(let* ((nblk 34)
        (blk-sz 32)
        (ncz-bytes
          (let ((acc '()))
@@ -133,17 +133,21 @@
     (format t "ncz_interleave4 ok=~D misses=~D hits=~D occ=~D~%"
             ok *nca-ncz-blk-misses* *nca-ncz-blk-hits* (ncz-lru-occupied 0)))
 
-  ;; 2b. Load 4..7 then read 0..7 -> 8 misses, 16 hits
+  ;; 2b. Load 4..31 then read 0..31 -> 32 misses, 40 hits
   (let ((ok 1))
-    (dolist (b '(4 5 6 7 0 1 2 3 4 5 6 7))
+    (dotimes (i 28)
+      (let ((b (+ i 4)))
+        (when (/= (ncz-block-load 0 b) 0) (setq ok 0))
+        (when (= (check-block (aref *nca-ncz-cache* 0) b blk-sz) 0) (setq ok 0))))
+    (dotimes (b 32)
       (when (/= (ncz-block-load 0 b) 0) (setq ok 0))
       (when (= (check-block (aref *nca-ncz-cache* 0) b blk-sz) 0) (setq ok 0)))
-    (format t "ncz_interleave8 ok=~D misses=~D hits=~D occ=~D~%"
+    (format t "ncz_interleave32 ok=~D misses=~D hits=~D occ=~D~%"
             ok *nca-ncz-blk-misses* *nca-ncz-blk-hits* (ncz-lru-occupied 0)))
 
-  ;; 2c. Load 8,9 (evict 0,1), then 2..7 (6 hits), then 0 (miss, evict 8)
+  ;; 2c. Load 32,33 (evict 0,1), then 2..31 (30 hits), then 0 (miss, evict 32)
   (let ((ok 1))
-    (dolist (b '(8 9 2 3 4 5 6 7 0))
+    (dolist (b '(32 33 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 0))
       (when (/= (ncz-block-load 0 b) 0) (setq ok 0))
       (when (= (check-block (aref *nca-ncz-cache* 0) b blk-sz) 0) (setq ok 0)))
     (format t "ncz_evict ok=~D misses=~D hits=~D occ=~D~%"

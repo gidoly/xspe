@@ -1,10 +1,10 @@
 comp_interleave4 ok=1 misses=4 hits=8 occ=4
-comp_interleave8 ok=1 misses=8 hits=20 occ=8
-comp_evict ok=1 misses=11 hits=26 occ=8
+comp_interleave32 ok=1 misses=32 hits=44 occ=32
+comp_evict ok=1 misses=35 hits=74 occ=32
 comp_sync occ=0
 ncz_interleave4 ok=1 misses=4 hits=8 occ=4
-ncz_interleave8 ok=1 misses=8 hits=16 occ=8
-ncz_evict ok=1 misses=11 hits=22 occ=8
+ncz_interleave32 ok=1 misses=32 hits=40 occ=32
+ncz_evict ok=1 misses=35 hits=70 occ=32
 ncz_reset occ=0 misses=0 hits=0
 aes_alt2 ok=1 misses=2 hits=8
 aes_cap4 ok=1 misses=4 hits=12

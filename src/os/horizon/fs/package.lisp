@@ -29,7 +29,8 @@
     #:fss-max #:file-max #:dir-max #:fs-none #:fss-open-save #:fss-open-save-ro #:fss-open-sd #:fss-close
     #:fss-commit #:fss-delete-save #:fss-delete-save-by-id #:fss-save-exists-p #:fss-save-size #:fs-set-save-root
     #:fs-create #:fs-remove
-    #:fs-rename #:fs-entry-type #:fs-file-open #:fs-dir-open #:fs-time-stamp #:*fs-out* #:file-read #:file-write
+    #:fs-rename #:fs-entry-type #:fs-file-open #:fs-dir-open #:fs-time-stamp #:*fs-out* #:file-read
+    #:file-read-begin #:file-read-do #:file-write
     #:file-flush #:file-set-size #:file-size #:file-close #:dir-read #:dir-count #:dir-close #:fs-files-reset
     #:fs-free-space #:fs-total-space #:*fss-used* #:*file-used* #:*dir-used*
     ;; the launch (files.lisp)

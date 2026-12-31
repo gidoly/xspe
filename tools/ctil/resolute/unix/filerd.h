@@ -62,10 +62,13 @@ static inline ssize_t filerd_read(int fd, uint8_t *dst, size_t len, int64_t off)
 #include <sys/mman.h>
 #include <sys/stat.h>
 
+#include <pthread.h>
+
 #ifndef FILERD_COW_OK
 #define FILERD_COW_OK(dst, len) 1
 #endif
 
+static pthread_rwlock_t fr_map_lock = PTHREAD_RWLOCK_INITIALIZER;
 static uint8_t *fr_map[HOST_FILE_MAX]; /* the map of each handle, NULL when none */
 static uint64_t fr_len[HOST_FILE_MAX]; /* its length: the file's size at its map */
 static int fr_said;
@@ -82,33 +85,54 @@ static size_t fr_pagesz(void)
 
 static void filerd_forget(uint32_t h)
 {
-	if (h < HOST_FILE_MAX && fr_map[h]) {
-		munmap(fr_map[h], (size_t)fr_len[h]);
-		fr_map[h] = NULL;
-		fr_len[h] = 0;
+	if (h < HOST_FILE_MAX) {
+		pthread_rwlock_wrlock(&fr_map_lock);
+		if (fr_map[h]) {
+			munmap(fr_map[h], (size_t)fr_len[h]);
+			fr_map[h] = NULL;
+			fr_len[h] = 0;
+		}
+		pthread_rwlock_unlock(&fr_map_lock);
 	}
 }
 
 static int64_t filerd_batch(uint32_t h, int fd, const struct filerd_piece *p, unsigned count)
 {
 	uint64_t done = 0;
+	pthread_rwlock_rdlock(&fr_map_lock);
 	if (!fr_map[h]) {
-		struct stat st;
-		void *m;
-		if (fstat(fd, &st) != 0)
-			return -1;
-		if (st.st_size == 0)
-			return 0;
-		m = (uint64_t)st.st_size > (uint64_t)SIZE_MAX ? MAP_FAILED
-		                                              : mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
-		if (m == MAP_FAILED) {
-			if (!fr_said++)
-				fprintf(stderr, "file: XSPE_FILE_HOST is mmap, and the host refuses to map a file of %lld bytes "
-				                "(errno %d): its reads fail\n", (long long)st.st_size, errno);
+		pthread_rwlock_unlock(&fr_map_lock);
+		pthread_rwlock_wrlock(&fr_map_lock);
+		if (!fr_map[h]) {
+			struct stat st;
+			void *m;
+			if (fstat(fd, &st) != 0) {
+				pthread_rwlock_unlock(&fr_map_lock);
+				return -1;
+			}
+			if (st.st_size == 0) {
+				pthread_rwlock_unlock(&fr_map_lock);
+				return 0;
+			}
+			m = (uint64_t)st.st_size > (uint64_t)SIZE_MAX
+			        ? MAP_FAILED
+			        : mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+			if (m == MAP_FAILED) {
+				if (!fr_said++)
+					fprintf(stderr, "file: XSPE_FILE_HOST is mmap, and the host refuses to map a file of %lld bytes "
+					                "(errno %d): its reads fail\n", (long long)st.st_size, errno);
+				pthread_rwlock_unlock(&fr_map_lock);
+				return -1;
+			}
+			fr_map[h] = m;
+			fr_len[h] = (uint64_t)st.st_size;
+		}
+		pthread_rwlock_unlock(&fr_map_lock);
+		pthread_rwlock_rdlock(&fr_map_lock);
+		if (!fr_map[h]) {
+			pthread_rwlock_unlock(&fr_map_lock);
 			return -1;
 		}
-		fr_map[h] = m;
-		fr_len[h] = (uint64_t)st.st_size;
 	}
 	for (unsigned i = 0; i < count; i++) {
 		uint64_t n = p[i].off >= fr_len[h] ? 0 : fr_len[h] - p[i].off;
@@ -145,12 +169,15 @@ static int64_t filerd_batch(uint32_t h, int fd, const struct filerd_piece *p, un
 		if (n < p[i].len)
 			break;
 	}
+	pthread_rwlock_unlock(&fr_map_lock);
 	return (int64_t)done;
 }
 
 #elif defined(CTIL_FILE_IO_URING_RAW)
+#include <pthread.h>
 #include "uring.h"
 
+static pthread_mutex_t fr_ring_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct uring fr_ring;
 static int fr_state; /* 0: no ring yet, 1: the ring, -1: the kernel refused it */
 
@@ -164,6 +191,13 @@ static int64_t filerd_batch(uint32_t h, int fd, const struct filerd_piece *p, un
 	int refused = 0;
 	uint64_t done = 0;
 	(void)h;
+	if (count == 0)
+		return 0;
+	if (count == 1) {
+		ssize_t k = filerd_read(fd, p[0].dst, p[0].len, (int64_t)p[0].off);
+		return k < 0 ? -1 : (int64_t)k;
+	}
+	pthread_mutex_lock(&fr_ring_lock);
 	if (fr_state == 0) {
 		int r = uring_open(&fr_ring, FILERD_BATCH);
 		fr_state = r == 0 ? 1 : -1;
@@ -171,8 +205,10 @@ static int64_t filerd_batch(uint32_t h, int fd, const struct filerd_piece *p, un
 			fprintf(stderr, "file: XSPE_FILE_HOST is io_uring, and this kernel refuses io_uring (%d): the "
 			                "image's reads fail\n", r);
 	}
-	if (fr_state != 1)
+	if (fr_state != 1) {
+		pthread_mutex_unlock(&fr_ring_lock);
 		return -1;
+	}
 	if (count > FILERD_BATCH)
 		count = FILERD_BATCH;
 	for (unsigned i = 0; i < count; i++) {
@@ -201,6 +237,7 @@ static int64_t filerd_batch(uint32_t h, int fd, const struct filerd_piece *p, un
 			seen++;
 		});
 	}
+	pthread_mutex_unlock(&fr_ring_lock);
 	for (unsigned i = 0; i < queued; i++)
 		FILERD_DONE(&call[i]);
 	if (refused)

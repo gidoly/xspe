@@ -8,9 +8,11 @@
  *                    placeholder-backed guest memory are mapped copy-on-write (MapViewOfFile3, PAGE_WRITECOPY),
  *                    and unaligned heads/tails or fallback spans are copied from the map. A write of the file
  *                    drops the map, and the next read maps it again
- *   CTIL_FILE_IOCP   the image opened FILE_FLAG_OVERLAPPED and joined to one I/O completion port: the pieces of a
- *                    read all issued as ReadFile, then their completions taken by GetQueuedCompletionStatusEx. A
- *                    file that the kit made (host_file_create) is not overlapped, and is read as in pread
+ *   CTIL_FILE_IOCP   the image opened FILE_FLAG_OVERLAPPED and read with per-thread manual-reset events:
+ *                    single-piece reads complete synchronously when cached or wait on their own event, and
+ *                    multi-piece batches issue all pieces concurrently via ReadFile then collect each via
+ *                    GetOverlappedResult. Thread-safe across concurrent readers on the same HANDLE. A file
+ *                    that the kit made (host_file_create) is not overlapped, and is read as in pread
  *
  * The pieces of a read are next to each other in the file. filerd_batch(h, fh, piece, count) -> the bytes read
  * from the first piece on, up to the first piece that the file ended in; -1 when the host refuses a read. A map or
@@ -22,6 +24,12 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+
+#if defined(_MSC_VER)
+#define FILERD_TLS __declspec(thread)
+#else
+#define FILERD_TLS __thread
+#endif
 
 #define FILERD_BATCH 64u /* the most pieces of a batch */
 
@@ -71,6 +79,7 @@ static int64_t fr_read_each(HANDLE fh, const struct filerd_piece *p, unsigned co
 #define FILERD_MAP_COW_CHUNK(sec, dst, off) 0
 #endif
 
+static SRWLOCK fr_map_lock = SRWLOCK_INIT;
 static HANDLE fr_mapping[HOST_FILE_MAX];
 static uint8_t *fr_map[HOST_FILE_MAX];
 static uint64_t fr_len[HOST_FILE_MAX];
@@ -85,38 +94,58 @@ static int filerd_opened(uint32_t h, HANDLE fh)
 
 static void filerd_forget(uint32_t h)
 {
-	if (h < HOST_FILE_MAX && fr_map[h]) {
-		UnmapViewOfFile(fr_map[h]);
-		CloseHandle(fr_mapping[h]);
-		fr_map[h] = NULL;
-		fr_mapping[h] = NULL;
-		fr_len[h] = 0;
+	if (h < HOST_FILE_MAX) {
+		AcquireSRWLockExclusive(&fr_map_lock);
+		if (fr_map[h]) {
+			UnmapViewOfFile(fr_map[h]);
+			CloseHandle(fr_mapping[h]);
+			fr_map[h] = NULL;
+			fr_mapping[h] = NULL;
+			fr_len[h] = 0;
+		}
+		ReleaseSRWLockExclusive(&fr_map_lock);
 	}
 }
 
 static int64_t filerd_batch(uint32_t h, HANDLE fh, const struct filerd_piece *p, unsigned count)
 {
 	uint64_t done = 0;
+	AcquireSRWLockShared(&fr_map_lock);
 	if (!fr_map[h]) {
-		LARGE_INTEGER sz;
-		if (!GetFileSizeEx(fh, &sz))
-			return -1;
-		if (sz.QuadPart == 0)
-			return 0; /* a mapping of 0 bytes is refused */
-		fr_mapping[h] = (uint64_t)sz.QuadPart > (uint64_t)SIZE_MAX
-		                    ? NULL
-		                    : CreateFileMappingW(fh, NULL, PAGE_READONLY, 0, 0, NULL);
-		fr_map[h] = fr_mapping[h] ? (uint8_t *)MapViewOfFile(fr_mapping[h], FILE_MAP_READ, 0, 0, 0) : NULL;
+		ReleaseSRWLockShared(&fr_map_lock);
+		AcquireSRWLockExclusive(&fr_map_lock);
 		if (!fr_map[h]) {
-			if (!fr_said++)
-				fprintf(stderr, "file: XSPE_FILE_HOST is mmap, and Windows refuses to map a file of %lld bytes "
-				                "(error %lu): its reads fail\n", (long long)sz.QuadPart, (unsigned long)GetLastError());
-			if (fr_mapping[h])
-				CloseHandle(fr_mapping[h]);
-			fr_mapping[h] = NULL;
+			LARGE_INTEGER sz;
+			if (!GetFileSizeEx(fh, &sz)) {
+				ReleaseSRWLockExclusive(&fr_map_lock);
+				return -1;
+			}
+			if (sz.QuadPart == 0) {
+				ReleaseSRWLockExclusive(&fr_map_lock);
+				return 0; /* a mapping of 0 bytes is refused */
+			}
+			fr_mapping[h] = (uint64_t)sz.QuadPart > (uint64_t)SIZE_MAX
+			                    ? NULL
+			                    : CreateFileMappingW(fh, NULL, PAGE_READONLY, 0, 0, NULL);
+			fr_map[h] = fr_mapping[h] ? (uint8_t *)MapViewOfFile(fr_mapping[h], FILE_MAP_READ, 0, 0, 0) : NULL;
+			if (!fr_map[h]) {
+				if (!fr_said++)
+					fprintf(stderr, "file: XSPE_FILE_HOST is mmap, and Windows refuses to map a file of %lld bytes "
+					                "(error %lu): its reads fail\n", (long long)sz.QuadPart, (unsigned long)GetLastError());
+				if (fr_mapping[h])
+					CloseHandle(fr_mapping[h]);
+				fr_mapping[h] = NULL;
+				ReleaseSRWLockExclusive(&fr_map_lock);
+				return -1;
+			}
+			fr_len[h] = (uint64_t)sz.QuadPart;
+		}
+		ReleaseSRWLockExclusive(&fr_map_lock);
+		AcquireSRWLockShared(&fr_map_lock);
+		if (!fr_map[h]) {
+			ReleaseSRWLockShared(&fr_map_lock);
 			return -1;
 		}
-		fr_len[h] = (uint64_t)sz.QuadPart;
 	}
 	for (unsigned i = 0; i < count; i++) {
 		uint64_t n = p[i].off >= fr_len[h] ? 0 : fr_len[h] - p[i].off;
@@ -155,28 +184,28 @@ static int64_t filerd_batch(uint32_t h, HANDLE fh, const struct filerd_piece *p,
 		if (n < p[i].len)
 			break;
 	}
+	ReleaseSRWLockShared(&fr_map_lock);
 	return (int64_t)done;
 }
 
 #elif defined(CTIL_FILE_IOCP)
 #define FILERD_OPEN_FLAGS FILE_FLAG_OVERLAPPED
 
-static HANDLE fr_port;          /* the port, NULL until the first open */
-static uint8_t fr_joined[HOST_FILE_MAX]; /* 1: the handle is overlapped, and joined to the port */
-static int fr_said;
+static uint8_t fr_joined[HOST_FILE_MAX]; /* 1: the handle is opened FILE_FLAG_OVERLAPPED */
+static FILERD_TLS HANDLE fr_tls_ev[FILERD_BATCH];
 
-/* the handle of an image, opened FILE_FLAG_OVERLAPPED, joined to the port -> 0, -1 when Windows refuses */
+static HANDLE fr_thread_event(unsigned slot)
+{
+	if (!fr_tls_ev[slot])
+		fr_tls_ev[slot] = CreateEventW(NULL, TRUE, FALSE, NULL);
+	return fr_tls_ev[slot];
+}
+
 static int filerd_opened(uint32_t h, HANDLE fh)
 {
-	if (!fr_port)
-		fr_port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 1);
-	if (!fr_port || CreateIoCompletionPort(fh, fr_port, (ULONG_PTR)h, 0) != fr_port) {
-		if (!fr_said++)
-			fprintf(stderr, "file: XSPE_FILE_HOST is iocp, and Windows refuses its completion port (error %lu): "
-			                "the image cannot open\n", (unsigned long)GetLastError());
-		return -1;
-	}
-	fr_joined[h] = 1;
+	(void)fh;
+	if (h < HOST_FILE_MAX)
+		fr_joined[h] = 1;
 	return 0;
 }
 
@@ -189,43 +218,73 @@ static void filerd_forget(uint32_t h)
 static int64_t filerd_batch(uint32_t h, HANDLE fh, const struct filerd_piece *p, unsigned count)
 {
 	OVERLAPPED ov[FILERD_BATCH];
-	OVERLAPPED_ENTRY ent[FILERD_BATCH];
-	unsigned issued = 0, seen = 0;
+	unsigned issued = 0;
 	uint64_t done = 0;
 	DWORD refused = 0; /* the error of the first piece that Windows did not take */
 	if (!fr_joined[h])
 		return fr_read_each(fh, p, count);
+	if (count == 0)
+		return 0;
 	if (count > FILERD_BATCH)
 		count = FILERD_BATCH;
-	/* each piece issued; each that Windows took posts one completion (the handle does not skip them) */
+	if (count == 1) {
+		HANDLE ev = fr_thread_event(0);
+		DWORD got = 0;
+		if (!ev)
+			return -1;
+		memset(&ov[0], 0, sizeof ov[0]);
+		ov[0].Offset = (DWORD)(p[0].off & 0xFFFFFFFFu);
+		ov[0].OffsetHigh = (DWORD)(p[0].off >> 32);
+		ov[0].hEvent = ev;
+		if (!ReadFile(fh, p[0].dst, p[0].len, &got, &ov[0])) {
+			DWORD err = GetLastError();
+			if (err == ERROR_HANDLE_EOF)
+				return 0;
+			if (err != ERROR_IO_PENDING)
+				return -1;
+			if (!GetOverlappedResult(fh, &ov[0], &got, TRUE))
+				return GetLastError() == ERROR_HANDLE_EOF ? 0 : -1;
+		}
+		return (int64_t)got;
+	}
+	/* Multi-piece batch: issue all pieces asynchronously with per-thread events (zero global IOCP contention). */
 	for (unsigned i = 0; i < count; i++) {
+		HANDLE ev = fr_thread_event(i);
+		if (!ev) {
+			refused = ERROR_NOT_ENOUGH_MEMORY;
+			break;
+		}
 		memset(&ov[i], 0, sizeof ov[i]);
 		ov[i].Offset = (DWORD)(p[i].off & 0xFFFFFFFFu);
 		ov[i].OffsetHigh = (DWORD)(p[i].off >> 32);
+		ov[i].hEvent = ev;
 		if (!ReadFile(fh, p[i].dst, p[i].len, NULL, &ov[i]) && (refused = GetLastError()) != ERROR_IO_PENDING)
-			break; /* the end of the file, or a refusal: no completion, and the later pieces are not issued */
+			break; /* EOF or refusal: later pieces are not issued */
 		refused = 0;
 		issued++;
 	}
-	while (seen < issued) {
-		ULONG got = 0;
-		if (!GetQueuedCompletionStatusEx(fr_port, ent, issued - seen, &got, INFINITE, FALSE))
-			return -1;
-		seen += got;
-	}
 	for (unsigned i = 0; i < issued; i++) {
 		DWORD got = 0;
-		if (!GetOverlappedResult(fh, &ov[i], &got, FALSE)) {
-			if (GetLastError() == ERROR_HANDLE_EOF)
+		if (!GetOverlappedResult(fh, &ov[i], &got, TRUE)) {
+			DWORD err = GetLastError();
+			/* Drain any remaining in-flight overlapped reads before returning so stack ov[] stays valid. */
+			for (unsigned j = i + 1; j < issued; j++) {
+				DWORD skip = 0;
+				GetOverlappedResult(fh, &ov[j], &skip, TRUE);
+			}
+			if (err == ERROR_HANDLE_EOF)
 				break;
 			return done > 0 ? (int64_t)done : -1;
 		}
 		done += got;
-		if (got < p[i].len)
+		if (got < p[i].len) {
+			for (unsigned j = i + 1; j < issued; j++) {
+				DWORD skip = 0;
+				GetOverlappedResult(fh, &ov[j], &skip, TRUE);
+			}
 			break;
+		}
 	}
-	/* the first piece not taken: at the end of the file, 0; else a refusal. A later piece not taken is the first
-	   piece of the caller's next batch */
 	if (issued == 0 && refused != 0)
 		return refused == ERROR_HANDLE_EOF ? 0 : -1;
 	return (int64_t)done;

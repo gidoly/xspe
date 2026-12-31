@@ -527,6 +527,36 @@
   :out-objects ((manager "nn::fssrv::sf::IMultiCommitManager"))
   (fsp-give-plain manager "nn::fssrv::sf::IMultiCommitManager"))
 
+(defmacro fsp-without-machine (type &body body)
+  "Run BODY with the machine scheduler lock released (matching sfdnsres/nvdrv host-thread pattern)."
+  (let ((me (gensym "ME")) (who (gensym "WHO")) (saved (gensym "CUR"))
+        (kp (gensym "KP")) (kt (gensym "KT")) (ks (gensym "KS")) (res (gensym "RES")))
+    `(if (and (sched-host-mode-p) (= (host-sched-held) 1))
+         (let* ((,me (host-sched-self))
+                (,who (if (< ,me thread-max) ,me thread-max))
+                (,saved *thr-current*)
+                (,kp *k-parked*) (,kt *k-todo*) (,ks *k-svc-switched*)
+                (,res 0))
+           (declare (type (unsigned-byte 32) ,me ,who ,saved)
+                    (type (unsigned-byte 8) ,kp ,kt ,ks)
+                    (type ,type ,res))
+           (when (< ,me thread-max)
+             (hook-suspend-save ,me)
+             (ipc-suspend-save ,me))
+           (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0)
+           (sched-host-unlock-step)
+           (setq ,res (without-lock (machine) ,@body))
+           (sched-host-relock-step ,saved)
+           (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* ,me))
+                 do (sched-park-world-wait ,who +sched-lc-step+))
+           (setq *thr-current* ,saved
+                 *k-parked* ,kp *k-todo* ,kt *k-svc-switched* ,ks)
+           (when (< ,me thread-max)
+             (ipc-suspend-restore ,me)
+             (hook-suspend-restore ,me))
+           ,res)
+         (without-lock (machine) ,@body))))
+
 ;;; ---- IStorage: the RomFS, or a system data's (its object's data: 0, or sysdata.lisp's) -------
 
 (defipc-command "nn::fssrv::sf::IStorage" 0 "Read"
@@ -542,7 +572,7 @@
                  rc-fs-out-of-range
                  (progn (sysdata-read which offset buffer size) rc-ok))))
           ((or (> offset *romfs-size*) (> size (- *romfs-size* offset))) rc-fs-out-of-range)
-          ((/= (romfs-read offset buffer size) 0) rc-fs-out-of-range)
+          ((/= (fsp-without-machine (signed-byte 32) (romfs-read offset buffer size)) 0) rc-fs-out-of-range)
           (t rc-ok))))
 
 (defipc-command "nn::fssrv::sf::IStorage" 1 "Write"
@@ -678,9 +708,16 @@
   (let ((r (fsp-check-transfer offset size buffer-size)))
     (if (/= r rc-ok)
         r
-        (let ((r2 (file-read (aref *obj-data* self) offset buffer size)))
-          (setq bytes-read *fs-out*)
-          r2))))
+        (multiple-value-bind (rc h is-host n) (file-read-begin (aref *obj-data* self) offset size)
+          (declare (type u32 rc h) (type u8 is-host) (type u64 n))
+          (cond ((/= rc rc-ok) (setq bytes-read 0) rc)
+                ((= n 0) (setq bytes-read 0) rc-ok)
+                (t (let ((got (fsp-without-machine (signed-byte 64)
+                                (file-read-do h is-host offset buffer n))))
+                     (declare (type (signed-byte 64) got))
+                     (if (< got 0)
+                         (progn (setq bytes-read 0) rc-fs-usable-space-not-enough)
+                         (progn (setq bytes-read got) rc-ok)))))))))
 
 (defipc-command "nn::fssrv::sf::IFile" 1 "Write"
   :args ((option "nn::fs::WriteOption") (offset i64) (size i64))
@@ -1742,14 +1779,11 @@
 (lock-allow machine :file os.horizon.fs::fs-time-stamp :issue 5210)
 (lock-allow machine :file os.horizon.fs::fs-file-open :issue 5210)
 (lock-allow machine :file os.horizon.fs::file-size :issue 5210)
-(lock-allow machine :file os.horizon.fs::file-read :issue 5210)
 (lock-allow machine :file os.horizon.fs::file-write :issue 5210)
 (lock-allow machine :file os.horizon.fs::file-set-size :issue 5210)
 (lock-allow machine :file os.horizon.fs::file-close :issue 5210)
 (lock-allow machine :file os.horizon.fs::dir-next-entry :issue 5210)
 (lock-allow machine :file os.horizon.fs::dir-read :issue 5210)
-(lock-allow machine :file os.horizon.fs::romfs-read-flat :issue 5210)
-(lock-allow machine :file os.horizon.fs::romfs-read :issue 5210)
 (lock-allow machine :file sysdata-read :issue 5210)
 (lock-allow machine :file fsp-open-data-storage-by-program-id :issue 5210)
 (lock-allow machine :file sysdata-open :issue 5210)

@@ -80,16 +80,17 @@
 (defconstant +rsrc-image+ 1)             ; base romfs.bin or NRO image (*romfs-h* at *romfs-base* + :src-off)
 (defconstant +rsrc-dump+ 2)              ; base dump (*dump-romfs* via dump-romfs-read at :src-off)
 (defconstant +rsrc-mod-base+ 3)          ; mod slot mi = (- src +rsrc-mod-base+)
-(defconstant romfs-open-slots 16)        ; LRU cache of open host file handles for extracted/layered romfs
+(defconstant romfs-open-slots 128)       ; LRU cache of open host file handles for extracted/layered romfs
 
 (declaim (type u32 *romfs-kind* *romfs-layered* *romfs-n* *romfs-names-used* *romfs-dirs* *romfs-files*
                *romfs-meta-size* *romfs-game-len* *romfs-h* *romfs-open-clock* *romfs-open-hits*
                *romfs-open-misses* *romfs-path-len* *romfs-gen*
+               *fs-open-lock-ea* *fs-stage-lock-ea*
                *rn-base* *rn-cap* *rn-pool* *rn-pool-cap* *romfs-meta* *rc-nodes* *rc-names* *rc-dirs*
                *rc-files* *rc-dbytes* *rc-fbytes* *ri-dirs-left* *ri-files-left*)
          (type u64 *romfs-size* *romfs-data-off*)
          (type (simple-array u8 (512)) *romfs-game*)
-         (type (simple-array u32 (16)) *romfs-open-node* *romfs-open-h* *romfs-open-tick*))
+         (type (simple-array u32 (128)) *romfs-open-node* *romfs-open-h* *romfs-open-tick* *romfs-open-pin*))
 (defparameter *romfs-kind* +romfs-none+)
 (defparameter *romfs-layered* 0)         ; 1 when built with LayeredFS mod overlay
 (defparameter *romfs-size* 0)            ; the image's bytes
@@ -102,12 +103,15 @@
 (defparameter *romfs-h* 0)               ; romfs.bin's host handle + 1, or the NRO's
 (declaim (type u64 *romfs-base*))
 (defparameter *romfs-base* 0)            ; where the image starts in that file (an NRO's assets), else 0
-(defparameter *romfs-open-node* (make-array 16 :element-type 'u32 :initial-element 0)) ; node + 1, or 0
-(defparameter *romfs-open-h* (make-array 16 :element-type 'u32 :initial-element 0))    ; host handle
-(defparameter *romfs-open-tick* (make-array 16 :element-type 'u32 :initial-element 0)) ; LRU clock tick
+(defparameter *romfs-open-node* (make-array 128 :element-type 'u32 :initial-element 0)) ; node + 1, or 0
+(defparameter *romfs-open-h* (make-array 128 :element-type 'u32 :initial-element 0))    ; host handle
+(defparameter *romfs-open-tick* (make-array 128 :element-type 'u32 :initial-element 0)) ; LRU clock tick
+(defparameter *romfs-open-pin* (make-array 128 :element-type 'u32 :initial-element 0))  ; active reader refcount
 (defparameter *romfs-open-clock* 0)
 (defparameter *romfs-open-hits* 0)
 (defparameter *romfs-open-misses* 0)
+(defparameter *fs-open-lock-ea* 0)       ; 4-byte flat-memory spin-lock word for *romfs-open-* LRU
+(defparameter *fs-stage-lock-ea* 0)      ; 4-byte flat-memory spin-lock word for shared FS staging/dump state
 (defparameter *romfs-path-len* 0)
 (defparameter *romfs-gen* 1)              ; bumped on every RomFS init/reset/layered rebuild
 ;; the first walk's counts: nodes, name bytes, folders, files, the folder and file tables' bytes
@@ -154,19 +158,63 @@
   (setq *romfs-gen* (wrap 32 (+ *romfs-gen* 1)))
   nil)
 
+(defun fs-locks-ensure ()
+  "Allocate two cache-line-separated flat-memory spin-lock words for concurrent unlocked FS I/O."
+  (when (or (= *fs-open-lock-ea* 0) (> (+ *fs-stage-lock-ea* 64) *stage-top*))
+    (let ((p (stage-alloc 128)))
+      (declare (type u32 p))
+      (when (/= p 0)
+        (mem-write 32 p 0)
+        (mem-write 32 (+ p 64) 0)
+        (setq *fs-open-lock-ea* p
+              *fs-stage-lock-ea* (+ p 64)))))
+  nil)
+
+(defun fs-spin-lock (ea)
+  (declare (type u32 ea))
+  (when (/= ea 0)
+    (let ((spins 0))
+      (declare (type u32 spins))
+      (loop while (= (host-mem-cas32 ea 0 1) 0) do
+        (setq spins (wrap 32 (+ spins 1))))))
+  nil)
+
+(defun fs-spin-unlock (ea)
+  (declare (type u32 ea))
+  (when (/= ea 0)
+    (host-mem-cas32 ea 1 0))
+  nil)
+
 (defun romfs-close-open ()
+  (fs-spin-lock *fs-open-lock-ea*)
   (dotimes (i romfs-open-slots)
     (when (/= (aref *romfs-open-node* i) 0)
       (host-file-close (aref *romfs-open-h* i))
       (setf (aref *romfs-open-node* i) 0
             (aref *romfs-open-h* i) 0
-            (aref *romfs-open-tick* i) 0)))
+            (aref *romfs-open-tick* i) 0
+            (aref *romfs-open-pin* i) 0)))
   (setq *romfs-open-clock* 0 *romfs-open-hits* 0 *romfs-open-misses* 0)
+  (fs-spin-unlock *fs-open-lock-ea*)
+  nil)
+
+(defun romfs-open-release (h slot)
+  "Unpin handle LRU slot SLOT (or close one-shot handle H when SLOT == ROMFS-OPEN-SLOTS)."
+  (declare (type u32 h slot))
+  (if (< slot romfs-open-slots)
+      (progn
+        (fs-spin-lock *fs-open-lock-ea*)
+        (when (> (aref *romfs-open-pin* slot) 0)
+          (setf (aref *romfs-open-pin* slot) (- (aref *romfs-open-pin* slot) 1)))
+        (fs-spin-unlock *fs-open-lock-ea*))
+      (host-file-close h))
   nil)
 
 (defun romfs-open-acquire (c src)
-  "return an open host file handle for file node C via the 16-slot LRU cache, or -1 on error"
+  "Return (values h slot) for file node C via the thread-safe 128-slot LRU cache, or (values -1 0) on error.
+   Caller must pair a non-negative H with (ROMFS-OPEN-RELEASE H SLOT)."
   (declare (type u32 c src))
+  (fs-spin-lock *fs-open-lock-ea*)
   (let ((key (+ c 1))
         (hit romfs-open-slots))
     (declare (type u32 key hit))
@@ -177,35 +225,44 @@
     (when (< hit romfs-open-slots)
       (setq *romfs-open-clock* (wrap 32 (+ *romfs-open-clock* 1))
             *romfs-open-hits* (wrap 32 (+ *romfs-open-hits* 1)))
-      (setf (aref *romfs-open-tick* hit) *romfs-open-clock*)
-      (return-from romfs-open-acquire (aref *romfs-open-h* hit)))
-    (let ((slot 0)
+      (setf (aref *romfs-open-tick* hit) *romfs-open-clock*
+            (aref *romfs-open-pin* hit) (+ (aref *romfs-open-pin* hit) 1))
+      (let ((hh (aref *romfs-open-h* hit)))
+        (declare (type u32 hh))
+        (fs-spin-unlock *fs-open-lock-ea*)
+        (return-from romfs-open-acquire (values (sext 32 hh) hit))))
+    (let ((slot romfs-open-slots)
           (best-age 0))
       (declare (type u32 slot best-age))
       (dotimes (i romfs-open-slots)
-        (if (= (aref *romfs-open-node* i) 0)
-            (progn (setq slot i) (return))
-            (let ((age (wrap 32 (- *romfs-open-clock* (aref *romfs-open-tick* i)))))
-              (declare (type u32 age))
-              (when (or (= i 0) (> age best-age))
-                (setq slot i best-age age)))))
-      (when (/= (aref *romfs-open-node* slot) 0)
+        (cond
+          ((= (aref *romfs-open-node* i) 0)
+           (setq slot i)
+           (return))
+          ((= (aref *romfs-open-pin* i) 0)
+           (let ((age (wrap 32 (- *romfs-open-clock* (aref *romfs-open-tick* i)))))
+             (declare (type u32 age))
+             (when (or (= slot romfs-open-slots) (> age best-age))
+               (setq slot i best-age age))))))
+      (when (and (< slot romfs-open-slots) (/= (aref *romfs-open-node* slot) 0))
         (host-file-close (aref *romfs-open-h* slot))
         (setf (aref *romfs-open-node* slot) 0
               (aref *romfs-open-h* slot) 0
-              (aref *romfs-open-tick* slot) 0))
+              (aref *romfs-open-tick* slot) 0
+              (aref *romfs-open-pin* slot) 0))
+      (fs-spin-lock *fs-stage-lock-ea*)
       (let* ((top *stage-top*)
              (p (if (>= src +rsrc-mod-base+)
                     (romfs-node-mod-slot-path (- src +rsrc-mod-base+) c)
                     (romfs-node-path c)))
              (h (if (/= p 0) (host-file-open p *romfs-path-len*) -1)))
         (declare (type u32 top p) (type (signed-byte 32) h))
-        ;; Under host FD pressure (e.g. 16-handle ref evaluator with other open files), evict LRU and retry once
+        ;; Under host FD pressure (e.g. 16-handle ref evaluator with other open files), evict unpinned LRU and retry once
         (when (and (< h 0) (/= p 0))
           (let ((victim romfs-open-slots) (v-age 0))
             (declare (type u32 victim v-age))
             (dotimes (i romfs-open-slots)
-              (when (/= (aref *romfs-open-node* i) 0)
+              (when (and (/= (aref *romfs-open-node* i) 0) (= (aref *romfs-open-pin* i) 0))
                 (let ((age (wrap 32 (- *romfs-open-clock* (aref *romfs-open-tick* i)))))
                   (declare (type u32 age))
                   (when (or (= victim romfs-open-slots) (> age v-age))
@@ -214,19 +271,26 @@
               (host-file-close (aref *romfs-open-h* victim))
               (setf (aref *romfs-open-node* victim) 0
                     (aref *romfs-open-h* victim) 0
-                    (aref *romfs-open-tick* victim) 0)
+                    (aref *romfs-open-tick* victim) 0
+                    (aref *romfs-open-pin* victim) 0)
               (setq slot victim
                     h (host-file-open p *romfs-path-len*)))))
         (setq *stage-top* top)
+        (fs-spin-unlock *fs-stage-lock-ea*)
         (if (< h 0)
-            -1
+            (progn
+              (fs-spin-unlock *fs-open-lock-ea*)
+              (values -1 0))
             (progn
               (setq *romfs-open-clock* (wrap 32 (+ *romfs-open-clock* 1))
                     *romfs-open-misses* (wrap 32 (+ *romfs-open-misses* 1)))
-              (setf (aref *romfs-open-node* slot) key
-                    (aref *romfs-open-h* slot) (wrap 32 h)
-                    (aref *romfs-open-tick* slot) *romfs-open-clock*)
-              h))))))
+              (when (< slot romfs-open-slots)
+                (setf (aref *romfs-open-node* slot) key
+                      (aref *romfs-open-h* slot) (wrap 32 h)
+                      (aref *romfs-open-tick* slot) *romfs-open-clock*
+                      (aref *romfs-open-pin* slot) 1))
+              (fs-spin-unlock *fs-open-lock-ea*)
+              (values h slot)))))))
 
 (defun romfs-stage-romfs (extra)
   "the game folder's path and \"romfs\" (with '/' when it does not end in a
@@ -358,9 +422,11 @@
   (if (= size 0)
       0
       (progn
+        (fs-spin-lock *fs-stage-lock-ea*)
         ;; Direct-to-wide zero-copy fast path (falls back cleanly to staged copy on guarded pages / BKTR / NCZ)
         (when (<= size #x40000000)
           (when (= (dump-romfs-read-wide off dst (wrap 32 size)) 1)
+            (fs-spin-unlock *fs-stage-lock-ea*)
             (return-from romfs-dump-to-wide 0)))
         (let ((top *stage-top*) (buf (stage-alloc (wrap 32 (min romfs-chunk size))))
               (o off) (d dst) (left size) (r 0))
@@ -375,6 +441,7 @@
                       (progn (zero-wide d n) (setq r -1)))
                   (setq o (+ o n) d (+ d n) left (- left n)))))
           (setq *stage-top* top)
+          (fs-spin-unlock *fs-stage-lock-ea*)
           r))))
 
 (defun copy-to-wide (src dst n)
@@ -396,10 +463,11 @@
   (if (= n 0)
       0
       (progn
-        ;; Direct-to-wide zero-copy fast path (falls back cleanly to staged copy on short/EOF/guarded page)
+        ;; Direct-to-wide zero-copy fast path (lock-free; falls back cleanly to staged copy on short/EOF/guarded page)
         (when (<= n #x40000000)
           (when (= (host-file-read-wide h off dst (wrap 32 n)) n)
             (return-from host-file-to-wide 0)))
+        (fs-spin-lock *fs-stage-lock-ea*)
         (let ((top *stage-top*) (buf (stage-alloc (wrap 32 (min romfs-chunk n)))) (done 0) (r 0))
           (declare (type u32 top buf) (type u64 done) (type (signed-byte 32) r))
           (if (= buf 0)
@@ -415,6 +483,7 @@
                              (setq r -1)))
                   (setq done (+ done k)))))
           (setq *stage-top* top)
+          (fs-spin-unlock *fs-stage-lock-ea*)
           r))))
 
 ;;; ---- the folder counted, then listed ------------------------------------------------------
@@ -1254,11 +1323,15 @@
       ((= src +rsrc-dump+)
        (romfs-dump-to-wide (+ (rn64 :src-off c) rel) dst n))
       (t
-       (let ((h (romfs-open-acquire c src)))
-         (declare (type (signed-byte 32) h))
+       (multiple-value-bind (h slot) (romfs-open-acquire c src)
+         (declare (type (signed-byte 32) h) (type u32 slot))
          (if (< h 0)
              (progn (zero-wide dst n) -1)
-             (host-file-to-wide (wrap 32 h) rel dst n)))))))
+             (let* ((uh (wrap 32 h))
+                    (res (host-file-to-wide uh rel dst n)))
+               (declare (type u32 uh) (type (signed-byte 32) res))
+               (romfs-open-release uh slot)
+               res)))))))
 
 (defun romfs-read-flat (off dst size)
   "SIZE bytes of the image at OFF into flat staging memory at DST -> 0, or -1 on error"
@@ -1277,6 +1350,7 @@
                (setq r -1))))
        r))
     ((= *romfs-kind* +romfs-dump+)
+     (fs-spin-lock *fs-stage-lock-ea*)
      (let ((done 0) (r 0))
        (declare (type u32 done) (type (signed-byte 32) r))
        (loop while (and (< done size) (= r 0)) do
@@ -1285,6 +1359,7 @@
            (if (= (dump-romfs-read (+ off done) (+ dst done) k) 0)
                (setq done (+ done k))
                (setq r -1))))
+       (fs-spin-unlock *fs-stage-lock-ea*)
        r))
     ((= *romfs-kind* +romfs-built+)
      (if (and (< off *romfs-meta-size*) (<= (+ off size) *romfs-meta-size*))

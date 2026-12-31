@@ -49,7 +49,7 @@
 (defconstant dump-none 0)
 (defconstant dump-nsp 1)
 (defconstant dump-xci 2)
-(defconstant comp-lru-slots 8)        ; LRU cache for decompressed LZ4 blocks in comp-read
+(defconstant comp-lru-slots 32)       ; LRU cache for decompressed LZ4 blocks in comp-read
 
 (declaim (type (simple-array (signed-byte 32) (2)) *dump-h*)
          (type (simple-array u32 (2)) *dump-kind* *dump-table* *dump-path* *dump-path-len*)
@@ -59,9 +59,9 @@
                *dump-update-len* *dump-staged-size*
                *exefs-comp* *exefs-comp-n* *romfs-comp* *romfs-comp-n* *comp-cache* *comp-cache-cap*
                *comp-cache-tbl* *comp-cache-idx*)
-         (type (simple-array u32 (8)) *comp-lru-buf* *comp-lru-cap* *comp-lru-k* *comp-lru-sec*
+         (type (simple-array u32 (32)) *comp-lru-buf* *comp-lru-cap* *comp-lru-k* *comp-lru-sec*
                *comp-lru-tbl* *comp-lru-idx*)
-         (type (simple-array u64 (8)) *comp-lru-used*)
+         (type (simple-array u64 (32)) *comp-lru-used*)
          (type u64 *comp-lru-clock* *comp-lru-hits* *comp-lru-misses*)
          (type (signed-byte 32) *dump-error*)
          (type u64 *exefs-at* *dump-romfs-at* *dump-romfs-size* *bk-end* *bk-data-end* *bk-sub-end* *dump-xci-at*
@@ -109,13 +109,13 @@
 (defparameter *comp-cache-cap* 0)
 (defparameter *comp-cache-tbl* 0)
 (defparameter *comp-cache-idx* 0)
-(defparameter *comp-lru-buf* (make-array 8 :element-type 'u32 :initial-element 0))
-(defparameter *comp-lru-cap* (make-array 8 :element-type 'u32 :initial-element 0))
-(defparameter *comp-lru-k* (make-array 8 :element-type 'u32 :initial-element 0))
-(defparameter *comp-lru-sec* (make-array 8 :element-type 'u32 :initial-element 0))
-(defparameter *comp-lru-tbl* (make-array 8 :element-type 'u32 :initial-element 0))
-(defparameter *comp-lru-idx* (make-array 8 :element-type 'u32 :initial-element 0))
-(defparameter *comp-lru-used* (make-array 8 :element-type 'u64 :initial-element 0))
+(defparameter *comp-lru-buf* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *comp-lru-cap* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *comp-lru-k* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *comp-lru-sec* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *comp-lru-tbl* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *comp-lru-idx* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *comp-lru-used* (make-array 32 :element-type 'u64 :initial-element 0))
 (defparameter *comp-lru-clock* 0)
 (defparameter *comp-lru-hits* 0)
 (defparameter *comp-lru-misses* 0)

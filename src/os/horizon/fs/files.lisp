@@ -141,7 +141,7 @@
     (setf (aref *fss-used* i) 0 (aref *fss-readonly* i) 0
           (aref *fss-journaled* i) 0 (aref *fss-base-len* i) 0))
   (dotimes (i dir-max) (setf (aref *dir-used* i) 0))
-  (setq *fs-full* 0)
+  (setq *fs-full* 0 *fs-open-lock-ea* 0 *fs-stage-lock-ea* 0)
   nil)
 
 (defun fs-say-full (bit what max)
@@ -990,40 +990,65 @@
               (aref *file-size-valid* f) 1)
         sz)))
 
+(defun file-read-begin (f off size)
+  "Validate file F for reading SIZE bytes at OFF under the machine lock -> (values rc h is-host n).
+   When RC == RC-OK and N > 0, caller may release the machine lock and call (FILE-READ-DO H IS-HOST OFF DST N)."
+  (declare (type u32 f) (type u64 off size))
+  (let ((end (file-size f)))
+    (declare (type u64 end))
+    (cond
+      ((= (logand (aref *file-mode* f) 1) 0) (values rc-fs-read-unpermitted 0 0 0))
+      ((= size 0) (values rc-ok 0 0 0))
+      ((> off end) (values rc-fs-out-of-range 0 0 0))
+      (t (values rc-ok (aref *file-h* f) (aref *file-is-host* f) (min size (- end off)))))))
+
+(defun file-read-do (h is-host off dst n)
+  "Read up to N bytes from handle H (IS-HOST=1 host file, 0 host-fs) at OFF into wide DST -> bytes read (>= 0), or -1 on error.
+   Safe to call without holding the machine lock."
+  (declare (type u32 h) (type u8 is-host) (type u64 off dst n))
+  (when (= n 0) (return-from file-read-do 0))
+  ;; Direct-to-wide lock-free fast path for host files
+  (when (and (= is-host 1) (<= n #x40000000))
+    (let ((got (host-file-read-wide h off dst (wrap 32 n))))
+      (declare (type (signed-byte 64) got))
+      (when (= got n)
+        (return-from file-read-do got))))
+  (fs-spin-lock *fs-stage-lock-ea*)
+  (let ((done 0) (top *stage-top*) (buf (stage-alloc (wrap 32 (min fs-chunk n)))) (err 0))
+    (declare (type u64 done) (type u32 top buf) (type u8 err))
+    (if (= buf 0)
+        (setq err 1)
+        (progn
+          (when (= is-host 0) (host-fs-seek h off 0))
+          (loop while (< done n) do
+            (let ((got (if (= is-host 1)
+                           (host-file-read h (+ off done) buf (wrap 32 (min fs-chunk (- n done))))
+                           (host-fs-read h buf (min fs-chunk (- n done))))))
+              (declare (type (signed-byte 64) got))
+              (cond ((< got 0) (setq err 1 n done))
+                    ((= got 0) (setq n done))
+                    (t (host-wmem-copy-from-flat (+ dst done) buf (wrap 32 got))
+                       (setq done (+ done got))))))))
+    (setq *stage-top* top)
+    (fs-spin-unlock *fs-stage-lock-ea*)
+    (if (/= err 0) -1 (sext 64 done))))
+
 (defun file-read (f off dst size)
   "up to SIZE bytes of file F at OFF into the wide space at DST (OFF and
    SIZE checked, not negative): the bytes read in *FS-OUT* -> a result"
   (declare (type u32 f) (type u64 off dst size))
   (setq *fs-out* 0)
-  (let ((end (file-size f)))
-    (declare (type u64 end))
-    (cond
-      ((= (logand (aref *file-mode* f) 1) 0) rc-fs-read-unpermitted)
-      ((= size 0) rc-ok)
-      ((> off end) rc-fs-out-of-range)
-      (t (let ((n (min size (- end off))))
-           (declare (type u64 n))
-           (if (= n 0)
-               rc-ok
-               (let ((done 0) (top *stage-top*) (buf (stage-alloc (wrap 32 (min fs-chunk n))))
-                     (h (aref *file-h* f)) (is-host (aref *file-is-host* f)) (r rc-ok))
-                 (declare (type u64 done) (type u32 top buf h r) (type u8 is-host))
-                 (if (= buf 0)
-                     (setq r rc-fs-usable-space-not-enough)
-                     (progn
-                       (when (= is-host 0) (host-fs-seek h off 0))
-                       (loop while (< done n) do
-                         (let ((got (if (= is-host 1)
-                                        (host-file-read h (+ off done) buf (wrap 32 (min fs-chunk (- n done))))
-                                        (host-fs-read h buf (min fs-chunk (- n done))))))
-                           (declare (type (signed-byte 64) got))
-                           (cond ((< got 0) (setq r rc-fs-usable-space-not-enough n done))
-                                 ((= got 0) (setq n done))
-                                 (t (host-wmem-copy-from-flat (+ dst done) buf (wrap 32 got))
-                                    (setq done (+ done got))))))))
-                 (setq *stage-top* top)
-                 (setq *fs-out* done)
-                 r)))))))
+  (multiple-value-bind (rc h is-host n) (file-read-begin f off size)
+    (declare (type u32 rc h) (type u8 is-host) (type u64 n))
+    (if (or (/= rc rc-ok) (= n 0))
+        rc
+        (let ((got (file-read-do h is-host off dst n)))
+          (declare (type (signed-byte 64) got))
+          (if (< got 0)
+              rc-fs-usable-space-not-enough
+              (progn
+                (setq *fs-out* (wrap 64 got))
+                rc-ok))))))
 
 (defun copy-from-wide (src dst n)
   "N bytes of the wide space at SRC to the flat space at DST"
@@ -1195,6 +1220,7 @@
    folder: the RomFS among its assets when it has one (romfs-init-nro), else none"
   (declare (type u32 dir len))
   (fs-temp-empty)
+  (fs-locks-ensure)
   (cond ((= *program-dump* 1) (romfs-init-dump))
         ((and (= len 0) (> *nro-romfs-size* 0)) (romfs-init-nro))
         ((= len 0) (say 1 "fs: an NRO has no game folder: no RomFS"))
