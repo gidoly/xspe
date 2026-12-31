@@ -14,23 +14,29 @@
 ;;;;                      mode 3 (quads):     n_quads quads (6x u32 per lane)
 ;;;;                      mode 4 (restride):  total_out_words u32 words (1x u32 per lane)
 ;;;;                      mode 5 (fan):       n_tris = count - 2 triangles (3x u32 per lane)
+;;;;                      mode 6 (vrepack):   total_out_words u32 words (1x u32 per lane)
 ;;;;   1  src-word      starting u32 word index of source bytes in the block (16)
 ;;;;   2  dst-word      starting u32 word index of output words in the block (16-byte aligned)
-;;;;   3  mode          0..5 (+idxrepack-widen8+ .. +idxrepack-fan+)
+;;;;   3  mode          0..6 (+idxrepack-widen8+ .. +idxrepack-vrepack+)
 ;;;;   4  flags         mode 0: bit 0 = restart-enable
 ;;;;                    mode 3: bit 0 = last-provoking, bit 1 = quad-strip, bits 2..4 = isz (0/1/2/4)
 ;;;;                    mode 4: in-stride (bytes)
 ;;;;                    mode 5: bit 0 = restart-enable, bits 1..3 = isz (0/1/2/4)
+;;;;                    mode 6: in-stride (bytes)
 ;;;;   5  last-src-word max valid source word index in the block (clamps every source load)
 ;;;;   6  inv-row       invocations per Y row (64 * gx)
 ;;;;   7  const-a       modes 0..2: restart-index (masked to u8/u16/u32)
 ;;;;                    mode 3: first vertex base (when isz = 0)
 ;;;;                    mode 4: total valid guest source bytes
 ;;;;                    mode 5: first vertex base (when isz = 0) or masked restart-index (when restart = 1)
+;;;;                    mode 6: total valid guest source bytes
 ;;;;   8  aux           modes 0..1: index-count (guards odd trailing half-word)
 ;;;;                    mode 4: low 16 bits = out-stride-words (out-stride / 4, >= 1);
 ;;;;                            high 16 bits = copy-bytes per vertex (0 => flags = in-stride)
 ;;;;                    mode 5: input vertex/index count
+;;;;                    mode 6: low 16 bits = out-stride-words (1..4);
+;;;;                            high 16 bits = subkind (1=u8->f32, 2=s8->f32, 3=u16->f32, 4=s16->f32,
+;;;;                                                    5=R10G10B10A2_SNORM->R32G32B32A32_FLOAT)
 
 (in-package :present)
 
@@ -185,7 +191,68 @@
                             (sxg-const 0) (sxg-node "and" raw mask))))
           (declare (type u32 out-w cb-hi copy-b v col col-b b rem-in rem-buf keep wi s w0 wi1 has-w1 w1 raw shk mask r))
           (idxrepack-store e r))
-        (sxg-when-end m4)))
+        (sxg-when-end m4))
+      ;; Mode 6 (+idxrepack-vrepack+): generic GPU component unpack for non-zero-pad :repack vertex formats
+      ;; aux low16 = out-stride-words (1..4), aux high16 = subkind:
+      ;;   1=u8->f32, 2=s8->f32, 3=u16->f32, 4=s16->f32 (USCALED/SSCALED),
+      ;;   5=R10G10B10A2_SNORM->R32G32B32A32_FLOAT
+      (let ((m6 (sxg-when-begin (sxg-node "eq" mode (sxg-const +idxrepack-vrepack+)))))
+        (declare (type u32 m6))
+        (let* ((out-w (sxg-node "and" aux (sxg-const #xFFFF)))
+               (subk (sxg-node "shr" aux (sxg-const 16)))
+               (v (sxg-node "sdiv" e out-w))
+               (col (sxg-node "sub" e (sxg-node "mul" v out-w)))
+               (vbase (sxg-node "mul" v flags))
+               (out (sxg-const 0)))
+          (declare (type u32 out-w subk v col vbase out))
+          ;; Subkind 1..2: 8-bit USCALED/SSCALED -> f32
+          (let* ((is-8 (sxg-node "bor" (sxg-node "eq" subk (sxg-const 1)) (sxg-node "eq" subk (sxg-const 2))))
+                 (b8 (sxg-node "add" vbase col))
+                 (in8 (sxg-node "ult" b8 const-a))
+                 (u8 (idxrepack-src-byte b8))
+                 (s8 (sxg-node "sub" (sxg-node "xor" u8 (sxg-const 128)) (sxg-const 128)))
+                 (f8 (sxg-node "select" (sxg-node "eq" subk (sxg-const 1))
+                               (sxg-node "u2f" u8) (sxg-node "i2f" s8)))
+                 (r8 (sxg-node "select" in8 f8 (sxg-const 0))))
+            (declare (type u32 is-8 b8 in8 u8 s8 f8 r8))
+            (setq out (sxg-node "select" is-8 r8 out)))
+          ;; Subkind 3..4: 16-bit USCALED/SSCALED -> f32
+          (let* ((is-16 (sxg-node "bor" (sxg-node "eq" subk (sxg-const 3)) (sxg-node "eq" subk (sxg-const 4))))
+                 (b16 (sxg-node "add" vbase (sxg-node "shl" col (sxg-const 1))))
+                 (b16h (sxg-node "add" b16 (sxg-const 1)))
+                 (in16 (sxg-node "ult" b16h const-a))
+                 (u16 (sxg-node "or" (idxrepack-src-byte b16)
+                                (sxg-node "shl" (idxrepack-src-byte b16h) (sxg-const 8))))
+                 (s16 (sxg-node "sub" (sxg-node "xor" u16 (sxg-const 32768)) (sxg-const 32768)))
+                 (f16 (sxg-node "select" (sxg-node "eq" subk (sxg-const 3))
+                                (sxg-node "u2f" u16) (sxg-node "i2f" s16)))
+                 (r16 (sxg-node "select" in16 f16 (sxg-const 0))))
+            (declare (type u32 is-16 b16 b16h in16 u16 s16 f16 r16))
+            (setq out (sxg-node "select" is-16 r16 out)))
+          ;; Subkind 5: R10G10B10A2_SNORM -> R32G32B32A32_FLOAT
+          (let* ((is-5 (sxg-node "eq" subk (sxg-const 5)))
+                 (b3 (sxg-node "add" vbase (sxg-const 3)))
+                 (in32 (sxg-node "ult" b3 const-a))
+                 (raw32 (sxg-node "or"
+                                  (sxg-node "or" (idxrepack-src-byte vbase)
+                                            (sxg-node "shl" (idxrepack-src-byte (sxg-node "add" vbase (sxg-const 1))) (sxg-const 8)))
+                                  (sxg-node "or"
+                                            (sxg-node "shl" (idxrepack-src-byte (sxg-node "add" vbase (sxg-const 2))) (sxg-const 16))
+                                            (sxg-node "shl" (idxrepack-src-byte b3) (sxg-const 24)))))
+                 (sh10 (sxg-node "mul" col (sxg-const 10)))
+                 (u10 (sxg-node "and" (sxg-node "shr" raw32 sh10) (sxg-const #x3FF)))
+                 (s10-raw (sxg-node "sub" (sxg-node "xor" u10 (sxg-const 512)) (sxg-const 512)))
+                 (s10 (sxg-node "select" (sxg-node "eq" u10 (sxg-const 512)) (sxg-const #xFFFFFE01) s10-raw))
+                 (f10 (sxg-node "fdiv" (sxg-node "i2f" s10) (sxg-const #x43FF8000)))
+                 (u2 (sxg-node "and" (sxg-node "shr" raw32 (sxg-const 30)) (sxg-const 3)))
+                 (s2-raw (sxg-node "sub" (sxg-node "xor" u2 (sxg-const 2)) (sxg-const 2)))
+                 (s2 (sxg-node "select" (sxg-node "eq" u2 (sxg-const 2)) (sxg-const #xFFFFFFFF) s2-raw))
+                 (f2 (sxg-node "i2f" s2))
+                 (r5 (sxg-node "select" in32 (sxg-node "select" (sxg-node "eq" col (sxg-const 3)) f2 f10) (sxg-const 0))))
+            (declare (type u32 is-5 b3 in32 raw32 sh10 u10 s10-raw s10 f10 u2 s2-raw s2 f2 r5))
+            (setq out (sxg-node "select" is-5 r5 out)))
+          (idxrepack-store e out))
+        (sxg-when-end m6)))
     (sxg-when-end m-top))
   nil)
 

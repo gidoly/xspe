@@ -813,6 +813,9 @@ uint32_t CTIL_N(host_dx12p_rtwb_dispatch)(uint64_t pso, uint32_t image, uint32_t
 	uint32_t aux_off, uint32_t aux_pitch, uint32_t dst_off, uint32_t dst_bytes, uint32_t gx, uint32_t gy);
 uint32_t CTIL_N(host_dx12p_idxrepack_dispatch)(uint64_t pso, uint32_t upload_off, uint32_t src_total_bytes,
 	uint32_t cbv_off, uint32_t dst_byte_off, uint32_t out_bytes, uint32_t gx, uint32_t gy);
+uint32_t CTIL_N(host_dx12p_idxrepack_so_dispatch)(uint64_t pso, uint32_t hdr_upload_off,
+	uint64_t so_gpu_va, uint32_t so_byte_off, uint32_t src_bytes,
+	uint32_t cbv_off, uint32_t dst_byte_off, uint32_t out_bytes, uint32_t gx, uint32_t gy);
 uint64_t CTIL_N(host_dx12p_idxrepack_gpu_va)(uint32_t offset);
 uint32_t CTIL_N(host_dx12p_texdec_init_pool)(uint32_t upload_off, uint32_t pool_bytes);
 uint32_t CTIL_N(host_dx12p_texdec_dispatch_to_tex)(uint64_t detile_pso, uint64_t dec_pso, uint32_t upload_off,

@@ -157,8 +157,8 @@
     #:present-uav-srv-resolve #:present-dx12-uav-snapshot #:present-dx12-snap-used-reset
     #:present-mesh-supported #:present-mesh-pipeline #:present-mesh-pipeline-free #:present-draw-mesh-tasks
     #:present-dx12-expand-topology-p
-    #:+idxrepack-widen8+ #:+idxrepack-restart16+ #:+idxrepack-restart32+ #:+idxrepack-quads+ #:+idxrepack-restride+ #:+idxrepack-fan+
-    #:idxrepack-body #:idxrepack-fan-body #:dx12-idxrepack-pso-of #:dx12-idxrepack-fan-pso-of #:present-dx12-gpu-idxrepack
+    #:+idxrepack-widen8+ #:+idxrepack-restart16+ #:+idxrepack-restart32+ #:+idxrepack-quads+ #:+idxrepack-restride+ #:+idxrepack-fan+ #:+idxrepack-vrepack+
+    #:idxrepack-body #:idxrepack-fan-body #:dx12-idxrepack-pso-of #:dx12-idxrepack-fan-pso-of #:present-dx12-gpu-idxrepack #:present-dx12-gpu-idxrepack-so
     #:*dx12-idxrepack-gpu-threshold* #:present-dx12-vrepack-gpu-va
     #:present-idxrepack-cache-key #:*present-idxrepack-gpu-dispatches* #:*present-idxrepack-gpu-bytes*
     #:vicgrv-body #:vicgrv-multi-body #:vicgrv-yuv-body
@@ -292,7 +292,7 @@
     #:+texrepack-rgb8-rgba8+ #:+texrepack-rgba-bgra+
     #:texrepackgrv-ds-mode-of-comps #:texrepackgrv-body
     #:present-gpu-texrepack-to-tex #:present-gpu-texrepack-buf #:*present-texrepack-gpu-dispatches*
-    #:host-dx12p-idxrepack-dispatch #:host-dx12p-idxrepack-gpu-va
+    #:host-dx12p-idxrepack-dispatch #:host-dx12p-idxrepack-so-dispatch #:host-dx12p-idxrepack-gpu-va
     #:host-dx12p-texdec-init-pool #:host-dx12p-texdec-dispatch-to-tex
     #:present-texture-gpu-detile #:present-dx12-detile-reset #:present-reserve-upload
     #:+texdec-astc+ #:+texdec-etc2-rgb+ #:+texdec-etc2-rgba+ #:+texdec-etc2-punch+

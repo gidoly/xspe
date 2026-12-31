@@ -403,6 +403,14 @@
   (dx12p-trace "idxrepack-dispatch" pso upload-off src-total-bytes cbv-off dst-byte-off out-bytes gx gy)
   #xFFFFFFFF)
 
+(defhost host-dx12p-idxrepack-so-dispatch ((pso u64) (hdr-upload-off u32)
+                                           (so-gpu-va u64) (so-byte-off u32) (src-bytes u32)
+                                           (cbv-off u32) (dst-byte-off u32) (out-bytes u32)
+                                           (gx u32) (gy u32)) u32
+  (dx12p-trace "idxrepack-so-dispatch" pso hdr-upload-off so-gpu-va so-byte-off src-bytes
+               cbv-off dst-byte-off out-bytes gx gy)
+  #xFFFFFFFF)
+
 (defhost host-dx12p-idxrepack-gpu-va ((offset u32)) u64
   (declare (ignore offset))
   0)

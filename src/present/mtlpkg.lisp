@@ -61,7 +61,7 @@
     #:present-wpg-arm-and-now #:present-wpg-arm-or-intrajob #:present-wpg-mark-all #:present-wpg-mark-range #:present-wpg-written-since-p
     #:present-bufcache-lookup #:present-bufcache-store
     #:present-vrepack-lookup #:present-vrepack-store
-    #:+idxrepack-widen8+ #:+idxrepack-restart16+ #:+idxrepack-restart32+ #:+idxrepack-quads+ #:+idxrepack-restride+ #:+idxrepack-fan+
+    #:+idxrepack-widen8+ #:+idxrepack-restart16+ #:+idxrepack-restart32+ #:+idxrepack-quads+ #:+idxrepack-restride+ #:+idxrepack-fan+ #:+idxrepack-vrepack+
     #:idxrepack-body #:present-mtl-compile-grv-compute #:present-mtl-compile-idxrepack
     #:present-idxrepack-cache-key #:*present-idxrepack-gpu-dispatches* #:*present-idxrepack-gpu-bytes*
     #:pvr-hits #:pvr-misses

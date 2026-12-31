@@ -1,0 +1,50 @@
+ok f16x3 zero-pad repack
+ok u8x4 uscaled gpu-vrepack-kind = 1
+ok s16x2 sscaled gpu-vrepack-kind = 4
+ok r10g10b10a2_snorm gpu-vrepack-kind = 5
+ok indirect direct SO VB clamps vsz > rem
+ok indirect direct SO VB address
+ok indirect direct SO VB size clamped to rem=192
+ok indirect direct SO VB marks dirty=2
+ok indirect direct SO VB zero guest reads
+ok indirect direct SO VB preserves vsz < rem
+ok indirect direct SO VB size = 96
+ok indirect SO vpad succeeds
+ok indirect SO vpad dispatched GPU idxrepack-so
+ok indirect SO vpad mode=restride
+ok indirect SO vpad out-bytes=120 (10*12)
+ok indirect SO vpad host va
+ok indirect SO vpad so-off=0
+ok indirect SO vpad src-bytes=100
+ok indirect SO vpad VB va
+ok indirect SO vpad VB size
+ok indirect SO vpad marks dirty=2
+ok indirect SO vpad zero guest reads
+ok indirect SO misaligned vrepack succeeds
+ok indirect SO misaligned dispatched GPU idxrepack-so
+ok misaligned mode=restride
+ok misaligned so-off = #x10 + 2 = 18
+ok misaligned zero guest reads
+ok SO f16x3 vrepack succeeds
+ok SO f16x3 mode=restride
+ok SO f16x3 out-bytes=32 (4*8)
+ok SO f16x3 zero guest reads
+ok indirect SO u8x4_uscaled vrepack succeeds
+ok SO u8x4_uscaled mode=+idxrepack-vrepack+
+ok SO u8x4_uscaled aux subkind
+ok SO u8x4_uscaled out-bytes
+ok SO u8x4_uscaled zero guest reads
+ok indirect SO s16x2_sscaled vrepack succeeds
+ok SO s16x2_sscaled mode=+idxrepack-vrepack+
+ok SO s16x2_sscaled aux subkind
+ok SO s16x2_sscaled out-bytes
+ok SO s16x2_sscaled zero guest reads
+ok indirect SO r10g10b10a2_snorm vrepack succeeds
+ok SO r10g10b10a2_snorm mode=+idxrepack-vrepack+
+ok SO r10g10b10a2_snorm aux subkind
+ok SO r10g10b10a2_snorm out-bytes
+ok SO r10g10b10a2_snorm zero guest reads
+ok indirect non-SO vrepack with vsz=0 refuses
+ok indirect over-cap SO vpad refuses
+ok indirect over-cap SO vrepack refuses
+[exit 0]
