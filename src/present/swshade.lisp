@@ -426,7 +426,19 @@
   (*sw-tx-border* u32) (*sw-tx-codec* u8) (*sw-tx-edge* u8) (*sw-tx-mipmode* u8)
   (*sw-tx-hash* u64)
   (*sw-tx-bc-valid* u8) (*sw-tx-bc-base* u32) (*sw-tx-bc-stride* u32) (*sw-tx-bc-slice* u32)
+  (*sw-tx-hbank* u8) (*sw-tx-hoff* u16) (*sw-tx-hstage* u8) (*sw-tx-hvalid* u8)
   (*sw-tx-lod-bias* single-float) (*sw-tx-min-lod* single-float) (*sw-tx-max-lod* single-float))
+
+(declaim (type u8 *sw-tx-unremapped*))
+(defvar *sw-tx-unremapped* 0 "1 when any texture op in the draw cannot be CB-handle remapped")
+
+(defun sw-tx-handle-reset ()
+  "Clear per-unit guest CB bindless texture handle remap metadata for a new draw."
+  (dotimes (u 32)
+    (setf (aref *sw-tx-hbank* u) 0 (aref *sw-tx-hoff* u) 0
+          (aref *sw-tx-hstage* u) 0 (aref *sw-tx-hvalid* u) 0))
+  (setq *sw-tx-unremapped* 0)
+  nil)
 
 ;; the block codecs sampled here (lib/texfmt/bc.lisp):
 ;; 1 BC1, 2 BC2, 3 BC3, 4 BC4 UNORM, 5 BC4 SNORM, 6 BC5 UNORM, 7 BC5 SNORM, 8 BC7

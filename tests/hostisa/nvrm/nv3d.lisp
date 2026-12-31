@@ -451,8 +451,8 @@
             (chk "emit-tex-unstaged" (nv3d-emit-draw g st pb-map 0 #x4000 #x200010000 128 0 0) 0)
             (let ((dry-st (make-nv3d-staged))
                   (exp-words (make-array 8 :element-type 'u32 :initial-element 0)))
-              (chk "tex-dry-ok" (nv3d-stage-draw g dry-st 0 #x10000000 0 #x8000) +nv3d-r-ok+)
-              (chk "tex-live-ok" (nv3d-stage-draw g st stg-map #x10000000 0 #x8000) +nv3d-r-ok+)
+              (chk "tex-dry-ok" (nv3d-stage-draw g dry-st 0 #x10000000 0 #x8000 0 0) +nv3d-r-ok+)
+              (chk "tex-live-ok" (nv3d-stage-draw g st stg-map #x10000000 0 #x8000 0 0) +nv3d-r-ok+)
               (chk "tex-dry-live-eq" (nv3ds-used dry-st) (nv3ds-used st))
               (chk "tex-count-1" (nv3ds-tex-count st) 1)
               (chk "tex-mask-1" (nv3ds-tex-mask st) 1)
@@ -502,10 +502,117 @@
                 (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method invalidate-texture-header-cache))
                   (chk "pb-inv-tic-f" f 1) (chk "pb-inv-tic" w 0))
                 (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method invalidate-texture-data-cache))
-                  (chk "pb-inv-tdc-f" f 1) (chk "pb-inv-tdc" w 0))))
-            ;; Texture opcode gating: accepted when tcount > 0, refused with +nv3d-r-tex+ when tcount == 0
+                  (chk "pb-inv-tdc-f" f 1) (chk "pb-inv-tdc" w 0)))
+              ;; (f2) Guest CB texture handle remapping (PR 7):
+              ;;   Block-linear texture refusal, single & multi-unit CB remap, pre-staging refusals
+              ;;   (hvalid=0, unaligned, OOB offset/bank/stage, unbound CB, disagreeing bank, dup slot,
+              ;;   unremapped flag), and 2-draw stale-unit clearing.
+              (setf (gfx-ref g texture 0 layout) (gfx-code texture-layout block-linear))
+              (chk "refuse-tex-bl" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-tex+)
+              (chk "stage-refuse-bl" (nv3d-stage-draw g st stg-map #x10000000 0 #x8000 0 0) +nv3d-r-tex+)
+              (setf (gfx-ref g texture 0 layout) (gfx-code texture-layout linear))
+              (let ((hi-handle (logior 512 (ash 777 20)))
+                    (hi-handle2 (logior 600 (ash 888 20)))
+                    (fs-cb3-idx (+ (* 4 18) 3)))
+                (declare (type u32 hi-handle hi-handle2 fs-cb3-idx))
+                (dotimes (i 64) (mem-write 32 (+ #x15000 (* 4 i)) 0))
+                (mem-write 32 (+ #x15000 #x24) hi-handle)
+                (mem-write 32 (+ #x15000 #x30) hi-handle2)
+                (setf (gfx-ref g constant-buffer fs-cb3-idx address) #x15000
+                      (gfx-ref g constant-buffer fs-cb3-idx size) #x100)
+                (sw-tx-handle-reset)
+                ;; handle-valid = 0 -> refused pre-staging & in stage-draw
+                (chk "remap-refuse-invalid" (nv3d-stage-draw g st stg-map #x10000000 0 #x8000 0 1) +nv3d-r-tex+)
+                (chk "remap-drawref-invalid" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0 0 1) +nv3d-r-tex+)
+                ;; unaligned handle-offset (#x22) -> refused
+                (setf (aref *sw-tx-hvalid* 0) 1
+                      (aref *sw-tx-hbank* 0) 3
+                      (aref *sw-tx-hstage* 0) 1
+                      (aref *sw-tx-hoff* 0) #x22)
+                (chk "remap-refuse-unalign" (nv3d-stage-draw g st stg-map #x10000000 0 #x8000 0 1) +nv3d-r-tex+)
+                ;; out-of-bounds handle-offset (#x100 >= size #x100) -> refused
+                (setf (aref *sw-tx-hoff* 0) #x100)
+                (chk "remap-refuse-oob" (nv3d-stage-draw g st stg-map #x10000000 0 #x8000 0 1) +nv3d-r-tex+)
+                ;; OOB bank (18), OOB stage (2), unbound CB, and *sw-tx-unremapped* = 1 -> refused
+                (setf (aref *sw-tx-hoff* 0) #x24 (aref *sw-tx-hbank* 0) 18)
+                (chk "remap-refuse-bank-oob" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0 0 1) +nv3d-r-tex+)
+                (setf (aref *sw-tx-hbank* 0) 3 (aref *sw-tx-hstage* 0) 2)
+                (chk "remap-refuse-stage-oob" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0 0 1) +nv3d-r-tex+)
+                (setf (aref *sw-tx-hstage* 0) 1 (gfx-ref g constant-buffer fs-cb3-idx address) 0)
+                (chk "remap-refuse-cb-unbound" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0 0 1) +nv3d-r-tex+)
+                (setf (gfx-ref g constant-buffer fs-cb3-idx address) #x15000 *sw-tx-unremapped* 1)
+                (chk "remap-refuse-unremapped" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0 0 1) +nv3d-r-tex+)
+                (setq *sw-tx-unremapped* 0)
+                ;; valid offset #x24 in FS CB3 -> accepted, staged GPU CB patched to (1 | (1 << 20)), guest RAM untouched!
+                (chk "remap-drawref-ok" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0 0 1) +nv3d-r-ok+)
+                (chk "remap-dry-ok" (nv3d-stage-draw g dry-st 0 #x10000000 0 #x8000 0 1) +nv3d-r-ok+)
+                (chk "remap-live-ok" (nv3d-stage-draw g st stg-map #x10000000 0 #x8000 0 1) +nv3d-r-ok+)
+                (chk "remap-dry-eq" (nv3ds-used dry-st) (nv3ds-used st))
+                (chk "remap-bank-3" (nv3ds-bindless-bank st) 3)
+                (let* ((sidx (+ 18 3))
+                       (cb-off (wrap 32 (- (aref (nv3ds-cb-va st) sidx) #x10000000)))
+                       (patched (nv3d-mem-read32 stg-map (+ (wrap 64 cb-off) #x24)))
+                       (guest-after (present-sw-read32 (+ #x15000 #x24))))
+                  (declare (type u32 sidx cb-off patched guest-after))
+                  (chk "remap-patched-h" patched (logior 1 (ash 1 20)))
+                  (chk "remap-guest-intact" guest-after hi-handle))
+                (let ((pb-len (nv3d-emit-draw g st pb-map 0 #x4000 #x200010000 128 0 0)))
+                  (chk "remap-pb-nz" (> pb-len 0) t)
+                  (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-bindless-texture))
+                    (chk "remap-bindless-f" f 1) (chk "remap-bindless-w" w 3)))
+                ;; Multi-unit remap: enable unit 1, verify disagreeing bank + duplicate slot refusals, then 2-unit patch
+                (setf (gfx-ref g texture 1 enable) 1 (gfx-ref g texture 1 kind) (gfx-code texture-kind d2)
+                      (gfx-ref g texture 1 format) rgba-code (gfx-ref g texture 1 address) #x14000
+                      (gfx-ref g texture 1 layout) (gfx-code texture-layout linear)
+                      (gfx-ref g texture 1 width) 4 (gfx-ref g texture 1 height) 4 (gfx-ref g texture 1 depth) 1
+                      (gfx-ref g texture 1 levels) 1 (gfx-ref g texture 1 layers) 1 (gfx-ref g texture 1 samples) 1
+                      (gfx-ref g texture 1 pitch) 32
+                      (gfx-ref g texture 1 swizzle-r) (gfx-code component-swizzle r)
+                      (gfx-ref g texture 1 swizzle-g) (gfx-code component-swizzle g)
+                      (gfx-ref g texture 1 swizzle-b) (gfx-code component-swizzle b)
+                      (gfx-ref g texture 1 swizzle-a) (gfx-code component-swizzle a)
+                      (gfx-ref g sampler 1 address-u) (gfx-code address-mode clamp-to-edge)
+                      (gfx-ref g sampler 1 address-v) (gfx-code address-mode clamp-to-edge)
+                      (gfx-ref g sampler 1 address-w) (gfx-code address-mode clamp-to-edge)
+                      (gfx-ref g sampler 1 min-filter) (gfx-code filter nearest)
+                      (gfx-ref g sampler 1 mag-filter) (gfx-code filter nearest)
+                      (gfx-ref g sampler 1 mipmap-mode) (gfx-code mipmap-mode none)
+                      (gfx-ref g sampler 1 reduction) (gfx-code reduction-mode average))
+                ;; disagreeing bank (unit 0 bank 3 vs unit 1 bank 2) -> refused
+                (setf (aref *sw-tx-hvalid* 1) 1 (aref *sw-tx-hbank* 1) 2 (aref *sw-tx-hstage* 1) 1 (aref *sw-tx-hoff* 1) #x30)
+                (chk "remap-refuse-bank-diff" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0 0 1) +nv3d-r-tex+)
+                ;; duplicate (stage, bank, offset) across units 0 and 1 -> refused
+                (setf (aref *sw-tx-hbank* 1) 3 (aref *sw-tx-hoff* 1) #x24)
+                (chk "remap-refuse-dup-slot" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0 0 1) +nv3d-r-tex+)
+                ;; valid 2-unit remap at #x24 and #x30 -> both patched, guest intact
+                (setf (aref *sw-tx-hoff* 1) #x30)
+                (chk "remap-2u-ok" (nv3d-stage-draw g st stg-map #x10000000 0 #x8000 0 1) +nv3d-r-ok+)
+                (let* ((sidx (+ 18 3))
+                       (cb-off (wrap 32 (- (aref (nv3ds-cb-va st) sidx) #x10000000)))
+                       (p0 (nv3d-mem-read32 stg-map (+ (wrap 64 cb-off) #x24)))
+                       (p1 (nv3d-mem-read32 stg-map (+ (wrap 64 cb-off) #x30))))
+                  (declare (type u32 sidx cb-off p0 p1))
+                  (chk "remap-2u-p0" p0 (logior 1 (ash 1 20)))
+                  (chk "remap-2u-p1" p1 (logior 2 (ash 2 20)))
+                  (chk "remap-2u-g1" (present-sw-read32 (+ #x15000 #x30)) hi-handle2))
+                ;; 2-draw stale-unit clearing: reset metadata, keep only unit 0 -> unit 1 cleared and draw 2 passes
+                (sw-tx-handle-reset)
+                (setf (gfx-ref g texture 1 enable) 0
+                      (aref *sw-tx-hvalid* 0) 1 (aref *sw-tx-hbank* 0) 3 (aref *sw-tx-hstage* 0) 1 (aref *sw-tx-hoff* 0) #x24)
+                (chk "remap-draw2-stale-clear" (aref *sw-tx-hvalid* 1) 0)
+                (chk "remap-draw2-ok" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0 0 1) +nv3d-r-ok+)
+                (sw-tx-handle-reset)
+                (setf (gfx-ref g constant-buffer fs-cb3-idx address) 0
+                      (gfx-ref g constant-buffer fs-cb3-idx size) 0)))
+            ;; Texture opcode gating: bound TEXS accepted when tcount > 0, refused when tcount == 0;
+            ;; bindless TEX_B (#xDE80000000000000) and TLD (#xDC00000000000000) refused even when tcount > 0.
             (put-prog #x10400 fs-w0 (isa.nvsass:sm53-assemble 'isa.nvsass::texs))
             (chk "accept-tex-op-with-tex" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-ok+)
+            (put-prog #x10400 fs-w0 #xDE80000000000000)
+            (chk "refuse-texb-with-tex" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-tex+)
+            (put-prog #x10400 fs-w0 #xDC00000000000000)
+            (chk "refuse-tld-with-tex" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-tex+)
+            (put-prog #x10400 fs-w0 (isa.nvsass:sm53-assemble 'isa.nvsass::texs))
             (setf (gfx-ref g texture 0 enable) 0)
             (chk "refuse-tex-op-no-tex" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x8000 #x10000000 0) +nv3d-r-tex+)
             (put-prog #x10400 fs-w0 w-nop)
