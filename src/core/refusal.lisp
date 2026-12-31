@@ -13,7 +13,8 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(*plan-set-features* plan-set-features plan-set-host-features plan-set-extra-features
-            plan-set-extra-features-p plan-set-delta-new-ops plan-set-insn-eligible-p plan-set-upgrade-entry-p)
+            plan-set-extra-features-p plan-set-delta-new-ops plan-set-insn-eligible-p plan-set-upgrade-entry-p
+            *plan-set-drop-refusals* plan-set-drop-refusals-p)
           :core))
 
 (defun refusal-reason (why kept trivial-p)
@@ -105,6 +106,18 @@
     (when (eq *plan-set-features* :unbound)
       (setq *plan-set-features* (parse-plan-set-features s)))
     *plan-set-features*))
+
+(defvar *plan-set-drop-refusals* :unbound
+  "when non-nil, drop refused and partial plan-set entries so they are re-searched locally; :unbound reads --set plan-set-drop-refusals lazily")
+
+(defun plan-set-drop-refusals-p ()
+  "T when --set plan-set-drop-refusals is set (or *PLAN-SET-DROP-REFUSALS* is non-nil), else nil"
+  ;; the setting is read at every call: PLAN-SET-READ calls this under a search's own notes, so every search's cache key
+  ;; sees the setting (same reason as PLAN-SET-FEATURES)
+  (let ((s #+ctil (%setting "plan-set-drop-refusals") #-ctil nil))
+    (if (eq *plan-set-drop-refusals* :unbound)
+        (and (stringp s) (> (length s) 0) (not (string= s "0")))
+        (and *plan-set-drop-refusals* t))))
 
 (defun plan-set-host-model ()
   "plist of the loaded :role :host model, or nil when none is loaded"
@@ -267,21 +280,23 @@
                    (cdr set))))
 
 (defun plan-set-upgrade-entry-p (set name delta-ops)
-  "T when NAME is partial or refused in SET and eligible for re-search under DELTA-OPS"
-  (and delta-ops
-       (plan-set-refusal-note set name)
-       (plan-set-insn-eligible-p name delta-ops)
+  "T when NAME is partial or refused in SET and should be re-searched (under PLAN-SET-DROP-REFUSALS-P or DELTA-OPS)"
+  (and (plan-set-refusal-note set name)
+       (or (plan-set-drop-refusals-p)
+           (and delta-ops (plan-set-insn-eligible-p name delta-ops)))
        t))
 
 (defun plan-set-holds (set entry checked &optional (delta-ops nil delta-ops-p))
   "(name . (plans . refusals)) of ENTRY, a plan set's (name plan ...), where CHECKED (CHECKED-PLANS') kept each of its
-   plans, else nil. The cases without a plan are SET's word; what the proof says is this build's. When DELTA-OPS
-   (defaulting to PLAN-SET-DELTA-NEW-OPS) unlocks ops used by a partial entry, that entry is not held so the local
-   search can upgrade it."
+   plans, else nil. The cases without a plan are SET's word; what the proof says is this build's. When
+   PLAN-SET-DROP-REFUSALS-P is true, or DELTA-OPS (defaulting to PLAN-SET-DELTA-NEW-OPS) unlocks ops used by a partial
+   entry, that entry is not held so the local search can upgrade it."
   (let* ((dops (if delta-ops-p delta-ops (plan-set-delta-new-ops)))
          (partial (plan-set-refusal-note set (first entry))))
     (and (consp checked) (eq (first checked) (first entry)) (second checked) (null (third checked))
-         (not (and partial (plan-set-insn-eligible-p (first entry) dops)))
+         (not (and partial
+                   (or (plan-set-drop-refusals-p)
+                       (plan-set-insn-eligible-p (first entry) dops))))
          (cons (first entry) (checked-plans checked partial)))))
 
 (defun note-trusts (note)

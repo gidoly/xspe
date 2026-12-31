@@ -653,6 +653,7 @@
      commit may name a symbol that this tree has elsewhere or not at all: a file that cannot be read is said and left out,
      as a plan that does not hold is, and its plans are searched. The reading is a worker's, whose error is not the build's"
     (plan-set-features)
+    (plan-set-drop-refusals-p)
     (let* ((dir (%setting "plan-set")) (file (and dir (string/= dir "") (plan-set-file dir what))) (text (and file (%cache-read file))))
       (and text
            (first (worker-map (lambda (s) (let ((*read-eval* nil)) (search-cache-plans s))) (list text)
@@ -709,6 +710,8 @@
                                      (list :fail (first e)
                                            (cond ((and (consp chk) (third chk)) (first (third chk)))
                                                  ((and (consp chk) (eq (car chk) :unsupported)) (or (second chk) "unsupported"))
+                                                 ((and (plan-set-drop-refusals-p) (consp chk) (eq (first chk) (first e)) (second chk) (null (third chk)))
+                                                  "partial plan with refusals dropped")
                                                  ((and delta-ops (consp chk) (eq (first chk) (first e)) (second chk) (null (third chk)))
                                                   "partial plan with extra host features")
                                                  (t "did not hold"))))))

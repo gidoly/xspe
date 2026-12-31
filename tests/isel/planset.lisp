@@ -224,4 +224,33 @@
                          (cdr (assoc 'mock-crc-full key-froms))
                          (cdr (assoc 'mock-crc-part key-froms))
                          (cdr (assoc 'mock-crc-none key-froms)))
-                   '(t t t nil nil))))))
+                   '(t t t nil nil)))
+      ;; plan-set-drop-refusals=1: re-searches ALL partial and refused entries even with empty delta-ops,
+      ;; leaves fully covered entries untouched, and passes nil from to file-of for every dropped entry
+      (let* ((core::*models* (cons (cons 'mock-host sub-model) core::*models*))
+             (*plan-set-features* v4-feats)
+             (*plan-set-drop-refusals* t)
+             (searched-drop nil)
+             (key-froms-drop nil))
+        (set-check "plan-set-holds with drop-refusals drops all partial entries and keeps full entries"
+                   (list (not (null (plan-set-holds mock-set full-entry (funcall mock-chk full-entry) dops-sub)))
+                         (not (null (plan-set-holds mock-set crc-full-entry (funcall mock-chk crc-full-entry) dops-sub)))
+                         (not (null (plan-set-holds mock-set unrel-part (funcall mock-chk unrel-part) dops-sub)))
+                         (not (null (plan-set-holds mock-set crc-part (funcall mock-chk crc-part) dops-sub))))
+                   '(t t nil nil))
+        (plan-set-plans "mock-drop" mock-set mock-names 60
+                        (lambda (n from) (push (cons n (not (null from))) key-froms-drop) nil)
+                        mock-chk
+                        (lambda (todo)
+                          (setq searched-drop todo)
+                          (cons (loop for n in todo collect (list n '(2 nil nil))) nil)))
+        (set-check "plan-set-plans with drop-refusals re-searches both partial and refused entries"
+                   searched-drop '(isa.mips::lui isa.mips::sll mock-crc-part mock-crc-none))
+        (set-check "plan-set-plans with drop-refusals bypasses cache key for all partial and refused entries"
+                   (list (cdr (assoc 'isa.mips::addu key-froms-drop))
+                         (cdr (assoc 'mock-crc-full key-froms-drop))
+                         (cdr (assoc 'isa.mips::lui key-froms-drop))
+                         (cdr (assoc 'isa.mips::sll key-froms-drop))
+                         (cdr (assoc 'mock-crc-part key-froms-drop))
+                         (cdr (assoc 'mock-crc-none key-froms-drop)))
+                   '(t t nil nil nil nil))))))
