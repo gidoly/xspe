@@ -121,3 +121,8 @@
 (defun present-astc-bc7-enabled-p ()
   "Non-nil when opt-in ASTC->BC7 transcoding is enabled (--astc-bc7)."
   (/= *present-astc-bc7* 0))
+
+(defun texdec-recip-18 (d)
+  "Reciprocal ceil(2^18 / D) for exact unsigned division (x * recip) >> 18 over x in [0..16395], D in {4,5,6,8,10,12}."
+  (declare (type u32 d))
+  (if (= d 0) 0 (floor (+ 262144 (- d 1)) d)))

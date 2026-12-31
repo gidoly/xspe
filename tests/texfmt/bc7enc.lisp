@@ -84,8 +84,53 @@
     (bc7-px-set k (bc7e-pack-rgba (if (< k 8) 100 101) 100 100 255)))
   (bc7e-max-err "endpoint-collapse-len0" 1 t)
 
+  ;; 7. Direct 4x4 ASTC->BC7 Mode 6 fast-path (bc7-encode-direct-mode6):
+  ;;    exact 4-bit ASTC weights (0,4,9,13,17,21,26,30,34,38,43,47,51,55,60,64) + anchor-bit-3 flip + solid fallback
+  (flet ((check-direct (name e0 e1 ws max-allowed exact-a)
+           (let* ((w0 (logior (aref ws 0) (ash (aref ws 1) 8) (ash (aref ws 2) 16) (ash (aref ws 3) 24)))
+                  (w1 (logior (aref ws 4) (ash (aref ws 5) 8) (ash (aref ws 6) 16) (ash (aref ws 7) 24)))
+                  (w2 (logior (aref ws 8) (ash (aref ws 9) 8) (ash (aref ws 10) 16) (ash (aref ws 11) 24)))
+                  (w3 (logior (aref ws 12) (ash (aref ws 13) 8) (ash (aref ws 14) 16) (ash (aref ws 15) 24))))
+             (bc7-encode-direct-mode6 e0 e1 w0 w1 w2 w3)
+             (let ((bw0 (aref *bc7-out* 0)) (bw1 (aref *bc7-out* 1))
+                   (bw2 (aref *bc7-out* 2)) (bw3 (aref *bc7-out* 3))
+                   (worst 0) (worst-a 0))
+               (dotimes (y 4)
+                 (dotimes (x 4)
+                   (let* ((k (+ (* y 4) x))
+                          (wk (aref ws k))
+                          (iw (- 64 wk))
+                          (wr (ash (+ (* (logand e0 255) iw) (* (logand e1 255) wk) 32) -6))
+                          (wg (ash (+ (* (logand (ash e0 -8) 255) iw) (* (logand (ash e1 -8) 255) wk) 32) -6))
+                          (wb (ash (+ (* (logand (ash e0 -16) 255) iw) (* (logand (ash e1 -16) 255) wk) 32) -6))
+                          (wa (ash (+ (* (ash e0 -24) iw) (* (ash e1 -24) wk) 32) -6))
+                          (got (bc7-texel bw0 bw1 bw2 bw3 x y))
+                          (dr (abs (- (logand got 255) wr)))
+                          (dg (abs (- (logand (ash got -8) 255) wg)))
+                          (db (abs (- (logand (ash got -16) 255) wb)))
+                          (da (abs (- (ash got -24) wa))))
+                     (setq worst (max worst dr dg db da)
+                           worst-a (max worst-a da)))))
+               (bc7e-check name (<= worst max-allowed)
+                           (format nil "worst channel err ~D > ~D" worst max-allowed))
+               (when exact-a
+                 (bc7e-check (format nil "~A/alpha" name) (= worst-a 0)
+                             (format nil "alpha err ~D /= 0" worst-a)))))))
+    ;; No anchor flip (w[0]=0 -> idx[0]=0), 16-level ASTC weights match BC7 w4 exactly -> max delta <= 1 LSB
+    (check-direct "direct-no-flip"
+                  (bc7e-pack-rgba 20 220 40 255) (bc7e-pack-rgba 200 70 160 255)
+                  #(0 4 9 13 17 21 26 30 34 38 43 47 51 55 60 64) 1 t)
+    ;; Anchor-bit-3 flip (w[0]=64 -> idx[0]=15 >= 8), reversed weights + varying alpha -> max delta <= 1 LSB
+    (check-direct "direct-anchor-flip"
+                  (bc7e-pack-rgba 15 180 60 32) (bc7e-pack-rgba 240 20 210 245)
+                  #(64 60 55 51 47 43 38 34 30 26 21 17 13 9 4 0) 1 nil)
+    ;; Solid endpoints e0 == e1 -> delegates to exact bc7-encode-const
+    (check-direct "direct-solid-mixed"
+                  (bc7e-pack-rgba #x40 #x80 #xC0 #xFF) (bc7e-pack-rgba #x40 #x80 #xC0 #xFF)
+                  #(0 21 43 64 0 21 43 64 0 21 43 64 0 21 43 64) 0 t))
+
   (if (= *bc7e-fail* 0)
-      (format t "PASS: core_bc7enc (12 cases, 0 failures)~%")
+      (format t "PASS: core_bc7enc (15 cases, 0 failures)~%")
       (error "core_bc7enc failed with ~D errors" *bc7e-fail*)))
 
 (run-bc7enc-tests)

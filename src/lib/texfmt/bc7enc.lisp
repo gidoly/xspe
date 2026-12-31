@@ -130,6 +130,53 @@
          (bc7-pack-mode6 (ash r -1) (ash g -1) (ash b -1) (ash a -1) 1
                          r1 g1 b1 a1 0))))))
 
+(defcodec-fn bc7-w64-to-idx4 (w)
+  "quantize 4 packed ASTC weights [0..64] in bytes 0..3 of W into 4 packed BC7 4-bit indices (nibbles 0..3)"
+  (declare (type (unsigned-byte 32) w))
+  (let ((i0 (ash (+ (* (logand w 255) 15) 32) -6))
+        (i1 (ash (+ (* (logand (ash w -8) 255) 15) 32) -6))
+        (i2 (ash (+ (* (logand (ash w -16) 255) 15) 32) -6))
+        (i3 (ash (+ (* (ash w -24) 15) 32) -6)))
+    (declare (type (unsigned-byte 32) i0 i1 i2 i3))
+    (logior i0 (ash i1 4) (ash i2 8) (ash i3 12))))
+
+(defcodec-fn bc7-encode-direct-mode6 (e0 e1 w0 w1 w2 w3)
+  "direct 4x4 1-partition 1-plane ASTC->BC7 Mode 6 encoder: maps RGBA8 endpoints E0/E1 and 16 ASTC weights
+   [0..64] packed in W0..W3 directly into *BC7-OUT*[0..3] with anchor-bit-3 flip and zero LSQ"
+  (declare (type (unsigned-byte 32) e0 e1 w0 w1 w2 w3))
+  (when (= e0 e1)
+    (return-from bc7-encode-direct-mode6 (bc7-encode-const e0)))
+  (let* ((lo0 (logior (bc7-w64-to-idx4 w0) (ash (bc7-w64-to-idx4 w1) 16)))
+         (hi0 (logior (bc7-w64-to-idx4 w2) (ash (bc7-w64-to-idx4 w3) 16)))
+         (flip (/= (logand lo0 8) 0))
+         (lo (if flip (logxor lo0 #xFFFFFFFF) lo0))
+         (hi (if flip (logxor hi0 #xFFFFFFFF) hi0))
+         (ep0 (if flip e1 e0))
+         (ep1 (if flip e0 e1))
+         (r0 (logand ep0 255))
+         (g0 (logand (ash ep0 -8) 255))
+         (b0 (logand (ash ep0 -16) 255))
+         (a0 (ash ep0 -24))
+         (r1 (logand ep1 255))
+         (g1 (logand (ash ep1 -8) 255))
+         (b1 (logand (ash ep1 -16) 255))
+         (a1 (ash ep1 -24))
+         (p0 (cond ((and (= a0 255) (= a1 255)) 1)
+                   ((and (= a0 0) (= a1 0)) 0)
+                   (t (if (>= (+ (logand r0 1) (logand g0 1) (logand b0 1) (logand a0 1)) 2) 1 0))))
+         (p1 (cond ((and (= a0 255) (= a1 255)) 1)
+                   ((and (= a0 0) (= a1 0)) 0)
+                   (t (if (>= (+ (logand r1 1) (logand g1 1) (logand b1 1) (logand a1 1)) 2) 1 0))))
+         (r0q (ash r0 -1)) (g0q (ash g0 -1)) (b0q (ash b0 -1)) (a0q (ash a0 -1))
+         (r1q (ash r1 -1)) (g1q (ash g1 -1)) (b1q (ash b1 -1)) (a1q (ash a1 -1)))
+    (declare (type (unsigned-byte 32) lo0 hi0 lo hi ep0 ep1 r0 g0 b0 a0 r1 g1 b1 a1 p0 p1
+                   r0q g0q b0q a0q r1q g1q b1q a1q))
+    (setf (aref *bc7-out* 0) (logior #x40 (ash r0q 7) (ash r1q 14) (ash g0q 21) (ash (logand g1q 15) 28))
+          (aref *bc7-out* 1) (logior (ash g1q -4) (ash b0q 3) (ash b1q 10) (ash a0q 17) (ash a1q 24) (ash p0 31))
+          (aref *bc7-out* 2) (logior p1 (ash (logand lo 7) 1) (logand lo #xFFFFFFF0))
+          (aref *bc7-out* 3) hi))
+  0)
+
 (defcodec-fn bc7-encode-mode6 ()
   "encode *BC7-PX*[0..15] (RGBA8) into a BC7 Mode 6 block in *BC7-OUT*[0..3]"
   (let ((min-r 255) (min-g 255) (min-b 255) (min-a 255)
