@@ -101,17 +101,19 @@
 
   ;; 3. mx-wrote-reconcile-comp-wb (shared VK + DX12 mx-wrote CWB prune path):
   ;;    full-cover prune -> zero flush + shadow invalidation + gpuown release;
-  ;;    mixed full-cover + partial overlap -> shadow invalidated, no premature gpuown release, partial flush runs.
+  ;;    mixed full-cover + partial overlap -> shadow invalidated, partial flush runs, then pruned gpuown guard released.
   (let ((orig-rel-pruned (symbol-function 'mx-gpuown-cwb-release-pruned-range)))
     (unwind-protect
         (progn
           (setq *csu-flush-calls* 0
                 *csu-last-caller* 0
-                *csu-rel-calls* 0)
+                *csu-rel-calls* 0
+                *csu-events* nil)
           (setf (symbol-function 'mx-gpuown-cwb-release-pruned-range)
                 (lambda (gva bytes)
                   (declare (ignore gva bytes))
                   (setq *csu-rel-calls* (+ *csu-rel-calls* 1))
+                  (push :rel-pruned *csu-events*)
                   nil))
           ;; 3A: Full-cover overwrite -> pruned, zero flush, shadow invalidated, gpuown release called.
           (gmmu-map #x400000 #x200000 #x10000 0)
@@ -119,25 +121,28 @@
           (present:gfx-win-wb-record #x400000 64 0)
           (mx-sem-shadow-record #x400000 55 4)
           (mx-wrote-reconcile-comp-wb #x400000 64
-            (setq *csu-flush-calls* (+ *csu-flush-calls* 1) *csu-last-caller* 13))
+            (progn (setq *csu-flush-calls* (+ *csu-flush-calls* 1) *csu-last-caller* 13)
+                   (push :flush-partial *csu-events*)))
           (csu-check "mx-wrote-full-cover-pruned" (= (present:gfx-win-wb-count) 0))
           (csu-check "mx-wrote-full-cover-zero-flush" (= *csu-flush-calls* 0))
           (csu-check "mx-wrote-full-cover-shadow-inval" (not (mx-sem-shadow-met-p #x400000 55 0)))
           (csu-check "mx-wrote-full-cover-gpuown-rel" (= *csu-rel-calls* 1))
           ;; 3B: Full cover of window 0 + partial overlap of window 1 -> window 0 pruned, shadow invalidated,
-          ;;     gpuown release NOT called (partial overlap remains), flush called with caller 13.
+          ;;     partial flush runs with caller 13, THEN gpuown release runs so window 0's guard is not leaked.
           (present:gfx-win-wb-reset)
           (present:gfx-win-wb-record #x400000 64 0)
           (present:gfx-win-wb-record #x400020 128 64)
           (mx-sem-shadow-record #x400000 66 4)
-          (setq *csu-flush-calls* 0 *csu-last-caller* 0 *csu-rel-calls* 0)
+          (setq *csu-flush-calls* 0 *csu-last-caller* 0 *csu-rel-calls* 0 *csu-events* nil)
           (mx-wrote-reconcile-comp-wb #x400000 64
-            (setq *csu-flush-calls* (+ *csu-flush-calls* 1) *csu-last-caller* 13))
+            (progn (setq *csu-flush-calls* (+ *csu-flush-calls* 1) *csu-last-caller* 13)
+                   (push :flush-partial *csu-events*)))
           (csu-check "mx-wrote-mixed-pruned-one" (= (present:gfx-win-wb-count) 1))
           (csu-check "mx-wrote-mixed-shadow-inval" (not (mx-sem-shadow-met-p #x400000 66 0)))
-          (csu-check "mx-wrote-mixed-no-premature-rel" (= *csu-rel-calls* 0))
           (csu-check "mx-wrote-mixed-partial-flush" (= *csu-flush-calls* 1))
           (csu-check "mx-wrote-mixed-caller-13" (= *csu-last-caller* 13))
+          (csu-check "mx-wrote-mixed-rel-after-flush" (= *csu-rel-calls* 1))
+          (csu-check "mx-wrote-mixed-order" (equal (nreverse *csu-events*) '(:flush-partial :rel-pruned)))
           (present:gfx-win-wb-reset))
       (setf (symbol-function 'mx-gpuown-cwb-release-pruned-range) orig-rel-pruned)))
 
