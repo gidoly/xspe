@@ -8655,7 +8655,7 @@ static int dx12p_blit_to_rtv(struct dx12p_target *src, D3D12_CPU_DESCRIPTOR_HAND
 	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, 0, heap_gpu_at(P.srv_heap, P.srv_inc, desc_idx));
 	ID3D12GraphicsCommandList_IASetPrimitiveTopology(P.cl, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	ID3D12GraphicsCommandList_DrawInstanced(P.cl, 3, 1, 0, 0);
-	CTIL_N(dx12_cmd_state_reset)(0);
+	CTIL_N(dx12_cmd_state_reset)((uint64_t)(uintptr_t)P.cl);
 	dx12p_reset_bound_root_tables();
 	transition_target(src, prev_state);
 	return 0;
@@ -8788,7 +8788,7 @@ static int32_t dx12p_blit_depth_image(uint32_t src_img, uint32_t dst_img, uint32
 		}
 		ID3D12GraphicsCommandList_DrawInstanced(P.cl, 3, 1, 0, 0);
 	}
-	CTIL_N(dx12_cmd_state_reset)(0);
+	CTIL_N(dx12_cmd_state_reset)((uint64_t)(uintptr_t)P.cl);
 	dx12p_reset_bound_root_tables();
 	transition_target(src, src_prev);
 	transition_target(dst, dst_prev);
