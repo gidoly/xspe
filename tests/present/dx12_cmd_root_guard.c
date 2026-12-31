@@ -16,6 +16,7 @@
 #endif
 
 #include "dx12.h"
+#include "dx12_priv.h"
 #include "setting.h"
 
 #ifdef _WIN32
@@ -392,13 +393,68 @@ int64_t CTIL_N(main)(void)
 		}
 	}
 
+	/* 7) Multi-entry CBV table cache hit on alternating A->B->A pattern + RS-change re-bind. */
+	{
+		Dx12DescriptorRangeDesc cbv_range;
+		Dx12RootParamDesc cbv_param;
+		Dx12RootSignatureDesc cbv_rs_desc;
+		uint64_t cbv_rs, cl7;
+		uint32_t offs_a[2] = { 0u, 256u };
+		uint32_t offs_b[2] = { 512u, 768u };
+		uint32_t szs[2] = { 256u, 256u };
+		uint32_t u0, u1, u2, u3, u4;
+
+		memset(&cbv_range, 0, sizeof cbv_range);
+		cbv_range.range_type = DX12_DESCRIPTOR_RANGE_TYPE_CBV;
+		cbv_range.num_descriptors = 18u;
+		cbv_range.base_shader_register = 14u;
+		memset(&cbv_param, 0, sizeof cbv_param);
+		cbv_param.parameter_type = DX12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+		cbv_param.shader_visibility = DX12_SHADER_VISIBILITY_ALL;
+		cbv_param.ranges = &cbv_range;
+		cbv_param.num_ranges = 1u;
+		memset(&cbv_rs_desc, 0, sizeof cbv_rs_desc);
+		cbv_rs_desc.parameters = &cbv_param;
+		cbv_rs_desc.num_parameters = 1u;
+		cbv_rs = CTIL_N(host_dx12_create_root_signature)(dev, (uint64_t)(uintptr_t)&cbv_rs_desc);
+		cl7 = CTIL_N(host_dx12p_frame_begin)();
+		if (!cbv_rs || !cl7) {
+			fprintf(stderr, "FAIL: phase 7 setup (cbv_rs=%llu cl7=%llu)\n",
+				(unsigned long long)cbv_rs, (unsigned long long)cl7);
+			if (cbv_rs)
+				CTIL_N(host_dx12_release)(cbv_rs);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		CTIL_N(host_dx12_cmd_set_graphics_root_signature)(cl7, cbv_rs);
+		u0 = CTIL_N(dx12p_cbv_desc_used_for_test)();
+		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, offs_a, szs);
+		u1 = CTIL_N(dx12p_cbv_desc_used_for_test)();
+		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, offs_b, szs);
+		u2 = CTIL_N(dx12p_cbv_desc_used_for_test)();
+		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, offs_a, szs);
+		u3 = CTIL_N(dx12p_cbv_desc_used_for_test)();
+		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, offs_b, szs);
+		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, offs_b, szs);
+		u4 = CTIL_N(dx12p_cbv_desc_used_for_test)();
+		CTIL_N(host_dx12p_flush)();
+		CTIL_N(host_dx12p_wait)();
+		CTIL_N(host_dx12_release)(cbv_rs);
+		if (u0 != 0u || u1 != 2u || u2 != 4u || u3 != 4u || u4 != 4u) {
+			fprintf(stderr, "FAIL: phase 7 CBV cache A->B->A->B used=(%u %u %u %u %u)\n",
+				u0, u1, u2, u3, u4);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+	}
+
 	errs = CTIL_N(host_dx12p_debug_errors)();
 	CTIL_N(host_dx12p_close)();
 	if (errs != 0) {
 		fprintf(stderr, "FAIL: debug_errors=%d\n", (int)errs);
 		return 1;
 	}
-	printf("OK dx12_cmd_root_guard frames=64 locked_draws=%ld drops_phase4=0 phase5=ok phase6=ok errs=%d\n",
+	printf("OK dx12_cmd_root_guard frames=64 locked_draws=%ld drops_phase4=0 phase5=ok phase6=ok phase7=ok errs=%d\n",
 	       (long)lctx.draws, (int)errs);
 	return 0;
 #endif

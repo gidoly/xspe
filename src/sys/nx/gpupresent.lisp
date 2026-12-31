@@ -713,10 +713,10 @@
   (declare (type present:present p) (type (unsigned-byte 32) caller))
   (dev.gpu.nvgpu::mx-flush-comp-wb-and-rts-body p
     :enqueue-win-wb present:present-dx12-enqueue-win-wb-marked
-    :fallback-comp-wb (mx-dx12-flush-comp-wb p caller)
-    :non-resident-comp-wb (mx-dx12-flush-comp-wb-non-resident p caller)
+    :fallback-comp-wb (mx-dx12-flush-comp-wb p present:+pconc-wait-site-comp-wb+)
+    :non-resident-comp-wb (mx-dx12-flush-comp-wb-non-resident p present:+pconc-wait-site-comp-wb-sel+)
     :flush-wait (progn (present:present-flush p)
-                       (present:present-wait caller))
+                       (present:present-wait-last caller))
     :flushing-var *mx-dx12-flushing-comp-wb*
     :comp-wb-to-wmem present:host-dx12p-wb-to-wmem
     :fmt-sym fmt :slot-sym s :bpp-sym bpp :hbpp-sym hbpp :xfm-sym xfm

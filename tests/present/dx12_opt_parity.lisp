@@ -183,7 +183,7 @@
       (check "dx12 18-bank ps bind ok"
              (present-bind-constants p g 72 18 (ash 1 15) 18) 1)
       (check "dx12 18-bank ps cbv table slot 32"
-             (not (null (member '("bind-cbv-table" 32 1 4) *present-dx12-trace* :test #'equal))) t)
+             (not (null (member '("bind-cbv-table" 32 1 2) *present-dx12-trace* :test #'equal))) t)
       (present-dx12-trace-reset t)
       (check "dx12 18-bank inline-only bind ok"
              (present-bind-constants p g 0 18 1 0) 1)
@@ -2247,6 +2247,143 @@
               (symbol-function 'present-guest-put) orig-gput
               (symbol-function 'host-dx12p-bind-cbv-table) orig-tbl
               (symbol-function 'present-bind-cbv) orig-cbv)))
+
+    ;; (33) Trimmed upper CBV table count in present-bind-constants & present-bind-gs-constants:
+    ;;      mask with only bank 14 must pass count=1 (not 18); bank 16 -> count=3; GS bank 0 -> count=1, bank 3 -> count=4.
+    (let ((orig-tbl (symbol-function 'host-dx12p-bind-cbv-table))
+          (g (make-gfx))
+          (seen-counts nil))
+      (setf (gfx-ref g constant-buffer 14 address) #x700000
+            (gfx-ref g constant-buffer 14 size) 256
+            (gfx-ref g constant-buffer 16 address) #x701000
+            (gfx-ref g constant-buffer 16 size) 256
+            (gfx-ref g constant-buffer 18 address) #x702000
+            (gfx-ref g constant-buffer 18 size) 256
+            (gfx-ref g constant-buffer 21 address) #x703000
+            (gfx-ref g constant-buffer 21 size) 256)
+      (unwind-protect
+           (progn
+             (present-frame p)
+             (present-cbuf-invalidate)
+             (setf (symbol-function 'host-dx12p-bind-cbv-table)
+                   (lambda (root-slot stage count offs szs)
+                     (declare (ignore root-slot stage offs szs))
+                     (push count seen-counts)
+                     nil))
+             (unless (= (present-bind-constants p g 0 32 (ash 1 14) 0) 1)
+               (error "dx12_opt_parity: (33a) bank 14 bind failed"))
+             (unless (= (present-bind-constants p g 0 32 (logior (ash 1 14) (ash 1 16)) 0) 1)
+               (error "dx12_opt_parity: (33b) bank 14+16 bind failed"))
+             (unless (= (present-bind-gs-constants p g 18 18 1 33) 1)
+               (error "dx12_opt_parity: (33c) gs bank 0 bind failed"))
+             (unless (= (present-bind-gs-constants p g 18 18 (ash 1 3) 33) 1)
+               (error "dx12_opt_parity: (33d) gs bank 3 bind failed"))
+             (let ((got (nreverse seen-counts)))
+               (unless (equal got '(1 3 1 4))
+                 (error "dx12_opt_parity: (33e) trimmed CBV table counts expected (1 3 1 4), got ~S" got))))
+        (setf (symbol-function 'host-dx12p-bind-cbv-table) orig-tbl)))
+
+    ;; (34) mask=0 SSBO draw caching in present-bind-units: hits on repeat, invalidates on
+    ;;      *present-dx12-ssbo-active* flip and CL reset.
+    (let ((orig-bt (symbol-function 'host-dx12p-bind-textures))
+          (orig-ssbo *present-dx12-ssbo-active*)
+          (c *present-units*)
+          (bt-calls 0))
+      (unwind-protect
+           (progn
+             (present-frame p)
+             (present-units-bind-invalidate)
+             (setf (pu-unit-mask c) 0
+                   *present-dx12-ssbo-active* 1
+                   (symbol-function 'host-dx12p-bind-textures)
+                   (lambda (mask srvs smps)
+                     (declare (ignore mask srvs smps))
+                     (incf bt-calls)
+                     nil))
+             (present-bind-units)
+             (unless (= bt-calls 1)
+               (error "dx12_opt_parity: (34a) initial mask=0 SSBO bind expected 1 call, got ~D" bt-calls))
+             ;; Repeat with same CL + SSBO=1 -> cache hit
+             (present-bind-units)
+             (unless (= bt-calls 1)
+               (error "dx12_opt_parity: (34b) repeat mask=0 SSBO draw must hit cache, got ~D" bt-calls))
+             ;; Flip SSBO 1 -> 0 -> 1 must invalidate and re-bind
+             (setq *present-dx12-ssbo-active* 0)
+             (present-bind-units)
+             (unless (= bt-calls 1)
+               (error "dx12_opt_parity: (34c) mask=0 SSBO=0 must not bind, got ~D" bt-calls))
+             (setq *present-dx12-ssbo-active* 1)
+             (present-bind-units)
+             (unless (= bt-calls 2)
+               (error "dx12_opt_parity: (34d) SSBO flip 1->0->1 must re-bind, got ~D" bt-calls))
+             (present-bind-units)
+             (unless (= bt-calls 2)
+               (error "dx12_opt_parity: (34e) post-flip repeat must hit cache, got ~D" bt-calls))
+             ;; CL reset invalidates cache
+             (present-cbuf-reset-bound)
+             (present-bind-units)
+             (unless (= bt-calls 3)
+               (error "dx12_opt_parity: (34f) CL reset must invalidate mask=0 SSBO cache, got ~D" bt-calls)))
+        (setf (symbol-function 'host-dx12p-bind-textures) orig-bt
+              *present-dx12-ssbo-active* orig-ssbo)))
+
+    ;; (35) Alternating A->B->A extra CBV bank pattern + present-read-flush-wait uses present-wait-last.
+    (let ((orig-tbl (symbol-function 'host-dx12p-bind-cbv-table))
+          (orig-wl (symbol-function 'present-wait-last))
+          (orig-w (symbol-function 'present-wait))
+          (g (make-gfx))
+          (tbl-offs nil)
+          (wl-sites nil)
+          (w-calls 0))
+      (unwind-protect
+           (progn
+             (present-frame p)
+             (present-cbuf-invalidate)
+             (setf (symbol-function 'host-dx12p-bind-cbv-table)
+                   (lambda (root-slot stage count offs szs)
+                     (declare (ignore root-slot stage szs))
+                     (push (list count (aref offs 0)) tbl-offs)
+                     nil)
+                   (symbol-function 'present-wait-last)
+                   (lambda (&optional (site 1))
+                     (push site wl-sites)
+                     nil)
+                   (symbol-function 'present-wait)
+                   (lambda (&optional (site 1))
+                     (declare (ignore site))
+                     (incf w-calls)
+                     nil))
+             (let ((puts0 *dx12-test-put-calls*))
+               ;; A
+               (setf (gfx-ref g constant-buffer 14 address) #x710000
+                     (gfx-ref g constant-buffer 14 size) 256)
+               (present-bind-constants p g 0 32 (ash 1 14) 0)
+               ;; B
+               (setf (pr-draws p) (+ (pr-draws p) 1)
+                     (gfx-ref g constant-buffer 14 address) #x711000
+                     (gfx-ref g constant-buffer 14 size) 256)
+               (present-bind-constants p g 0 32 (ash 1 14) 0)
+               ;; A again -> reuses exact staged offset of A with 0 extra guest copies
+               (setf (pr-draws p) (+ (pr-draws p) 1)
+                     (gfx-ref g constant-buffer 14 address) #x710000
+                     (gfx-ref g constant-buffer 14 size) 256)
+               (present-bind-constants p g 0 32 (ash 1 14) 0)
+               (let* ((seq (nreverse tbl-offs))
+                      (a1 (first seq))
+                      (b1 (second seq))
+                      (a2 (third seq)))
+                 (unless (and (= (first a1) 1) (= (first b1) 1) (= (first a2) 1)
+                              (= (second a1) (second a2)) (/= (second a1) (second b1))
+                              (= *dx12-test-put-calls* (+ puts0 2)))
+                   (error "dx12_opt_parity: (35a) A->B->A extra CBV mismatch seq=~S puts=~D/~D"
+                          seq *dx12-test-put-calls* (+ puts0 2)))))
+             (present-read-flush-wait p)
+             (unless (and (equal wl-sites (list +pconc-wait-site-rt-batch+)) (= w-calls 0))
+               (error "dx12_opt_parity: (35b) present-read-flush-wait expected wait-last(~D), got wl=~S w=~D"
+                      +pconc-wait-site-rt-batch+ wl-sites w-calls)))
+        (setf (symbol-function 'host-dx12p-bind-cbv-table) orig-tbl
+              (symbol-function 'present-wait-last) orig-wl
+              (symbol-function 'present-wait) orig-w)))
 
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))

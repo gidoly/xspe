@@ -1470,6 +1470,8 @@ static int dx12_cmd_lock_open(const char *op)
 	return 1;
 }
 
+static uint64_t g_dx12_gfx_rs_gen = 1u;
+
 void CTIL_N(dx12_cmd_state_reset)(uint64_t cmd_list)
 {
 	CTIL_N(dx12_cmd_lock)();
@@ -1477,6 +1479,7 @@ void CTIL_N(dx12_cmd_state_reset)(uint64_t cmd_list)
 		memset(&g_dx12_state, 0, sizeof g_dx12_state);
 		g_dx12_state.cl = cmd_list;
 		g_dx12_state_closed = (cmd_list == 0);
+		g_dx12_gfx_rs_gen++;
 	}
 	CTIL_N(dx12_cmd_unlock)();
 }
@@ -1505,6 +1508,11 @@ int CTIL_N(dx12_cmd_has_graphics_rs_locked)(uint64_t cmd_list)
 	return dx12_cmd_has_graphics_rs(cmd_list);
 }
 
+uint64_t CTIL_N(dx12_cmd_graphics_rs_gen_locked)(void)
+{
+	return g_dx12_gfx_rs_gen;
+}
+
 void CTIL_N(dx12_cmd_note_rs_drop_locked)(const char *op, uint64_t cmd_list)
 {
 	dx12_note_guard_drop(op, dx12_rs_drop_reason(cmd_list));
@@ -1522,6 +1530,7 @@ static struct dx12_cmd_state *dx12_state_for(uint64_t cmd_list)
 	if (g_dx12_state.cl != cmd_list) {
 		memset(&g_dx12_state, 0, sizeof g_dx12_state);
 		g_dx12_state.cl = cmd_list;
+		g_dx12_gfx_rs_gen++;
 	}
 	return &g_dx12_state;
 }
@@ -2776,12 +2785,15 @@ void CTIL_N(host_dx12_cmd_set_graphics_root_signature)(uint64_t cmd_list, uint64
 	}
 	st = dx12_state_for(cmd_list);
 	if (!root_sig) {
+		if (st->root_sig != 0)
+			g_dx12_gfx_rs_gen++;
 		st->root_sig = 0;
 		CTIL_N(dx12_cmd_unlock)();
 		return;
 	}
 	if (st->root_sig != root_sig) {
 		st->root_sig = root_sig;
+		g_dx12_gfx_rs_gen++;
 		ID3D12GraphicsCommandList_SetGraphicsRootSignature(cl, (ID3D12RootSignature *)(uintptr_t)root_sig);
 	}
 	CTIL_N(dx12_cmd_unlock)();

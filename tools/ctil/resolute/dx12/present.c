@@ -107,7 +107,9 @@
 #define DX12P_SMP_TABLE_STORAGE ((D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE - DX12P_MAX_PERSIST_SAMPLERS) / DX12P_TEX_UNITS)
 #define DX12P_SMP_TABLES_PER_SLOT ((P.limits.samplers - DX12P_MAX_PERSIST_SAMPLERS) / DX12P_IN_FLIGHT / DX12P_TEX_UNITS)
 #define DX12P_SRV_TABLES_PER_SLOT (P.limits.extra_srv / DX12P_IN_FLIGHT / DX12P_TEX_UNITS)
-#define DX12P_SRV_CACHE_SLOTS 64u
+#define DX12P_SRV_CACHE_SLOTS 256u
+#define DX12P_SMP_CACHE_SLOTS 64u
+#define DX12P_CBV_CACHE_SLOTS 16u
 #define DX12P_UAV_CACHE_SLOTS 64u
 #define DX12P_MAX_SHADERS 2048u
 #define DX12P_UPLOAD_MIN (1u * 1024u * 1024u)
@@ -230,15 +232,26 @@ static struct {
 	uint32_t smp_tbl_count[PRESENT_DX_SLOTS];
 	uint32_t smp_tbl_keys[PRESENT_DX_SLOTS][DX12P_SMP_TABLE_STORAGE][DX12P_TEX_UNITS];
 	uint32_t smp_tbl_hash[PRESENT_DX_SLOTS][DX12P_SMP_TABLE_STORAGE];
+	uint16_t smp_ht[PRESENT_DX_SLOTS][DX12P_SMP_CACHE_SLOTS];
 	uint32_t smp_last_idx[PRESENT_DX_SLOTS];
 	uint32_t smp_last_hash[PRESENT_DX_SLOTS];
 	int smp_last_valid[PRESENT_DX_SLOTS];
 	uint32_t cbv_desc_used[PRESENT_DX_SLOTS];
-	uint32_t cbv_last_count[PRESENT_DX_SLOTS][4];
-	uint32_t cbv_last_off[PRESENT_DX_SLOTS][4][DX12P_MAX_CBV_EXTRA_BANKS];
-	uint32_t cbv_last_sz[PRESENT_DX_SLOTS][4][DX12P_MAX_CBV_EXTRA_BANKS];
-	uint64_t cbv_last_gpu[PRESENT_DX_SLOTS][4];
-	int cbv_last_valid[PRESENT_DX_SLOTS][4];
+	uint32_t cbv_cache_count[PRESENT_DX_SLOTS][4][DX12P_CBV_CACHE_SLOTS];
+	uint32_t cbv_cache_off[PRESENT_DX_SLOTS][4][DX12P_CBV_CACHE_SLOTS][DX12P_MAX_CBV_EXTRA_BANKS];
+	uint32_t cbv_cache_sz[PRESENT_DX_SLOTS][4][DX12P_CBV_CACHE_SLOTS][DX12P_MAX_CBV_EXTRA_BANKS];
+	uint32_t cbv_cache_hash[PRESENT_DX_SLOTS][4][DX12P_CBV_CACHE_SLOTS];
+	uint64_t cbv_cache_gpu[PRESENT_DX_SLOTS][4][DX12P_CBV_CACHE_SLOTS];
+	uint8_t cbv_cache_valid[PRESENT_DX_SLOTS][4][DX12P_CBV_CACHE_SLOTS];
+	uint64_t bound_rs_gen;
+	uint64_t bound_srv_gpu;
+	uint64_t bound_smp_gpu;
+	uint64_t bound_uav_gpu;
+	uint32_t bound_srv_slot;
+	uint32_t bound_smp_slot;
+	uint32_t bound_uav_slot;
+	uint64_t bound_cbv_tbl_gpu[4];
+	uint32_t bound_cbv_tbl_slot[4];
 	int heaps_bound;
 	uint32_t srv_root_slot;
 	uint32_t smp_root_slot;
@@ -6344,16 +6357,56 @@ void CTIL_N(host_dx12p_sampler_free)(uint32_t smp_id)
 		P.smp_def_used[smp_id - 1u] = 0;
 }
 
+static void dx12p_reset_bound_root_tables(void)
+{
+	P.bound_srv_gpu = 0u;
+	P.bound_smp_gpu = 0u;
+	P.bound_uav_gpu = 0u;
+	P.bound_srv_slot = UINT32_MAX;
+	P.bound_smp_slot = UINT32_MAX;
+	P.bound_uav_slot = UINT32_MAX;
+	memset(P.bound_cbv_tbl_gpu, 0, sizeof P.bound_cbv_tbl_gpu);
+	P.bound_cbv_tbl_slot[0] = UINT32_MAX;
+	P.bound_cbv_tbl_slot[1] = UINT32_MAX;
+	P.bound_cbv_tbl_slot[2] = UINT32_MAX;
+	P.bound_cbv_tbl_slot[3] = UINT32_MAX;
+}
+
+static void dx12p_sync_bound_root_tables_locked(void)
+{
+	uint64_t gen = CTIL_N(dx12_cmd_graphics_rs_gen_locked)();
+	if (P.bound_rs_gen != gen) {
+		dx12p_reset_bound_root_tables();
+		P.bound_rs_gen = gen;
+	}
+}
+
+uint32_t CTIL_N(dx12p_cbv_desc_used_for_test)(void)
+{
+	uint32_t used;
+	if (!P.open)
+		return 0u;
+	CTIL_N(dx12_cmd_lock)();
+	used = P.cbv_desc_used[P.slot];
+	CTIL_N(dx12_cmd_unlock)();
+	return used;
+}
+
 void CTIL_N(host_dx12p_texture_slots)(uint32_t srv_slot, uint32_t smp_slot)
 {
-	P.srv_root_slot = srv_slot;
-	P.smp_root_slot = smp_slot;
+	if (P.srv_root_slot != srv_slot || P.smp_root_slot != smp_slot) {
+		P.srv_root_slot = srv_slot;
+		P.smp_root_slot = smp_slot;
+		dx12p_reset_bound_root_tables();
+	}
 }
 
 void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint32_t count, const uint32_t *offsets,
 	const uint32_t *sizes)
 {
 	uint32_t s, i, slot_cap, region_base, desc_base;
+	uint32_t h, base_slot, put_slot, k;
+	int cache_hit = 0;
 	D3D12_GPU_DESCRIPTOR_HANDLE gpu;
 
 	if (!P.open || !P.dev || !P.cl || !P.srv_heap || !offsets || !sizes || count == 0 ||
@@ -6375,19 +6428,44 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 		heaps[1] = P.sampler_heap;
 		ID3D12GraphicsCommandList_SetDescriptorHeaps(P.cl, 2, heaps);
 		P.heaps_bound = 1;
+		dx12p_reset_bound_root_tables();
 	}
 
 	s = P.slot;
-	if (P.cbv_last_valid[s][stage] && P.cbv_last_count[s][stage] == count &&
-	    memcmp(P.cbv_last_off[s][stage], offsets, count * sizeof(uint32_t)) == 0 &&
-	    memcmp(P.cbv_last_sz[s][stage], sizes, count * sizeof(uint32_t)) == 0) {
-		gpu.ptr = P.cbv_last_gpu[s][stage];
-	} else {
+	h = 2166136261u ^ count;
+	h *= 16777619u;
+	for (i = 0; i < count; i++) {
+		h ^= offsets[i];
+		h *= 16777619u;
+		h ^= sizes[i];
+		h *= 16777619u;
+	}
+	base_slot = h & (DX12P_CBV_CACHE_SLOTS - 1u);
+	put_slot = UINT32_MAX;
+	gpu.ptr = 0u;
+	for (k = 0; k < 4u; k++) {
+		uint32_t cs = (base_slot + k) & (DX12P_CBV_CACHE_SLOTS - 1u);
+		if (P.cbv_cache_valid[s][stage][cs]) {
+			if (P.cbv_cache_hash[s][stage][cs] == h &&
+			    P.cbv_cache_count[s][stage][cs] == count &&
+			    memcmp(P.cbv_cache_off[s][stage][cs], offsets, count * sizeof(uint32_t)) == 0 &&
+			    memcmp(P.cbv_cache_sz[s][stage][cs], sizes, count * sizeof(uint32_t)) == 0) {
+				gpu.ptr = P.cbv_cache_gpu[s][stage][cs];
+				cache_hit = 1;
+				break;
+			}
+		} else if (put_slot == UINT32_MAX) {
+			put_slot = cs;
+		}
+	}
+	if (!cache_hit) {
 		slot_cap = P.limits.extra_cbv / DX12P_IN_FLIGHT;
 		region_base = P.limits.images + P.limits.extra_srv + 16u + s * slot_cap;
 		if (P.cbv_desc_used[s] + count > slot_cap) {
 			P.cbv_desc_used[s] = 0;
-			P.cbv_last_valid[s][0] = P.cbv_last_valid[s][1] = P.cbv_last_valid[s][2] = P.cbv_last_valid[s][3] = 0;
+			memset(P.cbv_cache_valid[s], 0, sizeof P.cbv_cache_valid[s]);
+			memset(P.bound_cbv_tbl_gpu, 0, sizeof P.bound_cbv_tbl_gpu);
+			put_slot = base_slot;
 		}
 		desc_base = region_base + P.cbv_desc_used[s];
 		for (i = 0; i < count; i++) {
@@ -6407,17 +6485,26 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 		}
 		P.cbv_desc_used[s] += count;
 		gpu = heap_gpu_at(P.srv_heap, P.srv_inc, desc_base);
-		P.cbv_last_count[s][stage] = count;
-		memcpy(P.cbv_last_off[s][stage], offsets, count * sizeof(uint32_t));
-		memcpy(P.cbv_last_sz[s][stage], sizes, count * sizeof(uint32_t));
-		P.cbv_last_gpu[s][stage] = gpu.ptr;
-		P.cbv_last_valid[s][stage] = 1;
+		if (put_slot == UINT32_MAX)
+			put_slot = base_slot;
+		P.cbv_cache_count[s][stage][put_slot] = count;
+		memcpy(P.cbv_cache_off[s][stage][put_slot], offsets, count * sizeof(uint32_t));
+		memcpy(P.cbv_cache_sz[s][stage][put_slot], sizes, count * sizeof(uint32_t));
+		P.cbv_cache_hash[s][stage][put_slot] = h;
+		P.cbv_cache_gpu[s][stage][put_slot] = gpu.ptr;
+		P.cbv_cache_valid[s][stage][put_slot] = 1;
 	}
 
-	if (stage == 2u)
+	if (stage == 2u) {
 		ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(P.cl, root_slot, gpu);
-	else
-		ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, root_slot, gpu);
+	} else {
+		dx12p_sync_bound_root_tables_locked();
+		if (P.bound_cbv_tbl_gpu[stage] != gpu.ptr || P.bound_cbv_tbl_slot[stage] != root_slot) {
+			ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, root_slot, gpu);
+			P.bound_cbv_tbl_gpu[stage] = gpu.ptr;
+			P.bound_cbv_tbl_slot[stage] = root_slot;
+		}
+	}
 	CTIL_N(dx12_cmd_unlock)();
 }
 
@@ -6447,6 +6534,7 @@ static void dx12p_bind_textures(uint32_t mask, const uint32_t *srv_ids, const ui
 		heaps[1] = P.sampler_heap;
 		ID3D12GraphicsCommandList_SetDescriptorHeaps(P.cl, 2, heaps);
 		P.heaps_bound = 1;
+		dx12p_reset_bound_root_tables();
 	}
 
 	s = P.slot;
@@ -6527,6 +6615,7 @@ static void dx12p_bind_textures(uint32_t mask, const uint32_t *srv_ids, const ui
 
 	{
 		uint32_t sh = 2166136261u;
+		uint32_t base_slot, put_slot = UINT32_MAX, k;
 		for (u = 0; u < DX12P_TEX_UNITS; u++) {
 			sh ^= eff_smp[u];
 			sh *= 16777619u;
@@ -6536,8 +6625,16 @@ static void dx12p_bind_textures(uint32_t mask, const uint32_t *srv_ids, const ui
 		    memcmp(P.smp_tbl_keys[s][P.smp_last_idx[s]], eff_smp, sizeof eff_smp) == 0) {
 			tbl_idx = P.smp_last_idx[s];
 		} else {
-			for (u = 0; u < P.smp_tbl_count[s]; u++) {
-				if (P.smp_tbl_hash[s][u] == sh &&
+			base_slot = sh & (DX12P_SMP_CACHE_SLOTS - 1u);
+			for (k = 0; k < DX12P_SMP_CACHE_SLOTS; k++) {
+				uint32_t cs = (base_slot + k) & (DX12P_SMP_CACHE_SLOTS - 1u);
+				uint16_t ent = P.smp_ht[s][cs];
+				if (ent == 0u) {
+					put_slot = cs;
+					break;
+				}
+				u = (uint32_t)(ent - 1u);
+				if (u < P.smp_tbl_count[s] && P.smp_tbl_hash[s][u] == sh &&
 				    memcmp(P.smp_tbl_keys[s][u], eff_smp, sizeof eff_smp) == 0) {
 					tbl_idx = u;
 					break;
@@ -6553,6 +6650,8 @@ static void dx12p_bind_textures(uint32_t mask, const uint32_t *srv_ids, const ui
 				smp_base = DX12P_MAX_PERSIST_SAMPLERS + (s * DX12P_SMP_TABLES_PER_SLOT + tbl_idx) * DX12P_TEX_UNITS;
 				memcpy(P.smp_tbl_keys[s][tbl_idx], eff_smp, sizeof eff_smp);
 				P.smp_tbl_hash[s][tbl_idx] = sh;
+				if (put_slot != UINT32_MAX)
+					P.smp_ht[s][put_slot] = (uint16_t)(tbl_idx + 1u);
 				for (u = 0; u < DX12P_TEX_UNITS; u++) {
 					src_hs[u] = eff_smp[u] ? heap_cpu_at(P.smp_cpu_heap, P.sampler_inc, eff_smp[u] - 1u) : null_smp;
 				}
@@ -6578,12 +6677,26 @@ static void dx12p_bind_textures(uint32_t mask, const uint32_t *srv_ids, const ui
 		CTIL_N(dx12_cmd_unlock)();
 		return;
 	}
-	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, P.srv_root_slot, srv_gpu);
-	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, P.smp_root_slot, smp_gpu);
+	dx12p_sync_bound_root_tables_locked();
+	if (P.bound_srv_gpu != srv_gpu.ptr || P.bound_srv_slot != P.srv_root_slot) {
+		ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, P.srv_root_slot, srv_gpu);
+		P.bound_srv_gpu = srv_gpu.ptr;
+		P.bound_srv_slot = P.srv_root_slot;
+	}
+	if (P.bound_smp_gpu != smp_gpu.ptr || P.bound_smp_slot != P.smp_root_slot) {
+		ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, P.smp_root_slot, smp_gpu);
+		P.bound_smp_gpu = smp_gpu.ptr;
+		P.bound_smp_slot = P.smp_root_slot;
+	}
 	if (P.smp_root_slot > 1u) {
-		ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
-			P.cl, P.smp_root_slot + 1u,
-			heap_gpu_at(P.srv_heap, P.srv_inc, P.limits.images + P.limits.extra_srv));
+		D3D12_GPU_DESCRIPTOR_HANDLE uav_gpu =
+			heap_gpu_at(P.srv_heap, P.srv_inc, P.limits.images + P.limits.extra_srv);
+		uint32_t uav_slot = P.smp_root_slot + 1u;
+		if (P.bound_uav_gpu != uav_gpu.ptr || P.bound_uav_slot != uav_slot) {
+			ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, uav_slot, uav_gpu);
+			P.bound_uav_gpu = uav_gpu.ptr;
+			P.bound_uav_slot = uav_slot;
+		}
 	}
 	CTIL_N(dx12_cmd_unlock)();
 }
@@ -6757,10 +6870,14 @@ static int32_t dx12p_bind_uavs(uint32_t mask, const uint32_t *img_ids, const uin
 		}
 	}
 	flush_pending_barriers();
-	if (compute)
+	if (compute) {
 		ID3D12GraphicsCommandList_SetComputeRootDescriptorTable(P.cl, 10, uav_gpu);
-	else
+	} else {
+		dx12p_sync_bound_root_tables_locked();
 		ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, P.smp_root_slot + 1u, uav_gpu);
+		P.bound_uav_gpu = uav_gpu.ptr;
+		P.bound_uav_slot = P.smp_root_slot + 1u;
+	}
 	CTIL_N(dx12_poll_debug_messages)(compute ? "host_dx12p_cs_bind_uavs" : "host_dx12p_gfx_bind_uavs");
 	CTIL_N(dx12_cmd_unlock)();
 	return 1;
@@ -7745,16 +7862,15 @@ uint64_t CTIL_N(host_dx12p_frame_begin)(void)
 	P.tex_stage_used = 0;
 	DX12P_STATE_SYNC();
 	P.heaps_bound = 0;
+	dx12p_reset_bound_root_tables();
 	P.srv_tbl_used[P.slot] = 0;
 	P.srv_last_valid[P.slot] = 0;
 	memset(P.srv_cache_valid[P.slot], 0, sizeof P.srv_cache_valid[P.slot]);
 	P.smp_tbl_count[P.slot] = 0;
+	memset(P.smp_ht[P.slot], 0, sizeof P.smp_ht[P.slot]);
 	P.smp_last_valid[P.slot] = 0;
 	P.cbv_desc_used[P.slot] = 0;
-	P.cbv_last_valid[P.slot][0] = 0;
-	P.cbv_last_valid[P.slot][1] = 0;
-	P.cbv_last_valid[P.slot][2] = 0;
-	P.cbv_last_valid[P.slot][3] = 0;
+	memset(P.cbv_cache_valid[P.slot], 0, sizeof P.cbv_cache_valid[P.slot]);
 	P.so_uav_used[P.slot] = 0;
 	P.so_last_valid[P.slot] = 0;
 	P.cs_uav_used[P.slot] = 0;
@@ -8534,6 +8650,7 @@ static int dx12p_blit_to_rtv(struct dx12p_target *src, D3D12_CPU_DESCRIPTOR_HAND
 	ID3D12GraphicsCommandList_IASetPrimitiveTopology(P.cl, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	ID3D12GraphicsCommandList_DrawInstanced(P.cl, 3, 1, 0, 0);
 	CTIL_N(dx12_cmd_state_reset)(0);
+	dx12p_reset_bound_root_tables();
 	transition_target(src, prev_state);
 	return 0;
 }
@@ -8666,6 +8783,7 @@ static int32_t dx12p_blit_depth_image(uint32_t src_img, uint32_t dst_img, uint32
 		ID3D12GraphicsCommandList_DrawInstanced(P.cl, 3, 1, 0, 0);
 	}
 	CTIL_N(dx12_cmd_state_reset)(0);
+	dx12p_reset_bound_root_tables();
 	transition_target(src, src_prev);
 	transition_target(dst, dst_prev);
 	flush_pending_barriers();
@@ -9233,6 +9351,7 @@ void CTIL_N(host_dx12p_flush)(void)
 	hr = ID3D12GraphicsCommandList_Close(P.cl);
 	P.recording = 0;
 	CTIL_N(dx12_cmd_state_reset)(0);
+	dx12p_reset_bound_root_tables();
 	if (FAILED(hr)) {
 		P.q_resolved[s] = 0u;
 		P.q_used[s] = 0u;
@@ -9836,6 +9955,7 @@ uint32_t CTIL_N(host_dx12p_so_bind)(uint64_t b0, uint64_t b1, uint64_t b2, uint6
 		heaps[1] = P.sampler_heap;
 		ID3D12GraphicsCommandList_SetDescriptorHeaps(P.cl, 2, heaps);
 		P.heaps_bound = 1;
+		dx12p_reset_bound_root_tables();
 	}
 	s = P.slot;
 	if (!P.so_param_buf) {
@@ -9908,8 +10028,14 @@ uint32_t CTIL_N(host_dx12p_so_bind)(uint64_t b0, uint64_t b1, uint64_t b2, uint6
 	}
 	base = P.limits.images + P.limits.extra_srv + 16u + P.limits.extra_cbv +
 	       (s * DX12P_SO_TABLES_PER_SLOT + tbl) * 16u;
-	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
-		P.cl, P.smp_root_slot + 1u, heap_gpu_at(P.srv_heap, P.srv_inc, base));
+	{
+		D3D12_GPU_DESCRIPTOR_HANDLE so_gpu = heap_gpu_at(P.srv_heap, P.srv_inc, base);
+		dx12p_sync_bound_root_tables_locked();
+		ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
+			P.cl, P.smp_root_slot + 1u, so_gpu);
+		P.bound_uav_gpu = so_gpu.ptr;
+		P.bound_uav_slot = P.smp_root_slot + 1u;
+	}
 	CTIL_N(dx12_cmd_unlock)();
 	return 1;
 }
