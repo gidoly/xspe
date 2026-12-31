@@ -14,7 +14,7 @@
 (defconstant +nv3d-sub-bytes+ 16)    (defconstant +nv3d-max-bundles+ 1024) (defconstant +nv3d-no-op+ #xFFFFFFFF)
 (defconstant +nv3d-tex-pool-slots+ 33) (defconstant +nv3d-tex-pool-bytes+ (* 33 32)) ; slot 0 zero + units 0..31 at u+1
 (defconstant +nv3d-max-mip-levels+ 16) (defconstant +nv3d-max-gob-log+ 5) (defconstant +nv3d-max-rts+ 8)
-(defconstant +nv3d-surf-cap+ 32) (defconstant +nv3d-owner-cpu+ 0) (defconstant +nv3d-owner-gpu+ 1)
+(defconstant +nv3d-surf-cap+ 64) (defconstant +nv3d-owner-cpu+ 0) (defconstant +nv3d-owner-gpu+ 1)
 (defconstant +nv3d-max-target-dim+ #x10000)
 ;; Safe upper bound for SET_PIPELINE_REGISTER_COUNT (clb197.h bits 7:0; SM53/SM60/SM61 R0..R254, RZ=255):
 ;; no SM53 GPR scanner exists in the tree yet.
@@ -233,7 +233,7 @@
 (defvar *nv3d-surfs* (let ((a (make-array +nv3d-surf-cap+)))
                        (dotimes (i +nv3d-surf-cap+) (setf (aref a i) (make-nv3d-surface)))
                        a))
-(declaim (type (simple-array nv3d-surface (32)) *nv3d-surfs*)
+(declaim (type (simple-array nv3d-surface (64)) *nv3d-surfs*)
          (type u32 *nv3d-gpu-draws* *nv3d-gpu-clears* *nv3d-uploads* *nv3d-readbacks*))
 (defparameter *nv3d-gpu-draws* 0)
 (defparameter *nv3d-gpu-clears* 0)
@@ -260,7 +260,19 @@
           (if (< (- b0 a0) alen) 1 0)
           (if (< (- a0 b0) blen) 1 0))))
 
-(defun nv3d-surf-evict-range (va bytes &optional download-fn (keep-slot +nv3d-surf-cap+))
+(declaim (notinline nv3d-surf-xfer-upload nv3d-surf-xfer-download))
+(defun nv3d-surf-xfer-upload (slot gpu-va bytes width height pitch)
+  "Static upload transfer hook (no-op default; overridden by live presenter or offline tests) -> 1 or 0."
+  (declare (type u32 slot width height pitch) (type u64 gpu-va bytes)
+           (ignore slot gpu-va bytes width height pitch))
+  1)
+(defun nv3d-surf-xfer-download (slot gpu-va bytes width height pitch)
+  "Static download transfer hook (no-op default; overridden by live presenter or offline tests) -> 1 or 0."
+  (declare (type u32 slot width height pitch) (type u64 gpu-va bytes)
+           (ignore slot gpu-va bytes width height pitch))
+  1)
+
+(defun nv3d-surf-evict-range (va bytes &optional (keep-slot +nv3d-surf-cap+))
   "Sync and forget any valid slot (other than KEEP-SLOT) whose VRAM range overlaps [VA, VA+BYTES) -> evicted count."
   (declare (type u64 va bytes) (type u32 keep-slot))
   (let ((n 0))
@@ -271,12 +283,12 @@
           (declare (type nv3d-surface o))
           (when (and (= (nv3dsf-valid o) 1)
                      (= (nv3d-va-overlap-p va bytes (nv3dsf-gpu-va o) (nv3dsf-bytes o)) 1))
-            (nv3d-surf-sync-cpu j download-fn)
+            (nv3d-surf-sync-cpu j)
             (nv3d-surf-forget j)
             (incf n)))))
     n))
 
-(defun nv3d-surf-ensure-gpu (slot gpu-va bytes width height pitch format tiled-p bh is-depth &optional upload-fn download-fn)
+(defun nv3d-surf-ensure-gpu (slot gpu-va bytes width height pitch format tiled-p bh is-depth)
   "Ensure surface SLOT is GPU-owned with matching metadata (0-copy hit if already GPU-owned, else sync dirty self + evict any aliasing slots and upload) -> 1 or 0."
   (declare (type u32 slot width height pitch format tiled-p bh is-depth) (type u64 gpu-va bytes))
   (when (>= slot +nv3d-surf-cap+) (return-from nv3d-surf-ensure-gpu 0))
@@ -290,12 +302,11 @@
       (return-from nv3d-surf-ensure-gpu 1))
     ;; If SLOT itself is GPU-owned & dirty with different VA/metadata, sync it back before overwriting
     (when (and (= (nv3dsf-valid s) 1) (= (nv3dsf-owner s) +nv3d-owner-gpu+) (= (nv3dsf-dirty s) 1))
-      (nv3d-surf-sync-cpu slot download-fn))
+      (nv3d-surf-sync-cpu slot))
     ;; Evict any other slot whose VRAM range overlaps [gpu-va, gpu-va + bytes) before overwriting it
-    (nv3d-surf-evict-range gpu-va bytes download-fn slot)
-    (when upload-fn
-      (when (= (funcall upload-fn slot gpu-va bytes width height pitch) 0)
-        (return-from nv3d-surf-ensure-gpu 0)))
+    (nv3d-surf-evict-range gpu-va bytes slot)
+    (when (= (nv3d-surf-xfer-upload slot gpu-va bytes width height pitch) 0)
+      (return-from nv3d-surf-ensure-gpu 0))
     (setf (nv3dsf-valid s) 1 (nv3dsf-owner s) +nv3d-owner-gpu+ (nv3dsf-dirty s) 0
           (nv3dsf-gpu-va s) gpu-va (nv3dsf-bytes s) bytes (nv3dsf-width s) width (nv3dsf-height s) height
           (nv3dsf-pitch s) pitch (nv3dsf-format s) format (nv3dsf-tiled-p s) tiled-p (nv3dsf-bh s) bh
@@ -313,15 +324,14 @@
         (setf (nv3dsf-owner s) +nv3d-owner-gpu+ (nv3dsf-dirty s) 1))))
   nil)
 
-(defun nv3d-surf-sync-cpu (slot &optional download-fn)
+(defun nv3d-surf-sync-cpu (slot)
   "Bring dirty GPU-owned surface SLOT back to CPU (idempotent: 0 readbacks if clean or CPU-owned) -> 1 if read back, else 0."
   (declare (type u32 slot))
   (when (>= slot +nv3d-surf-cap+) (return-from nv3d-surf-sync-cpu 0))
   (let ((s (aref *nv3d-surfs* slot)))
     (declare (type nv3d-surface s))
     (when (and (= (nv3dsf-valid s) 1) (= (nv3dsf-owner s) +nv3d-owner-gpu+) (= (nv3dsf-dirty s) 1))
-      (when download-fn
-        (funcall download-fn slot (nv3dsf-gpu-va s) (nv3dsf-bytes s) (nv3dsf-width s) (nv3dsf-height s) (nv3dsf-pitch s)))
+      (nv3d-surf-xfer-download slot (nv3dsf-gpu-va s) (nv3dsf-bytes s) (nv3dsf-width s) (nv3dsf-height s) (nv3dsf-pitch s))
       (setf (nv3dsf-owner s) +nv3d-owner-cpu+ (nv3dsf-dirty s) 0)
       (setq *nv3d-readbacks* (wrap 32 (+ *nv3d-readbacks* 1)))
       (return-from nv3d-surf-sync-cpu 1))
@@ -339,12 +349,12 @@
             (nv3dsf-gpu-va s) 0 (nv3dsf-bytes s) 0)))
   nil)
 
-(defun nv3d-surf-sync-all (&optional download-fn)
+(defun nv3d-surf-sync-all ()
   "Sync all dirty GPU-owned surfaces back to CPU -> count of surfaces read back."
   (let ((n 0))
     (declare (type u32 n))
     (dotimes (i +nv3d-surf-cap+)
-      (incf n (nv3d-surf-sync-cpu i download-fn)))
+      (incf n (nv3d-surf-sync-cpu i)))
     n))
 
 (declaim (notinline nv3d-surf-status))
@@ -955,15 +965,23 @@
                                           (/ (float (ldb (byte 8 (* 8 c)) p) 1.0) 255.0)))))))
                           1))
 
+                      (defun nv3d-surf-xfer-upload (slot gpu-va bytes width height pitch)
+                        (declare (type u32 slot width height pitch) (type u64 gpu-va bytes))
+                        (nv3d-upload-sw-slot slot gpu-va bytes width height pitch))
+
+                      (defun nv3d-surf-xfer-download (slot gpu-va bytes width height pitch)
+                        (declare (type u32 slot width height pitch) (type u64 gpu-va bytes))
+                        (nv3d-download-sw-slot slot gpu-va bytes width height pitch))
+
                       (defun present-sw-gpu-sync ()
                         "Bring all dirty GPU-resident surfaces back to CPU memory."
-                        (nv3d-surf-sync-all #'nv3d-download-sw-slot)
+                        (nv3d-surf-sync-all)
                         nil)
 
                       (defun present-sw-gpu-sync-slot (slot depth)
                         "Bring surface SLOT back to CPU memory if GPU-resident and dirty."
                         (declare (type u32 slot depth) (ignore depth))
-                        (nv3d-surf-sync-cpu slot #'nv3d-download-sw-slot)
+                        (nv3d-surf-sync-cpu slot)
                         nil)
 
                       (defun present-sw-gpu-forget-slot (slot)
@@ -1053,7 +1071,7 @@
                               (when (>= (+ (wrap 64 ct-off) ct-bytes) (wrap 64 ws-end))
                                 (present-sw-gpu-sync-slot slot 0)
                                 (return-from present-sw-gpu-clear 0))
-                              (when (= (nv3d-surf-ensure-gpu slot ct-va ct-bytes tw th pitch fmt 0 0 0 #'nv3d-upload-sw-slot #'nv3d-download-sw-slot) 0)
+                              (when (= (nv3d-surf-ensure-gpu slot ct-va ct-bytes tw th pitch fmt 0 0 0) 0)
                                 (present-sw-gpu-sync-slot slot 0)
                                 (return-from present-sw-gpu-clear 0))
                               (let* ((x0 (wrap 32 cx)) (y0 (wrap 32 cy))
@@ -1152,11 +1170,11 @@
                                      (stg-va (wrap 64 (+ ws-va (wrap 64 stg-off)))))
                                 (declare (type u64 ct-va stg-va) (type u32 fmt stg-off stg-cap))
                                 ;; Ensure target residency & evict any slot overlapping [ct-va, ws-va + ws-end) BEFORE staging writes into ws-map
-                                (when (= (nv3d-surf-ensure-gpu slot ct-va ct-bytes tw th pitch fmt 0 0 0 #'nv3d-upload-sw-slot #'nv3d-download-sw-slot) 0)
+                                (when (= (nv3d-surf-ensure-gpu slot ct-va ct-bytes tw th pitch fmt 0 0 0) 0)
                                   (present-sw-gpu-sync-slot slot 0)
                                   (nv3d-note-refusal +nv3d-r-space+)
                                   (return-from present-sw-gpu-draw 0))
-                                (nv3d-surf-evict-range stg-va (wrap 64 stg-cap) #'nv3d-download-sw-slot slot)
+                                (nv3d-surf-evict-range stg-va (wrap 64 stg-cap) slot)
                                 (let ((swhy (nv3d-stage-draw gfx *nv3d-live* ws-map ws-va stg-off stg-cap)))
                                   (declare (type u32 swhy))
                                   (when (/= swhy +nv3d-r-ok+)

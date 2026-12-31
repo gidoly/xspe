@@ -26,4 +26,5 @@
 (defconstant +nv-blit-off+ #x4000 "2 KiB")
 (defconstant +nv-tri-off+ #x4800 "6 KiB")
 
+(defun nv-3d-reset () nil)
 (defun nv-draws-status () (present-nv-sw-status) nil)

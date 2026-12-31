@@ -206,6 +206,7 @@
                #x20010678 #x0                  ; SET_COLOR_COMPRESSION(0)
                #x20010487 #x1                  ; SET_CT_SELECT: one target, 0
                #x2001054E #x0                  ; SET_ZT_SELECT: none
+               #x2001056E #x0                  ; SET_SRGB_WRITE: false
                #x2001043E #x10                 ; SET_CLEAR_SURFACE_CONTROL: the clear rectangle alone
                #x2002035B #x00250005 #x00150003 ; SET_CLEAR_RECT_HORIZONTAL, _VERTICAL
                #x20040360 #x11 #x22 #x33 #x44  ; SET_COLOR_CLEAR_VALUE(0..3)

@@ -112,6 +112,7 @@ or Blackwell's QMD[256..639] and PB[640..1023]")
                      *nv-slot* 0 *nv-pending* 0 *nv-last* 0
                      *nv-dispatches* 0 *nv-skipped* 0 *nv-uploads* 0 *nv-tex-said* 0)
                (nv-skip-reset)
+               (nv-3d-reset)
                (setf (pr-draws *present*) 0 (pr-skipped *present*) 0 (pr-uploads *present*) 0)
                (setq *nv-gpu* (nv-gpu-open)))
   :before-close ((when (> *nv-pending* 0) (present-nv-sync))
@@ -119,6 +120,7 @@ or Blackwell's QMD[256..639] and PB[640..1023]")
                  (nv-draws-status))
   :close-device (;; a hung dispatch may still run from the blocks: CARD-CLOSE stops the channel before it frees them
                  (when (= *nv-gpu* 1) (card-close +nv-card+))
+                 (nv-3d-reset)
                  (setq *nv-exec-open* 0 *nv-fill-gpu* 0 *nv-blit-gpu* 0 *nv-tri-gpu* 0 *nv-gpu* 0)))
 
 (defun present-nv-gpu ()

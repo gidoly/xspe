@@ -1,8 +1,9 @@
 ;;;; nvrmframe.lisp - what Linux gives the raw NVIDIA presenter, nvframe.lisp (XSPE_GPU=nvrm).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; A machine's 3D clears and draws are not run by the card here: the CPU draws them (swraster.lisp; nvsw.lisp says
-;;;; why). PRESENT-NV-CLEAR and PRESENT-NV-DRAW stay for the tests and for the 3D class to come.
+;;;; Supported Switch (nvgpu) 3D clears and draws run natively on the card's 3D class (nv3d.lisp); unsupported draws
+;;;; sync back and fall back to the CPU rasterizer (swraster.lisp; nvsw.lisp). PRESENT-NV-CLEAR and PRESENT-NV-DRAW stay
+;;;; for the tests.
 
 (in-package :gpucard)
 (define-cards (0 :hostisa.nvrm))
@@ -26,4 +27,5 @@
 (defconstant +nv-blit-off+ #x1000)
 (defconstant +nv-tri-off+ #x2000)
 
+(defun nv-3d-reset () (nv3d-surf-reset-all) nil)
 (defun nv-draws-status () (present-nv-sw-status) (nv3d-surf-status) (nv3d-refusal-status) nil)

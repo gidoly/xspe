@@ -162,12 +162,14 @@ integer; or a u32 form, of which the field takes its low bits."
                  (= (nvrm-3d-b197-index '(set-color-target-array-pitch 0)) (+ base-a 7))
                  (= (nvrm-3d-b197-index '(set-color-target-layer 0)) (+ base-a 8)))
       (error "nvrm: #xB197 SET_COLOR_TARGET_* methods are not consecutive"))
-    `(progn
-       (,head (+ ,base-a (* ,stride-a ,rt)) 9)
-       (,word ,va-hi) (,word ,va-lo) (,word ,width) (,word ,height)
-       (,word ,fmt) (,word ,mem) (,word 1) (,word 0) (,word 0)
-       (,head (+ ,base-cc (* ,stride-cc ,rt)) 1)
-       (,word ,(nvrm-3d-b197-word set-color-compression (enable :false))))))
+    (let ((rtv (gensym "RT")))
+      `(let ((,rtv ,rt))
+         (declare (type u32 ,rtv))
+         (,head (+ ,base-a (* ,stride-a ,rtv)) 9)
+         (,word ,va-hi) (,word ,va-lo) (,word ,width) (,word ,height)
+         (,word ,fmt) (,word ,mem) (,word 1) (,word 0) (,word 0)
+         (,head (+ ,base-cc (* ,stride-cc ,rtv)) 1)
+         (,word ,(nvrm-3d-b197-word set-color-compression (enable :false)))))))
 
 (defmacro nvrm-3d-state-known-p (group gfx n)
   "1 when #xB197 (same state words as #xC797) can express GROUP of GFX for N targets, else 0."
@@ -313,6 +315,7 @@ variable, the rest u32 variables: FORMAT is a SET_COLOR_TARGET_FORMAT value, R G
      ((set-color-compression 0) (enable :false))
      (set-ct-select (target-count 1))
      (set-zt-select (target-count 0))
+     (set-srgb-write (enable :false))
      (set-clear-surface-control (respect-stencil-mask :false) (use-clear-rect :true) (use-scissor0 :false)
                                 (use-viewport-clip0 :false))
      (set-clear-rect-horizontal (xmin ,x0) (xmax ,x1))
