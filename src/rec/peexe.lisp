@@ -27,6 +27,7 @@
 (defconstant +pe-opt-magic-pe32plus+ #x020B)
 (defconstant +pe-file-relocs-stripped+ #x0001)
 (defconstant +pe-file-exec+ #x0002)
+(defconstant +pe-dll-high-entropy-va+ #x0020)
 (defconstant +pe-dll-dynamic-base+ #x0040)
 (defconstant +pe-scn-mem-discardable+ #x02000000)
 (defconstant +pe-image-align+ #x10000 "Win32 PE ImageBase 64 KiB granularity")
@@ -853,7 +854,10 @@
             (return-from pe-exec-write 0))
           (let* ((base-align (max +pe-image-align+ sec-align))
                  ;; Reserve 128 KiB above limit for Win32 64 KiB VirtualAlloc rounding of guest image + ways_in
-                 (need-base (elf-align (+ limit (* 2 +pe-image-align+)) base-align))
+                 (raw-need (elf-align (+ limit (* 2 +pe-image-align+)) base-align))
+                 (need-base (if (> *exe-min-base* 0)
+                                (max raw-need +pe-high-base+ (elf-align *exe-min-base* base-align))
+                                raw-need))
                  ;; Also avoid straddling Windows KUSER_SHARED_DATA (0x7FFE0000), which forces Win32 to
                  ;; relocate the PE into the low <4 GiB range where the guest image maps
                  (est-end (+ old-img-base old-img-sz *elf-ntext* *elf-ndata* *elf-nbss* #x100000))
@@ -864,10 +868,14 @@
                                (max need-base +pe-high-base+)
                                old-img-base))
                  (slide (- img-base old-img-base)))
-            (declare (type u64 base-align need-base est-end img-base slide) (type u8 must-slide))
+            (declare (type u64 base-align raw-need need-base est-end img-base slide) (type u8 must-slide))
             (when (< img-base limit)
               (pe-say "the runtime ImageBase 0x") (host-write-hex img-base 8)
               (host-write-string " overlaps the image's memory limit 0x") (host-write-hex limit 8) (host-newline)
+              (return-from pe-exec-write 0))
+            (when (and (> *exe-min-base* 0) (< img-base *exe-min-base*))
+              (pe-say "the runtime ImageBase 0x") (host-write-hex img-base 8)
+              (host-write-string " is below --min-base 0x") (host-write-hex *exe-min-base* 8) (host-newline)
               (return-from pe-exec-write 0))
           ;; Locate aot_rec_step and cbc_aot_link in the template PE (Export Directory or COFF symtab)
           (setq *exe-step* (pe-lookup-lit ea "aot_rec_step" tpl tsize sh-off nsec img-base exp-rva exp-sz sym-off nsyms))
@@ -1042,6 +1050,11 @@
                     (elf-put 4 (+ ea opt-off 56) new-img-sz)
                     (elf-put 4 (+ ea opt-off 60) new-hdr-sz)
                     (elf-put 4 (+ ea opt-off 64) 0)
+                    ;; When pinned above guest VA (--min-base), clear DYNAMIC_BASE and HIGH_ENTROPY_VA so
+                    ;; Windows ASLR cannot relocate the PE image downward into the guest's identity VA range.
+                    (when (> *exe-min-base* 0)
+                      (elf-put 2 (+ ea opt-off 70)
+                               (logand dll-chars (lognot (logior +pe-dll-dynamic-base+ +pe-dll-high-entropy-va+)))))
                     ;; Append new section headers: .aottxt, .aotdat, and optionally .aotrel
                     (let ((sh-new (+ ea sh-off (* 40 nsec))))
                       (declare (type u64 sh-new))

@@ -2843,6 +2843,34 @@ int64_t CTIL_N(host_file_read)(uint32_t h, uint64_t off, uint32_t ea, uint32_t n
 }
 
 static uint64_t wmem_size;
+static int wmem_reserved;
+static uint8_t wmem_identity;
+static uint8_t *wmem_res_base;
+static uint64_t wmem_res_bytes;
+static uint64_t wmem_usable_bytes;
+
+static inline uint8_t *wmem_ptr(uint64_t ea)
+{
+	return (uint8_t *)((uintptr_t)CTIL_N(wmem) + (uintptr_t)ea);
+}
+
+static inline int wmem_fault_in_range(uintptr_t fault)
+{
+	return wmem_reserved && wmem_res_base &&
+	       fault >= (uintptr_t)wmem_res_base &&
+	       (uint64_t)(fault - (uintptr_t)wmem_res_base) < wmem_res_bytes;
+}
+
+static inline int wmem_ea_in_reserved(uint64_t ea, uint64_t len)
+{
+	uintptr_t p;
+	if (!wmem_reserved || !wmem_res_base || ea >= wmem_size || len > wmem_size - ea)
+		return 0;
+	p = (uintptr_t)CTIL_N(wmem) + (uintptr_t)ea;
+	return p >= (uintptr_t)wmem_res_base &&
+	       (uint64_t)(p - (uintptr_t)wmem_res_base) <= wmem_usable_bytes &&
+	       len <= wmem_usable_bytes - (uint64_t)(p - (uintptr_t)wmem_res_base);
+}
 
 int64_t CTIL_N(host_file_read_wide)(uint32_t h, uint64_t off, uint64_t ea, uint32_t n)
 {
@@ -2853,10 +2881,13 @@ int64_t CTIL_N(host_file_read_wide)(uint32_t h, uint64_t off, uint64_t ea, uint3
 	if (n == 0)
 		return 0;
 #if !CTIL_WMEM_NATIVE
-	if (!CTIL_N(wmem) || ea >= wmem_size)
+	if (!wmem_ea_in_reserved(ea, 1))
 		return -5;
-	if ((uint64_t)n > wmem_size - ea)
-		n = (uint32_t)(wmem_size - ea);
+	{
+		uint64_t max_len = wmem_usable_bytes - (uint64_t)((uintptr_t)wmem_ptr(ea) - (uintptr_t)wmem_res_base);
+		if ((uint64_t)n > max_len)
+			n = (uint32_t)max_len;
+	}
 #endif
 	{
 		uint8_t *pw = CTIL_N(wmem_span)(ea, n);
@@ -5713,14 +5744,24 @@ static int mem_map(int fixed)
 			 MAP_PRIVATE | MAP_ANON | MAP_FIXED | MAP_NORESERVE, -1, 0);
 		return m == MAP_FAILED ? -1 : 0;
 	}
-	wmem_size = (uint64_t)1 << CTIL_MEM_IN_WMEM;
-	CTIL_N(wmem_mask) = wmem_size - 1u;
-	m = mmap(NULL, (size_t)wmem_size + 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
-	if (m == MAP_FAILED)
-		return -1;
-	CTIL_N(wmem) = m;
-	CTIL_N(mem) = m;
-	return 0;
+	{
+		long pg = sysconf(_SC_PAGESIZE);
+		uint64_t host_page = pg > 0 ? (uint64_t)pg : 4096u;
+		wmem_size = (uint64_t)1 << CTIL_MEM_IN_WMEM;
+		CTIL_N(wmem_mask) = wmem_size - 1u;
+		m = mmap(NULL, (size_t)(wmem_size + host_page), PROT_READ | PROT_WRITE,
+			 MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+		if (m == MAP_FAILED)
+			return -1;
+		CTIL_N(wmem) = m;
+		wmem_reserved = 1;
+		wmem_identity = 0;
+		wmem_res_base = (uint8_t *)m;
+		wmem_usable_bytes = wmem_size;
+		wmem_res_bytes = wmem_size + host_page;
+		CTIL_N(mem) = m;
+		return 0;
+	}
 #elif defined(CTIL_MEM_LINED)
 	extern char _end[];
 	uint32_t image = (uint32_t)(uintptr_t)_end - CTIL_HOST_IMAGE;
@@ -6613,7 +6654,7 @@ static uint8_t *code_wide_base(const char *who)
 		CTIL_TRAP_HOST("recompiled code cannot read an aliased page of the wide space: build with -DXSPE_SHM_ALIAS=OFF "
 			       "-DXSPE_CODEMEM_ALIAS=OFF", who);
 #endif
-	if (!CTIL_N(wmem))
+	if (!wmem_reserved)
 		CTIL_TRAP_HOST("a block of the wide space run before host_wmem_reserve", who);
 	return CTIL_N(wmem);
 }
@@ -6701,7 +6742,7 @@ uint32_t CTIL_N(host_code_run_wmem)(uint32_t entry, uint64_t ea, uint32_t blocks
 		return 0;
 	bytes = blocks << 4;
 #if !CTIL_WMEM_NATIVE
-	if (!CTIL_N(wmem) || ea >= wmem_size || (uint64_t)bytes > wmem_size - ea)
+	if (!wmem_ea_in_reserved(ea, bytes))
 		return 0;
 #endif
 	p = CTIL_N(wmem_span)(ea, bytes);
@@ -7449,6 +7490,16 @@ static void wmem_refused(uint8_t bits)
 		       "CTIL_N(host_wmem_reserve)");
 }
 
+uint8_t CTIL_N(host_wmem_is_identity)(void)
+{
+	return wmem_identity;
+}
+
+uint8_t CTIL_N(host_mem_is_identity)(void)
+{
+	return 0;
+}
+
 void CTIL_N(host_wmem_reserve)(uint8_t bits)
 {
 	void *m;
@@ -7461,7 +7512,7 @@ void CTIL_N(host_wmem_reserve)(uint8_t bits)
 	CTIL_TRAP_HOST("a wide space narrower than 64 bits in the native memory mode, whose space is the host's whole",
 		     "CTIL_N(host_wmem_reserve)");
 #endif
-	if (CTIL_N(wmem)) {
+	if (wmem_reserved) {
 #ifdef CTIL_MEM_IN_WMEM
 		/* mapped at the start (mem_map): the description's space is the build's */
 		if (bits != CTIL_MEM_IN_WMEM)
@@ -7473,11 +7524,48 @@ void CTIL_N(host_wmem_reserve)(uint8_t bits)
 		CTIL_TRAP_HOST("wide guest space is too large", "CTIL_N(host_wmem_reserve)");
 	wmem_size = (uint64_t)1 << bits;
 	CTIL_N(wmem_mask) = wmem_size - 1u;
-	/* the space and a page past it, no memory until a page is touched */
-	m = mmap(NULL, (size_t)wmem_size + 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
-	if (m == MAP_FAILED)
-		wmem_refused(bits);
-	CTIL_N(wmem) = m;
+	{
+		long pg = sysconf(_SC_PAGESIZE);
+		uint64_t host_page = pg > 0 ? (uint64_t)pg : 4096u;
+#if defined(CTIL_WMEM_IDENTITY_LO) && defined(CTIL_WMEM_IDENTITY_HI)
+		{
+			uint64_t id_lo = (uint64_t)(CTIL_WMEM_IDENTITY_LO);
+			uint64_t id_hi = (uint64_t)(CTIL_WMEM_IDENTITY_HI);
+			if (id_lo >= 0x10000u && id_hi > id_lo && id_hi <= wmem_size &&
+			    (id_lo & (host_page - 1u)) == 0 && (id_hi & (host_page - 1u)) == 0) {
+				uint64_t usable = id_hi - id_lo;
+				size_t req = (size_t)(usable + host_page);
+				int flags = MAP_PRIVATE | MAP_ANON | MAP_NORESERVE;
+#ifdef MAP_FIXED_NOREPLACE
+				flags |= MAP_FIXED_NOREPLACE;
+#endif
+				m = mmap((void *)(uintptr_t)id_lo, req, PROT_READ | PROT_WRITE, flags, -1, 0);
+				if (m == (void *)(uintptr_t)id_lo) {
+					wmem_reserved = 1;
+					wmem_identity = 1;
+					wmem_res_base = (uint8_t *)m;
+					wmem_usable_bytes = usable;
+					wmem_res_bytes = (uint64_t)req;
+					CTIL_N(wmem) = NULL;
+					return;
+				}
+				if (m != MAP_FAILED)
+					munmap(m, req);
+			}
+		}
+#endif
+		/* the space and a host guard page past it, no memory until a page is touched */
+		m = mmap(NULL, (size_t)(wmem_size + host_page), PROT_READ | PROT_WRITE,
+			 MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+		if (m == MAP_FAILED)
+			wmem_refused(bits);
+		wmem_reserved = 1;
+		wmem_identity = 0;
+		wmem_res_base = (uint8_t *)m;
+		wmem_usable_bytes = wmem_size;
+		wmem_res_bytes = wmem_size + host_page;
+		CTIL_N(wmem) = m;
+	}
 }
 
 /* ---- the pages of guest memory that were written (src/core/gfx/memwritten.lisp, HOST-MEM-WRITTEN) ----
@@ -7874,7 +7962,7 @@ static void wmem_soft_alias(uint64_t to, uint64_t from, uint64_t size, const cha
 		fslot = wmem_soft_slot_create(l1, fp, who);
 		pg = *fslot;
 		if (!pg) {
-			pg = soft_page_alloc(&wmem_pool, CTIL_N(wmem) + (fp << 12), who);
+			pg = soft_page_alloc(&wmem_pool, wmem_ptr(fp << 12), who);
 			__atomic_store_n(fslot, pg, __ATOMIC_RELEASE);
 		}
 		tslot = wmem_soft_slot_create(l1, tp, who);
@@ -7898,7 +7986,7 @@ static void wmem_soft_unalias(uint64_t to, uint64_t size)
 	l1 = CTIL_N(wmem_soft);
 	for (k = 0; k < npages; k++) {
 		uint64_t tp = tp0 + k;
-		uint8_t *dst = CTIL_N(wmem) + (tp << 12);
+		uint8_t *dst = wmem_ptr(tp << 12);
 		uint8_t **tslot = wmem_soft_slot_find(l1, tp);
 		uint8_t *old_pg = tslot ? *tslot : NULL;
 		if (!soft_page_is_zero(dst))
@@ -8035,9 +8123,9 @@ static void wmem_check(uint64_t ea, uint64_t size, const char *who)
 	uint64_t host_page = (uint64_t)sysconf(_SC_PAGESIZE);
 	if (CTIL_WMEM_NATIVE)
 		CTIL_TRAP_HOST("an alias in the native memory mode, whose space is the host's own", who);
-	if (!CTIL_N(wmem))
+	if (!wmem_reserved)
 		CTIL_TRAP_HOST("an alias of the wide space before host_wmem_reserve", who);
-	if ((ea | size) & 4095u || ea >= wmem_size || size > wmem_size - ea)
+	if ((ea | size) & 4095u || !wmem_ea_in_reserved(ea, size))
 		CTIL_TRAP_HOST("an alias of the wide space is not whole pages of it", who);
 #if CTIL_SOFT_ALIAS
 	if (!alias_use_soft() && ((ea | size) & (host_page - 1)))
@@ -8100,7 +8188,7 @@ void CTIL_N(host_wmem_unalias)(uint64_t to, uint64_t size)
 #endif
 	pthread_mutex_lock(&wmem_watch_lock);
 	wmem_watch_fault_begin();
-	if (mmap(CTIL_N(wmem) + to, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED | MAP_NORESERVE,
+	if (mmap(wmem_ptr(to), size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED | MAP_NORESERVE,
 		 -1, 0) == MAP_FAILED) {
 		wmem_watch_fault_end();
 		pthread_mutex_unlock(&wmem_watch_lock);
@@ -8123,9 +8211,9 @@ void CTIL_N(host_wmem_zero)(uint64_t to, uint64_t size)
 	/* as wmem_check, but any bytes: the range is in the reserved space, so MAP_FIXED maps over nothing else */
 	if (CTIL_WMEM_NATIVE)
 		CTIL_TRAP_HOST("a zeroing in the native memory mode, whose space is the host's own", "CTIL_N(host_wmem_zero)");
-	if (!CTIL_N(wmem))
+	if (!wmem_reserved)
 		CTIL_TRAP_HOST("a zeroing of the wide space before host_wmem_reserve", "CTIL_N(host_wmem_zero)");
-	if (to >= wmem_size || size > wmem_size - to) {
+	if (!wmem_ea_in_reserved(to, size)) {
 		snprintf(why, sizeof why, "a zeroing of 0x%" PRIx64 " bytes at 0x%" PRIx64 " is outside the wide space", size,
 			 to);
 		CTIL_TRAP_HOST(why, "CTIL_N(host_wmem_zero)");
@@ -8133,15 +8221,15 @@ void CTIL_N(host_wmem_zero)(uint64_t to, uint64_t size)
 	first = (to + host_page - 1) & ~(host_page - 1);
 	end = (to + size) & ~(host_page - 1);
 	if (first >= end) {
-		memset(CTIL_N(wmem) + to, 0, size);
+		memset(wmem_ptr(to), 0, size);
 		if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u)
 			wmem_watch_note_write(to, size);
 		return;
 	}
-	memset(CTIL_N(wmem) + to, 0, first - to);
+	memset(wmem_ptr(to), 0, first - to);
 	pthread_mutex_lock(&wmem_watch_lock);
 	wmem_watch_fault_begin();
-	if (mmap(CTIL_N(wmem) + first, end - first, PROT_READ | PROT_WRITE,
+	if (mmap(wmem_ptr(first), end - first, PROT_READ | PROT_WRITE,
 		 MAP_PRIVATE | MAP_ANON | MAP_FIXED | MAP_NORESERVE, -1, 0) == MAP_FAILED) {
 		wmem_watch_fault_end();
 		pthread_mutex_unlock(&wmem_watch_lock);
@@ -8149,13 +8237,13 @@ void CTIL_N(host_wmem_zero)(uint64_t to, uint64_t size)
 			 end - first, first, strerror(errno));
 		CTIL_TRAP_HOST(why, "CTIL_N(host_wmem_zero)");
 	}
-	mem_watch_mapped(CTIL_N(wmem) + first, end - first);
+	mem_watch_mapped(wmem_ptr(first), end - first);
 	wmem_armed_clear_range(first, end - first);
 	if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u)
 		wmem_watch_note_write(first, end - first);
 	wmem_watch_fault_end();
 	pthread_mutex_unlock(&wmem_watch_lock);
-	memset(CTIL_N(wmem) + end, 0, to + size - end);
+	memset(wmem_ptr(end), 0, to + size - end);
 	if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u)
 		wmem_watch_note_write(to, size);
 }
@@ -8166,9 +8254,9 @@ uint32_t CTIL_N(host_wmem_copy_from_flat)(uint64_t dst, uint32_t src, uint32_t n
 	if (n == 0)
 		return 0;
 #if !CTIL_WMEM_NATIVE
-	if (!CTIL_N(wmem))
+	if (!wmem_reserved)
 		CTIL_TRAP_HOST("a copy of the wide space before host_wmem_reserve", "CTIL_N(host_wmem_copy_from_flat)");
-	if (dst >= wmem_size || (uint64_t)n > wmem_size - dst) {
+	if (!wmem_ea_in_reserved(dst, n)) {
 		char why[160];
 		snprintf(why, sizeof why, "a copy of 0x%" PRIx32 " bytes at 0x%" PRIx64 " is outside the wide space", n, dst);
 		CTIL_TRAP_HOST(why, "CTIL_N(host_wmem_copy_from_flat)");
@@ -8208,9 +8296,9 @@ uint32_t CTIL_N(host_wmem_copy_to_flat)(uint32_t dst, uint64_t src, uint32_t n)
 	if (n == 0)
 		return 0;
 #if !CTIL_WMEM_NATIVE
-	if (!CTIL_N(wmem))
+	if (!wmem_reserved)
 		CTIL_TRAP_HOST("a copy of the wide space before host_wmem_reserve", "CTIL_N(host_wmem_copy_to_flat)");
-	if (src >= wmem_size || (uint64_t)n > wmem_size - src) {
+	if (!wmem_ea_in_reserved(src, n)) {
 		char why[160];
 		snprintf(why, sizeof why, "a copy of 0x%" PRIx32 " bytes at 0x%" PRIx64 " is outside the wide space", n, src);
 		CTIL_TRAP_HOST(why, "CTIL_N(host_wmem_copy_to_flat)");
@@ -8257,13 +8345,13 @@ static int state_wide_refused(void)
 #if CTIL_SOFT_ALIAS
 	/* a page of the soft table seen at two places: an alias that lives now. The table itself outlives the
 	   aliases (a page that was from of one keeps its soft page), and the save reads those pages there */
-	if (CTIL_N(wmem) && wmem_pool.shared) {
+	if (wmem_reserved && wmem_pool.shared) {
 		fprintf(stderr, "state: the wide space has aliases (%u pages seen at two places or more), whose pages a "
 				"state cannot tell from their views: not saved\n", wmem_pool.shared);
 		return 1;
 	}
 #endif
-	if (CTIL_N(wmem) && wmem_nshared) {
+	if (wmem_reserved && wmem_nshared) {
 		fprintf(stderr, "state: the wide space has aliases, whose pages a state cannot tell from their views: "
 				"not saved\n");
 		return 1;
@@ -8288,7 +8376,7 @@ static int state_wide_save(FILE *f)
 {
 	const uint64_t chunk = (uint64_t)1 << 30, end = ~(uint64_t)0;
 	size_t host_page = (size_t)sysconf(_SC_PAGESIZE);
-	uint64_t size = CTIL_N(wmem) ? wmem_size : 0, at, off;
+	uint64_t size = wmem_reserved ? wmem_size : 0, at, off;
 	unsigned char *res;
 	int err = state_put(f, &size, 8);
 #if CTIL_SOFT_ALIAS
@@ -8302,10 +8390,13 @@ static int state_wide_save(FILE *f)
 			fprintf(stderr, "state: this host does not say which pages of the wide space's %" PRIu64 " bytes are in "
 					"swap, and at most %" PRIu64 " are read whole: such a page is not in the state\n", size,
 				STATE_READS_MAX);
-		for (at = 0; at < size; at += chunk) {
-			uint64_t n = size - at < chunk ? size - at : chunk;
+		for (at = wmem_identity ? (uint64_t)(uintptr_t)wmem_res_base : 0;
+		     at < (wmem_identity ? (uint64_t)(uintptr_t)wmem_res_base + wmem_usable_bytes : size);
+		     at += chunk) {
+			uint64_t limit_end = wmem_identity ? (uint64_t)(uintptr_t)wmem_res_base + wmem_usable_bytes : size;
+			uint64_t n = limit_end - at < chunk ? limit_end - at : chunk;
 			size_t i;
-			if (state_pages_held(CTIL_N(wmem) + at, n, size, res) != 0) {
+			if (state_pages_held(wmem_ptr(at), n, size, res) != 0) {
 				free(res);
 				return -1;
 			}
@@ -8319,7 +8410,7 @@ static int state_wide_save(FILE *f)
 					if (slot && *slot)
 						continue;   /* the table's page, below */
 #endif
-					err |= state_wide_page(f, off, (const uint64_t *)(const void *)(CTIL_N(wmem) + off));
+					err |= state_wide_page(f, off, (const uint64_t *)(const void *)wmem_ptr(off));
 				}
 			}
 		}
@@ -8370,7 +8461,7 @@ static void state_wide_load(FILE *f, const char *path)
 	char tag[4];
 	uint64_t size, off;
 	if (state_get(f, tag, 4)) {
-		if (CTIL_N(wmem) || wmem_native_used)
+		if (wmem_reserved || wmem_native_used)
 			fprintf(stderr, "state: %s holds no wide space (saved before states held it): the wide space keeps "
 					"this run's pages, not the state's\n", path);
 		return;
@@ -8386,21 +8477,21 @@ static void state_wide_load(FILE *f, const char *path)
 			bits++;
 		if (CTIL_WMEM_NATIVE || ((uint64_t)1 << bits) != size)
 			CTIL_TRAP_HOST("the state's wide space cannot be reserved in this kit", "CTIL_N(host_state_load)");
-		if (!CTIL_N(wmem))
+		if (!wmem_reserved)
 			CTIL_N(host_wmem_reserve)(bits);
 		if (size > wmem_size)
 			CTIL_TRAP_HOST("the state's wide space is larger than this run's", "CTIL_N(host_state_load)");
 		/* a fresh zero space, then the saved pages */
-		if (mmap(CTIL_N(wmem), (size_t)wmem_size, PROT_READ | PROT_WRITE,
+		if (mmap(wmem_res_base, (size_t)wmem_usable_bytes, PROT_READ | PROT_WRITE,
 			 MAP_PRIVATE | MAP_ANON | MAP_FIXED | MAP_NORESERVE, -1, 0) == MAP_FAILED)
 			CTIL_TRAP_HOST("mmap of the wide guest space failed", "CTIL_N(host_state_load)");
-		mem_watch_mapped(CTIL_N(wmem), wmem_size);
+		mem_watch_mapped(wmem_res_base, wmem_usable_bytes);
 		wmem_forget();
 		memset(wmem_armed_bits, 0, sizeof wmem_armed_bits);
 		memset(wmem_was_armed_bits, 0, sizeof wmem_was_armed_bits);
 		memset(wmem_noaccess_bits, 0, sizeof wmem_noaccess_bits);
 		wmem_watch_reset_all();
-	} else if (CTIL_N(wmem)) {
+	} else if (wmem_reserved) {
 		fprintf(stderr, "state: %s holds no wide space, and this run has one: it keeps this run's pages\n", path);
 	}
 	for (;;) {
@@ -8408,8 +8499,8 @@ static void state_wide_load(FILE *f, const char *path)
 			CTIL_TRAP_HOST("the state file ends early", "CTIL_N(host_state_load)");
 		if (off == ~(uint64_t)0)
 			break;
-		if (!size || (off & (STATE_PAGE - 1)) || off >= wmem_size ||
-		    state_get(f, CTIL_N(wmem) + off, STATE_PAGE))
+		if (!size || (off & (STATE_PAGE - 1)) || !wmem_ea_in_reserved(off, STATE_PAGE) ||
+		    state_get(f, wmem_ptr(off), STATE_PAGE))
 			CTIL_TRAP_HOST("the state file ends early", "CTIL_N(host_state_load)");
 	}
 }
@@ -8647,7 +8738,7 @@ static void guard_fault(int sig, siginfo_t *si, void *uc)
 	}
 #endif
 	code_fault_capture(uc);
-	if (CTIL_N(wmem) && fault >= (uintptr_t)CTIL_N(wmem)) {
+	if (wmem_fault_in_range(fault)) {
 		uint64_t woff = (uint64_t)(fault - (uintptr_t)CTIL_N(wmem));
 		if (woff < wmem_size &&
 		    si && (
@@ -8679,7 +8770,7 @@ static void guard_fault(int sig, siginfo_t *si, void *uc)
 				__atomic_thread_fence(__ATOMIC_SEQ_CST);
 				if ((wmem_bit_test(wmem_armed_bits, sp0) || wmem_bit_test(wmem_was_armed_bits, sp0)) &&
 				    !wmem_noaccess_any(sp0, sp1)) {
-					if (mprotect(CTIL_N(wmem) + pg_off, (size_t)page, PROT_READ | PROT_WRITE) == 0) {
+					if (mprotect(wmem_ptr(pg_off), (size_t)page, PROT_READ | PROT_WRITE) == 0) {
 						__atomic_thread_fence(__ATOMIC_SEQ_CST);
 						if (wmem_noaccess_any(sp0, sp1)) {
 							/* Raced with gpuown PROT_NONE: host_wmem_guard drains in-flight faults before mprotect(PROT_NONE). */
@@ -8706,7 +8797,7 @@ static void guard_fault(int sig, siginfo_t *si, void *uc)
 		if (off <= (uintptr_t)CTIL_MEM_TOP && mem_has((uint32_t)off, 1) && CTIL_N(mem_fault))
 			handled = CTIL_N(mem_fault)((uint32_t)off) != 0;
 	}
-	if (!handled && CTIL_N(wmem) && fault >= (uintptr_t)CTIL_N(wmem)) {
+	if (!handled && wmem_fault_in_range(fault)) {
 		uint64_t woff = (uint64_t)(fault - (uintptr_t)CTIL_N(wmem));
 		if (woff < wmem_size && CTIL_N(wmem_fault))
 			handled = CTIL_N(wmem_fault)(woff) != 0;
@@ -8822,8 +8913,7 @@ int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on)
 	uint64_t p0, p1, k;
 	if (size == 0)
 		return 0;
-	if (!CTIL_N(wmem) || !CTIL_N(wmem_fault) || ((ea | size) & (page - 1)) ||
-	    ea >= wmem_size || size > wmem_size - ea)
+	if (!wmem_ea_in_reserved(ea, size) || !CTIL_N(wmem_fault) || ((ea | size) & (page - 1)))
 		return -1;
 	if (on && !__atomic_load_n(&guard_on, __ATOMIC_ACQUIRE) && guard_install() != 0)
 		return -1;
@@ -8839,7 +8929,7 @@ int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on)
 		__atomic_thread_fence(__ATOMIC_SEQ_CST);
 		wmem_watch_wait_no_faults();
 	}
-	if (mprotect(CTIL_N(wmem) + ea, (size_t)size, on ? PROT_NONE : PROT_READ | PROT_WRITE) != 0) {
+	if (mprotect(wmem_ptr(ea), (size_t)size, on ? PROT_NONE : PROT_READ | PROT_WRITE) != 0) {
 		if (on) {
 			for (k = p0; k <= p1; k++)
 				wmem_bit_clear(wmem_noaccess_bits, k);
@@ -8861,7 +8951,7 @@ int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on)
 
 uint32_t CTIL_N(host_wmem_watch_supported)(void)
 {
-	return (CTIL_N(wmem) && wmem_size > 0) ? 1u : 0u;
+	return (wmem_reserved && wmem_size > 0) ? 1u : 0u;
 }
 
 int32_t CTIL_N(host_wmem_watch_arm)(uint64_t pa, uint64_t bytes)
@@ -8873,11 +8963,11 @@ int32_t CTIL_N(host_wmem_watch_arm)(uint64_t pa, uint64_t bytes)
 	if (page < 4096u || (page & (page - 1u)) != 0u)
 		page = 4096u;
 	__atomic_store_n(&wmem_watch_page, (size_t)page, __ATOMIC_RELEASE);
-	if (!CTIL_N(wmem) || pa >= wmem_size || bytes > wmem_size - pa)
+	if (!wmem_reserved || pa >= wmem_size || bytes > wmem_size - pa)
 		return -1;
 	pg_start = pa & ~(page - 1u);
 	pg_end = (pa + bytes + page - 1u) & ~(page - 1u);
-	if (pg_end < pg_start || pg_end > wmem_size || pg_end > WMEM_WATCH_BITSET_MAX_PA)
+	if (pg_end < pg_start || !wmem_ea_in_reserved(pg_start, pg_end - pg_start) || pg_end > WMEM_WATCH_BITSET_MAX_PA)
 		return -1;
 	if (!__atomic_load_n(&guard_on, __ATOMIC_ACQUIRE) && guard_install() != 0)
 		return -1;
@@ -8897,7 +8987,7 @@ int32_t CTIL_N(host_wmem_watch_arm)(uint64_t pa, uint64_t bytes)
 			wmem_bit_set(wmem_was_armed_bits, sp);
 		}
 		__atomic_thread_fence(__ATOMIC_SEQ_CST);
-		if (mprotect(CTIL_N(wmem) + cur, (size_t)page, PROT_READ) != 0) {
+		if (mprotect(wmem_ptr(cur), (size_t)page, PROT_READ) != 0) {
 			for (sp = sp0; sp <= sp1; sp++)
 				wmem_bit_clear(wmem_armed_bits, sp);
 			pthread_mutex_unlock(&wmem_watch_lock);
@@ -8910,7 +9000,7 @@ int32_t CTIL_N(host_wmem_watch_arm)(uint64_t pa, uint64_t bytes)
 				wmem_bit_clear(wmem_armed_bits, sp);
 				wmem_bit_clear(wmem_was_armed_bits, sp);
 			}
-			mprotect(CTIL_N(wmem) + cur, (size_t)page, PROT_NONE);
+			mprotect(wmem_ptr(cur), (size_t)page, PROT_NONE);
 			pthread_mutex_unlock(&wmem_watch_lock);
 			return -1;
 		}

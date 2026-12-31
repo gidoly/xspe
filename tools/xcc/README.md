@@ -82,7 +82,9 @@ tests of `src/isa/cbc`; with `--image BIN` the words go to the file BIN, 8
 bytes each, little-endian, and the Lisp file names it (a large program:
 `tests/xcc/runfile.lisp` reads it at run time). The data's bytes inside the
 words are in the target's byte order ("Big-endian targets"). `--base` gives the address
-of the first word (`0x10000`). The image is the code, then the data.
+of the first word (`0x10000`). `--min-base ADDRESS` pins the linked runtime and
+executable segments at or above `ADDRESS` (clearing `DYNAMIC_BASE` and `HIGH_ENTROPY_VA`
+on PE targets so ASLR cannot relocate below it). The image is the code, then the data.
 
 `xcc --exe OUT FILE.c...` writes a program for the C bitcode's machine
 (`src/sys/cbc`, `kit [options] OUT [-- ARGS]`): fourteen 64-bit little-endian

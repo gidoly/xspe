@@ -1089,6 +1089,8 @@ extern uint8_t ***CTIL_N(wmem_soft) CTIL_KIT_GLOBAL;
 extern size_t CTIL_N(wmem_soft_n) CTIL_KIT_GLOBAL;
 #endif
 void CTIL_N(host_wmem_reserve)(uint8_t bits);
+uint8_t CTIL_N(host_wmem_is_identity)(void);
+uint8_t CTIL_N(host_mem_is_identity)(void);
 /* two views of the same pages (src/core/mem.lisp, HOST-WMEM-ALIAS): the size bytes at to are
  * the pages at from until host_wmem_unalias, which gives to pages of its own again, zeroed. Each argument is on
  * a 4 KiB page. On 4 KiB hosts the pages at from become one memory with no file behind it, mapped at both places
@@ -1130,7 +1132,7 @@ CTIL_INLINE uint8_t *CTIL_N(wmem_at)(uint64_t ea)
 		}
 	}
 #endif
-	return CTIL_N(wmem) + ea;
+	return (uint8_t *)((uintptr_t)CTIL_N(wmem) + (uintptr_t)ea);
 }
 
 CTIL_INLINE uint8_t *CTIL_N(wmem_span)(uint64_t ea, uint32_t n)
@@ -1156,7 +1158,7 @@ CTIL_INLINE uint8_t *CTIL_N(wmem_span)(uint64_t ea, uint32_t n)
 #else
 	(void)n;
 #endif
-	return CTIL_N(wmem) + ea;
+	return (uint8_t *)((uintptr_t)CTIL_N(wmem) + (uintptr_t)ea);
 }
 #endif
 

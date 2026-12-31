@@ -59,7 +59,7 @@
            #:+r-ppc64-addr64+ #:+r-ppc64-rel24+ #:+r-ppc64-rel16-lo+ #:+r-ppc64-rel16-ha+
            #:+em-386+ #:+em-m68k+ #:+em-mips+ #:+em-ppc+ #:+em-ppc64+ #:+em-arm+ #:+em-sh+
            #:+em-x86-64+ #:+em-aarch64+ #:+em-riscv+
-           #:*elf-ntext* #:*elf-ndata*
+           #:*elf-ntext* #:*elf-ndata* #:*exe-min-base*
            #:dwarf-active-p #:dwarf-reset #:dwarf-parse-trailer #:dwarf-record-block
            #:dwarf-record-func #:dwarf-append-exe #:dwarf-append-so))
 

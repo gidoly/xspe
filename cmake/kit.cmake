@@ -829,6 +829,26 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     endif()
     target_compile_options(${XSPE_PREFIX} PRIVATE ${XSPE_HOST_C_FLAGS})
     target_link_options(${XSPE_PREFIX} PRIVATE ${XSPE_HOST_LINK_FLAGS})
+    if(CMAKE_C_COMPILER_ID STREQUAL "XCC" AND XSPE_MACHINE_SPACE AND NOT XSPE_XCC_HOST_SPACE STREQUAL "wide")
+        set(xcc_id_in ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_CORE_ADDRSPACE} ${XSPE_MACHINE_SPACE})
+        set(xcc_id_crsp ${XSPE_GEN_DIR}/xccidentity.c.rsp)
+        set(xcc_id_lrsp ${XSPE_GEN_DIR}/xccidentity.ld.rsp)
+        add_custom_command(OUTPUT ${xcc_id_crsp} ${xcc_id_lrsp}
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp}
+                "-DINPUT=${xcc_id_in}" -DCRSP=${xcc_id_crsp} -DLRSP=${xcc_id_lrsp}
+                -P ${PROJECT_SOURCE_DIR}/cmake/xccidentity.cmake
+            DEPENDS ctil ${xspe_ctil_rsp} ${xcc_id_in} ${PROJECT_SOURCE_DIR}/cmake/xccidentity.cmake
+            COMMENT "checking static xcc identity-map admissibility for ${XSPE_MACHINE_PATH}" VERBATIM)
+        add_custom_target(${XSPE_PREFIX}_xcc_identity DEPENDS ${xcc_id_crsp} ${xcc_id_lrsp})
+        add_dependencies(${XSPE_PREFIX} ${XSPE_PREFIX}_xcc_identity)
+        target_compile_options(${XSPE_PREFIX} PRIVATE @${xcc_id_crsp})
+        target_link_options(${XSPE_PREFIX} PRIVATE @${xcc_id_lrsp})
+        set_property(TARGET ${XSPE_PREFIX} APPEND PROPERTY LINK_DEPENDS ${xcc_id_lrsp})
+        get_target_property(_kit_id_srcs ${XSPE_PREFIX} SOURCES)
+        if(_kit_id_srcs)
+            set_source_files_properties(${_kit_id_srcs} PROPERTIES OBJECT_DEPENDS ${xcc_id_crsp})
+        endif()
+    endif()
     if(XSPE_HOST STREQUAL "i386")
         xspe_host_map(${XSPE_PREFIX})
     endif()

@@ -1186,7 +1186,8 @@
          (nph (+ 3 has-img (* dyn 3)))
          (interp (+ 64 (* 56 nph)))
          (stub-off (elf-align (+ interp (* dyn 32)) 16))
-         (text-seg-vaddr (elf-align (+ img-end #x10000) align))
+         (text-min (if (and (= dyn 0) (> *exe-min-base* 0)) *exe-min-base* 0))
+         (text-seg-vaddr (elf-align (max (+ img-end #x10000) text-min) align))
          (stub-vaddr (+ text-seg-vaddr stub-off))
          (table-sz (* 4 ncode))
          (resolved (sa-resolve-syms stub-vaddr (+ table-sz skip) (+ table-sz img-bytes)))
@@ -1211,12 +1212,17 @@
          (fimg (if (> img-filesz 0) (elf-align (+ ftable table-sz) align) 0))
          (size (if (> img-filesz 0) (+ fimg img-filesz) (+ ftable table-sz))))
     (declare (type u64 align code-bytes img-bytes raw-skip skip img-vaddr img-filesz img-memsz img-end
-                   stub-off ftext text-seg-vaddr stub-vaddr text-vaddr code-filesz ftable data-seg-vaddr
+                   stub-off text-min ftext text-seg-vaddr stub-vaddr text-vaddr code-filesz ftable data-seg-vaddr
                    table-sz rt-off rt-vaddr tls-off tls-vaddr tls-alloc stack-base-off stack-top-off
                    stack-top-vaddr entry-vaddr fimg size)
              (type u32 has-img nph interp dyn resolved) (type u64 prefix plt fdyn rw))
     (when (= resolved 0) (return-from elf-standalone-write 0))
-    (when (or (> size room) (>= (+ data-seg-vaddr stack-top-off) #x100000000000))
+    (when (and (> *exe-min-base* 0)
+               (or (< text-seg-vaddr *exe-min-base*)
+                   (and (= has-img 1) (< img-vaddr *exe-min-base*))))
+      (sa-say "segment base is below --min-base") (host-newline)
+      (return-from elf-standalone-write 0))
+    (when (or (> size room) (>= (+ data-seg-vaddr stack-top-off) #x800000000000))
       (elf-full "the standalone executable's bytes" size room)
       (return-from elf-standalone-write 0))
     (sa-patch-stubs stub-vaddr rt-vaddr stack-top-vaddr tls-vaddr entry-vaddr text-vaddr)

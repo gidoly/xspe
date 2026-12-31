@@ -31,7 +31,7 @@
 (defaccess ag *ag*)
 
 (defstore mn *mn*
-  (tg) (to) (want-tree) (want-code) (dry-run) (want-q) (want-help-target) (base nil (unsigned-byte 64))
+  (tg) (to) (want-tree) (want-code) (dry-run) (want-q) (want-help-target) (base nil (unsigned-byte 64)) (min-base nil (unsigned-byte 64))
   (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (exceptions) (link-mode) (link-out)
   (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir) (host-os) (os-given) (target-given)
   (want-c) (tu-obj) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (lang-cxx) (no-libc) (no-start) (ginl) (permissive)
@@ -114,7 +114,7 @@
 (defun usage ()
   "main.c's usage -> 2"
   (msg-lit "usage: xcc [-t TARGET] [-D NAME[=VALUE]] [-I DIR] --tree FILE.c
-       xcc [-t TARGET] [-D NAME[=VALUE]] [-I DIR] [--base ADDRESS] [--frame] [-k]
+       xcc [-t TARGET] [-D NAME[=VALUE]] [-I DIR] [--base ADDRESS] [--min-base ADDRESS] [--frame] [-k]
            --bitcode|--lisp [-o OUT] [--image BIN] FILE.c...
        xcc [-t TARGET] [-D NAME[=VALUE]] [-I DIR] [--native] --exe OUT FILE.c...
        xcc [-t TARGET] [--os OS] [-D NAME[=VALUE]] [-U NAME] [-I DIR] [-iquote DIR] [-isystem DIR]
@@ -1539,6 +1539,20 @@
   (declare (type (unsigned-byte 32) a64))
   (if (or (= (mn tg) +tg-x86-64-win64+) (and (= a64 1) (= (mn host-os) 3) (not (tg-darwin-p (mn tg))))) 1 0))
 
+(defun st-hex64 (v)
+  "format unsigned 64-bit V as 0x... string handle"
+  (declare (type (unsigned-byte 64) v))
+  (let ((b (st-begin)) (started 0))
+    (declare (type (unsigned-byte 32) b started))
+    (st-byte 48) (st-byte 120)
+    (loop for shift from 60 downto 0 by 4
+          do (let ((d (logand (ash v (- shift)) 15)))
+               (declare (type (unsigned-byte 64) d))
+               (when (or (/= d 0) (= started 1) (= shift 0))
+                 (setq started 1)
+                 (st-byte (logand (if (< d 10) (+ 48 d) (+ 87 d)) 255)))))
+    (st-end b)))
+
 (defun cc-link-exec (image out a64 &optional (obj-only 0))
   "IMAGE to executable OUT (cbcaot --exec) or relocatable object OUT (cbcaot --obj when OBJ-ONLY=1) -> 1 or 0"
   (declare (type (unsigned-byte 32) image out a64 obj-only))
@@ -1617,6 +1631,9 @@
         (setq pos (exec-arg-push pos (ag needed i))))
       (when (and (= obj-only 0) (= (mn standalone) 1))
         (setq pos (exec-arg-push pos (st-lit "--standalone"))))
+      (when (and (= obj-only 0) (= (mn aot-shared) 0) (/= (mn min-base) 0))
+        (setq pos (exec-arg-push pos (st-lit "--min-base")))
+        (setq pos (exec-arg-push pos (st-hex64 (mn min-base)))))
       (when (and (= obj-only 0) (= (mn aot-shared) 0) (= pe-out 1) (/= (mn stack-flag) 0))
         (let ((b (st-begin)))
           (declare (type (unsigned-byte 32) b))
@@ -1935,6 +1952,12 @@
                      (:next "--libc-dir" libc-given)
                      (:val  "-o" v (setf (mn to) v))
                      ((and (st-is h "--base") more) (setf (mn base) (strtoull0 (next))))
+                     ((and (st-is h "--min-base") more) (setf (mn min-base) (strtoull0 (next))))
+                     ((and (st-starts h "--min-base=") (> (st-length h) 11))
+                      (let ((b (st-begin)))
+                        (declare (type (unsigned-byte 32) b))
+                        (loop for k from 11 below (st-length h) do (st-byte (st-at h k)))
+                        (setf (mn min-base) (strtoull0 (st-end b)))))
                      (:val-off "-D" v off (define v off))
                      (:list "-I" 1)
                      ((st-is h "--host-cpu")
@@ -2686,7 +2709,7 @@
 
 (defun xcc-main ()
   "main.c's main -> the exit status"
-  (setf (mn tg) +host-target+ (mn base) #x10000 (cw on) +cw-default+ (cw err) 0 (cw noerr) 0 (cw werror) 0
+  (setf (mn tg) +host-target+ (mn base) #x10000 (mn min-base) 0 (cw on) +cw-default+ (cw err) 0 (cw noerr) 0 (cw werror) 0
         (cw inhibit) 0 (mn self-dir) (self-dir-read)
         (mn host-os) (cond ((= +host-linux+ 1) 1) ((= +host-apple+ 1) 2) ((= +host-win32+ 1) 3) (t 0))
         (mn os-given) 0 (mn target-given) 0 (mn lang-cxx) 0 (mn tu-obj) 0

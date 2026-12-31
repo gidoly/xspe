@@ -3,6 +3,11 @@ ps3 on linux-i386, :add 40010000: 76 questions, all proved
 ps3 on win98, :sign CFC10000 003F0000: 92 questions, all proved
 mirrors on once, :and 1FFFFFFF 00010000: 11 questions, all proved
 swap-guest on swap-host, :xor 40000000 00000000: 7 questions, all proved
+;; 39-bit guest identity-map admissibility and fallback
+guest-39 on linux-x64-xcc, :same: 6 questions, all proved
+guest-39 on freebsd-x64-xcc, :same: 6 questions, all proved
+guest-39 on wide: :base, fault nil
+guest-39 on win64-xcc: :base, fault nil
 ;; and what is wrong is not proved
 an XOR through the program: 5 questions, 1 not proved: (program whole) :refuted
 two lines at one place: 3 questions, 1 not proved: (low high) :refuted

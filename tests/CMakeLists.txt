@@ -1359,7 +1359,7 @@ if(XSPE_PLATFORM STREQUAL "unix" AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_N
 endif()
 
 function(xspe_lower_run test name)
-    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL;APART;WORD_WAIT" "GOLDEN;KEEP;ONLY;PARTS;DROP;STDERR_DROP;RESOLUTES" "ARGS;ECL_ARGS;RUN")
+    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL;APART;WORD_WAIT" "GOLDEN;KEEP;ONLY;PARTS;DROP;STDERR_DROP;RESOLUTES" "ARGS;ECL_ARGS;RUN;EXTRA_CFLAGS")
     xspe_dedup_inputs(run_UNPARSED_ARGUMENTS) # as in xspe_eval_test
     if(NOT run_GOLDEN)
         set(run_GOLDEN ${XSPE_GOLDEN_DIR}/${test}.out)
@@ -1379,6 +1379,10 @@ function(xspe_lower_run test name)
     endif()
     if(run_STDERR_DROP)
         list(APPEND keep "-DSTDERR_DROP=${run_STDERR_DROP}")
+    endif()
+    if(run_EXTRA_CFLAGS)
+        string(REPLACE ";" "\\;" extra_cf "-DEXTRA_CFLAGS=${run_EXTRA_CFLAGS}")
+        list(APPEND keep "${extra_cf}")
     endif()
     if(run_PARTS)
         string(REPLACE ";" "," parts_csv "${run_PARTS}")
@@ -2063,6 +2067,15 @@ xspe_lower_run(lower_core_gfx_state core_gfx_state NO_ECL ${XSPE_CORE} ${PROJECT
 # the walks over a program's blocks in a compiled caller: the evaluator takes an array type without a size, the compiler doesn't
 xspe_lower_run(lower_core_dtree_cfg core_dtree_cfg ${XSPE_CORE} ${xspe_tests}/core/dtree_cfg.lisp)
 xspe_lower_run(lower_wmem_guard wmem_guard NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wmem_guard.lisp)
+xspe_lower_run(lower_wmem_identity wmem_identity NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wmem_identity.lisp)
+# Identity-map active reservation/fault/zeroing and invalid-range fallback (-DCTIL_WMEM_IDENTITY_LO/HI)
+xspe_lower_run(lower_wmem_identity_active wmem_identity_active NO_ECL
+    ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wmem_identity_active.lisp
+    EXTRA_CFLAGS -DCTIL_WMEM_IDENTITY_LO=0x2000000000ULL -DCTIL_WMEM_IDENTITY_HI=0x2001000000ULL)
+xspe_lower_run(lower_wmem_identity_fallback wmem_identity_fallback NO_ECL
+    GOLDEN ${XSPE_GOLDEN_DIR}/lower_wmem_identity.out
+    ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wmem_identity.lisp
+    EXTRA_CFLAGS -DCTIL_WMEM_IDENTITY_LO=0x1000ULL -DCTIL_WMEM_IDENTITY_HI=0x2000ULL)
 xspe_lower_run(lower_wmem_guard_mbox lower_wmem_guard_mbox NO_ECL WORD_WAIT ${XSPE_CORE}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/wmem_guard_mbox.lisp)

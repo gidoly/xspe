@@ -95,6 +95,9 @@
   (setq *ref-wmem-mask* (if (< bits 64) (- (ash 1 bits) 1) #xFFFFFFFFFFFFFFFF))
   nil)
 
+(defhost host-wmem-is-identity () (unsigned-byte 8) 0)
+(defhost host-mem-is-identity () (unsigned-byte 8) 0)
+
 (defhost host-wmem-read8 ((ea (unsigned-byte 64))) (unsigned-byte 8)
   (aref (guest-wide-page ea) (logand ea 4095)))
 (defhost host-wmem-write8 ((ea (unsigned-byte 64)) (value (unsigned-byte 8))) nil

@@ -1,0 +1,40 @@
+;;;; wmem_identity_active.lisp - verify identity reservation, guard/fault, and zeroing with CTIL_WMEM_IDENTITY_LO/HI.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :core)
+
+(declaim (type u32 *wia-faults*) (type u64 *wia-last-ea*))
+(defvar *wia-faults* 0)
+(defvar *wia-last-ea* 0)
+
+(define-entry wmem-fault "wmem_fault" (ea)
+  (declare (type u64 ea))
+  (setq *wia-faults* (+ *wia-faults* 1)
+        *wia-last-ea* ea)
+  (cond
+    ((and (>= ea #x2000010000) (< ea #x2000020000))
+     (host-wmem-guard #x2000010000 #x10000 0)
+     (wmem-write 32 #x2000010000 #x11223344)
+     1)
+    (t 0)))
+
+(define-entry main "main" ()
+  (host-wmem-reserve 39)
+  (let ((w-id (host-wmem-is-identity))
+        (m-id (host-mem-is-identity)))
+    (declare (type u8 w-id m-id))
+    (wmem-write 32 #x2000010000 #x55667788)
+    (let ((g (host-wmem-guard #x2000010000 #x10000 1)))
+      (declare (type s32 g))
+      (let ((v (wmem-read 32 #x2000010000)))
+        (declare (type u32 v))
+        (host-wmem-zero #x2000010000 #x10000)
+        (let ((z (wmem-read 32 #x2000010000)))
+          (declare (type u32 z))
+          (host-write-string "id ") (host-write-udec w-id)
+          (host-write-string " ") (host-write-udec m-id) (host-newline)
+          (host-write-string "guard ") (host-write-dec g)
+          (host-write-string " ") (host-write-hex v 8)
+          (host-write-string " ") (host-write-hex z 8)
+          (host-write-string " ") (host-write-udec *wia-faults*)
+          (host-write-string " ") (host-write-hex *wia-last-ea* 16) (host-newline))))))

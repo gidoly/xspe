@@ -290,7 +290,8 @@ two lines that meet.
 
 | The PS3 on | The map found |
 |---|---|
-| x86-64 | `(:base)`: as before, the same bytes of `gen/build.lisp` |
+| x86-64 (dynamic) | `(:base)`: as before, the same bytes of `gen/build.lisp` |
+| static `xcc` (`linux-x64-xcc`, `freebsd-x64-xcc`, `linux-a64-xcc`, `win64-xcc`) | `(:same)` when guest lines + trailing guard page miss host `:kept` bands and leave room for `:ours` `image`/`code` (`--base` / `--min-base` pin the kit above guest VA), else `(:base)` |
 | 32-bit Linux | `(:add #x40010000)` |
 | MS-DOS, XSPE.COM | `(:same)` |
 | Windows 98 | `(:sign #xCFC10000 #x003F0000)`: no kit takes it yet (#4415) |

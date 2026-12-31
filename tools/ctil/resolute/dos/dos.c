@@ -2376,6 +2376,9 @@ void CTIL_N(host_mem_move)(uint32_t dst, uint32_t src, uint32_t bytes)
 	}
 }
 
+uint8_t CTIL_N(host_wmem_is_identity)(void) { return 0; }
+uint8_t CTIL_N(host_mem_is_identity)(void) { return 0; }
+
 void CTIL_N(host_wmem_reserve)(uint8_t bits)
 {
 	if (CTIL_N(wmem))
