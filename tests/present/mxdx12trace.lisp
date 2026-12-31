@@ -76,15 +76,18 @@
     (gmmu-map #x200000 #x20000A0000 #x10000 0)
     (setq present:*present-dx12-trace* (list :start))
     (mx-before-read #x500000 #x1000)
-    (assert (not (some (lambda (e) (and (consp e) (equal (car e) "read-image-rect")))
+    (assert (not (some (lambda (e) (and (consp e) (or (equal (car e) "read-image-rect")
+                                                      (equal (car e) "rtwb-dispatch"))))
                        present:*present-dx12-trace*)))
     (mx-before-read #x100000 #x4000)
-    (assert (some (lambda (e) (and (consp e) (equal (car e) "read-image-rect")))
+    (assert (some (lambda (e) (and (consp e) (or (equal (car e) "read-image-rect")
+                                                 (equal (car e) "rtwb-dispatch"))))
                   present:*present-dx12-trace*))
     ;; Already clean: a repeated before-read must not re-readback
     (setq present:*present-dx12-trace* (list :start))
     (mx-before-read #x100000 #x4000)
-    (assert (not (some (lambda (e) (and (consp e) (equal (car e) "read-image-rect")))
+    (assert (not (some (lambda (e) (and (consp e) (or (equal (car e) "read-image-rect")
+                                                      (equal (car e) "rtwb-dispatch"))))
                        present:*present-dx12-trace*)))
     ;; CPU write to cached pitch texture re-uploads without mx-wrote. The CPU waits for a signal of the GPU before it
     ;; writes what was drawn with; a semaphore's release and a syncpoint call mx-flush-targets, and the bytes are hashed
@@ -98,9 +101,13 @@
     ;; mx-flush-targets writes back dirty depth/stencil RT planes 0 and 1
     (setq present:*present-dx12-trace* (list :start))
     (mx-flush-targets)
-    (assert (some (lambda (e) (and (consp e) (equal (car e) "read-image-rect") (= (nth 8 e) 0)))
+    (assert (some (lambda (e) (and (consp e)
+                                   (or (and (equal (car e) "read-image-rect") (= (nth 8 e) 0))
+                                       (and (equal (car e) "rtwb-dispatch") (> (nth 5 e) 0)))))
                   present:*present-dx12-trace*))
-    (assert (some (lambda (e) (and (consp e) (equal (car e) "read-image-rect") (= (nth 8 e) 1)))
+    (assert (some (lambda (e) (and (consp e)
+                                   (or (and (equal (car e) "read-image-rect") (= (nth 8 e) 1))
+                                       (and (equal (car e) "rtwb-dispatch") (> (nth 6 e) 0)))))
                   present:*present-dx12-trace*))
     ;; mx-wrote invalidates cached color RT and rebuilds cleanly on next draw
     (mx-wrote #x100000 #x4000)
