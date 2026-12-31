@@ -40,9 +40,11 @@
     ;; native 3D draw refusal, guest staging, pushbuffer emitter and VRAM surface cache (nv3d.lisp)
     #:nv3d-draw-refusal #:nv3d-refusal-name #:nv3d-note-refusal #:nv3d-reset-refusals #:nv3d-refusal-status
     #:nv3d-c797-sm-p #:nv3d-3d-sm-p
-    #:nv3d-staged #:make-nv3d-staged #:nv3ds-used #:nv3ds-ib-va
+    #:nv3d-staged #:make-nv3d-staged #:nv3ds-used #:nv3ds-ib-va #:nv3ds-cond-va
+    #:nv3ds-ind-n #:nv3ds-ind-count #:nv3ds-ind-inst #:nv3ds-ind-first #:nv3ds-ind-voff #:nv3ds-ind-finst
     #:nv3ds-vs-va #:nv3ds-fs-va #:nv3ds-region-va #:nv3ds-zeros-va #:nv3ds-vb-va #:nv3ds-cb-va #:nv3ds-cb-size
     #:nv3ds-tic-pool-va #:nv3ds-tsc-pool-va #:nv3ds-tex-count #:nv3ds-tex-mask #:nv3ds-bindless-bank #:nv3ds-tex-va
+    #:nv3d-pick-gob-bh
     #:nv3d-targets #:make-nv3d-targets #:nv3dt-nrt #:nv3dt-rt-va #:nv3dt-rt-pitch #:nv3dt-rt-tiled #:nv3dt-rt-bh #:nv3dt-rt-w #:nv3dt-rt-h #:nv3dt-z-va #:nv3dt-z-bh #:nv3dt-z-w #:nv3dt-z-h
     #:nv3d-stage-draw #:nv3d-emit-draw-mrt #:nv3d-emit-draw #:nv3d-cb-remap-refusal
     #:*sw-tx-hbank* #:*sw-tx-hoff* #:*sw-tx-hstage* #:*sw-tx-hvalid* #:*sw-tx-unremapped* #:sw-tx-handle-reset

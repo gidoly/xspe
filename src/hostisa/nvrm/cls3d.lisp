@@ -337,10 +337,11 @@ integer; or a u32 form, of which the field takes its low bits."
 ;; The state is the one a clear needs and no more, each part set here, since nothing else sets the channel's 3D state
 ;; yet ([MESATU] nvk_cmd_clear.c, nvk_cmd_draw.c: the same methods for a linear target). The rectangle's right and
 ;; bottom edges are exclusive (nvk_cmd_clear.c).
-(defmacro nvrm-3d-emit-clear-body (set32 arg-off gpu-va pitch width height format x0 y0 x1 y1 r g b a &optional (mask4 #xF))
-  "Emit the clear of pixels X0 <= x < X1, Y0 <= y < Y1 of a linear, single-sampled colour target -> bytes. GPU-VA is a u64
-variable, the rest u32 variables: FORMAT is a SET_COLOR_TARGET_FORMAT value, R G B A the bits of single floats, MASK4 bits 0..3 R..A."
-  (if (integerp mask4)
+(defmacro nvrm-3d-emit-clear-body (set32 arg-off gpu-va pitch width height format x0 y0 x1 y1 r g b a &optional (mask4 #xF) (srgb 0) (tiled 0) (bh 0))
+  "Emit the clear of pixels X0 <= x < X1, Y0 <= y < Y1 of a linear or blocklinear colour target -> bytes.
+   GPU-VA is a u64 variable, the rest u32 variables: FORMAT is a SET_COLOR_TARGET_FORMAT value, R G B A the bits of
+   single floats, MASK4 bits 0..3 R..A, SRGB 0/1, TILED 0=pitch/1=blocklinear, BH 0..5 GOB height log2."
+  (if (and (integerp mask4) (integerp srgb) (= srgb 0) (integerp tiled) (= tiled 0))
       `(nvrm-3d-emit-body ,set32 ,arg-off
          (set-render-enable-c (mode :true))
          (set-window-clip-enable (v :false))
@@ -372,9 +373,13 @@ variable, the rest u32 variables: FORMAT is a SET_COLOR_TARGET_FORMAT value, R G
          (clear-surface (r-enable ,(logand mask4 1)) (g-enable ,(logand (ash mask4 -1) 1))
                         (b-enable ,(logand (ash mask4 -2) 1)) (a-enable ,(logand (ash mask4 -3) 1))
                         (mrt-select 0) (rt-array-index 0)))
-      (let ((mv (gensym "MASK4")))
-        `(let ((,mv ,mask4))
-           (declare (type u32 ,mv))
+      (let ((mv (gensym "MASK4")) (sv (gensym "SRGB")) (tv (gensym "TILED")) (bv (gensym "BH"))
+            (wval (gensym "WVAL"))
+            (bl-val (nvrm-3d-value 'set-color-target-memory 'layout :blocklinear))
+            (pt-val (nvrm-3d-value 'set-color-target-memory 'layout :pitch)))
+        `(let* ((,mv ,mask4) (,sv ,srgb) (,tv ,tiled) (,bv ,bh)
+                (,wval (if (/= ,tv 0) ,width ,pitch)))
+           (declare (type u32 ,mv ,sv ,tv ,bv ,wval))
            (nvrm-3d-emit-body ,set32 ,arg-off
              (set-render-enable-c (mode :true))
              (set-window-clip-enable (v :false))
@@ -383,10 +388,12 @@ variable, the rest u32 variables: FORMAT is a SET_COLOR_TARGET_FORMAT value, R G
              (set-surface-clip-vertical (y 0) (height ,height))
              ((set-color-target-a 0) (offset-upper (wrap 32 (ash ,gpu-va -32))))
              ((set-color-target-b 0) (offset-lower (wrap 32 ,gpu-va)))
-             ((set-color-target-width 0) (v ,pitch))                       ; of a pitch target: its bytes a row
+             ((set-color-target-width 0) (v ,wval))
              ((set-color-target-height 0) (v ,height))
              ((set-color-target-format 0) (v ,format))
-             ((set-color-target-memory 0) (layout :pitch)
+             ((set-color-target-memory 0) (block-width :one-gob) (block-height (if (/= ,tv 0) ,bv 0))
+                                          (block-depth :one-gob)
+                                          (layout (if (/= ,tv 0) ,bl-val ,pt-val))
                                           (third-dimension-control :third-dimension-defines-array-size))
              ((set-color-target-third-dimension 0) (v 1))
              ((set-color-target-array-pitch 0) (v 0))
@@ -394,7 +401,7 @@ variable, the rest u32 variables: FORMAT is a SET_COLOR_TARGET_FORMAT value, R G
              ((set-color-compression 0) (enable :false))
              (set-ct-select (target-count 1))
              (set-zt-select (target-count 0))
-             (set-srgb-write (enable :false))
+             (set-srgb-write (enable (if (/= ,sv 0) 1 0)))
              (set-clear-surface-control (respect-stencil-mask :false) (use-clear-rect :true) (use-scissor0 :false)
                                         (use-viewport-clip0 :false))
              (set-clear-rect-horizontal (xmin ,x0) (xmax ,x1))
@@ -406,6 +413,38 @@ variable, the rest u32 variables: FORMAT is a SET_COLOR_TARGET_FORMAT value, R G
              (clear-surface (r-enable (logand ,mv 1)) (g-enable (logand (ash ,mv -1) 1))
                             (b-enable (logand (ash ,mv -2) 1)) (a-enable (logand (ash ,mv -3) 1))
                             (mrt-select 0) (rt-array-index 0)))))))
+
+(defmacro nvrm-3d-emit-zt-clear-body (set32 arg-off gpu-va width height format bh x0 y0 x1 y1 z-bits stencil z-en s-en &optional (stencil-mask #xFF))
+  "Emit the clear of pixels X0 <= x < X1, Y0 <= y < Y1 of a blocklinear depth/stencil target -> bytes."
+  (let ((va (gensym "ZVA")) (sm (gensym "SMASK")))
+    `(let ((,va ,gpu-va) (,sm (logand ,stencil-mask #xFF)))
+       (declare (type u64 ,va) (type u32 ,sm))
+       (nvrm-3d-b197-emit-body ,set32 ,arg-off
+         (set-render-enable-c (mode :true))
+         (set-window-clip-enable (v :false))
+         (set-anti-alias (samples :mode-1x1))
+         (set-surface-clip-horizontal (x 0) (width ,width))
+         (set-surface-clip-vertical (y 0) (height ,height))
+         (set-ct-select (target-count 0))
+         (set-zt-a (offset-upper (wrap 32 (ash ,va -32))))
+         (set-zt-b (offset-lower (wrap 32 ,va)))
+         (set-zt-format (v ,format))
+         (set-zt-block-size (width :one-gob) (height ,bh) (depth :one-gob))
+         (set-zt-array-pitch (v 0))
+         (set-zt-size-a (width ,width))
+         (set-zt-size-b (height ,height))
+         (set-zt-size-c (third-dimension 1) (control :array-size-is-one))
+         (set-zt-layer (offset 0))
+         (set-zt-select (target-count 1))
+         (set-stencil-mask (v ,sm))
+         (set-clear-surface-control (respect-stencil-mask :true) (use-clear-rect :true) (use-scissor0 :false)
+                                    (use-viewport-clip0 :false))
+         (set-clear-rect-horizontal (xmin ,x0) (xmax ,x1))
+         (set-clear-rect-vertical (ymin ,y0) (ymax ,y1))
+         (set-z-clear-value (v ,z-bits))
+         (set-stencil-clear-value (v (logand ,stencil #xFF)))
+         (clear-surface (z-enable (if (/= ,z-en 0) 1 0)) (stencil-enable (if (/= ,s-en 0) 1 0))
+                        (mrt-select 0) (rt-array-index 0))))))
 
 (defmacro nvrm-3d-color-format (name)
   "the SET_COLOR_TARGET_FORMAT value NAME, a keyword"

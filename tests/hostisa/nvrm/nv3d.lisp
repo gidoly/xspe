@@ -939,6 +939,181 @@
               (setf (gfx-ref g depth-target format) 0
                     (aref *sw-cslot* 0) saved-c0 (aref *sw-cslot* 1) saved-c1)
               (setq *sw-ncolor* saved-ncolor *sw-dslot* saved-dslot))
+
+            ;; (m) PR 9: Hardware conditional rendering, indirect draws, blocklinear ZT/sRGB clears & dynamic GOB bh
+            ;; m.1: nv3d-pick-gob-bh boundaries
+            (chk "bh-1"    (nv3d-pick-gob-bh 1) 0)
+            (chk "bh-8"    (nv3d-pick-gob-bh 8) 0)
+            (chk "bh-9"    (nv3d-pick-gob-bh 9) 1)
+            (chk "bh-16"   (nv3d-pick-gob-bh 16) 1)
+            (chk "bh-17"   (nv3d-pick-gob-bh 17) 2)
+            (chk "bh-32"   (nv3d-pick-gob-bh 32) 2)
+            (chk "bh-33"   (nv3d-pick-gob-bh 33) 3)
+            (chk "bh-64"   (nv3d-pick-gob-bh 64) 3)
+            (chk "bh-65"   (nv3d-pick-gob-bh 65) 4)
+            (chk "bh-128"  (nv3d-pick-gob-bh 128) 4)
+            (chk "bh-129"  (nv3d-pick-gob-bh 129) 5)
+            (chk "bh-1080" (nv3d-pick-gob-bh 1080) 5)
+
+            ;; m.2: Conditional rendering (always, never, non-zero, equal, not-equal, invert, refusals, guard)
+            (let ((cond-guest #x1A000)
+                  (m-ren-a (hostisa.nvrm:nvrm-3d-b197-method set-render-enable-a))
+                  (m-ren-b (hostisa.nvrm:nvrm-3d-b197-method set-render-enable-b))
+                  (m-ren-c (hostisa.nvrm:nvrm-3d-b197-method set-render-enable-c)))
+              (mem-write 32 cond-guest 1)
+              (mem-write 32 (+ cond-guest 4) 0)
+              (mem-write 32 (+ cond-guest 8) 1)
+              (mem-write 32 (+ cond-guest 12) 0)
+              ;; Restore clean direct draw on g
+              (setf (gfx-ref g draw kind) (gfx-code draw-kind direct)
+                    (gfx-ref g draw count) 3 (gfx-ref g draw instances) 1
+                    (gfx-ref g draw first) 0 (gfx-ref g draw vertex-offset) 0 (gfx-ref g draw first-instance) 0
+                    (gfx-ref g color-target count) 1
+                    (gfx-ref g color-target 0 format) rgba-code
+                    (gfx-ref g depth-target format) 0 (gfx-ref g depth-target stencil-format) 0
+                    (gfx-ref g depth test) 0 (gfx-ref g depth write) 0 (gfx-ref g depth bounds-test) 0
+                    (gfx-ref g stencil test) 0
+                    (gfx-ref g texture 0 enable) 0)
+              ;; Refusal: non-zero + invert=1 -> +nv3d-r-state+
+              (setf (gfx-ref g condition mode) (gfx-code condition-mode non-zero)
+                    (gfx-ref g condition invert) 1
+                    (gfx-ref g condition address) cond-guest)
+              (chk "cond-nz-inv-refuse" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-state+)
+              ;; Refusal: equal + null address -> +nv3d-r-state+
+              (setf (gfx-ref g condition mode) (gfx-code condition-mode equal)
+                    (gfx-ref g condition invert) 0
+                    (gfx-ref g condition address) 0
+                    (gfx-ref g condition buffer) 0)
+              (chk "cond-null-refuse" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-state+)
+              ;; Accept: never -> SET_RENDER_ENABLE_C = :false
+              (setf (gfx-ref g condition mode) (gfx-code condition-mode never) (gfx-ref g condition invert) 0)
+              (chk "cond-never-ok" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-ok+)
+              (chk "cond-never-stg" (nv3d-stage-draw g st stg-map #x30000000 0 #x40000 0) +nv3d-r-ok+)
+              (let ((len (nv3d-emit-draw g st pb-map 0 #x4000 #x20000000 256)))
+                (chk "cond-never-emit" (> len 0) t)
+                (multiple-value-bind (f v) (pb-find-method pb-map len m-ren-c)
+                  (chk "cond-never-c-f" f 1)
+                  (chk "cond-never-c-v" v (hostisa.nvrm:nvrm-3d-b197-word set-render-enable-c (mode :false)))))
+              ;; Accept: non-zero (invert=0) with cond-guest -> dry-run == real used, SET_RENDER_ENABLE_A/B/C emitted
+              (setf (gfx-ref g condition mode) (gfx-code condition-mode non-zero)
+                    (gfx-ref g condition invert) 0
+                    (gfx-ref g condition address) cond-guest)
+              (chk "cond-nz-ref" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-ok+)
+              (let ((dry-used (nv3ds-used *nv3d-dry*)))
+                (chk "cond-nz-stg" (nv3d-stage-draw g st stg-map #x30000000 0 #x40000 0) +nv3d-r-ok+)
+                (chk "cond-nz-dry-eq" (nv3ds-used st) dry-used)
+                (chk "cond-nz-va" (/= (nv3ds-cond-va st) 0) t)
+                (let ((len (nv3d-emit-draw g st pb-map 0 #x4000 #x20000000 256)))
+                  (chk "cond-nz-emit" (> len 0) t)
+                  (multiple-value-bind (fa va) (pb-find-method pb-map len m-ren-a)
+                    (multiple-value-bind (fb vb) (pb-find-method pb-map len m-ren-b)
+                      (multiple-value-bind (fc vc) (pb-find-method pb-map len m-ren-c)
+                        (chk "cond-nz-a" (and (= fa 1) (= va (wrap 32 (ash (nv3ds-cond-va st) -32)))) t)
+                        (chk "cond-nz-b" (and (= fb 1) (= vb (wrap 32 (nv3ds-cond-va st)))) t)
+                        (chk "cond-nz-c" (and (= fc 1) (= vc (hostisa.nvrm:nvrm-3d-b197-word set-render-enable-c (mode :conditional)))) t))))))
+              ;; Equal + invert=1 -> :render-if-not-equal; not-equal + invert=1 -> :render-if-equal
+              (setf (gfx-ref g condition mode) (gfx-code condition-mode equal) (gfx-ref g condition invert) 1)
+              (let ((len (nv3d-emit-draw g st pb-map 0 #x4000 #x20000000 256)))
+                (multiple-value-bind (fc vc) (pb-find-method pb-map len m-ren-c)
+                  (chk "cond-eq-inv" (and (= fc 1) (= vc (hostisa.nvrm:nvrm-3d-b197-word set-render-enable-c (mode :render-if-not-equal)))) t)))
+              (setf (gfx-ref g condition mode) (gfx-code condition-mode not-equal) (gfx-ref g condition invert) 1)
+              (let ((len (nv3d-emit-draw g st pb-map 0 #x4000 #x20000000 256)))
+                (multiple-value-bind (fc vc) (pb-find-method pb-map len m-ren-c)
+                  (chk "cond-ne-inv" (and (= fc 1) (= vc (hostisa.nvrm:nvrm-3d-b197-word set-render-enable-c (mode :render-if-equal)))) t)))
+              ;; Guard: cond-va == 0 when mode needs mem -> emit returns 0
+              (setf (nv3ds-cond-va st) 0)
+              (chk "cond-zero-va-guard" (nv3d-emit-draw g st pb-map 0 #x4000 #x20000000 256) 0)
+              ;; Restore condition always
+              (setf (gfx-ref g condition mode) (gfx-code condition-mode always)
+                    (gfx-ref g condition invert) 0 (gfx-ref g condition address) 0))
+
+            ;; m.3: Indirect draws (indirect, indexed-indirect, indirect-count, refusals, #xB197 & #xC797)
+            (let ((ind-buf #x1B000)
+                  (ind-cnt-buf #x1B400)
+                  (m-dva (hostisa.nvrm:nvrm-3d-b197-method draw-vertex-array))
+                  (m-dib (hostisa.nvrm:nvrm-3d-b197-method draw-index-buffer))
+                  (m-gbv (hostisa.nvrm:nvrm-3d-b197-method set-global-base-vertex-index))
+                  (m-gbi (hostisa.nvrm:nvrm-3d-b197-method set-global-base-instance-index)))
+              ;; 2-draw indirect: draw0 = (count=3, inst=2, first=0, finst=5), draw1 = (count=0, inst=1, first=0, finst=0) skipped!
+              (mem-write 32 ind-buf 3) (mem-write 32 (+ ind-buf 4) 2)
+              (mem-write 32 (+ ind-buf 8) 0) (mem-write 32 (+ ind-buf 12) 5)
+              (mem-write 32 (+ ind-buf 16) 0) (mem-write 32 (+ ind-buf 20) 1)
+              (mem-write 32 (+ ind-buf 24) 0) (mem-write 32 (+ ind-buf 28) 0)
+              (setf (gfx-ref g draw kind) (gfx-code draw-kind indirect)
+                    (gfx-ref g draw buffer) ind-buf (gfx-ref g draw offset) 0
+                    (gfx-ref g draw draw-count) 2 (gfx-ref g draw stride) 16
+                    (gfx-ref g draw count-buffer) 0 (gfx-ref g draw count-offset) 0)
+              (chk "ind-2-ref" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-ok+)
+              (chk "ind-2-stg" (nv3d-stage-draw g st stg-map #x30000000 0 #x40000 0) +nv3d-r-ok+)
+              (chk "ind-2-n" (nv3ds-ind-n st) 2)
+              (let ((len-b (nv3d-emit-draw g st pb-map 0 #x4000 #x20000000 256 0 0 0 0 0))
+                    (len-c (nv3d-emit-draw g st pb-map 0 #x4000 #x20000000 256 0 0 0 0 1)))
+                (chk "ind-2-b197" (> len-b 0) t)
+                (chk "ind-2-c797" (> len-c 0) t)
+                ;; draw0 has 2 instances, draw1 has count=0 (skipped) => exactly 2 DRAW_VERTEX_ARRAY calls
+                (chk "ind-2-dva-cnt" (pb-count-method pb-map len-c m-dva) 2)
+                (multiple-value-bind (f v) (pb-find-method pb-map len-c m-gbi)
+                  (chk "ind-2-finst" (and (= f 1) (= v 5)) t)))
+              ;; Refusals: bad stride (< 16), draw-count = 0, draw-count > 16
+              (setf (gfx-ref g draw stride) 12)
+              (chk "ind-stride-ref" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-draw+)
+              (setf (gfx-ref g draw stride) 16 (gfx-ref g draw draw-count) 0)
+              (chk "ind-cnt0-ref" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-draw+)
+              (setf (gfx-ref g draw draw-count) 17)
+              (chk "ind-cnt17-ref" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-draw+)
+              ;; indirect-count: count-buffer holds 1, draw-count holds 4 -> clamped to 1
+              (mem-write 32 ind-cnt-buf 1)
+              (setf (gfx-ref g draw draw-count) 4
+                    (gfx-ref g draw count-buffer) ind-cnt-buf (gfx-ref g draw count-offset) 0)
+              (chk "ind-cnt-ok" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-ok+)
+              (chk "ind-cnt-stg" (nv3d-stage-draw g st stg-map #x30000000 0 #x40000 0) +nv3d-r-ok+)
+              (chk "ind-cnt-clamped" (nv3ds-ind-n st) 1)
+              ;; 2-draw indexed-indirect (20B stride): draw0=(3,1,0,voff=7,finst=2), draw1=(6,1,3,voff=11,finst=4)
+              (mem-write 32 ind-buf 3) (mem-write 32 (+ ind-buf 4) 1) (mem-write 32 (+ ind-buf 8) 0)
+              (mem-write 32 (+ ind-buf 12) 7) (mem-write 32 (+ ind-buf 16) 2)
+              (mem-write 32 (+ ind-buf 20) 6) (mem-write 32 (+ ind-buf 24) 1) (mem-write 32 (+ ind-buf 28) 3)
+              (mem-write 32 (+ ind-buf 32) 11) (mem-write 32 (+ ind-buf 36) 4)
+              (setf (gfx-ref g draw kind) (gfx-code draw-kind indexed-indirect)
+                    (gfx-ref g draw draw-count) 2 (gfx-ref g draw stride) 20
+                    (gfx-ref g draw count-buffer) 0
+                    (gfx-ref g index address) #x13000 (gfx-ref g index size) 24
+                    (gfx-ref g index type) (gfx-code index-type uint16))
+              (chk "idx-ind-ref" (nv3d-draw-refusal g +nv3d-sm-gp10x+ 1 #x40000 #x30000000 0) +nv3d-r-ok+)
+              (chk "idx-ind-stg" (nv3d-stage-draw g st stg-map #x30000000 0 #x40000 0) +nv3d-r-ok+)
+              (let ((len (nv3d-emit-draw g st pb-map 0 #x4000 #x20000000 256)))
+                (chk "idx-ind-emit" (> len 0) t)
+                (chk "idx-ind-dib-cnt" (pb-count-method pb-map len m-dib) 2)
+                (multiple-value-bind (f v) (pb-find-method pb-map len m-gbv)
+                  (chk "idx-ind-voff" (and (= f 1) (= v 11)) t)))
+              ;; Restore direct draw
+              (setf (gfx-ref g draw kind) (gfx-code draw-kind direct)
+                    (gfx-ref g draw count) 3 (gfx-ref g draw instances) 1))
+
+            ;; m.4: Blocklinear ZT clear + sRGB & blocklinear colour clear words
+            (let* ((zva #x40000000) (cva #x41000000)
+                   (zfmt-hw (hostisa.nvrm:nvrm-3d-b197-word set-zt-format (v :s8z24)))
+                   (cfmt-hw (hostisa.nvrm:nvrm-3d-b197-word set-color-target-format (v :a8b8g8r8)))
+                   (zlen (macrolet ((put32 (o v) `(nv3d-mem-write32 pb-map (wrap 64 ,o) ,v)))
+                           (hostisa.nvrm:nvrm-3d-emit-zt-clear-body put32 0 zva 64 64 zfmt-hw 3 0 0 64 64 #x3F800000 #x5A 1 1 #xFF))))
+              (chk "zt-clr-len" (> zlen 0) t)
+              (multiple-value-bind (f v) (pb-find-method pb-map zlen (hostisa.nvrm:nvrm-3d-b197-method set-zt-block-size))
+                (chk "zt-clr-bh3" (and (= f 1) (= v (hostisa.nvrm:nvrm-3d-b197-word set-zt-block-size (width :one-gob) (height 3) (depth :one-gob)))) t))
+              (multiple-value-bind (f v) (pb-find-method pb-map zlen (hostisa.nvrm:nvrm-3d-b197-method set-stencil-clear-value))
+                (chk "zt-clr-sval" (and (= f 1) (= v #x5A)) t))
+              (multiple-value-bind (f v) (pb-find-method pb-map zlen (hostisa.nvrm:nvrm-3d-b197-method clear-surface))
+                (chk "zt-clr-surf" (and (= f 1) (= v (hostisa.nvrm:nvrm-3d-b197-word clear-surface (z-enable 1) (stencil-enable 1) (mrt-select 0) (rt-array-index 0)))) t))
+              ;; sRGB + blocklinear colour clear (bh=3)
+              (let ((clen (macrolet ((put32 (o v) `(nv3d-mem-write32 pb-map (wrap 64 ,o) ,v)))
+                            (hostisa.nvrm:nvrm-3d-emit-clear-body put32 0 cva 256 64 64 cfmt-hw 0 0 64 64 #x3F800000 0 0 #x3F800000 #xF 1 1 3))))
+                (chk "srgb-bl-clr-len" (> clen 0) t)
+                (multiple-value-bind (f v) (pb-find-method pb-map clen (hostisa.nvrm:nvrm-3d-b197-method set-srgb-write))
+                  (chk "srgb-bl-clr-en" (and (= f 1) (= v 1)) t))
+                (multiple-value-bind (f v) (pb-find-method pb-map clen (hostisa.nvrm:nvrm-3d-b197-method set-color-target-memory 0))
+                  (chk "srgb-bl-clr-mem" (and (= f 1) (= v (hostisa.nvrm:nvrm-3d-b197-word set-color-target-memory
+                                                              (block-width :one-gob) (block-height 3) (block-depth :one-gob)
+                                                              (layout :blocklinear) (third-dimension-control :third-dimension-defines-array-size)))) t))))
+
+            ;; (k2) present-sw-gpu-draw hook refusal recording (zero silent drops)
             (nv3d-reset-refusals)
             (chk "hook-refuse-ret" (present-sw-gpu-draw g) 0)
             (chk "hook-refuse-cnt" (aref *nv3d-refusal-counts* +nv3d-r-host+) 1)
