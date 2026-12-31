@@ -6359,6 +6359,14 @@ static __thread code_fault_t code_fault;
 static int fastmem_enabled;
 static __thread int fastmem_armed;
 static __thread sigjmp_buf fastmem_env;
+static void fastmem_unblock_signals(void)
+{
+	sigset_t ss;
+	sigemptyset(&ss);
+	sigaddset(&ss, SIGSEGV);
+	sigaddset(&ss, SIGBUS);
+	pthread_sigmask(SIG_UNBLOCK, &ss, NULL);
+}
 static int guard_on; /* the handlers are there: set once, under guard_lock */
 static pthread_mutex_t guard_lock = PTHREAD_MUTEX_INITIALIZER;
 static int guard_install(void);
@@ -6557,7 +6565,8 @@ static uint32_t code_run(uint32_t entry, void *cpu, uint8_t *mem)
 		code_chain_zero_total();
 		fastmem_armed = 1;
 		code_inside++;
-		if (sigsetjmp(fastmem_env, 1) != 0) { /* save/restore signal mask so repeated fastmem faults never see SIGSEGV/SIGBUS masked */
+		if (sigsetjmp(fastmem_env, 0) != 0) { /* hot entry avoids rt_sigprocmask; cold bailout unblocks SIGSEGV/SIGBUS */
+			fastmem_unblock_signals();
 			code_inside--;
 			fastmem_armed = prev_armed;
 			if (prev_armed)
@@ -6948,7 +6957,8 @@ static __attribute__((noinline)) uint32_t code_run_chain_fastmem(uint32_t (*fn)(
 		memcpy(&prev_env, &fastmem_env, sizeof prev_env);
 	fastmem_armed = 1;
 	code_inside++;
-	if (sigsetjmp(fastmem_env, 1) != 0) { /* save/restore signal mask so repeated fastmem faults never see SIGSEGV/SIGBUS masked */
+	if (sigsetjmp(fastmem_env, 0) != 0) { /* hot entry avoids rt_sigprocmask; cold bailout unblocks SIGSEGV/SIGBUS */
+		fastmem_unblock_signals();
 		code_inside--;
 		fastmem_armed = prev_armed;
 		if (prev_armed)
