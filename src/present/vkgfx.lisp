@@ -385,7 +385,7 @@
   n)
 
 (defmacro present-vkgfx-module
-    ((ctx p key stage &key (sb-set 1) (sb-base 2) (sb-readonly 1) (img-set 0) (img-base 32)
+    ((ctx p key stage &key (sb-set 1) (sb-base 2) (sb-readonly 1) (img-set nil) (img-base 32)
                            (lds-dwords 0) (local-x 0) (local-y 0) (local-z 0)
                            translate copy-iface failed-code on-fail spv-key-var spv-n-var on-spv))
   "Look up or compile a core:grv -> grvspv shader module into CTX's pair-cache -> VkShaderModule handle or 0."
@@ -402,7 +402,7 @@
          (declare (type vkgfx ,cv) (type present ,pv) (type u64 ,kv) (type u32 ,stv ,found) (type pair-cache ,pc))
          (unless (= ,found 0) (return-from vkgfx-mod (pair-module-at ,pc (- ,found 1))))
          (let* ((,sbs ,sb-set) (,sbb ,sb-base) (,sbr ,sb-readonly)
-                (,ims ,img-set) (,imb ,img-base) (,lds ,lds-dwords)
+                (,ims ,(if img-set img-set `(if (= ,stv (gfx-code shade-stage fragment)) 3 0))) (,imb ,img-base) (,lds ,lds-dwords)
                 (,lx ,local-x) (,ly ,local-y) (,lz ,local-z)
                 (,lim (present-vkgfx-disk-limits 2 ,sbs ,sbb ,sbr ,ims ,imb ,lds ,lx ,ly ,lz 0))
                 (,klo (progs-disk-key-lo (present-vkgfx-disk-backend) ,lim (ldb (byte 8 0) ,stv) 0 ,kv 1))
