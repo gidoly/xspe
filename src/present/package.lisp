@@ -39,7 +39,9 @@
     #:present-emit-dynamic-state #:present-emit-vertex-buffer #:present-emit-upload-vb
     #:+present-dyn-vp+ #:+present-dyn-sc+ #:+present-dyn-depth+ #:+present-dyn-raster+
     #:+present-dyn-stencil+ #:+present-dyn-blend+ #:+present-dyn-all+
-    #:present-dyn-hint-set #:present-dyn-hint-reset #:present-dyn-hint-get #:*present-draw-mutated-vfmt* #:present-vk-pass-targets-key
+    #:present-dyn-hint-set #:present-dyn-hint-reset #:present-dyn-hint-get #:*present-draw-mutated-vfmt*
+    #:*present-vfmt-stamp-hits* #:*present-vfmt-stamp-misses* #:*present-vb-stamp-hits* #:*present-vb-stamp-misses*
+    #:present-vk-pass-targets-key
     #:present-cbuf-gen-hint-set #:present-cbuf-gen-hint-reset
     #:pr-dyn-draws #:pr-dyn-emitted #:pr-dyn-skipped
     #:present-ubo-align #:present-ubo-alloc #:present-nan-preserve
@@ -125,6 +127,7 @@
     #:pbc1-patch-bytes #:pbc1-saved-bytes #:pbc1-promotes #:pbc1-evicts #:pbc1-invalidated
     #:present-vrepack-lookup #:present-vrepack-store
     #:present-tmemo-invalidate #:present-tmemo-lookup #:present-tmemo-store
+    #:present-tmemo-img-aliased-p #:present-tmemo-invalidate-if-aliased
     #:present-rt-tmemo-invalidate #:present-rt-tmemo-lookup #:present-rt-tmemo-store
     #:present-tkind-lookup #:present-tkind-store
     #:*present-cbufcache* #:pcb-valid #:pcb-hits #:pcb-misses #:pcb-dedups #:pcb-invalidated
@@ -145,7 +148,7 @@
     #:progs-reset #:progs-invalidate-code #:progs-fast-hit-p #:progs-find #:progs-check #:progs-store
     #:progs-find-by-hash #:progs-prestore #:progs-adopt-hash #:progs-handle-first-p #:pgc-hash-hits #:pgc-prestored
     #:progs-gen #:progs-handle #:progs-mask
-    #:progs-extra #:progs-corner #:progs-set-corner #:progs-in-mask #:progs-set-in-mask #:progs-iface-attr-mask #:progs-prune-attrs #:progs-start #:progs-bytes #:progs-unit #:progs-set-unit
+    #:progs-extra #:progs-corner #:progs-set-corner #:progs-in-mask #:progs-set-in-mask #:progs-iface-attr-mask #:progs-prune-attrs #:progs-start #:progs-bytes #:progs-unit #:progs-unit-mask #:progs-set-unit
     #:progs-unit-bindless #:progs-set-unit-bindless #:progs-note-refusal #:progs-say
     #:pgc-why-counts
     #:+progs-disk-cap+ #:+progs-disk-payload-cap+ #:+progs-disk-hdr-bytes+ #:+progs-disk-hdr-version+
@@ -244,7 +247,7 @@
     #:sx-ctl-else #:sx-ctl-end #:sx-loop-enter #:sx-loop-cond #:sx-loop-cont #:sx-loop-exit
     ;; the device layer (hosts.lisp), declared once for every machine
     #:host-vkp-title #:host-vkp-title-fact #:*ref-title* #:host-vkp-video-mode #:host-vkp-surface-size
-    #:*ref-surface-size* #:host-vkp-show-rect #:host-vkp-set-flip-v #:host-vkp-open #:host-vkp-close #:host-vkp-device #:host-vkp-pipeline-layout #:host-vkp-format-features #:host-vkp-key-off #:host-vkp-key-preferred #:host-vkp-say #:*ref-missing-formats* #:host-vkp-say-depth-formats #:host-vkp-texture-pool #:host-vkp-texture-set-layout #:host-vkp-frag-sto-bindings #:*present-frag-sto-mask* #:*present-frag-sto-views* #:host-vkp-poll
+    #:*ref-surface-size* #:host-vkp-show-rect #:host-vkp-set-flip-v #:host-vkp-open #:host-vkp-close #:host-vkp-device #:host-vkp-pipeline-layout #:host-vkp-format-features #:host-vkp-key-off #:host-vkp-key-preferred #:host-vkp-say #:*ref-missing-formats* #:host-vkp-say-depth-formats #:host-vkp-texture-pool #:host-vkp-texture-set-layout #:host-vkp-frag-sto-bindings #:host-vkp-frag-sto-pool #:host-vkp-frag-sto-set-layout #:*present-frag-sto-mask* #:*present-frag-sto-views* #:host-vkp-poll
     #:host-vkp-image #:host-vkp-image-layers #:host-vkp-image-view #:host-vkp-image-layer-view #:host-vkp-upload-buffer #:host-vkp-upload-size #:host-vkp-upload-chunk #:host-vkp-upload-cached
     #:host-vkp-vram-visible #:host-vkp-present-direct #:host-vkp-set-present-direct #:host-vkp-frame-dump #:host-vkp-set-frame-dump #:host-vkp-sync-writeback #:host-vkp-now-ns
     #:host-vkp-host-mem-import-align #:host-vkp-import-host-buffer #:host-vkp-free-imported-buffer

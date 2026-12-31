@@ -1941,7 +1941,8 @@ or clock (bit 63 = 0) when HW-watched across signals."
   (:arr rt-smp 512 (unsigned-byte 64))
   (:arr rt-img 512 (unsigned-byte 32))
   (:arr rt-gen 512 (unsigned-byte 32))
-  (rt-epoch 1 :type (unsigned-byte 32)))
+  (rt-epoch 1 :type (unsigned-byte 32))
+  (img-bloom 0 :type (unsigned-byte 64)))
 
 (declaim (type present-tmemo *present-tmemo*))
 (defparameter *present-tmemo* (make-present-tmemo))
@@ -1979,7 +1980,9 @@ or clock (bit 63 = 0) when HW-watched across signals."
                (aref (,view-acc c) s) view
                (aref (,smp-acc c) s) smp
                (aref (,img-acc c) s) img
-               (aref (,gen-acc c) s) ep))
+               (aref (,gen-acc c) s) ep)
+         (when (/= img 0)
+           (setf (ptm-img-bloom c) (logior (ptm-img-bloom c) (ash (the u64 1) (logand img 63))))))
        nil)))
 
 (defun present-rt-tmemo-invalidate ()
@@ -2000,9 +2003,22 @@ or clock (bit 63 = 0) when HW-watched across signals."
   (let ((c *present-tmemo*))
     (present-bump-epoch (i (ptm-epoch c) (+present-tmemo-cap+))
       (setf (aref (ptm-gen c) i) 0
-            (aref (ptm-tk-gen c) i) 0)))
+            (aref (ptm-tk-gen c) i) 0))
+    (setf (ptm-img-bloom c) 0))
   (present-rt-tmemo-invalidate)
   nil)
+
+(defun present-tmemo-img-aliased-p (img)
+  "1 when host image IMG may be present in *PRESENT-TMEMO* (64-bit bloom filter, zero false negatives), else 0."
+  (declare (type u32 img))
+  (if (and (/= img 0) (logbitp (logand img 63) (ptm-img-bloom *present-tmemo*))) 1 0))
+
+(defun present-tmemo-invalidate-if-aliased (img)
+  "Invalidate *PRESENT-TMEMO* only when written storage image IMG aliases a memoized sampled texture -> 1 if invalidated, 0 if skipped."
+  (declare (type u32 img))
+  (if (/= (present-tmemo-img-aliased-p img) 0)
+      (progn (present-tmemo-invalidate) 1)
+      0))
 
 (defun present-tkind-lookup (tic frame)
   "Look up cached TIC numeric kind (0..2) for (TIC, FRAME) -> kind or 255 on miss."

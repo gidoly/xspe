@@ -40,6 +40,8 @@
 (defhost host-vkp-texture-pool () u64 #x9001)
 (defhost host-vkp-texture-set-layout () u64 #x5E71)
 (defhost host-vkp-frag-sto-bindings () u32 8)
+(defhost host-vkp-frag-sto-pool () u64 #x9002)
+(defhost host-vkp-frag-sto-set-layout () u64 #x5E72)
 
 ;; the window's events -> 1 once it was asked to close
 (defhost host-vkp-poll () s32 0)

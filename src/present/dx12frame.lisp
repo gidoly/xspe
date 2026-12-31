@@ -1825,6 +1825,10 @@
    a dedicated or unshared binding at offset 0 and recorded for staging.
    Bindings whose non-zero stride is not 4-byte aligned (D3D12 IA StrideInBytes rule) are recorded for stride padding."
   (declare (type gfx g))
+  (when (and (= (gfx-ref g vertex-stamp valid-vfmt-gen) (gfx-ref g vertex-stamp vfmt-gen))
+             (= (gfx-ref g vertex-stamp vfmt-ok) 1))
+    (setq *dx12-vrepack-count* 0 *dx12-vrepack-dst-mask* 0 *dx12-vpad-mask* 0)
+    (return-from present-translate-vertex-formats (gfx-ref g vertex-stamp vb-mask)))
   (let ((vb-mask 0) (used-b 0) (share-b 0))
     (declare (type u32 vb-mask used-b share-b))
     (setq *dx12-vrepack-count* 0 *dx12-vrepack-dst-mask* 0 *dx12-vpad-mask* 0)
@@ -1851,7 +1855,7 @@
             (declare (type u32 raw-off align))
             (cond
               ((and (= xfm 0) (not misaligned))
-               (setf (gfx-ref g vertex-attribute i format) dxf
+               (setf (aref (gfx-vertex-attribute-format g) i) dxf
                      vb-mask (logior vb-mask (ash 1 slot))))
               ((or (= xfm 1) misaligned)
                (let* ((raw-hb (if (= xfm 1)
@@ -1891,7 +1895,7 @@
                    (when (>= dst-b (gfx-ref g vertex-binding count))
                      (setf (gfx-ref g vertex-binding count) (+ dst-b 1))))))
               (t (return-from present-translate-vertex-formats #xFFFFFFFF)))))))
-    (dotimes (b 16 vb-mask)
+    (dotimes (b 16)
       (when (logbitp b vb-mask)
         (let ((stride (gfx-ref g vertex-binding b stride)))
           (declare (type u32 stride))
@@ -1904,7 +1908,12 @@
                     (aref *dx12-vpad-src-sz* b) (gfx-ref g vertex-buffer b size)
                     *dx12-vpad-mask* (logior *dx12-vpad-mask* (ash 1 b))
                     (gfx-ref g vertex-binding b stride) aligned)
-              (setq vb-mask (logand vb-mask (lognot (ash 1 b)))))))))))
+              (setq vb-mask (logand vb-mask (lognot (ash 1 b)))))))))
+    (when (and (= *dx12-vrepack-count* 0) (= *dx12-vpad-mask* 0))
+      (setf (gfx-ref g vertex-stamp valid-vfmt-gen) (gfx-ref g vertex-stamp vfmt-gen)
+            (gfx-ref g vertex-stamp vfmt-ok) 1
+            (gfx-ref g vertex-stamp vb-mask) vb-mask))
+    vb-mask))
 
 (defun present-dx12-ensure-wb-coherent (p up0 addr bytes)
   "Ensure [ADDR, ADDR + BYTES) is coherent in guest RAM before reserving upload space -> 1 if current frame/upload

@@ -229,17 +229,39 @@
               (setq k (+ k 1)))))))
     writes))
 
+(defun vk-frag-sto-writes (a sto-mask sto-views)
+  "VkWriteDescriptorSet array in arena A for fragment storage images (set 3, bindings 33..40) -> address, or 0."
+  (declare (type vk-arena a) (type u32 sto-mask) (type (simple-array (unsigned-byte 64) (8)) sto-views))
+  (let* ((sm (logand sto-mask #xFF))
+         (n (logcount sm))
+         (infos (vk-alloc a VkDescriptorImageInfo n))
+         (writes (vk-alloc a VkWriteDescriptorSet n))
+         (k 0))
+    (declare (type u32 sm n k) (type (unsigned-byte 64) infos writes))
+    (when (or (= n 0) (= (vka-overflow a) 1))
+      (return-from vk-frag-sto-writes 0))
+    (dotimes (s 8)
+      (when (logbitp s sm)
+        (let ((info (vk-elt VkDescriptorImageInfo infos k)))
+          (vk-set a VkDescriptorImageInfo info :sampler 0 :image-view (aref sto-views s)
+                  :image-layout (vk-value VK_IMAGE_LAYOUT_GENERAL))
+          (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
+                  :dst-binding (+ 33 s) :descriptor-count 1
+                  :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) :p-image-info info)
+          (setq k (+ k 1)))))
+    writes))
+
 (defun vk-emit-push-descriptors (a cb layout n writes)
   "push the N descriptors of WRITES into set 0 of LAYOUT (vkCmdPushDescriptorSet)"
   (declare (type vk-arena a) (type (unsigned-byte 64) cb layout writes) (type u32 n) (ignorable a))
   (host-vk-cmd-push-descriptor-set cb (vk-value VK_PIPELINE_BIND_POINT_GRAPHICS) layout 0 n writes)
   1)
 
-(defun vk-emit-descriptor-set (a cb layout device pool set-layout n writes)
-  "the N descriptors of WRITES in a new set of POOL (of SET-LAYOUT), bound as set 0 of LAYOUT
+(defun vk-emit-descriptor-set (a cb layout device pool set-layout n writes &optional (set-index 0))
+  "the N descriptors of WRITES in a new set of POOL (of SET-LAYOUT), bound as set SET-INDEX of LAYOUT
    (vkAllocateDescriptorSets, vkUpdateDescriptorSets, vkCmdBindDescriptorSets): 1, or 0 when POOL
    has no set left or A is full"
-  (declare (type vk-arena a) (type (unsigned-byte 64) cb layout device pool set-layout writes) (type u32 n))
+  (declare (type vk-arena a) (type (unsigned-byte 64) cb layout device pool set-layout writes) (type u32 n set-index))
   (let ((info (vk-alloc a VkDescriptorSetAllocateInfo 1))
         (sl (vk-alloc a VkDescriptorSetLayout 1))
         (out (vk-alloc a VkDescriptorSet 1)))
@@ -254,7 +276,7 @@
       (dotimes (i n)
         (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes i) :dst-set set))
       (host-vk-update-descriptor-sets device n writes 0 0)
-      (host-vk-cmd-bind-descriptor-sets cb (vk-value VK_PIPELINE_BIND_POINT_GRAPHICS) layout 0 1 out 0 0))
+      (host-vk-cmd-bind-descriptor-sets cb (vk-value VK_PIPELINE_BIND_POINT_GRAPHICS) layout set-index 1 out 0 0))
     1))
 
 (defmacro vk-emit-descriptors (a cb layout device pool set-layout n writes)

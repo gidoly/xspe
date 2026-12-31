@@ -28,7 +28,7 @@
     #:*vk-depth-pick* #:*vk-depth-has* #:*vk-spec-one-of* #:vk-depth-alternatives #:*vk-format-on* #:vk-optional-hosts #:vk-optional-plan
     #:vk-srgb-format #:vk-srgb-format-p #:vk-compare-format-p #:vk-depth-format-p #:vk-color-compat-class #:vk-format-numeric-kind #:vk-format-report #:vk-format-feature-p
     ;; samplers, views, pushed textures (sampler.lisp)
-    #:vk-emit-sampler #:vk-emit-image-view #:vk-texture-writes #:vk-emit-descriptors #:vk-destroy-sampler #:vk-destroy-image-view
+    #:vk-emit-sampler #:vk-emit-image-view #:vk-texture-writes #:vk-frag-sto-writes #:vk-emit-descriptors #:vk-emit-descriptor-set #:vk-destroy-sampler #:vk-destroy-image-view
     ;; the plans the device takes (cost.lisp)
     #:vk-on #:vk-op-case #:vk-op-plans #:host-vk-on #:vk-key-hash
     ;; wait pricing and timeline semaphore capability (wait.lisp)

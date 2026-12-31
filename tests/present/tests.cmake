@@ -144,6 +144,8 @@ xspe_eval_test(present_vk_cost_hook ${XSPE_CORE} ${XSPE_SPIRV}
     ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_cost_hook.lisp)
 # Vk descriptor bind deduplication in vkcache.lisp
 xspe_eval_test(present_vk_desc_dedup ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_desc_dedup.lisp)
+# Shared (vfmt-gen, vb-gen) validity stamp, progs-unit-mask, and aliased-only tmemo invalidation
+xspe_eval_test(present_vfmt_stamp ${XSPE_CORE} ${present_t}/pdrawfmt.lisp ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT} ${present_t}/vfmt_stamp.lisp)
 # Vk dirty render-target LRU eviction writeback ordering
 xspe_eval_test(present_vk_evict_writeback ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_evict_writeback.lisp)
 # Vk selective writeback persists unselected upload-ring windows to P.ssbo_buf before slot flip

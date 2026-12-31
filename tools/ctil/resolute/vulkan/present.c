@@ -516,6 +516,8 @@ static struct {
 	uint32_t comp_sto_bindings;
 	uint32_t frag_sto_bindings;
 	int frag_sto_ok;
+	VkDescriptorSetLayout frag_sto_layout;
+	VkDescriptorPool frag_sto_pool[FRAMES_IN_FLIGHT];
 	int sto_write_no_fmt;
 	int sto_read_no_fmt;
 	VkDescriptorPool comp_empty_pool;
@@ -2744,7 +2746,8 @@ static int make_device(void)
 		f2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
 		f2.pNext = &lr;
 		vkGetPhysicalDeviceFeatures2(P.pd, &f2);
-		if (lr.dynamicRenderingLocalRead)
+		if (lr.dynamicRenderingLocalRead &&
+		    !(P.push_descriptor && P.cap.textures + 1u > P.max_push_descriptors))
 			P.local_read = want_extension(ext, next_n, "VK_KHR_dynamic_rendering_local_read", names, &next);
 		lr.pNext = NULL;
 	}
@@ -3242,8 +3245,9 @@ static int make_swapchains(void)
    and bound per draw (the description's planner: VK-EMIT-DESCRIPTORS) */
 static int make_texture_set_layout(void)
 {
-	VkDescriptorSetLayoutBinding b[TEXTURE_BINDINGS + 1 + 8];
-	VkDescriptorSetLayoutCreateInfo ci;
+	VkDescriptorSetLayoutBinding b[TEXTURE_BINDINGS + 1];
+	VkDescriptorSetLayoutBinding fb[8];
+	VkDescriptorSetLayoutCreateInfo ci, fci;
 	uint32_t i, n = 0, sto_n = 0;
 	memset(b, 0, sizeof b);
 	for (i = 0; i < P.cap.textures; i++) {
@@ -3271,25 +3275,15 @@ static int make_texture_set_layout(void)
 			sto_n = 8u;
 	}
 	/* Vulkan spec (VUID-VkDescriptorSetLayoutCreateInfo-flags-00281): push descriptor layouts
-	 * cannot exceed maxPushDescriptors. Fall back to tex_pool when set 0 needs more. */
+	 * cannot exceed maxPushDescriptors. Fragment storage images live in set 3 so set 0 fits <= 32. */
 	if (P.push_descriptor) {
 		uint32_t limit = P.max_push_descriptors ? P.max_push_descriptors : 32u;
-		if (n + sto_n > limit) {
+		if (n > limit) {
 			fprintf(stderr, "present: set 0 needs %u bindings (> maxPushDescriptors %u); falling back to tex_pool\n",
-				(unsigned)(n + sto_n), (unsigned)limit);
+				(unsigned)n, (unsigned)limit);
 			P.push_descriptor = 0;
 		}
 	}
-	if (sto_n > 0u) {
-		for (i = 0; i < sto_n; i++) {
-			b[n].binding = TEXTURE_BINDINGS + 1u + i;
-			b[n].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-			b[n].descriptorCount = 1;
-			b[n].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-			n++;
-		}
-	}
-	P.frag_sto_bindings = sto_n;
 	memset(&ci, 0, sizeof ci);
 	ci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
 	ci.flags = P.push_descriptor ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0;
@@ -3299,7 +3293,7 @@ static int make_texture_set_layout(void)
 		return -1;
 	CTIL_N(vk_record_set_layout)(P.tex_layout, &ci);
 	if (!P.push_descriptor) {
-		VkDescriptorPoolSize ps[3];
+		VkDescriptorPoolSize ps[2];
 		VkDescriptorPoolCreateInfo pi;
 		uint32_t s, nps = 1;
 		ps[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -3307,11 +3301,6 @@ static int make_texture_set_layout(void)
 		if (P.local_read) {
 			ps[nps].type = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
 			ps[nps].descriptorCount = TEXTURE_SETS;
-			nps++;
-		}
-		if (sto_n > 0u) {
-			ps[nps].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-			ps[nps].descriptorCount = TEXTURE_SETS * sto_n;
 			nps++;
 		}
 		memset(&pi, 0, sizeof pi);
@@ -3324,12 +3313,54 @@ static int make_texture_set_layout(void)
 				return -1;
 		}
 	}
+	/* Set 3: fragment storage images (bindings 33..40), allocated only on draws with fs-su != 0 */
+	memset(fb, 0, sizeof fb);
+	for (i = 0; i < sto_n; i++) {
+		fb[i].binding = TEXTURE_BINDINGS + 1u + i;
+		fb[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+		fb[i].descriptorCount = 1;
+		fb[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+	}
+	P.frag_sto_bindings = sto_n;
+	memset(&fci, 0, sizeof fci);
+	fci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+	fci.bindingCount = sto_n;
+	fci.pBindings = sto_n ? fb : NULL;
+	if (vkCreateDescriptorSetLayout(P.dev, &fci, NULL, &P.frag_sto_layout) != VK_SUCCESS)
+		return -1;
+	CTIL_N(vk_record_set_layout)(P.frag_sto_layout, &fci);
+	if (sto_n > 0u) {
+		VkDescriptorPoolSize fps;
+		VkDescriptorPoolCreateInfo fpi;
+		uint32_t s;
+		fps.type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+		fps.descriptorCount = P.cap.so_sets * sto_n;
+		memset(&fpi, 0, sizeof fpi);
+		fpi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+		fpi.maxSets = P.cap.so_sets;
+		fpi.poolSizeCount = 1;
+		fpi.pPoolSizes = &fps;
+		for (s = 0; s < FRAMES_IN_FLIGHT; s++) {
+			if (vkCreateDescriptorPool(P.dev, &fpi, NULL, &P.frag_sto_pool[s]) != VK_SUCCESS)
+				return -1;
+		}
+	}
 	return 0;
 }
 
 uint32_t CTIL_N(host_vkp_frag_sto_bindings)(void)
 {
 	return P.frag_sto_bindings;
+}
+
+uint64_t CTIL_N(host_vkp_frag_sto_pool)(void)
+{
+	return (uint64_t)(uintptr_t)P.frag_sto_pool[P.slot];
+}
+
+uint64_t CTIL_N(host_vkp_frag_sto_set_layout)(void)
+{
+	return (uint64_t)(uintptr_t)P.frag_sto_layout;
 }
 
 /* the pool of texture sets (0 with push descriptors) and their layout, for the description's
@@ -3769,7 +3800,7 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	if (make_upload())
 		goto open_fail_1;
 	{
-		VkDescriptorSetLayout sets[3];
+		VkDescriptorSetLayout sets[4];
 		VkDescriptorSetLayoutBinding sob[5];
 		VkDescriptorSetLayoutCreateInfo sdl;
 		VkDescriptorPoolSize sps[2];
@@ -3817,7 +3848,8 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 			goto open_fail_1;
 		sets[1] = P.prog_layout;            /* set 1: the programs' constants (src/present/program.lisp) */
 		sets[2] = P.so_layout;              /* set 2: stream-out buffers (8..11) + dynamic params (12) */
-		li.setLayoutCount = 3;
+		sets[3] = P.frag_sto_layout;        /* set 3: fragment storage images (33..40) */
+		li.setLayoutCount = 4;
 		li.pSetLayouts = sets;
 		if (vkCreatePipelineLayout(P.dev, &li, NULL, &P.layout) != VK_SUCCESS)
 			goto open_fail_1;
@@ -4104,6 +4136,15 @@ void CTIL_N(host_vkp_close)(void)
 	}
 	vkDestroyDescriptorPool(P.dev, P.dpool, NULL);
 	vkDestroyDescriptorSetLayout(P.dev, P.prog_layout, NULL);
+	for (i = 0; i < FRAMES_IN_FLIGHT; i++)
+		if (P.frag_sto_pool[i]) {
+			vkDestroyDescriptorPool(P.dev, P.frag_sto_pool[i], NULL);
+			P.frag_sto_pool[i] = VK_NULL_HANDLE;
+		}
+	if (P.frag_sto_layout) {
+		vkDestroyDescriptorSetLayout(P.dev, P.frag_sto_layout, NULL);
+		P.frag_sto_layout = VK_NULL_HANDLE;
+	}
 	for (i = 0; i < FRAMES_IN_FLIGHT; i++)
 		if (P.tex_pool[i])
 			vkDestroyDescriptorPool(P.dev, P.tex_pool[i], NULL);
@@ -4895,6 +4936,8 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 	/* this slot's previous frame's descriptor sets are free again */
 	if (P.tex_pool[s])
 		vkResetDescriptorPool(P.dev, P.tex_pool[s], 0);
+	if (P.frag_sto_pool[s])
+		vkResetDescriptorPool(P.dev, P.frag_sto_pool[s], 0);
 	{
 		uint32_t k;
 		for (k = 0; k < P.comp_pool_n[s]; k++)

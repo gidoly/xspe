@@ -174,6 +174,36 @@
            (unless index (error "~A ~A wants an element index" group field))
            `(aref (,(gfx-sym 'gfx (gff-slot f)) ,state) ,(car index))))))
 
+(define-setf-expander gfx-ref (state group &rest index-and-field)
+  (let* ((field (car (last index-and-field)))
+         (index (butlast index-and-field))
+         (f (gfx-find-field group field))
+         (gname (symbol-name (gff-group f)))
+         (vfmt-p (or (string= gname "VERTEX-ATTRIBUTE") (string= gname "VERTEX-BINDING")))
+         (vb-p (string= gname "VERTEX-BUFFER"))
+         (indexed-p (not (or (gff-count f) (null (gff-index f)))))
+         (acc (gfx-sym 'gfx (gff-slot f)))
+         (sv (gensym "G"))
+         (iv (when indexed-p (gensym "I")))
+         (nv (gensym "V")))
+    (when (and (not indexed-p) index) (error "~A ~A is not indexed" group field))
+    (when (and indexed-p (not index)) (error "~A ~A wants an element index" group field))
+    (let* ((vars (if indexed-p (list sv iv) (list sv)))
+           (vals (if indexed-p (list state (car index)) (list state)))
+           (place (if indexed-p `(aref (,acc ,sv) ,iv) `(,acc ,sv)))
+           (bump (cond (vfmt-p `(gfx-bump-vfmt-gen ,sv))
+                       (vb-p `(gfx-bump-vb-gen ,sv))
+                       (t nil))))
+      (values vars vals (list nv)
+              (if bump
+                  `(progn
+                     (unless (= ,place ,nv)
+                       (setf ,place ,nv)
+                       ,bump)
+                     ,nv)
+                  `(setf ,place ,nv))
+              place))))
+
 (defmacro gs (group &rest index-and-field)
   "a field of the graphics state GFX: (gs depth test), (gs viewport i x), (gs viewport count)"
   `(gfx-ref gfx ,group ,@index-and-field))
@@ -586,6 +616,14 @@
   (vertex-buffer (:index 16 :binding t)                ; FREQUENCY and MODULO: the RSX's, vertex v
     (buffer u64) (offset u64) (size u64) (address u64)  ; reads element v / f (or v mod f with modulo)
     (frequency u32) (modulo u1))
+  ;; shared per-gfx vertex-format / vertex-buffer validity stamp (used by both VK pdraw and DX12)
+  (vertex-stamp (:binding t)
+    (vfmt-gen u32 1) (vb-gen u32 1)
+    (valid-vfmt-gen u32 0) (valid-vb-gen u32 0)
+    (vfmt-ok u8 0) (check-ok u8 0)
+    (vb-mask u32 0)
+    (min-vert-room u64 #xFFFFFFFFFFFFFFFF)
+    (min-inst-room u64 #xFFFFFFFFFFFFFFFF))
   (index (:binding t)
     (buffer u64) (offset u64) (size u64) (type (enum index-type)) (address u64))
   ;; transform feedback / stream-out target buffers (up to 4 streams)
@@ -1146,6 +1184,33 @@
   (let ((mask (wrap 64 (- align 1))))
     (declare (type u64 mask))
     (* (wrap 64 (logand (+ row-bytes mask) (lognot mask))) rows)))
+
+(defun gfx-bump-vfmt-gen (g)
+  "Increment G's vertex-format generation counter (wrapping u32, never 0)."
+  (declare (type gfx g))
+  (let ((next (wrap 32 (+ (gfx-vertex-stamp-vfmt-gen g) 1))))
+    (declare (type u32 next))
+    (setf (gfx-vertex-stamp-vfmt-gen g) (if (= next 0) 1 next)))
+  nil)
+
+(defun gfx-bump-vb-gen (g)
+  "Increment G's vertex-buffer generation counter (wrapping u32, never 0)."
+  (declare (type gfx g))
+  (let ((next (wrap 32 (+ (gfx-vertex-stamp-vb-gen g) 1))))
+    (declare (type u32 next))
+    (setf (gfx-vertex-stamp-vb-gen g) (if (= next 0) 1 next)))
+  nil)
+
+(defun gfx-vfmt-invalidate (g)
+  "Invalidate G's cached vertex-format and vertex-buffer validity stamps."
+  (declare (type gfx g))
+  (gfx-bump-vfmt-gen g)
+  (gfx-bump-vb-gen g)
+  (setf (gfx-vertex-stamp-valid-vfmt-gen g) 0
+        (gfx-vertex-stamp-valid-vb-gen g) 0
+        (gfx-vertex-stamp-vfmt-ok g) 0
+        (gfx-vertex-stamp-check-ok g) 0)
+  nil)
 
 (defun gfx-vertex-buffer-bytes (gfx b max-v &optional (cap #x100000))
   "Guest byte span to stage for vertex binding B of GFX, clamped by buffer size and CAP."

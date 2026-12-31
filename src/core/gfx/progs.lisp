@@ -75,6 +75,7 @@
   (:arr in-mask 512 u32 #xFFFF)                                           ; VS read attr mask
   ;; 32 words an entry: its texture units (the machine's words, and optional bindless descriptor tags)
   (:arr units 16384 u32 #xFFFFFFFF) (:arr unit-bindless 16384 u64)
+  (:arr unit-mask 512 u32)                                                ; bit u set iff units[32*i + u] /= #xFFFFFFFF
   (count 0 :type u32) (next 0 :type u32)
   (hits 0 :type u32) (made 0 :type u32) (failed 0 :type u32) (written 0 :type u32) (evicted 0 :type u32)
   (hash-hits 0 :type u32) (prestored 0 :type u32)
@@ -218,6 +219,7 @@
     (dotimes (i (+progs-entries+))
       (setf (aref (pgc-handle c) i) 0
             (aref (pgc-in-mask c) i) #xFFFF
+            (aref (pgc-unit-mask c) i) 0
             (aref (pgc-entry-gen c) i) 0))
     (dotimes (b (+progs-ht-cap+))
       (setf (aref (pgc-ht c) b) (+progs-entries+)
@@ -384,6 +386,7 @@
       (progs-ht-insert c i address prefix k))
     (when (/= handle 0)
       (progs-hash-ht-insert c i hash k))
+    (setf (aref (pgc-unit-mask c) i) 0)
     (dotimes (u 32)
       (setf (aref (pgc-units c) (+ (* 32 i) u)) #xFFFFFFFF
             (aref (pgc-unit-bindless c) (+ (* 32 i) u)) 0))
@@ -442,6 +445,7 @@
           (aref (pgc-handle c) i) handle (aref (pgc-mask c) i) mask
           (aref (pgc-extra c) i) extra (aref (pgc-corner c) i) 0 (aref (pgc-in-mask c) i) #xFFFF)
     (progs-hash-ht-insert c i hash k)
+    (setf (aref (pgc-unit-mask c) i) 0)
     (dotimes (u 32)
       (setf (aref (pgc-units c) (+ (* 32 i) u)) #xFFFFFFFF
             (aref (pgc-unit-bindless c) (+ (* 32 i) u)) 0))
@@ -503,11 +507,13 @@
              (extra (aref (pgc-extra c) src-idx))
              (corner (aref (pgc-corner c) src-idx))
              (in-mask (aref (pgc-in-mask c) src-idx))
+             (umask (aref (pgc-unit-mask c) src-idx))
              (dst (progs-store address prefix stage key hash start bytes h mask extra)))
-        (declare (type u64 h hash mask extra) (type u32 corner in-mask dst))
+        (declare (type u64 h hash mask extra) (type u32 corner in-mask umask dst))
         (when (/= dst src-idx)
           (setf (aref (pgc-corner c) dst) corner
-                (aref (pgc-in-mask c) dst) in-mask)
+                (aref (pgc-in-mask c) dst) in-mask
+                (aref (pgc-unit-mask c) dst) umask)
           (dotimes (u 32)
             (setf (aref (pgc-units c) (+ (* 32 dst) u)) (aref (pgc-units c) (+ (* 32 src-idx) u))
                   (aref (pgc-unit-bindless c) (+ (* 32 dst) u)) (aref (pgc-unit-bindless c) (+ (* 32 src-idx) u)))))
@@ -559,9 +565,16 @@
       (setf (gfx-ref g vertex-attribute i enable) 0)))
   nil)
 (defun progs-unit (i u) (declare (type u32 i u)) (aref (pgc-units *progs*) (+ (* (+progs-units+) i) u)))
+(defun progs-unit-mask (i) (declare (type u32 i)) (aref (pgc-unit-mask *progs*) i))
 (defun progs-set-unit (i u word)
   (declare (type u32 i u word))
-  (setf (aref (pgc-units *progs*) (+ (* (+progs-units+) i) u)) word)
+  (let ((c *progs*))
+    (setf (aref (pgc-units c) (+ (* (+progs-units+) i) u)) word)
+    (when (< u 32)
+      (setf (aref (pgc-unit-mask c) i)
+            (if (= word #xFFFFFFFF)
+                (logand (aref (pgc-unit-mask c) i) (lognot (ash 1 u)))
+                (logior (aref (pgc-unit-mask c) i) (ash 1 u))))))
   nil)
 (defun progs-unit-bindless (i u) (declare (type u32 i u)) (aref (pgc-unit-bindless *progs*) (+ (* (+progs-units+) i) u)))
 (defun progs-set-unit-bindless (i u tag)
