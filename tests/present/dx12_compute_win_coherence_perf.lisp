@@ -592,7 +592,7 @@
       (present-dx12-trace-reset t)
       (let* ((ok (present-compute-dispatch p cs-h 1 1 1 (logior 1 (ash 1 17)) cb-addrs cb-sizes #x100000000 0 0 0))
              (bind (find "bind-cbv-table" *present-dx12-trace* :key (lambda (e) (and (consp e) (car e))) :test #'equal))
-             (zoff1 (aref *present-cs-cbv-offs* 0)))
+             (zva1 (aref *present-cs-cbv-vas* 0)))
         (check "cs b8..b17 dispatch succeeds" ok 1)
         (check "cs b8..b17 binds root param 11 stage 2 count 10" bind '("bind-cbv-table" 11 2 10))
         (present-dx12-trace-reset t)
@@ -602,7 +602,7 @@
           (check "cs b8 boundary dispatch succeeds" ok2 1)
           (check "cs b8 boundary binds root param 11 stage 2 count 10" bind2 '("bind-cbv-table" 11 2 10))
           (check "cs second b8..b17 dispatch uses 0 extra upload bytes" (- (pr-upload p) up-before) 0)
-          (check "cs second b8..b17 dispatch reuses zero cbv offset" (= (aref *present-cs-cbv-offs* 0) zoff1) t)))
+          (check "cs second b8..b17 dispatch reuses zero cbv offset" (= (aref *present-cs-cbv-vas* 0) zva1) t)))
       (gfx-win-wb-reset)
       ;; 15. Read-only >16 MiB SSBO allowed up to u1/upload-ring capacity; writable >16 MiB refused cleanly
       (present-frame p)

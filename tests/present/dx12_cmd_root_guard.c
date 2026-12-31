@@ -355,7 +355,7 @@ int64_t CTIL_N(main)(void)
 	 *    must be dropped before SetGraphicsRootDescriptorTable, with 0 debug-layer errors. */
 	{
 		uint32_t drops6_before, drops6_after;
-		uint32_t cbv_offs[1] = { 0u };
+		uint64_t cbv_vas[1] = { CTIL_N(host_dx12p_upload_gpu_va)(0u) };
 		uint32_t cbv_szs[1] = { 256u };
 		uint32_t srvs[16];
 		uint32_t smps[16];
@@ -377,7 +377,7 @@ int64_t CTIL_N(main)(void)
 			CTIL_N(host_dx12p_close)();
 			return 1;
 		}
-		CTIL_N(host_dx12p_bind_cbv_table)(31u, 0u, 1u, cbv_offs, cbv_szs);
+		CTIL_N(host_dx12p_bind_cbv_table)(31u, 0u, 1u, cbv_vas, cbv_szs);
 		CTIL_N(host_dx12p_bind_textures)(0u, srvs, smps);
 		uav_rc = CTIL_N(host_dx12p_gfx_bind_uavs)(1u, uav_imgs, uav_dims);
 		so_rc = CTIL_N(host_dx12p_so_bind)(0u, 0u, 0u, 0u, 0u);
@@ -399,10 +399,22 @@ int64_t CTIL_N(main)(void)
 		Dx12RootParamDesc cbv_param;
 		Dx12RootSignatureDesc cbv_rs_desc;
 		uint64_t cbv_rs, cl7;
-		uint32_t offs_a[2] = { 0u, 256u };
-		uint32_t offs_b[2] = { 512u, 768u };
+		uint64_t vas_a[2];
+		uint64_t vas_b[2];
+		uint64_t vas_c[2];
 		uint32_t szs[2] = { 256u, 256u };
-		uint32_t u0, u1, u2, u3, u4;
+		uint32_t u0, u1, u2, u3, u4, u5, u6;
+
+		vas_a[0] = CTIL_N(host_dx12p_upload_gpu_va)(0u);
+		vas_a[1] = CTIL_N(host_dx12p_upload_gpu_va)(256u);
+		vas_b[0] = CTIL_N(host_dx12p_upload_gpu_va)(512u);
+		vas_b[1] = CTIL_N(host_dx12p_upload_gpu_va)(768u);
+		vas_c[0] = CTIL_N(host_dx12p_cb_gpu_va)(0u);
+		vas_c[1] = CTIL_N(host_dx12p_ssbo_gpu_va)(0u);
+		if (!vas_c[0])
+			vas_c[0] = vas_a[0];
+		if (!vas_c[1])
+			vas_c[1] = vas_b[0];
 
 		memset(&cbv_range, 0, sizeof cbv_range);
 		cbv_range.range_type = DX12_DESCRIPTOR_RANGE_TYPE_CBV;
@@ -428,21 +440,26 @@ int64_t CTIL_N(main)(void)
 		}
 		CTIL_N(host_dx12_cmd_set_graphics_root_signature)(cl7, cbv_rs);
 		u0 = CTIL_N(dx12p_cbv_desc_used_for_test)();
-		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, offs_a, szs);
+		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, vas_a, szs);
 		u1 = CTIL_N(dx12p_cbv_desc_used_for_test)();
-		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, offs_b, szs);
+		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, vas_b, szs);
 		u2 = CTIL_N(dx12p_cbv_desc_used_for_test)();
-		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, offs_a, szs);
+		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, vas_a, szs);
 		u3 = CTIL_N(dx12p_cbv_desc_used_for_test)();
-		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, offs_b, szs);
-		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, offs_b, szs);
+		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, vas_b, szs);
+		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, vas_b, szs);
 		u4 = CTIL_N(dx12p_cbv_desc_used_for_test)();
+		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, vas_c, szs);
+		u5 = CTIL_N(dx12p_cbv_desc_used_for_test)();
+		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, vas_c, szs);
+		u6 = CTIL_N(dx12p_cbv_desc_used_for_test)();
 		CTIL_N(host_dx12p_flush)();
 		CTIL_N(host_dx12p_wait)();
 		CTIL_N(host_dx12_release)(cbv_rs);
-		if (u0 != 0u || u1 != 2u || u2 != 4u || u3 != 4u || u4 != 4u) {
-			fprintf(stderr, "FAIL: phase 7 CBV cache A->B->A->B used=(%u %u %u %u %u)\n",
-				u0, u1, u2, u3, u4);
+		if (u0 != 0u || u1 != 2u || u2 != 4u || u3 != 4u || u4 != 4u ||
+		    (vas_c[0] != vas_a[0] && (u5 != 6u || u6 != 6u))) {
+			fprintf(stderr, "FAIL: phase 7 CBV cache A->B->A->B->C->C used=(%u %u %u %u %u %u %u)\n",
+				u0, u1, u2, u3, u4, u5, u6);
 			CTIL_N(host_dx12p_close)();
 			return 1;
 		}

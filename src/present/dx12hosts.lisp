@@ -505,10 +505,10 @@
 (defhost host-dx12p-bind-cbv-table ((root-slot u32)
                                     (stage u32)
                                     (count u32)
-                                    (offsets (simple-array (unsigned-byte 32) (18)))
+                                    (gpu-vas (simple-array (unsigned-byte 64) (18)))
                                     (sizes (simple-array (unsigned-byte 32) (18))))
     nil
-  (declare (ignore offsets sizes))
+  (declare (ignore gpu-vas sizes))
   (dx12p-trace "bind-cbv-table" root-slot stage count)
   nil)
 

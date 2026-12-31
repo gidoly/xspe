@@ -1138,7 +1138,7 @@
        (if (and (= (present:present-bind-constants ,pv ,gv 0 ,cb ,m0 0 ,ad) 1)
                 (= (present:present-bind-constants ,pv ,gv ,pb ,cb ,m1 ,cb ,ad) 1)
                 (= (present:present-bind-gs-constants ,pv ,gv ,gb ,cb ,gm
-                                                      (if (> ,cb 15) 33 (+ (* 2 ,cb) 3)))
+                                                      (if (> ,cb 15) 33 (+ (* 2 ,cb) 3)) ,ad)
                    1))
            1 0))))
 

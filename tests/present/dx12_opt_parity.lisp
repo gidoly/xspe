@@ -2473,6 +2473,97 @@
               (symbol-function 'host-dx12p-read-ssbo-at) orig-read-ssbo-at
               (symbol-function 'host-dx12-cmd-set-graphics-root-signature) orig-set-rs)))
 
+    ;; 37. Extra (b >= 14) & GS CBV-table GPU staging on gfx-win-wb overlap + *dx12-restage* on cs_cb_buf exhaustion.
+    (let ((orig-tbl (symbol-function 'host-dx12p-bind-cbv-table))
+          (orig-cb-sz (symbol-function 'host-dx12p-cs-cb-size))
+          (orig-gp (symbol-function 'present-guest-put))
+          (g37 (make-gfx))
+          (bound-calls nil))
+      (unwind-protect
+           (progn
+             (setf (symbol-function 'present-guest-put)
+                   (lambda (off addr sz) (declare (ignore off addr sz)) 1)
+                   (symbol-function 'host-dx12p-bind-cbv-table)
+                   (lambda (root-slot stage count vas szs)
+                     (let ((vcopy (make-array count :element-type '(unsigned-byte 64) :initial-element 0))
+                           (scopy (make-array count :element-type '(unsigned-byte 32) :initial-element 0)))
+                       (dotimes (i count)
+                         (setf (aref vcopy i) (aref vas i)
+                               (aref scopy i) (aref szs i)))
+                       (push (list root-slot stage count vcopy scopy) bound-calls))
+                     nil))
+             (present-frame p)
+             (present-cbuf-invalidate)
+             (gfx-win-wb-reset)
+             (gfx-win-wb-record #xA00000 512 256)
+             ;; (37a) Extra CBV bank 14 overlaps CWB (direct ssbo VA), bank 15 is normal upload VA
+             (setf (gfx-ref g37 constant-buffer 14 address) #xA00000
+                   (gfx-ref g37 constant-buffer 14 size) 512
+                   (gfx-ref g37 constant-buffer 15 address) #xB00000
+                   (gfx-ref g37 constant-buffer 15 size) 256)
+             (setq bound-calls nil *dx12-restage* 0)
+             (unless (= (present-bind-constants p g37 0 18 (logior (ash 1 14) (ash 1 15)) 0 1) 1)
+               (error "dx12_opt_parity: (37a) extra b14 direct CWB bind failed"))
+             (let ((rec (first bound-calls)))
+               (unless (and rec (= (first rec) 31) (= (second rec) 0) (= (third rec) 2)
+                            (= (aref (fourth rec) 0) (host-dx12p-ssbo-gpu-va 256))
+                            (= (aref (fifth rec) 0) 512)
+                            (/= (aref (fourth rec) 1) 0)
+                            (/= (aref (fourth rec) 1) (host-dx12p-ssbo-gpu-va 256))
+                            (= (aref (fifth rec) 1) 256))
+                 (error "dx12_opt_parity: (37a) bad extra b14/b15 CBV table ~S" rec)))
+             ;; (37b) Extra CBV bank 14 with allow-direct=0 stages via cs_cb_buf and binds cb_gpu_va
+             (setq bound-calls nil *dx12-restage* 0)
+             (let ((cb-pos0 (if (/= *present-cs-cb-uploads* (pr-uploads p)) 0 *present-cs-cb-pos*)))
+               (unless (= (present-bind-constants p g37 0 18 (ash 1 14) 0 0) 1)
+                 (error "dx12_opt_parity: (37b) extra b14 merged cs_cb_buf bind failed"))
+               (let ((rec (first bound-calls)))
+                 (unless (and rec (= (third rec) 1)
+                              (= (aref (fourth rec) 0) (host-dx12p-cb-gpu-va cb-pos0))
+                              (= (aref (fifth rec) 0) 512))
+                   (error "dx12_opt_parity: (37b) bad merged extra b14 CBV table ~S" rec))))
+             ;; (37c) GS CBV bank 0 overlaps CWB (direct + merged) -> binds GPU VA in stage 3 table
+             (setf (gfx-ref g37 constant-buffer 18 address) #xA00000
+                   (gfx-ref g37 constant-buffer 18 size) 512)
+             (setq bound-calls nil *dx12-restage* 0)
+             (unless (= (present-bind-gs-constants p g37 18 18 1 33 1) 1)
+               (error "dx12_opt_parity: (37c) GS b0 direct CWB bind failed"))
+             (let ((rec (first bound-calls)))
+               (unless (and rec (= (first rec) 33) (= (second rec) 3) (= (third rec) 1)
+                            (= (aref (fourth rec) 0) (host-dx12p-ssbo-gpu-va 256))
+                            (= (aref (fifth rec) 0) 512))
+                 (error "dx12_opt_parity: (37c) bad GS direct CBV table ~S" rec)))
+             (setq bound-calls nil *dx12-restage* 0)
+             (let ((cb-pos1 *present-cs-cb-pos*))
+               (unless (= (present-bind-gs-constants p g37 18 18 1 33 0) 1)
+                 (error "dx12_opt_parity: (37c) GS b0 merged CWB bind failed"))
+               (let ((rec (first bound-calls)))
+                 (unless (and rec (= (first rec) 33) (= (second rec) 3) (= (third rec) 1)
+                              (= (aref (fourth rec) 0) (host-dx12p-cb-gpu-va cb-pos1))
+                              (= (aref (fifth rec) 0) 512))
+                   (error "dx12_opt_parity: (37c) bad GS merged CBV table ~S" rec))))
+             ;; (37d) cs_cb_buf exhaustion sets *dx12-restage* = 1 for inline b < 14, extra b >= 14, and GS
+             (setf (symbol-function 'host-dx12p-cs-cb-size) (lambda () 0))
+             (setf (gfx-ref g37 constant-buffer 0 address) #xA00000
+                   (gfx-ref g37 constant-buffer 0 size) 512)
+             (setq *dx12-restage* 0)
+             (unless (and (= (present-bind-constants p g37 0 18 1 0 0) 0)
+                          (= *dx12-restage* 1))
+               (error "dx12_opt_parity: (37d) inline b0 cs_cb_buf full must set *dx12-restage*=1"))
+             (setq *dx12-restage* 0)
+             (unless (and (= (present-bind-constants p g37 0 18 (ash 1 14) 0 0) 0)
+                          (= *dx12-restage* 1))
+               (error "dx12_opt_parity: (37d) extra b14 cs_cb_buf full must set *dx12-restage*=1"))
+             (setq *dx12-restage* 0)
+             (unless (and (= (present-bind-gs-constants p g37 18 18 1 33 0) 0)
+                          (= *dx12-restage* 1))
+               (error "dx12_opt_parity: (37d) GS b0 cs_cb_buf full must set *dx12-restage*=1")))
+        (setq *dx12-restage* 0)
+        (gfx-win-wb-reset)
+        (setf (symbol-function 'host-dx12p-bind-cbv-table) orig-tbl
+              (symbol-function 'host-dx12p-cs-cb-size) orig-cb-sz
+              (symbol-function 'present-guest-put) orig-gp)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

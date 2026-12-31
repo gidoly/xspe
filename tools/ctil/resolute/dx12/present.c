@@ -239,7 +239,7 @@ static struct {
 	int smp_last_valid[PRESENT_DX_SLOTS];
 	uint32_t cbv_desc_used[PRESENT_DX_SLOTS];
 	uint32_t cbv_cache_count[PRESENT_DX_SLOTS][4][DX12P_CBV_CACHE_SLOTS];
-	uint32_t cbv_cache_off[PRESENT_DX_SLOTS][4][DX12P_CBV_CACHE_SLOTS][DX12P_MAX_CBV_EXTRA_BANKS];
+	uint64_t cbv_cache_va[PRESENT_DX_SLOTS][4][DX12P_CBV_CACHE_SLOTS][DX12P_MAX_CBV_EXTRA_BANKS];
 	uint32_t cbv_cache_sz[PRESENT_DX_SLOTS][4][DX12P_CBV_CACHE_SLOTS][DX12P_MAX_CBV_EXTRA_BANKS];
 	uint32_t cbv_cache_hash[PRESENT_DX_SLOTS][4][DX12P_CBV_CACHE_SLOTS];
 	uint64_t cbv_cache_gpu[PRESENT_DX_SLOTS][4][DX12P_CBV_CACHE_SLOTS];
@@ -6403,7 +6403,7 @@ void CTIL_N(host_dx12p_texture_slots)(uint32_t srv_slot, uint32_t smp_slot)
 	}
 }
 
-void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint32_t count, const uint32_t *offsets,
+void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint32_t count, const uint64_t *gpu_vas,
 	const uint32_t *sizes)
 {
 	uint32_t s, i, slot_cap, region_base, desc_base;
@@ -6411,7 +6411,7 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 	int cache_hit = 0;
 	D3D12_GPU_DESCRIPTOR_HANDLE gpu;
 
-	if (!P.open || !P.dev || !P.cl || !P.srv_heap || !offsets || !sizes || count == 0 ||
+	if (!P.open || !P.dev || !P.cl || !P.srv_heap || !gpu_vas || !sizes || count == 0 ||
 	    count > DX12P_MAX_CBV_EXTRA_BANKS || stage >= 4u)
 		return;
 	CTIL_N(dx12_cmd_lock)();
@@ -6437,7 +6437,10 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 	h = 2166136261u ^ count;
 	h *= 16777619u;
 	for (i = 0; i < count; i++) {
-		h ^= offsets[i];
+		uint64_t va = gpu_vas[i];
+		h ^= (uint32_t)va;
+		h *= 16777619u;
+		h ^= (uint32_t)(va >> 32);
 		h *= 16777619u;
 		h ^= sizes[i];
 		h *= 16777619u;
@@ -6450,7 +6453,7 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 		if (P.cbv_cache_valid[s][stage][cs]) {
 			if (P.cbv_cache_hash[s][stage][cs] == h &&
 			    P.cbv_cache_count[s][stage][cs] == count &&
-			    memcmp(P.cbv_cache_off[s][stage][cs], offsets, count * sizeof(uint32_t)) == 0 &&
+			    memcmp(P.cbv_cache_va[s][stage][cs], gpu_vas, count * sizeof(uint64_t)) == 0 &&
 			    memcmp(P.cbv_cache_sz[s][stage][cs], sizes, count * sizeof(uint32_t)) == 0) {
 				gpu.ptr = P.cbv_cache_gpu[s][stage][cs];
 				cache_hit = 1;
@@ -6480,7 +6483,7 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 			     ~(D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT - 1u);
 			if (!sz)
 				sz = D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT;
-			cbv.BufferLocation = P.upload_gpu_va + (uint64_t)offsets[i];
+			cbv.BufferLocation = gpu_vas[i];
 			cbv.SizeInBytes = sz;
 			ID3D12Device_CreateConstantBufferView(
 				P.dev, &cbv, heap_cpu_at(P.srv_heap, P.srv_inc, desc_base + i));
@@ -6490,7 +6493,7 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 		if (put_slot == UINT32_MAX)
 			put_slot = base_slot;
 		P.cbv_cache_count[s][stage][put_slot] = count;
-		memcpy(P.cbv_cache_off[s][stage][put_slot], offsets, count * sizeof(uint32_t));
+		memcpy(P.cbv_cache_va[s][stage][put_slot], gpu_vas, count * sizeof(uint64_t));
 		memcpy(P.cbv_cache_sz[s][stage][put_slot], sizes, count * sizeof(uint32_t));
 		P.cbv_cache_hash[s][stage][put_slot] = h;
 		P.cbv_cache_gpu[s][stage][put_slot] = gpu.ptr;
