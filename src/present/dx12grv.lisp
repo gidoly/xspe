@@ -290,7 +290,7 @@
           (present-put32 (+ cbv-off 20) (ldb (byte 32 32) prev-accum))
           (when (= (host-dx12p-qpred-dispatch pso cbv-off 0 0 0) 0)
             (return-from present-dx12-query-eval-pred 0))
-          (setf (pr-pipeline p) 0)
+          (setf (pr-pipeline p) 0 (pr-bound-root-sig p) 0)
           (setq *present-query-pred-buf* 3
                 *present-query-pred-off* 2080)
           1)))))
@@ -335,7 +335,7 @@
           (present-put32 (+ cbv-off 20) 524)
           (when (= (host-dx12p-qpred-dispatch pso cbv-off init-off 32 16) 0)
             (return-from present-dx12-query-eval-cmp 0))
-          (setf (pr-pipeline p) 0)
+          (setf (pr-pipeline p) 0 (pr-bound-root-sig p) 0)
           (setq *present-query-pred-buf* 3
                 *present-query-pred-off* 2096)
           1)))))
@@ -402,7 +402,7 @@
     (let ((ok (host-dx12p-detile-dispatch-to-tex pso at src-total cbv-off dst-byte-off gx gy
                                                  image level layer x y z width height depth)))
       (declare (type u32 ok))
-      (setf (pr-pipeline p) 0)
+      (setf (pr-pipeline p) 0 (pr-bound-root-sig p) 0)
       (when (/= ok 0)
         (setq *dx12-detile-dispatches* (+ *dx12-detile-dispatches* 1)))
       ok)))
@@ -477,7 +477,7 @@
           (let ((ok (host-dx12p-detile-dispatch-ssbo pso hdr-off src-goff src-bytes dst-goff dst-bytes
                                                      cbv-off dst-byte-off gx gy preserve-dst)))
             (declare (type u32 ok))
-            (setf (pr-pipeline p) 0)
+            (setf (pr-pipeline p) 0 (pr-bound-root-sig p) 0)
             (when (/= ok 0)
               (setq *dx12-detile-dispatches* (+ *dx12-detile-dispatches* 1)))
             ok))))))
@@ -800,7 +800,7 @@
                    detile-pso dec-pso at src-total det-cbv dec-cbv dec-hdr-up dec-hdr-uav-off
                    det-gx det-gy dec-gx dec-gy dst-byte-off image level layer 0 y z width height 1)))
           (declare (type u32 ok))
-          (setf (pr-pipeline p) 0)
+          (setf (pr-pipeline p) 0 (pr-bound-root-sig p) 0)
           (when (/= ok 0)
             (setq *dx12-texdec-dispatches* (+ *dx12-texdec-dispatches* 1)))
           ok)))))
@@ -1727,6 +1727,7 @@
                             preserve-dst dst-up)))
                 (present-sync-c-flush p)
                 (setf (pr-pipeline p) 0
+                      (pr-bound-root-sig p) 0
                       (pr-dyn-rt-valid p) 0)
                 (when (= ok 0)
                   (return-from present-gpu-vic 0))
@@ -1893,6 +1894,7 @@
                   (declare (type u32 ok))
                   (present-sync-c-flush p)
                   (setf (pr-pipeline p) 0
+                        (pr-bound-root-sig p) 0
                         (pr-dyn-rt-valid p) 0)
                   (when (= ok 0)
                     (return-from present-gpu-vic-multi 0))

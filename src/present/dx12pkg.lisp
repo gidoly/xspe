@@ -13,7 +13,7 @@
     #:present #:make-present #:*present* #:*present-gfx*
     #:pr-open #:pr-frames #:pr-width #:pr-height #:pr-refusal
     #:texrefusal-count #:texrefusal-said
-    #:pr-device #:pr-root-sig
+    #:pr-device #:pr-root-sig #:pr-bound-root-sig
     #:pr-cmd #:pr-cmd-gen #:pr-draws #:pr-skipped #:pr-skip-why #:pr-uploads #:pr-zpass-count
     #:pr-dyn-draws #:pr-dyn-emitted #:pr-dyn-skipped
     #:+present-dyn-vp+ #:+present-dyn-sc+ #:+present-dyn-depth+ #:+present-dyn-raster+

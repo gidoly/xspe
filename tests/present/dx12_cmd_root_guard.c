@@ -497,13 +497,171 @@ int64_t CTIL_N(main)(void)
 		CTIL_N(host_dx12p_wait)();
 	}
 
+	/* 9) Intra-frame flush preserves SRV/sampler/CBV descriptor-table caches per slot;
+	 *    texture/sampler destruction invalidates cached tables; hi_unit prefix trimming works cleanly. */
+	{
+		Dx12DescriptorRangeDesc ranges9[4];
+		Dx12RootParamDesc params9[4];
+		Dx12RootSignatureDesc rs9_desc;
+		Dx12SamplerDesc sdesc;
+		uint64_t rs9, cl9;
+		uint32_t img, img2, smp, smp2, infl, i;
+		uint32_t srvs[32], smps[32];
+		uint32_t offs_p9[2] = { 1024u, 1280u };
+		uint32_t szs_p9[2] = { 256u, 256u };
+		uint32_t srv_b, srv_a, smp_b, smp_a, cbv_b, cbv_a;
+
+		memset(ranges9, 0, sizeof ranges9);
+		ranges9[0].range_type = DX12_DESCRIPTOR_RANGE_TYPE_CBV;
+		ranges9[0].num_descriptors = 18u;
+		ranges9[0].base_shader_register = 14u;
+		ranges9[1].range_type = DX12_DESCRIPTOR_RANGE_TYPE_SRV;
+		ranges9[1].num_descriptors = 32u;
+		ranges9[1].base_shader_register = 0u;
+		ranges9[2].range_type = DX12_DESCRIPTOR_RANGE_TYPE_SAMPLER;
+		ranges9[2].num_descriptors = 32u;
+		ranges9[2].base_shader_register = 0u;
+		ranges9[3].range_type = DX12_DESCRIPTOR_RANGE_TYPE_UAV;
+		ranges9[3].num_descriptors = 16u;
+		ranges9[3].base_shader_register = 0u;
+		memset(params9, 0, sizeof params9);
+		for (i = 0u; i < 4u; i++) {
+			params9[i].parameter_type = DX12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+			params9[i].shader_visibility = DX12_SHADER_VISIBILITY_ALL;
+			params9[i].ranges = &ranges9[i];
+			params9[i].num_ranges = 1u;
+		}
+		memset(&rs9_desc, 0, sizeof rs9_desc);
+		rs9_desc.parameters = params9;
+		rs9_desc.num_parameters = 4u;
+		rs9 = CTIL_N(host_dx12_create_root_signature)(dev, (uint64_t)(uintptr_t)&rs9_desc);
+
+		img = CTIL_N(host_dx12p_image)(16u, 16u, 28u /* DXGI_FORMAT_R8G8B8A8_UNORM */);
+		memset(&sdesc, 0, sizeof sdesc);
+		sdesc.filter = 0u;
+		sdesc.address_u = 3u;
+		sdesc.address_v = 3u;
+		sdesc.address_w = 3u;
+		sdesc.max_anisotropy = 1u;
+		sdesc.max_lod = 1000.0f;
+		smp = CTIL_N(host_dx12p_sampler_make)((uint64_t)(uintptr_t)&sdesc);
+		if (!rs9 || !img || !smp) {
+			fprintf(stderr, "FAIL: phase 9 setup (rs9=%llu img=%u smp=%u)\n",
+				(unsigned long long)rs9, img, smp);
+			if (rs9) CTIL_N(host_dx12_release)(rs9);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		CTIL_N(host_dx12p_texture_slots)(1u, 2u);
+		memset(srvs, 0, sizeof srvs);
+		memset(smps, 0, sizeof smps);
+		srvs[0] = img;
+		srvs[2] = img;
+		smps[0] = smp;
+		smps[2] = smp;
+
+		infl = CTIL_N(host_dx12p_in_flight)();
+		if (infl == 0u) infl = 1u;
+		/* Warm up every in-flight slot across intra-frame flushes. */
+		for (i = 0u; i < infl; i++) {
+			cl9 = CTIL_N(host_dx12p_frame_begin)();
+			if (!cl9) {
+				fprintf(stderr, "FAIL: phase 9 warmup frame_begin %u\n", i);
+				CTIL_N(host_dx12p_texture_slots)(2u, 3u);
+				CTIL_N(host_dx12_release)(rs9);
+				CTIL_N(host_dx12p_close)();
+				return 1;
+			}
+			CTIL_N(host_dx12_cmd_set_graphics_root_signature)(cl9, rs9);
+			CTIL_N(host_dx12p_bind_textures)(0x5u, srvs, smps);
+			CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, offs_p9, szs_p9);
+			CTIL_N(host_dx12p_flush)();
+		}
+
+		/* Re-enter warmed slot: SRV, sampler, and CBV caches must HIT across flush. */
+		cl9 = CTIL_N(host_dx12p_frame_begin)();
+		if (!cl9) {
+			fprintf(stderr, "FAIL: phase 9 verify frame_begin\n");
+			CTIL_N(host_dx12p_texture_slots)(2u, 3u);
+			CTIL_N(host_dx12_release)(rs9);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		srv_b = CTIL_N(dx12p_srv_tbl_used_for_test)();
+		smp_b = CTIL_N(dx12p_smp_tbl_count_for_test)();
+		cbv_b = CTIL_N(dx12p_cbv_desc_used_for_test)();
+		CTIL_N(host_dx12_cmd_set_graphics_root_signature)(cl9, rs9);
+		CTIL_N(host_dx12p_bind_textures)(0x5u, srvs, smps);
+		CTIL_N(host_dx12p_bind_textures)(0u, srvs, smps);
+		CTIL_N(host_dx12p_bind_cbv_table)(0u, 0u, 2u, offs_p9, szs_p9);
+		srv_a = CTIL_N(dx12p_srv_tbl_used_for_test)();
+		smp_a = CTIL_N(dx12p_smp_tbl_count_for_test)();
+		cbv_a = CTIL_N(dx12p_cbv_desc_used_for_test)();
+		if (srv_b == 0u || smp_b == 0u || cbv_b == 0u ||
+		    srv_a != srv_b || smp_a != smp_b || cbv_a != cbv_b) {
+			fprintf(stderr, "FAIL: phase 9 cache persist miss srv=(%u->%u) smp=(%u->%u) cbv=(%u->%u)\n",
+				srv_b, srv_a, smp_b, smp_a, cbv_b, cbv_a);
+			CTIL_N(host_dx12p_flush)();
+			CTIL_N(host_dx12p_wait)();
+			CTIL_N(host_dx12p_texture_slots)(2u, 3u);
+			CTIL_N(host_dx12_release)(rs9);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+
+		/* Destroy + recreate image: SRV cache must miss (gen bumped), sampler must still hit. */
+		CTIL_N(host_dx12p_image_free)(img);
+		img2 = CTIL_N(host_dx12p_image)(16u, 16u, 28u);
+		srvs[0] = img2;
+		srvs[2] = img2;
+		CTIL_N(host_dx12p_bind_textures)(0x5u, srvs, smps);
+		if (CTIL_N(dx12p_srv_tbl_used_for_test)() != srv_a + 1u ||
+		    CTIL_N(dx12p_smp_tbl_count_for_test)() != smp_a) {
+			fprintf(stderr, "FAIL: phase 9 image recreate invalidation srv=%u (want %u) smp=%u (want %u)\n",
+				CTIL_N(dx12p_srv_tbl_used_for_test)(), srv_a + 1u,
+				CTIL_N(dx12p_smp_tbl_count_for_test)(), smp_a);
+			CTIL_N(host_dx12p_flush)();
+			CTIL_N(host_dx12p_wait)();
+			CTIL_N(host_dx12p_texture_slots)(2u, 3u);
+			CTIL_N(host_dx12_release)(rs9);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+
+		/* Destroy + recreate sampler: sampler cache must miss (smp_gen bumped), SRV must still hit. */
+		CTIL_N(host_dx12p_sampler_free)(smp);
+		smp2 = CTIL_N(host_dx12p_sampler_make)((uint64_t)(uintptr_t)&sdesc);
+		smps[0] = smp2;
+		smps[2] = smp2;
+		CTIL_N(host_dx12p_bind_textures)(0x5u, srvs, smps);
+		if (CTIL_N(dx12p_srv_tbl_used_for_test)() != srv_a + 1u ||
+		    CTIL_N(dx12p_smp_tbl_count_for_test)() != smp_a + 1u) {
+			fprintf(stderr, "FAIL: phase 9 sampler recreate invalidation srv=%u (want %u) smp=%u (want %u)\n",
+				CTIL_N(dx12p_srv_tbl_used_for_test)(), srv_a + 1u,
+				CTIL_N(dx12p_smp_tbl_count_for_test)(), smp_a + 1u);
+			CTIL_N(host_dx12p_flush)();
+			CTIL_N(host_dx12p_wait)();
+			CTIL_N(host_dx12p_texture_slots)(2u, 3u);
+			CTIL_N(host_dx12_release)(rs9);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+
+		CTIL_N(host_dx12p_flush)();
+		CTIL_N(host_dx12p_wait)();
+		CTIL_N(host_dx12p_texture_slots)(2u, 3u);
+		CTIL_N(host_dx12p_image_free)(img2);
+		CTIL_N(host_dx12p_sampler_free)(smp2);
+		CTIL_N(host_dx12_release)(rs9);
+	}
+
 	errs = CTIL_N(host_dx12p_debug_errors)();
 	CTIL_N(host_dx12p_close)();
 	if (errs != 0) {
 		fprintf(stderr, "FAIL: debug_errors=%d\n", (int)errs);
 		return 1;
 	}
-	printf("OK dx12_cmd_root_guard frames=64 locked_draws=%ld drops_phase4=0 phase5=ok phase6=ok phase7=ok phase8=ok errs=%d\n",
+	printf("OK dx12_cmd_root_guard frames=64 locked_draws=%ld drops_phase4=0 phase5=ok phase6=ok phase7=ok phase8=ok phase9=ok errs=%d\n",
 	       (long)lctx.draws, (int)errs);
 	return 0;
 #endif

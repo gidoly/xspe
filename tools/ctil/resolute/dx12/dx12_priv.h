@@ -197,6 +197,8 @@ int CTIL_N(dx12_cmd_has_graphics_rs_locked)(uint64_t cmd_list);
 uint64_t CTIL_N(dx12_cmd_graphics_rs_gen_locked)(void);
 void CTIL_N(dx12_cmd_note_rs_drop_locked)(const char *op, uint64_t cmd_list);
 uint32_t CTIL_N(dx12p_cbv_desc_used_for_test)(void);
+uint32_t CTIL_N(dx12p_srv_tbl_used_for_test)(void);
+uint32_t CTIL_N(dx12p_smp_tbl_count_for_test)(void);
 void CTIL_N(dx12_cmd_set_pso_locked)(ID3D12GraphicsCommandList *cl, uint64_t pso);
 void CTIL_N(dx12_cmd_end_render_pass_if_active)(ID3D12GraphicsCommandList *cl);
 void CTIL_N(dx12_guard_drops_reset)(void);

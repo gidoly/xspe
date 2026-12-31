@@ -13,6 +13,7 @@
   (width 640 :type u32)
   (height 480 :type u32)
   (root-sig 0 :type u64)
+  (bound-root-sig 0 :type u64)
   (cs-root-sig 0 :type u64)
   (cs-pso-key (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (256)))

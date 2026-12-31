@@ -165,10 +165,61 @@
                  (list (> ug5 ug4) (= (present-dx12-units-gen) ug5)) '(t t))))
       (setf (pr-kept-valid p) 1 (pr-kept-pso p) #x1234)
       (let ((p2 (make-present)))
-        (setf (pr-kept-valid p2) 1 (pr-kept-pso p2) #x1234)
+        (setf (pr-kept-valid p2) 1 (pr-kept-pso p2) #x1234 (pr-bound-root-sig p2) #x5678)
         (present-reset p2)
-        (check "present-reset clears pr-kept-valid and pr-kept-pso"
-               (list (pr-kept-valid p2) (pr-kept-pso p2)) '(0 0)))))
+        (check "present-reset clears pr-kept-valid, pr-kept-pso, and pr-bound-root-sig"
+               (list (pr-kept-valid p2) (pr-kept-pso p2) (pr-bound-root-sig p2)) '(0 0 0)))
+      ;; 7. PSO-only switch with same root sig preserves CBV & texture-unit caches; root-sig/dyn-state/flush resets them
+      (let ((ga (make-test-draw-gfx 0 0 0))
+            (gb (make-test-draw-gfx 0 0 0)))
+        (setf (gfx-ref ga depth test) 0
+              (gfx-ref gb depth test) 1)
+        (present-frame p)
+        (let ((pso-a (present-pipeline ga)))
+          (declare (type u64 pso-a))
+          (present-unit-bind 0 513 1)
+          (present-bind-units)
+          (let ((bg-a (present-dx12-cbuf-bound-gen))
+                (rs-a (pr-bound-root-sig p)))
+            (present-dx12-trace-reset t)
+            (let ((pso-b (present-pipeline gb)))
+              (declare (type u64 pso-b))
+              (present-bind-units)
+              (let ((bind-tex-n (count-if (lambda (e) (and (consp e) (equal (car e) "bind-textures")))
+                                          *present-dx12-trace*)))
+                (check "PSO switch with same root sig preserves CBV & texture-unit caches"
+                       (list (/= pso-a 0) (/= pso-b 0) (/= pso-a pso-b)
+                             (= (pr-bound-root-sig p) rs-a)
+                             (= (present-dx12-cbuf-bound-gen) bg-a)
+                             (= bind-tex-n 0))
+                       '(t t t t t t))))
+            ;; Changing root sig invalidates CBV & texture-unit caches and updates pr-bound-root-sig
+            (let ((saved-rs (pr-root-sig p))
+                  (bg-b (present-dx12-cbuf-bound-gen)))
+              (setf (pr-root-sig p) (wrap 64 (+ saved-rs 16)))
+              (present-dx12-trace-reset t)
+              (present-pipeline ga)
+              (present-bind-units)
+              (let ((bind-tex-n (count-if (lambda (e) (and (consp e) (equal (car e) "bind-textures")))
+                                          *present-dx12-trace*)))
+                (check "root-sig change invalidates CBV & texture-unit caches"
+                       (list (= (pr-bound-root-sig p) (pr-root-sig p))
+                             (> (present-dx12-cbuf-bound-gen) bg-b)
+                             (= bind-tex-n 1))
+                       '(t t t)))
+              (setf (pr-root-sig p) saved-rs))
+            ;; present-invalidate-dyn-state (clear/blit/etc.) resets pr-bound-root-sig
+            (present-invalidate-dyn-state p)
+            (check "present-invalidate-dyn-state resets pr-bound-root-sig"
+                   (pr-bound-root-sig p) 0)
+            ;; present-flush resets pr-bound-root-sig; present-frame restores it
+            (present-pipeline ga)
+            (present-flush p)
+            (let ((rs-after-flush (pr-bound-root-sig p)))
+              (present-frame p)
+              (check "present-flush resets pr-bound-root-sig and present-frame restores it"
+                     (list rs-after-flush (= (pr-bound-root-sig p) (pr-root-sig p)))
+                     '(0 t))))))))
   (present-close))
 
 (run-dx12-skip-units-test)

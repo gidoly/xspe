@@ -14,5 +14,9 @@ ok dx12-pass-rt-fmt-key distinguishes patch-points
 ok present-cbuf-invalidate-range bumps cbuf-bound-gen
 ok present-cbuf-signal bumps cbuf-bound-gen on drop
 ok present-units-unbind bumps units-gen iff unit-mask /= 0
-ok present-reset clears pr-kept-valid and pr-kept-pso
+ok present-reset clears pr-kept-valid, pr-kept-pso, and pr-bound-root-sig
+ok PSO switch with same root sig preserves CBV & texture-unit caches
+ok root-sig change invalidates CBV & texture-unit caches
+ok present-invalidate-dyn-state resets pr-bound-root-sig
+ok present-flush resets pr-bound-root-sig and present-frame restores it
 [exit 0]

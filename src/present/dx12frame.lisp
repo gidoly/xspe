@@ -286,7 +286,8 @@
         (pr-dyn-strip-cut-valid p) 0
         (pr-dyn-vb-valid p) 0
         (pr-dyn-ib-valid p) 0
-        (pr-dyn-rt-valid p) 0)
+        (pr-dyn-rt-valid p) 0
+        (pr-bound-root-sig p) 0)
   (present-dyn-hint-reset)
   (present-units-bind-invalidate)
   nil)
@@ -432,6 +433,7 @@
   (present-reset-common p)
   (setf (pr-device p) 0
         (pr-root-sig p) 0
+        (pr-bound-root-sig p) 0
         (pr-cs-root-sig p) 0
         (pr-cs-pso-count p) 0
         (pr-cs-pso-next p) 0
@@ -545,6 +547,7 @@
               (aref (pr-shader-owned p) i) 0))
       (setf (pr-shader-count p) 0 (pr-shader-next p) 0)
       (setf (pr-pipeline p) 0 (pr-pipe-count p) 0 (pr-pipe-next p) 0
+            (pr-bound-root-sig p) 0
             (pr-kept-valid p) 0 (pr-kept-pso p) 0)
       (present-pipe-ht-reset p)
       (present-failed-pso-clear)
@@ -596,7 +599,8 @@
       (present-cbuf-reset-bound)
       (when (/= cmd 0)
         (present-destroy-retired p)
-        (host-dx12-cmd-set-graphics-root-signature cmd (pr-root-sig p)))))
+        (host-dx12-cmd-set-graphics-root-signature cmd (pr-root-sig p))
+        (setf (pr-bound-root-sig p) (pr-root-sig p)))))
   (pr-cmd p))
 
 (defun present-end-cmd (p)
@@ -634,7 +638,8 @@
       (present-pass-targets-invalidate)
       (present-rt-tmemo-invalidate)
       (when (/= ccmd 0)
-        (host-dx12-cmd-set-graphics-root-signature ccmd (pr-root-sig p)))))
+        (host-dx12-cmd-set-graphics-root-signature ccmd (pr-root-sig p))
+        (setf (pr-bound-root-sig p) (pr-root-sig p)))))
   nil)
 
 (defun present-cmd-lock ()
@@ -3856,7 +3861,8 @@
   (gfx-so-reset)
   (host-dx12p-texture-slots 2 3)
   (unless (= custom-rs 0)
-    (setf (pr-root-sig p) saved-rs)
+    (setf (pr-root-sig p) saved-rs
+          (pr-bound-root-sig p) 0)
     (host-dx12-release custom-rs))
   (present-dx12-cs-pso-release-all p)
   nil)
@@ -4681,13 +4687,13 @@
           (when (and (/= tm 0) (/= sm 0))
             (present-dx12-snap-used-reset)
             (when (= (present-uav-srv-resolve sm) 0)
-              (setf (pr-pipeline p) 0 (pr-kept-valid p) 0)
+              (setf (pr-pipeline p) 0 (pr-kept-valid p) 0 (pr-bound-root-sig p) 0)
               (present-cbuf-reset-bound)
               (present-dx12-bump-units-gen)
               (return-from present-compute-dispatch 0)))
           (host-dx12p-cs-bind-textures tm (pu-unit-srvs c) (pu-unit-smps c))
           (when (and (/= sm 0) (= (host-dx12p-cs-bind-uavs sm *present-cs-uav-imgs* *present-cs-uav-dims*) 0))
-            (setf (pr-pipeline p) 0 (pr-kept-valid p) 0)
+            (setf (pr-pipeline p) 0 (pr-kept-valid p) 0 (pr-bound-root-sig p) 0)
             (present-cbuf-reset-bound)
             (present-dx12-bump-units-gen)
             (return-from present-compute-dispatch 0)))
@@ -4699,7 +4705,7 @@
             (when (logbitp s sto-mask)
               (present-dx12-snap-invalidate (aref *present-cs-uav-imgs* s))))
           (present-rt-tmemo-invalidate))
-        (setf (pr-pipeline p) 0 (pr-kept-valid p) 0)
+        (setf (pr-pipeline p) 0 (pr-kept-valid p) 0 (pr-bound-root-sig p) 0)
         (present-cbuf-reset-bound)
         (present-dx12-bump-units-gen)
         (maybe-prof-dispatch)
@@ -4977,7 +4983,7 @@
   (when (or (= (pr-open p) 0) (= (pr-pass-open p) 0) (= pso 0) (= gx 0) (= gy 0) (= gz 0))
     (return-from present-draw-mesh-tasks 0))
   (host-dx12p-dispatch-mesh pso gx gy gz)
-  (setf (pr-pipeline p) 0 (pr-kept-valid p) 0)
+  (setf (pr-pipeline p) 0 (pr-kept-valid p) 0 (pr-bound-root-sig p) 0)
   1)
 
 (defun present-unit-bind (u srv smp)
@@ -6203,6 +6209,7 @@
                    (= (pr-kept-cmd p) cmd)
                    (= (pr-kept-pso p) (pr-pipeline p))
                    (/= (pr-kept-pso p) 0)
+                   (= (pr-bound-root-sig p) (pr-root-sig p))
                    (= (pr-kept-vs p) cur-vs) (= (pr-kept-ps p) cur-ps)
                    (= (pr-kept-hs p) cur-hs) (= (pr-kept-ds p) cur-ds) (= (pr-kept-gs p) cur-gs)
                    (= (pr-kept-rt-key p) rt-key))
@@ -6296,13 +6303,15 @@
                 (pr-kept-gs p) cur-gs
                 (pr-kept-rt-key p) rt-key
                 (pr-kept-pso p) pso)
+          (unless (= (pr-bound-root-sig p) (pr-root-sig p))
+            (present-cbuf-reset-bound)
+            (present-units-bind-invalidate)
+            (host-dx12-cmd-set-graphics-root-signature cmd (pr-root-sig p))
+            (setf (pr-bound-root-sig p) (pr-root-sig p)))
           (unless (= pso (pr-pipeline p))
             (setf (pr-pipeline p) pso
                   (pr-dyn-dbias-valid p) 0
                   (pr-dyn-strip-cut-valid p) 0)
-            (present-cbuf-reset-bound)
-            (present-units-bind-invalidate)
-            (host-dx12-cmd-set-graphics-root-signature cmd (pr-root-sig p))
             (host-dx12-cmd-set-pipeline-state cmd pso))
           pso)))))
 

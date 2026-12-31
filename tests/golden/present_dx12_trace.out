@@ -10,6 +10,7 @@ dx12p: "frame-prepare" 1
 dx12p: "frame-submit" 1
 dx12p: "frame-present"
 dx12p: "image-free" 1
+dx12p: "wait"
 dx12p: "close"
 dx12: host_dx12_cmd_set_graphics_root_signature
 dx12: host_dx12_cmd_clear_render_target_view
@@ -18,7 +19,6 @@ dx12: host_dx12_cmd_rs_set_viewports
 dx12: host_dx12_cmd_rs_set_scissor_rects
 dx12: host_dx12_create_graphics_pipeline_state
 dx12: host_dx12_create_graphics_pipeline_state
-dx12: host_dx12_cmd_set_graphics_root_signature
 dx12: host_dx12_cmd_set_pipeline_state
 dx12: host_dx12_cmd_ia_set_primitive_topology
 dx12: host_dx12_cmd_rs_set_depth_bias
@@ -30,7 +30,6 @@ dx12: host_dx12_cmd_ia_set_primitive_topology
 dx12: host_dx12_cmd_draw_instanced
 dx12: host_dx12_create_graphics_pipeline_state
 dx12: host_dx12_create_graphics_pipeline_state
-dx12: host_dx12_cmd_set_graphics_root_signature
 dx12: host_dx12_cmd_set_pipeline_state
 dx12: host_dx12_cmd_set_graphics_root_constant_buffer_view
 dx12: host_dx12_cmd_ia_set_primitive_topology
