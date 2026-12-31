@@ -297,6 +297,7 @@
     #:present-texture-gpu-detile #:present-dx12-detile-reset #:present-reserve-upload
     #:+texdec-astc+ #:+texdec-etc2-rgb+ #:+texdec-etc2-rgba+ #:+texdec-etc2-punch+
     #:+texdec-eac-unorm+ #:+texdec-eac-snorm+ #:+texdec-eac-rg-unorm+ #:+texdec-eac-rg-snorm+ #:+texdec-e5b9g9r9+
+    #:+texdec-flag-bl+ #:+texdec-flag-bl-swap+ #:+texdec-flag-bl-bh-shift+ #:texdec-bl-flags
     #:host-dx12p-execute-indirect #:host-dx12p-write-gpu-sem
     #:host-dx12p-set-predication
     #:host-dx12p-query-begin #:host-dx12p-query-end #:host-dx12p-query-room

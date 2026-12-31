@@ -98,6 +98,17 @@
 (define-texdec-kind-p texdec-8byte-block-p (:words 2) "non-nil when codec KIND's block is two words")
 (define-texdec-kind-p texdec-sized-kind-p (:takes bw) "non-nil when codec KIND's block size is the format's")
 (define-texdec-kind-p texdec-split-kind-p (:is :split) "non-nil when codec KIND's decoder takes a block an invocation")
+
+(defconstant +texdec-flag-bl+ 8 "header word 7 bit 3: 16B compressed blocks use 2D block-linear layout")
+(defconstant +texdec-flag-bl-swap+ 16 "header word 7 bit 4: alternate GOB bit-5/6 swizzle variant")
+(defconstant +texdec-flag-bl-bh-shift+ 8 "header word 7 bits 8..10: block height log2 GOBs (0..5)")
+
+(defun texdec-bl-flags (bl-bh &optional (swap 0))
+  "Pack header word 7 flags for fused 2D block-linear compressed decode/transcode."
+  (declare (type u32 bl-bh swap))
+  (logior +texdec-flag-bl+
+          (if (/= swap 0) +texdec-flag-bl-swap+ 0)
+          (ash (logand bl-bh 7) +texdec-flag-bl-bh-shift+)))
 (define-texdec-kind-p texdec-one-texel-p (:block 1) "non-nil when codec KIND's block is one texel")
 
 (defmacro texdec-split-case (kind part)

@@ -1447,7 +1447,7 @@ set_tests_properties(present_dx12_detile_grv PROPERTIES
     PASS_REGULAR_EXPRESSION "PASS: dx12_detile_grv")
 add_test(NAME present_dx12_texdec_grv
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/present_dx12_texdec_grv.rsp --eval ${xspe_ctil_cache_args}
-        ${present_dx12_detile_lisp} ${present_t}/dx12_texdec_grv.lisp)
+        ${present_dx12_detile_lisp} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${present_t}/dx12_texdec_grv.lisp)
 xspe_ctil_opts(TESTS present_dx12_texdec_grv OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(present_dx12_texdec_grv PROPERTIES
     PROCESSORS ${XSPE_CTIL_WORKERS}

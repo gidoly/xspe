@@ -16,9 +16,9 @@ e5b9g9r9: 32 blocks of 32 tried, operations a texel
   shared 114.0: alu 48.0 bitcnt 3.0 branch 1.0 load 5.0 mul 1.0 setcc 25.0 shift 25.0 store 6.0
 astc: 32 blocks of 1195 tried, operations a texel
   samples: void extent 1, dual plane 13, weights in trits 11, in quints 7, partitions 1: 9 2: 9 3: 12 4: 1
-  lane 320.7: alu 131.9 branch 5.2 div32 0.2 load 15.9 mul 26.9 setcc 51.0 shift 86.3 store 3.2
-  wave 640.0: alu 269.4 branch 11.1 div32 0.2 load 16.4 mul 39.9 setcc 104.9 shift 188.0 store 10.1
-  shared 320.7: alu 131.9 branch 5.2 div32 0.2 load 15.9 mul 26.9 setcc 51.0 shift 86.3 store 3.2
+  lane 321.1: alu 132.0 branch 5.2 div32 0.2 load 16.0 mul 27.0 setcc 51.1 shift 86.3 store 3.2
+  wave 640.4: alu 269.6 branch 11.1 div32 0.2 load 16.4 mul 40.0 setcc 104.9 shift 188.0 store 10.1
+  shared 321.1: alu 132.0 branch 5.2 div32 0.2 load 16.0 mul 27.0 setcc 51.1 shift 86.3 store 3.2
 astc 4x4: 0 of 161 texels are not core's; the bad block's is FFFF00FF
 astc 5x4: 0 of 203 texels are not core's; the bad block's is FFFF00FF
 astc 5x5: 0 of 261 texels are not core's; the bad block's is FFFF00FF

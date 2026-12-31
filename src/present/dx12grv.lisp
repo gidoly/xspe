@@ -16,7 +16,7 @@
             dx12-detile-reserve-upload dx12-detile-dispatch dx12-detile-dispatch-ssbo define-dx12-detile
             *dx12-detile-dispatches* present-dx12-detile-reset
             dx12-texdec-ensure-pool dx12-texdec-pso-of dx12-texdec-prepare dx12-texdec-band-rows
-            dx12-texdec-reserve-upload dx12-texdec-dispatch *dx12-texdec-dispatches*)))
+            dx12-texdec-reserve-upload dx12-texdec-dispatch *dx12-texdec-dispatches* *dx12-texdec-detile-dispatches*)))
 
 (defconstant +dx12-gx-cache+ 64 "cached DXIL pixel shaders for GX TEV configurations")
 
@@ -184,7 +184,7 @@
   "64 MiB minimum DX12 UAV codec LUT + scratch floor guaranteed by present_dx_limits (texdec_bytes)")
 
 (declaim (type u32 *dx12-detile-gen* *dx12-texdec-pool-gen* *dx12-texdec-scratch-off*)
-         (type u64 *dx12-detile-dispatches* *dx12-texdec-dispatches*)
+         (type u64 *dx12-detile-dispatches* *dx12-texdec-dispatches* *dx12-texdec-detile-dispatches*)
          (type (simple-array u64 (40)) *dx12-texdec-psos*)
          (type (simple-array u32 (40)) *dx12-texdec-pso-gen*))
 (defparameter *dx12-detile-gen* 1)
@@ -192,6 +192,7 @@
 (defparameter *dx12-texdec-scratch-off* 0)
 (defparameter *dx12-detile-dispatches* 0)
 (defparameter *dx12-texdec-dispatches* 0)
+(defparameter *dx12-texdec-detile-dispatches* 0)
 (defparameter *dx12-texdec-psos* (make-array 40 :element-type 'u64 :initial-element 0))
 (defparameter *dx12-texdec-pso-gen* (make-array 40 :element-type 'u32 :initial-element 0))
 
@@ -623,12 +624,13 @@
                           ((= (logand bh 1) 0) 2)
                           (t 4)))
          (eff-align (max (max 1 row-align) bc7-align))
-         (gobs-x (if (/= detile-pso 0) (floor (+ lin-wb 63) 64) 0))
+         (bl-src (or (/= detile-pso 0) (/= (logand flags +texdec-flag-bl+) 0)))
+         (gobs-x (if bl-src (floor (+ lin-wb 63) 64) 0))
          (max-k (floor lin-rows eff-align)))
     (declare (type u32 bc7-align eff-align gobs-x max-k))
     ;; If total block rows <= eff-align, only a single full-mip dispatch is possible.
     (when (<= max-k 1)
-      (let* ((src64 (if (/= detile-pso 0)
+      (let* ((src64 (if bl-src
                         (* (the (unsigned-byte 64) gobs-x) (floor (+ lin-rows 7) 8) 512)
                         (* (the (unsigned-byte 64) lin-wb) lin-rows))))
         (declare (type (unsigned-byte 64) src64))
@@ -644,7 +646,7 @@
             do (let* ((mid (ash (+ lo hi) -1))
                       (r (* mid eff-align))
                       (band-h (min height (* r bh)))
-                      (src64 (if (/= detile-pso 0)
+                      (src64 (if bl-src
                                  (* (the (unsigned-byte 64) gobs-x) (floor (+ r 7) 8) 512)
                                  (* (the (unsigned-byte 64) lin-wb) r))))
                  (declare (type u32 mid r band-h) (type (unsigned-byte 64) src64))
@@ -809,7 +811,9 @@
           (declare (type u32 ok))
           (setf (pr-pipeline p) 0 (pr-bound-root-sig p) 0)
           (when (/= ok 0)
-            (setq *dx12-texdec-dispatches* (+ *dx12-texdec-dispatches* 1)))
+            (setq *dx12-texdec-dispatches* (+ *dx12-texdec-dispatches* 1))
+            (when (/= detile-pso 0)
+              (setq *dx12-texdec-detile-dispatches* (+ *dx12-texdec-detile-dispatches* 1))))
           ok)))))
 
 (defun dx12-present-blit-vs-iface (f)
