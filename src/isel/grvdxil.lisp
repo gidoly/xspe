@@ -761,7 +761,7 @@
            ;; Compute synchronises one group (1), UAVs (4) and shared words (8); HS has no dx.op.barrier.
            (if (= *gd-stage* isa.dxil:+dxil-stage-hs+)
                (gd-refuse 2 k)
-               (isa.dxil:dxil-emit-barrier m (if (= *gd-use-iface* 1) (if (> *gd-lds-dwords* 0) 13 5) 3))))
+               (isa.dxil:dxil-emit-barrier m (+ (if (= *gd-use-iface* 1) 5 3) (if (> *gd-lds-dwords* 0) 8 0)))))
           ((= (grv-p-atomic-kind-p k) 1) (gd-atomic x))
           ((or (= k (grv-kind "input")) (= k (grv-kind "input-v")))
            (let* ((imm (grv-imm-of x)) (slot (ash imm -2)) (comp (logand imm 3))

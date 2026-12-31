@@ -30,9 +30,12 @@
   (dotimes (i +sxg-cd-pool-words+)
     (setf (aref isel:*gs-const-pool-data* i) (aref *sxg-cd-pool-data* i)))
   (flet ((compile-slot (slot kind flt)
-           (setq isel:*gs-priv-words* (texdecg-frame kind flt))
+           (let ((lds (texdecg-lds-dwords kind flt)))
+             (setq isel:*gs-priv-words* (if (> lds 0) 0 (texdecg-frame kind flt))
+                   isel:*gs-lds-dwords* lds))
            (texdecg-body kind flt)
            (let ((n (isel:grvspv-compile-stage (gfx-code shade-stage compute))))
+             (setq isel:*gs-lds-dwords* 0)
              (when (= n 0)
                (error "texdecspv: failed codec slot ~D (kind ~D float ~D): why=~D kind=~D"
                       slot kind flt isel:*grvspv-why* isel:*grvspv-why-kind*))

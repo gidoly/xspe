@@ -129,6 +129,23 @@
   (setq *present-astc-bc7* (if (/= v 0) 1 0))
   nil)
 
+(defun texdec-tile-shift (blocks-x blocks-y)
+  "Optimal log2 tile width in [0..6] for a 64-block (1<<s x 64>>s) workgroup tile: minimizes wasted slots, preferring wider rows on ties."
+  (declare (type u32 blocks-x blocks-y))
+  (let ((best 6)
+        (best-slots #xFFFFFFFFFFFFFFFF))
+    (declare (type u32 best) (type (unsigned-byte 64) best-slots))
+    (loop for s from 6 downto 0 do
+      (let* ((tw (ash 1 s))
+             (th (ash 64 (- s)))
+             (gx (floor (+ blocks-x (- tw 1)) tw))
+             (gy (floor (+ blocks-y (- th 1)) th))
+             (slots (* (the (unsigned-byte 64) gx) tw (the (unsigned-byte 64) gy) th)))
+        (declare (type u32 tw th gx gy) (type (unsigned-byte 64) slots))
+        (when (< slots best-slots)
+          (setq best-slots slots best s))))
+    best))
+
 (defun present-astc-bc7-enabled-p ()
   "Non-nil when opt-in ASTC->BC7 transcoding is enabled (--astc-bc7)."
   (/= *present-astc-bc7* 0))

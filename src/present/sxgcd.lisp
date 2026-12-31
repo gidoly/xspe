@@ -36,13 +36,14 @@
 (defconstant +sxg-cd-binding+ 2 "the binding of the codecs' tables: the pool and the scratch")
 (defconstant +sxg-cd-local-max+ 80 "max mutable codec frame (words) promoted to per-invocation local alloca (0 global scratch)")
 
-(declaim (type u32 *sxg-cd-pool* *sxg-cd-frame* *sxg-cd-priv-binding* *sxg-cd-priv-shift* *sxg-cd-local* *sxg-cd-local-allow*))
+(declaim (type u32 *sxg-cd-pool* *sxg-cd-frame* *sxg-cd-priv-binding* *sxg-cd-priv-shift* *sxg-cd-local* *sxg-cd-local-allow* *sxg-cd-lds*))
 (defparameter *sxg-cd-pool* 0 "the node of the pool's byte offset")
 (defparameter *sxg-cd-frame* 0 "the node of this lane's frame: its word 0's byte offset")
 (defparameter *sxg-cd-priv-binding* 2 "binding for mutable scratch tables (2 = SSBO, 3 = per-invocation Private)")
 (defparameter *sxg-cd-priv-shift* 6 "log2 byte stride per scratch word (6 = 16-lane SSBO, 2 = per-invocation Private)")
 (defparameter *sxg-cd-local* 0 "1 when mutable codec tables use per-invocation local-load/local-store (alloca, 0 global scratch)")
 (defparameter *sxg-cd-local-allow* 0 "1 when the target GRV backend lowers local-load/local-store to per-invocation local storage")
+(defparameter *sxg-cd-lds* 0 "1 when mutable codec tables use 64-lane SoA workgroup-shared LDS (lds[word * 64 + lane])")
 
 (defun sxg-cd-local-frame-p (words)
   "1 when a codec frame of WORDS (1..+SXG-CD-LOCAL-MAX+) should use per-invocation local-load/local-store"
@@ -55,7 +56,9 @@
   (if (and (= local-allow 1) (> words 0) (<= words +sxg-cd-local-max+)) 0 words))
 
 (defun sxg-cd-mut-shift ()
-  (if (or (= *sxg-cd-priv-shift* 2) (= *sxg-cd-local* 1)) 2 *sxg-cd-priv-shift*))
+  (cond ((= *sxg-cd-lds* 1) 8)
+        ((or (= *sxg-cd-priv-shift* 2) (= *sxg-cd-local* 1)) 2)
+        (t *sxg-cd-priv-shift*)))
 
 (defun sxg-cd-binding (mut)
   (declare (type u32 mut))
@@ -63,15 +66,23 @@
 
 (defun sxg-cd-load (mut addr)
   (declare (type u32 mut addr))
-  (if (and (= mut 1) (= *sxg-cd-local* 1))
-      (sxg-local-load addr)
-      (sxg-load (sxg-cd-binding mut) addr)))
+  (cond ((and (= mut 1) (= *sxg-cd-lds* 1)) (sxg-lds-load addr))
+        ((and (= mut 1) (= *sxg-cd-local* 1)) (sxg-local-load addr))
+        (t (sxg-load (sxg-cd-binding mut) addr))))
 
 (defun sxg-cd-store (mut addr v)
   (declare (type u32 mut addr v))
-  (if (and (= mut 1) (= *sxg-cd-local* 1))
-      (sxg-local-store addr v)
-      (sxg-store (sxg-cd-binding mut) addr v)))
+  (cond ((and (= mut 1) (= *sxg-cd-lds* 1)) (sxg-lds-store addr v))
+        ((and (= mut 1) (= *sxg-cd-local* 1)) (sxg-local-store addr v))
+        (t (sxg-store (sxg-cd-binding mut) addr v))))
+
+(defun sxg-codec-set-lds (lane)
+  "Route mutable codec tables to 64-lane SoA workgroup LDS at slot LANE (byte offset LANE << 2, 256B word stride)."
+  (declare (type u32 lane))
+  (setq *sxg-cd-lds* 1
+        *sxg-cd-local* 0
+        *sxg-cd-frame* (sxg-node "shl" lane (sxg-const 2)))
+  nil)
 
 (defun sxg-cd-taddr (mut off)
   "the byte offset of word OFF of the frame (MUT 1) or the pool"
@@ -497,7 +508,8 @@
            (declare (type u32 pool scratch tidx words))
            (let ((loc (if (and (/= *sxg-cd-priv-shift* 2) (= (sxg-cd-local-frame-p words) 1)) 1 0)))
              (declare (type u32 loc))
-             (setq *sxg-cd-local* loc
+             (setq *sxg-cd-lds* 0
+                   *sxg-cd-local* loc
                    *sxg-cd-pool* (if (= *sxg-cd-priv-shift* 2) (sxg-const 0) pool)
                    *sxg-cd-frame* (if (or (= *sxg-cd-priv-shift* 2) (= loc 1))
                                       (sxg-const 0)

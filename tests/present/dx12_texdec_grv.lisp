@@ -31,19 +31,27 @@
           *sxg-cd-priv-binding* 2 *sxg-cd-priv-shift* 6
           *sxg-cd-local-allow* 1)
     (let ((ok (texdecg-body kind mode 1))
-          (frame (texdecg-frame kind mode)))
+          (frame (texdecg-frame kind mode))
+          (lds (texdecg-lds-dwords kind mode)))
       (tx-check (format nil "~A body=1" name) ok 1)
       (tx-check (format nil "~A scratch-need=0" name) (sxg-cd-scratch-words frame) 0)
+      (tx-check (format nil "~A lds<=16KiB" name) (<= (* lds 4) 16384) t)
+      (when (and (= kind +texdec-astc+) (= mode 0))
+        (tx-check (format nil "~A lds=2624dw" name) lds 2624))
       (setq *sxg-cd-local-allow* prev-local)
       (when (> frame 0)
         (tx-check (format nil "~A default-scratch>0" name) (> (sxg-cd-scratch-words frame) 0) t)
         (tx-check (format nil "~A local-scratch=0" name) (sxg-cd-scratch-words frame 1) 0))
-      (setq isel:*gd-local-x* 64 isel:*gd-local-y* 1 isel:*gd-local-z* 1)
+      (setq isel:*gd-local-x* 64 isel:*gd-local-y* 1 isel:*gd-local-z* 1
+            isel:*gd-lds-dwords* lds)
       (let ((len (isel:grvdxil-compile-stage +dxil-stage-cs+)))
+        (setq isel:*gd-lds-dwords* 0)
         (tx-check (format nil "~A why=0" name) isel:*grvdxil-why* 0)
         (tx-check (format nil "~A bytes>0" name) (> len 0) t)
-        (format t "grvdxil ~A cs_6_0: ~D bytes (why=~D frame=~D scratch-need=~D)~%"
-                name len isel:*grvdxil-why* frame (sxg-cd-scratch-words frame 1))
+        (when (and (= kind +texdec-astc+) (= mode 0))
+          (tx-check (format nil "~A no-local-alloca" name) isel::*gd-local-ptr* 0))
+        (format t "grvdxil ~A cs_6_0: ~D bytes (why=~D frame=~D lds=~Dw/~DB scratch-need=~D)~%"
+                name len isel:*grvdxil-why* frame lds (* lds 4) (sxg-cd-scratch-words frame 1))
         (when (and dump-dir (> len 0))
           (tx-dump-file (format nil "~A/~A.dxo" dump-dir name) (isa.dxil:dxm-out isel:*gd-m*) len))))))
 
