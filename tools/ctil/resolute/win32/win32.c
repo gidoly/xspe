@@ -1132,8 +1132,8 @@ static BOOL CALLBACK win32_hires_period_init_cb(PINIT_ONCE once, PVOID param, PV
 			return TRUE;
 		}
 	}
-	fprintf(stderr, CTIL_NAME ": timer: CreateWaitableTimerExW(HIGH_RESOLUTION) unavailable; "
-		"falling back to CreateWaitableTimerW without 1 ms timer period\n");
+	fprintf(stderr, CTIL_NAME ": timer: timeBeginPeriod(1) unavailable; "
+		"continuing with default Windows timer period\n");
 	return TRUE;
 }
 
@@ -7287,6 +7287,7 @@ static BOOL CALLBACK sched_init_cb(PINIT_ONCE once, PVOID param, PVOID *ctx)
 #else
 	if (!InitializeCriticalSectionAndSpinCount(&sched_cs, 4000))
 		InitializeCriticalSection(&sched_cs);
+	win32_hires_enable_1ms_period();
 #endif
 	for (i = 0; i < SCHED_WHO; i++)
 		InitializeConditionVariable(&sched_cv[i]);
@@ -8856,6 +8857,10 @@ int main(int argc, char **argv)
 	/* the timer at 1 ms, which host_sleep_usec's Sleep and the deadline wait's price (src/hostisa/platform/win32.lisp)
 	   are measured at: on the D600 (Windows 98 SE) Sleep(1) took up to 1.43 ms without it, 1.01 ms with it */
 	timeBeginPeriod(1);
+#else
+	/* Request 1 ms timer period on modern Windows too so SleepConditionVariableCS
+	   and WaitForSingleObject timeouts do not quantize to the 15.625 ms tick. */
+	win32_hires_enable_1ms_period();
 #endif
 	CTIL_N(fpu_init)();
 	CTIL_N(main)();

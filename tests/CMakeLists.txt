@@ -3585,8 +3585,8 @@ if(Python3_Interpreter_FOUND)
         --cc ${CMAKE_C_COMPILER})
     # what the resolutes' C must keep: a null render target's descriptor, live P.cl in blit state reset,
     # headless empty-CL skip, a thread's counters unlinked at its end, one clock for the device,
-    # i486-safe clock-shift atomics; and the presenters' one way to show a buffer
-    foreach(t dx12_null_rtv dx12_blit_cmd_state_reset dx12_empty_cl win32_rec_counts_tls_uaf win32_host_dev_now unix_i486_clock_atomic)
+    # 1 ms timer period on modern Windows, i486-safe clock-shift atomics; and the presenters' one way to show a buffer
+    foreach(t dx12_null_rtv dx12_blit_cmd_state_reset dx12_empty_cl win32_rec_counts_tls_uaf win32_host_dev_now win32_1ms_timer_period unix_i486_clock_atomic)
         add_test(NAME resolute_${t} COMMAND ${Python3_EXECUTABLE} ${xspe_tests}/resolute/${t}_test.py)
     endforeach()
     add_test(NAME present_nx_show_buffer_parity COMMAND ${Python3_EXECUTABLE} ${xspe_tests}/present/test_nx_show_buffer_parity.py)
