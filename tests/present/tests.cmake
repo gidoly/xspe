@@ -566,6 +566,13 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vk_compute_pool -P ${present_t}/vk_compute_pool.cmake)
     set_tests_properties(present_vk_compute_pool PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # 8-slot in-flight command buffers, 2-slot upload-ring retirement decoupling, and deferred hash FIFO on live Vulkan
+    add_test(NAME present_vk_in_flight
+        COMMAND ${CMAKE_COMMAND} -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t} -DGEN=${XSPE_GEN_DIR}
+            -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vk_in_flight -P ${present_t}/vk_in_flight.cmake)
+    set_tests_properties(present_vk_in_flight PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # the PS1 GPU's random command streams drawn by the exact compute rasterizer against its
     # reference rasterizer, VRAM compared (raster.lisp); a validation layer's message fails it
     set(present_raster_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PSXGPU} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_ISEL_CORE}

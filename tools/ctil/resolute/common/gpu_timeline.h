@@ -248,4 +248,113 @@ GPU_TL_FN void gpu_defer_destroy(struct gpu_defer_ring *r, gpu_defer_free_fn fn,
 	memset(r, 0, sizeof *r);
 }
 
+/* ---- N-slot in-flight command-buffer ring decoupled from 2-slot upload ring ------------------ */
+
+#define GPU_SLOT_MAX 8u
+
+struct gpu_slot_ring {
+	uint64_t order[GPU_SLOT_MAX];  /* monotonic submission order (0 when idle) */
+	uint8_t up_slot[GPU_SLOT_MAX]; /* 2-slot upload-ring half (0 or 1) owned by each slot */
+	uint64_t next_order;
+	uint32_t cur_up;               /* active 2-slot upload-ring half (0 or 1) */
+	int up_switched;               /* 1 after frame_end flipped cur_up; retire on next begin */
+};
+
+GPU_TL_FN void gpu_slot_ring_init(struct gpu_slot_ring *sr)
+{
+	if (sr)
+		memset(sr, 0, sizeof *sr);
+}
+
+GPU_TL_FN int gpu_slot_any(const int *submitted, uint32_t n)
+{
+	uint32_t i;
+	for (i = 0; i < n; i++)
+		if (submitted[i])
+			return 1;
+	return 0;
+}
+
+GPU_TL_FN uint32_t gpu_slot_newest(const struct gpu_slot_ring *sr, const int *submitted, uint32_t n, uint32_t fallback)
+{
+	uint32_t i, best = fallback;
+	uint64_t best_ord = 0;
+	for (i = 0; i < n; i++) {
+		if (submitted[i] && sr->order[i] >= best_ord) {
+			best_ord = sr->order[i];
+			best = i;
+		}
+	}
+	return best;
+}
+
+GPU_TL_FN uint32_t gpu_slot_oldest(const struct gpu_slot_ring *sr, const int *submitted, uint32_t n)
+{
+	uint32_t i, best = n;
+	uint64_t best_ord = UINT64_MAX;
+	for (i = 0; i < n; i++) {
+		if (submitted[i] && sr->order[i] <= best_ord) {
+			best_ord = sr->order[i];
+			best = i;
+		}
+	}
+	return best;
+}
+
+GPU_TL_FN uint32_t gpu_slot_oldest_up(const struct gpu_slot_ring *sr, const int *submitted, uint32_t n, uint32_t up)
+{
+	uint32_t i, best = n;
+	uint64_t best_ord = UINT64_MAX;
+	for (i = 0; i < n; i++) {
+		if (submitted[i] && sr->up_slot[i] == (uint8_t)up && sr->order[i] <= best_ord) {
+			best_ord = sr->order[i];
+			best = i;
+		}
+	}
+	return best;
+}
+
+GPU_TL_FN uint32_t gpu_slot_oldest_ordered(const struct gpu_slot_ring *sr, const int *submitted, uint32_t n,
+					   uint32_t target, const uint32_t *hash_px, const uint32_t *q_used,
+					   uint32_t q_mark_n)
+{
+	uint32_t i, best = n;
+	uint64_t best_ord = sr->order[target];
+	for (i = 0; i < n; i++) {
+		if (i == target || !submitted[i] || sr->order[i] >= best_ord)
+			continue;
+		if ((hash_px[target] && hash_px[i]) || (q_mark_n > 0u && q_used[i] > 0u)) {
+			best_ord = sr->order[i];
+			best = i;
+		}
+	}
+	return best;
+}
+
+GPU_TL_FN void gpu_slot_mark_submitted(struct gpu_slot_ring *sr, uint32_t s)
+{
+	sr->up_slot[s] = (uint8_t)sr->cur_up;
+	sr->order[s] = ++sr->next_order;
+}
+
+GPU_TL_FN void gpu_slot_advance(struct gpu_slot_ring *sr, uint32_t *slot, uint32_t in_flight, int flip_up)
+{
+	if (in_flight > 1u) {
+		*slot = (*slot + 1u) % in_flight;
+		if (flip_up) {
+			sr->cur_up ^= 1u;
+			sr->up_switched = 1;
+		}
+	}
+}
+
+GPU_TL_FN uint32_t gpu_slot_hash_conflict(const int *submitted, const uint32_t *hash_px, uint32_t n, uint32_t s)
+{
+	uint32_t i, bank = s & 1u;
+	for (i = 0; i < n; i++)
+		if (i != s && submitted[i] && hash_px[i] && ((i & 1u) == bank))
+			return i;
+	return n;
+}
+
 #endif

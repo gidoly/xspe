@@ -1002,6 +1002,7 @@
   (fast-mem-gen 0 :type (unsigned-byte 64))
   ;; per-upload-epoch 512-entry fixed-offset constant-buffer table (set 1 binding 3, header bit 31 = 1)
   (tcb-uploads #xFFFFFFFF :type (unsigned-byte 32))
+  (tcb-slot-epoch #xFFFFFFFF :type (unsigned-byte 32))
   (tcb-used 0 :type (unsigned-byte 32))
   (tcb-active 0 :type (unsigned-byte 32))
   (tcb-pbm-all 0 :type (unsigned-byte 8))
@@ -1060,6 +1061,19 @@
     (setf (pcb-tcb-active cc) 0))
   (setf (pcb-tcb-pbm-all cc) 0)
   (present-pbm-clear (pcb-tcb-pbm cc))
+  nil)
+
+(defun present-tcb-sync-epoch (p cc)
+  "Sync TCB cursor on upload-half rotation and clear cached tags on flush without rewinding TCB-USED."
+  (declare (type present p) (type present-cbufcache cc))
+  (cond ((/= (pcb-tcb-slot-epoch cc) *present-vk-slot-epoch*)
+         (setf (pcb-tcb-slot-epoch cc) *present-vk-slot-epoch*
+               (pcb-tcb-uploads cc) (pr-uploads p)
+               (pcb-tcb-used cc) 0)
+         (present-tcb-reset cc))
+        ((/= (pcb-tcb-uploads cc) (pr-uploads p))
+         (setf (pcb-tcb-uploads cc) (pr-uploads p))
+         (present-tcb-reset cc)))
   nil)
 
 (defun present-cbuf-invalidate ()
@@ -1394,10 +1408,8 @@
             (declare (type u64 want))
             (when (> want (the u64 bytes))
               (setq bytes (min max-bytes (wrap 32 (min want #xFFFFFFFF))))))))
-      (when (and (= use-tcb 1) (/= (pcb-tcb-uploads cc) (pr-uploads p)))
-        (setf (pcb-tcb-uploads cc) (pr-uploads p)
-              (pcb-tcb-used cc) 0)
-        (present-tcb-reset cc))
+      (when (= use-tcb 1)
+        (present-tcb-sync-epoch p cc))
       ;; If pending GPU-resident compute writebacks exist, pre-flush only when window count or
       ;; total live writeback bytes would exceed WRITEBACK_SIZE (16 MiB); Wave 12 packed readback
       ;; reads each window from its own upload chunk, and partial overlaps merge on GPU via copy-ssbo.
@@ -1423,10 +1435,8 @@
             (when (= (pr-cb p) 0)
               (present-frame p))
             (setq tcb-half-off (if (and (= (pr-in-flight p) 2) (/= (pr-slot p) 0)) tcb-cap 0))
-            (when (and (= use-tcb 1) (/= (pcb-tcb-uploads cc) (pr-uploads p)))
-              (setf (pcb-tcb-uploads cc) (pr-uploads p)
-                    (pcb-tcb-used cc) 0)
-              (present-tcb-reset cc))
+            (when (= use-tcb 1)
+              (present-tcb-sync-epoch p cc))
             (setq stage-wseen (present-wpg-now))
             (when (= stage-wseen 0) (setq arm-ok 0)))))
       ;; Reserve the whole descriptor range even when the staged payload is smaller.
@@ -1440,13 +1450,11 @@
              (bank-n 0))
         (declare (type u32 at wcount next seen-n bank-n))
         (when (or (= at #xFFFFFFFF) (> (+ at bytes) (pr-upload-size p)))
-          (present-flush p)
+          (present-flush-drain p)
           (present-frame p)
           (setq tcb-half-off (if (and (= (pr-in-flight p) 2) (/= (pr-slot p) 0)) tcb-cap 0))
-          (when (and (= use-tcb 1) (/= (pcb-tcb-uploads cc) (pr-uploads p)))
-            (setf (pcb-tcb-uploads cc) (pr-uploads p)
-                  (pcb-tcb-used cc) 0)
-            (present-tcb-reset cc))
+          (when (= use-tcb 1)
+            (present-tcb-sync-epoch p cc))
           (setq stage-wseen (present-wpg-now))
           (when (= stage-wseen 0) (setq arm-ok 0))
           (setq at (present-reserve-gcn-data p))
@@ -2047,6 +2055,7 @@
   (present-stage-invalidate)
   (present-cbuf-invalidate)
   (setf (pcb-tcb-uploads *present-cbufcache*) #xFFFFFFFF
+        (pcb-tcb-slot-epoch *present-cbufcache*) #xFFFFFFFF
         (pcb-tcb-used *present-cbufcache*) 0)
   (setq *vkcache-null-bind-fallbacks* 0 *vkcache-null-bind-said* 0)
   (present-vkcache-invalidate-binds)

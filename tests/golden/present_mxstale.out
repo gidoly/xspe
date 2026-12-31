@@ -23,9 +23,9 @@ ok   and in the next: 4294967295
 stores before and behind a target:
 vkp image-use 3 0
 vkp pass-barrier-domains 1
-vkp copy-image-to-upload 3 16 16 64 4 0
-vkp compute-dispatch 0 0 4 1 1
-vkp read-upload 1088 1024
+vkp copy-image-to-upload 3 16 16 2368 4 0
+vkp compute-dispatch 2304 0 4 1 1
+vkp read-upload 3392 1024
 vkp flush
 vkp wait
 vkp wb-to-wmem 0 137440002048 1024
@@ -33,9 +33,9 @@ vkp image-free 3
 a store into a target:
 vkp image-use 4 0
 vkp pass-barrier-domains 1
-vkp copy-image-to-upload 4 16 16 64 4 0
-vkp compute-dispatch 0 0 4 1 1
-vkp read-upload 1088 1024
+vkp copy-image-to-upload 4 16 16 4672 4 0
+vkp compute-dispatch 4608 0 4 1 1
+vkp read-upload 5696 1024
 vkp flush
 vkp wait
 vkp wb-to-wmem 0 137440002048 1024
@@ -43,9 +43,9 @@ vkp image-free 4
 a read of a target by another mapping:
 vkp image-use 5 0
 vkp pass-barrier-domains 1
-vkp copy-image-to-upload 5 16 16 64 4 0
-vkp compute-dispatch 0 0 4 1 1
-vkp read-upload 1088 1024
+vkp copy-image-to-upload 5 16 16 6976 4 0
+vkp compute-dispatch 6912 0 4 1 1
+vkp read-upload 8000 1024
 vkp flush
 vkp wait
 vkp wb-to-wmem 0 137440002048 1024
@@ -86,11 +86,18 @@ ok   wpg reset treats pre-reset wseen as stale: 1
 ok   wpg reset invalidates pre-reset ibmax: 1
 ok   wpg reset with equal clock treats pre-reset wseen as stale: 1
 ok   present-flush keeps pr-frames unchanged: T
-ok   present-flush flips pr-slot: T
+ok   present-flush keeps pr-slot unchanged: T
+ok   present-flush keeps slot epoch unchanged: T
+ok   present-flush advances pr-upload monotonically: T
 ok   post-flush CB staged: 1
 ok   post-flush TCB reset (no stale hit): 0
-ok   post-flush TCB used reset to 256: 256
-ok   post-flush TCB uses new slot half: T
+ok   post-flush TCB used advances monotonically: T
+ok   post-flush TCB stays in current slot half: T
+ok   frame-end flips pr-slot: T
+ok   frame-end bumps slot epoch: T
+ok   post-frame-end CB staged: 1
+ok   post-frame-end TCB used rewound to 256: 256
+ok   post-frame-end TCB uses new slot half: T
 ok   a draw whose textures are there: once: (0 DATA UNITS)
 ok   a texture ends the frame twice: (0 DATA UNITS FORGET DATA UNITS FORGET DATA UNITS)
 ok   a refused texture: its reason: (7 DATA UNITS)

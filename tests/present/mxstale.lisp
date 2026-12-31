@@ -254,8 +254,11 @@
       (present:present-wpg-reset)
       (check "wpg reset with equal clock treats pre-reset wseen as stale"
              (present:present-wpg-written-since-p #x198000 16 eq-clock-wseen) 1))
-    ;; Mid-frame present-flush flips pr-slot and increments pr-uploads without incrementing pr-frames:
-    ;; TCB must switch to the idle half and reset tcb-used/tags so rewritten CBs never clobber in-flight draws
+    ;; Two-stamp TCB invariant across mid-frame present-flush vs frame boundary:
+    ;; - Mid-frame present-flush keeps pr-slot and *present-vk-slot-epoch* unchanged, advances
+    ;;   pr-upload and pcb-tcb-used monotonically, and clears TCB tags so in-flight GPU reads
+    ;;   in the active upload half are never overwritten.
+    ;; - present-frame-end flips pr-slot, bumps *present-vk-slot-epoch*, and rewinds pcb-tcb-used.
     (let ((old-inf (present::pr-in-flight p))
           (old-slot (present::pr-slot p))
           (old-lim (present::pr-upload-limit p)))
@@ -264,26 +267,47 @@
       (present::present-frame p)
       (let ((f0 (present:pr-frames p))
             (s0 (present::pr-slot p))
+            (ep0 present::*present-vk-slot-epoch*)
             (tcb-cap (ash (present:present-cb-table-bytes (present:host-vkp-upload-size) (present:host-vkp-upload-chunk)) -1)))
         (present:present-stage-cbufs p g +gmmu-va-limit+ #x10000 1 0 0 0 0 0 0 0)
-        (present::present-flush p)
+        (let ((u-pre (present:pcb-tcb-used cc))
+              (up-pre (present::pr-upload p)))
+          (present::present-flush p)
+          (present::present-frame p)
+          (let ((h-pre (present:pcb-tcb-hits cc)))
+            (multiple-value-bind (ok at-post)
+                (present:present-stage-cbufs p g +gmmu-va-limit+ #x10000 1 0 0 0 0 0 0 0)
+              (declare (ignore at-post))
+              (let ((new-off 0))
+                (dotimes (i 512)
+                  (when (= (aref (present::pcb-tcb-valid cc) i) 1)
+                    (setq new-off (aref (present::pcb-tcb-off cc) i))
+                    (return)))
+                (check "present-flush keeps pr-frames unchanged" (= (present:pr-frames p) f0) t)
+                (check "present-flush keeps pr-slot unchanged" (= (present::pr-slot p) s0) t)
+                (check "present-flush keeps slot epoch unchanged" (= present::*present-vk-slot-epoch* ep0) t)
+                (check "present-flush advances pr-upload monotonically" (>= (present::pr-upload p) up-pre) t)
+                (check "post-flush CB staged" ok 1)
+                (check "post-flush TCB reset (no stale hit)" (- (present:pcb-tcb-hits cc) h-pre) 0)
+                (check "post-flush TCB used advances monotonically" (= (present:pcb-tcb-used cc) (+ u-pre 256)) t)
+                (check "post-flush TCB stays in current slot half"
+                       (if (/= (present::pr-slot p) 0) (>= new-off tcb-cap) (< new-off tcb-cap)) t)))))
+        (present:present-frame-end p 0)
         (present::present-frame p)
-        (let ((h-pre (present:pcb-tcb-hits cc)))
-          (multiple-value-bind (ok at-post)
-              (present:present-stage-cbufs p g +gmmu-va-limit+ #x10000 1 0 0 0 0 0 0 0)
-            (declare (ignore at-post))
-            (let ((new-off 0))
-              (dotimes (i 512)
-                (when (= (aref (present::pcb-tcb-valid cc) i) 1)
-                  (setq new-off (aref (present::pcb-tcb-off cc) i))
-                  (return)))
-              (check "present-flush keeps pr-frames unchanged" (= (present:pr-frames p) f0) t)
-              (check "present-flush flips pr-slot" (/= (present::pr-slot p) s0) t)
-              (check "post-flush CB staged" ok 1)
-              (check "post-flush TCB reset (no stale hit)" (- (present:pcb-tcb-hits cc) h-pre) 0)
-              (check "post-flush TCB used reset to 256" (present:pcb-tcb-used cc) 256)
-              (check "post-flush TCB uses new slot half"
-                     (if (/= (present::pr-slot p) 0) (>= new-off tcb-cap) (< new-off tcb-cap)) t))))
+        (multiple-value-bind (ok2 at-end)
+            (present:present-stage-cbufs p g +gmmu-va-limit+ #x10000 1 0 0 0 0 0 0 0)
+          (declare (ignore at-end))
+          (let ((end-off 0))
+            (dotimes (i 512)
+              (when (= (aref (present::pcb-tcb-valid cc) i) 1)
+                (setq end-off (aref (present::pcb-tcb-off cc) i))
+                (return)))
+            (check "frame-end flips pr-slot" (/= (present::pr-slot p) s0) t)
+            (check "frame-end bumps slot epoch" (/= present::*present-vk-slot-epoch* ep0) t)
+            (check "post-frame-end CB staged" ok2 1)
+            (check "post-frame-end TCB used rewound to 256" (present:pcb-tcb-used cc) 256)
+            (check "post-frame-end TCB uses new slot half"
+                   (if (/= (present::pr-slot p) 0) (>= end-off tcb-cap) (< end-off tcb-cap)) t)))
         (present::present-flush p))
       (setf (present::pr-in-flight p) old-inf
             (present::pr-slot p) old-slot

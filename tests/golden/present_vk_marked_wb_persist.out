@@ -1,4 +1,4 @@
-case1: ret=#x200 slot=1 flushing=0 rem=2 up-rem=0 ssbo-ptr=128
+case1: ret=#x200 slot=0 flushing=0 rem=2 up-rem=0 ssbo-ptr=128
 case1-log: ((:UP2SSBO 0 256 64) (:UP2SSBO 64 1048832 64) (:READ-UP 512 64) (:FLUSH) (:WAIT-LAST))
 case2: ret=#xFFFFFFFF tail=0 flushing=0 log=NIL
 case3: ret=#x80000000 tail=64 up-rem=0 ssbo-ptr=128

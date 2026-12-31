@@ -74,10 +74,19 @@
 
 ;;; ---- opening and closing -------------------------------------------------------------------------
 
+(declaim (type u8 *present-vk-slot-switched*))
+(defvar *present-vk-slot-switched* 1
+  "1 when the next PRESENT-FRAME must reset upload/TCB/recs cursors and retire old pipelines/kept state.")
+(declaim (type u32 *present-vk-slot-epoch*))
+(defvar *present-vk-slot-epoch* 0
+  "upload-half epoch incremented only on a real upload-half switch or drain reset.")
+
 (defun present-reset-vk (p)
   "reset Vulkan presenter continuation, pass-memo, dynamic-state, and index-bind state"
   (declare (type present p))
-  (setq *present-win-written* 0)
+  (setq *present-win-written* 0
+        *present-vk-slot-switched* 1
+        *present-vk-slot-epoch* 0)
   (setf (pr-pass-serial p) 0 (pr-pass-cached p) 0 (pr-pass-daddr p) 0 (pr-pass-dfmt p) 0
         (pr-pass-layers p) 1 (pr-pass-hits p) 0 (pr-pass-wmask p) 0
         (pr-kept-valid p) 0 (pr-kept-key p) 0 (pr-kept-pipeline p) 0 (pr-kept-vs p) 0 (pr-kept-fs p) 0
@@ -317,6 +326,8 @@
             (pr-upload-chunk p) (max 1 (if (= keep 0) (min raw-ch up-total) raw-ch))
             (pr-in-flight p) in-fl
             (pr-slot p) 0
+            *present-vk-slot-switched* 1
+            *present-vk-slot-epoch* 0
             (pr-upload-limit p) (if (= in-fl 2) (ash up-total -1) up-total))
       (present-kept-open keep-at (if (= keep 0) 0 (+ keep-at keep)) in-fl)
       (setq *present-vk-ssbo-size* (host-vkp-ssbo-size)
@@ -380,7 +391,9 @@
         (present-materialize-clears p 0)
         (present-end-pass-raw p 0)
         (host-vkp-frame-end 0))
-      (setf (pr-pclear-valid p) 0)
+      (setf (pr-pclear-valid p) 0
+            *present-vk-slot-switched* 1
+            *present-vk-slot-epoch* 0)
       (when (= (pr-in-flight p) 2)
         (maybe-prof-wait +pconc-wait-site-teardown+ (host-vkp-wait)))
       (dotimes (i (pr-pipe-count p))
@@ -508,7 +521,7 @@
 ;;; ---- frames, images, renderings ------------------------------------------------------------------
 
 (defun present-frame (p)
-  "begin a frame unless one is being recorded; flush first when the active slot's upload space is nearly full"
+  "begin a frame unless one is being recorded; flush and drain when the active upload half is nearly full"
   (declare (type present p))
   (when (/= (pr-cb p) 0)
     (let* ((half (if (= (pr-in-flight p) 2) (ash (pr-upload-total p) -1) (pr-upload-total p)))
@@ -520,19 +533,28 @@
                  (> headroom 0)
                  (or (>= (pr-upload p) (pr-upload-limit p))
                      (< (- (pr-upload-limit p) (pr-upload p)) headroom)))
-        (present-flush p))))
+        (present-flush-drain p))))
   (when (= (pr-cb p) 0)
-    (let* ((half (if (= (pr-in-flight p) 2) (ash (pr-upload-total p) -1) (pr-upload-total p)))
-           (base (if (and (= (pr-in-flight p) 2) (= (pr-slot p) 1)) half 0))
-           (lim  (if (and (= (pr-in-flight p) 2) (= (pr-slot p) 0)) half (pr-upload-total p))))
-      (setf (pr-cb p) (maybe-prof-phase 0 (host-vkp-frame-begin))
-            (pr-pipeline p) 0 (pr-pass-open p) 0 (pr-pass-cached p) 0 (pr-uploads p) (wrap 32 (+ (pr-uploads p) 1))
-            (pr-upload-limit p) lim)
-      (present-cb-invalidate p)
-      (present-upload-chunk-at p base)
-      ;; this slot's previous frame is done (host-vkp-frame-begin waited for it): what it evicted can go
-      (present-destroy-retired p)
-      (present-kept-turn)))
+    (if (= *present-vk-slot-switched* 0)
+        (progn
+          (setf (pr-cb p) (maybe-prof-phase 0 (host-vkp-frame-begin))
+                (pr-pipeline p) 0 (pr-pass-open p) 0 (pr-pass-cached p) 0
+                (pr-uploads p) (wrap 32 (+ (pr-uploads p) 1)))
+          (present-cb-invalidate p))
+        (let* ((half (if (= (pr-in-flight p) 2) (ash (pr-upload-total p) -1) (pr-upload-total p)))
+               (base (if (and (= (pr-in-flight p) 2) (= (pr-slot p) 1)) half 0))
+               (lim  (if (and (= (pr-in-flight p) 2) (= (pr-slot p) 0)) half (pr-upload-total p))))
+          (setf (pr-cb p) (maybe-prof-phase 0 (host-vkp-frame-begin))
+                (pr-pipeline p) 0 (pr-pass-open p) 0 (pr-pass-cached p) 0
+                (pr-uploads p) (wrap 32 (+ (pr-uploads p) 1))
+                (pr-upload-limit p) lim
+                *present-vk-slot-switched* 0
+                *present-vk-slot-epoch* (wrap 32 (+ *present-vk-slot-epoch* 1)))
+          (present-cb-invalidate p)
+          (present-upload-chunk-at p base)
+          ;; this slot's previous frame is done (host-vkp-frame-begin waited for it): what it evicted can go
+          (present-destroy-retired p)
+          (present-kept-turn))))
   ;; a draw begins: with less room than a draw's in the chunk, the next chunk
   (present-upload-room p (min (* 32 1024 1024) (floor (pr-upload-chunk p) 4)))
   nil)
@@ -778,7 +800,8 @@
   (maybe-prof-phase-void 2 (maybe-prof-finish-void 0 (host-vkp-frame-end image)))
   (when (= (pr-in-flight p) 2)
     (setf (pr-slot p) (logxor (pr-slot p) 1)))
-  (setf (pr-cb p) 0 (pr-pipeline p) 0 (pr-pass-cached p) 0 (pr-frames p) (+ (pr-frames p) 1))
+  (setf *present-vk-slot-switched* 1
+        (pr-cb p) 0 (pr-pipeline p) 0 (pr-pass-cached p) 0 (pr-frames p) (+ (pr-frames p) 1))
   (frame-shown)
   (progs-advance-submit)
   (present-pipe-frame-roll p)
@@ -791,7 +814,7 @@
   nil)
 
 (defun present-flush (p)
-  "submit what the frame recorded without showing it; the next command begins a frame on the next slot"
+  "submit what the frame recorded without showing it; stay on the active upload half so mid-frame flushes pipeline across 8 command slots"
   (declare (type present p))
   (unless (= (pr-cb p) 0)
     (present-materialize-clears p 0)
@@ -802,12 +825,18 @@
   (unless (= (pr-cb p) 0)
     (present-materialize-clears p 0)
     (present-end-pass-raw p 0)
-    (maybe-prof-phase-void 2 (maybe-prof-finish-void 0 (host-vkp-flush)))
-    (when (= (pr-in-flight p) 2)
-      (setf (pr-slot p) (logxor (pr-slot p) 1))))
+    (maybe-prof-phase-void 2 (maybe-prof-finish-void 0 (host-vkp-flush))))
   (progs-advance-submit)
   (setf (pr-cb p) 0 (pr-pipeline p) 0 (pr-pass-cached p) 0 (pr-pclear-valid p) 0)
   (present-cb-invalidate p)
+  nil)
+
+(defun present-flush-drain (p)
+  "flush and drain all in-flight command buffers before resetting the active upload/TCB/recs half to its base"
+  (declare (type present p))
+  (present-flush p)
+  (maybe-prof-wait +pconc-wait-site-teardown+ (host-vkp-wait))
+  (setf *present-vk-slot-switched* 1)
   nil)
 
 (defun present-pass-barrier-mask (has-color has-depth)
@@ -2492,7 +2521,7 @@
                 (present-upload-block p bytes-a))))
     (declare (type u32 at))
     (when (and (= at #xFFFFFFFF) (= can-flush 1))
-      (present-flush p)
+      (present-flush-drain p)
       (present-frame p)
       (unless (= image 0)
         (host-vkp-image-use image 3))

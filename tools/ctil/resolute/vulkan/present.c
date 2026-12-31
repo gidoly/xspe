@@ -187,10 +187,10 @@ extern void (*CTIL_N(vk_flush_barriers_fn))(VkCommandBuffer cb);
 #endif
 #define UPLOAD_CHUNKS VKP_CHUNK_SLOTS
 #define WRITEBACK_SIZE (P.cap.writeback)
-/* a picture copied at its frame's end to be hashed once the frame has run (host_vkp_hash_later): slot S's area of the
-   write-back buffer, the upper half (a read back, the GS's pages included, uses the lower), one quarter each */
+/* a picture copied at its frame's end to be hashed once the frame has run (host_vkp_hash_later): two hash banks
+   occupy the upper half of the write-back buffer, indexed by (s & 1u) */
 #define HASH_AREA_SIZE (WRITEBACK_SIZE / 4u)
-#define HASH_AREA(s) (WRITEBACK_SIZE / 2 + (s) * HASH_AREA_SIZE)
+#define HASH_AREA(s) (WRITEBACK_SIZE / 2u + ((s) & 1u) * HASH_AREA_SIZE)
 #define HASH_RING 8 /* the hashes made and not yet taken */
 #define TEXTURE_BINDINGS VKP_TEXTURE_SLOTS /* first non-sampler binding in the shader ABI */
 
@@ -210,7 +210,7 @@ struct target {
 
 #define RASTER_PIPES 512 /* the rasterizers' compute pipelines kept (raster.lisp makes 4, gsqueue.lisp 6; a machine's
 			   picture made from its rules one a program, 32 at most: pixelpicture.lisp) */
-#define FRAMES_IN_FLIGHT 2 /* double-buffered command buffers, fences, pools, and retire lists */
+#define FRAMES_IN_FLIGHT 8 /* multi-buffered command buffers, fences, pools, and retire lists (matches ASYNC_SUBMIT_CAP) */
 #define QUERY_POOL_CAP 8192 /* occlusion queries per frame-in-flight slot */
 #define QUERY_MARK_CAP 256u /* batched occlusion-query marks pending readback */
 #define RT_POOL_CAP (P.cap.pool)
@@ -305,6 +305,7 @@ static struct {
 	int recording, submitted[FRAMES_IN_FLIGHT];
 	uint64_t slot_submit_seq[FRAMES_IN_FLIGHT];
 	int slot_submit_ok[FRAMES_IN_FLIGHT];
+	struct gpu_slot_ring sr;
 	struct async_submit submit_q;
 	struct async_pso pso_q;
 	VkImageMemoryBarrier pending_img_barriers[VKP_BARRIER_BATCH_MAX];
@@ -1441,15 +1442,15 @@ static void drain_retire(uint32_t s)
 	vkp_reclaim_deferred();
 }
 
+static void drain_all_retire(void) { uint32_t i; for (i = 0; i < FRAMES_IN_FLIGHT; i++) drain_retire(i); }
+
 static uint32_t active_retire_slot(void)
 {
 	if (P.recording)
 		return P.slot;
-	if (P.submitted[P.last_submit_slot])
+	if (P.last_submit_slot < FRAMES_IN_FLIGHT && P.submitted[P.last_submit_slot])
 		return P.last_submit_slot;
-	if (P.in_flight > 1u && P.submitted[P.last_submit_slot ^ 1u])
-		return P.last_submit_slot ^ 1u;
-	return P.slot;
+	return gpu_slot_newest(&P.sr, P.submitted, FRAMES_IN_FLIGHT, P.slot);
 }
 
 static void retire_or_destroy_image_view(VkDevice dev, VkImageView v, const VkAllocationCallbacks *alloc)
@@ -1457,7 +1458,7 @@ static void retire_or_destroy_image_view(VkDevice dev, VkImageView v, const VkAl
 	uint64_t ticket;
 	if (!v)
 		return;
-	if (!P.open || dev != P.dev || alloc || (!P.recording && !P.submitted[0] && !P.submitted[1])) {
+	if (!P.open || dev != P.dev || alloc || (!P.recording && !gpu_slot_any(P.submitted, FRAMES_IN_FLIGHT))) {
 		vkDestroyImageView(dev, v, alloc);
 		return;
 	}
@@ -1468,8 +1469,7 @@ static void retire_or_destroy_image_view(VkDevice dev, VkImageView v, const VkAl
 			if (P.recording)
 				CTIL_N(host_vkp_flush)();
 			device_wait_idle();
-			drain_retire(0);
-			drain_retire(1);
+			drain_all_retire();
 			gpu_defer_drain_all(&P.defer_ring, vkp_defer_free_cb, NULL);
 			vkDestroyImageView(dev, v, alloc);
 		}
@@ -1481,7 +1481,7 @@ static void retire_or_destroy_sampler(VkDevice dev, VkSampler smp, const VkAlloc
 	uint64_t ticket;
 	if (!smp)
 		return;
-	if (!P.open || dev != P.dev || alloc || (!P.recording && !P.submitted[0] && !P.submitted[1])) {
+	if (!P.open || dev != P.dev || alloc || (!P.recording && !gpu_slot_any(P.submitted, FRAMES_IN_FLIGHT))) {
 		vkDestroySampler(dev, smp, alloc);
 		return;
 	}
@@ -1492,8 +1492,7 @@ static void retire_or_destroy_sampler(VkDevice dev, VkSampler smp, const VkAlloc
 			if (P.recording)
 				CTIL_N(host_vkp_flush)();
 			device_wait_idle();
-			drain_retire(0);
-			drain_retire(1);
+			drain_all_retire();
 			gpu_defer_drain_all(&P.defer_ring, vkp_defer_free_cb, NULL);
 			vkDestroySampler(dev, smp, alloc);
 		}
@@ -1761,12 +1760,18 @@ static int vkp_wait_slot_submit(uint32_t s)
 
 static void vkp_retire_submitted_slot(uint32_t s)
 {
-	int submit_ok = vkp_wait_slot_submit(s);
+	uint32_t o;
+	int submit_ok;
+	if (P.hash_px[s] || P.q_mark_n > 0u)
+		while ((o = gpu_slot_oldest_ordered(&P.sr, P.submitted, FRAMES_IN_FLIGHT, s, P.hash_px, P.q_used, P.q_mark_n)) < FRAMES_IN_FLIGHT)
+			vkp_retire_submitted_slot(o);
+	submit_ok = vkp_wait_slot_submit(s);
 	if (submit_ok)
 		submit_ok = vkp_wait_slot_done(s);
 	else
 		P.slot_ticket[s] = 0;
 	P.submitted[s] = 0;
+	P.sr.order[s] = 0;
 	slot_done(s, submit_ok);
 }
 
@@ -1780,6 +1785,7 @@ static void vkp_retire_failed_enqueue(uint32_t s)
 	}
 	P.slot_ticket[s] = 0;
 	P.submitted[s] = 0;
+	P.sr.order[s] = 0;
 	slot_done(s, submit_ok);
 }
 
@@ -3210,13 +3216,13 @@ static int make_swapchain(uint32_t w)
 	if (vkGetSwapchainImagesKHR(P.dev, sw->swapchain, &sw->count, sw->images) != VK_SUCCESS ||
 	    sw->count < caps.minImageCount)
 		return -1;
-	/* Keep enough unacquired images to guarantee acquire can make progress. */
+	/* 2-slot upload retirement caps presented frames in flight at 2; mid-frame flushes do not acquire images. */
 	{
 		uint32_t slots = sw->count - caps.minImageCount + 1u;
-		if (slots < P.in_flight) {
+		if (slots < 2u && P.in_flight > 1u) {
 			if (P.open)
-				return -1; /* a live upload ring cannot change its slot boundaries */
-			P.in_flight = slots;
+				return -1;
+			P.in_flight = 1u;
 		}
 	}
 	memset(&sem, 0, sizeof sem);
@@ -3788,9 +3794,9 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	pi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
 	pi.queueFamilyIndex = P.family;
 	vkCreateCommandPool(P.dev, &pi, NULL, &P.pool);
-	/* headless too: a frame records while the device runs the one before (host_vkp_frame_end) */
 	P.in_flight = FRAMES_IN_FLIGHT;
 	P.slot = 0;
+	gpu_slot_ring_init(&P.sr);
 	memset(&ai, 0, sizeof ai);
 	ai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
 	ai.commandPool = P.pool;
@@ -4039,7 +4045,9 @@ void CTIL_N(host_vkp_close)(void)
 	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
 		P.slot_submit_seq[i] = 0;
 		P.slot_submit_ok[i] = 0;
+		P.submitted[i] = 0;
 	}
+	gpu_slot_ring_init(&P.sr);
 #if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
 	show_stop();
 #endif
@@ -4958,10 +4966,17 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 		return 0;
 	if (P.recording)
 		return (uint64_t)(uintptr_t)P.cb[s];
+	if (P.sr.up_switched) {
+		uint32_t u;
+		while ((u = gpu_slot_oldest_up(&P.sr, P.submitted, FRAMES_IN_FLIGHT, P.sr.cur_up)) < FRAMES_IN_FLIGHT)
+			vkp_retire_submitted_slot(u);
+		P.sr.up_switched = 0;
+	}
 	if (P.submitted[s])
 		vkp_retire_submitted_slot(s);
 	else if (P.slot_submit_seq[s] > 0)
 		vkp_wait_slot_submit(s);
+	P.sr.up_slot[s] = (uint8_t)P.sr.cur_up;
 	/* Only slot_done may retire query ranges. Never reset a pool still referenced by a mark. */
 	if (P.q_used[s] != 0)
 		return 0;
@@ -5128,7 +5143,7 @@ static void retire_or_destroy_target(struct target *t)
 	uint32_t s = P.slot;
 	if (!t->image)
 		return;
-	if (P.recording || P.submitted[0] || P.submitted[1]) {
+	if (P.recording || gpu_slot_any(P.submitted, FRAMES_IN_FLIGHT)) {
 		if (P.nretire[s] >= P.capretire[s]) {
 			uint32_t ncap = P.capretire[s] ? P.capretire[s] * 2u : 256u;
 			struct target *nr = (struct target *)realloc(P.retire[s], (size_t)ncap * sizeof *nr);
@@ -6453,7 +6468,7 @@ static void dump_frame(void)
 /* headless: the frames submitted run to completion before the shown frame's pixels are read */
 static void settle(void)
 {
-	if (P.submitted[0] || P.submitted[1])
+	if (gpu_slot_any(P.submitted, FRAMES_IN_FLIGHT))
 		CTIL_N(host_vkp_wait)();
 }
 
@@ -6581,10 +6596,11 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 			P.submitted[s] = (r == VK_SUCCESS);
 			if (r != VK_SUCCESS)
 				vkp_retire_failed_enqueue(s);
-			if (r == VK_SUCCESS)
+			if (r == VK_SUCCESS) {
+				gpu_slot_mark_submitted(&P.sr, s);
 				P.last_submit_slot = s;
-			if (P.in_flight > 1u)
-				P.slot ^= 1u;
+			}
+			gpu_slot_advance(&P.sr, &P.slot, P.in_flight, 1);
 			P.frames++;
 			pipe_cache_maybe_persist();
 			return r == VK_SUCCESS ? 0 : -1;
@@ -6627,12 +6643,12 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 				return -1;
 			}
 			P.submitted[s] = 1;
+			gpu_slot_mark_submitted(&P.sr, s);
 			P.last_submit_slot = s;
 			P.frames++;
 			if (P.frame_dump)
 				dump_frame();
-			if (P.in_flight > 1u)
-				P.slot ^= 1u;
+			gpu_slot_advance(&P.sr, &P.slot, P.in_flight, 1);
 			pipe_cache_maybe_persist();
 			return 0;
 		}
@@ -6826,7 +6842,7 @@ void CTIL_N(host_vkp_image_free)(uint32_t image)
 	}
 	if (P.lazy_wb.valid && P.lazy_wb.image == image)
 		materialize_lazy_writeback();
-	if (P.recording || P.submitted[0] || P.submitted[1]) {
+	if (P.recording || gpu_slot_any(P.submitted, FRAMES_IN_FLIGHT)) {
 		if (P.nretire[s] >= P.capretire[s]) {
 			uint32_t ncap = P.capretire[s] ? P.capretire[s] * 2u : 256u;
 			struct target *nr = (struct target *)realloc(P.retire[s], (size_t)ncap * sizeof *nr);
@@ -6842,8 +6858,7 @@ void CTIL_N(host_vkp_image_free)(uint32_t image)
 		}
 		if (!P.recording) {
 			device_wait_idle();
-			drain_retire(0);
-			drain_retire(1);
+			drain_all_retire();
 			rt_pool_put(&P.img[image - 1]);
 		}
 		return;
@@ -8192,41 +8207,25 @@ int32_t CTIL_N(host_vkp_read_image)(uint32_t image, uint32_t width, uint32_t hei
 	return CTIL_N(host_vkp_read_image_aspect)(image, width, height, offset, texel_bytes, 0);
 }
 
-/* wait until the GPU has run every submitted frame (the write-back buffer is then filled); the older slot first
-   (the one recorded next: the newest submission is the other), so the hashes of host_vkp_hash_later are made in
-   their frames' order */
 void CTIL_N(host_vkp_wait)(void)
 {
-	uint32_t i;
+	uint32_t s;
 	if (!P.open)
 		return;
 	async_submit_drain(&P.submit_q);
-	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
-		uint32_t s = (P.slot + i) % FRAMES_IN_FLIGHT;
-		if (P.submitted[s])
-			vkp_retire_submitted_slot(s);
-	}
+	while ((s = gpu_slot_oldest(&P.sr, P.submitted, FRAMES_IN_FLIGHT)) < FRAMES_IN_FLIGHT)
+		vkp_retire_submitted_slot(s);
 	if (!P.recording) {
-		drain_retire(0);
-		drain_retire(1);
+		drain_all_retire();
 		gpu_defer_drain_all(&P.defer_ring, vkp_defer_free_cb, NULL);
 	}
 }
 
-/* wait ONLY for the most recently submitted slot's fence (PR 7 per-slot readback wait),
-   preserving FIFO deferred-hash order if both slots carry deferred hashes */
 void CTIL_N(host_vkp_wait_last)(void)
 {
 	uint32_t s = P.last_submit_slot;
-	uint32_t other;
-	if (!P.open || s >= FRAMES_IN_FLIGHT)
+	if (!P.open || s >= FRAMES_IN_FLIGHT || !gpu_slot_any(P.submitted, FRAMES_IN_FLIGHT))
 		return;
-	if (!P.submitted[0] && !P.submitted[1])
-		return;
-	other = (P.in_flight > 1u) ? (s ^ 1u) : s;
-	if (other != s && P.submitted[other] &&
-	    ((P.hash_px[other] && P.hash_px[s]) || (P.q_mark_n > 0u && P.q_used[other] > 0u)))
-		vkp_retire_submitted_slot(other);
 	if (P.submitted[s])
 		vkp_retire_submitted_slot(s);
 	else if (P.slot_submit_seq[s] > 0)
@@ -8675,10 +8674,12 @@ uint64_t CTIL_N(host_vkp_hash_rgb)(uint32_t offset, uint32_t pixels)
    caller then hashes it now: host_vkp_read_image, host_vkp_wait, host_vkp_hash_rgb) */
 int32_t CTIL_N(host_vkp_hash_later)(uint32_t image, uint32_t width, uint32_t height)
 {
-	uint32_t s = P.slot;
+	uint32_t s = P.slot, c;
 	if (!P.open || !P.recording || P.hash_px[s] || width == 0 || height == 0 ||
 	    (uint64_t)width * height * 4 > HASH_AREA_SIZE)
 		return -1;
+	while ((c = gpu_slot_hash_conflict(P.submitted, P.hash_px, FRAMES_IN_FLIGHT, s)) < FRAMES_IN_FLIGHT)
+		vkp_retire_submitted_slot(c);
 	if (CTIL_N(host_vkp_read_image)(image, width, height, HASH_AREA(s), 4) != 0)
 		return -1;
 	P.hash_px[s] = width * height;
@@ -9990,12 +9991,12 @@ void CTIL_N(host_vkp_flush)(void)
 	P.recording = 0;
 	if (vkp_enqueue_slot(s, 0, 0) == 0) {
 		P.submitted[s] = 1;
+		gpu_slot_mark_submitted(&P.sr, s);
 		P.last_submit_slot = s;
 	} else {
 		vkp_retire_failed_enqueue(s);
 	}
-	if (P.in_flight > 1u)
-		P.slot ^= 1u;
+	gpu_slot_advance(&P.sr, &P.slot, P.in_flight, 0);
 }
 
 uint32_t CTIL_N(host_vkp_query_begin)(void)
@@ -10179,7 +10180,7 @@ void CTIL_N(host_vkp_so_buf_free)(uint64_t buf_h)
 			P.so_bufs[i].mem = VK_NULL_HANDLE;
 			P.so_bufs[i].sz = 0;
 			P.so_last_valid = 0;
-			if (P.recording || P.submitted[0] || P.submitted[1]) {
+			if (P.recording || gpu_slot_any(P.submitted, FRAMES_IN_FLIGHT)) {
 				uint64_t ticket = gpu_timeline_defer_ticket(&P.tl, P.recording);
 				if (gpu_defer_push(&P.defer_ring, ticket, VKP_DEFER_SO_BUF, 0u,
 						   (uint64_t)(uintptr_t)old_buf,
@@ -10191,8 +10192,7 @@ void CTIL_N(host_vkp_so_buf_free)(uint64_t buf_h)
 						if (P.recording)
 							CTIL_N(host_vkp_flush)();
 						device_wait_idle();
-						drain_retire(0);
-						drain_retire(1);
+						drain_all_retire();
 						gpu_defer_drain_all(&P.defer_ring, vkp_defer_free_cb, NULL);
 						vkDestroyBuffer(P.dev, old_buf, NULL);
 						vkFreeMemory(P.dev, old_mem, NULL);
@@ -10563,7 +10563,7 @@ void CTIL_N(host_vkp_pbuf_free)(uint64_t handle)
 	id = vkp_pbuf_find_id(handle);
 	if (id == 0u)
 		return;
-	epoch = (P.recording || P.submitted[0] || P.submitted[1])
+	epoch = (P.recording || gpu_slot_any(P.submitted, FRAMES_IN_FLIGHT))
 		? gpu_timeline_defer_ticket(&P.tl, P.recording)
 		: 0u;
 	if (!pbuf_pool_free(&P.pbuf_pool, id, epoch)) {

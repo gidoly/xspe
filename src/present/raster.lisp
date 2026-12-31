@@ -334,7 +334,7 @@
     (present-frame p)
     (when (or (>= (pr-upload p) (pr-upload-size p))
               (> (* 2 +raster-param-bytes+) (- (pr-upload-size p) (pr-upload p))))
-      (present-flush p)
+      (present-flush-drain p)
       (present-frame p))
     (let ((at (logand (+ (pr-upload p) (- +raster-param-bytes+ 1)) (lognot (- +raster-param-bytes+ 1)))))
       (setf (pr-upload p) (+ at +raster-param-bytes+))
@@ -367,7 +367,7 @@
         ;; the next chunk's start, or a new frame's when there is none: within the range either way
         (if (< (pr-upload-size p) (pr-upload-total p))
             (present-upload-chunk-at p (pr-upload-size p))
-            (progn (present-flush p) (present-frame p)))
+            (progn (present-flush-drain p) (present-frame p)))
         (setq at (logand (+ (pr-upload p) (- +raster-param-bytes+ 1)) (lognot (- +raster-param-bytes+ 1)))))
       (setf (pr-upload p) (if (= bytes 0) (+ at +raster-param-bytes+) (+ at 1024 bytes)))
       at)))
@@ -388,7 +388,7 @@
       (when (or (> (+ at bytes) (pr-upload-size p)) (> (+ (present-upload-local p at) bytes) range))
         (if (< (pr-upload-size p) (pr-upload-total p))
             (present-upload-chunk-at p (pr-upload-size p))
-            (progn (present-flush p) (present-frame p)))))
+            (progn (present-flush-drain p) (present-frame p)))))
     1))
 
 (defun present-raster-data-word (at)
@@ -428,7 +428,7 @@
       (when (or (> (+ at bytes) clim) (> (+ (present-upload-local p at) bytes) range))
         (if (< (pr-upload-size p) (pr-upload-limit p))
             (present-upload-chunk-at p (pr-upload-size p))
-            (progn (present-flush p) (present-frame p)))
+            (progn (present-flush-drain p) (present-frame p)))
         (setq at (logand (+ (pr-upload p) (- a 1)) (lognot (- a 1)))
               clim (if (> (pr-upload-size p) 4096) (- (pr-upload-size p) 4096) (pr-upload-size p)))
         (when (or (> (+ at bytes) clim) (> (+ (present-upload-local p at) bytes) range))
@@ -479,11 +479,11 @@
 (defun vkr-recs-sync ()
   (let ((p *present*))
     (present-frame p)
-    (unless (= *vkr-recs-epoch* (pr-uploads p))
+    (unless (= *vkr-recs-epoch* *present-vk-slot-epoch*)
       (let* ((s (if (= (pr-in-flight p) 2) (pr-slot p) 0))
              (base (* s +vkr-recs-slot+)))
         (declare (type u32 s base))
-        (setq *vkr-recs-epoch* (pr-uploads p)
+        (setq *vkr-recs-epoch* *present-vk-slot-epoch*
               *vkr-recs-a-pos* base
               *vkr-recs-a-end* (+ base +vkr-recs-a+)
               *vkr-recs-b-pos* (+ base +vkr-recs-a+)
@@ -505,8 +505,8 @@
       1 0))
 
 (defun present-raster-recs-flush ()
-  "flush the active frame to rotate to the next recs buffer slot"
-  (present-flush *present*)
+  "flush and drain the active frame to reset the recs buffer slot"
+  (present-flush-drain *present*)
   (present-frame *present*)
   (vkr-recs-sync)
   nil)
@@ -586,7 +586,7 @@
       (present-upload-room p (wrap 32 (+ bytes64 16))))
     (when (or (>= (pr-upload p) (pr-upload-size p))
               (> (+ bytes64 16) (- (pr-upload-size p) (pr-upload p))))
-      (present-flush p)
+      (present-flush-drain p)
       (present-frame p))
     (let ((at (logand (+ (pr-upload p) 15) (lognot 15))))
       (declare (type u32 at))

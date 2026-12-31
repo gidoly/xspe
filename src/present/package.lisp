@@ -242,7 +242,7 @@
     #:present-show-image
     #:present-shot
     ;; a rasterizer's primitives drawn exactly by compute shaders (raster.lisp, sx.lisp)
-    #:present-flush #:present-raster-open #:present-raster-draw #:present-raster-upload-begin
+    #:present-flush #:present-flush-drain #:present-raster-open #:present-raster-draw #:present-raster-upload-begin
     #:present-raster-upload #:present-raster-show #:present-raster-read #:*raster* #:rs-open
     #:present-raster-put16 #:present-raster-put32 #:present-raster-put64 #:present-raster-put-wmem #:present-raster-up-get64
     #:present-raster-put-words

@@ -75,10 +75,10 @@ vkp flush
 vkp frame-begin
 again: same image 1
 made 2
-vkp put-wmem 64 68719738880 16384
-vkp compute-dispatch 0 0 40 1 1
+vkp put-wmem 27968 68719738880 16384
+vkp compute-dispatch 27904 0 40 1 1
 vkp image-use 1 3
-vkp texture-copy 1 0 0 64 40 1 16448
+vkp texture-copy 1 0 0 64 40 1 44352
 vkp image-use 1 1
 written: same image 1
 made 3
