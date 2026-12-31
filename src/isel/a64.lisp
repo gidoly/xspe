@@ -180,18 +180,18 @@
             (t x)))))
 
   (defun a64-rotr-parts (hi lo)
-    "(rotr w x n) when HI is (ash (wrap w x) (- n)) and LO (ash (bit-field (wrap w x) 0 n) (- w n)), else nil"
+    "(rotr w x n) when HI is (ash (wrap w x) (- n)) and LO (wrap w (ash (wrap w x) (- w n))) (masked mod w), else nil"
     (and (consp hi) (eq (car hi) 'ash)
          (or (and (integerp (third hi)) (< (third hi) 0))
              (and (consp (third hi)) (eq (car (third hi)) '-) (= (length (third hi)) 2)))
          (consp (second hi)) (eq (car (second hi)) 'wrap) (integerp (second (second hi)))
-         (let* ((w (second (second hi))) (x (third (second hi)))
-                (n (if (integerp (third hi)) (- (third hi)) (second (third hi)))))
-           (and (consp lo) (eq (car lo) 'ash) (consp (second lo)) (eq (car (second lo)) 'bit-field)
-                (equal (a64-unwrap (second (second lo)) w) (a64-unwrap x w)) (eql (third (second lo)) 0)
-                (equal (fourth (second lo)) n)
-                (if (integerp n) (eql (third lo) (- w n)) (equal (third lo) `(- ,w ,n)))
-                `(rotr ,w ,x ,n)))))
+         (let* ((w (second (second hi))) (k (integer-length (1- w))) (x (third (second hi)))
+                (raw (if (integerp (third hi)) (- (third hi)) (second (third hi))))
+                (n (if (and (consp raw) (eq (car raw) 'wrap) (eql (second raw) k)) (third raw) raw))
+                (sh (and (consp lo) (eq (car lo) 'wrap) (eql (second lo) w)
+                         (consp (third lo)) (eq (car (third lo)) 'ash)
+                         (equal (a64-unwrap (second (third lo)) w) (a64-unwrap x w)) (third (third lo)))))
+           (and sh (if (integerp n) (eql sh (- w n)) (equal sh `(wrap ,k (- ,w ,n)))) `(rotr ,w ,x ,n)))))
 
   (defun a64-unwrap (x k)
     "X without the wraps of K bits or more around it: their value's low K bits are X's"

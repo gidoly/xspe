@@ -53,6 +53,7 @@
        (let ((hi (xreg rn ,w)) (lo (xreg rm ,w)))
          (set-x rd ,w (if (= imms 0)
                           lo
-                          (logior (ash lo (- imms)) (ash (bit-field hi 0 imms) (- ,w imms))))))))
+                          (logior (ash lo (- (logand imms ,(1- w))))
+                                  (wrap ,w (ash hi (logand (- ,w imms) ,(1- w))))))))))
 
 (defa64w extr (w) (extr-body w))

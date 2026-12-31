@@ -1,0 +1,2 @@
+extr-32 native diff (imms 0/1/7/16/31): ok
+extr-64 native diff (imms 0/1/7/16/31/32/63): ok

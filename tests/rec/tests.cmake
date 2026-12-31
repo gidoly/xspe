@@ -1046,6 +1046,17 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
     set_tests_properties(rec_a64_x86_crc32 PROPERTIES LABELS golden ${xspe_rec_props})
     set_property(GLOBAL PROPERTY xspe_input_rec_a64_x86_crc32 "${rec_a64_crc32_lisp};${CMAKE_CURRENT_LIST_DIR}/a64crc32.lisp")
     xspe_ctil_opts(TESTS rec_a64_x86_crc32 OPTS --workers ${xspe_rec_workers})
+    # A64 EXTR-32 / EXTR-64 native x86-64 lowering and differential verification across imms and edge operands
+    string(REPLACE "${CMAKE_CURRENT_LIST_DIR}/a64plans.lisp" "${CMAKE_CURRENT_LIST_DIR}/a64extrplans.lisp"
+        rec_a64_extr_lisp "${rec_a64_x86_lisp}")
+    add_test(NAME rec_a64_x86_extr
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_a64_x86_extr.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_a64_extr_lisp};${CMAKE_CURRENT_LIST_DIR}/a64extr.lisp" -DNAME=rec_a64_x86_extr
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_a64_x86_extr.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_a64_x86_extr PROPERTIES LABELS golden ${xspe_rec_props})
+    set_property(GLOBAL PROPERTY xspe_input_rec_a64_x86_extr "${rec_a64_extr_lisp};${CMAKE_CURRENT_LIST_DIR}/a64extr.lisp")
+    xspe_ctil_opts(TESTS rec_a64_x86_extr OPTS --workers ${xspe_rec_workers})
     # A64 STXR/STLXR/STXRB/STXRH native (:CAS-MEM) lowering under :a64-cas + :host-cas128
     string(REPLACE "${CMAKE_CURRENT_LIST_DIR}/a64plans.lisp" "${CMAKE_CURRENT_LIST_DIR}/a64casmemplans.lisp"
         rec_a64_casmem_lisp "${rec_a64_x86_lisp}")
