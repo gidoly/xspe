@@ -439,7 +439,7 @@
   (declare (type u8 h load width r) (type (signed-byte 32) off))
   (let ((size (rec-slot-bytes width)))
     (if (and (>= off 0) (= (logand off (- size 1)) 0) (< off (* size 4096)))
-        (a64-access size load r h (ash off (case size (1 0) (2 -1) (t -2))) :scaled)
+        (a64-access size load r h (ash off (case size (1 0) (2 -1) (4 -2) (t -3))) :scaled)
         (progn (rec-mov-imm +a64-ip0+ (wrap 64 off))
                (a64-access size load r h +a64-ip0+ :context)))))
 

@@ -363,11 +363,17 @@
            :chain ,(not (rec-i386-p)) :probe ,(rec-links-host-p)
            :link-ctx isa.a64::link-ctx))
       (let ((weak-call (and (find-package :os.horizon.kernel)
-                            (find-symbol "OS-WEAK-CALL" :os.horizon.kernel))))
-        `(define-rec-guest :a64 :isa a64 :prefix rec :decode a64-decode :fetch rec-fetch
-           :plans (rec-host-tilings 'a64 'a64) :ends-block-p a64-ends-block-p :hook-p a64-hook-p
-           :step a64-step-body :step-default rec-step :chain t :probe t
-           ,@(when weak-call `(:weak-call ,weak-call))))))
+                            (find-symbol "OS-WEAK-CALL" :os.horizon.kernel)))
+            (use-stack (and (macro-function 'define-rec-stack-subspace)
+                            (getf (core::find-mem 'isa.a64::a64 nil) :stack-subspace))))
+        `(progn
+           ,@(when use-stack
+               '((define-rec-stack-subspace rec-a64-stack-emit a64 :decode a64-decode :abi core::aapcs64)))
+           (define-rec-guest :a64 :isa a64 :prefix rec :decode a64-decode :fetch rec-fetch
+             :plans (rec-host-tilings 'a64 'a64) :ends-block-p a64-ends-block-p :hook-p a64-hook-p
+             :step a64-step-body :step-default rec-step :chain t :probe t
+             ,@(when use-stack '(:emit-stack rec-a64-stack-emit))
+             ,@(when weak-call `(:weak-call ,weak-call)))))))
 (define-a64-guest)
 
 ;;; ---- run loops ------------------------------------------------------------------------
@@ -1057,6 +1063,7 @@
                  ;; the A32 programs' blocks go by the same word; a kernel that runs none has neither of these two
                  (arm-gone (and (find-package :os.horizon.kernel) (find-symbol "OS-ARM-CODE-GONE" :os.horizon.kernel)))
                  (arm-run (and (find-package :os.horizon.kernel) (find-symbol "OS-RUN-ARM" :os.horizon.kernel)))
+                 (stack-sync (and (find-package :os.horizon.kernel) (find-symbol "OS-STACK-SYNC" :os.horizon.kernel)))
                  (ios  (and (find-package :sys.ios) (find-symbol "IOS-STEPS" :sys.ios))))
              (unless (or name ios)
                (error "the A64 recompiler runs Horizon's threads (OS-RUN of src/os/horizon/kernel/thread.lisp) or a ~
@@ -1089,6 +1096,12 @@
                           (declare (type (unsigned-byte 64) a size))
                           (unless (= *rec-enabled* 0) (rec-code-range-gone a size))
                           ,@(when arm-gone `((,arm-gone a size)))
+                          nil)))
+                  ,@(when (and stack-sync (macro-function 'define-rec-stack-subspace)
+                               (getf (core::find-mem 'isa.a64::a64 nil) :stack-subspace))
+                      `((defun ,stack-sync (cpu lo size)
+                          (declare (type a64 cpu) (type (unsigned-byte 64) lo size))
+                          (rec-stack-sync cpu lo size)
                           nil)))))))
          (define-os-run))))
 (define-a64-runtime)

@@ -72,7 +72,7 @@ if(xspe_rec_pairs)
     list(APPEND XSPE_LISP
         ${CMAKE_CURRENT_LIST_DIR}/emit${xspe_rec_family}.lisp)
     if(xspe_rec_family STREQUAL "x86" OR xspe_rec_family STREQUAL "a64" OR xspe_rec_family STREQUAL "ppc")
-        list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/vec.lisp ${CMAKE_CURRENT_LIST_DIR}/space.lisp)
+        list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/vec.lisp ${CMAKE_CURRENT_LIST_DIR}/space.lisp ${CMAKE_CURRENT_LIST_DIR}/stack.lisp)
     endif()
     list(APPEND XSPE_LISP
         ${CMAKE_CURRENT_LIST_DIR}/gen.lisp

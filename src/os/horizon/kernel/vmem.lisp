@@ -296,6 +296,29 @@
               (aref *k-weak-qm-next* slot) (logand (+ next 1) 3)))))
   nil)
 
+(defun vm-record-stack (slot stack-top)
+  "record the mapped writable VM block containing STACK-TOP - 1 for SLOT's generalized :stack subspace"
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) stack-top))
+  (let ((lo 0) (sz 0))
+    (declare (type (unsigned-byte 64) lo sz))
+    (when (> stack-top 0)
+      (let ((i (vm-index (- stack-top 1))))
+        (declare (type (unsigned-byte 32) i))
+        (when (and (< i *vm-count*)
+                   (/= (aref *vm-state* i) ms-free)
+                   (/= (aref *vm-state* i) ms-inaccessible)
+                   (= (logand (aref *vm-perm* i) perm-rw) perm-rw))
+          (let* ((a (aref *vm-addr* i))
+                 (end (vm-end i))
+                 (len (if (> end a) (- end a) 0)))
+            (declare (type (unsigned-byte 64) a end len))
+            (when (and (> len 0) (<= len #xFFFFFFFF))
+              (setq lo a sz len))))))
+    (setf (aref *k-stack-lo* slot) lo
+          (aref *k-stack-size* slot) sz
+          (aref *k-stack-vm-gen* slot) *vm-unmap-gen*))
+  nil)
+
 (defun vm-reset ()
   "the whole space one free block, the account empty"
   (setf (aref *vm-addr* 0) 0 (aref *vm-state* 0) ms-free (aref *vm-perm* 0) perm-none (aref *vm-attr* 0) 0)

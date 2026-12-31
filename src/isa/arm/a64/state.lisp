@@ -131,6 +131,9 @@
   (fpcr 0 :type (unsigned-byte 32))
   (fpsr 0 :type (unsigned-byte 32))
   (code-gone 0 :type (unsigned-byte 32))          ; 1 after an IC IVAU whose line's old code a recompiled block still holds
+  ;; per-thread :stack subspace bounds (src/rec/stack.lisp): wrap64(-stack_lo) and wrap64(-stack_size); 0/0 = disabled
+  (stack-neg-lo 0 :type (unsigned-byte 64))
+  (stack-neg-size 0 :type (unsigned-byte 64))
   ;; the recompiler's spill area (rec/vec.lisp): what an instruction's plans hold past the scratch
   ;; registers (an FP instruction's value and its FPSR flags), dead at the instruction's end; the
   ;; interpreter never reads it
@@ -203,7 +206,8 @@
       ;; a57: every access a body makes is a virtual address, translated (mmu.lisp's A64-VA-READ8 ..)
       '(defmem a64 :order :le :addr-width 64 :bus a64-va :space 64)
       (let ((fm (and (or (build-has :hle) (build-has :services)) t)))
-        `(defmem a64 :order :le :addr-width 64 :space ,(if fm 64 39) :fastmem ,fm))))
+        `(defmem a64 :order :le :addr-width 64 :space ,(if fm 64 39) :fastmem ,fm
+           :stack-subspace (stack-neg-lo stack-neg-size)))))
 (define-a64-mem)
 
 ;;; register 31 by the encoding: the zero register, or the stack pointer

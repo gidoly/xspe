@@ -105,6 +105,7 @@
 (defconstant +wait-handles-max+ 64)
 (declaim (type (simple-array a64 (256)) *k-cpu*)
          (type (simple-array (unsigned-byte 64) (256)) *k-entry* *k-arg* *k-stack* *k-tls* *k-id*)
+         (type (simple-array (unsigned-byte 64) (256)) *k-stack-lo* *k-stack-size* *k-stack-vm-gen*)
          (type (simple-array (unsigned-byte 64) (256)) *k-reply-buf* *k-reply-size* *k-wait-seq* *k-exc-ctx* *k-svc-pc*)
          (type (simple-array (unsigned-byte 64) (5376)) *k-exc-regs*)
          (type (unsigned-byte 64) *k-next-id*)
@@ -118,6 +119,9 @@
          (type (unsigned-byte 64) *k-return*) (type (unsigned-byte 32) *k-loader-handles*))
 (defparameter *k-cpu* (let ((v (make-array 256))) (dotimes (i 256 v) (setf (aref v i) (make-a64)))))
 (defparameter *k-entry* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-stack-lo* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-stack-size* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-stack-vm-gen* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *k-arg* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *k-stack* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *k-tls* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -639,7 +643,8 @@
           (aref *k-hook-weak-ok* i) 0 (aref *k-weak-yield-budget* i) 0
           (aref *k-weak-heap-lo* i) 0 (aref *k-weak-heap-hi* i) 0
           (aref *k-weak-vm-gen* i) 0 (aref *k-weak-vm-next* i) 0
-          (aref *k-weak-qm-gen* i) 0 (aref *k-weak-qm-next* i) 0))
+          (aref *k-weak-qm-gen* i) 0 (aref *k-weak-qm-next* i) 0
+          (aref *k-stack-lo* i) 0 (aref *k-stack-size* i) 0 (aref *k-stack-vm-gen* i) 0))
   (dotimes (i (* thread-max +k-weak-vm-slots+))
     (setf (aref *k-weak-vm-lo* i) 0 (aref *k-weak-vm-hi* i) 0))
   (dotimes (i (* thread-max +k-weak-qm-slots+))
@@ -696,6 +701,8 @@
         (when (= (aref *k-main* slot) 1)
           (setf (aref (a64-x cpu) 1) (if (= *k-hbl* 1) #xFFFFFFFFFFFFFFFF (aref *k-handle* slot))
                 (aref (a64-x cpu) 30) *k-return*))
+        (vm-record-stack slot (aref *k-stack* slot))
+        (os-stack-sync cpu (aref *k-stack-lo* slot) (aref *k-stack-size* slot))
         nil)))
 
 (defun os-call-p (slot)
@@ -1128,13 +1135,19 @@
           (cond ((= *k-exit* 1) sched-stop-exit)
                 ((or (= r 1) (= *k-todo* 1)) sched-stop-syscall-todo)
                 ((= r 2) sched-stop-syscall-unknown)
-                ((and (not (proc32-p)) (>= n +hook-trap+)) 0)     ; a function of the SDK, no SVC
-                (t (svc-registers-gone slot cpu n) 0))))))
+                ((and (not (proc32-p)) (>= n +hook-trap+))
+                 (when (/= (aref *k-stack-vm-gen* slot) (vm-unmap-gen))
+                   (vm-record-stack slot (aref *k-stack* slot)))
+                 0)     ; a function of the SDK, no SVC
+                (t (svc-registers-gone slot cpu n)
+                   (when (and (not (proc32-p)) (/= (aref *k-stack-vm-gen* slot) (vm-unmap-gen)))
+                     (vm-record-stack slot (aref *k-stack* slot)))
+                   0))))))
 
 ;; A thread's A64 code: until an exception, a jump to 0 or MAX instructions -> how many ran. The
 ;; interpreter runs them; the recompiler (src/rec/a64x86.lisp, loaded after this) redefines it to run
 ;; blocks of recompiled code, with the same contract.
-(declaim (notinline os-run os-run-host))
+(declaim (notinline os-run os-run-host os-stack-sync))
 (defun os-run (cpu max)
   (declare (type a64 cpu) (type (unsigned-byte 32) max))
   (a64-run cpu 0 max))
@@ -1147,6 +1160,31 @@
 ;; the run summary's lines of that second recompiler: none here
 (declaim (notinline os-arm-say-summary))
 (defun os-arm-say-summary ()
+  nil)
+
+(defun os-stack-sync (cpu lo size)
+  "sync per-thread :stack subspace [LO, LO + SIZE) into CPU (redefined by src/rec/a64.lisp to also sync TLS)"
+  (declare (type a64 cpu) (type (unsigned-byte 64) lo size))
+  (if (and (> size 0) (<= size #xFFFFFFFF) (<= lo (- #xFFFFFFFFFFFFFFFF (- size 1))))
+      (setf (a64-stack-neg-lo cpu) (wrap 64 (- lo))
+            (a64-stack-neg-size cpu) (wrap 64 (- size)))
+      (setf (a64-stack-neg-lo cpu) 0
+            (a64-stack-neg-size cpu) 0))
+  nil)
+
+(defun k-sync-thread-stack (slot cpu locked)
+  "ensure CPU and TLS :stack subspace bounds match SLOT's current mapped stack VMA;
+   when LOCKED is non-zero, refreshes stale VMA bounds after memory unmap/remap SVCs"
+  (declare (type (unsigned-byte 32) slot) (type a64 cpu) (type (unsigned-byte 8) locked))
+  (let ((gen (vm-unmap-gen)))
+    (declare (type (unsigned-byte 64) gen))
+    (if (= (aref *k-stack-vm-gen* slot) gen)
+        (os-stack-sync cpu (aref *k-stack-lo* slot) (aref *k-stack-size* slot))
+        (if (/= locked 0)
+            (progn
+              (vm-record-stack slot (aref *k-stack* slot))
+              (os-stack-sync cpu (aref *k-stack-lo* slot) (aref *k-stack-size* slot)))
+            (os-stack-sync cpu 0 0))))
   nil)
 
 ;; The code at [A, A + SIZE) is gone (ldr:ro's unload of an NRO, src/os/horizon/service/ldr.lisp; a view of code
@@ -1250,14 +1288,16 @@
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) max))
   (if (proc32-p)
       (k-arm-step slot max)
-      (let* ((cpu (aref *k-cpu* slot)) (n (os-run cpu (min max #xFFFFFFFF))))
+      (let ((cpu (aref *k-cpu* slot)))
+        (k-sync-thread-stack slot cpu 1)
+        (let ((n (os-run cpu (min max #xFFFFFFFF))))
         ;; a jump to 0 (a thread that returned from its entry) stops a64-run at once
         (when (and (= n 0) (= (a64-exc cpu) 0))
           (setf (a64-exc cpu) +exc-illegal+))
         (let ((e (a64-exc cpu)))
           (when (horizon-guest-fault-p e)
             (horizon-deliver-exception slot cpu)))
-        n)))
+        n))))
 
 (defun os-step-host (slot max)
   "run A64 or A32 code of SLOT in host mode up to an exception or MAX instructions -> how many.
@@ -1270,6 +1310,7 @@
       (let ((cpu (aref *k-cpu* slot))
             (total 0))
         (declare (type a64 cpu) (type (unsigned-byte 64) total))
+        (k-sync-thread-stack slot cpu 0)
         (loop
           (when (>= total max) (return total))
           (setf (aref *k-weak-declined* slot) 0)

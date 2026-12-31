@@ -968,7 +968,7 @@
   (defun rec-guest-translator (table chain prefix begin translate lookup fetch hook native ends step-address ib
                                &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom
                                  probe keyed step-pos (link-ctx -1) emit-mem no-probe-in prelink-attach trace-info
-                                 mode mode-past flag-track heat)
+                                 mode mode-past flag-track heat emit-stack stack-after-native)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
      INST its instance, MEM its memory, PC an address in it, wrapping); with
@@ -1015,7 +1015,17 @@
            (fl-words (and flag-track (fourth flag-track)))
            (fl-pcs (and flag-track (fifth flag-track)))
            (fl-skip (and flag-track (sixth flag-track)))
-           (flush-tcold (intern (format nil "~A-FLUSH-TCOLD" (symbol-name prefix)) :rec)))
+           (flush-tcold (intern (format nil "~A-FLUSH-TCOLD" (symbol-name prefix)) :rec))
+           (try-nat (lambda (pc-arg idx-arg insn-arg step-arg emit-p)
+                      (let ((nform `(,native ,insn-arg ,emit-p))
+                            (sform (and emit-stack `(,emit-stack ,pc-arg ,idx-arg ,insn-arg ,step-arg ,emit-p)))
+                            (mform (and emit-mem `(,emit-mem ,pc-arg ,idx-arg ,insn-arg ,step-arg ,emit-p))))
+                        (cond ((and sform mform)
+                               (if stack-after-native `(or ,nform ,sform ,mform) `(or ,sform ,nform ,mform)))
+                              (sform
+                               (if stack-after-native `(or ,nform ,sform) `(or ,sform ,nform)))
+                              (mform `(or ,nform ,mform))
+                              (t nform))))))
       `(,@(when dv-exit
             `((defun ,dv-exit (target n cell)
                 "the guarded call's direct exit, before the block's plain one (the section's header): the aliases
@@ -1102,9 +1112,7 @@
                               ,@(when dv
                                   `((setq dvk (,(second dv) insn *rec-insn-pc*) dvt (if (= dvk 0) 0 ,(third dv)))))
                               (setq end (,ends insn)))
-                           `(let ((nat-ok ,(if emit-mem
-                                               `(or (,native insn nil) (,emit-mem *rec-insn-pc* n insn 0 nil))
-                                               `(,native insn nil))))
+                           `(let ((nat-ok ,(funcall try-nat '*rec-insn-pc* 'n 'insn 0 nil)))
                               (unless nat-ok
                                 (rec-note-feat +rec-feat-fallback+))
                               ,@(when dv
@@ -1163,9 +1171,7 @@
                                                              (let* ((kpc (wrap 64 (+ tgt (* (the u64 c) ,ib))))
                                                                     (kw ,(funcall word 'kpc)))
                                                                (setq *rec-insn-pc* kpc)
-                                                               (unless (and ,(if emit-mem
-                                                                                 `(or (,native kw nil) (,emit-mem kpc (+ n c) kw 0 nil))
-                                                                                 `(,native kw nil))
+                                                               (unless (and ,(funcall try-nat 'kpc '(+ n c) 'kw 0 nil)
                                                                             (= (aref *rec-uses* ,tr-link) l0))
                                                                  (setq cok 0) (return))))
                                                            (if (= cok 1)
@@ -1247,9 +1253,7 @@
                                             ,@(when stop-p `((,stop-p apc))))
                                     (setq ok 0) (return))
                                   (setq *rec-insn-pc* apc *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
-                                  (unless ,(if emit-mem
-                                               `(or (,native ainsn nil) (,emit-mem apc idx ainsn 0 nil))
-                                               `(,native ainsn nil))
+                                  (unless ,(funcall try-nat 'apc 'idx 'ainsn 0 nil)
                                     (setq ok 0) (return))
                                   (when (,ends ainsn)
                                     ,(if tr-fn
@@ -1278,9 +1282,7 @@
                                               ,@(when stop-p `((,stop-p epc))))
                                       (setq ok 0) (return))
                                     (setq *rec-insn-pc* epc)
-                                    (unless ,(if emit-mem
-                                                 `(or (,native einsn nil) (,emit-mem epc idx einsn 0 nil))
-                                                 `(,native einsn nil))
+                                    (unless ,(funcall try-nat 'epc 'idx 'einsn 0 nil)
                                       (setq ok 0) (return)))))
                               ;; Probe Join [n + sk + el .. n + sk + el + jm - 1]: 1..8 pure-native insns, no hooks
                               (when (= ok 1)
@@ -1293,9 +1295,7 @@
                                               ,@(when stop-p `((,stop-p jpc))))
                                       (return))
                                     (setq *rec-insn-pc* jpc)
-                                    (unless ,(if emit-mem
-                                                 `(or (,native jinsn nil) (,emit-mem jpc idx jinsn 0 nil))
-                                                 `(,native jinsn nil))
+                                    (unless ,(funcall try-nat 'jpc 'idx 'jinsn 0 nil)
                                       (setq ok 0) (return))
                                     (setq jend (,ends jinsn)
                                           jm (+ jm 1)))))
@@ -1402,9 +1402,7 @@
                         (if (and (not (and (= *rec-aot* 1) (rec-aot-own-p insn)))
                                  ,(if p-guarded
                                       `(,p-guarded at insn t)
-                                      (if emit-mem
-                                          `(or (,native insn t) (,emit-mem at i insn (,step-address insn) t))
-                                          `(,native insn t))))
+                                      (funcall try-nat 'at 'i 'insn `(,step-address insn) t)))
                             (progn
                               ,(if local
                                    '(setq mask (logior mask (ash 1 i)))
@@ -1458,9 +1456,7 @@
                             (rec-fm-mark i *rec-pos* at)
                             (if (and (> reg-else 0) (= (+ i 1) arm-end))
                                 (setq bnat (+ bnat 1) mask (logior mask (ash 1 i)))
-                                (if ,(if emit-mem
-                                         `(or (,native insn t) (,emit-mem at ft-i insn (,step-address insn) t))
-                                         `(,native insn t))
+                                (if ,(funcall try-nat 'at 'ft-i 'insn `(,step-address insn) t)
                                     (setq bnat (+ bnat 1) mask (logior mask (ash 1 i)))
                                     (progn (rec-emit-fallback at ft-i insn (,step-address insn))
                                            (setq bfall (+ bfall 1))))))
@@ -1472,9 +1468,7 @@
                             (setq *rec-insn-pc* at *rec-insn-index* ft-i *rec-insn-word* insn
                                   *rec-native-before* (logcount mask))
                             (rec-fm-mark i *rec-pos* at)
-                            (if ,(if emit-mem
-                                     `(or (,native insn t) (,emit-mem at ft-i insn (,step-address insn) t))
-                                     `(,native insn t))
+                            (if ,(funcall try-nat 'at 'ft-i 'insn `(,step-address insn) t)
                                 (setq bnat (+ bnat 1) mask (logior mask (ash 1 i)))
                                 (progn (rec-emit-fallback at ft-i insn (,step-address insn))
                                        (setq bfall (+ bfall 1)))))
@@ -1564,9 +1558,7 @@
                                         (rec-begin-insn)
                                         (setq *rec-insn-pc* at *rec-insn-index* tj *rec-insn-word* insn
                                               *rec-native-before* tj)
-                                        (if ,(if emit-mem
-                                                 `(or (,native insn t) (,emit-mem at tj insn (,step-address insn) t))
-                                                 `(,native insn t))
+                                        (if ,(funcall try-nat 'at 'tj 'insn `(,step-address insn) t)
                                             nil
                                             (rec-emit-fallback at tj insn (,step-address insn))))
                                       (setq j (+ j 1)))
@@ -1814,7 +1806,7 @@
 
 (defmacro define-rec-guest (guest &key isa prefix decode fetch plans ends-block-p hook-p step step-default
                                        (table :address) chain chain-guard no-chain-p call-hook call-hook-if stop-p asm
-                                       probe keyed step-pos link-ctx emit-mem no-probe-in-p prelink-attach mode
+                                       probe keyed step-pos link-ctx emit-mem emit-stack no-probe-in-p prelink-attach mode
                                        weak-call)
   "GUEST's interface for the recompiler (the file's header). In a build with the explore switch, the guest of
    block.lisp's table gets the explorer's translator and tables too (explore.lisp): ASM, a form evaluated at
@@ -2032,7 +2024,8 @@
                                  emit-mem no-probe-in-p prelink-attach
                                  (and tr-cases (list tr-kind tr-link wt)) mode-check
                                  (and mode-check (> (or (getf (find-control state) :addr-width) 32) 32))
-                                 flag-track heat)
+                                 flag-track heat emit-stack
+                                 (and emit-stack (getf (core::find-mem state nil) :fastmem) t))
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))

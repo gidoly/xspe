@@ -445,7 +445,7 @@
 
 (defun rec-emit-stack-access (h load width r off)
   (declare (type u8 h load width r) (type (signed-byte 32) off))
-  (rec-x86-at (rec-x86-mem-form load (if (or (= width 8) (= width 16)) width 32)) r h off 0))
+  (rec-x86-at (rec-x86-mem-form load width) r h off 0))
 
 (defun rec-mov-u32 (dst src)
   "32-bit zero-extending register move DST = (u32)SRC"

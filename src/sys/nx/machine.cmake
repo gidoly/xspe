@@ -121,6 +121,9 @@ else()
     # the least address space a program's regions fit in, in bits (cmake/guestspace.cmake; params.lisp holds it to the
     # regions). An lle build has none: its wide space is the board's physical memory
     set(XSPE_MACHINE_SPACE_LEAST 37)
+    # generalized :stack subspace RAM declaration (docs/relaxations.md, src/rec/stack.lisp): Horizon's 2 GiB stack
+    # region (+stack-region-base+ + +stack-region-size+); enabled in HLE by XSPE_DIRECT_STACK, cleared in MLE
+    set(XSPE_MACHINE_STACK_RAM 0x1300000000+0x80000000)
 endif()
 # the binary only: the entry
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)

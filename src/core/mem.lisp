@@ -594,7 +594,7 @@
                                              :outside-miss (bus-default-form default g n write-p gv))
                         (bus-window-dispatch devices g call flat :addr-mask mask)))))))))
 
-(defmacro defmem (state &key (order :be) (addr-width 32) bus space slot instances write-hook write-filter host-map fastmem)
+(defmacro defmem (state &key (order :be) (addr-width 32) bus space slot instances write-hook write-filter host-map fastmem stack-subspace)
   "declare the memory of the ISA of state type STATE: its byte ORDER (a
    keyword or a model form), ADDR-WIDTH, and optionally a machine's BUS,
    or a secondary SPACE of 2^BITS bytes (global wide space, or per-state
@@ -602,7 +602,9 @@
    WRITE-HOOK called on writes), and a machine's HOST-MAP (a macro: guest
    address -> 32-bit host offset) for a build whose host map is not :flat.
    FASTMEM: omit per-access software address masking on a global wide space,
-   relying on host fault recovery (VEH/SIGSEGV) for out-of-range accesses."
+   relying on host fault recovery (VEH/SIGSEGV) for out-of-range accesses.
+   STACK-SUBSPACE: optional (NEG-LO-SLOT NEG-SIZE-SLOT) state slots for
+   generalized per-thread :stack subspace bounds checks (src/rec/stack.lisp)."
   (let* ((hook (when space
                  (or write-hook
                      (intern (format nil "~A-MEM-WROTE" (symbol-name state)) (symbol-package state)))))
@@ -612,7 +614,7 @@
          (setf (gethash ',state *mems*)
                (list :order ',order :addr-width ',addr-width :bus ',bus :space ,space :slot ',slot
                      :instances ,instances :write-hook ',hook :write-hook-explicit ,(and write-hook t)
-                     :write-filter ',write-filter :fastmem ,fastmem
+                     :write-filter ',write-filter :fastmem ,fastmem :stack-subspace ',stack-subspace
                      ;; a machine's DEFMEM-HOST-MAP may come first
                      :host-map (or ',host-map (getf (gethash ',state *mems*) :host-map))
                      ;; and a machine's DEFBUSMAP (src/core/bus.lisp)
