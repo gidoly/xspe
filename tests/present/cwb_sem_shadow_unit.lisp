@@ -8,6 +8,12 @@
 (in-package :dev.gpu.nvgpu)
 
 (defvar *csu-fail* 0)
+(defvar *csu-flush-calls* 0)
+(defvar *csu-last-caller* 0)
+(defvar *csu-rel-calls* 0)
+(defvar *csu-events* nil)
+(defvar *csu-try-ret* 1)
+(defvar *csu-w32-hits* 0)
 
 (defun csu-check (name ok)
   (unless ok
@@ -92,6 +98,129 @@
   (csu-check "shadow-before-reset" (mx-sem-shadow-met-p #x500000 123 0))
   (maxwell-reset)
   (csu-check "inval-maxwell-reset" (not (mx-sem-shadow-met-p #x500000 123 0)))
+
+  ;; 3. mx-wrote-reconcile-comp-wb (shared VK + DX12 mx-wrote CWB prune path):
+  ;;    full-cover prune -> zero flush + shadow invalidation + gpuown release;
+  ;;    mixed full-cover + partial overlap -> shadow invalidated, no premature gpuown release, partial flush runs.
+  (let ((orig-rel-pruned (symbol-function 'mx-gpuown-cwb-release-pruned-range)))
+    (unwind-protect
+        (progn
+          (setq *csu-flush-calls* 0
+                *csu-last-caller* 0
+                *csu-rel-calls* 0)
+          (setf (symbol-function 'mx-gpuown-cwb-release-pruned-range)
+                (lambda (gva bytes)
+                  (declare (ignore gva bytes))
+                  (setq *csu-rel-calls* (+ *csu-rel-calls* 1))
+                  nil))
+          ;; 3A: Full-cover overwrite -> pruned, zero flush, shadow invalidated, gpuown release called.
+          (gmmu-map #x400000 #x200000 #x10000 0)
+          (present:gfx-win-wb-reset)
+          (present:gfx-win-wb-record #x400000 64 0)
+          (mx-sem-shadow-record #x400000 55 4)
+          (mx-wrote-reconcile-comp-wb #x400000 64
+            (setq *csu-flush-calls* (+ *csu-flush-calls* 1) *csu-last-caller* 13))
+          (csu-check "mx-wrote-full-cover-pruned" (= (present:gfx-win-wb-count) 0))
+          (csu-check "mx-wrote-full-cover-zero-flush" (= *csu-flush-calls* 0))
+          (csu-check "mx-wrote-full-cover-shadow-inval" (not (mx-sem-shadow-met-p #x400000 55 0)))
+          (csu-check "mx-wrote-full-cover-gpuown-rel" (= *csu-rel-calls* 1))
+          ;; 3B: Full cover of window 0 + partial overlap of window 1 -> window 0 pruned, shadow invalidated,
+          ;;     gpuown release NOT called (partial overlap remains), flush called with caller 13.
+          (present:gfx-win-wb-reset)
+          (present:gfx-win-wb-record #x400000 64 0)
+          (present:gfx-win-wb-record #x400020 128 64)
+          (mx-sem-shadow-record #x400000 66 4)
+          (setq *csu-flush-calls* 0 *csu-last-caller* 0 *csu-rel-calls* 0)
+          (mx-wrote-reconcile-comp-wb #x400000 64
+            (setq *csu-flush-calls* (+ *csu-flush-calls* 1) *csu-last-caller* 13))
+          (csu-check "mx-wrote-mixed-pruned-one" (= (present:gfx-win-wb-count) 1))
+          (csu-check "mx-wrote-mixed-shadow-inval" (not (mx-sem-shadow-met-p #x400000 66 0)))
+          (csu-check "mx-wrote-mixed-no-premature-rel" (= *csu-rel-calls* 0))
+          (csu-check "mx-wrote-mixed-partial-flush" (= *csu-flush-calls* 1))
+          (csu-check "mx-wrote-mixed-caller-13" (= *csu-last-caller* 13))
+          (present:gfx-win-wb-reset))
+      (setf (symbol-function 'mx-gpuown-cwb-release-pruned-range) orig-rel-pruned)))
+
+  ;; 4. Async semaphore release ordering: zpass-flush + i2m-flush-all BEFORE mx-try-gpu-semaphore,
+  ;;    zero mx-flush-targets on GPU hit, and mx-flush-targets + CPU write on fallback.
+  (let ((orig-zpass (symbol-function 'mx-zpass-flush))
+        (orig-i2m (symbol-function 'mx-i2m-flush-all))
+        (orig-try (symbol-function 'mx-try-gpu-semaphore))
+        (orig-ft (symbol-function 'mx-flush-targets))
+        (orig-bsw (symbol-function 'mx-before-sem-write))
+        (orig-w32 (symbol-function 'mx-write32)))
+    (unwind-protect
+        (progn
+          (setf (symbol-function 'mx-zpass-flush)
+                (lambda () (push :zpass *csu-events*) nil))
+          (setf (symbol-function 'mx-i2m-flush-all)
+                (lambda () (push :i2m *csu-events*) nil))
+          (setf (symbol-function 'mx-try-gpu-semaphore)
+                (lambda (a lo hi four)
+                  (declare (ignore a lo hi four))
+                  (push :try-sem *csu-events*)
+                  *csu-try-ret*))
+          (setf (symbol-function 'mx-flush-targets)
+                (lambda () (push :flush-targets *csu-events*) nil))
+          (setf (symbol-function 'mx-before-sem-write)
+                (lambda (gva bytes) (declare (ignore gva bytes)) (push :before-sem-write *csu-events*) nil))
+          (setf (symbol-function 'mx-write32)
+                (lambda (a v) (declare (ignore a v)) (setq *csu-w32-hits* (+ *csu-w32-hits* 1)) nil))
+          ;; 4A: mx-report-semaphore RELEASE (GPU hit -> no flush-targets, zpass+i2m before try-sem)
+          (setq *csu-events* nil *csu-try-ret* 1 *csu-w32-hits* 0)
+          (mx-report-semaphore 0 0 #x400000 42 (ash 1 28))
+          (csu-check "report-rel-gpu-order" (equal (nreverse *csu-events*) '(:zpass :i2m :try-sem)))
+          (csu-check "report-rel-gpu-no-w32" (= *csu-w32-hits* 0))
+          ;; 4B: mx-report-semaphore RELEASE (fallback -> flush-targets after try-sem + CPU write)
+          (setq *csu-events* nil *csu-try-ret* 0 *csu-w32-hits* 0)
+          (mx-report-semaphore 0 0 #x400000 42 (ash 1 28))
+          (csu-check "report-rel-fb-order" (equal (nreverse *csu-events*) '(:zpass :i2m :try-sem :flush-targets :before-sem-write)))
+          (csu-check "report-rel-fb-w32" (= *csu-w32-hits* 1))
+          ;; 4C: mx-dma-release (GPU hit -> no flush-targets, zpass+i2m before try-sem)
+          (setf (reg-dma 0 set-semaphore-a) 0
+                (reg-dma 0 set-semaphore-b) #x400000
+                (reg-dma 0 set-semaphore-payload) 77)
+          (setq *csu-events* nil *csu-try-ret* 1 *csu-w32-hits* 0)
+          (mx-dma-release 0 (mxv :dma launch-dma semaphore-type release-one-word-semaphore))
+          (csu-check "dma-rel-gpu-order" (equal (nreverse *csu-events*) '(:zpass :i2m :try-sem)))
+          (csu-check "dma-rel-gpu-no-w32" (= *csu-w32-hits* 0))
+          ;; 4D: puller mx-semaphore RELEASE (GPU hit -> no flush-targets, zpass+i2m before try-sem)
+          (setf (mx-puller 0 +p-semaphore-a+) 0
+                (mx-puller 0 +p-semaphore-b+) #x400000
+                (mx-puller 0 +p-semaphore-c+) 88)
+          (setq *csu-events* nil *csu-try-ret* 1 *csu-w32-hits* 0)
+          (mx-semaphore 0 (logior 2 (ash 1 24)) 0)
+          (csu-check "puller-rel-gpu-order" (equal (nreverse *csu-events*) '(:zpass :i2m :try-sem)))
+          (csu-check "puller-rel-gpu-no-w32" (= *csu-w32-hits* 0))
+          ;; 4E: puller mx-semaphore RELEASE (fallback -> flush-targets + before-sem-write + CPU write)
+          (setq *csu-events* nil *csu-try-ret* 0 *csu-w32-hits* 0)
+          (mx-semaphore 0 (logior 2 (ash 1 24)) 0)
+          (csu-check "puller-rel-fb-order" (equal (nreverse *csu-events*) '(:zpass :i2m :try-sem :flush-targets :before-sem-write)))
+          (csu-check "puller-rel-fb-w32" (= *csu-w32-hits* 1))
+          ;; 4F: mx-i2m-release-sem (GPU hit -> no flush-targets, zpass+i2m before try-sem)
+          (setf (aref *mx-i2m-sem-act* 0) 1
+                (aref *mx-i2m-sem-addr* 0) #x400000
+                (aref *mx-i2m-sem-val* 0) 99
+                (aref *mx-i2m-sem-one* 0) 1)
+          (setq *csu-events* nil *csu-try-ret* 1 *csu-w32-hits* 0)
+          (mx-i2m-release-sem 0)
+          (csu-check "i2m-rel-gpu-order" (equal (nreverse *csu-events*) '(:zpass :i2m :try-sem)))
+          (csu-check "i2m-rel-gpu-no-w32" (= *csu-w32-hits* 0))
+          ;; 4G: mx-i2m-release-sem (fallback -> flush-targets + before-sem-write + CPU write)
+          (setf (aref *mx-i2m-sem-act* 0) 1
+                (aref *mx-i2m-sem-addr* 0) #x400000
+                (aref *mx-i2m-sem-val* 0) 99
+                (aref *mx-i2m-sem-one* 0) 1)
+          (setq *csu-events* nil *csu-try-ret* 0 *csu-w32-hits* 0)
+          (mx-i2m-release-sem 0)
+          (csu-check "i2m-rel-fb-order" (equal (nreverse *csu-events*) '(:zpass :i2m :try-sem :flush-targets :before-sem-write)))
+          (csu-check "i2m-rel-fb-w32" (= *csu-w32-hits* 1)))
+      (setf (symbol-function 'mx-zpass-flush) orig-zpass
+            (symbol-function 'mx-i2m-flush-all) orig-i2m
+            (symbol-function 'mx-try-gpu-semaphore) orig-try
+            (symbol-function 'mx-flush-targets) orig-ft
+            (symbol-function 'mx-before-sem-write) orig-bsw
+            (symbol-function 'mx-write32) orig-w32)))
 
   (format t "PASS: present_cwb_sem_shadow_unit fails=~D~%" *csu-fail*)
   (assert (= *csu-fail* 0)))

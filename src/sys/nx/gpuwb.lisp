@@ -1440,6 +1440,26 @@ clear is scissored/masked/partial."
                          ,flush-range-form)))))))))
        nil)))
 
+(defmacro mx-wrote-reconcile-comp-wb (gva bytes flush-form)
+  "Prune pending gfx-win-wb windows completely covered by an overwrite of [GVA, GVA + BYTES)
+   (invalidating semaphore shadow entries and releasing gpuown CWB guards only when no overlap remains),
+   then execute FLUSH-FORM only if any partial overlap still remains."
+  (let ((g (gensym "GVA"))
+        (b (gensym "BYTES"))
+        (pruned (gensym "PRUNED")))
+    `(let ((,g ,gva) (,b ,bytes))
+       (declare (type (unsigned-byte 64) ,g ,b))
+       (when (and (> ,b 0) (= (present:gfx-win-wb-overlaps-p ,g ,b) 1))
+         (let ((,pruned (present:gfx-win-wb-prune-covered ,g (the (unsigned-byte 32) (min ,b #xFFFFFFFF)))))
+           (declare (type (unsigned-byte 32) ,pruned))
+           (when (> ,pruned 0)
+             (dev.gpu.nvgpu::mx-sem-shadow-invalidate-range ,g ,b)
+             (when (= (present:gfx-win-wb-overlaps-p ,g ,b) 0)
+               (dev.gpu.nvgpu::mx-gpuown-cwb-release-pruned-range ,g ,b)))
+           (when (/= (present:gfx-win-wb-overlaps-p ,g ,b) 0)
+             ,flush-form)))
+       nil)))
+
 (defun mx-gpuown-land-record-win (wgva wspan)
   "Deduplicated append of parent CWB window [WGVA, WGVA + WSPAN) into *MX-GPUOWN-LAND-WIN-*."
   (declare (type (unsigned-byte 64) wgva wspan))

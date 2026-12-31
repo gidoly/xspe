@@ -1624,10 +1624,10 @@
                           (> (+ (the u64 local) (the u64 sz)) (the u64 chunk)))
                   (return-from present-vk-wb-windows-fit-p 0)))))))))
 
-(defun present-vk-flush-win-wb (p)
+(defun present-vk-flush-win-wb (p &optional (caller +pconc-wait-site-comp-wb+))
   "Read back all pending GPU-resident Vulkan compute writeback windows into P.wb_buf (dense span or tightly packed
    per-window copies) -> base offset (0 or lo) or #xFFFFFFFF."
-  (declare (type present p))
+  (declare (type present p) (type u32 caller))
   (let ((n (gfx-win-wb-count)))
     (declare (type u32 n))
     (when (= n 0)
@@ -1671,7 +1671,7 @@
                 (setq ok 1 ret 0))))
           (when (= ok 1)
             (present-flush p)
-            (maybe-prof-wait +pconc-wait-site-comp-wb+ (host-vkp-wait-last))
+            (maybe-prof-wait caller (host-vkp-wait-last))
             (setq *present-wait-gen* (wrap 64 (+ *present-wait-gen* 1)))
             (setq *present-vk-ssbo-ptr* 0))
           (setq *present-vk-flushing-wb* 0)
@@ -1742,27 +1742,27 @@
             (setq *present-vk-flushing-wb* 0))
           (if (= ok 1) (values ret tail) (values #xFFFFFFFF 0)))))))
 
-(defun present-vk-flush-win-wb-marked (p)
+(defun present-vk-flush-win-wb-marked (p &optional (caller +pconc-wait-site-comp-wb-sel+))
   "Selectively read back the windows currently marked in *GFX-WIN-SEL-MARK* (plus their downward-in-age
    transitive overlap closure) into P.wb_buf -> base offset (0 or lo) or #xFFFFFFFF."
-  (declare (type present p))
+  (declare (type present p) (type u32 caller))
   (multiple-value-bind (ret tail) (present-vk-enqueue-win-wb-marked p)
     (declare (type u32 ret tail) (ignore tail))
     (unless (= ret #xFFFFFFFF)
       (present-flush p)
-      (maybe-prof-wait +pconc-wait-site-comp-wb-sel+ (host-vkp-wait-last))
+      (maybe-prof-wait caller (host-vkp-wait-last))
       (setq *present-wait-gen* (wrap 64 (+ *present-wait-gen* 1)))
       (setq *present-vk-flushing-wb* 0))
     ret))
 
-(defun present-vk-flush-win-wb-range (p addr bytes)
+(defun present-vk-flush-win-wb-range (p addr bytes &optional (caller +pconc-wait-site-comp-wb-sel+))
   "Selectively read back only pending GPU-resident Vulkan compute writeback windows overlapping [ADDR, ADDR + BYTES)
    into P.wb_buf (dense span or tightly packed per-window copies) -> base offset (0 or lo) or #xFFFFFFFF."
-  (declare (type present p) (type u64 addr bytes))
+  (declare (type present p) (type u64 addr bytes) (type u32 caller))
   (when (or (= (gfx-win-wb-count) 0) (= bytes 0)
             (= (gfx-win-wb-mark-range addr bytes) 0))
     (return-from present-vk-flush-win-wb-range #xFFFFFFFF))
-  (present-vk-flush-win-wb-marked p))
+  (present-vk-flush-win-wb-marked p caller))
 
 (defun present-compute-dispatch (p cs-handle gx gy gz cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex
                                  &optional (win-written 0) (sto-mask 0) (sto-written 0))

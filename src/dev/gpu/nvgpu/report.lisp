@@ -49,16 +49,7 @@
 
 (declaim (notinline mx-query-zpass-p mx-query-zpass mx-query-zpass-clear
                     mx-query-zpass-mark mx-query-zpass-resolve
-                    mx-query-zpass-mark-read mx-query-zpass-marks-reset
-                    mx-try-gpu-semaphore))
-(declaim (type (unsigned-byte 64) *mx-sem-gpu-writes*))
-(defparameter *mx-sem-gpu-writes* 0)
-
-(defun mx-try-gpu-semaphore (a lo hi four-words)
-  "Host-presenter override hook for async GPU completion semaphore & timestamp release -> 1 on GPU, 0 on CPU fallback."
-  (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) lo hi four-words)
-           (ignore a lo hi four-words))
-  0)
+                    mx-query-zpass-mark-read mx-query-zpass-marks-reset))
 
 (defun mx-query-zpass-p ()
   "1 when a GPU presenter backs ZPASS_PIXEL_CNT occlusion queries; redefined by src/sys/nx/gpudraw.lisp"

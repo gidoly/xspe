@@ -158,14 +158,14 @@
 (defparameter *mx-vk-flushing-comp-wb* 0)
 
 ;; the upload space at AT := BYTES from GPU address GVA, coalesced across contiguous pages (zeroed where unmapped)
-(defun mx-vk-flush-comp-wb (p)
+(defun mx-vk-flush-comp-wb (p &optional (caller present:+pconc-wait-site-comp-wb+))
   "Flush pending GPU-resident Vulkan compute storage windows back to guest WMEM in one coalesced/packed readback
    (falling back to per-window readback if the batch read fails)."
-  (declare (type present:present p))
+  (declare (type present:present p) (type (unsigned-byte 32) caller))
   (let ((n (present:gfx-win-wb-count)))
     (declare (type (unsigned-byte 32) n))
     (when (and p (/= (present:pr-open p) 0) (> n 0))
-      (let ((lo (present:present-vk-flush-win-wb p)))
+      (let ((lo (present:present-vk-flush-win-wb p caller)))
         (declare (type (unsigned-byte 32) lo))
         (present:gfx-win-wb-reset)
         (mx-gpuown-cwb-release-all)
@@ -211,12 +211,12 @@
               (setq *mx-vk-flushing-comp-wb* 0))))))
   nil)
 
-(defun mx-vk-flush-comp-wb-range (p addr bytes)
+(defun mx-vk-flush-comp-wb-range (p addr bytes &optional (caller present:+pconc-wait-site-comp-wb-sel+))
   "Selectively flush only pending GPU-resident Vulkan compute storage windows overlapping [ADDR, ADDR + BYTES)
    back to guest WMEM, leaving all non-overlapping windows GPU-resident in the upload ring."
-  (declare (type present:present p) (type (unsigned-byte 64) addr bytes))
+  (declare (type present:present p) (type (unsigned-byte 64) addr bytes) (type (unsigned-byte 32) caller))
   (when (and p (/= (present:pr-open p) 0) (> bytes 0) (> (present:gfx-win-wb-count) 0))
-    (let ((lo (present:present-vk-flush-win-wb-range p addr bytes)))
+    (let ((lo (present:present-vk-flush-win-wb-range p addr bytes caller)))
       (declare (type (unsigned-byte 32) lo))
       (if (/= lo #xFFFFFFFF)
           (let ((cnt (present:gfx-win-wb-extract-range addr bytes)))
@@ -240,13 +240,13 @@
                 (present:present-cbuf-invalidate-range gva sz)
                 (mx-wrote gva sz)))
             (setq *mx-vk-flushing-comp-wb* 0))
-          (mx-vk-flush-comp-wb p))))
+          (mx-vk-flush-comp-wb p caller))))
   nil)
 
-(defun mx-vk-flush-comp-wb-non-resident (p)
+(defun mx-vk-flush-comp-wb-non-resident (p &optional (caller present:+pconc-wait-site-comp-wb-sel+))
   "Selectively flush only non-GPU-resident pending Vulkan compute writeback windows (plus any older overlapping
    windows) back to guest WMEM on semaphore release, leaving disjoint GPU-resident windows on GPU."
-  (declare (type present:present p))
+  (declare (type present:present p) (type (unsigned-byte 32) caller))
   (let ((n (present:gfx-win-wb-count)))
     (declare (type (unsigned-byte 32) n))
     (when (and p (/= (present:pr-open p) 0) (> n 0))
@@ -262,7 +262,7 @@
               (present:gfx-win-wb-mark-set i)
               (setq marked (+ marked 1)))))
         (when (> marked 0)
-          (let ((lo (present:present-vk-flush-win-wb-marked p)))
+          (let ((lo (present:present-vk-flush-win-wb-marked p caller)))
             (declare (type (unsigned-byte 32) lo))
             (if (/= lo #xFFFFFFFF)
                 (let ((cnt (present:gfx-win-wb-extract-marked)))
@@ -284,7 +284,7 @@
                       (present:present-cbuf-invalidate-range gva sz)
                       (mx-wrote gva sz)))
                   (setq *mx-vk-flushing-comp-wb* 0))
-                (mx-vk-flush-comp-wb p)))))))
+                (mx-vk-flush-comp-wb p caller)))))))
   nil)
 
 (defun present::present-before-flush (p)
@@ -347,7 +347,7 @@
         ;; Resolve aliases before either import or a cached copy. The flush invalidates
         ;; the writer VA only. Restart the frame so the draw retries stale bindings.
         (when (and (> wb-n 0) (= (mx-vb-wb-alias-p gva pa lo hi) 1))
-          (mx-vk-flush-comp-wb present:*present*)
+          (mx-vk-flush-comp-wb present:*present* 15)
           (present:present-stage-invalidate-range gva bytes)
           (present:present-cbuf-invalidate-range gva bytes)
           (present:present-frame present:*present*)
@@ -407,7 +407,7 @@
   (when (and (= present:*present-ssbo-staging* 0)
              (= *mx-vk-flushing-comp-wb* 0)
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
-    (mx-vk-flush-comp-wb-range present:*present* gva bytes))
+    (mx-vk-flush-comp-wb-range present:*present* gva bytes 15))
   (present:present-paged-put-wmem at gva bytes gmmu-translate mx-unmapped 39 gmmu-translate-run))
 
 ;; *PRESENT-IDX-SCRATCH* at 0 := BYTES from GPU address GVA, coalesced by physical page (zeroed where no page is)
@@ -417,7 +417,7 @@
     (mx-zpass-flush))
   (when (and (= *mx-vk-flushing-comp-wb* 0)
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
-    (mx-vk-flush-comp-wb-range present:*present* gva bytes))
+    (mx-vk-flush-comp-wb-range present:*present* gva bytes 16))
   (present:present-paged-get-wmem gva bytes gmmu-translate mx-unmapped 39 gmmu-translate-run))
 
 ;; the block linear layout's detile shader: (x y z) and the layout's words WB H BH BD
@@ -465,7 +465,7 @@
         (mx-gpuown-cwb-release-pruned-range gva bytes))
       (mx-gpuown-prepare-writeback #xFFFFFFFF gva bytes)
       (when (= (present:gfx-win-wb-overlaps-p gva bytes) 1)
-        (mx-vk-flush-comp-wb-range present:*present* gva bytes)))
+        (mx-vk-flush-comp-wb-range present:*present* gva bytes 15)))
     (return-from mx-before-cb-write 1))
   0)
 
@@ -484,7 +484,7 @@
         (mx-gpuown-cwb-release-pruned-range gva bytes))
       (mx-gpuown-prepare-writeback #xFFFFFFFF gva bytes)
       (when (= (present:gfx-win-wb-overlaps-p gva bytes) 1)
-        (mx-vk-flush-comp-wb-range present:*present* gva bytes))))
+        (mx-vk-flush-comp-wb-range present:*present* gva bytes 15))))
   (mx-vk-sync-rt-before-read gva bytes)
   nil)
 
@@ -492,9 +492,9 @@
   "an engine's or CPU flush's write: invalidate textures, staged buffers, constant blocks, and any cached render target over [GVA, GVA + BYTES)"
   (declare (type (unsigned-byte 64) gva bytes))
   (mx-sem-shadow-invalidate-range gva bytes)
-  (when (and (= *mx-vk-flushing-comp-wb* 0)
-             present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
-    (mx-vk-flush-comp-wb-range present:*present* gva bytes))
+  (when (and (= *mx-vk-flushing-comp-wb* 0) present:*present*)
+    (mx-wrote-reconcile-comp-wb gva bytes
+      (mx-vk-flush-comp-wb-range present:*present* gva bytes 13)))
   (when (/= (mx-tic-tsc-pool-overlaps-p gva bytes) 0)
     (mx-tex-units-forget 0))
   (present:texcache-wrote gva bytes)
@@ -554,22 +554,22 @@
   (when (and (= *mx-vk-flushing-comp-wb* 0) present:*present*)
     (cond
       ((and (/= *mx-gpuown-cwb-batch-drain* 0) (> (present:gfx-win-wb-count) 0))
-       (mx-vk-flush-comp-wb present:*present*))
+       (mx-vk-flush-comp-wb present:*present* present:+pconc-wait-site-comp-wb-sel+))
       ((and (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
-       (mx-vk-flush-comp-wb-range present:*present* gva bytes))))
+       (mx-vk-flush-comp-wb-range present:*present* gva bytes present:+pconc-wait-site-comp-wb-sel+))))
   (mx-vk-sync-rt-before-read gva bytes)
   nil)
 
 (define-mx-try-gpu-blit)
 
-(defun mx-vk-flush-comp-wb-and-rts (p)
+(defun mx-vk-flush-comp-wb-and-rts (p &optional (caller present:+pconc-wait-site-rt-batch+))
   "Coalesce non-resident compute writebacks and disjoint eligible dirty non-resident color RTs into ONE
    present-flush + wait when both are pending, preserving chronological order on overlap and wb_size bounds."
-  (declare (type present:present p))
+  (declare (type present:present p) (type (unsigned-byte 32) caller))
   (mx-flush-comp-wb-and-rts-body p
     :enqueue-win-wb present:present-vk-enqueue-win-wb-marked
-    :fallback-comp-wb (mx-vk-flush-comp-wb p)
-    :non-resident-comp-wb (mx-vk-flush-comp-wb-non-resident p)
+    :fallback-comp-wb (mx-vk-flush-comp-wb p caller)
+    :non-resident-comp-wb (mx-vk-flush-comp-wb-non-resident p caller)
     :flush-wait (progn (present:present-read-flush-wait p)
                        (setq present::*present-vk-flushing-wb* 0))
     :flushing-var *mx-vk-flushing-comp-wb*
@@ -595,8 +595,8 @@
     (declare (type (unsigned-byte 64) wait-before))
     (when (and p (/= (present:pr-open p) 0))
       (if (and (> (present:gfx-win-wb-count) 0) (/= (present:rtcache-dirty-p) 0))
-          (mx-vk-flush-comp-wb-and-rts p)
-          (mx-vk-flush-comp-wb-non-resident p)))
+          (mx-vk-flush-comp-wb-and-rts p present:+pconc-wait-site-rt-batch+)
+          (mx-vk-flush-comp-wb-non-resident p present:+pconc-wait-site-comp-wb-sel+)))
     (present:texcache-signal)
     (mx-bump-tex-barrier-gen)
     (present:present-rt-tmemo-invalidate)
@@ -1892,7 +1892,7 @@
     (declare (type (unsigned-byte 32) zt-ms))
     (mx-reconcile-comp-wb-for-clear gfx
       :addr-sym addr :span-sym span
-      :flush-range-form (mx-vk-flush-comp-wb-range p addr span))
+      :flush-range-form (mx-vk-flush-comp-wb-range p addr span 14))
     (present:present-clear p gfx)
     (mx-vk-note-target-writes p 1)
     (present:present-cov-clear-ms-depth p gfx zt-ms))
