@@ -232,13 +232,16 @@
 (defun present-cb-table-bytes (raw-sz raw-ch)
   "Bytes reserved at the end of the Vulkan upload space for the fixed-offset frame-persistent
    constant-buffer table (binding 3): on a single-chunk buffer, 64 MiB on >=128 MiB or 16 MiB on >=32 MiB;
-   on a multi-chunk buffer (up_n >= 3) with chunks >= 32 MiB, the final chunk (raw-ch); else 0."
+   on a multi-chunk buffer (up_n >= 3) with chunks >= 32 MiB (or >= 16 MiB on >= 128 MiB total),
+   the final chunk (raw-ch); else 0."
   (declare (type u32 raw-sz raw-ch))
   (cond ((= raw-ch raw-sz)
          (cond ((>= raw-sz (* 128 1024 1024)) (* 64 1024 1024))
                ((>= raw-sz (* 32 1024 1024)) (* 16 1024 1024))
                (t 0)))
-        ((and (>= raw-ch (* 32 1024 1024)) (>= raw-sz (* 3 raw-ch)))
+        ((and (>= raw-sz (* 3 raw-ch))
+              (or (>= raw-ch (* 32 1024 1024))
+                  (and (>= raw-sz (* 128 1024 1024)) (>= raw-ch (* 16 1024 1024)))))
          raw-ch)
         (t 0)))
 

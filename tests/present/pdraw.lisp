@@ -989,6 +989,7 @@
                             (= (present-cb-table-bytes (* 96 1024 1024) (* 32 1024 1024)) (* 32 1024 1024))
                             (= (present-cb-table-bytes (* 64 1024 1024) (* 32 1024 1024)) 0)
                             (= (present-cb-table-bytes (* 64 1024 1024) (* 16 1024 1024)) 0)
+                            (= (present-cb-table-bytes (* 128 1024 1024) (* 16 1024 1024)) (* 16 1024 1024))
                             (= (present-gcn-data-bytes-for (* 256 1024 1024) (* 256 1024 1024)) (* 48 1024 1024))
                             (= (present-gcn-data-bytes-for (* 64 1024 1024) (* 64 1024 1024)) (* 12 1024 1024))
                             (= (present-gcn-data-bytes-for (* 8 1024 1024) (* 8 1024 1024)) (* 2 1024 1024))

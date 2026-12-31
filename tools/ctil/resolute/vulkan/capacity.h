@@ -79,4 +79,78 @@ static int vkp_capacity_for(struct vkp_capacity *c, uint64_t host, uint64_t loca
 	}
 	return c->sets && c->pool ? 0 : -1;
 }
+
+/* Plan upload ring sizing and BAR1 chunk placement for a declarative BAR upload cap.
+ * Pure and device-free: callers pass the capacity-planned upload/chunk bytes, the cost model's
+ * bar_cap (0 = uncapped), and the BAR1 heap's free bytes. When bar_cap > 0 and >= 32 MiB,
+ * target half of bar_cap per chunk (down to 2 MiB) so double-buffered frame slots each get a
+ * BAR1 head chunk without exceeding bar_cap; cap total ring size to VKP_CHUNK_SLOTS chunks,
+ * require 16x ring headroom on the BAR1 heap (rejecting 256 MiB non-ReBAR), and place BAR1
+ * bits on slot 0's head, slot 1's head, then remaining chunks in order. */
+static void vkp_bar_upload_plan(uint32_t upload, uint32_t chunk, uint32_t bar_cap, uint64_t bar_heap_free,
+	uint32_t *out_upload, uint32_t *out_chunk, uint32_t *out_bar_mask)
+{
+	uint32_t u = upload, c = chunk, up_n, bar_chunks, has_tcb, avail, slot1_first, mask = 0u, rem, k;
+	if (!upload || !chunk) {
+		*out_upload = upload;
+		*out_chunk = chunk;
+		*out_bar_mask = 0u;
+		return;
+	}
+	if (bar_cap == 0u) {
+		up_n = upload / chunk;
+		if (up_n > VKP_CHUNK_SLOTS)
+			up_n = VKP_CHUNK_SLOTS;
+		if (bar_heap_free >= 16ull * upload && up_n > 0u)
+			mask = (up_n >= 32u) ? ~0u : ((1u << up_n) - 1u);
+		*out_upload = upload;
+		*out_chunk = chunk;
+		*out_bar_mask = mask;
+		return;
+	}
+	{
+		uint32_t target = (bar_cap >= (32u << 20)) ? (bar_cap / 2u) : bar_cap;
+		while (c > target && (c >> 1) >= (2u << 20))
+			c >>= 1;
+	}
+	if (c > bar_cap) {
+		*out_upload = upload;
+		*out_chunk = chunk;
+		*out_bar_mask = 0u;
+		return;
+	}
+	if (u / c > VKP_CHUNK_SLOTS)
+		u = c * VKP_CHUNK_SLOTS;
+	if (bar_heap_free < 16ull * u) {
+		*out_upload = upload;
+		*out_chunk = chunk;
+		*out_bar_mask = 0u;
+		return;
+	}
+	up_n = u / c;
+	has_tcb = (up_n >= 3u && (c >= (32u << 20) || (u >= (128u << 20) && c >= (16u << 20)))) ? 1u : 0u;
+	avail = up_n - has_tcb;
+	slot1_first = (avail & ~1u) / 2u;
+	bar_chunks = bar_cap / c;
+	if (bar_chunks > up_n)
+		bar_chunks = up_n;
+	rem = bar_chunks;
+	if (rem > 0u && up_n > 0u) {
+		mask |= 1u << 0;
+		rem--;
+	}
+	if (rem > 0u && slot1_first > 0u && slot1_first < up_n) {
+		mask |= 1u << slot1_first;
+		rem--;
+	}
+	for (k = 0u; k < up_n && rem > 0u; k++) {
+		if (!(mask & (1u << k))) {
+			mask |= 1u << k;
+			rem--;
+		}
+	}
+	*out_upload = u;
+	*out_chunk = c;
+	*out_bar_mask = mask;
+}
 #endif

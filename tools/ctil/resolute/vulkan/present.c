@@ -448,7 +448,9 @@ static struct {
 	uint32_t up_max_ssbo;             /* device's limits.maxStorageBufferRange */
 	uint32_t up_want_local;           /* host_vkp_open's mode 16: the description never reads it back */
 	uint32_t up_local;                /* 1: it is DEVICE_LOCAL memory the host writes (never reads) */
-	uint32_t up_cached;               /* 1: the upload memory type has VK_MEMORY_PROPERTY_HOST_CACHED_BIT */
+	uint32_t up_cached;               /* 1: all upload chunks have VK_MEMORY_PROPERTY_HOST_CACHED_BIT */
+	uint8_t up_chunk_cached[UPLOAD_CHUNKS]; /* per-chunk VK_MEMORY_PROPERTY_HOST_CACHED_BIT */
+	uint32_t up_bar_mask;             /* bit k = 1: chunk k is in BAR1 DEVICE_LOCAL memory */
 	uint32_t up_gpu_end;              /* the frame's dispatches may write the upload space below this offset: they run
 	                                     after the frame is recorded, so the host does not read there (0: none yet) */
 	/* persistent device-local compute SSBO writeback buffer (bit 31 tags offsets into this buffer) */
@@ -575,7 +577,7 @@ static int32_t memory_type(uint32_t bits, VkMemoryPropertyFlags want)
 	return -1;
 }
 
-static int alloc_bind(VkMemoryRequirements *req, VkMemoryPropertyFlags want, VkDeviceMemory *mem)
+static int alloc_bind_type(VkMemoryRequirements *req, VkMemoryPropertyFlags want, VkDeviceMemory *mem, int32_t *out_type)
 {
 	VkMemoryAllocateInfo ai;
 	int32_t t = memory_type(req->memoryTypeBits, want);
@@ -591,25 +593,33 @@ static int alloc_bind(VkMemoryRequirements *req, VkMemoryPropertyFlags want, VkD
 		fail("vkAllocateMemory", r);
 		return -1;
 	}
+	if (out_type)
+		*out_type = t;
 	return 0;
 }
 
+static int alloc_bind(VkMemoryRequirements *req, VkMemoryPropertyFlags want, VkDeviceMemory *mem)
+{
+	return alloc_bind_type(req, want, mem, NULL);
+}
+
 /* a host-visible buffer of SIZE mapped at *PTR in memory of properties LOCAL (0: the host's, as make_buffer
-   picks it), or -1 */
+   picks it), or -1; when OUT_CACHED is non-NULL, sets *OUT_CACHED from the bound memory type's HOST_CACHED bit */
 static int make_buffer_in(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags local, VkBuffer *buf,
-	VkDeviceMemory *mem, uint8_t **ptr);
+	VkDeviceMemory *mem, uint8_t **ptr, uint8_t *out_cached);
 
 static int make_buffer(VkDeviceSize size, VkBufferUsageFlags usage, VkBuffer *buf, VkDeviceMemory *mem,
 	uint8_t **ptr)
 {
-	return make_buffer_in(size, usage, 0, buf, mem, ptr);
+	return make_buffer_in(size, usage, 0, buf, mem, ptr, NULL);
 }
 
 static int make_buffer_in(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags local, VkBuffer *buf,
-	VkDeviceMemory *mem, uint8_t **ptr)
+	VkDeviceMemory *mem, uint8_t **ptr, uint8_t *out_cached)
 {
 	VkBufferCreateInfo bi;
 	VkMemoryRequirements req;
+	int32_t mt = -1;
 	void *p;
 	memset(&bi, 0, sizeof bi);
 	bi.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -619,7 +629,7 @@ static int make_buffer_in(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryP
 		return -1;
 	vkGetBufferMemoryRequirements(P.dev, *buf, &req);
 	if (local) {
-		if (alloc_bind(&req, local, mem)) {
+		if (alloc_bind_type(&req, local, mem, &mt)) {
 			vkDestroyBuffer(P.dev, *buf, NULL);
 			*buf = VK_NULL_HANDLE;
 			return -1;
@@ -627,9 +637,9 @@ static int make_buffer_in(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryP
 	} else
 	/* what the host reads back is best cached (uncached reads are slow) */
 	if (!((usage & VK_BUFFER_USAGE_TRANSFER_DST_BIT) &&
-		    alloc_bind(&req, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
-			    VK_MEMORY_PROPERTY_HOST_CACHED_BIT, mem) == 0) &&
-	    alloc_bind(&req, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, mem)) {
+		    alloc_bind_type(&req, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+			    VK_MEMORY_PROPERTY_HOST_CACHED_BIT, mem, &mt) == 0) &&
+	    alloc_bind_type(&req, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, mem, &mt)) {
 		vkDestroyBuffer(P.dev, *buf, NULL);
 		*buf = VK_NULL_HANDLE;
 		return -1;
@@ -644,6 +654,12 @@ static int make_buffer_in(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryP
 			return -1;
 		}
 		*ptr = p;
+	}
+	if (out_cached) {
+		VkPhysicalDeviceMemoryProperties mp;
+		vkGetPhysicalDeviceMemoryProperties(P.pd, &mp);
+		*out_cached = (mt >= 0 && (uint32_t)mt < mp.memoryTypeCount &&
+			(mp.memoryTypes[mt].propertyFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) ? 1u : 0u;
 	}
 	return 0;
 }
@@ -680,7 +696,8 @@ static int make_upload(void)
 	VkBufferCreateInfo bi;
 	VkMemoryRequirements req;
 	VkBuffer probe;
-	uint32_t chunk = P.cap.chunk, k, bar_cap = VKP_BAR_UPLOAD_CAP();
+	uint32_t chunk = P.cap.chunk, k, bar_cap = VKP_BAR_UPLOAD_CAP(), bar_mask = 0u;
+	uint64_t bar_heap_free = 0ull;
 	int32_t t, host_t = -1, local_t = -1;
 	const char *why = NULL, *local_why = NULL;
 	const VkMemoryPropertyFlags bar = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
@@ -754,10 +771,25 @@ static int make_upload(void)
 			local_why = CTIL_N(setting_said)("VK_UPLOAD_HOST");
 		else if (t < 0)
 			local_why = "no DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT memory type";
-		else if (P.heap_free[mp.memoryTypes[t].heapIndex] < 16ull * UPLOAD_SIZE)
-			local_why = "the device memory the host sees cannot spare the upload budget";
-		else
-			local = bar, local_t = t;
+		else {
+			uint32_t plan_up = UPLOAD_SIZE, plan_chunk = chunk;
+			bar_heap_free = P.heap_free[mp.memoryTypes[t].heapIndex];
+			vkp_bar_upload_plan(UPLOAD_SIZE, chunk, bar_cap, bar_heap_free, &plan_up, &plan_chunk, &bar_mask);
+			if (bar_mask == 0u) {
+				local_why = (bar_cap > 0u && bar_cap < (2u << 20))
+					? "declarative BAR upload cap is below one upload chunk"
+					: "the device memory the host sees cannot spare the upload budget";
+			} else {
+				local = bar;
+				local_t = t;
+				if (bar_cap > 0u && (plan_up != UPLOAD_SIZE || plan_chunk != chunk)) {
+					P.cap.upload = plan_up;
+					chunk = plan_chunk;
+					if (chunk < UPLOAD_SIZE && !why)
+						why = "declarative BAR upload cap";
+				}
+			}
+		}
 	}
 	/* --vk-upload-host cached: the host memory that the CPU caches, which few devices list first */
 	if (up_host && strcmp(up_host, "cached") == 0 && vkCreateBuffer(P.dev, &bi, NULL, &probe) == VK_SUCCESS) {
@@ -787,28 +819,15 @@ static int make_upload(void)
 			why = "the upload would exceed one sixteenth of the heap budget";
 		}
 	}
-	/* declarative BAR upload cap (cost model :bar-upload-cap-bytes): keep BAR1 fast-path
-	   allocations at or below bar_cap and spill remaining upload chunks to host memory */
-	if (local && bar_cap > 0u) {
-		if (bar_cap < UPLOAD_SIZE / UPLOAD_CHUNKS) {
-			local = 0;
-			local_why = "declarative BAR upload cap is below one upload chunk";
-		} else {
-			while (chunk > bar_cap && chunk > UPLOAD_SIZE / UPLOAD_CHUNKS)
-				chunk >>= 1;
-			if (chunk < UPLOAD_SIZE && !why)
-				why = "declarative BAR upload cap";
-		}
-	}
 	for (;;) {
-		uint32_t bar_chunks;
 		P.up_chunk = chunk;
 		VKP_STATE_SYNC();
 		P.up_n = UPLOAD_SIZE / chunk;
-		bar_chunks = (local && bar_cap > 0u) ? (bar_cap / chunk) : P.up_n;
+		memset(P.up_chunk_cached, 0, sizeof P.up_chunk_cached);
 		for (k = 0; k < P.up_n; k++) {
-			VkMemoryPropertyFlags want = (local && k < bar_chunks) ? local : cached;
-			if (make_buffer_in(chunk, usage, want, &P.up_buf[k], &P.up_mem[k], &P.up_ptr[k]))
+			VkMemoryPropertyFlags want = (local && (bar_mask & (1u << k))) ? local : cached;
+			if (make_buffer_in(chunk, usage, want, &P.up_buf[k], &P.up_mem[k], &P.up_ptr[k],
+				    &P.up_chunk_cached[k]))
 				break;
 		}
 		if (k == P.up_n)
@@ -822,6 +841,7 @@ static int make_upload(void)
 		/* device memory refused: host memory, the chunk as it was */
 		if (local) {
 			local = 0;
+			bar_mask = 0u;
 			local_why = "its allocation was refused";
 			continue;
 		}
@@ -834,27 +854,36 @@ static int make_upload(void)
 		fprintf(stderr, "present: the upload buffer is %u allocations of %u MB (%s)\n", (unsigned)P.up_n,
 			(unsigned)(chunk >> 20), why ? why : "?");
 	P.up_local = local != 0;
+	P.up_bar_mask = local ? bar_mask : 0u;
+	P.up_cached = P.up_n > 0u ? 1u : 0u;
+	for (k = 0; k < P.up_n; k++)
+		if (!P.up_chunk_cached[k]) {
+			P.up_cached = 0u;
+			break;
+		}
+	VKP_STATE_SYNC();
 	{
 		VkMemoryRequirements ureq;
-		int32_t ut, bt;
+		int32_t bt;
 		vkGetBufferMemoryRequirements(P.dev, P.up_buf[0], &ureq);
-		ut = memory_type(ureq.memoryTypeBits,
-			local ? local : cached ? cached : (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT));
-		P.up_cached = (ut >= 0 && (mp.memoryTypes[ut].propertyFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) ? 1u : 0u;
-		VKP_STATE_SYNC();
 		bt = memory_type(ureq.memoryTypeBits, bar);
 		P.vram_visible = (bt >= 0 && !up_host_off &&
 			P.heap_free[mp.memoryTypes[bt].heapIndex] >= 16ull * UPLOAD_SIZE) ? 1u : 0u;
 	}
 	if (P.up_want_local) {
 		if (P.up_local) {
-			if (bar_cap > 0u && bar_cap < UPLOAD_SIZE)
+			uint32_t bar_n = 0u;
+			for (k = 0; k < P.up_n; k++)
+				if (P.up_bar_mask & (1u << k))
+					bar_n++;
+			if (bar_n < P.up_n) {
+				uint32_t bar_bytes = bar_n * chunk;
 				fprintf(stderr, "present: the upload buffer uses %u MB of device memory the host writes "
 					"(memory type %d, heap of %llu MB, BAR cap) and spills %u MB to host memory\n",
-					(unsigned)(bar_cap >> 20), (int)local_t,
+					(unsigned)(bar_bytes >> 20), (int)local_t,
 					(unsigned long long)(mp.memoryHeaps[mp.memoryTypes[local_t].heapIndex].size >> 20),
-					(unsigned)((UPLOAD_SIZE - bar_cap) >> 20));
-			else
+					(unsigned)((UPLOAD_SIZE - bar_bytes) >> 20));
+			} else
 				fprintf(stderr, "present: the upload buffer is in device memory the host writes (memory type %d, heap of "
 					"%llu MB)\n", (int)local_t,
 					(unsigned long long)(mp.memoryHeaps[mp.memoryTypes[local_t].heapIndex].size >> 20));
@@ -3421,7 +3450,7 @@ static uint32_t cb_table_bytes(void)
 			return 16u << 20;
 		return 0;
 	}
-	if (P.up_n >= 3 && P.up_chunk >= (32u << 20))
+	if (P.up_n >= 3 && (P.up_chunk >= (32u << 20) || (UPLOAD_SIZE >= (128u << 20) && P.up_chunk >= (16u << 20))))
 		return P.up_chunk;
 	return 0;
 }
@@ -3841,7 +3870,7 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 				goto open_fail_1;
 		if (make_buffer_in(256, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
 					VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-				   VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.so_dummy, &P.so_dummy_mem, NULL))
+				   VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.so_dummy, &P.so_dummy_mem, NULL, NULL))
 			goto open_fail_1;
 		memset(&li, 0, sizeof li);
 		li.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -3870,7 +3899,7 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	    make_buffer_in(P.cap.ssbo,
 		    VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
 		    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
-		    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.ssbo_buf, &P.ssbo_mem, NULL) == 0)
+		    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.ssbo_buf, &P.ssbo_mem, NULL, NULL) == 0)
 		P.ssbo_size = P.cap.ssbo;
 	P.depth_copy_buf = VK_NULL_HANDLE;
 	P.depth_copy_mem = VK_NULL_HANDLE;
@@ -6881,7 +6910,8 @@ void CTIL_N(host_vkp_image_use)(uint32_t image, uint32_t use)
 void CTIL_N(host_vkp_tex_cpu_begin)(uint32_t offset, uint32_t bytes)
 {
 	P.tex_cpu_len = 0;
-	if (!P.open || !P.host_image_copy || P.up_cached || bytes == 0 || bytes > (64u * 1024u * 1024u))
+	if (!P.open || !P.host_image_copy || P.up_chunk == 0 || (offset / P.up_chunk) >= P.up_n ||
+	    P.up_chunk_cached[up_index(offset)] || bytes == 0 || bytes > (64u * 1024u * 1024u))
 		return;
 	if (bytes > P.tex_cpu_cap) {
 		uint32_t ncap = P.tex_cpu_cap ? P.tex_cpu_cap : (1u * 1024u * 1024u);
@@ -6951,7 +6981,7 @@ void CTIL_N(host_vkp_texture_copy_box)(uint32_t image, uint32_t level, uint32_t 
 	   Only run when the source pointer is CPU-cached (never read back Write-Combined ReBAR VRAM), and never
 	   where a dispatch of this frame may write (a decoded or detiled texture): it has not run yet, and the
 	   host would read what the slot's last frame left there. The copy in the command buffer comes after it. */
-	if (((P.up_cached && offset >= P.up_gpu_end) || from_cpu) && t->host_transfer && P.host_image_copy && !t->depth && !aspect &&
+	if (((P.up_chunk_cached[up_index(offset)] && offset >= P.up_gpu_end) || from_cpu) && t->host_transfer && P.host_image_copy && !t->depth && !aspect &&
 	    !(t->flags & 3u) && eff_d == 1u && t->levels == 1u && t->layers == 1u &&
 	    t->layout == VK_IMAGE_LAYOUT_UNDEFINED) {
 		const uint8_t *src_ptr =
@@ -7967,7 +7997,7 @@ uint32_t CTIL_N(host_vkp_copy_image_mip)(uint32_t dst, uint32_t dst_level, uint3
 			uint32_t cap = (uint32_t)vkp_less(P.cap.writeback, P.cap.chunk);
 			if (cap == 0 ||
 			    make_buffer_in(cap, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-				    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.depth_copy_buf, &P.depth_copy_mem, NULL) != 0)
+				    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.depth_copy_buf, &P.depth_copy_mem, NULL, NULL) != 0)
 				return 0;
 			P.depth_copy_size = cap;
 		}
@@ -8065,7 +8095,7 @@ uint32_t CTIL_N(host_vkp_copy_image_mip)(uint32_t dst, uint32_t dst_level, uint3
 			uint32_t cap = (uint32_t)vkp_less(P.cap.writeback, P.cap.chunk);
 			if (cap == 0 ||
 			    make_buffer_in(cap, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-				    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.depth_copy_buf, &P.depth_copy_mem, NULL) != 0)
+				    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.depth_copy_buf, &P.depth_copy_mem, NULL, NULL) != 0)
 				return 0;
 			P.depth_copy_size = cap;
 		}
@@ -8792,11 +8822,11 @@ int32_t CTIL_N(host_vkp_recs_open)(uint32_t size, uint32_t kind)
 			VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
 	else
 		want = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-	if (make_buffer_in(size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, want, &P.recs_buf, &P.recs_mem, &P.recs_ptr)) {
+	if (make_buffer_in(size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, want, &P.recs_buf, &P.recs_mem, &P.recs_ptr, NULL)) {
 		/* clean fallback to plain host-visible coherent if requested memory type is unavailable */
 		if (make_buffer_in(size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
 			    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-			    &P.recs_buf, &P.recs_mem, &P.recs_ptr))
+			    &P.recs_buf, &P.recs_mem, &P.recs_ptr, NULL))
 			return -1;
 	}
 	P.recs_size = size;
@@ -9667,7 +9697,7 @@ static int vkp_ensure_nvdec_buf_locked(void)
 		return 0;
 	if (make_buffer_in((VkDeviceSize)VKP_NVDEC_SLOTS * VKP_NVDEC_SLOT_BYTES,
 			   VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-			   VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.nvdec_buf, &P.nvdec_mem, NULL) != 0) {
+			   VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.nvdec_buf, &P.nvdec_mem, NULL, NULL) != 0) {
 		P.nvdec_buf = VK_NULL_HANDLE;
 		P.nvdec_mem = VK_NULL_HANDLE;
 		return 0;
@@ -10047,7 +10077,7 @@ uint64_t CTIL_N(host_vkp_so_buf_make)(uint64_t bytes)
 					   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
 					   VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
 					   VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-					   &P.so_bufs[i].buf, &P.so_bufs[i].mem, NULL))
+					   &P.so_bufs[i].buf, &P.so_bufs[i].mem, NULL, NULL))
 				return 0;
 			zcb = one_shot_begin();
 			if (zcb) {
@@ -10452,7 +10482,7 @@ uint64_t CTIL_N(host_vkp_pbuf_alloc)(uint32_t bytes)
 		return 0u;
 	if (make_buffer_in((VkDeviceSize)bytes,
 		    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-		    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &buf, &mem, NULL) != 0)
+		    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &buf, &mem, NULL, NULL) != 0)
 		return 0u;
 	id = pbuf_pool_alloc(&P.pbuf_pool, (uint64_t)(uintptr_t)buf, (uint64_t)bytes,
 		0u, (uint64_t)(uintptr_t)mem, 0u, NULL, NULL, 0u);

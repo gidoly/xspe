@@ -49,5 +49,20 @@ int main(void)
 		assert(!(c0 > (size_t)(UINT32_MAX / 2u) || c0 * 2u > SIZE_MAX / sizeof(void *)));
 		assert(c1 > (size_t)(UINT32_MAX / 2u));
 	}
+	{
+		uint32_t u = 0, ch = 0, mask = 0;
+		/* 1. 24 GiB ReBAR + bar_cap = 32 MiB -> 128 MiB / 16 MiB, slot-0 & slot-1 heads in BAR1 */
+		vkp_bar_upload_plan(1024u << 20, 1024u << 20, 32u << 20, 24576ull * MIB, &u, &ch, &mask);
+		assert(u == (128u << 20) && ch == (16u << 20) && mask == ((1u << 0) | (1u << 3)));
+		/* 2. 8 GiB ReBAR + bar_cap = 32 MiB -> same */
+		vkp_bar_upload_plan(512u << 20, 512u << 20, 32u << 20, 8192ull * MIB, &u, &ch, &mask);
+		assert(u == (128u << 20) && ch == (16u << 20) && mask == ((1u << 0) | (1u << 3)));
+		/* 3. 256 MiB non-ReBAR + bar_cap = 32 MiB -> stays in host RAM (bar_mask = 0) */
+		vkp_bar_upload_plan(256u << 20, 256u << 20, 32u << 20, 256ull * MIB, &u, &ch, &mask);
+		assert(mask == 0u);
+		/* 4. 24 GiB uncapped (bar_cap = 0) -> unchanged 1024 MiB / 1024 MiB, mask = 1u */
+		vkp_bar_upload_plan(1024u << 20, 1024u << 20, 0u, 24576ull * MIB, &u, &ch, &mask);
+		assert(u == (1024u << 20) && ch == (1024u << 20) && mask == 1u);
+	}
 	return 0;
 }
