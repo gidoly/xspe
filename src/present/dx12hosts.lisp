@@ -532,6 +532,10 @@
   (dx12p-trace "bind-textures" mask)
   nil)
 
+(defhost host-dx12p-sign-dxil ((bytes (simple-array (unsigned-byte 8) (1048576))) (len u32)) s32
+  (declare (ignore bytes len))
+  0)
+
 (defhost host-dx12p-shader-make ((bytes (simple-array (unsigned-byte 8) (1048576))) (len u32)) u64
   (declare (ignore bytes len))
   (let ((h *present-dx12-next-shader*))
@@ -872,6 +876,8 @@
   "1 keeps the Direct3D 12 upload ring in system memory (default: 0, the GPU's own where there is an upload heap in it)")
 (define-host-setting "DXIL_DLL" "FILE"
   "the dxil.dll that signs shaders (default: the newest under the Windows Kits' bin)")
+(define-host-setting "DX12_VALIDATE_DXIL" "0"
+  "1 validates and signs DXIL through dxil.dll even when DX12_DEBUG is off (default: 0, pure-C99 DXBC MD5 signing)")
 (define-host-setting "SHADE_DEBUG" "N"
   "the presenter's shader debug view, the machine's (default 0: none)")
 (define-host-setting "ASYNC_PSO" "0"
@@ -885,4 +891,4 @@
            host-dx12p-read-ssbo-at host-dx12p-detile-dispatch-readback
            host-dx12p-nvdec-publish host-dx12p-detile-dispatch-readback-nvdec
            host-dx12p-rtwb-dispatch)
-(host-does :compile host-dx12p-shader-make host-dx12p-mesh-pipeline)
+(host-does :compile host-dx12p-sign-dxil host-dx12p-shader-make host-dx12p-mesh-pipeline)

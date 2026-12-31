@@ -7692,6 +7692,13 @@ int32_t CTIL_N(host_dx12p_read_ssbo)(uint32_t src_off, uint32_t bytes)
 	return CTIL_N(host_dx12p_read_ssbo_at)(src_off, 0u, bytes, bytes);
 }
 
+int32_t CTIL_N(host_dx12p_sign_dxil)(uint8_t *bytes, uint32_t len)
+{
+	if (!bytes || len < 32u)
+		return 0;
+	return (int32_t)CTIL_N(dx12_sign_dxil_inplace)(bytes, (uint64_t)len);
+}
+
 uint64_t CTIL_N(host_dx12p_shader_make)(const uint8_t *bytes, uint32_t len)
 {
 	void *buf;

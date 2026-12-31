@@ -51,6 +51,10 @@ if(WIN32)
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${dx12_dir}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dx12resolute -P ${dx12_dir}/resolute.cmake)
     set_tests_properties(dx12_resolute PROPERTIES RUN_SERIAL TRUE)
+    add_test(NAME dx12_dxbc_md5
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${dx12_dir}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dx12dxbcmd5 -P ${dx12_dir}/dxbc_md5.cmake)
 endif()
 
 # semantics on core:gfx, PSO/RootSig bake, cost planner & emitter round-trip

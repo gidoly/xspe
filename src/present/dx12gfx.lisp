@@ -525,7 +525,9 @@
              (return-from dx12gfx-pmod ,dh))
            (let* ((,len ,translate-and-compile-form)
                   (,db ,dxil-bytes-form)
-                  (,h (if (= ,len 0) 0 (present-dx12gfx-make-shader ,db ,len))))
+                  (,h (if (or (= ,len 0) (< (host-dx12p-sign-dxil ,db ,len) 0))
+                          0
+                          (present-dx12gfx-make-shader ,db ,len))))
              (declare (type u32 ,len) (type u64 ,h))
              (when (= ,h 0)
                (return-from dx12gfx-pmod 0))
