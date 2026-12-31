@@ -752,6 +752,7 @@ own are in its page ("Each machine's page").
 | `KIT_DX12_DEBUG_INFO` | `--dx12-debug-info` | a build with the dx12 resolute: the debug layer's information messages are printed too (default: errors and warnings alone) |
 | `KIT_DX12_UPLOAD_HOST` | `--dx12-upload-host` | a build with the dx12 resolute: `1` keeps the upload ring in system memory (default: `0`, in the GPU's own memory where Direct3D 12 offers an upload heap there) |
 | `KIT_DXIL_DLL` | `--dxil-dll` | a build with the dx12 resolute: the `dxil.dll` that signs shaders (default: the newest under the Windows Kits' `bin`) |
+| `KIT_DX12_VALIDATE_DXIL` | `--dx12-validate-dxil` | a build with the dx12 resolute: `1` validates and signs DXIL through `dxil.dll` even when `KIT_DX12_DEBUG` is off (default: `0`, pure-C99 DXBC MD5 signing) |
 | `KIT_HSA_RUNTIME` | `--hsa-runtime` | a build with the hsa resolute: ROCm's HSA runtime library (default: `libhsa-runtime64.so.1`) |
 | `KIT_AMDGPU_DEVICE` | `--amdgpu-device` | a build with the amdgpu resolute: the amdgpu render node it opens (default: the first of `/dev/dri/renderD128` to `renderD191` whose driver is amdgpu); a node given is the only one tried: one that does not open, or is not an amdgpu node of the build's GPU family, is refused by name with the error |
 | `KIT_RSX_REFUSE_PROGRAM` | `--rsx-refuse-program` | a build that draws on the RSX: for a test, the place, from 1 on, of the fragment program that it refuses, whose batches the processor then draws (default: none) |
