@@ -165,6 +165,7 @@
   (present:present-dx12-detile-reset)
   (dev.gpu.nvgpu:mx-cont-invalidate-all)
   (dev.gpu.nvgpu::mx-wpg-close)
+  (dev.gpu.nvgpu::mx-gpuown-log-stats)
   (dev.gpu.nvgpu::mx-gpuown-release-all)
   (dotimes (i +gfx-so-entries+)
     (unless (= (aref *gfx-so-host-buf* i) 0)
@@ -2734,7 +2735,7 @@
                (/= (mx-gpuown-try-protect-all) 0))
       (mx-gpuown-cwb-snap-take)
       (when (/= (mx-gpuown-cwb-try-arm a (the (unsigned-byte 64) bytes) 0) 0)
-        (if (and (= (core:rtc-unowned-dirty present:*rtcache*) 0)
+        (if (and (/= (mx-gpuown-non-resident-rts-protected-p) 0)
                  (/= (present:present-write-gpu-semaphore p a lo hi four-words *maxwell-ticks*) 0))
             (progn
               (setq *mx-sem-gpu-writes* (+ *mx-sem-gpu-writes* 1))

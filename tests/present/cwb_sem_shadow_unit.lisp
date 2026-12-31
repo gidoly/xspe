@@ -229,6 +229,11 @@
           (mx-report-semaphore 0 0 #x400000 42 (ash 1 28))
           (csu-check "report-rel-fb-order" (equal (nreverse *csu-events*) '(:zpass :i2m :try-sem :flush-targets :before-sem-write)))
           (csu-check "report-rel-fb-w32" (= *csu-w32-hits* 1))
+          ;; 4B2: mx-report-semaphore REPORT-ONLY + REPORT NONE (GPU hit -> no flush-targets)
+          (setq *csu-events* nil *csu-try-ret* 1 *csu-w32-hits* 0)
+          (mx-report-semaphore 0 0 #x400000 42 (logior 2 (ash 1 28)))
+          (csu-check "report-only-gpu-order" (equal (nreverse *csu-events*) '(:zpass :i2m :try-sem)))
+          (csu-check "report-only-gpu-no-w32" (= *csu-w32-hits* 0))
           ;; 4C: mx-dma-release (GPU hit -> no flush-targets, zpass+i2m before try-sem)
           (setf (reg-dma 0 set-semaphore-a) 0
                 (reg-dma 0 set-semaphore-b) #x400000
@@ -283,6 +288,67 @@
             (symbol-function 'mx-flush-targets) orig-ft
             (symbol-function 'mx-before-sem-write) orig-bsw
             (symbol-function 'mx-write32) orig-w32)))
+
+  ;; 5. GPU-resident dirty RT protection check + stale displaced CWB slot reaping.
+  (let ((orig-guard (symbol-function 'mx-gpuown-guard-span))
+        (orig-trap *mx-gpuown-trap-enabled*)
+        (orig-cwb *mx-gpuown-cwb-enabled*))
+    (unwind-protect
+        (progn
+          (setf (symbol-function 'mx-gpuown-guard-span)
+                (lambda (pa span on) (declare (ignore pa span on)) 0))
+          ;; 5A: Dirty GPU-resident RT allows mx-gpuown-non-resident-rts-protected-p & mx-gpuown-try-protect-all -> 1;
+          ;;     dirty non-resident unowned RT returns 0.
+          (present:rtcache-reset)
+          (present:gfx-win-wb-reset)
+          (core:gpuown-reset core:*gpuown*)
+          (mx-gpu-resident-reset)
+          (mx-gpuown-init-page-size)
+          (let ((rc present:*rtcache*))
+            (setf (aref (present:rtc-image rc) 0) 1
+                  (aref (present:rtc-address rc) 0) #x400000
+                  (aref (present:rtc-span-bytes rc) 0) #x1000
+                  (aref (present:rtc-dirty rc) 0) 1
+                  (aref (core::rtc-owned rc) 0) 0)
+            (core::rtcache-dirty-add rc 0)
+            (mx-gpu-resident-add #x400000 #x1000)
+            (setq *mx-gpuown-trap-enabled* 0 *mx-gpuown-cwb-enabled* 1)
+            (csu-check "resident-rt-protected=1" (= (mx-gpuown-non-resident-rts-protected-p) 1))
+            (csu-check "resident-rt-protect-all=1" (= (mx-gpuown-try-protect-all) 1))
+            ;; Remove GPU-resident status -> non-resident unowned dirty RT must be rejected (0).
+            (mx-gpu-resident-reset)
+            (csu-check "non-resident-rt-protected=0" (= (mx-gpuown-non-resident-rts-protected-p) 0))
+            (csu-check "non-resident-rt-protect-all=0" (= (mx-gpuown-try-protect-all) 0)))
+          (present:rtcache-reset)
+
+          ;; 5B: Stale displaced CWB slot in *mx-gpuown-cwb-pa* is reaped cleanly instead of leaking/fail-overlap.
+          (maxwell-reset)
+          (gmmu-map #x400000 #x200000 #x10000 0)
+          (gmmu-map #x410000 #x220000 #x10000 0)
+          (core:gpuown-reset core:*gpuown*)
+          (mx-gpuown-init-page-size)
+          (mx-gpuown-cwb-fail-reset)
+          (setq *mx-gpuown-cwb-enabled* 1)
+          ;; Single-run stale slot at index 0 (not present in core:*gpuown*): must be reaped & reused cleanly.
+          (setf (aref *mx-gpuown-cwb-gva* 0) #x400000
+                (aref *mx-gpuown-cwb-span* 0) #x1000
+                (aref *mx-gpuown-cwb-pa* 0) #x200000)
+          (csu-check "stale-cwb-single-reap-arm=1" (= (mx-gpuown-cwb-try-arm #x400000 #x1000) 1))
+          (csu-check "stale-cwb-single-no-overlap-fail" (= *mx-gpuown-cwb-fail-overlap* 0))
+          ;; Multi-run pre-check: seed stale conflicting slot 1 (same PA #x220000, different GVA, not in core:*gpuown*).
+          (core:gpuown-reset core:*gpuown*)
+          (mx-gpuown-init-page-size)
+          (mx-gpuown-cwb-fail-reset)
+          (setf (aref *mx-gpuown-cwb-gva* 1) #x900000
+                (aref *mx-gpuown-cwb-span* 1) #x1000
+                (aref *mx-gpuown-cwb-pa* 1) #x220000)
+          ;; Multi-run span covering #x40F000..#x411000 (2 discontiguous PA runs: #x20F000 and #x220000).
+          (csu-check "stale-cwb-multi-reap-arm=1" (= (mx-gpuown-cwb-try-arm #x40F000 #x2000) 1))
+          (csu-check "stale-cwb-multi-no-overlap-fail" (= *mx-gpuown-cwb-fail-overlap* 0))
+          (core:gpuown-reset core:*gpuown*))
+      (setf (symbol-function 'mx-gpuown-guard-span) orig-guard
+            *mx-gpuown-trap-enabled* orig-trap
+            *mx-gpuown-cwb-enabled* orig-cwb)))
 
   (format t "PASS: present_cwb_sem_shadow_unit fails=~D~%" *csu-fail*)
   (assert (= *csu-fail* 0)))

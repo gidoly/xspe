@@ -642,36 +642,40 @@ Returns (values ok new-slot), where NEW-SLOT is the newly allocated CWB slot ind
         (if (= cpa 0)
             (when (= free +mx-gpuown-cwb-cap+)
               (setq free c))
-            (let ((cgva (aref *mx-gpuown-cwb-gva* c))
-                  (cspan (aref *mx-gpuown-cwb-span* c)))
-              (declare (type (unsigned-byte 64) cgva cspan))
-              ;; Fast-path containment hit (0 OS syscalls, 0 new slots).
-              (when (and (<= cgva arm-gva)
-                         (<= (- arm-gva cgva) cspan)
-                         (<= arm-span (- cspan (- arm-gva cgva)))
-                         (= arm-pa (wrap 64 (+ cpa (- arm-gva cgva)))))
-                (let ((s (core:gpuown-lookup o cpa 4)))
-                  (declare (type (unsigned-byte 32) s))
-                  (when (and (< s core:+gpuown-max+)
-                             (= (aref (core:go-resource o) s) (+ +mx-gpuown-cwb-base+ c))
-                             (= (aref (core:go-base o) s) cpa)
-                             (= (aref (core:go-size o) s) cspan))
-                    (return-from mx-gpuown-cwb-try-arm-run (values 1 +mx-gpuown-cwb-cap+)))))
-              ;; Adjacent or overlapping contiguous CWB span merge candidate.
-              (when (and (/= allow-merge 0)
-                         (= merge +mx-gpuown-cwb-cap+)
-                         (<= cgva (wrap 64 (+ arm-gva arm-span)))
-                         (<= arm-gva (wrap 64 (+ cgva cspan)))
-                         (if (>= arm-gva cgva)
-                             (= arm-pa (wrap 64 (+ cpa (- arm-gva cgva))))
-                             (= cpa (wrap 64 (+ arm-pa (- cgva arm-gva))))))
-                (let ((s (core:gpuown-lookup o cpa 4)))
-                  (declare (type (unsigned-byte 32) s))
-                  (when (and (< s core:+gpuown-max+)
-                             (= (aref (core:go-resource o) s) (+ +mx-gpuown-cwb-base+ c))
-                             (= (aref (core:go-base o) s) cpa)
-                             (= (aref (core:go-size o) s) cspan))
-                    (setq merge c))))))))
+            (let* ((cgva (aref *mx-gpuown-cwb-gva* c))
+                   (cspan (aref *mx-gpuown-cwb-span* c))
+                   (cs (core:gpuown-lookup o cpa 4))
+                   (live-p (and (< cs core:+gpuown-max+)
+                                (= (aref (core:go-resource o) cs) (+ +mx-gpuown-cwb-base+ c))
+                                (= (aref (core:go-base o) cs) cpa)
+                                (= (aref (core:go-size o) cs) cspan))))
+              (declare (type (unsigned-byte 64) cgva cspan) (type (unsigned-byte 32) cs))
+              (if (not live-p)
+                  ;; Reap stale displaced CWB slot so it never leaks or collides with future arms.
+                  (progn
+                    (setf (aref *mx-gpuown-cwb-gva* c) 0
+                          (aref *mx-gpuown-cwb-span* c) 0
+                          (aref *mx-gpuown-cwb-pa* c) 0
+                          (aref *mx-gpuown-cwb-win-gva* c) 0
+                          (aref *mx-gpuown-cwb-win-span* c) 0)
+                    (when (= free +mx-gpuown-cwb-cap+)
+                      (setq free c)))
+                  (progn
+                    ;; Fast-path containment hit (0 OS syscalls, 0 new slots).
+                    (when (and (<= cgva arm-gva)
+                               (<= (- arm-gva cgva) cspan)
+                               (<= arm-span (- cspan (- arm-gva cgva)))
+                               (= arm-pa (wrap 64 (+ cpa (- arm-gva cgva)))))
+                      (return-from mx-gpuown-cwb-try-arm-run (values 1 +mx-gpuown-cwb-cap+)))
+                    ;; Adjacent or overlapping contiguous CWB span merge candidate.
+                    (when (and (/= allow-merge 0)
+                               (= merge +mx-gpuown-cwb-cap+)
+                               (<= cgva (wrap 64 (+ arm-gva arm-span)))
+                               (<= arm-gva (wrap 64 (+ cgva cspan)))
+                               (if (>= arm-gva cgva)
+                                   (= arm-pa (wrap 64 (+ cpa (- arm-gva cgva))))
+                                   (= cpa (wrap 64 (+ arm-pa (- cgva arm-gva))))))
+                      (setq merge c))))))))
     (when (/= (core:gpuown-granule-cooldown-p o arm-pa arm-span) 0)
       (setq *mx-gpuown-cwb-fail-cooldown* (wrap 64 (+ *mx-gpuown-cwb-fail-cooldown* 1)))
       (return-from mx-gpuown-cwb-try-arm-run (values 0 +mx-gpuown-cwb-cap+)))
@@ -834,57 +838,63 @@ fully protected, else 0."
                 (let ((cpa (aref *mx-gpuown-cwb-pa* c)))
                   (declare (type (unsigned-byte 64) cpa))
                   (when (> cpa 0)
-                    (let ((cgva (aref *mx-gpuown-cwb-gva* c))
-                          (cspan (aref *mx-gpuown-cwb-span* c)))
-                      (declare (type (unsigned-byte 64) cgva cspan))
-                      (when (and (> cspan 0)
-                                 (if (>= rp cpa) (< (- rp cpa) cspan) (< (- cpa rp) rs)))
-                        (let* ((consistent-p (if (>= rp cpa)
-                                                 (= rg (wrap 64 (+ cgva (- rp cpa))))
-                                                 (= cgva (wrap 64 (+ rg (- cpa rp))))))
-                               (s (if consistent-p (core:gpuown-lookup o cpa 4) core:+gpuown-max+))
-                               (live-p (and (< s core:+gpuown-max+)
-                                            (= (aref (core:go-resource o) s) (+ +mx-gpuown-cwb-base+ c))
-                                            (= (aref (core:go-base o) s) cpa)
-                                            (= (aref (core:go-size o) s) cspan))))
-                          (declare (type (unsigned-byte 32) s))
-                          (unless live-p
-                            (setq *mx-gpuown-cwb-fail-overlap* (wrap 64 (+ *mx-gpuown-cwb-fail-overlap* 1)))
-                            (return-from mx-gpuown-cwb-try-arm 0))
-                          (let ((rend (wrap 64 (+ rp rs)))
-                                (cend (wrap 64 (+ cpa cspan))))
-                            (declare (type (unsigned-byte 64) rend cend))
-                            (cond
-                              ((and (<= cpa rp) (<= rend cend))
-                               ;; Fully covered by existing consistent CWB slot.
-                               (setq hit 1))
-                              ((and (<= cpa rp) (> rend cend))
-                               ;; Left portion covered; trim run k to uncovered right remainder.
-                               (let ((delta (- cend rp)))
-                                 (declare (type (unsigned-byte 64) delta))
-                                 (setq rg (wrap 64 (+ rg delta))
-                                       rp cend
-                                       rs (- rs delta))
-                                 (setf (aref *mx-gpuown-cwb-run-gva* k) rg
-                                       (aref *mx-gpuown-cwb-run-span* k) rs
-                                       (aref *mx-gpuown-cwb-run-pa* k) rp)))
-                              ((and (> cpa rp) (<= rend cend))
-                               ;; Right portion covered; trim run k to uncovered left remainder.
-                               (setq rs (- cpa rp))
-                               (setf (aref *mx-gpuown-cwb-run-span* k) rs))
-                              (t
-                               ;; Existing CWB slot sits strictly inside run k: keep left in k, append right.
-                               (when (>= nruns +mx-gpuown-cwb-max-runs+)
-                                 (setq *mx-gpuown-cwb-fail-runs* (wrap 64 (+ *mx-gpuown-cwb-fail-runs* 1)))
-                                 (return-from mx-gpuown-cwb-try-arm 0))
-                               (let ((rdelta (- cend rp)))
-                                 (declare (type (unsigned-byte 64) rdelta))
-                                 (setf (aref *mx-gpuown-cwb-run-gva* nruns) (wrap 64 (+ rg rdelta))
-                                       (aref *mx-gpuown-cwb-run-span* nruns) (- rend cend)
-                                       (aref *mx-gpuown-cwb-run-pa* nruns) cend)
-                                 (setq nruns (+ nruns 1)
-                                       rs (- cpa rp))
-                                 (setf (aref *mx-gpuown-cwb-run-span* k) rs))))))))))))
+                    (let* ((cgva (aref *mx-gpuown-cwb-gva* c))
+                           (cspan (aref *mx-gpuown-cwb-span* c))
+                           (cs (core:gpuown-lookup o cpa 4))
+                           (live-p (and (< cs core:+gpuown-max+)
+                                        (= (aref (core:go-resource o) cs) (+ +mx-gpuown-cwb-base+ c))
+                                        (= (aref (core:go-base o) cs) cpa)
+                                        (= (aref (core:go-size o) cs) cspan))))
+                      (declare (type (unsigned-byte 64) cgva cspan) (type (unsigned-byte 32) cs))
+                      (if (not live-p)
+                          ;; Reap stale displaced CWB slot rather than failing with fail-overlap.
+                          (setf (aref *mx-gpuown-cwb-gva* c) 0
+                                (aref *mx-gpuown-cwb-span* c) 0
+                                (aref *mx-gpuown-cwb-pa* c) 0
+                                (aref *mx-gpuown-cwb-win-gva* c) 0
+                                (aref *mx-gpuown-cwb-win-span* c) 0)
+                          (when (and (> cspan 0)
+                                     (if (>= rp cpa) (< (- rp cpa) cspan) (< (- cpa rp) rs)))
+                            (let ((consistent-p (if (>= rp cpa)
+                                                    (= rg (wrap 64 (+ cgva (- rp cpa))))
+                                                    (= cgva (wrap 64 (+ rg (- cpa rp)))))))
+                              (unless consistent-p
+                                (setq *mx-gpuown-cwb-fail-overlap* (wrap 64 (+ *mx-gpuown-cwb-fail-overlap* 1)))
+                                (return-from mx-gpuown-cwb-try-arm 0))
+                              (let ((rend (wrap 64 (+ rp rs)))
+                                    (cend (wrap 64 (+ cpa cspan))))
+                                (declare (type (unsigned-byte 64) rend cend))
+                                (cond
+                                  ((and (<= cpa rp) (<= rend cend))
+                                   ;; Fully covered by existing consistent CWB slot.
+                                   (setq hit 1))
+                                  ((and (<= cpa rp) (> rend cend))
+                                   ;; Left portion covered; trim run k to uncovered right remainder.
+                                   (let ((delta (- cend rp)))
+                                     (declare (type (unsigned-byte 64) delta))
+                                     (setq rg (wrap 64 (+ rg delta))
+                                           rp cend
+                                           rs (- rs delta))
+                                     (setf (aref *mx-gpuown-cwb-run-gva* k) rg
+                                           (aref *mx-gpuown-cwb-run-span* k) rs
+                                           (aref *mx-gpuown-cwb-run-pa* k) rp)))
+                                  ((and (> cpa rp) (<= rend cend))
+                                   ;; Right portion covered; trim run k to uncovered left remainder.
+                                   (setq rs (- cpa rp))
+                                   (setf (aref *mx-gpuown-cwb-run-span* k) rs))
+                                  (t
+                                   ;; Existing CWB slot sits strictly inside run k: keep left in k, append right.
+                                   (when (>= nruns +mx-gpuown-cwb-max-runs+)
+                                     (setq *mx-gpuown-cwb-fail-runs* (wrap 64 (+ *mx-gpuown-cwb-fail-runs* 1)))
+                                     (return-from mx-gpuown-cwb-try-arm 0))
+                                   (let ((rdelta (- cend rp)))
+                                     (declare (type (unsigned-byte 64) rdelta))
+                                     (setf (aref *mx-gpuown-cwb-run-gva* nruns) (wrap 64 (+ rg rdelta))
+                                           (aref *mx-gpuown-cwb-run-span* nruns) (- rend cend)
+                                           (aref *mx-gpuown-cwb-run-pa* nruns) cend)
+                                     (setq nruns (+ nruns 1)
+                                           rs (- cpa rp))
+                                     (setf (aref *mx-gpuown-cwb-run-span* k) rs)))))))))))))
             (setf (aref *mx-gpuown-cwb-run-hit* k) hit)
             (when (= hit 0)
               ;; Reject duplicate/overlapping PA across non-hit runs in the same multi-run span.
@@ -1090,6 +1100,32 @@ ONLY when no remaining pending gfx-win-wb window overlaps that slot's rounded ho
   (mx-sem-shadow-reset)
   nil)
 
+(defun mx-gpuown-log-stats ()
+  "Print a 1-line shutdown summary of async GPU semaphore writes and CWB arm decline reasons when profiling is enabled."
+  (when (/= lib:*prof-enabled* 0)
+    (say 0 "gpuown: sem-gpu=" (udec *mx-sem-gpu-writes*)
+         " cwb-fail runs=" (udec *mx-gpuown-cwb-fail-runs*)
+         " cooldown=" (udec *mx-gpuown-cwb-fail-cooldown*)
+         " overlap=" (udec *mx-gpuown-cwb-fail-overlap*)
+         " cap=" (udec *mx-gpuown-cwb-fail-cap*)
+         " guard=" (udec *mx-gpuown-cwb-fail-guard*)
+         " disabled=" (udec *mx-gpuown-cwb-fail-disabled*)))
+  nil)
+
+(defun mx-gpuown-non-resident-rts-protected-p ()
+  "Return 1 iff every dirty RT in present:*rtcache* is either GPU-resident or actively owned by core:*gpuown*, else 0."
+  (let ((rc present:*rtcache*))
+    (declare (type present:rtcache rc))
+    (when (> (core:rtc-unowned-dirty rc) 0)
+      (present:do-rtcache-overlapping (slot 0 0 :dirty-only t)
+        (when (= (aref (core::rtc-owned rc) slot) 0)
+          (let ((gva (aref (present:rtc-address rc) slot))
+                (span (aref (present:rtc-span-bytes rc) slot)))
+            (declare (type (unsigned-byte 64) gva span))
+            (when (= (mx-gpu-resident-span-p gva span) 0)
+              (return-from mx-gpuown-non-resident-rts-protected-p 0)))))))
+  1)
+
 (defun mx-gpuown-try-protect-all ()
   "Ensure every dirty RT and pending gfx-win-wb window is either GPU-resident or actively
    protected by core:*gpuown* page traps so an async GPU semaphore release can safely defer
@@ -1097,7 +1133,8 @@ ONLY when no remaining pending gfx-win-wb window overlaps that slot's rounded ho
   (let ((rc present:*rtcache*)
         (nw (present:gfx-win-wb-count)))
     (declare (type present:rtcache rc) (type (unsigned-byte 32) nw))
-    (when (and (> (core:rtc-dirty-count rc) 0) (= *mx-gpuown-trap-enabled* 0))
+    (when (and (> (core:rtc-dirty-count rc) 0) (= *mx-gpuown-trap-enabled* 0)
+               (= (mx-gpuown-non-resident-rts-protected-p) 0))
       (return-from mx-gpuown-try-protect-all 0))
     (when (and (> nw 0) (= *mx-gpuown-cwb-enabled* 0))
       (return-from mx-gpuown-try-protect-all 0))
@@ -1116,8 +1153,8 @@ ONLY when no remaining pending gfx-win-wb window overlaps that slot's rounded ho
         (when (and (= (mx-gpu-resident-span-p wa ws) 0)
                    (= (mx-gpuown-cwb-try-arm wa ws) 0))
           (return-from mx-gpuown-try-protect-all 0))))
-    ;; Verify no same-host-page dirty RT was displaced while arming CWB windows.
-    (when (> (core:rtc-unowned-dirty rc) 0)
+    ;; Verify no same-host-page non-resident dirty RT was displaced while arming CWB windows.
+    (when (= (mx-gpuown-non-resident-rts-protected-p) 0)
       (return-from mx-gpuown-try-protect-all 0))
     1))
 

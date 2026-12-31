@@ -573,11 +573,11 @@
 (defun mx-vk-flush-comp-wb-and-rts (p &optional (caller present:+pconc-wait-site-rt-batch+))
   "Coalesce non-resident compute writebacks and disjoint eligible dirty non-resident color RTs into ONE
    present-flush + wait when both are pending, preserving chronological order on overlap and wb_size bounds."
-  (declare (type present:present p) (type (unsigned-byte 32) caller))
+  (declare (type present:present p) (type (unsigned-byte 32) caller) (ignorable caller))
   (mx-flush-comp-wb-and-rts-body p
     :enqueue-win-wb present:present-vk-enqueue-win-wb-marked
-    :fallback-comp-wb (mx-vk-flush-comp-wb p caller)
-    :non-resident-comp-wb (mx-vk-flush-comp-wb-non-resident p caller)
+    :fallback-comp-wb (mx-vk-flush-comp-wb p present:+pconc-wait-site-comp-wb+)
+    :non-resident-comp-wb (mx-vk-flush-comp-wb-non-resident p present:+pconc-wait-site-comp-wb-sel+)
     :flush-wait (progn (present:present-read-flush-wait p)
                        (setq present::*present-vk-flushing-wb* 0))
     :flushing-var *mx-vk-flushing-comp-wb*
@@ -2473,6 +2473,7 @@
         *mx-vk-bloom-pass-serial* 0)
   (present:idxrepack-close p)
   (mx-wpg-close)
+  (mx-gpuown-log-stats)
   (mx-gpuown-release-all)
   (dotimes (i +gfx-so-entries+)
     (unless (= (aref *gfx-so-host-buf* i) 0)
@@ -2880,7 +2881,7 @@
                (/= (mx-gpuown-try-protect-all) 0))
       (mx-gpuown-cwb-snap-take)
       (when (/= (mx-gpuown-cwb-try-arm a (the (unsigned-byte 64) bytes) 0) 0)
-        (if (and (= (core:rtc-unowned-dirty present:*rtcache*) 0)
+        (if (and (/= (mx-gpuown-non-resident-rts-protected-p) 0)
                  (/= (present:present-write-gpu-semaphore p a lo hi four-words *maxwell-ticks*) 0))
             (progn
               (setq *mx-sem-gpu-writes* (+ *mx-sem-gpu-writes* 1))
