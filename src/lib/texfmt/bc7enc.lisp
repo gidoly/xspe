@@ -25,13 +25,13 @@
          (type (simple-array (unsigned-byte 32) (4)) *bc7-out*))
 
 (defcodec-table *bc7-px* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
-  "16 RGBA8 input texels for BC7-ENCODE-MODE6 (row-major 4x4, R in bits 0..7)")
+  "16 RGBA8 input texels for BC7-ENCODE-MODE6 (row-major 4x4, R in bits 0..7)" :frame-group :astc)
 
 (defcodec-table *bc7-out* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
-  "4 little-endian u32 output words written by BC7-ENCODE-MODE6")
+  "4 little-endian u32 output words written by BC7-ENCODE-MODE6" :frame-group :astc)
 
 (defcodec-table *bc7-enc-idx* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
-  "scratch 4-bit weight indices (0..15) for the 16 texels of a block")
+  "scratch 4-bit weight indices (0..15) for the 16 texels of a block" :frame-group :astc)
 
 (defcodec-table *bc7-enc-w4*
   (make-array 16 :element-type '(unsigned-byte 32)

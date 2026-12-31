@@ -1441,7 +1441,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *codec-consts* nil "((name value) ...) registered by DEFCODEC-CONST")
-  (defvar *codec-tables* nil "((name element-type length init) ...) registered by DEFCODEC-TABLE")
+  (defvar *codec-tables* nil "((name element-type length init nozero frame-group) ...) registered by DEFCODEC-TABLE")
   (defvar *codec-fns* nil "((name params decls body) ...) registered by DEFCODEC-FN"))
 
 (defmacro defcodec-const (name value &optional doc)
@@ -1450,8 +1450,12 @@
        (setq *codec-consts* (cons (list ',name ',value) (remove ',name *codec-consts* :key #'first))))
      (defconstant ,name ,value ,@(when doc (list doc)))))
 
-(defmacro defcodec-table (name make-form &optional doc)
-  (let* ((len (second make-form))
+(defmacro defcodec-table (name make-form &rest opts)
+  (let* ((doc (and (stringp (first opts)) (first opts)))
+         (keys (if doc (cdr opts) opts))
+         (nozero (and (getf keys :nozero) t))
+         (group (getf keys :frame-group))
+         (len (second make-form))
          (plist (cddr make-form))
          (et-raw (getf plist :element-type))
          (et (if (and (consp et-raw) (eq (car et-raw) 'quote)) (second et-raw) et-raw))
@@ -1460,7 +1464,7 @@
                      (t (getf plist :initial-element 0)))))
     `(progn
        (eval-when (:compile-toplevel :load-toplevel :execute)
-         (setq *codec-tables* (cons (list ',name ',et ',len ',init)
+         (setq *codec-tables* (cons (list ',name ',et ',len ',init ,nozero ',group)
                                     (remove ',name *codec-tables* :key #'first))))
        (defparameter ,name ,make-form ,@(when doc (list doc))))))
 

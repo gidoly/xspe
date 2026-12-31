@@ -116,11 +116,11 @@
       ;; 3. Verify dx12-texdec-band-rows for oversized 4K ASTC 4x4, NPOT ASTC 5x5, NPOT ASTC 6x6->BC7, and BL row-align=8.
       (let ((r-4k (dx12-texdec-band-rows p 0 +texdec-astc+ 16384 256 4096 1024 4 4 4 0 1))
             (r-4k-bl (dx12-texdec-band-rows p det-pso +texdec-astc+ 16384 256 4096 1024 4 4 4 0 8))
-            (r-5x5 (dx12-texdec-band-rows p 0 +texdec-astc+ 6560 120 2048 600 5 5 4 0 1))
+            (r-5x5 (dx12-texdec-band-rows p 0 +texdec-astc+ 13120 240 4096 1200 5 5 4 0 1))
             (r-6x6-bc7 (dx12-texdec-band-rows p 0 +texdec-astc+ 5472 100 2048 600 6 6 4 4 1)))
         (tx-check "band-rows 4K ASTC 4x4 > 0 and < 256" (and (> r-4k 0) (< r-4k 256)) t)
         (tx-check "band-rows 4K BL ASTC 4x4 aligned to 8" (and (> r-4k-bl 0) (= (logand r-4k-bl 7) 0)) t)
-        (tx-check "band-rows NPOT ASTC 5x5 > 0 and < 120" (and (> r-5x5 0) (< r-5x5 120)) t)
+        (tx-check "band-rows NPOT ASTC 5x5 > 0 and < 240" (and (> r-5x5 0) (< r-5x5 240)) t)
         (tx-check "band-rows NPOT ASTC 6x6->BC7 aligns Y to 4 and 6"
                   (and (> r-6x6-bc7 0) (= (logand (* r-6x6-bc7 6) 3) 0)) t)
         ;; Dispatch a Y-band at y > 0 into img-a (256x256)

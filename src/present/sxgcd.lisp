@@ -357,19 +357,25 @@
                            ;; a body is a list of forms, a let's bindings a list of lists
                            (mapc #'walk (if (consp (car x)) x (cdr x))))))
         (walk (fourth fn))))
-    (dolist (tb tables)
-      (destructuring-bind (name et len init) tb
-        (let ((ek (sx-cd-kind-of-type et)) (mut (if (member name written) 1 0)))
-          (push (cons name (list ek len)) table-kinds)
-          (when (and (= mut 1) (not (eql init 0)))
-            (error "sxgcd: the table ~S is written and not zeroed at first" name))
-          (if (= mut 1)
-              (progn (push (list name 1 nframe ek) tinfo) (incf nframe len))
-              (progn
-                (push (list name 0 npool ek) tinfo)
-                (dotimes (i len)
-                  (push (ldb (byte 32 0) (if (integerp init) init (nth i init))) pool))
-                (incf npool len))))))
+    (let ((group-offs nil))
+      (dolist (tb tables)
+        (destructuring-bind (name et len init &optional nozero group) tb
+          (let ((ek (sx-cd-kind-of-type et)) (mut (if (member name written) 1 0)))
+            (push (cons name (list ek len)) table-kinds)
+            (when (and (= mut 1) (not (eql init 0)))
+              (error "sxgcd: the table ~S is written and not zeroed at first" name))
+            (if (= mut 1)
+                (let* ((cell (or (assoc group group-offs)
+                                 (let ((c (cons group 0))) (push c group-offs) c)))
+                       (off (cdr cell)))
+                  (push (list name 1 off ek nozero) tinfo)
+                  (setf (cdr cell) (+ off len))
+                  (when (> (cdr cell) nframe) (setq nframe (cdr cell))))
+                (progn
+                  (push (list name 0 npool ek nil) tinfo)
+                  (dotimes (i len)
+                    (push (ldb (byte 32 0) (if (integerp init) init (nth i init))) pool))
+                  (incf npool len)))))))
     ;; the functions' kinds, as DEFINE-SX-CODECS
     (dolist (fn fns)
       (destructuring-bind (name params decls body) fn
@@ -435,7 +441,8 @@
                   (visit name))
                 (push `(defun ,(intern (format nil "SXG-CD-ZERO-~A" (symbol-name name)) :present) ()
                          ,@(loop for tb in reach for ti = (assoc tb tinfo)
-                                 collect `(sxg-cd-zero ,(third ti) ,(third (assoc tb table-kinds))))
+                                 unless (fifth ti)
+                                   collect `(sxg-cd-zero ,(third ti) ,(third (assoc tb table-kinds))))
                          nil)
                       defs)
                 ;; its frame's words: to the end of the last table it reaches
