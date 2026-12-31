@@ -659,6 +659,8 @@
     (let* ((c (guest-context guest))
            (*rec-mode-p* mode)
            (state (getf c :state))
+           (mem-info (core::find-mem state nil))
+           (wide-space-p (if (and mem-info (getf mem-info :space) (null (getf mem-info :slot))) 1 0))
            (aliases (getf c :aliases))
            (pred (core:find-predicate isa))
            (carried (and pred (getf pred :carried)))
@@ -686,6 +688,7 @@
                    (defparameter ,pred-slot 0)))
              (defun ,(rec-guest-name prefix "BEGIN") ()
                "the emitter's guest context: this guest's"
+               (rec-begin-identity ,wide-space-p)
                (setq *rec-gprs* ,(getf c :gprs)
                      *rec-gpr-count* ,(getf c :gpr-count)
                      *rec-gprs-held* ,(getf c :held)
@@ -710,7 +713,7 @@
                      *rec-seed-ok-n* 0
                      *rec-fp-chain-word* ,chain-fp-word)
                ,@(loop for r in aliases for k from 0 collect `(setf (aref *rec-alias-regs* ,k) ,r))
-               ,@(when (regmap-numbers-opt :membase)
+               ,@(when (and aliases (regmap-numbers-opt :membase) (host-layer (rec-host-key) :flat-mem))
                    `((when (= *rec-mem-flat* 1)
                        (setf (aref *rec-alias-regs* ,(length aliases)) (rec-reg :membase))
                        (setq *rec-nalias* ,(+ (length aliases) 1)))))

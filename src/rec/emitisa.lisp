@@ -347,16 +347,12 @@
         (rec-isa-base-mem 4 0 +isa-ip0+ (rec-reg :context) hi-off)))
   nil)
 
-(defmacro rec-host-membase-p ()
-  "compile-time predicate: true when the active host layer keeps a membase register"
-  (and (host-layer (rec-host-key) :membase) t))
-
 (defun rec-isa-mem (load width r addr)
   "load (LOAD 1, zero-extended) or store WIDTH bits (8/16/32/64) of R at guest address ADDR"
   (declare (type u8 load width r addr))
   (let ((sz (case width (8 1) (16 2) (32 4) (t (rec-word-bytes)))))
     (declare (type u8 sz))
-    (if (rec-host-membase-p)
+    (if (rec-membase-active-p)
         (progn
           (rec-isa-add +isa-ip0+ (rec-reg :membase) addr)
           (rec-isa-base-mem sz load r +isa-ip0+ 0))
@@ -494,11 +490,12 @@
                    collect `(rec-isa-base-mem ,wb 0 ,r +isa-sp+ ,off))
            ,@(if has-reg-args
                  `((rec-mov (rec-reg :context) +isa-a0+)
-                   ,@(when has-membase '((rec-mov (rec-reg :membase) +isa-a1+))))
+                   ,@(when has-membase '((when (= *rec-mem-flat* 0) (rec-mov (rec-reg :membase) +isa-a1+)))))
                  ;; Stack-arg ABI (e.g. m68k-sysv): arg0 (cpu) sits at [sp + size + wb]
                  `((rec-isa-base-mem ,wb 1 (rec-reg :context) +isa-sp+ ,(+ size wb))
                    ,@(when has-membase
-                       `((rec-isa-base-mem ,wb 1 (rec-reg :membase) +isa-sp+ ,(+ size (* 2 wb)))))))
+                       `((when (= *rec-mem-flat* 0)
+                           (rec-isa-base-mem ,wb 1 (rec-reg :membase) +isa-sp+ ,(+ size (* 2 wb))))))))
            (when (= *rec-aot* 1)
              (setq *rec-aot-save-k* (- *rec-pos* entry)))
            (rec-prologue-finish entry))))))

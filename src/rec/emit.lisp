@@ -612,7 +612,24 @@
 
 (defmacro rec-bulk-mem-p ()
   "whether the build's host layer emits inline bulk memory plans (REC-EMIT-BULK-MEM)"
-  (if (host-layer (rec-host-key) :bulk-mem) t nil))
+  (if (host-layer (rec-host-key) :bulk-mem) '(= *rec-mem-flat* 0) nil))
+
+(defmacro rec-membase-active-p ()
+  "true when the active host uses a dedicated membase register (not identity-mapped / flat)"
+  (cond ((not (host-layer (rec-host-key) :membase)) nil)
+        ((host-layer (rec-host-key) :flat-mem) '(= *rec-mem-flat* 0))
+        (t t)))
+
+(defmacro rec-begin-identity (wide)
+  "when the build is identity-admissible and not in AOT mode, sync *rec-mem-flat* from runtime host identity state"
+  (let ((fn (find-symbol "BUILD-IDENTITY-ADMISSIBLE-P" :core)))
+    (if (and (host-layer (rec-host-key) :flat-mem)
+             fn (fboundp fn) (funcall fn))
+        `(when (= *rec-aot* 0)
+           (setq *rec-mem-flat* ,(cond ((eql wide 1) '(host-wmem-is-identity))
+                                       ((eql wide 0) '(host-mem-is-identity))
+                                       (t '(if (= (host-wmem-is-identity) 1) 1 (host-mem-is-identity))))))
+        nil)))
 
 ;; (define-rec-order :keeps PAIRS :barriers ((PAIRS cost form...) ...)): the order this host layer's processor keeps by
 ;; itself, and its barriers. It makes (rec-emit-order MASK), which writes what a guest's barrier of MASK needs here
@@ -1395,6 +1412,11 @@
   "the host registers (a bit each) a guest's glue holds through the whole block being translated, outside the
    aliases and the scratch (the guest stack pointer's host address, mips.lisp): its trampolines save them")
 
+(defmacro rec-context-mask ()
+  "a bit for each host context register every block holds from its entry"
+  (reduce #'logior (mapcar (lambda (r) (ash 1 r)) (regmap-numbers :context))
+          :initial-value 0))
+
 (defmacro rec-base-mask ()
   "a bit for each host register every block holds from its entry: the context, and the membase where the map
    has one (a shared role, regmap.lisp)"
@@ -1402,11 +1424,12 @@
           :initial-value 0))
 
 (defun rec-reg-used-p (r)
-  "does the block use host register R: the context or the membase, which every block loads (on IA-32 the context
-   is EBP, which cdecl's callee keeps), an alias given out, a scratch register within the most any of its
-   instructions takes, or one its glue holds"
+  "does the block use host register R: the context or the membase (when not flat/identity), which every block loads
+   (on IA-32 the context is EBP, which cdecl's callee keeps), an alias given out, a scratch register within the most
+   any of its instructions takes, or one its glue holds"
   (declare (type u8 r))
-  (let ((used (and (< r 32) (or (logbitp r (rec-base-mask)) (logbitp r *rec-held-host*)))))
+  (let* ((base-mask (if (= *rec-mem-flat* 1) (rec-context-mask) (rec-base-mask)))
+         (used (and (< r 32) (or (logbitp r base-mask) (logbitp r *rec-held-host*)))))
     (dotimes (g *rec-gprs-held*) (when (= (aref *rec-alias* g) r) (setq used t)))
     (dotimes (i *rec-temps-max*) (when (= (aref *rec-scratch* i) r) (setq used t)))
     used))
@@ -1440,6 +1463,7 @@
 ;; 1 while an object ahead of time is written whose guest memory's base is 0 (an image of the native memory mode, on a
 ;; host with native calls): its addresses go without the base, whose register is one more alias (guest.lisp's begin)
 (declaim (type u8 *rec-mem-flat*))
+(define-tls *rec-mem-flat*)
 (defparameter *rec-mem-flat* 0)
 ;; an ahead-of-time object's cbc_aot_table on a host with native calls: a block's word is its offset in .text + 1
 ;; and what a jump to it from outside its function's frame must know (emitx86.lisp, the enter stub)
@@ -2471,7 +2495,7 @@
        (setq none ,load-entry-zero)
        ,compute-target
        ,@(when args `((rec-mov ,ctx-arg (rec-reg :context))))
-       ,@(when (and (second args) has-membase) `((rec-mov ,mem-arg (rec-reg :membase))))
+       ,@(when (and (second args) has-membase) `((when (= *rec-mem-flat* 0) (rec-mov ,mem-arg (rec-reg :membase)))))
        (rec-emit-pops)
        ,jump-target
        (rec-patch-rel32 past)
@@ -2494,7 +2518,8 @@
 
      (defun rec-sched-membase ()
        "the membase register = guest memory, which the frame keeps at [stack + MEM-AT] (rec-sched-frame-begin)"
-       (,wrap (,load-mem 8 (rec-reg :membase) ,stack-reg ,mem-at))
+       (when (= *rec-mem-flat* 0)
+         (,wrap (,load-mem 8 (rec-reg :membase) ,stack-reg ,mem-at)))
        nil)
 
      (defun rec-sched-call1 (addr)

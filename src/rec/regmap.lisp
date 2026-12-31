@@ -52,7 +52,7 @@
            (abi h :fp))))
 
   (defparameter *rec-host-layers*
-    '((:x86-64 :name "x86-64" :word-bits 64 :cmake-host :x86 :isel-host :x86 :layer "emitx86.lisp" :membase t :bulk-mem t :lcode-chain t :min-scratch 6
+    '((:x86-64 :name "x86-64" :word-bits 64 :cmake-host :x86 :isel-host :x86 :layer "emitx86.lisp" :membase t :flat-mem t :bulk-mem t :lcode-chain t :min-scratch 6
                :vector-file (:package "ISA.X86" :state "X86" :file "XMM" :prefix "XMM" :model "HOST" :alias :wide))
       (:i386 :name "IA-32" :word-bits 32 :cmake-host :i386 :isel-host :i386 :layer "emitx86.lisp" :membase nil :bulk-mem nil :lcode-chain nil :min-scratch 3
              :slot-bits 16 :byte-regs ("EAX" "ECX" "EDX" "EBX") :overlap-scratch t)
@@ -110,6 +110,7 @@
         (:isel-host ih)
         (:layer "emitisa.lisp")
         (:membase (= wb 64))
+        (:flat-mem (= wb 64))
         (:big-endian (let ((info (and isa-sym (gethash isa-sym core::*isas*))))
                        (if info
                            (eq (isa-endian info) :big)

@@ -2321,6 +2321,10 @@
   (logior (the u64 (rec-aot-get-u32 pos))
           (ash (the u64 (rec-aot-get-u32 (+ pos 4))) 32)))
 
+(defun rec-aot-cache-flags ()
+  "XSAC v3 header flags: bit 0 = fastmem active, bit 1 = *rec-mem-flat* (identity/zero-base addressing)."
+  (logior (the u32 (rec-fm-active-p)) (ash (the u32 *rec-mem-flat*) 1)))
+
 (defun rec-aot-cache-flush-part ()
   "Persist the current *rec-aot-buf* part to blobcache under (*rec-aot-kit*, *rec-aot-klo*, khi+part) -> blocks saved."
   (let ((n *rec-aot-nrec*))
@@ -2330,7 +2334,7 @@
       (rec-aot-put-u32 0 +rec-aot-blob-magic+)
       (rec-aot-put-u32 4 +rec-aot-blob-ver+)
       (rec-aot-put-u32 8 n)
-      (rec-aot-put-u32 12 (the u32 (rec-fm-active-p)))
+      (rec-aot-put-u32 12 (rec-aot-cache-flags))
       (let ((ok (host-blobcache-kit-put *rec-aot-kit* *rec-aot-klo*
                                         (wrap 64 (+ *rec-aot-khi* *rec-aot-part*))
                                         *rec-aot-buf* *rec-aot-pos*)))
@@ -2419,7 +2423,7 @@
         (hflags (rec-aot-get-u32 12)))
     (declare (type u32 magic ver nblocks hflags))
     (when (or (/= magic +rec-aot-blob-magic+) (/= ver +rec-aot-blob-ver+)
-              (= nblocks 0) (/= hflags (the u32 (rec-fm-active-p))))
+              (= nblocks 0) (/= hflags (rec-aot-cache-flags)))
       (return-from rec-aot-cache-load-buf 0))
     (let ((p +rec-aot-hdr-bytes+)
           (loaded 0)
@@ -2515,6 +2519,7 @@
   (declare (type u64 kit key-lo key-hi) (type u32 ib max-budget) (type u8 attach))
   (when (= *rec-aot-cache-enabled* 0)
     (return-from rec-aot-cache-load 0))
+  (rec-begin-identity 2)
   (let ((total 0))
     (declare (type u32 total))
     (dotimes (part +rec-aot-max-parts+)

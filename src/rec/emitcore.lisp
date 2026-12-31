@@ -294,7 +294,8 @@
               `(progn
                  ,save-frame
                  (rec-mov (rec-reg :context) ,a0)
-                 (rec-mov (rec-reg :membase) ,a1)))
+                 (when (or (= *rec-chain* 1) (= *rec-mem-flat* 0))
+                   (rec-mov (rec-reg :membase) ,a1))))
          (when (= *rec-aot* 1)
            (setq *rec-aot-save-k* (- *rec-pos* entry)))
          ,@(when after-save-k (list after-save-k))
@@ -759,11 +760,13 @@
                (,ctx 4 1 r off)))
 
          (defun rec-emit-stack-init (h base sp mask)
-           "H = BASE + (guest SP & MASK)"
+           "H = BASE + (guest SP & MASK), or (guest SP & MASK) when *rec-mem-flat* = 1"
            (declare (type u8 h base) (type u16 sp) (type u32 mask))
            (rec-load-gpr ,ip0 sp)
            ,(or mask-stack `(rec-emit-mask-u32 ,ip0 ,ip0 mask))
-           ,add-base-u32
+           (if (= *rec-mem-flat* 1)
+               (rec-mov h ,ip0)
+               ,add-base-u32)
            nil)
 
          (defun rec-emit-range-guard (dst src mask base limit inclusive)
@@ -809,9 +812,13 @@
          (defun rec-emit-stack-code-line-check (h membase off shift lines-addr k l)
            "branch out when code-watch byte for direct-stack store at H + OFF is nonzero"
            (declare (type u8 h membase shift k l) (type (signed-byte 32) off) (type u64 lines-addr))
-           ,(or stack-sub64-off
-                `(progn ,stack-sub64
-                        (unless (= off 0) (rec-emit-stack-add k (wrap 32 off)))))
+           (if (= *rec-mem-flat* 1)
+               (progn
+                 (rec-mov k h)
+                 (unless (= off 0) (rec-emit-stack-add k (wrap 32 off))))
+               ,(or stack-sub64-off
+                    `(progn ,stack-sub64
+                            (unless (= off 0) (rec-emit-stack-add k (wrap 32 off))))))
            ,stack-shr64
            ,(emit-addr 'l 'lines-addr)
            ,stack-load-bnz)

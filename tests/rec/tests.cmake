@@ -999,6 +999,15 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
     set_tests_properties(rec_a64space PROPERTIES LABELS golden ${xspe_rec_props})
     set_property(GLOBAL PROPERTY xspe_input_rec_a64space "${rec_a64space_lisp};${CMAKE_CURRENT_LIST_DIR}/a64space.lisp")
     xspe_ctil_opts(TESTS rec_a64space OPTS --workers ${xspe_rec_workers})
+    # Host-neutral *rec-mem-flat* = 1 zero-base addressing and freed :membase alias register
+    add_test(NAME rec_identity_membase
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_identity_membase.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_fastmem_lisp};${CMAKE_CURRENT_LIST_DIR}/identity_membase.lisp" -DNAME=rec_identity_membase
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_identity_membase.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_identity_membase PROPERTIES LABELS golden ${xspe_rec_props})
+    set_property(GLOBAL PROPERTY xspe_input_rec_identity_membase "${rec_fastmem_lisp};${CMAKE_CURRENT_LIST_DIR}/identity_membase.lisp")
+    xspe_ctil_opts(TESTS rec_identity_membase OPTS --workers ${xspe_rec_workers})
     # declarative multi-guest CPU micro-benchmark (cpubench.lisp) on A64 -> x86-64:
     # fast smoke CTest verifies bit-exact parity across all 5 synthesized workloads;
     # rec_cpubench_a64 target runs warm/cold timing + in-process PMU counters + optional CSV append

@@ -398,10 +398,12 @@
                    (setq fb6 ,(jid-op host :br-lt-imm r-val 'vec-w)))
                  ;; 5. Save k and run host vector bulk kernel
                  (rec-mov ,r-save ,r-cnt)
-                 ,(jid-op host :add-reg r-dst '(rec-reg :membase))
+                 (when (= *rec-mem-flat* 0)
+                   ,(jid-op host :add-reg r-dst '(rec-reg :membase)))
                  (if (= *jid-op* +jid-copy+)
                      (progn
-                       ,(jid-op host :add-reg r-src '(rec-reg :membase))
+                       (when (= *rec-mem-flat* 0)
+                         ,(jid-op host :add-reg r-src '(rec-reg :membase)))
                        (jid-emit-copy-bulk tier)
                        (when (= *jid-has-tmp* 1)
                          ,(jid-op host :load-u8-disp r-val r-src -1)

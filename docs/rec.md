@@ -359,6 +359,9 @@ plans need at least, the registers it keeps for itself, its vector files). The r
 take in encoding order: the lowest are scratch (as many as leave 8 after the aliases; those the call sequence does
 not write first, then the argument and result registers, then the callee-saved), the next the membase and the
 context, the rest up to the top the GPR aliases (8 at most; none for a guest whose GPRs are wider than 64 bits);
+when a build is identity-mapped (`*rec-mem-flat* = 1`, synced per thread via `rec-begin-identity` from
+`host-wmem-is-identity` / `host-mem-is-identity`), the `:membase` register is omitted from memory addressing and
+reclaimed as one extra guest GPR alias (and encoded in the XSAC cache header flags);
 `:stack-host` takes the ABI's frame pointer out of the role the rule gave it; the vector scratch is the file every
 form names, and a guest whose GPRs are 128-bit vectors gets the registers only the widest encoding names as
 aliases. The vector lists come from the host ISA's description, not from the layer: its register file's units
