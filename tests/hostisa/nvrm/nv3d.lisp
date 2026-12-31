@@ -622,21 +622,31 @@
             ;; Raw Switch SM53 shader refused on SM89 when native-prog-p = 0, accepted when native-prog-p = 1
             (chk "refuse-sm53-on-89" (nv3d-draw-refusal g 89 1 #x8000 #x10000000 0 0) +nv3d-r-host+)
             (chk "accept-native-on-89" (nv3d-draw-refusal g 89 1 #x8000 #x10000000 0 1) +nv3d-r-ok+)
-            ;; Emit #xC797 pushbuffer (c797-p = 1): 64-bit SET_PIPELINE_PROGRAM_ADDRESS_A/B, SET_VERTEX_STREAM_SIZE_A/B,
-            ;; SET_INDEX_BUFFER_SIZE_A/B, and NO Pascal SET_PROGRAM_REGION_A/B
+            ;; native-prog-p = 1 still enforces non-program dry-run checks (missing VS identity + scratch OOB)
+            (setf (gfx-ref g program (gfx-code shade-stage vertex) identity) 0)
+            (chk "refuse-native-novs" (nv3d-draw-refusal g 89 1 #x8000 #x10000000 0 1) +nv3d-r-prog+)
+            (setf (gfx-ref g program (gfx-code shade-stage vertex) identity) #x10000)
+            (chk "refuse-native-space" (nv3d-draw-refusal g 89 1 16 #x10000000 0 1) +nv3d-r-space+)
+            ;; #xC797 9-bit register count encoding (>= 256)
+            (chk "c797-reg-9bit" (hostisa.nvrm:nvrm-3d-c797-word set-pipeline-register-count (v 300)) 300)
+            ;; Emit #xC797 pushbuffer (c797-p = 1) staged at > 4 GiB VA (#x1200010000): non-zero upper 32 bits (#x12)
+            ;; for both VS and FS SET_PIPELINE_PROGRAM_ADDRESS_A/B, SET_VERTEX_STREAM_SIZE_B, SET_INDEX_BUFFER_SIZE_B,
+            ;; and NO Pascal SET_PROGRAM_REGION_A/B
             (setf (gfx-ref g draw kind) (gfx-code draw-kind indexed)
                   (gfx-ref g draw first) 0 (gfx-ref g draw count) 3
                   (gfx-ref g index address) #x13000 (gfx-ref g index size) 12 (gfx-ref g index type) (gfx-code index-type uint32))
-            (chk "c797-stage-ok" (nv3d-stage-draw g st stg-map #x10000000 0 #x8000) +nv3d-r-ok+)
+            (chk "c797-stage-ok" (nv3d-stage-draw g st stg-map #x1200010000 0 #x8000) +nv3d-r-ok+)
             (let ((pb-len (nv3d-emit-draw g st pb-map 0 #x4000 #x200010000 128 0 0 0 0 1)))
               (chk "c797-pb-nz" (> pb-len 0) t)
               (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-b197-method set-program-region-a))
                 (declare (ignore w))
                 (chk "c797-no-pregion" f 0))
               (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-c797-method set-pipeline-program-address-a 1))
-                (chk "c797-vs-a-f" f 1) (chk "c797-vs-a" w (wrap 32 (ash (nv3ds-vs-va st) -32))))
+                (chk "c797-vs-a-f" f 1) (chk "c797-vs-a" w #x12) (chk "c797-vs-a-eq" w (wrap 32 (ash (nv3ds-vs-va st) -32))))
               (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-c797-method set-pipeline-program-address-b 1))
                 (chk "c797-vs-b-f" f 1) (chk "c797-vs-b" w (wrap 32 (nv3ds-vs-va st))))
+              (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-c797-method set-pipeline-program-address-a 5))
+                (chk "c797-fs-a-f" f 1) (chk "c797-fs-a" w #x12) (chk "c797-fs-a-eq" w (wrap 32 (ash (nv3ds-fs-va st) -32))))
               (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-c797-method set-pipeline-program-address-b 5))
                 (chk "c797-fs-b-f" f 1) (chk "c797-fs-b" w (wrap 32 (nv3ds-fs-va st))))
               (multiple-value-bind (f w) (pb-find-method pb-map pb-len (hostisa.nvrm:nvrm-3d-c797-method set-vertex-stream-size-b 0))

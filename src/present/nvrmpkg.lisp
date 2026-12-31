@@ -37,9 +37,11 @@
     #:present-nv-prmt-sel #:present-nv-prmt-alpha-or #:present-nv-prmt-compose
     #:define-nv-clear-pack
     #:*nv-gpu-clears* #:*nv-fallback-clears* #:*nv-draws* #:*nv-gpu-draws* #:*nv-fallback-draws* #:*nv-dispatches*
-    ;; native Pascal 3D draw refusal, guest staging and pushbuffer emitter (nv3d.lisp)
+    ;; native 3D draw refusal, guest staging, pushbuffer emitter and VRAM surface cache (nv3d.lisp)
     #:nv3d-draw-refusal #:nv3d-refusal-name #:nv3d-note-refusal #:nv3d-reset-refusals #:nv3d-refusal-status
+    #:nv3d-c797-sm-p #:nv3d-3d-sm-p
     #:nv3d-staged #:make-nv3d-staged #:nv3ds-used #:nv3ds-ib-va
+    #:nv3ds-vs-va #:nv3ds-fs-va #:nv3ds-region-va #:nv3ds-zeros-va #:nv3ds-vb-va #:nv3ds-cb-va #:nv3ds-cb-size
     #:nv3ds-tic-pool-va #:nv3ds-tsc-pool-va #:nv3ds-tex-count #:nv3ds-tex-mask #:nv3ds-tex-va
     #:nv3d-targets #:make-nv3d-targets #:nv3dt-nrt #:nv3dt-rt-va #:nv3dt-rt-pitch #:nv3dt-rt-tiled #:nv3dt-rt-bh #:nv3dt-z-va #:nv3dt-z-bh
     #:nv3d-stage-draw #:nv3d-emit-draw-mrt #:nv3d-emit-draw
