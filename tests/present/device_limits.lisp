@@ -11,7 +11,7 @@
                  (>= ssbo 20) (= (mod ssbo 8) 0)
                  (= cb (ash (if small 512 4096) 10)) (= (mod cb 256) 0)
                  (= pool (ash (if small 128 1024) 20)) (= entries (if small 64 512))
-                 (= pso (ash (if small 8 64) 20))
+                 (= pso (ash (if small 64 128) 20))
                  (= srv (* (if small 8192 65536) (if (= tier 1) 1 2)))
                  (= cbv (* (if small 8192 65536) (if (= tier 3) 2 1)))
                  (= so-uav (if small (if (= tier 1) 32 64) 256))

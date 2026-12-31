@@ -3,7 +3,8 @@
  *
  * Shared by tools/ctil/resolute/vulkan/present.c and
  * tools/ctil/resolute/dx12/present.c so compiled pipeline caches are
- * persisted incrementally to disk after a quiet window (default 20 s)
+ * persisted incrementally to disk after a quiet window (default 5 s)
+ * or bounded dirty threshold (64 compiles / 15 s)
  * when the async_pso worker is idle, avoiding warmup contention while
  * protecting against data loss on abrupt termination.
  *
@@ -31,13 +32,19 @@
 #include <windows.h>
 #endif
 
-#define PSO_SAVE_DEFAULT_QUIET_NS 20000000000ull /* 20 s quiet window */
+#define PSO_SAVE_DEFAULT_QUIET_NS      5000000000ull  /* 5 s quiet window */
+#define PSO_SAVE_DEFAULT_MAX_DIRTY_NS  15000000000ull /* 15 s max dirty window */
+#define PSO_SAVE_DEFAULT_MAX_DIRTY_CNT 64u            /* flush after 64 dirty compiles */
 
 struct pso_save_st {
 	uint64_t quiet_ns;        /* immutable after init */
+	uint64_t max_dirty_ns;    /* immutable after init */
 	uint64_t last_compile_ns; /* draw-thread only */
+	uint64_t first_dirty_ns;  /* draw-thread only: first note since last save */
 	uint32_t gen;             /* draw-thread only: bumped on each new PSO */
 	uint32_t done_gen;        /* 32-bit atomic: last generation persisted */
+	uint32_t dirty_since_save;/* 32-bit atomic: notes since last save attempt */
+	uint32_t max_dirty_cnt;   /* immutable after init */
 	int32_t in_flight;        /* 32-bit atomic: 1 while background save active */
 	int32_t disabled;         /* 32-bit atomic: 1 when cache disabled or over cap */
 };
@@ -61,6 +68,30 @@ static inline void pso_save_store_u32(uint32_t *p, uint32_t v)
 	WriteRelease((volatile LONG *)p, (LONG)v);
 #else
 	__atomic_store_n(p, v, __ATOMIC_RELEASE);
+#endif
+}
+
+static inline uint32_t pso_save_inc_u32(uint32_t *p)
+{
+#ifdef CTIL_ONE_THREAD
+	return ++(*p);
+#elif defined(_MSC_VER)
+	return (uint32_t)InterlockedIncrement((volatile LONG *)p);
+#else
+	return __atomic_add_fetch(p, 1u, __ATOMIC_RELEASE);
+#endif
+}
+
+static inline uint32_t pso_save_xchg_u32(uint32_t *p, uint32_t v)
+{
+#ifdef CTIL_ONE_THREAD
+	uint32_t old = *p;
+	*p = v;
+	return old;
+#elif defined(_MSC_VER)
+	return (uint32_t)InterlockedExchange((volatile LONG *)p, (LONG)v);
+#else
+	return __atomic_exchange_n(p, v, __ATOMIC_ACQ_REL);
 #endif
 }
 
@@ -111,6 +142,8 @@ static inline void pso_save_init(struct pso_save_st *st, uint64_t quiet_ns)
 		return;
 	memset(st, 0, sizeof *st);
 	st->quiet_ns = quiet_ns ? quiet_ns : PSO_SAVE_DEFAULT_QUIET_NS;
+	st->max_dirty_ns = PSO_SAVE_DEFAULT_MAX_DIRTY_NS;
+	st->max_dirty_cnt = PSO_SAVE_DEFAULT_MAX_DIRTY_CNT;
 }
 
 static inline void pso_save_disable(struct pso_save_st *st)
@@ -127,12 +160,23 @@ static inline int pso_save_is_disabled(const struct pso_save_st *st)
 	return pso_save_load_i32(&st->disabled) != 0 ? 1 : 0;
 }
 
+static inline void pso_save_note_n(struct pso_save_st *st, uint64_t now_ns, uint32_t count)
+{
+	uint32_t dirty;
+	if (!st || count == 0u)
+		return;
+	dirty = pso_save_load_u32(&st->dirty_since_save);
+	if (dirty == 0u)
+		st->first_dirty_ns = now_ns;
+	st->gen += count;
+	st->last_compile_ns = now_ns;
+	pso_save_store_u32(&st->dirty_since_save,
+			   (UINT32_MAX - dirty < count) ? UINT32_MAX : (dirty + count));
+}
+
 static inline void pso_save_note(struct pso_save_st *st, uint64_t now_ns)
 {
-	if (!st)
-		return;
-	st->gen++;
-	st->last_compile_ns = now_ns;
+	pso_save_note_n(st, now_ns, 1u);
 }
 
 static inline int pso_save_is_dirty(const struct pso_save_st *st)
@@ -154,6 +198,13 @@ static inline int pso_save_ready(const struct pso_save_st *st, uint64_t now_ns)
 		return 0;
 	if (st->gen == pso_save_load_u32(&st->done_gen))
 		return 0;
+	if (st->max_dirty_cnt > 0u &&
+	    pso_save_load_u32(&st->dirty_since_save) >= st->max_dirty_cnt)
+		return 1;
+	if (st->max_dirty_ns > 0u &&
+	    now_ns >= st->first_dirty_ns &&
+	    (now_ns - st->first_dirty_ns) >= st->max_dirty_ns)
+		return 1;
 	if (now_ns < st->last_compile_ns ||
 	    (now_ns - st->last_compile_ns) < st->quiet_ns)
 		return 0;
@@ -172,6 +223,8 @@ static inline int pso_save_try_begin(struct pso_save_st *st, uint64_t now_ns,
 	*out_gen = st->gen;
 	/* Rate-limit retries if the background write fails transiently. */
 	st->last_compile_ns = now_ns;
+	st->first_dirty_ns = now_ns;
+	pso_save_store_u32(&st->dirty_since_save, 0u);
 	pso_save_store_i32(&st->in_flight, 1);
 	return 1;
 }

@@ -47,7 +47,7 @@ static inline struct present_limits present_dx_limits(uint64_t budget, uint32_t 
 	l.ssbo = present_clamp(l.upload / 4, l.writeback, 128u << 20);
 	l.cs_cb = l.ssbo / 32;
 	l.cs_cb -= l.cs_cb % cb_align;
-	l.pso_bytes = l.upload / 8;
+	l.pso_bytes = present_clamp(l.upload / 4, 64u << 20, 128u << 20);
 	l.detile_bytes = present_clamp(l.upload / 4, 16u << 20, 64u << 20);
 	l.texdec_bytes = present_clamp(l.upload / 4, 64u << 20, 128u << 20);
 	/* Heap capacity is distinct from per-stage limits. Budget more transient

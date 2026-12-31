@@ -175,6 +175,7 @@ static struct {
 	ID3D12Device *dev;
 	ID3D12Device1 *dev1;
 	ID3D12PipelineLibrary *pso_lib;
+	ID3D12PipelineLibrary1 *pso_lib1;
 	uint8_t *pso_lib_buf;
 	uint64_t pso_lib_key_lo;
 	uint64_t pso_lib_key_hi;
@@ -1987,13 +1988,15 @@ static void pso_lib_open(void)
 
 	P.dev1 = NULL;
 	P.pso_lib = NULL;
+	P.pso_lib1 = NULL;
 	P.pso_lib_buf = NULL;
 	pso_save_init(&P.pso_lib_save, PSO_SAVE_DEFAULT_QUIET_NS);
 	if (pso_save_str_is_disabled(CTIL_N(setting)("SHADER_CACHE")))
 		pso_save_disable(&P.pso_lib_save);
 	P.pso_lib_save_gen = 0;
 	CTIL_N(dx12_pso_lib) = NULL;
-	CTIL_N(dx12_pso_lib_dirty) = 0;
+	CTIL_N(dx12_pso_lib1) = NULL;
+	pso_save_store_u32(&CTIL_N(dx12_pso_lib_dirty), 0u);
 
 	if (!P.dev || !P.adapter)
 		return;
@@ -2040,6 +2043,9 @@ static void pso_lib_open(void)
 
 	if (SUCCEEDED(hr) && P.pso_lib) {
 		CTIL_N(dx12_pso_lib) = P.pso_lib;
+		if (SUCCEEDED(ID3D12PipelineLibrary_QueryInterface(P.pso_lib, &IID_ID3D12PipelineLibrary1,
+								   (void **)&P.pso_lib1)))
+			CTIL_N(dx12_pso_lib1) = P.pso_lib1;
 	} else {
 		P.pso_lib = NULL;
 		ID3D12Device1_Release(P.dev1);
@@ -2090,17 +2096,17 @@ static void pso_lib_maybe_persist(void)
 {
 	uint64_t now_ns;
 	uint32_t started_gen = 0;
+	uint32_t newly_dirty;
 	if (!P.pso_lib || pso_save_is_disabled(&P.pso_lib_save))
 		return;
 	if (!async_pso_can_offload(&P.pso_q))
 		return;
-	if (!CTIL_N(dx12_pso_lib_dirty) && !pso_save_is_dirty(&P.pso_lib_save))
+	if (!pso_save_load_u32(&CTIL_N(dx12_pso_lib_dirty)) && !pso_save_is_dirty(&P.pso_lib_save))
 		return;
 	now_ns = dx12p_now_ns();
-	if (CTIL_N(dx12_pso_lib_dirty)) {
-		CTIL_N(dx12_pso_lib_dirty) = 0;
-		pso_save_note(&P.pso_lib_save, now_ns);
-	}
+	newly_dirty = pso_save_xchg_u32(&CTIL_N(dx12_pso_lib_dirty), 0u);
+	if (newly_dirty)
+		pso_save_note_n(&P.pso_lib_save, now_ns, newly_dirty);
 	if (pso_save_ready(&P.pso_lib_save, now_ns) &&
 	    pso_save_try_begin(&P.pso_lib_save, now_ns, async_pso_idle(&P.pso_q), &started_gen)) {
 		struct async_pso_job job;
@@ -2114,22 +2120,18 @@ static void pso_lib_maybe_persist(void)
 
 static void pso_lib_close(void)
 {
+	CTIL_N(dx12_pso_lib1) = NULL;
+	CTIL_N(dx12_pso_lib) = NULL;
 	if (P.pso_lib) {
-		if (CTIL_N(dx12_pso_lib_dirty) || pso_save_needs_exit_flush(&P.pso_lib_save))
+		if (pso_save_load_u32(&CTIL_N(dx12_pso_lib_dirty)) || pso_save_needs_exit_flush(&P.pso_lib_save))
 			(void)pso_lib_serialize_now();
+		if (P.pso_lib1) { ID3D12PipelineLibrary1_Release(P.pso_lib1); P.pso_lib1 = NULL; }
 		ID3D12PipelineLibrary_Release(P.pso_lib);
 		P.pso_lib = NULL;
 	}
-	if (P.pso_lib_buf) {
-		free(P.pso_lib_buf);
-		P.pso_lib_buf = NULL;
-	}
-	CTIL_N(dx12_pso_lib) = NULL;
-	CTIL_N(dx12_pso_lib_dirty) = 0;
-	if (P.dev1) {
-		ID3D12Device1_Release(P.dev1);
-		P.dev1 = NULL;
-	}
+	if (P.pso_lib_buf) { free(P.pso_lib_buf); P.pso_lib_buf = NULL; }
+	pso_save_store_u32(&CTIL_N(dx12_pso_lib_dirty), 0u);
+	if (P.dev1) { ID3D12Device1_Release(P.dev1); P.dev1 = NULL; }
 }
 
 static void probe_d24_wb_format(void)
@@ -2334,6 +2336,9 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 		return -1;
 	}
 	CTIL_N(dx12_device) = P.dev;
+	P.dev2 = NULL; CTIL_N(dx12_device2) = NULL;
+	if (SUCCEEDED(ID3D12Device_QueryInterface(P.dev, &IID_ID3D12Device2, (void **)&P.dev2)))
+		CTIL_N(dx12_device2) = P.dev2;
 	CTIL_N(dx12_query_features)(P.dev);
 	dx12p_query_limits();
 	if (CTIL_N(dx12_attach_info_queue)(P.dev) != 0) {
@@ -2399,28 +2404,24 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 	}
 	P.cl = P.cl_slot[0];
 	P.mesh_shader = 0;
-	if (CTIL_N(dx12_features)()->mesh_shader_tier >= 10u && CTIL_N(dx12_features)()->pso_stream) {
-		if (SUCCEEDED(ID3D12Device_QueryInterface(P.dev, &IID_ID3D12Device2, (void **)&P.dev2)) && P.dev2) {
-			int all_cl6 = 1;
-			for (i = 0; i < DX12P_IN_FLIGHT; i++) {
-				if (FAILED(ID3D12GraphicsCommandList_QueryInterface(
-					    P.cl_slot[i], &IID_ID3D12GraphicsCommandList6, (void **)&P.cl6[i])) ||
-				    !P.cl6[i]) {
-					all_cl6 = 0;
-					break;
+	if (CTIL_N(dx12_features)()->mesh_shader_tier >= 10u && CTIL_N(dx12_features)()->pso_stream && P.dev2) {
+		int all_cl6 = 1;
+		for (i = 0; i < DX12P_IN_FLIGHT; i++) {
+			if (FAILED(ID3D12GraphicsCommandList_QueryInterface(
+				    P.cl_slot[i], &IID_ID3D12GraphicsCommandList6, (void **)&P.cl6[i])) ||
+			    !P.cl6[i]) {
+				all_cl6 = 0;
+				break;
+			}
+		}
+		if (all_cl6) {
+			P.mesh_shader = 1;
+		} else {
+			for (i = 0; i < DX12P_IN_FLIGHT; i++)
+				if (P.cl6[i]) {
+					ID3D12GraphicsCommandList6_Release(P.cl6[i]);
+					P.cl6[i] = NULL;
 				}
-			}
-			if (all_cl6) {
-				P.mesh_shader = 1;
-			} else {
-				for (i = 0; i < DX12P_IN_FLIGHT; i++)
-					if (P.cl6[i]) {
-						ID3D12GraphicsCommandList6_Release(P.cl6[i]);
-						P.cl6[i] = NULL;
-					}
-				ID3D12Device2_Release(P.dev2);
-				P.dev2 = NULL;
-			}
 		}
 	}
 
@@ -2971,6 +2972,7 @@ void CTIL_N(host_dx12p_close)(void)
 	}
 	pso_lib_close();
 	CTIL_N(dx12_detach_info_queue)();
+	CTIL_N(dx12_device2) = NULL;
 	if (P.dev2) {
 		ID3D12Device2_Release(P.dev2);
 		P.dev2 = NULL;

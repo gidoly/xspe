@@ -169,8 +169,10 @@ HRESULT CTIL_N(dx12_create_placed_texture)(ID3D12Device *dev, ID3D12Heap *heap, 
 	D3D12_RESOURCE_STATES *out_actual_state, ID3D12Resource **out_res);
 
 extern ID3D12Device *CTIL_N(dx12_device);
+extern ID3D12Device2 *CTIL_N(dx12_device2);
 extern ID3D12PipelineLibrary *CTIL_N(dx12_pso_lib);
-extern int CTIL_N(dx12_pso_lib_dirty);
+extern ID3D12PipelineLibrary1 *CTIL_N(dx12_pso_lib1);
+extern uint32_t CTIL_N(dx12_pso_lib_dirty);
 extern struct async_pso *CTIL_N(dx12_pso_q);
 
 extern int32_t CTIL_N(host_blobcache_get)(uint64_t key_lo, uint64_t key_hi, uint8_t *dst, uint32_t cap);

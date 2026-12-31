@@ -197,6 +197,47 @@ int main(void)
 			check_cond(pso_save_needs_exit_flush(&st) == 0, "sync run cleared dirty");
 	}
 
+	/* 7. Bounded dirty-count (>= 64) and max_dirty_ns (15 s) flush triggers */
+	{
+		uint32_t i;
+		pso_save_init(&st, 0);
+		check_cond(st.quiet_ns == 5000000000ull, "default quiet_ns is 5 s");
+		check_cond(st.max_dirty_ns == 15000000000ull, "default max_dirty_ns is 15 s");
+		check_cond(st.max_dirty_cnt == 64u, "default max_dirty_cnt is 64");
+
+		/* 63 continuous compiles within quiet_ns do not flush early */
+		for (i = 0; i < 63u; i++)
+			pso_save_note(&st, 1000ull + (uint64_t)i * 1000ull);
+		check_cond(pso_save_load_u32(&st.dirty_since_save) == 63u, "63 dirty notes tracked");
+		check_cond(!pso_save_ready(&st, 64000ull), "not ready at 63 dirty notes");
+
+		/* 64th compile triggers ready even before quiet_ns, still gated by queue_idle */
+		pso_save_note(&st, 65000ull);
+		check_cond(pso_save_load_u32(&st.dirty_since_save) == 64u, "64 dirty notes tracked");
+		check_cond(pso_save_ready(&st, 65000ull), "ready at 64 dirty notes");
+		check_cond(!pso_save_try_begin(&st, 65000ull, 0, &g), "dirty-count flush gated by queue_idle");
+		check_cond(pso_save_load_u32(&st.dirty_since_save) == 64u, "dirty count kept while busy");
+		check_cond(pso_save_try_begin(&st, 65000ull, 1, &g), "dirty-count flush begins when idle");
+		check_cond(g == 64u, "started_gen is 64");
+		check_cond(pso_save_load_u32(&st.dirty_since_save) == 0u, "dirty count reset on begin");
+		pso_save_finish(&st, g, 1);
+		check_cond(!pso_save_is_dirty(&st), "clean after dirty-count flush");
+
+		/* Steady stream of compiles resetting quiet_ns still flushes at max_dirty_ns (15 s) */
+		pso_save_init(&st, 0);
+		pso_save_note(&st, 1000ull);
+		pso_save_note(&st, 4000001000ull);
+		pso_save_note(&st, 8000001000ull);
+		pso_save_note(&st, 12000001000ull);
+		check_cond(!pso_save_ready(&st, 15000000999ull), "not ready at max_dirty_ns - 1");
+		check_cond(pso_save_ready(&st, 15000001000ull), "ready at max_dirty_ns");
+		check_cond(!pso_save_try_begin(&st, 15000001000ull, 0, &g), "max_dirty_ns gated by queue_idle");
+		check_cond(pso_save_try_begin(&st, 15000001000ull, 1, &g), "max_dirty_ns begins when idle");
+		check_cond(g == 4u, "started_gen is 4");
+		pso_save_finish(&st, g, 1);
+		check_cond(!pso_save_is_dirty(&st), "clean after max_dirty_ns flush");
+	}
+
 	puts("pso_save ok");
 	return 0;
 }

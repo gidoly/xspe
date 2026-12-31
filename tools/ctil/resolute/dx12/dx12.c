@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "dx12_priv.h"
+#include "../common/pso_save.h"
 #include "../common/setting.h" /* --dx12-*, --dxil-dll: the platform's store */
 
 /* C99 compile-time layout and enum checks against d3d12.h / dxgiformat.h */
@@ -79,8 +80,10 @@ DX12_CASSERT(rp_flag_ro_stencil,
 		     (unsigned)D3D12_RENDER_PASS_FLAG_BIND_READ_ONLY_STENCIL);
 
 ID3D12Device *CTIL_N(dx12_device) = NULL;
+ID3D12Device2 *CTIL_N(dx12_device2) = NULL;
 ID3D12PipelineLibrary *CTIL_N(dx12_pso_lib) = NULL;
-int CTIL_N(dx12_pso_lib_dirty) = 0;
+ID3D12PipelineLibrary1 *CTIL_N(dx12_pso_lib1) = NULL;
+uint32_t CTIL_N(dx12_pso_lib_dirty) = 0u;
 struct async_pso *CTIL_N(dx12_pso_q) = NULL;
 
 static ID3D12Debug *g_debug = NULL;
@@ -98,9 +101,6 @@ static uint32_t g_is_cc_uma = 0;
 
 static const GUID DX12_IID_ID3D12Device2 = {
 	0x30baa41eu, 0xb15bu, 0x475cu, { 0xa0u, 0xbbu, 0x1au, 0xf5u, 0xc5u, 0xb6u, 0x43u, 0x28u }
-};
-static const GUID DX12_IID_ID3D12PipelineLibrary1 = {
-	0x80eabf42u, 0x2568u, 0x4e5eu, { 0xbdu, 0x82u, 0xc3u, 0x7fu, 0x86u, 0x96u, 0x1du, 0xc3u }
 };
 
 static Dx12Features g_dx12_features;
@@ -2712,7 +2712,9 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 
 	{
 		ID3D12PipelineLibrary *lib = (dev == CTIL_N(dx12_device)) ? CTIL_N(dx12_pso_lib) : NULL;
+		ID3D12PipelineLibrary1 *lib1 = (dev == CTIL_N(dx12_device)) ? CTIL_N(dx12_pso_lib1) : NULL;
 		ID3D12Device2 *dev2 = NULL;
+		int dev2_owned = 0;
 		struct dx12_pso_stream_buf stream_buf;
 		D3D12_PIPELINE_STATE_STREAM_DESC stream_desc;
 		int use_stream = 0;
@@ -2722,8 +2724,11 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 
 		if (CTIL_N(host_dx12_on)(dx12_cap_hash("pso-stream")) &&
 		    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12Device2::CreatePipelineState"))) {
-			if (SUCCEEDED(ID3D12Device_QueryInterface(dev, &DX12_IID_ID3D12Device2, (void **)&dev2)) &&
-			    dev2) {
+			dev2 = (dev == CTIL_N(dx12_device)) ? CTIL_N(dx12_device2) : NULL;
+			if (!dev2 && dev != CTIL_N(dx12_device) &&
+			    SUCCEEDED(ID3D12Device_QueryInterface(dev, &DX12_IID_ID3D12Device2, (void **)&dev2)))
+				dev2_owned = (dev2 != NULL);
+			if (dev2) {
 				depth_bounds_en =
 					(pso_desc.DSVFormat != DXGI_FORMAT_UNKNOWN &&
 					 CTIL_N(host_dx12_on)(dx12_cap_hash("depth-bounds-test")) &&
@@ -2731,13 +2736,8 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 						 dx12_cap_hash("ID3D12GraphicsCommandList1::OMSetDepthBounds")))
 						? TRUE
 						: FALSE;
-				if (dx12_build_gfx_pso_stream(&stream_buf, &pso_desc, depth_bounds_en, &stream_desc) ==
-				    0) {
-					use_stream = 1;
-				} else {
-					ID3D12Device2_Release(dev2);
-					dev2 = NULL;
-				}
+				use_stream = dx12_build_gfx_pso_stream(&stream_buf, &pso_desc, depth_bounds_en,
+								       &stream_desc) == 0;
 			}
 		}
 
@@ -2745,14 +2745,9 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 			uint32_t key_flags = (use_stream ? 1u : 0u) | (depth_bounds_en ? 2u : 0u);
 			dx12_pso_key_from_desc(&pso_desc, key_flags, pso_key);
 			if (use_stream) {
-				ID3D12PipelineLibrary1 *lib1 = NULL;
-				if (SUCCEEDED(ID3D12PipelineLibrary_QueryInterface(
-					    lib, &DX12_IID_ID3D12PipelineLibrary1, (void **)&lib1)) &&
-				    lib1) {
+				if (lib1)
 					hr = ID3D12PipelineLibrary1_LoadPipeline(
 						lib1, pso_key, &stream_desc, &IID_ID3D12PipelineState, (void **)&pso);
-					ID3D12PipelineLibrary1_Release(lib1);
-				}
 			} else {
 				hr = ID3D12PipelineLibrary_LoadGraphicsPipeline(
 					lib, pso_key, &pso_desc, &IID_ID3D12PipelineState, (void **)&pso);
@@ -2775,10 +2770,10 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 			pso = job.pso;
 			if (lib && SUCCEEDED(hr) && pso) {
 				if (SUCCEEDED(ID3D12PipelineLibrary_StorePipeline(lib, pso_key, pso)))
-					CTIL_N(dx12_pso_lib_dirty) = 1;
+					(void)pso_save_inc_u32(&CTIL_N(dx12_pso_lib_dirty));
 			}
 		}
-		if (dev2)
+		if (dev2_owned && dev2)
 			ID3D12Device2_Release(dev2);
 	}
 	free(owned_vs);
@@ -2848,7 +2843,7 @@ uint64_t CTIL_N(host_dx12_create_compute_pipeline_state)(uint64_t device, uint64
 		pso = job.pso;
 		if (lib && SUCCEEDED(hr) && pso) {
 			if (SUCCEEDED(ID3D12PipelineLibrary_StorePipeline(lib, pso_key, pso)))
-				CTIL_N(dx12_pso_lib_dirty) = 1;
+				(void)pso_save_inc_u32(&CTIL_N(dx12_pso_lib_dirty));
 		}
 	}
 	free(owned_cs);
