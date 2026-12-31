@@ -53,10 +53,12 @@
     ;; the host's threads (hosts.lisp)
     #:host-sched-usec #:host-sched-lock #:host-sched-unlock #:host-sched-wait #:host-sched-self #:host-sched-held
     #:host-sched-threads #:host-wait-word
+    #:host-sched-wait-bucket-add #:host-sched-wait-bucket-get #:host-sched-wait-bucket-reset
+    #:host-sched-epoch-set #:host-sched-epoch-get
     #:host-ntsync-avail #:host-ntsync-event-create #:host-ntsync-sem-create #:host-ntsync-close
     #:host-ntsync-event-set #:host-ntsync-event-reset #:host-ntsync-sem-release #:host-ntsync-wait
     ;; calls without the machine lock (host.lisp)
-    #:sched-weak-held-p #:sched-host-weak-one #:sched-self #:*thr-weak*
+    #:sched-weak-held-p #:sched-host-weak-one #:sched-host-weak-one-at-call #:sched-self #:*thr-weak*
     ;; solver-driven concurrency, syncpoint & lock diversification (conc.lisp)
     #:+sched-conc-kinds-max+ #:+sched-conc-unit-wait-base+ #:+sched-conc-lock-slot+
     #:*sched-conc-table* #:*sched-conc-state* #:*sched-conc-calibrated* #:*sched-conc-deterministic*

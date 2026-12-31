@@ -206,6 +206,7 @@
     #:host-wmem-read8 #:host-wmem-read16 #:host-wmem-read32 #:host-wmem-read64 #:host-wmem-read128
     #:host-wmem-write8 #:host-wmem-write16 #:host-wmem-write32 #:host-wmem-write64 #:host-wmem-write128
     #:host-mem-cas32 #:host-mem-cas64 #:host-wmem-cas8 #:host-wmem-cas16 #:host-wmem-cas32 #:host-wmem-cas64
+    #:host-wmem-load32
     #:host-wmem-cas128 #:mem-cas #:wmem-cas #:wmem-cas128 #:cas-mem #:cas-mem128
     #:order-mask #:order-cover #:order-accesses #:insn-ordering #:*guests-at-once* #:host-barrier
     #:insn-atomic #:declare-insn-atomic #:atomic-order-fields #:isa-atomic-insns #:choose-atomic-insn #:atomic-strategy
@@ -373,11 +374,6 @@
     #:wait-way-spin-pause #:wait-way-spin-mwaitx #:wait-way-sleep-pause #:wait-way-sleep-mwaitx
     #:find-model #:isa-model #:model-prop #:model-features #:model-has-all #:family-models #:*models*
     #:define-model-family #:with-family-models #:model-isa-of
-    #:+model-select-max+ #:*model-select* #:model-select-id #:set-model-select-id
-    #:with-machine-model #:machine-model-case #:machine-feature-case
-    #:machine-model-value #:machine-model-has #:model-multiplexed-p
-    #:model-active-index #:active-model-id #:model-id
-    #:set-active-model #:set-active-model-index
     ;; the IEEE 754 primitives on bit patterns (float.lisp, docs/float.md)
     #:fadd #:fsub #:fmul #:fdiv #:fsqrt #:ffma #:ffma-scale #:frem #:fround-int #:fmin #:fmax #:fminnum #:fmaxnum
     #:fcvt #:fcvt-to-int #:fcvt-x32-form #:int-to-f #:feq #:flt #:fle #:funord #:fcmp-signals #:fneg #:fabs #:fcopysign

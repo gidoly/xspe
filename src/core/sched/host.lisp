@@ -542,6 +542,31 @@
         (setq *thr-current* me *sched-switch* 0 *sched-yield-any* 0))))
   nil)
 
+(defun sched-host-weak-one-at-call (slot)
+  "fast entry to SCHED-HOST-WEAK-ONE when the caller has already verified host mode
+   and that thread SLOT is at a call with no fault."
+  (declare (type (unsigned-byte 32) slot) (ignorable slot))
+  (build-case
+    (:weak-locks
+     (when (or (= (aref *thr-conc-weak* slot) 0)
+               (/= (aref *thr-weak* slot) 0))
+       (return-from sched-host-weak-one-at-call 0))
+     (setf (aref *thr-weak* slot) 1)
+     (let ((r (weak-section (machine) (os-call-weak slot) os-call-not-weak)))
+       (declare (type (unsigned-byte 16) r))
+       (when (= r os-call-not-weak)
+         (setf (aref *thr-weak* slot) 0)
+         (return-from sched-host-weak-one-at-call 0))
+       ;; a call that ends the run does so with the lock
+       (unless (= r 0) (sched-strengthen))
+       (when (= (aref *thr-weak* slot) 2)
+         (setf (aref *thr-weak-stop* slot) (ldb (byte 8 0) r))
+         (return-from sched-host-weak-one-at-call 2))
+       (setf (aref *thr-weak-ok* slot) (+ (aref *thr-weak-ok* slot) 1)
+             (aref *thr-weak* slot) 0)
+       1))
+    (t 0)))
+
 (defun sched-host-weak-one (slot)
   "one turn of SCHED-HOST-WEAK for the call at thread SLOT's pc, callable
    inside OS-STEP (WITHOUT-LOCK):
@@ -556,26 +581,11 @@
   (declare (type (unsigned-byte 32) slot) (ignorable slot))
   (build-case
     (:weak-locks
-     (when (or (not (sched-host-mode-p))
-               (= (aref *thr-conc-weak* slot) 0)
-               (/= (aref *thr-weak* slot) 0)
-               (os-fault-p slot)
-               (not (os-call-p slot)))
-       (return-from sched-host-weak-one 0))
-     (setf (aref *thr-weak* slot) 1)
-     (let ((r (weak-section (machine) (os-call-weak slot) os-call-not-weak)))
-       (declare (type (unsigned-byte 16) r))
-       (when (= r os-call-not-weak)
-         (setf (aref *thr-weak* slot) 0)
-         (return-from sched-host-weak-one 0))
-       ;; a call that ends the run does so with the lock
-       (unless (= r 0) (sched-strengthen))
-       (when (= (aref *thr-weak* slot) 2)
-         (setf (aref *thr-weak-stop* slot) (ldb (byte 8 0) r))
-         (return-from sched-host-weak-one 2))
-       (setf (aref *thr-weak-ok* slot) (+ (aref *thr-weak-ok* slot) 1)
-             (aref *thr-weak* slot) 0)
-       1))
+     (if (or (not (sched-host-mode-p))
+             (os-fault-p slot)
+             (not (os-call-p slot)))
+         0
+         (sched-host-weak-one-at-call slot)))
     (t 0)))
 
 (defun sched-host-weak (slot left)

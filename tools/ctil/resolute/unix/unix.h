@@ -1051,6 +1051,58 @@ uint8_t CTIL_N(host_sched_held)(void);
 uint64_t CTIL_N(host_sched_usec)(void);
 int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi);
 uint32_t CTIL_N(host_sched_threads)(void);
+extern uint32_t CTIL_N(sched_wait_bucket_cnt)[64] CTIL_KIT_GLOBAL;
+extern uint64_t CTIL_N(sched_epoch) CTIL_KIT_GLOBAL;
+
+static inline void CTIL_N(host_sched_wait_bucket_add)(uint32_t bucket, int32_t delta)
+{
+	uint32_t b = bucket & 63u;
+#ifdef CTIL_ONE_THREAD
+	CTIL_N(sched_wait_bucket_cnt)[b] = (uint32_t)((int32_t)CTIL_N(sched_wait_bucket_cnt)[b] + delta);
+#else
+	__atomic_fetch_add(&CTIL_N(sched_wait_bucket_cnt)[b], (uint32_t)delta, __ATOMIC_SEQ_CST);
+#endif
+}
+
+static inline uint32_t CTIL_N(host_sched_wait_bucket_get)(uint32_t bucket)
+{
+	uint32_t b = bucket & 63u;
+#ifdef CTIL_ONE_THREAD
+	return CTIL_N(sched_wait_bucket_cnt)[b];
+#else
+	return __atomic_load_n(&CTIL_N(sched_wait_bucket_cnt)[b], __ATOMIC_SEQ_CST);
+#endif
+}
+
+static inline void CTIL_N(host_sched_wait_bucket_reset)(void)
+{
+	uint32_t i;
+	for (i = 0; i < 64u; i++) {
+#ifdef CTIL_ONE_THREAD
+		CTIL_N(sched_wait_bucket_cnt)[i] = 0u;
+#else
+		__atomic_store_n(&CTIL_N(sched_wait_bucket_cnt)[i], 0u, __ATOMIC_SEQ_CST);
+#endif
+	}
+}
+
+static inline void CTIL_N(host_sched_epoch_set)(uint64_t val)
+{
+#ifdef CTIL_ONE_THREAD
+	CTIL_N(sched_epoch) = val;
+#else
+	__atomic_store_n(&CTIL_N(sched_epoch), val, __ATOMIC_RELEASE);
+#endif
+}
+
+static inline uint64_t CTIL_N(host_sched_epoch_get)(void)
+{
+#ifdef CTIL_ONE_THREAD
+	return CTIL_N(sched_epoch);
+#else
+	return __atomic_load_n(&CTIL_N(sched_epoch), __ATOMIC_ACQUIRE);
+#endif
+}
 
 /* in-kernel multi-object syncpoint wait (/dev/ntsync on Linux and FreeBSD,
  * src/core/sched/hosts.lisp): 0/1 availability, event/semaphore handles (0..255),
@@ -1492,6 +1544,23 @@ static inline uint8_t CTIL_N(host_wmem_cas32)(uint64_t ea, uint32_t old, uint32_
 		CTIL_N(host_wmem_write32)(ea, new_);
 	CTIL_N(host_cas_unlock)();
 	return r;
+}
+static inline uint32_t CTIL_N(host_wmem_load32)(uint64_t ea)
+{
+	if (CTIL_WMEM_ATOMIC_ALIGNED(ea, 4)) {
+		uint8_t *p = CTIL_N(wmem_span)(ea, 4);
+		if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
+#ifdef CTIL_ONE_THREAD
+			uint32_t v;
+			memcpy(&v, p, 4);
+			return CTIL_WMEM_LE32(v);
+#else
+			uint32_t v = __atomic_load_n((const uint32_t *)(const void *)p, __ATOMIC_ACQUIRE);
+			return CTIL_WMEM_LE32(v);
+#endif
+		}
+	}
+	return CTIL_N(host_wmem_read32)(ea);
 }
 static inline uint8_t CTIL_N(host_wmem_cas64)(uint64_t ea, uint64_t old, uint64_t new_)
 {

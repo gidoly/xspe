@@ -85,6 +85,31 @@
 (defhost host-sched-usec () (unsigned-byte 64)
   (setq *ref-sched-usec* (+ *ref-sched-usec* 1000)))
 
+(defvar *ref-sched-wait-buckets* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+  "Reference only: atomic 64-entry wait-bucket waiter counts")
+
+(defhost host-sched-wait-bucket-add ((bucket (unsigned-byte 32)) (delta (signed-byte 32))) nil
+  (let ((b (logand bucket 63)))
+    (setf (aref *ref-sched-wait-buckets* b)
+          (ldb (byte 32 0) (+ (aref *ref-sched-wait-buckets* b) delta))))
+  nil)
+
+(defhost host-sched-wait-bucket-get ((bucket (unsigned-byte 32))) (unsigned-byte 32)
+  (aref *ref-sched-wait-buckets* (logand bucket 63)))
+
+(defhost host-sched-wait-bucket-reset () nil
+  (dotimes (i 64) (setf (aref *ref-sched-wait-buckets* i) 0))
+  nil)
+
+(defvar *ref-sched-epoch* 0 "Reference only: atomic VM/scheduler epoch visible to weak sections")
+
+(defhost host-sched-epoch-set ((val (unsigned-byte 64))) nil
+  (setq *ref-sched-epoch* val)
+  nil)
+
+(defhost host-sched-epoch-get () (unsigned-byte 64)
+  *ref-sched-epoch*)
+
 ;; Wait up to NS nanoseconds for the 32-bit guest word at EA to differ from EXPECTED.
 ;; Monitors the guest cache line directly (MONITORX/MWAITX on AMD, atomic load + pause
 ;; elsewhere) instead of a dummy address. Returns 1 if the word changed, 0 on timeout.
@@ -142,6 +167,7 @@
   :upgrade sched-strengthen :weakening machine-lock
   :never (:file :gpu-wait :compile :audio-wait :thread :thread-join :net))
 (lock-free-hosts host-sched-self host-sched-usec host-sched-held host-sched-threads
+                 host-sched-wait-bucket-get host-sched-epoch-get
                  host-wait-run host-wait-word
                  host-ntsync-avail host-ntsync-event-create host-ntsync-sem-create
                  host-ntsync-close host-ntsync-event-set host-ntsync-event-reset

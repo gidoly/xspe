@@ -638,7 +638,13 @@
           (aref *k-in-exc* i) 0 (aref *k-exc-ctx* i) 0 (aref *k-svc-pc* i) 0
           (aref *k-hook-weak-ok* i) 0 (aref *k-weak-yield-budget* i) 0
           (aref *k-weak-heap-lo* i) 0 (aref *k-weak-heap-hi* i) 0
-          (aref *k-weak-vm-lo* i) 0 (aref *k-weak-vm-hi* i) 0 (aref *k-weak-vm-gen* i) 0))
+          (aref *k-weak-vm-gen* i) 0 (aref *k-weak-vm-next* i) 0
+          (aref *k-weak-qm-gen* i) 0 (aref *k-weak-qm-next* i) 0))
+  (dotimes (i (* thread-max +k-weak-vm-slots+))
+    (setf (aref *k-weak-vm-lo* i) 0 (aref *k-weak-vm-hi* i) 0))
+  (dotimes (i (* thread-max +k-weak-qm-slots+))
+    (setf (aref *k-weak-qm-lo* i) 0 (aref *k-weak-qm-hi* i) 0
+          (aref *k-weak-qm-state* i) 0 (aref *k-weak-qm-attr* i) 0 (aref *k-weak-qm-perm* i) 0))
   (dotimes (i (* thread-max +wait-handles-max+)) (setf (aref *k-wait-objs* i) #xFFFFFFFF))
   (dotimes (i (* thread-max +k-weak-svc-stride+)) (setf (aref *k-weak-calls* i) 0))
   (dotimes (i (* thread-max 21)) (setf (aref *k-exc-regs* i) 0))
@@ -753,30 +759,52 @@
 
 (defconstant +handle-wait+ #x40000000)
 (defconstant +tls-interrupt-flag+ #x102)
-(defconstant +k-weak-svc-count+ 10)
+(defconstant +k-weak-svc-count+ 12)
 ;; 16 u64s (128 bytes, two cache lines) per thread slot so neighbouring threads do not false-share counters
 (defconstant +k-weak-svc-stride+ 16)
 (defconstant +k-weak-yield-cap+ 64)
+(defconstant +k-weak-vm-slots+ 4)
+(defconstant +k-weak-qm-slots+ 4)
+(defconstant +k-qm-info-size+ 40)
 (declaim (type (simple-array (unsigned-byte 64) (4096)) *k-weak-calls*)
-         (type (simple-array (unsigned-byte 8) (256)) *k-hook-weak-ok* *k-weak-declined*)
+         (type (simple-array (unsigned-byte 8) (256)) *k-hook-weak-ok* *k-weak-declined*
+               *k-weak-vm-next* *k-weak-qm-next*)
          (type (simple-array (unsigned-byte 16) (256)) *k-weak-yield-budget*)
-         (type (simple-array (unsigned-byte 64) (256)) *k-weak-heap-lo* *k-weak-heap-hi* *k-weak-vm-lo* *k-weak-vm-hi* *k-weak-vm-gen*))
+         (type (simple-array (unsigned-byte 64) (256)) *k-weak-heap-lo* *k-weak-heap-hi*
+               *k-weak-vm-gen* *k-weak-qm-gen*)
+         (type (simple-array (unsigned-byte 64) (1024)) *k-weak-vm-lo* *k-weak-vm-hi*
+               *k-weak-qm-lo* *k-weak-qm-hi*)
+         (type (simple-array (unsigned-byte 32) (1024)) *k-weak-qm-state*)
+         (type (simple-array (unsigned-byte 8) (1024)) *k-weak-qm-attr* *k-weak-qm-perm*))
 (defparameter *k-weak-calls* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *k-hook-weak-ok* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *k-weak-declined* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *k-weak-yield-budget* (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *k-weak-heap-lo* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *k-weak-heap-hi* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *k-weak-vm-lo* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *k-weak-vm-hi* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-weak-vm-lo* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-weak-vm-hi* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *k-weak-vm-gen* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-weak-vm-next* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *k-weak-qm-lo* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-weak-qm-hi* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-weak-qm-state* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *k-weak-qm-attr* (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *k-weak-qm-perm* (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *k-weak-qm-gen* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-weak-qm-next* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 (define-run-variables *k-weak-calls* *k-weak-yield-budget* *k-weak-heap-lo* *k-weak-heap-hi*
-                      *k-weak-vm-lo* *k-weak-vm-hi* *k-weak-vm-gen* *k-weak-declined*)
+                      *k-weak-vm-lo* *k-weak-vm-hi* *k-weak-vm-gen* *k-weak-vm-next*
+                      *k-weak-qm-lo* *k-weak-qm-hi* *k-weak-qm-state* *k-weak-qm-attr* *k-weak-qm-perm*
+                      *k-weak-qm-gen* *k-weak-qm-next* *k-weak-declined*)
 ;; host-a64-counter reads the host's monotonic clock directly without machine-state locks
 (lock-free-hosts host-a64-counter)
 ;; what os-call-weak may touch without the machine lock: each thread's own state and boot-frozen flags
 (weak-globals :own *k-cpu* *k-svc-pc* *k-late* *k-id* *k-tls* *k-handle* *k-weak-calls* *k-hook-weak-ok* *k-weak-declined*
-                   *k-weak-yield-budget* *k-weak-heap-lo* *k-weak-heap-hi* *k-weak-vm-lo* *k-weak-vm-hi* *k-weak-vm-gen*)
+                   *k-weak-yield-budget* *k-weak-heap-lo* *k-weak-heap-hi*
+                   *k-weak-vm-lo* *k-weak-vm-hi* *k-weak-vm-gen* *k-weak-vm-next*
+                   *k-weak-qm-lo* *k-weak-qm-hi* *k-weak-qm-state* *k-weak-qm-attr* *k-weak-qm-perm*
+                   *k-weak-qm-gen* *k-weak-qm-next*)
 (weak-globals :frozen *npdm-is64* *horizon-trace*)
 
 (defun k-weak-svc-count (which)
@@ -815,9 +843,23 @@
   (let ((gen (vm-unmap-gen)))
     (declare (type (unsigned-byte 64) gen))
     (when (/= (aref *k-weak-vm-gen* slot) gen)
-      (setf (aref *k-weak-vm-lo* slot) 0
-            (aref *k-weak-vm-hi* slot) 0
-            (aref *k-weak-vm-gen* slot) gen)))
+      (let ((vbase (* slot +k-weak-vm-slots+)))
+        (declare (type (unsigned-byte 32) vbase))
+        (dotimes (k +k-weak-vm-slots+)
+          (setf (aref *k-weak-vm-lo* (+ vbase k)) 0
+                (aref *k-weak-vm-hi* (+ vbase k)) 0))
+        (setf (aref *k-weak-vm-next* slot) 0
+              (aref *k-weak-vm-gen* slot) gen))))
+  (let ((cgen (vm-change-gen)))
+    (declare (type (unsigned-byte 64) cgen))
+    (when (/= (aref *k-weak-qm-gen* slot) cgen)
+      (let ((qbase (* slot +k-weak-qm-slots+)))
+        (declare (type (unsigned-byte 32) qbase))
+        (dotimes (k +k-weak-qm-slots+)
+          (setf (aref *k-weak-qm-lo* (+ qbase k)) 0
+                (aref *k-weak-qm-hi* (+ qbase k)) 0))
+        (setf (aref *k-weak-qm-next* slot) 0
+              (aref *k-weak-qm-gen* slot) cgen))))
   (= (aref *k-suspended* slot) 0))
 
 ;; What an SVC leaves of the registers that a function need not keep [AMS, kern_svc_handlers_asm.s at 3e89150,
@@ -866,25 +908,41 @@
   (dotimes (i (- 18 keep)) (setf (aref (a64-x cpu) (+ keep i)) 0))
   0)
 
-(declaim (inline k-weak-addr-mapped-p))
+(declaim (inline k-weak-range-mapped-p k-weak-addr-mapped-p))
+(defun k-weak-range-mapped-p (slot addr size)
+  "T when [ADDR, ADDR + SIZE) lies inside SLOT's snapshotted mapped heap or 4-slot verified VM cache"
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) addr size))
+  (let ((end (wrap 64 (+ addr size))))
+    (declare (type (unsigned-byte 64) end))
+    (when (< end addr)
+      (return-from k-weak-range-mapped-p nil))
+    (let ((hlo (aref *k-weak-heap-lo* slot))
+          (hhi (aref *k-weak-heap-hi* slot)))
+      (declare (type (unsigned-byte 64) hlo hhi))
+      (when (and (> hhi hlo) (>= addr hlo) (<= end hhi))
+        (return-from k-weak-range-mapped-p t)))
+    (let ((vbase (* slot +k-weak-vm-slots+)))
+      (declare (type (unsigned-byte 32) vbase))
+      (dotimes (k +k-weak-vm-slots+ nil)
+        (let ((vlo (aref *k-weak-vm-lo* (+ vbase k)))
+              (vhi (aref *k-weak-vm-hi* (+ vbase k))))
+          (declare (type (unsigned-byte 64) vlo vhi))
+          (when (and (> vhi vlo) (>= addr vlo) (<= end vhi))
+            (return-from k-weak-range-mapped-p t)))))))
+
 (defun k-weak-addr-mapped-p (slot addr)
-  "T when [ADDR, ADDR + 4) lies inside SLOT's snapshotted mapped heap or verified VM block"
+  "T when [ADDR, ADDR + 4) lies inside SLOT's snapshotted mapped heap or 4-slot verified VM cache"
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) addr))
-  (let ((hlo (aref *k-weak-heap-lo* slot))
-        (hhi (aref *k-weak-heap-hi* slot))
-        (vlo (aref *k-weak-vm-lo* slot))
-        (vhi (aref *k-weak-vm-hi* slot)))
-    (declare (type (unsigned-byte 64) hlo hhi vlo vhi))
-    (or (and (> hhi hlo) (>= addr hlo) (<= (+ addr 4) hhi))
-        (and (> vhi vlo) (>= addr vlo) (<= (+ addr 4) vhi)))))
+  (k-weak-range-mapped-p slot addr 4))
 
 (defun os-call-weak (slot)
   "thread SLOT, on its host thread without the machine lock, is at an A64 SVC: handle pure,
-   per-thread, and uncontended fast-path SVCs (#x0B SleepThread(0), #x10 GetCurrentProcessorNumber,
-   #x1A ArbitrateLock(unlocked), #x1B ArbitrateUnlock(uncontended), #x1E GetSystemTick,
-   #x25 GetThreadId(self), #x36 SynchronizePreemptionState, #x3C KernelDebug,
-   #x3D ChangeKernelTraceState, #x5D InvalidateProcessDataCache) and boot-frozen
-   lock-free nn hooks (via hook-trap-weak) without taking sched_lock -> 0, or OS-CALL-NOT-WEAK."
+   per-thread, and uncontended fast-path SVCs (#x06 QueryMemory(cached), #x0B SleepThread(0/-1/-2),
+   #x10 GetCurrentProcessorNumber, #x1A ArbitrateLock(unlocked), #x1B ArbitrateUnlock(uncontended),
+   #x1D SignalProcessWideKey(0 waiters), #x1E GetSystemTick, #x25 GetThreadId(self),
+   #x36 SynchronizePreemptionState, #x3C KernelDebug, #x3D ChangeKernelTraceState,
+   #x5D InvalidateProcessDataCache) and boot-frozen lock-free nn hooks (via hook-trap-weak)
+   without taking sched_lock -> 0, or OS-CALL-NOT-WEAK."
   (declare (type (unsigned-byte 32) slot))
   (when (or (proc32-p) (/= *horizon-trace* 0) (/= (aref *k-weak-declined* slot) 0))
     (return-from os-call-weak os-call-not-weak))
@@ -899,11 +957,44 @@
             (hook-trap-weak slot cpu pc n)
             os-call-not-weak)))
     (case n
-      (#x0B ; svcSleepThread(0): yield when no ready peer is parked for a virtual core (bounded per turn)
+      (#x06 ; svcQueryMemory: 4-entry per-thread :own qm cache validated against atomic VM change gen
+       (let ((out (aref (a64-x cpu) 0))
+             (addr (aref (a64-x cpu) 2)))
+         (declare (type (unsigned-byte 64) out addr))
+         (if (and (<= out (- (aspace-end) +k-qm-info-size+))
+                  (k-weak-range-mapped-p slot out +k-qm-info-size+)
+                  (= (aref *k-weak-qm-gen* slot) (host-sched-epoch-get)))
+             (let ((qbase (* slot +k-weak-qm-slots+))
+                   (hit 0))
+               (declare (type (unsigned-byte 32) qbase hit))
+               (dotimes (k +k-weak-qm-slots+)
+                 (let* ((qi (+ qbase k))
+                        (qlo (aref *k-weak-qm-lo* qi))
+                        (qhi (aref *k-weak-qm-hi* qi)))
+                   (declare (type (unsigned-byte 32) qi) (type (unsigned-byte 64) qlo qhi))
+                   (when (and (> qhi qlo) (>= addr qlo) (< addr qhi))
+                     (ww64 out qlo)
+                     (ww64 (+ out 8) (- qhi qlo))
+                     (ww32 (+ out 16) (aref *k-weak-qm-state* qi))
+                     (ww32 (+ out 20) (aref *k-weak-qm-attr* qi))
+                     (ww32 (+ out 24) (aref *k-weak-qm-perm* qi))
+                     (ww32 (+ out 28) 0)
+                     (ww32 (+ out 32) 0)
+                     (ww32 (+ out 36) 0)
+                     (setq hit 1)
+                     (return))))
+               (if (= hit 1)
+                   (progn
+                     (setf (aref (a64-x cpu) 0) rc-ok
+                           (aref (a64-x cpu) 1) 0)
+                     (os-call-weak-done slot cpu pc base 11 2))
+                   os-call-not-weak))
+             os-call-not-weak)))
+      (#x0B ; svcSleepThread(0/-1/-2): yield when no ready peer is parked for a virtual core (bounded per turn)
        (let ((ns (sext 64 (aref (a64-x cpu) 0)))
              (rem (aref *k-weak-yield-budget* slot)))
          (declare (type (signed-byte 64) ns) (type (unsigned-byte 16) rem))
-         (cond ((or (/= ns 0) (= rem 0) (not (sched-host-mode-p))) os-call-not-weak)
+         (cond ((or (> ns 0) (< ns -2) (= rem 0)) os-call-not-weak)
                (t (setf (aref *k-weak-yield-budget* slot) (- rem 1))
                   (os-call-weak-done slot cpu pc base 7 0)))))
       (#x10 ; svcGetCurrentProcessorNumber: reads the thread's held virtual core. After another thread
@@ -914,14 +1005,17 @@
          (declare (type (signed-byte 32) core))
          (cond ((< core 0) os-call-not-weak)
                (t (setf (aref (a64-x cpu) 0) (wrap 64 core)) (os-call-weak-done slot cpu pc base 0 1)))))
-      (#x1A ; svcArbitrateLock: uncontended fast path when mapped mutex word is already 0 (atomic CAS 0->0)
-       (let ((addr (aref (a64-x cpu) 1)))
-         (declare (type (unsigned-byte 64) addr))
-         (if (and (sched-host-mode-p)
-                  (= (logand addr 3) 0)
+      (#x1A ; svcArbitrateLock: uncontended fast path when mapped mutex word is 0 or owner without +handle-wait+
+       (let ((owner (wrap 32 (aref (a64-x cpu) 0)))
+             (addr (aref (a64-x cpu) 1)))
+         (declare (type (unsigned-byte 32) owner) (type (unsigned-byte 64) addr))
+         (if (and (= (logand addr 3) 0)
                   (<= addr (- (aspace-end) 4))
                   (k-weak-addr-mapped-p slot addr)
-                  (= (wmem-cas 32 (ldb (byte +aspace-bits+ 0) addr) 0 0) 1))
+                  (let ((w (host-wmem-load32 (ldb (byte +aspace-bits+ 0) addr))))
+                    (declare (type (unsigned-byte 32) w))
+                    (or (= w 0)
+                        (and (= (logand owner +handle-wait+) 0) (= w owner)))))
              (progn
                (setf (aref (a64-x cpu) 0) rc-ok)
                (os-call-weak-done slot cpu pc base 8 1))
@@ -930,8 +1024,7 @@
        (let ((addr (aref (a64-x cpu) 0))
              (tag (aref *k-handle* slot)))
          (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) tag))
-         (if (and (sched-host-mode-p)
-                  (/= tag 0)
+         (if (and (/= tag 0)
                   (= (logand tag +handle-wait+) 0)
                   (= (logand addr 3) 0)
                   (<= addr (- (aspace-end) 4))
@@ -941,12 +1034,18 @@
                (setf (aref (a64-x cpu) 0) rc-ok)
                (os-call-weak-done slot cpu pc base 9 1))
              os-call-not-weak)))
+      (#x1D ; svcSignalProcessWideKey: lock-free no-op when bucket has 0 waiters and key word is 0
+       (let ((key (logand (aref (a64-x cpu) 0) (lognot 3))))
+         (declare (type (unsigned-byte 64) key))
+         (if (and (<= key (- (aspace-end) 4))
+                  (k-weak-addr-mapped-p slot key)
+                  (= (host-sched-wait-bucket-get (sched-wait-bucket wait-cv key)) 0)
+                  (= (host-wmem-load32 (ldb (byte +aspace-bits+ 0) key)) 0))
+             (os-call-weak-done slot cpu pc base 10 0)
+             os-call-not-weak)))
       (#x1E ; svcGetSystemTick: host monotonic 19.2 MHz counter (lock-free)
-       (if (not (sched-host-mode-p))
-           os-call-not-weak
-           (progn
-             (setf (aref (a64-x cpu) 0) (host-a64-counter +a64-cntfrq+))
-             (os-call-weak-done slot cpu pc base 6 1))))
+       (setf (aref (a64-x cpu) 0) (host-a64-counter +a64-cntfrq+))
+       (os-call-weak-done slot cpu pc base 6 1))
       (#x25 ; svcGetThreadId(+pseudo-thread+)
        (cond ((/= (wrap 32 (aref (a64-x cpu) 1)) +pseudo-thread+) os-call-not-weak)
              (t (setf (aref (a64-x cpu) 0) rc-ok (aref (a64-x cpu) 1) (aref *k-id* slot))
@@ -1095,21 +1194,19 @@
         0)))
 
 (defun os-weak-call (cpu)
-  "try a lock-free weak SVC for the running host thread's CPU -> 0 (not handled), 1 (done unlocked), 2 (strengthened)"
+  "try a lock-free weak SVC for the running host thread's CPU -> 0 (not handled), 1 (done unlocked), 2 (strengthened).
+   Called from REC-RUN-WEAK (host-mode A64) after verifying (= (a64-exc cpu) +exc-syscall+)."
   (declare (type a64 cpu))
-  (if (or (proc32-p) (not (sched-host-mode-p)))
-      0
-      (let ((slot (host-sched-self)))
-        (declare (type (unsigned-byte 32) slot))
-        (if (and (< slot thread-max)
-                 (eq cpu (aref *k-cpu* slot))
-                 (= (a64-exc cpu) +exc-syscall+))
-            (let ((w (sched-host-weak-one slot)))
-              (declare (type (unsigned-byte 8) w))
-              (when (= w 0)
-                (setf (aref *k-weak-declined* slot) 1))
-              w)
-            0))))
+  (let ((slot (host-sched-self)))
+    (declare (type (unsigned-byte 32) slot))
+    (if (and (< slot thread-max)
+             (eq cpu (aref *k-cpu* slot)))
+        (let ((w (sched-host-weak-one-at-call slot)))
+          (declare (type (unsigned-byte 8) w))
+          (when (= w 0)
+            (setf (aref *k-weak-declined* slot) 1))
+          w)
+        0)))
 
 (defun os-step (slot max)
   "run A64 or A32 code of SLOT up to an exception or MAX instructions -> how many (deterministic path)"
@@ -1157,7 +1254,7 @@
                 ((= e +exc-syscall+)
                  (when (or (>= total max) (/= (aref *k-weak-declined* slot) 0))
                    (return total))
-                 (let ((w (sched-host-weak-one slot)))
+                 (let ((w (sched-host-weak-one-at-call slot)))
                    (declare (type (unsigned-byte 8) w))
                    (cond
                      ((= w 1)

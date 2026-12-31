@@ -772,6 +772,8 @@
 (defhost host-wmem-cas32 ((ea (unsigned-byte 64)) (old (unsigned-byte 32)) (new (unsigned-byte 32)))
     (unsigned-byte 8)
   (if (= (host-wmem-read32 ea) old) (progn (host-wmem-write32 ea new) 1) 0))
+(defhost host-wmem-load32 ((ea (unsigned-byte 64))) (unsigned-byte 32)
+  (host-wmem-read32 ea))
 (defhost host-wmem-cas64 ((ea (unsigned-byte 64)) (old (unsigned-byte 64)) (new (unsigned-byte 64)))
     (unsigned-byte 8)
   (if (= (host-wmem-read64 ea) old) (progn (host-wmem-write64 ea new) 1) 0))

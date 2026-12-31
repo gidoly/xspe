@@ -180,7 +180,7 @@
               (type (simple-array (unsigned-byte 32) (,vm-max)) *vm-state*)
               (type (simple-array (unsigned-byte 8) (,vm-max)) *vm-perm* *vm-attr*)
               (type (unsigned-byte 32) *vm-count* *vm-said-full*)
-              (type (unsigned-byte 64) *vm-code* *vm-stack* *vm-heap* *vm-phys* *vm-unmap-gen*))
+              (type (unsigned-byte 64) *vm-code* *vm-stack* *vm-heap* *vm-phys* *vm-unmap-gen* *vm-change-gen*))
      (defparameter *vm-addr* (make-array ,vm-max :element-type '(unsigned-byte 64) :initial-element 0))
      (defparameter *vm-state* (make-array ,vm-max :element-type '(unsigned-byte 32) :initial-element 0))
      (defparameter *vm-perm* (make-array ,vm-max :element-type '(unsigned-byte 8) :initial-element 0))
@@ -193,7 +193,8 @@
 (defparameter *vm-heap* 0)       ; the heap's size (SetHeapSize)
 (defparameter *vm-phys* 0)       ; the pages MapPhysicalMemory mapped (mem.c's g_phys_mapped)
 (defparameter *vm-unmap-gen* 0)  ; bumped whenever any VM block becomes free or inaccessible
-(define-run-variables *vm-unmap-gen*)
+(defparameter *vm-change-gen* 0) ; bumped on every VM change or reset (for weak QueryMemory cache coherency)
+(define-run-variables *vm-unmap-gen* *vm-change-gen*)
 
 (defmacro with-vm-unmap-quiesce (&body body)
   "Under sched_lock: quiesce unlocked host threads (including weak SVCs) across VM unmap/zeroing."
@@ -209,17 +210,31 @@
   "generation counter incremented whenever a VM range becomes free or inaccessible"
   *vm-unmap-gen*)
 
+(defun vm-change-gen ()
+  "generation counter incremented on every VM change or reset"
+  *vm-change-gen*)
+
 (defun vm-heap-end ()
-  "upper bound of the mapped heap region when the entire heap is ms-normal + perm-rw, else 0"
-  (let ((hbase (aspace-heap-base)))
-    (declare (type (unsigned-byte 64) hbase))
-    (if (and (> *vm-heap* 0)
-             (vm-range-ok hbase *vm-heap* ms-normal 0 perm-rw 0 0))
-        (+ hbase *vm-heap*)
-        0)))
+  "upper bound of the first contiguous ms-normal + perm-rw block starting at the heap base, else 0"
+  (if (= *vm-heap* 0)
+      0
+      (let* ((hbase (aspace-heap-base))
+             (limit (+ hbase *vm-heap*))
+             (i (vm-index hbase))
+             (end hbase))
+        (declare (type (unsigned-byte 64) hbase limit end) (type (unsigned-byte 32) i))
+        (loop while (and (< i *vm-count*)
+                         (< (aref *vm-addr* i) limit)
+                         (= (aref *vm-state* i) ms-normal)
+                         (= (aref *vm-perm* i) perm-rw))
+              do (let ((be (vm-end i)))
+                   (declare (type (unsigned-byte 64) be))
+                   (setq end (if (< be limit) be limit))
+                   (setq i (+ i 1))))
+        (if (> end hbase) end 0))))
 
 (defun vm-record-mapped (slot a)
-  "cache the mapped writable VM block containing A for SLOT's lock-free weak SVC checks"
+  "cache the mapped writable VM block containing A in SLOT's 4-slot lock-free weak SVC ring"
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) a))
   (let ((i (vm-index a)))
     (declare (type (unsigned-byte 32) i))
@@ -227,16 +242,67 @@
                (/= (aref *vm-state* i) ms-free)
                (/= (aref *vm-state* i) ms-inaccessible)
                (= (logand (aref *vm-perm* i) perm-rw) perm-rw))
-      (setf (aref *k-weak-vm-lo* slot) (aref *vm-addr* i)
-            (aref *k-weak-vm-hi* slot) (vm-end i)
-            (aref *k-weak-vm-gen* slot) *vm-unmap-gen*)))
+      (let ((lo (aref *vm-addr* i))
+            (hi (vm-end i))
+            (vbase (* slot +k-weak-vm-slots+)))
+        (declare (type (unsigned-byte 64) lo hi) (type (unsigned-byte 32) vbase))
+        (when (/= (aref *k-weak-vm-gen* slot) *vm-unmap-gen*)
+          (dotimes (k +k-weak-vm-slots+)
+            (setf (aref *k-weak-vm-lo* (+ vbase k)) 0
+                  (aref *k-weak-vm-hi* (+ vbase k)) 0))
+          (setf (aref *k-weak-vm-next* slot) 0
+                (aref *k-weak-vm-gen* slot) *vm-unmap-gen*))
+        (dotimes (k +k-weak-vm-slots+)
+          (when (and (= (aref *k-weak-vm-lo* (+ vbase k)) lo)
+                     (= (aref *k-weak-vm-hi* (+ vbase k)) hi))
+            (return-from vm-record-mapped nil)))
+        (let ((next (aref *k-weak-vm-next* slot)))
+          (declare (type (unsigned-byte 8) next))
+          (setf (aref *k-weak-vm-lo* (+ vbase next)) lo
+                (aref *k-weak-vm-hi* (+ vbase next)) hi
+                (aref *k-weak-vm-next* slot) (logand (+ next 1) 3))))))
+  nil)
+
+(defun vm-record-qm (slot lo hi state attr perm)
+  "cache a QueryMemory result [LO, HI) in SLOT's 4-entry lock-free weak qm ring"
+  (declare (type (unsigned-byte 32) slot state) (type (unsigned-byte 64) lo hi)
+           (type (unsigned-byte 8) attr perm))
+  (when (> hi lo)
+    (let ((qbase (* slot +k-weak-qm-slots+)))
+      (declare (type (unsigned-byte 32) qbase))
+      (when (/= (aref *k-weak-qm-gen* slot) *vm-change-gen*)
+        (dotimes (k +k-weak-qm-slots+)
+          (setf (aref *k-weak-qm-lo* (+ qbase k)) 0
+                (aref *k-weak-qm-hi* (+ qbase k)) 0))
+        (setf (aref *k-weak-qm-next* slot) 0
+              (aref *k-weak-qm-gen* slot) *vm-change-gen*))
+      (dotimes (k +k-weak-qm-slots+)
+        (let ((qi (+ qbase k)))
+          (declare (type (unsigned-byte 32) qi))
+          (when (and (= (aref *k-weak-qm-lo* qi) lo)
+                     (= (aref *k-weak-qm-hi* qi) hi))
+            (setf (aref *k-weak-qm-state* qi) state
+                  (aref *k-weak-qm-attr* qi) attr
+                  (aref *k-weak-qm-perm* qi) perm)
+            (return-from vm-record-qm nil))))
+      (let* ((next (aref *k-weak-qm-next* slot))
+             (qi (+ qbase next)))
+        (declare (type (unsigned-byte 8) next) (type (unsigned-byte 32) qi))
+        (setf (aref *k-weak-qm-lo* qi) lo
+              (aref *k-weak-qm-hi* qi) hi
+              (aref *k-weak-qm-state* qi) state
+              (aref *k-weak-qm-attr* qi) attr
+              (aref *k-weak-qm-perm* qi) perm
+              (aref *k-weak-qm-next* slot) (logand (+ next 1) 3)))))
   nil)
 
 (defun vm-reset ()
   "the whole space one free block, the account empty"
   (setf (aref *vm-addr* 0) 0 (aref *vm-state* 0) ms-free (aref *vm-perm* 0) perm-none (aref *vm-attr* 0) 0)
   (setq *vm-count* 1 *vm-code* 0 *vm-stack* 0 *vm-heap* 0 *vm-phys* 0 *vm-said-full* 0
-        *vm-unmap-gen* (wrap 64 (+ *vm-unmap-gen* 1)))
+        *vm-unmap-gen* (wrap 64 (+ *vm-unmap-gen* 1))
+        *vm-change-gen* (wrap 64 (+ *vm-change-gen* 1)))
+  (host-sched-epoch-set *vm-change-gen*)
   nil)
 
 (defun vm-limit ()
@@ -349,7 +415,9 @@
             (setq i (+ i 1)))
           (vm-merge-range (if (> i0 0) (- i0 1) 0) (if (< i *vm-count*) (+ i 1) *vm-count*))
           (when unmap-p
-            (setq *vm-unmap-gen* (wrap 64 (+ *vm-unmap-gen* 1)))))
+            (setq *vm-unmap-gen* (wrap 64 (+ *vm-unmap-gen* 1))))
+          (setq *vm-change-gen* (wrap 64 (+ *vm-change-gen* 1)))
+          (host-sched-epoch-set *vm-change-gen*))
         (when unmap-p (sched-unquiesce-unlocked held))
         1))))
 
@@ -602,13 +670,21 @@
         (if (>= address as-end)
             (progn (ww64 (+ p memory-info-base-at) as-end) (ww64 (+ p memory-info-size-at) (wrap 64 (- 0 as-end)))
                    (ww32 (+ p memory-info-state-at) ms-inaccessible) (ww32 (+ p 20) 0) (ww32 (+ p 24) 0))
-            (let ((i (vm-index address)))
-              (declare (type (unsigned-byte 32) i))
-              (ww64 (+ p memory-info-base-at) (aref *vm-addr* i))
-              (ww64 (+ p memory-info-size-at) (- (vm-end i) (aref *vm-addr* i)))
-              (ww32 (+ p memory-info-state-at) (logand (aref *vm-state* i) #xFF))
-              (ww32 (+ p 20) (aref *vm-attr* i))
-              (ww32 (+ p 24) (aref *vm-perm* i))))
+            (let* ((i (vm-index address))
+                   (lo (aref *vm-addr* i))
+                   (hi (vm-end i))
+                   (st (logand (aref *vm-state* i) #xFF))
+                   (at (aref *vm-attr* i))
+                   (pm (aref *vm-perm* i)))
+              (declare (type (unsigned-byte 32) i st) (type (unsigned-byte 64) lo hi)
+                       (type (unsigned-byte 8) at pm))
+              (ww64 (+ p memory-info-base-at) lo)
+              (ww64 (+ p memory-info-size-at) (- hi lo))
+              (ww32 (+ p memory-info-state-at) st)
+              (ww32 (+ p 20) at)
+              (ww32 (+ p 24) pm)
+              (vm-record-mapped *thr-current* p)
+              (vm-record-qm *thr-current* lo hi st at pm)))
         (ww32 (+ p 28) 0) (ww32 (+ p 32) 0) (ww32 (+ p 36) 0)   ; the IPC and device references, padding
         (setq out-page-info 0)
         rc-ok)))

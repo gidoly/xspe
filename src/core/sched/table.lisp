@@ -261,7 +261,7 @@
                           *sched-lock-prof* *sched-lock-check* *sched-lock-held-active* *sched-lock-held-since* *sched-lock-held-caller*
                           *sched-lock-calls* *sched-lock-hold-us* *sched-lock-max-us* *sched-lock-wait-us*
                           *sched-lock-wake-us* *sched-lock-sig-us*
-                          *ref-sched-held* *ref-sched-usec*)))
+                          *ref-sched-held* *ref-sched-usec* *ref-sched-wait-buckets* *ref-sched-epoch*)))
 
 ;;; ---- the reset ------------------------------------------------------------------------
 
@@ -274,6 +274,7 @@
           (aref *thr-marked-bits* i) 0))
   (dotimes (i (length *thr-wait-buckets*))
     (setf (aref *thr-wait-buckets* i) 0))
+  (host-sched-wait-bucket-reset)
   (dotimes (i thread-max)
     (setf (aref *thr-state* i) thread-free (aref *thr-fresh* i) 0 (aref *thr-wait* i) wait-none
           (aref *thr-mark* i) 0 (aref *thr-wobj* i) 0 (aref *thr-deadline* i) no-deadline

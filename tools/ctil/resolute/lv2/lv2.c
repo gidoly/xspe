@@ -1317,6 +1317,9 @@ uint32_t CTIL_N(host_sched_threads)(void) { return 1u; }
 
 #endif /* CTIL_ONE_THREAD */
 
+uint32_t CTIL_N(sched_wait_bucket_cnt)[64];
+uint64_t CTIL_N(sched_epoch);
+
 uint64_t CTIL_N(host_sched_usec)(void) { return lv2_usec(); }
 int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
 {

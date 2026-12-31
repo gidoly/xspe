@@ -168,6 +168,7 @@
                  host-wmem-read8 host-wmem-read16 host-wmem-read32 host-wmem-read64 host-wmem-read128
                  host-wmem-write8 host-wmem-write16 host-wmem-write32 host-wmem-write64 host-wmem-write128
                  host-wmem-cas8 host-wmem-cas16 host-wmem-cas32 host-wmem-cas64 host-wmem-cas128
+                 host-wmem-load32
                  host-wmem-rmw8 host-wmem-rmw16 host-wmem-rmw32 host-wmem-rmw64 host-wmem-cmpxchg128)
 
 (deflock line :take host-line-lock :release host-line-unlock

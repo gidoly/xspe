@@ -17,3 +17,16 @@ weak_tick 00000032
 weak_tid 00000032
 weak_alock 00000032
 weak_aunlock 00000032
+fastpaths
+split_heap_end_ok 00000001
+stop 00000006
+err_sum 00000000
+weak_alock 00000011
+weak_aunlock 00000014
+weak_sleep 00000008
+weak_cv_sig 0000000C
+weak_qm 00000005
+qm_perm_before 00000003
+qm_perm_after1 00000001
+qm_perm_after2 00000001
+waiter_done 00000001

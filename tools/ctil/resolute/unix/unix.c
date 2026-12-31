@@ -126,6 +126,8 @@ static inline void wmem_armed_clear_range(uint64_t pa, uint64_t bytes)
 #endif
 
 uint8_t *CTIL_N(mem);
+uint32_t CTIL_N(sched_wait_bucket_cnt)[64];
+uint64_t CTIL_N(sched_epoch);
 #if CTIL_SOFT_ALIAS
 uint8_t **CTIL_N(fmem_soft);
 uint8_t ***CTIL_N(wmem_soft);
@@ -268,7 +270,8 @@ static uint64_t guest_clock_ns(void)
 {
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec + (uint64_t)guest_clock_shift_ns;
+	return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec +
+	       (uint64_t)__atomic_load_n(&guest_clock_shift_ns, __ATOMIC_ACQUIRE);
 }
 
 static uint64_t guest_clock_ticks(uint32_t hz)
@@ -369,8 +372,47 @@ uint64_t CTIL_N(host_timebase)(void)
 	return guest_clock_ticks(79800000u);
 }
 
+#if defined(__x86_64__) && defined(__SIZEOF_INT128__)
+static pthread_once_t host_a64_tsc_once = PTHREAD_ONCE_INIT;
+static uint64_t host_a64_tsc_scale;
+static uint64_t host_a64_tsc_off;
+static int64_t host_a64_tsc_shift;
+static int host_a64_tsc_state;
+
+static void host_a64_tsc_init(void)
+{
+	int64_t shift = __atomic_load_n(&guest_clock_shift_ns, __ATOMIC_ACQUIRE);
+	uint64_t scale = CTIL_N(host_tsc_scale)(19200000u);
+	if (scale != 0) {
+		host_a64_tsc_scale = scale;
+		host_a64_tsc_off = CTIL_N(host_tsc_offset)(19200000u);
+		host_a64_tsc_shift = shift;
+		__atomic_store_n(&host_a64_tsc_state, 1, __ATOMIC_RELEASE);
+	} else {
+		__atomic_store_n(&host_a64_tsc_state, 2, __ATOMIC_RELEASE);
+	}
+}
+#endif
+
 uint64_t CTIL_N(host_a64_counter)(uint32_t hz)
 {
+#if defined(__x86_64__) && defined(__SIZEOF_INT128__)
+	if (__builtin_expect(hz == 19200000u, 1)) {
+		int st = __atomic_load_n(&host_a64_tsc_state, __ATOMIC_ACQUIRE);
+		if (__builtin_expect(st == 0, 0)) {
+			pthread_once(&host_a64_tsc_once, host_a64_tsc_init);
+			st = __atomic_load_n(&host_a64_tsc_state, __ATOMIC_ACQUIRE);
+		}
+		if (__builtin_expect(st == 1 &&
+				__atomic_load_n(&guest_clock_shift_ns, __ATOMIC_ACQUIRE) == host_a64_tsc_shift, 1)) {
+			uint64_t tsc;
+			__asm__ volatile("lfence" ::: "memory");
+			tsc = __rdtsc();
+			__extension__ uint64_t scaled = (uint64_t)(((unsigned __int128)tsc * host_a64_tsc_scale) >> 64);
+			return scaled + host_a64_tsc_off;
+		}
+	}
+#endif
 	return guest_clock_ticks(hz);
 }
 
@@ -6069,7 +6111,9 @@ int32_t CTIL_N(host_state_load)(void)
 	state_wide_load(f, path);
 	fclose(f);
 	clock_gettime(CLOCK_MONOTONIC, &ts);
-	guest_clock_shift_ns = (int64_t)(clock_ns - ((uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec));
+	__atomic_store_n(&guest_clock_shift_ns,
+			 (int64_t)(clock_ns - ((uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec)),
+			 __ATOMIC_RELEASE);
 	control_path[0] = 0;
 	return 0;
 bad_saved:

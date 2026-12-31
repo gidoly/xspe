@@ -322,6 +322,7 @@
           (setq n (+ n 1))))))
   (when (and (or (not (sched-waiting-bits-any-p)) (= (sched-waiters wait-cv key) 0))
              (<= key (- (aspace-end) 4)) (vm-mapped key 4))
+    (vm-record-mapped *thr-current* key)
     (ww32 key 0))
   nil)
 

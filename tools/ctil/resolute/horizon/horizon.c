@@ -573,6 +573,9 @@ void CTIL_N(host_mem_outside)(uint32_t ea)
 	hz_fatal("an access outside guest memory", "host_mem_outside");
 }
 
+uint32_t CTIL_N(sched_wait_bucket_cnt)[64];
+uint64_t CTIL_N(sched_epoch);
+
 #ifdef CTIL_ONE_THREAD
 /* XSPE_THREADS_HOST off: the guest's threads take turns on this one, so its lock keeps nobody out */
 void CTIL_N(host_sched_lock)(void) {}

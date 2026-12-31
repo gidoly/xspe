@@ -2617,6 +2617,9 @@ CTIL_N(u128) CTIL_N(host_wmem_cmpxchg128)(uint64_t ea, CTIL_N(u128) v, CTIL_N(u1
 /* ---- the thread machinery's host mode: none (a DOS build runs its guests' threads in turn,
  * XSPE_THREADS_HOST off) ---- */
 
+uint32_t CTIL_N(sched_wait_bucket_cnt)[64];
+uint64_t CTIL_N(sched_epoch);
+
 int32_t CTIL_N(host_sched_start)(uint32_t slot)
 {
 	(void)slot;
