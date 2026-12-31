@@ -611,8 +611,8 @@
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (setf (gethash ',state *mems*)
                (list :order ',order :addr-width ',addr-width :bus ',bus :space ,space :slot ',slot
-                     :instances ,instances :write-hook ',hook :write-filter ',write-filter
-                     :fastmem ,fastmem
+                     :instances ,instances :write-hook ',hook :write-hook-explicit ,(and write-hook t)
+                     :write-filter ',write-filter :fastmem ,fastmem
                      ;; a machine's DEFMEM-HOST-MAP may come first
                      :host-map (or ',host-map (getf (gethash ',state *mems*) :host-map))
                      ;; and a machine's DEFBUSMAP (src/core/bus.lisp)

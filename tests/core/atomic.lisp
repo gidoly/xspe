@@ -152,3 +152,15 @@
             (format t "missing :ref on ~S/~S~%" isa (insn-name insn)))))))
   (unless (= missing 0) (error "~D :atomic facts lack :ref" missing))
   (format t "cited :atomic facts across x86/A64/RV64/PPC64: ~D (~D missing :ref)~%" total missing))
+
+;; 10. Host endianness & :space-read guards on atomic-mem-lowering-spec
+(let* ((hm '(:address-width 64 :space-read t))
+       (hm-no-sr '(:address-width 64))
+       (le-ok (atomic-mem-lowering-spec 'isa.a64::a64 :x86 'isa.x86::x86 64 hm nil '(rmw-mem 64 addr :add val :cmp 0)))
+       (no-sr (atomic-mem-lowering-spec 'isa.a64::a64 :x86 'isa.x86::x86 64 hm-no-sr nil '(rmw-mem 64 addr :add val :cmp 0)))
+       (be-32 (atomic-mem-lowering-spec 'isa.a64::a64 :ppc 'isa.ppc::ppu 64 hm nil '(rmw-mem 32 addr :add val :cmp 0)))
+       (be-64 (atomic-mem-lowering-spec 'isa.a64::a64 :ppc 'isa.ppc::ppu 64 hm nil '(rmw-mem 64 addr :add val :cmp 0)))
+       (be-8  (atomic-mem-lowering-spec 'isa.a64::a64 :ppc 'isa.ppc::ppu 64 hm nil '(rmw-mem 8  addr :add val :cmp 0))))
+  (unless (and le-ok (null no-sr) (null be-32) (null be-64) be-8)
+    (error "atomic-mem-lowering-spec guards failed: le-ok=~S no-sr=~S be-32=~S be-64=~S be-8=~S"
+           le-ok no-sr be-32 be-64 be-8)))

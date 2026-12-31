@@ -267,65 +267,129 @@
           (t (cons (subst-call-expr (car x) call-form repl)
                    (subst-call-expr (cdr x) call-form repl)))))
 
-  (defun extract-cas-mem (expr)
-    "unwrap guarded (cas-mem N addr old new) from EXPR -> (values cond-expr form) or nil"
+  (defun atomic-mem-form-p (sym)
+    "true when SYM names a native-lowerable atomic memory effect (CAS-MEM or RMW-MEM)"
+    (and (symbolp sym) (member (symbol-name sym) '("CAS-MEM" "RMW-MEM") :test #'string=)))
+
+  (defun atomic-mem-effect-p (p)
+    "true when symexec write entry P is an (:effect cas-mem) or (:effect rmw-mem)"
+    (and (consp (car p)) (eq (caar p) :effect) (atomic-mem-form-p (second (car p)))))
+
+  (defun atomic-mem-call-tag-p (fn)
+    "true when call target tag FN is :cas-mem or :rmw-mem"
+    (or (eq fn :cas-mem) (eq fn :rmw-mem)))
+
+  (defun rmw-mem-kw (form key &optional default)
+    "read keyword argument KEY from (rmw-mem N addr op val &key cmp atomic), or DEFAULT"
+    (let ((tail (nthcdr 5 form)))
+      (loop while (consp (cdr tail))
+            when (eq (car tail) key) return (cadr tail)
+            do (setq tail (cddr tail))
+            finally (return default))))
+
+  (defun extract-atomic-mem (expr)
+    "unwrap guarded (cas-mem N addr old new) or (rmw-mem N addr op val ...) from EXPR
+     -> (values cond-expr form tag) where tag is :cas-mem or :rmw-mem, or nil"
     (cond ((and (consp expr) (symbolp (car expr)) (string= (symbol-name (car expr)) "CAS-MEM") (= (length expr) 5))
-           (values t expr))
+           (values t expr :cas-mem))
+          ((and (consp expr) (symbolp (car expr)) (string= (symbol-name (car expr)) "RMW-MEM") (>= (length expr) 5))
+           (values t expr :rmw-mem))
           ((and (consp expr) (eq (car expr) 'if) (= (length expr) 4))
            (cond ((eq (fourth expr) :none)
-                  (multiple-value-bind (c f) (extract-cas-mem (third expr))
-                    (when f (values (if (eq c t) (second expr) `(and ,(second expr) ,c)) f))))
+                  (multiple-value-bind (c f tag) (extract-atomic-mem (third expr))
+                    (when f (values (if (eq c t) (second expr) `(and ,(second expr) ,c)) f tag))))
                  ((eq (third expr) :none)
-                  (multiple-value-bind (c f) (extract-cas-mem (fourth expr))
-                    (when f (values (if (eq c t) `(not ,(second expr)) `(and (not ,(second expr)) ,c)) f))))))))
+                  (multiple-value-bind (c f tag) (extract-atomic-mem (fourth expr))
+                    (when f (values (if (eq c t) `(not ,(second expr)) `(and (not ,(second expr)) ,c)) f tag))))))))
 
-  (defun guest-has-cas-spill-p (isa)
-    "true when ISA's state struct declares a REC-SPILL array of >= 2 16-byte slots (>= 32 bytes)"
+  (defun extract-cas-mem (expr)
+    "unwrap guarded (cas-mem N addr old new) from EXPR -> (values cond-expr form) or nil"
+    (multiple-value-bind (c f tag) (extract-atomic-mem expr)
+      (when (eq tag :cas-mem) (values c f))))
+
+  (defun guest-has-cas-spill-p (isa &optional (min-slots 2))
+    "true when ISA's state struct declares a REC-SPILL array of >= MIN-SLOTS 16-byte slots"
     (let* ((st (isa-state (find-isa isa)))
            (sp (and st (find "REC-SPILL" (struct-slot-specs st)
                              :key (lambda (s) (symbol-name (first s))) :test #'string=))))
       (and sp (consp (second sp)) (eq (car (second sp)) 'simple-array)
-           (equal (second (second sp)) '(unsigned-byte 128)) (>= (first (third (second sp))) 2))))
+           (equal (second (second sp)) '(unsigned-byte 128)) (>= (first (third (second sp))) min-slots))))
 
-  (defun cas-mem-lowering-spec (isa host-key host-isa gpr-width addr-width mapped-p expr)
-    "when EXPR is a guarded (cas-mem N addr old new) safe to lower natively on HOST-KEY/HOST-ISA
-     (currently x86-64 with LE guest memory, no bus, no :slot space, no MMU map, and guest REC-SPILL >= 32B),
-     return (cond-expr cas-form width space-bits eff-addr-bits); else nil"
-    (when (and (not mapped-p) (eq host-key :x86) (eql gpr-width 64) host-isa (guest-has-cas-spill-p isa))
-      (multiple-value-bind (cc cf) (extract-cas-mem expr)
-        (let* ((n (and cf (second cf))) (m (find-mem isa nil))
+  (defun atomic-mem-lowering-spec (isa host-key host-isa gpr-width host-mem mapped-p expr)
+    "when EXPR is a guarded (cas-mem ...) or (rmw-mem ...) safe to lower natively on HOST-ISA
+     (64-bit host declaring atomic-strategy :cas, LE host & guest for n > 8, no bus/slot/explicit write-hook/MMU,
+     :space-read on wide-space hosts, :flat host map on flat memory, and sufficient guest REC-SPILL),
+     return (tag cond-expr form width eff-addr-bits op); else nil"
+    (declare (ignore host-key))
+    (when (and (not mapped-p) (eql gpr-width 64) host-isa)
+      (multiple-value-bind (cc cf tag) (extract-atomic-mem expr)
+        (let* ((n (and cf (second cf)))
+               (op (if (eq tag :rmw-mem) (fourth cf) :cas))
+               (need-slots (if (member op '(:smax :smin :umax :umin)) 3 2))
+               (addr-width (if (consp host-mem) (getf host-mem :address-width) host-mem))
+               (space-read-p (if (consp host-mem) (getf host-mem :space-read) t))
+               (m (find-mem isa nil))
                (sp (and m (getf m :space)))
                (gb (build-value :guest-space-bits nil))
                (gord (and m (let ((*isa-context* isa)) (mem-order-key (getf m :order) nil)))))
           (when (and cf (member n '(8 16 32 64))
+                     (member op *rmw-ops*)
+                     (guest-has-cas-spill-p isa need-slots)
                      (atomic-strategy host-isa :op :cas :width n :order :seq-cst)
-                     m (not (mem-bus m nil)) (null (getf m :slot))
-                     (or (= n 8) (eq gord :le)))
+                     m (not (mem-bus m nil)) (null (getf m :slot)) (not (getf m :write-hook-explicit))
+                     (if sp space-read-p (eq (host-map-kind) :flat))
+                     (or (= n 8) (and (eq gord :le) (eq (isa-endian (find-isa host-isa)) :little))))
             (let ((eff-ab (if (and (integerp sp) (integerp gb) (< 0 gb sp)) gb (or sp addr-width 32))))
-              (list cc cf n sp eff-ab)))))))
+              (list tag cc cf n eff-ab op)))))))
 
-  (defun cas-mem-subst-form (spec)
-    "guarded 0/1 predicate replacing CAS-MEM in post-CAS writes (guards with cc so cc=0 & old=0 never yields 1)"
-    (destructuring-bind (cc cf n sp eff-ab) spec
-      (declare (ignore sp eff-ab))
-      (let ((hit `(= (:call-result :cas-mem ,n) (wrap ,n ,(fourth cf)))))
-        (if (eq cc t) `(b2i ,hit) `(b2i (and ,cc ,hit))))))
+  (defun atomic-mem-call-tag (spec) (first spec))
+  (defun atomic-mem-form (spec) (third spec))
 
-  (defun cas-mem-call-args (spec)
-    "return ((bits . expr) ...) for the 4 (:call-arg :cas-mem k bits) operands: cond, masked addr, old, new"
-    (destructuring-bind (cc cf n sp eff-ab) spec
-      (declare (ignore sp))
-      (list (cons 64 (if (eq cc t) 1 `(b2i ,cc)))
-            (cons 64 `(wrap ,eff-ab ,(third cf)))
-            (cons n (fourth cf))
-            (cons n (fifth cf)))))
+  (defun atomic-mem-subst-form (spec)
+    "expression replacing CAS-MEM (0/1 predicate) or RMW-MEM (old value) in post-atomic writes"
+    (destructuring-bind (tag cc cf n eff-ab op) spec
+      (declare (ignore eff-ab op))
+      (if (eq tag :cas-mem)
+          (let ((hit `(= (:call-result :cas-mem ,n) (wrap ,n ,(fourth cf)))))
+            (if (eq cc t) `(b2i ,hit) `(b2i (and ,cc ,hit))))
+          `(wrap ,n (:call-result :rmw-mem ,n)))))
 
-  (defun cas-mem-verify-step (call-args width read-byte-at)
-    "evaluate (:call :cas-mem) on CALL-ARGS (cond addr old new) -> (values prev write-spec)"
-    (destructuring-bind (cc ca co cn) call-args
+  (defun atomic-mem-call-args (spec)
+    "return ((bits . expr) ...) for (:call-arg tag k bits): (cond, addr, old, new) for CAS, (cond, addr, val) for RMW"
+    (destructuring-bind (tag cc cf n eff-ab op) spec
+      (let ((head (list (cons 64 (if (eq cc t) 1 `(b2i ,cc)))
+                        (cons 64 `(wrap ,eff-ab ,(third cf))))))
+        (cond ((eq tag :cas-mem)
+               (append head (list (cons n (fourth cf)) (cons n (fifth cf)))))
+              ((eq op :cas)
+               (append head (list (cons n (rmw-mem-kw cf :cmp 0)) (cons n (fifth cf)))))
+              (t
+               (append head (list (cons n (fifth cf)))))))))
+
+  (defun atomic-mem-call-plan (spec)
+    "return the canonical (:call ...) plan form for SPEC"
+    (destructuring-bind (tag cc cf n eff-ab op) spec
+      (declare (ignore cc cf))
+      (if (eq tag :cas-mem)
+          (list :call :cas-mem eff-ab n :mem)
+          (list :call :rmw-mem eff-ab n op :mem))))
+
+  (defun atomic-mem-verify-step (call-plan call-args read-byte-at)
+    "evaluate (:call :cas-mem ...) or (:call :rmw-mem ...) on CALL-ARGS -> (values prev write-spec)"
+    (let* ((tag (second call-plan))
+           (width (fourth call-plan))
+           (op (if (eq tag :rmw-mem) (fifth call-plan) :cas))
+           (cc (first call-args))
+           (ca (second call-args)))
       (if (= cc 0)
           (values 0 nil)
           (let ((prev 0))
             (dotimes (i (floor width 8))
               (setq prev (logior prev (ash (funcall read-byte-at (+ ca i)) (* 8 i)))))
-            (values prev (and (= prev (ldb (byte width 0) co)) (list width ca cn))))))))
+            (if (eq op :cas)
+                (let ((co (ldb (byte width 0) (third call-args)))
+                      (cn (ldb (byte width 0) (fourth call-args))))
+                  (values prev (and (= prev co) (list width ca cn))))
+                (let* ((cv (ldb (byte width 0) (third call-args)))
+                       (next (rmw-op-code (rmw-code op) width prev cv 0)))
+                  (values prev (list width ca next)))))))))

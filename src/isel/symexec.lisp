@@ -908,7 +908,7 @@
                    ,(third b) ,a)))
           (t `(if ,test ,a ,b))))
 
-  (defparameter *guarded-effects* '("PUSH-TOKEN" "POP-TOKEN" "CAS-MEM")
+  (defparameter *guarded-effects* '("PUSH-TOKEN" "POP-TOKEN" "CAS-MEM" "RMW-MEM")
     "effects that a test may guard: where one branch of a test does such an
      effect and the other does not, the effect is (if test call :none), not
      :unknown (a translator follows a control stack's push and pop under

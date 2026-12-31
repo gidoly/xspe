@@ -1760,37 +1760,65 @@
       (declare (type u8 r) (type u32 off))
       (rec-ctx-access 8 1 r off))
 
-    (defun rec-emit-cas-mem (wc cond-r addr-r old-r new-r)
-      "emit guarded host-neutral atomic compare-and-swap via rec-aot-emit-atomic (#x24):
-       when COND-R /= 0, runs atomic CAS of width (8 << WC) at [membase + ADDR-R] comparing
-       against OLD-R and storing NEW-R, leaving previous memory value in *REC-CALL-RESULT*;
-       when COND-R = 0, skips memory access and leaves 0 in *REC-CALL-RESULT*."
-      (declare (type u8 wc cond-r addr-r old-r new-r))
+    (defun rec-spill-gpr-in (slot)
+      "allocate a fresh temp and load 64-bit value from guest spill slot SLOT (8-byte index)"
+      (declare (type u8 slot))
+      (let ((r (rec-temp)))
+        (declare (type u8 r))
+        (rec-spill-gpr-load r (+ *rec-spill-base* (ash slot 3)))
+        r))
+
+    (defun rec-emit-atomic-step (op wc rd ra rb)
+      "run rec-aot-emit-atomic OP/WC with *rec-gpr-base* temporarily pointed at *rec-spill-base* (8-byte slots)"
+      (declare (type u8 op wc rd ra rb))
+      (let ((sb *rec-gpr-base*) (ss *rec-gpr-stride*) (sby *rec-gpr-bytes*))
+        (declare (type u32 sb) (type u8 ss sby))
+        (setq *rec-gpr-base* *rec-spill-base* *rec-gpr-stride* 8 *rec-gpr-bytes* 8)
+        (rec-aot-emit-atomic op wc rd ra rb)
+        (setq *rec-gpr-base* sb *rec-gpr-stride* ss *rec-gpr-bytes* sby))
+      nil)
+
+    (defun rec-emit-atomic-mem (op wc cond-r addr-r old-r new-r)
+      "emit host-neutral atomic memory operation OP (#x24=:cas, #x25=:add, #x26=:and, #x27=:or, #x28=:xor, #x29=:swap)
+       of width (8 << WC) at [membase + ADDR-R] via rec-aot-emit-atomic and the guest spill area.
+       When COND-R /= +no-reg+ and COND-R = 0, skips memory access and leaves 0 in *REC-CALL-RESULT*;
+       otherwise runs the atomic op and leaves the zero-extended previous memory value in *REC-CALL-RESULT*."
+      (declare (type u8 op wc cond-r addr-r old-r new-r))
       (let ((base *rec-spill-base*))
         (declare (type u32 base))
         (rec-spill-gpr-store addr-r base)
-        (rec-spill-gpr-store old-r (+ base 8))
+        (when (/= old-r +no-reg+) (rec-spill-gpr-store old-r (+ base 8)))
         (rec-spill-gpr-store new-r (+ base 16))
         (rec-temp-free new-r cond-r)
-        (rec-temp-free old-r cond-r)
+        (when (/= old-r +no-reg+) (rec-temp-free old-r cond-r))
         (rec-temp-free addr-r cond-r)
+        (setq *rec-blk-inline-flush* 1)
         (rec-flush-dirty)
-        (let ((res (rec-temp)))
-          (declare (type u8 res))
-          (rec-mov-imm res 0)
-          (let ((skip (rec-cond-skip cond-r)))
-            (declare (type u32 skip))
-            (rec-temp-free cond-r +no-reg+)
-            (let ((sb *rec-gpr-base*) (ss *rec-gpr-stride*) (sby *rec-gpr-bytes*))
-              (declare (type u32 sb) (type u8 ss sby))
-              (setq *rec-gpr-base* base *rec-gpr-stride* 8 *rec-gpr-bytes* 8)
-              (rec-aot-emit-atomic #x24 wc 1 0 2)
-              (setq *rec-gpr-base* sb *rec-gpr-stride* ss *rec-gpr-bytes* sby))
-            (rec-spill-gpr-load res (+ base 8))
-            (rec-load-hot)
-            (rec-patch-rel32 skip))
-          (setq *rec-call-result* res)))
-      nil)))
+        (if (/= cond-r +no-reg+)
+            (let ((res (rec-temp)))
+              (declare (type u8 res))
+              (rec-mov-imm res 0)
+              (let ((skip (rec-cond-skip cond-r)))
+                (declare (type u32 skip))
+                (rec-temp-free cond-r +no-reg+)
+                (rec-emit-atomic-step op wc 1 0 2)
+                (rec-spill-gpr-load res (+ base 8))
+                (rec-load-hot)
+                (rec-patch-rel32 skip))
+              (setq *rec-call-result* res))
+            (progn
+              (rec-emit-atomic-step op wc 1 0 2)
+              (let ((res (rec-temp)))
+                (declare (type u8 res))
+                (rec-spill-gpr-load res (+ base 8))
+                (rec-load-hot)
+                (setq *rec-call-result* res)))))
+      nil)
+
+    (defun rec-emit-cas-mem (wc cond-r addr-r old-r new-r)
+      "emit guarded host-neutral atomic compare-and-swap via rec-emit-atomic-mem (#x24)"
+      (declare (type u8 wc cond-r addr-r old-r new-r))
+      (rec-emit-atomic-mem #x24 wc cond-r addr-r old-r new-r))))
 
 (defmacro rec-abi-extra-arg-case (k)
   "dispatch on K (0..4) to the (K+1)-th integer argument register of DEFABI (after arg0 = cpu)"
@@ -2680,6 +2708,7 @@
        (:rf (unless (cddr x) (error "missing register index in ~S" x))
             `(rec-state-in (rec-file-off ,(second x) ,(third x)) (rec-file-width ,(second x))))
        (:call-result '(rec-call-result-in))
+       (:spill-u64 `(rec-spill-gpr-in ,(second x)))
        (t (when (and (consp x) (keywordp (car x))) (error "no scalar emitter for ~S" x))
           (unless (eq kind :i64) (return-from rec-scalar-leaf (values `(wrap 64 ,x) 'u64)))
           (if (eql want 255)

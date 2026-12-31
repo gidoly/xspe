@@ -1062,6 +1062,18 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
     set_tests_properties(rec_a64_x86_casmem PROPERTIES LABELS golden ${xspe_rec_props})
     set_property(GLOBAL PROPERTY xspe_input_rec_a64_x86_casmem "${rec_a64_casmem_lisp};${CMAKE_CURRENT_LIST_DIR}/a64casmem.lisp")
     xspe_ctil_opts(TESTS rec_a64_x86_casmem OPTS --workers ${xspe_rec_workers})
+    # A64 FEAT_LSE (all 40 single-word LD<op>/SWP/CAS) native (:RMW-MEM) lowering under a78c + :a64-cas + :host-cas128
+    string(REPLACE "${CMAKE_CURRENT_LIST_DIR}/a64casmemplans.lisp" "${CMAKE_CURRENT_LIST_DIR}/a64lsermwplans.lisp"
+        rec_a64_lsermw_lisp "${rec_a64_casmem_lisp}")
+    string(REPLACE "/model/el0.lisp" "/model/a78c.lisp" rec_a64_lsermw_lisp "${rec_a64_lsermw_lisp}")
+    add_test(NAME rec_a64_x86_lsermw
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_a64_x86_lsermw.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_a64_lsermw_lisp};${CMAKE_CURRENT_LIST_DIR}/a64lsermw.lisp" -DNAME=rec_a64_x86_lsermw
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_a64_x86_lsermw.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_a64_x86_lsermw PROPERTIES LABELS golden ${xspe_rec_props})
+    set_property(GLOBAL PROPERTY xspe_input_rec_a64_x86_lsermw "${rec_a64_lsermw_lisp};${CMAKE_CURRENT_LIST_DIR}/a64lsermw.lisp")
+    xspe_ctil_opts(TESTS rec_a64_x86_lsermw OPTS --workers ${xspe_rec_workers})
 endif()
 
 # Cortex-A57 (a57 model: EL0-EL3, stage-1 MMU, interrupts, exceptions, CPACR/CPTR FP traps) recompiled onto

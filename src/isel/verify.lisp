@@ -137,9 +137,9 @@
               (setq all (static-sides-proved r all))))))))
 
   (defun prove-call-target (target guest plan)
-    "Verify a :call target against its DEFCALL (or :cas-mem) declaration and side-effect summary."
+    "Verify a :call target against its DEFCALL (or :cas-mem/:rmw-mem) declaration and side-effect summary."
     (let* ((fn (second target))
-           (c (or (eq fn :cas-mem) (core:find-call fn))))
+           (c (or (core::atomic-mem-call-tag-p fn) (core:find-call fn))))
       (cond ((not c)
              (list :refuted (format nil "call target ~S has no DEFCALL declaration in effect" fn)))
             ((not (and (consp plan) (eq (car plan) :call) (eq (second plan) fn)))
@@ -263,10 +263,10 @@
   ;; ---- the sampling verifier -----------------------------------------------------
 
   (defun guest-accesses (x)
-    "the (mem-read/write ...), (wmem-read/write ...), (smem-read/write ...) and (cas-mem ...) forms in X"
+    "the (mem/wmem/smem-read/write ...) and (cas-mem/rmw-mem ...) forms in X"
     (cond ((atom x) nil)
           ((and (symbolp (car x)) (or (member (car x) '(mem-read mem-write wmem-read wmem-write smem-read smem-write))
-                                      (string= (symbol-name (car x)) "CAS-MEM"))
+                                      (core::atomic-mem-form-p (car x)))
                 (consp (cdr x)) (consp (cddr x)))
            (list x))
           (t (append (guest-accesses (car x)) (guest-accesses (cdr x))))))
@@ -672,7 +672,7 @@
                                  (unless hit (error "~A ~D is read but not sampled (VERIFY-PLANS's SLOTS, FILES)" name n))
                                  (cdr hit))))
                  (call-entry (find :call plans :key #'caar))
-                 (cas-call-p (and call-entry (eq (second (car call-entry)) :cas-mem)))
+                 (cas-call-p (and call-entry (core::atomic-mem-call-tag-p (second (car call-entry)))))
                  (call-info (and call-entry (not cas-call-p) (core:find-call (second (car call-entry)))))
                  (cpu-call (and call-info (funcall make)))
                  (call-res-box (list 0))
@@ -748,7 +748,7 @@
                      (results (loop for w in plans for fn in plan-fns
                                     collect (cond ((member (caar w) '(:store :sstore)) :store)
                                                   ((and (eq (caar w) :call) cas-call-p)
-                                                   (multiple-value-bind (prev cw) (core::cas-mem-verify-step call-args (fourth (cdr w)) #'read-byte-at)
+                                                   (multiple-value-bind (prev cw) (core::atomic-mem-verify-step (cdr w) call-args #'read-byte-at)
                                                      (setf (car call-res-box) prev cas-write cw))
                                                    :call)
                                                   ((eq (caar w) :call)

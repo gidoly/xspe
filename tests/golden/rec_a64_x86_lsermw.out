@@ -1,0 +1,5 @@
+lse rmw-mem ld/swp (9 ops x 4 widths x 4 orders x 6 edges, 0 fallbacks): ok
+lse rmw-mem cas (hit/miss x 4 widths x 4 orders, 0 fallbacks): ok
+lse rmw-mem edge cases (xzr/st*/sp/aliased/tbi, 0 fallbacks): ok
+lse rmw-mem live hot aliases (10 live GPRs, direct+cas-loop, 0 fallbacks): ok
+lse rmw-mem self-loop (live counter+acc, direct+cas-loop, 0 fallbacks): ok
