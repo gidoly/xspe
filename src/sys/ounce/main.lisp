@@ -113,8 +113,14 @@
 ;; (src/sys/nx/main.lisp, NX-FRAMES); with no kernel, none. vi's variable is found when this expands
 (defmacro ounce-frames ()
   (if (build-has :services) (find-symbol "*VI-SHOWN*" "OS.HORIZON.SERVICE") 0))
+(defmacro ounce-state-loaded ()
+  "a state was loaded: resync kernel/sched C globals"
+  (when (build-has :services)
+    `(progn (,(find-symbol "SCHED-STATE-LOADED" "SCHED"))
+            (,(find-symbol "VM-STATE-LOADED" "OS.HORIZON.KERNEL")))))
 (define-machine-counters :frames (ounce-frames) :insns *ounce-insns*
-                         :clock (build-case (:services (horizon-clock)) (t 0)) :loaded ((apply-options) (rec-reset-if-any)))
+                         :clock (build-case (:services (horizon-clock)) (t 0))
+                         :loaded ((ounce-state-loaded) (apply-options) (rec-reset-if-any)))
 
 (defun ounce-apply-mod-options ()
   "register all --mod and --mods-dir command-line arguments in order (later wins)"

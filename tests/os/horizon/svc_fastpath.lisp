@@ -70,7 +70,7 @@
       (fp-ok "GetSystemTick det fallback" (and (= r os-call-not-weak) (= (a64-pc cpu) +fp-code+))))
     (setq *sched-host* 1)
 
-    ;; 2. SleepThread(0) (#x0B): weak fast path when no core waiters, bounded budget, fallback for >0 / -1 / waiters
+    ;; 2. SleepThread(0/-1/-2) (#x0B): weak fast path when no core waiters, bounded budget, fallback for >0 / <=-3 / waiters
     (os-weak-allow-p 0)
     (let* ((cpu (fp-prep-svc 0 #x0B 0 #x5A #x5A))
            (b0 (aref *k-weak-yield-budget* 0))
@@ -81,10 +81,20 @@
              (and (= r 0) (= b0 +k-weak-yield-cap+) (= b1 (- +k-weak-yield-cap+ 1))
                   (= (a64-pc cpu) (+ +fp-code+ 4)) (= (a64-exc cpu) 0)
                   (fp-zero-range-p cpu 0 18) (= (k-weak-svc-count 7) 1))))
+    (fp-prep-svc 0 #x0B #xFFFFFFFFFFFFFFFF #x5A #x5A)
+    (let ((r-m1 (os-call-weak 0)))
+      (declare (type (unsigned-byte 16) r-m1))
+      (fp-prep-svc 0 #x0B #xFFFFFFFFFFFFFFFE #x5A #x5A)
+      (let ((r-m2 (os-call-weak 0)))
+        (declare (type (unsigned-byte 16) r-m2))
+        (fp-ok "SleepThread(-1/-2) weak"
+               (and (= r-m1 0) (= r-m2 0)
+                    (= (aref *k-weak-yield-budget* 0) (- +k-weak-yield-cap+ 3))
+                    (= (k-weak-svc-count 7) 3)))))
     (fp-prep-svc 0 #x0B 1000 #x5A #x5A)
     (let ((r-pos (os-call-weak 0)))
       (declare (type (unsigned-byte 16) r-pos))
-      (fp-prep-svc 0 #x0B #xFFFFFFFFFFFFFFFF #x5A #x5A)
+      (fp-prep-svc 0 #x0B #xFFFFFFFFFFFFFFFD #x5A #x5A)
       (let ((r-neg (os-call-weak 0)))
         (declare (type (unsigned-byte 16) r-neg))
         (setf (aref *k-weak-yield-budget* 0) 0)
@@ -197,13 +207,22 @@
                (and (= (aref *k-weak-heap-lo* 0) ha)
                     (not (k-weak-addr-mapped-p 0 below)))))
 
-      ;; Atomic CAS-0-0 on #x1A must fall back without clobbering a non-zero mutex word
+      ;; #x1A with owner without +handle-wait+ hits weak path without modifying mutex word;
+      ;; #x1A with +handle-wait+ set must fall back without clobbering the word
       (ww32 ha h1)
       (fp-prep-svc 0 #x1A h1 ha h0)
-      (let ((rnz (os-call-weak 0)))
-        (declare (type (unsigned-byte 16) rnz))
-        (fp-ok "ArbitrateLock atomic CAS preserves non-zero"
-               (and (= rnz os-call-not-weak) (= (wr32 ha) h1))))
+      (let ((row (os-call-weak 0)))
+        (declare (type (unsigned-byte 16) row))
+        (fp-ok "ArbitrateLock owner-without-wait weak"
+               (and (= row 0) (= (wr32 ha) h1))))
+      (let ((hw (logior h1 +handle-wait+)))
+        (declare (type (unsigned-byte 32) hw))
+        (ww32 ha hw)
+        (fp-prep-svc 0 #x1A h1 ha h0)
+        (let ((rnz (os-call-weak 0)))
+          (declare (type (unsigned-byte 16) rnz))
+          (fp-ok "ArbitrateLock atomic CAS preserves non-zero"
+                 (and (= rnz os-call-not-weak) (= (wr32 ha) hw)))))
 
       ;; Read-only page must not be cached by vm-record-mapped
       (vm-record-mapped 0 +fp-code+)
@@ -252,7 +271,46 @@
                       (= *thr-current* s1)
                       (= *sched-world-stop* 0)
                       (= (aref *k-weak-heap-hi* 0) 0)
-                      (= r-after os-call-not-weak)))))))
+                      (= r-after os-call-not-weak)))))
+
+      ;; 5. Save-state reload resync: sched-state-loaded rebuilds C bucket counts without underflow;
+      ;;    vm-state-loaded bumps gens & resyncs sched_epoch, invalidating stale #x06 and #x1A caches.
+      (let ((bkt (sched-wait-bucket wait-cv #x5000)))
+        (declare (type (unsigned-byte 32) bkt))
+        (sched-wait-bucket-set 0 wait-cv #x5000)
+        (sched-wait-bucket-set s1 wait-cv #x5000)
+        ;; Simulate save-state reload where C globals are zeroed while *thr-wait-buckets* holds saved bits
+        (host-sched-wait-bucket-reset)
+        (sched-state-loaded)
+        (let ((c2 (host-sched-wait-bucket-get bkt)))
+          (declare (type (unsigned-byte 32) c2))
+          (sched-wait-bucket-clear 0 wait-cv #x5000)
+          (let ((c1 (host-sched-wait-bucket-get bkt)))
+            (declare (type (unsigned-byte 32) c1))
+            (sched-wait-bucket-clear s1 wait-cv #x5000)
+            (let ((c0 (host-sched-wait-bucket-get bkt)))
+              (declare (type (unsigned-byte 32) c0))
+              (fp-ok "State-loaded wait-bucket resync"
+                     (and (= c2 2) (= c1 1) (= c0 0)))))))
+      (vm-change +fp-data+ #x2000 7 ms-normal perm-rw ma-all 0)
+      (os-weak-allow-p 0)
+      (vm-record-mapped 0 +fp-data+)
+      (vm-record-qm 0 +fp-data+ (+ +fp-data+ #x2000) ms-normal 0 perm-rw)
+      (let ((qm-hit (progn (fp-prep-svc 0 #x06 +fp-data+ 0 +fp-data+) (os-call-weak 0))))
+        (declare (type (unsigned-byte 16) qm-hit))
+        ;; Simulate save-state reload: wipe C epoch, then call vm-state-loaded
+        (host-sched-epoch-set 0)
+        (vm-state-loaded)
+        (let ((ep-ok (= (host-sched-epoch-get) (vm-change-gen)))
+              (qm-stale (progn (fp-prep-svc 0 #x06 +fp-data+ 0 +fp-data+) (os-call-weak 0))))
+          (declare (type (unsigned-byte 16) qm-stale))
+          (os-weak-allow-p 0)
+          (fp-ok "State-loaded epoch & cache invalidation"
+                 (and (= qm-hit 0)
+                      ep-ok
+                      (= qm-stale os-call-not-weak)
+                      (not (k-weak-addr-mapped-p 0 +fp-data+))))))
+      (vm-change +fp-data+ #x2000 7 ms-free perm-none ma-all 0)))
   nil)
 
 #-ctil (main)

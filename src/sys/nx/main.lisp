@@ -147,9 +147,13 @@
   "the run goes on after a save, which took the user's keys out of the machine"
   (when (build-has :devices) `(,(find-symbol "SOC-STATE-RESUME" "SYS.NX.SOC"))))
 (defmacro nx-state-loaded ()
-  "a state was loaded: its machine has none of the user's keys, and the GPU's page tables are read again"
-  (when (build-has :devices)
-    `(progn (nx-state-resume) (,(find-symbol "SOC-GPU-LOADED" "SYS.NX.SOC")))))
+  "a state was loaded: resync kernel/sched C globals, drop user keys, and re-read GPU page tables"
+  `(progn
+     ,@(when (build-has :services)
+         `((,(find-symbol "SCHED-STATE-LOADED" "SCHED"))
+           (,(find-symbol "VM-STATE-LOADED" "OS.HORIZON.KERNEL"))))
+     ,@(when (build-has :devices)
+         `((nx-state-resume) (,(find-symbol "SOC-GPU-LOADED" "SYS.NX.SOC"))))))
 
 ;; the main thread's stack: below the code region
 (defconstant +stack-top+ +code-base+)

@@ -305,6 +305,13 @@
   (host-sched-epoch-set *vm-change-gen*)
   nil)
 
+(defun vm-state-loaded ()
+  "Invalidate weak VM/QueryMemory caches and resync C-side sched_epoch after loading a saved state."
+  (setq *vm-unmap-gen* (wrap 64 (+ *vm-unmap-gen* 1))
+        *vm-change-gen* (wrap 64 (+ *vm-change-gen* 1)))
+  (host-sched-epoch-set *vm-change-gen*)
+  nil)
+
 (defun vm-limit ()
   "the blocks the process may have: the application slab's with no system resource, else the table's"
   (if (= *npdm-sysres* 0) vm-app-blocks vm-max))

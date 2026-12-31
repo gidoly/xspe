@@ -315,6 +315,23 @@
     (sched-lock-broadcast))
   nil)
 
+(defun sched-state-loaded ()
+  "Rebuild C-side wait-bucket counts from *THR-WAIT-BUCKETS* after loading a saved state."
+  (host-sched-wait-bucket-reset)
+  (dotimes (bucket 64)
+    (let ((cnt 0))
+      (declare (type (signed-byte 32) cnt))
+      (dotimes (w 4)
+        (let ((bits (aref *thr-wait-buckets* (+ (ash bucket 2) w))))
+          (declare (type (unsigned-byte 64) bits))
+          (when (/= bits 0)
+            (do-bits (b bits)
+              (declare (ignore b))
+              (incf cnt)))))
+      (when (> cnt 0)
+        (host-sched-wait-bucket-add bucket cnt))))
+  nil)
+
 (defun sched-runs-before (a b)
   "T when ready thread A runs before ready thread B: by priority, then the
    one that ran least recently"

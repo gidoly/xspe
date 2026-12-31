@@ -1547,7 +1547,8 @@ static inline uint8_t CTIL_N(host_wmem_cas32)(uint64_t ea, uint32_t old, uint32_
 }
 static inline uint32_t CTIL_N(host_wmem_load32)(uint64_t ea)
 {
-	if (CTIL_WMEM_ATOMIC_ALIGNED(ea, 4)) {
+	uint32_t r;
+	if ((ea & 3u) == 0u) {
 		uint8_t *p = CTIL_N(wmem_span)(ea, 4);
 		if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
 #ifdef CTIL_ONE_THREAD
@@ -1560,7 +1561,10 @@ static inline uint32_t CTIL_N(host_wmem_load32)(uint64_t ea)
 #endif
 		}
 	}
-	return CTIL_N(host_wmem_read32)(ea);
+	CTIL_N(host_cas_lock)();
+	r = CTIL_N(host_wmem_read32)(ea);
+	CTIL_N(host_cas_unlock)();
+	return r;
 }
 static inline uint8_t CTIL_N(host_wmem_cas64)(uint64_t ea, uint64_t old, uint64_t new_)
 {

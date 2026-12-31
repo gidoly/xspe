@@ -32,7 +32,7 @@
     #:os-host-core-limit #:os-host-quantum #:os-host-post-turn #:os-wait-word-ea
     ;; blocking and waking (wait.lisp)
     #:sched-block #:sched-wait-bit-set #:sched-wait-bit-clear #:sched-waiting-bits-any-p
-    #:sched-wait-bucket #:sched-wait-bucket-set #:sched-wait-bucket-clear
+    #:sched-wait-bucket #:sched-wait-bucket-set #:sched-wait-bucket-clear #:sched-state-loaded
     #:sched-ready-bit-set #:sched-ready-bit-clear #:sched-ready-bits-sync
     #:sched-mark-bit-set #:sched-mark-bit-clear #:sched-mark-set
     #:sched-signal #:sched-resume #:sched-requeue #:sched-wake #:sched-earlier #:sched-waiter
