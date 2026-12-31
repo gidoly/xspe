@@ -14,6 +14,7 @@
 
 #include "dx12_priv.h"
 #include "../common/async_rec.h"
+#include "../common/async_retire.h"
 #include "../common/gpu_slab.h"
 #include "../common/gpu_timeline.h"
 #include "../common/pbuf_pool.h"
@@ -195,6 +196,7 @@ static struct {
 	uint64_t slot_submit_seq[PRESENT_DX_SLOTS];
 	struct async_rec rec_q;
 	struct async_pso pso_q;
+	struct async_retire retire_q;
 	uint32_t slot;
 	uint32_t last_submit_slot;
 	int recording;
@@ -781,6 +783,13 @@ static uint32_t drain_res_pool(void)
 	return freed;
 }
 
+enum {
+	DX12P_DEFER_RES = 1u,
+	DX12P_DEFER_PBUF = 2u
+};
+
+static int dx12p_retire_enqueue_locked(uint64_t ticket, uint32_t kind, void *obj);
+
 static void res_pool_put_locked(struct dx12p_pool_entry *e)
 {
 	if (!e->res)
@@ -789,8 +798,11 @@ static void res_pool_put_locked(struct dx12p_pool_entry *e)
 		while (P.res_pool_n >= P.limits.pool_count ||
 		       (P.res_pool_n > 0u && P.res_pool_bytes + e->bytes > P.limits.pool_bytes)) {
 			uint64_t ev_bytes = P.res_pool[0].bytes;
-			if (P.res_pool[0].res)
-				ID3D12Resource_Release(P.res_pool[0].res);
+			if (P.res_pool[0].res) {
+				if (P.res_pool[0].slab_block.active ||
+				    !dx12p_retire_enqueue_locked(0u, DX12P_DEFER_RES, P.res_pool[0].res))
+					ID3D12Resource_Release(P.res_pool[0].res);
+			}
 			gpu_slab_free(&P.tex_slabs, &P.res_pool[0].slab_block);
 			P.res_pool_bytes = (P.res_pool_bytes >= ev_bytes) ? (P.res_pool_bytes - ev_bytes) : 0u;
 			P.res_pool_n--;
@@ -802,7 +814,8 @@ static void res_pool_put_locked(struct dx12p_pool_entry *e)
 		P.res_pool[P.res_pool_n++] = *e;
 		P.res_pool_bytes += e->bytes;
 	} else {
-		ID3D12Resource_Release(e->res);
+		if (e->slab_block.active || !dx12p_retire_enqueue_locked(0u, DX12P_DEFER_RES, e->res))
+			ID3D12Resource_Release(e->res);
 		gpu_slab_free(&P.tex_slabs, &e->slab_block);
 	}
 	e->res = NULL;
@@ -903,11 +916,6 @@ do_placed:
 	return hr;
 }
 
-enum {
-	DX12P_DEFER_RES = 1u,
-	DX12P_DEFER_PBUF = 2u
-};
-
 static void dx12p_defer_free_cb(void *ctx, const struct gpu_defer_entry *e)
 {
 	(void)ctx;
@@ -915,6 +923,40 @@ static void dx12p_defer_free_cb(void *ctx, const struct gpu_defer_entry *e)
 		return;
 	if (e->kind == DX12P_DEFER_RES || e->kind == DX12P_DEFER_PBUF)
 		ID3D12Resource_Release((ID3D12Resource *)e->p0);
+}
+
+static uint64_t dx12p_retire_poll_cb(void *ctx)
+{
+	ID3D12Fence *fence = (ID3D12Fence *)ctx;
+	if (!fence)
+		return 0u;
+	return ID3D12Fence_GetCompletedValue(fence);
+}
+
+static int dx12p_retire_enqueue_locked(uint64_t ticket, uint32_t kind, void *obj)
+{
+	if (!obj)
+		return 1;
+	if (P.retire_q.free_fn) {
+		if (async_retire_push(&P.retire_q, ticket, kind, 0u, 0u, 0u, obj) != 0u)
+			return 1;
+		/* Non-blocking 0u refusal: refresh fence, drain completed entries, retry once. */
+		if (P.fence)
+			gpu_timeline_note_completed(&P.tl, ID3D12Fence_GetCompletedValue(P.fence));
+		async_retire_drain(&P.retire_q, 0);
+		if (async_retire_push(&P.retire_q, ticket, kind, 0u, 0u, 0u, obj) != 0u)
+			return 1;
+	}
+	if (ticket == 0u || ticket <= gpu_timeline_completed(&P.tl)) {
+		struct gpu_defer_entry e;
+		memset(&e, 0, sizeof e);
+		e.ticket = ticket;
+		e.kind = kind;
+		e.p0 = obj;
+		dx12p_defer_free_cb(NULL, &e);
+		return 1;
+	}
+	return gpu_defer_push(&P.defer_ring, ticket, kind, 0u, 0u, 0u, obj) == 0 ? 1 : 0;
 }
 
 static void dx12p_query_drain_slot_locked(uint32_t s)
@@ -993,7 +1035,7 @@ static void dx12p_pbuf_destroy_cb(uint64_t handle, uint32_t slab_idx, uint64_t s
 	(void)slab_off;
 	(void)size;
 	(void)ctx;
-	if (handle)
+	if (handle && !dx12p_retire_enqueue_locked(0u, DX12P_DEFER_PBUF, (void *)(uintptr_t)handle))
 		ID3D12Resource_Release((ID3D12Resource *)(uintptr_t)handle);
 }
 
@@ -1007,6 +1049,7 @@ static void drain_retire(uint32_t s)
 	P.nretire[s] = 0;
 	gpu_defer_reclaim(&P.defer_ring, gpu_timeline_completed(&P.tl), dx12p_defer_free_cb, NULL);
 	pbuf_pool_drain(&P.pbuf_pool, gpu_timeline_completed(&P.tl), dx12p_pbuf_destroy_cb, NULL);
+	async_retire_poke(&P.retire_q);
 	CTIL_N(dx12_cmd_unlock)();
 }
 
@@ -1383,6 +1426,7 @@ static uint64_t dx12_close_and_submit_cl(uint32_t s, int sync_direct)
 		}
 		P.slot_submit_seq[s] = seq;
 	}
+	async_retire_poke(&P.retire_q);
 	return val;
 }
 
@@ -2051,6 +2095,12 @@ static void dx12p_drain_queue(void)
 		if (SUCCEEDED(ID3D12CommandQueue_Signal(P.queue, P.fence, sig)))
 			wait_fence_value(sig);
 	}
+	if (!P.recording) {
+		CTIL_N(dx12_cmd_lock)();
+		gpu_defer_drain_all(&P.defer_ring, dx12p_defer_free_cb, NULL);
+		async_retire_drain(&P.retire_q, 1);
+		CTIL_N(dx12_cmd_unlock)();
+	}
 }
 
 static uint64_t dx12p_now_ns(void)
@@ -2231,6 +2281,8 @@ static int resize_swapchain(uint32_t w, uint32_t h, DXGI_FORMAT fmt)
 	HRESULT hr;
 	if (!P.swapchain || w == 0 || h == 0)
 		return -1;
+	if (P.recording)
+		CTIL_N(host_dx12p_flush)();
 	dx12p_drain_queue();
 	release_swapchain_buffers();
 	hr = IDXGISwapChain3_ResizeBuffers(P.swapchain, DX12P_SWAPCHAIN_BUFFERS, w, h, fmt, P.sc_flags);
@@ -2771,6 +2823,15 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 		(void)async_pso_start(&P.pso_q, pso_det);
 		CTIL_N(dx12_pso_q) = &P.pso_q;
 	}
+	/* Start off-thread timeline-gated COM retirement worker (inline fallback when disabled/deterministic/CTIL_ONE_THREAD). */
+	{
+		uint32_t retire_mode = mode;
+		const char *retire_env = CTIL_N(setting)("ASYNC_RETIRE");
+		if (retire_env && retire_env[0] == '0' && retire_env[1] == '\0')
+			retire_mode |= ASYNC_SUBMIT_MODE_DISABLE;
+		(void)async_retire_start(&P.retire_q, &P.tl, dx12p_defer_free_cb,
+					 dx12p_retire_poll_cb, P.fence, retire_mode);
+	}
 	{
 		D3D12_FEATURE_DATA_D3D12_OPTIONS opt;
 		memset(&opt, 0, sizeof opt);
@@ -2972,6 +3033,7 @@ void CTIL_N(host_dx12p_close)(void)
 	async_rec_stop(&P.rec_q);
 	for (i = 0; i < DX12P_IN_FLIGHT; i++)
 		P.slot_submit_seq[i] = 0;
+	P.recording = 0;
 	if (P.open || P.fence)
 		dx12p_drain_queue();
 #if DX12P_WINDOW
@@ -2987,12 +3049,18 @@ void CTIL_N(host_dx12p_close)(void)
 		P.retire[i] = NULL;
 		P.capretire[i] = 0;
 	}
+	pbuf_pool_reset(&P.pbuf_pool, dx12p_pbuf_destroy_cb, NULL);
+	async_retire_drain(&P.retire_q, 1);
+	async_retire_stop(&P.retire_q);
 	if (CTIL_N(setting)("DX12P_TIMELINE_STATS"))
 		fprintf(stderr, "dx12p: timeline tickets=%llu waits=%llu wait_skips=%llu defer_reclaimed=%llu\n",
 			(unsigned long long)P.tl.next_ticket, (unsigned long long)P.tl.waits,
-			(unsigned long long)P.tl.wait_skips, (unsigned long long)P.defer_ring.reclaimed_total);
+			(unsigned long long)P.tl.wait_skips,
+			(unsigned long long)(P.defer_ring.reclaimed_total + P.retire_q.retired));
+	P.retire_q.ctx = NULL;
+	P.retire_q.free_fn = NULL;
+	P.retire_q.poll_fn = NULL;
 	gpu_defer_destroy(&P.defer_ring, dx12p_defer_free_cb, NULL);
-	pbuf_pool_reset(&P.pbuf_pool, dx12p_pbuf_destroy_cb, NULL);
 	drain_res_pool();
 	for (i = 0; i < P.nimg; i++) {
 		if (P.img[i].res) {
@@ -3236,7 +3304,7 @@ void CTIL_N(host_dx12p_close)(void)
 				P.so_bufs[si].res = NULL;
 				P.so_bufs[si].gpu_va = 0;
 				P.so_bufs[si].sz = 0;
-				P.so_bufs[si].state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+				P.so_bufs[si].state = D3D12_RESOURCE_STATE_COMMON;
 			}
 		if (P.so_param_buf) {
 			ID3D12Resource_Release(P.so_param_buf);
@@ -4261,6 +4329,14 @@ void CTIL_N(host_dx12p_image_free)(uint32_t image)
 		: (P.slot_fence_val[1u - P.slot] > P.slot_fence_val[P.slot] ? (1u - P.slot) : P.slot);
 	t = &P.img[image - 1u];
 	if (P.recording || P.slot_fence_val[0] > 0 || P.slot_fence_val[1] > 0) {
+		if ((t->flags & DX12P_FLAG_NO_POOL) != 0u && !t->slab_block.active) {
+			uint64_t epoch = gpu_timeline_defer_ticket(&P.tl, P.recording);
+			if (dx12p_retire_enqueue_locked(epoch, DX12P_DEFER_RES, t->res)) {
+				dx12p_target_reset(t);
+				CTIL_N(dx12_cmd_unlock)();
+				return;
+			}
+		}
 		struct dx12p_pool_entry *re = dx12p_retire_alloc_locked(s);
 		if (re) {
 			memset(re, 0, sizeof *re);
@@ -4324,9 +4400,13 @@ void CTIL_N(host_dx12p_image_free)(uint32_t image)
 	}
 	{
 		struct gpu_slab_block sb = t->slab_block;
+		int queued = 0;
 		dx12p_target_reset(t);
+		if (!sb.active)
+			queued = dx12p_retire_enqueue_locked(0u, DX12P_DEFER_RES, res);
 		CTIL_N(dx12_cmd_unlock)();
-		ID3D12Resource_Release(res);
+		if (!queued)
+			ID3D12Resource_Release(res);
 		if (sb.active) {
 			CTIL_N(dx12_cmd_lock)();
 			gpu_slab_free(&P.tex_slabs, &sb);
@@ -8616,6 +8696,7 @@ uint64_t CTIL_N(host_dx12p_frame_begin)(void)
 		drain_retire(P.slot);
 	}
 	finish_pending_wb();
+	async_retire_poke(&P.retire_q);
 	P.tex_stage_used = 0;
 	DX12P_STATE_SYNC();
 	P.heaps_bound = 0;
@@ -10059,7 +10140,7 @@ void CTIL_N(host_dx12p_wait_last)(void)
 
 uint64_t CTIL_N(host_dx12p_timeline_submitted)(void)
 {
-	return P.open ? P.tl.next_ticket : 0u;
+	return P.open ? gpu_tl_atomic_load_u64(&P.tl.next_ticket) : 0u;
 }
 
 uint64_t CTIL_N(host_dx12p_timeline_completed)(void)
@@ -10579,7 +10660,7 @@ static ID3D12Resource *so_make_uav_buffer(uint64_t bytes)
 	rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 	if (FAILED(ID3D12Device_CreateCommittedResource(
 		    P.dev, &hp, D3D12_HEAP_FLAG_NONE, &rd,
-		    D3D12_RESOURCE_STATE_UNORDERED_ACCESS, NULL,
+		    D3D12_RESOURCE_STATE_COMMON, NULL,
 		    &IID_ID3D12Resource, (void **)&res)))
 		return NULL;
 	return res;
@@ -10599,7 +10680,7 @@ uint64_t CTIL_N(host_dx12p_so_buf_make)(uint64_t bytes)
 			P.so_bufs[i].res = r;
 			P.so_bufs[i].gpu_va = ID3D12Resource_GetGPUVirtualAddress(r);
 			P.so_bufs[i].sz = sz;
-			P.so_bufs[i].state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+			P.so_bufs[i].state = D3D12_RESOURCE_STATE_COMMON;
 			return P.so_bufs[i].gpu_va;
 		}
 	}
@@ -10623,7 +10704,7 @@ void CTIL_N(host_dx12p_so_buf_free)(uint64_t gpu_va)
 			P.so_bufs[i].res = NULL;
 			P.so_bufs[i].gpu_va = 0;
 			P.so_bufs[i].sz = 0;
-			P.so_bufs[i].state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+			P.so_bufs[i].state = D3D12_RESOURCE_STATE_COMMON;
 			for (s = 0; s < DX12P_IN_FLIGHT; s++)
 				P.so_last_valid[s] = 0;
 			break;
@@ -10637,6 +10718,11 @@ void CTIL_N(host_dx12p_so_buf_free)(uint64_t gpu_va)
 		? P.slot
 		: (P.slot_fence_val[1u - P.slot] > P.slot_fence_val[P.slot] ? (1u - P.slot) : P.slot);
 	if (P.recording || P.slot_fence_val[0] > 0 || P.slot_fence_val[1] > 0) {
+		uint64_t epoch = gpu_timeline_defer_ticket(&P.tl, P.recording);
+		if (dx12p_retire_enqueue_locked(epoch, DX12P_DEFER_RES, res)) {
+			CTIL_N(dx12_cmd_unlock)();
+			return;
+		}
 		struct dx12p_pool_entry *re = dx12p_retire_alloc_locked(s);
 		if (re) {
 			memset(re, 0, sizeof *re);
@@ -10653,6 +10739,10 @@ void CTIL_N(host_dx12p_so_buf_free)(uint64_t gpu_va)
 		CTIL_N(dx12_cmd_lock)();
 		for (i = 0; i < DX12P_IN_FLIGHT; i++)
 			drain_retire(i);
+	}
+	if (dx12p_retire_enqueue_locked(0u, DX12P_DEFER_RES, res)) {
+		CTIL_N(dx12_cmd_unlock)();
+		return;
 	}
 	CTIL_N(dx12_cmd_unlock)();
 	ID3D12Resource_Release(res);
@@ -11025,7 +11115,7 @@ void CTIL_N(host_dx12p_pbuf_free)(uint64_t handle)
 		if (!pbuf_pool_free(&P.pbuf_pool, id, epoch)) {
 			struct pbuf_entry *e = &P.pbuf_pool.entries[id - 1u];
 			uint64_t bh = e->handle, bsz = e->size;
-			if (gpu_defer_push(&P.defer_ring, epoch, DX12P_DEFER_PBUF, 0u, 0u, 0u, (void *)(uintptr_t)bh) == 0) {
+			if (dx12p_retire_enqueue_locked(epoch, DX12P_DEFER_PBUF, (void *)(uintptr_t)bh)) {
 				pbuf_pool_lru_unlink(&P.pbuf_pool, id);
 				if (P.pbuf_pool.live_bytes >= bsz)
 					P.pbuf_pool.live_bytes -= bsz;

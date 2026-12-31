@@ -926,6 +926,8 @@
   "0 disables the off-thread cold PSO compiler and compiles pipelines synchronously (default 1: enabled, off with --deterministic)")
 (define-host-setting "ASYNC_REC" "0"
   "0 disables off-thread Direct3D 12 command recording and records inline on the caller thread (default 1: enabled, off with --deterministic)")
+(define-host-setting "ASYNC_RETIRE" "0"
+  "0 disables off-thread Direct3D 12 resource retirement and retires inline on the caller thread (default 1: enabled, off with --deterministic)")
 (define-host-setting "DX12P_TIMELINE_STATS" "1"
   "print Direct3D 12 timeline fence ticket, wait, wait-skip, and deferred-reclaim totals on close (default 0: off)")
 

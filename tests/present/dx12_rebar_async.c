@@ -420,6 +420,48 @@ static int run_cycle(const char *label, uint32_t mode, int expect_debug)
 	}
 #endif
 
+	/* Idle & mid-frame deferred retirement: SO buffer, persistent buffer,
+	 * DX12P_FLAG_NO_POOL shared image, slab-placed image, and frame_prepare
+	 * (resize-while-recording path) under both ASYNC_RETIRE=1 and =0. */
+	{
+		uint64_t so_idle, pb_idle, so_mid, pb_mid;
+		uint32_t img_nopool, img_slab, img_big;
+		so_idle = CTIL_N(host_dx12p_so_buf_make)(4096u);
+		pb_idle = CTIL_N(host_dx12p_pbuf_alloc)(4096u);
+		if (!so_idle || !pb_idle) {
+			fprintf(stderr, "FAIL: %s idle so/pbuf alloc failed\n", label);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		CTIL_N(host_dx12p_so_buf_free)(so_idle);
+		CTIL_N(host_dx12p_pbuf_free)(pb_idle);
+
+		so_mid = CTIL_N(host_dx12p_so_buf_make)(4096u);
+		pb_mid = CTIL_N(host_dx12p_pbuf_alloc)(4096u);
+		img_nopool = CTIL_N(host_dx12p_image_shared)(64u, 64u, DX12_FORMAT_R8G8B8A8_UNORM);
+		img_slab = CTIL_N(host_dx12p_image)(64u, 64u, DX12_FORMAT_R8G8B8A8_UNORM);
+		img_big = CTIL_N(host_dx12p_image)(128u, 128u, DX12_FORMAT_R8G8B8A8_UNORM);
+		if (!so_mid || !pb_mid || !img_nopool || !img_slab || !img_big) {
+			fprintf(stderr, "FAIL: %s mid-frame retire alloc failed\n", label);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		if (!cl)
+			fail("frame_begin mid-frame retire");
+		clear_target_rgba(cl, img_nopool, 0.25f, 0.5f, 0.75f, 1.0f);
+		clear_target_rgba(cl, img_slab, 0.75f, 0.5f, 0.25f, 1.0f);
+		CTIL_N(host_dx12p_so_buf_free)(so_mid);
+		CTIL_N(host_dx12p_pbuf_free)(pb_mid);
+		CTIL_N(host_dx12p_image_free)(img_nopool);
+		CTIL_N(host_dx12p_image_free)(img_slab);
+		if (CTIL_N(host_dx12p_frame_prepare)(img_big) != 0)
+			fail("frame_prepare while recording");
+		CTIL_N(host_dx12p_flush)();
+		CTIL_N(host_dx12p_wait)();
+		CTIL_N(host_dx12p_image_free)(img_big);
+	}
+
 	CTIL_N(host_dx12p_image_free)(img_def);
 	CTIL_N(host_dx12p_image_free)(img_g);
 	CTIL_N(host_dx12p_image_free)(img_r);
@@ -438,7 +480,9 @@ const struct ctil_state_var CTIL_N(state)[] = { { NULL, NULL, 0 } };
 
 int64_t CTIL_N(main)(void)
 {
-	/* 1) Headless + mode 16 (ReBAR / UMA upload ring enabled) */
+	/* 1) Headless + mode 16 (ReBAR / UMA upload ring + ASYNC_RETIRE=1 enabled) */
+	if (CTIL_N(setting_put)("ASYNC_RETIRE", NULL, "1") != 0)
+		fail("setting_put ASYNC_RETIRE=1");
 	if (CTIL_N(setting_put)("DX12_UPLOAD_HOST", NULL, "0") != 0)
 		fail("setting_put DX12_UPLOAD_HOST=0");
 	if (run_cycle("rebar", 2u | 16u, 0) != 0)
@@ -468,6 +512,14 @@ int64_t CTIL_N(main)(void)
 	if (CTIL_N(setting_put)("DX12_DEBUG", NULL, "1") != 0)
 		fail("setting_put DX12_DEBUG=1");
 	if (run_cycle("debug_layer", 2u | 16u, 1) != 0)
+		return 1;
+
+	/* 6) Headless + ASYNC_RETIRE=0 kill-switch (inline retirement fallback) */
+	if (CTIL_N(setting_put)("DX12_DEBUG", NULL, "0") != 0)
+		fail("setting_put DX12_DEBUG=0");
+	if (CTIL_N(setting_put)("ASYNC_RETIRE", NULL, "0") != 0)
+		fail("setting_put ASYNC_RETIRE=0");
+	if (run_cycle("async_retire_off", 2u | 16u, 0) != 0)
 		return 1;
 
 	return 0;

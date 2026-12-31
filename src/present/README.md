@@ -600,7 +600,9 @@ presenters) bridges GPU presenters to `core:concplan`:
   `pconc-observe-wait`, `pconc-spin-budget`, and `pconc-sync-mode` constant-fold with zero runtime
   overhead, and `async_submit.h` / `async_pso.h` compile to zero-thread inline stubs. Multi-thread
   hosts (`:unix`, `:win32`, `:android`, etc.) keep async submit and PSO enabled even for guests
-  without `:threads-host`.
+  without `:threads-host`. Off-thread GPU resource retirement (`common/async_retire.h`, toggled
+  via `KIT_ASYNC_RETIRE=0` / `--async-retire 0`) follows the same `CTIL_ONE_THREAD` inline-stub
+  and multi-thread host rules.
 - `pconc-observe-wait` and `pconc-spin-budget` maintain disjoint EWMA syncpoint wait statistics
   (`+pconc-sync-*+`, including automatic `gputrack:gputrack-observe-wait` wiring) and bounded spin
   budgets (including `+cc-sync-timed-wait+` for `mwaitx` hosts).
@@ -646,6 +648,7 @@ backend-agnostic `gpu_slab.h` sub-allocator:
 | `present_conc_onethread` | `conc_onethread.lisp` (`:platform :lv2`): verifies compile-time `CTIL_ONE_THREAD` constant folding (`pconc-mode-flags` sets bits `64`/`128` without calling `pconc-init`, `pconc-sync-mode` = `+cc-sync-futex+`, `pconc-spin-budget` = `0`, `pconc-sw-workers` = `1`) |
 | `lower_present_conc` | `tests/lower/present_conc.lisp`: lowered C99 verification of `pconc` + `gputrack` on `:platform :unix` without `:threads-host` |
 | `present_async_submit` | `async_submit.c` (labeled `perf`): bounded SPSC off-thread FIFO ordering, sequence/drain barriers, error propagation, and synchronous fallback for `tools/ctil/resolute/common/async_submit.h` |
+| `present_async_retire` | `async_retire.c` (labeled `perf`): timeline-gated SPSC off-thread GPU resource retirement, FIFO ordering, backpressure refusal, deterministic/inline fallback, and teardown drain for `tools/ctil/resolute/common/async_retire.h` |
 | `present_async_pso` | `async_pso.c` (labeled `perf`): off-thread cold PSO compilation, per-job error isolation, background enqueue/cleanup/shutdown drain, deterministic-mode ordering, and synchronous fallback for `tools/ctil/resolute/common/async_pso.h` |
 | `present_trace` | `frame.lisp` (a clear of colour and depth/stencil, a red triangle, a green quad, a flip) against the reference device and the reference Vulkan (the `defvk` model): every device call and Vulkan command with its structs (golden output) |
 | `present_gpu` | the same lowered with the unix and vulkan resolutes, run offscreen on the real device: the counts and six pixels of the shown frame against `gpu.out`; the frame is left in `build/tests/present/present.ppm`. Skipped without a device |

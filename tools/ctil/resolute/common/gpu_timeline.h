@@ -32,6 +32,17 @@ GPU_TL_FN uint64_t gpu_tl_atomic_load_u64(const uint64_t *p)
 #endif
 }
 
+GPU_TL_FN void gpu_tl_atomic_store_u64(uint64_t *p, uint64_t v)
+{
+#if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
+	__atomic_store_n(p, v, __ATOMIC_RELEASE);
+#elif defined(_MSC_VER)
+	(void)_InterlockedExchange64((volatile __int64 *)p, (__int64)v);
+#else
+#error "gpu_timeline.h: no atomic store is named for this compiler"
+#endif
+}
+
 GPU_TL_FN int gpu_tl_atomic_cas_u64(uint64_t *p, uint64_t *expected, uint64_t desired)
 {
 #if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
@@ -62,18 +73,22 @@ GPU_TL_FN void gpu_timeline_init(struct gpu_timeline *tl)
 	if (!tl)
 		return;
 	memset(tl, 0, sizeof *tl);
+	gpu_tl_atomic_store_u64(&tl->next_ticket, 0u);
 }
 
 /* Issue the next monotonic submission ticket (1, 2, 3, ...). */
 GPU_TL_FN uint64_t gpu_timeline_next(struct gpu_timeline *tl)
 {
-	return ++tl->next_ticket;
+	uint64_t t = gpu_tl_atomic_load_u64(&tl->next_ticket) + 1u;
+	gpu_tl_atomic_store_u64(&tl->next_ticket, t);
+	return t;
 }
 
 /* Ticket that may still reference resources destroyed right now. */
 GPU_TL_FN uint64_t gpu_timeline_defer_ticket(const struct gpu_timeline *tl, int recording)
 {
-	return recording ? (tl->next_ticket + 1u) : tl->next_ticket;
+	uint64_t cur = gpu_tl_atomic_load_u64(&tl->next_ticket);
+	return recording ? (cur + 1u) : cur;
 }
 
 /* Read the monotonic lower bound of completed tickets. */
@@ -90,7 +105,7 @@ GPU_TL_FN int gpu_timeline_note_completed(struct gpu_timeline *tl, uint64_t val)
 	uint64_t prev;
 	if (!tl)
 		return 0;
-	if (val > tl->next_ticket)
+	if (val > gpu_tl_atomic_load_u64(&tl->next_ticket))
 		return 0;
 	prev = gpu_tl_atomic_load_u64(&tl->completed_cache);
 	while (val > prev) {
