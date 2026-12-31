@@ -1519,13 +1519,16 @@
               (let* ((fmt-bw (max 1 (mx-tex-bw comps)))
                      (fmt-bh (max 1 (mx-tex-bh comps)))
                      (cwb-gen (present:texcache-look-gen (wrap 32 (present:pr-frames p)) dev.gpu.nvgpu:*mx-jobs*))
-                     (cwb-img (present:present-dx12-tex-cwb-copy
-                               p gva code host-dxf fmt-bpb w h (gs texture u layout)
-                               (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
-                               pitch (mxgfx-tex-dim-kind d3 is-cube) size cwb-gen
-                               d (if bl 1 0) bh (if d3 bd 0)
-                               (if bl (mx-dx12-bl-detile-pso) 0)
-                               layers levels layer-stride fmt-bw fmt-bh)))
+                     (cwb-img (if (and (/= (present:gfx-win-wb-overlaps-p gva size) 0)
+                                       (= (dev.gpu.nvgpu::mx-cwb-gaps-trapped-p gva size) 0))
+                                  (present:present-dx12-tex-cwb-copy
+                                   p gva code host-dxf fmt-bpb w h (gs texture u layout)
+                                   (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
+                                   pitch (mxgfx-tex-dim-kind d3 is-cube) size cwb-gen
+                                   d (if bl 1 0) bh (if d3 bd 0)
+                                   (if bl (mx-dx12-bl-detile-pso) 0)
+                                   layers levels layer-stride fmt-bw fmt-bh)
+                                  0)))
                 (declare (type (unsigned-byte 32) fmt-bw fmt-bh cwb-img) (type (unsigned-byte 64) cwb-gen))
                 (unless (= cwb-img 0)
                   (mx-dx12-tex-bloom-sync)

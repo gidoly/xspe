@@ -924,10 +924,13 @@
           (mx-i2m-flush-all)
           (let* ((fmt-bw (max 1 (mx-tex-bw comps)))
                  (cwb-gen (present:texcache-look-gen (wrap 32 (present:pr-frames p)) *mx-jobs*))
-                 (cwb-img (present:present-vk-tex-cwb-copy
-                           p taddr code host-vkf bpp w h (gs texture u layout) tile-key pitch tex-flags total-bytes cwb-gen
-                           d (if bl 1 0) bh bd (if bl (mx-bl-detile-pipe p) 0)
-                           layers eff-levels layer-stride fmt-bw (max 1 fmt-bh))))
+                 (cwb-img (if (and (/= (present:gfx-win-wb-overlaps-p taddr total-bytes) 0)
+                                   (= (mx-cwb-gaps-trapped-p taddr total-bytes) 0))
+                              (present:present-vk-tex-cwb-copy
+                               p taddr code host-vkf bpp w h (gs texture u layout) tile-key pitch tex-flags total-bytes cwb-gen
+                               d (if bl 1 0) bh bd (if bl (mx-bl-detile-pipe p) 0)
+                               layers eff-levels layer-stride fmt-bw (max 1 fmt-bh))
+                              0)))
             (declare (type (unsigned-byte 32) fmt-bw cwb-img) (type (unsigned-byte 64) cwb-gen))
             (unless (= cwb-img 0)
               (mx-vk-tex-bloom-sync)

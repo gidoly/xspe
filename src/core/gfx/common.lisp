@@ -2239,6 +2239,29 @@ or clock (bit 63 = 0) when HW-watched across signals."
              (setq cap wa))))))
     (if (> cap addr) (wrap 32 (min (- cap addr) (the u64 max-bytes))) 0)))
 
+(defun gfx-win-wb-next-piece (addr remaining)
+  "Classify the next contiguous piece of [ADDR, ADDR + REMAINING) relative to pending gfx-win-wb windows.
+   Returns (values kind goff len):
+     kind = 1: contiguous CWB slice at backend offset GOFF of LEN bytes (newest-window-wins via gfx-win-wb-span-from).
+     kind = 0: contiguous clean-WMEM gap (zero CWB overlap) of LEN bytes (GOFF = 0) via gfx-win-wb-gap-from.
+   Returns (values 0 0 0) when REMAINING = 0 or ADDR = 0 or a piece cannot be located."
+  (declare (type u64 addr) (type u32 remaining)
+           (values u8 u32 u32))
+  (when (or (= remaining 0) (= addr 0))
+    (return-from gfx-win-wb-next-piece (values 0 0 0)))
+  (let ((wb-sp (gfx-win-wb-span-from addr)))
+    (declare (type u32 wb-sp))
+    (if (> wb-sp 0)
+        (let* ((chunk (if (< remaining wb-sp) remaining wb-sp))
+               (goff (gfx-win-wb-locate addr chunk)))
+          (declare (type u32 chunk goff))
+          (if (= goff #xFFFFFFFF)
+              (values 0 0 0)
+              (values 1 goff chunk)))
+        (let ((gap (gfx-win-wb-gap-from addr remaining)))
+          (declare (type u32 gap))
+          (values 0 0 gap)))))
+
 (defmacro present-dma-copy-chunks-body (src bytes
                                         &key cpu-total-sym reserve-up-form
                                              pos-sym src-goff-sym up-off-sym chunk-sym

@@ -1498,6 +1498,35 @@ ONLY when no remaining pending gfx-win-wb window overlaps that slot's rounded ho
         (setq cur (wrap 64 (+ cur step))))))
   0)
 
+(defun mx-cwb-gaps-trapped-p (gva span)
+  "Return 1 if any clean-WMEM (kind=0) piece of [GVA, GVA + SPAN) is on a gpuown-trapped host page
+   (or piece limit exceeded), else 0."
+  (declare (type (unsigned-byte 64) gva span))
+  (when (or (= (core:go-owners-active core:*gpuown*) 0) (= gva 0) (= span 0))
+    (return-from mx-cwb-gaps-trapped-p 0))
+  (when (> span #x7FFFFFFF)
+    (return-from mx-cwb-gaps-trapped-p 1))
+  (let ((bytes (wrap 32 span))
+        (pos 0)
+        (pieces 0))
+    (declare (type (unsigned-byte 32) bytes pos pieces))
+    (loop while (< pos bytes) do
+      (setq pieces (+ pieces 1))
+      (when (> pieces 256)
+        (return-from mx-cwb-gaps-trapped-p 1))
+      (let ((cur (wrap 64 (+ gva (the (unsigned-byte 64) pos))))
+            (rem (- bytes pos)))
+        (declare (type (unsigned-byte 64) cur) (type (unsigned-byte 32) rem))
+        (multiple-value-bind (kind goff len) (present:gfx-win-wb-next-piece cur rem)
+          (declare (type (unsigned-byte 8) kind) (type (unsigned-byte 32) goff len) (ignore goff))
+          (when (= len 0)
+            (return-from mx-cwb-gaps-trapped-p 1))
+          (when (and (= kind 0)
+                     (/= (mx-gpuown-gva-trapped-p cur (the (unsigned-byte 64) len)) 0))
+            (return-from mx-cwb-gaps-trapped-p 1))
+          (setq pos (wrap 32 (+ pos len))))))
+    0))
+
 (defun mx-sem-shadow-invalidate-wb-windows ()
   "Invalidate any live GPU semaphore shadow entries overlapping pending gfx-win-wb windows (O(1) when live=0)."
   (when (> *mx-sem-shadow-live* 0)

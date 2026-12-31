@@ -398,7 +398,94 @@
           ;; Arm gpuown on physical page of #x400020 (#x200000) so CPU gap #x400020..#x400040 is trapped.
           (core:gpuown-begin core:*gpuown* #x200000 #x1000 1 0 1)
           (dcp-check "gpu-trapped-gap-refused" (null (mx-try-gpu-dma 0 #x400000 #x500000 64)))
-          (core:gpuown-reset core:*gpuown*))
+          (core:gpuown-reset core:*gpuown*)
+
+          ;; 5. Unit test for host-neutral gfx-win-wb-next-piece (newest-window-wins + clean-WMEM gaps).
+          (present:gfx-win-wb-reset)
+          (multiple-value-bind (k0 g0 l0) (present:gfx-win-wb-next-piece 0 64)
+            (dcp-check "next-piece-zero-addr" (and (= k0 0) (= g0 0) (= l0 0))))
+          (multiple-value-bind (k0 g0 l0) (present:gfx-win-wb-next-piece #x800000 0)
+            (dcp-check "next-piece-zero-rem" (and (= k0 0) (= g0 0) (= l0 0))))
+          (multiple-value-bind (k0 g0 l0) (present:gfx-win-wb-next-piece #x800000 128)
+            (dcp-check "next-piece-empty-gap" (and (= k0 0) (= g0 0) (= l0 128))))
+          ;; W0 [#x800000, +128) @ 0, newer W1 [#x800020, +32) @ 256 (overlaps middle of W0),
+          ;; clean gap [#x800080, +64), W2 [#x8000C0, +64) @ 512.
+          (present:gfx-win-wb-record #x800000 128 (logior #x80000000 0))
+          (present:gfx-win-wb-record #x800020 32  (logior #x80000000 256))
+          (present:gfx-win-wb-record #x8000C0 64  (logior #x80000000 512))
+          (let ((pos 0) (step 0) (ok t))
+            (loop while (< pos 256) do
+              (multiple-value-bind (k g l)
+                  (present:gfx-win-wb-next-piece (+ #x800000 pos) (- 256 pos))
+                (case step
+                  (0 (unless (and (= k 1) (= g (logior #x80000000 0)) (= l 32)) (setq ok nil)))
+                  (1 (unless (and (= k 1) (= g (logior #x80000000 256)) (= l 32)) (setq ok nil)))
+                  (2 (unless (and (= k 1) (= g (logior #x80000000 64)) (= l 64)) (setq ok nil)))
+                  (3 (unless (and (= k 0) (= g 0) (= l 64)) (setq ok nil)))
+                  (4 (unless (and (= k 1) (= g (logior #x80000000 512)) (= l 64)) (setq ok nil)))
+                  (otherwise (setq ok nil)))
+                (when (= l 0) (setq ok nil) (return))
+                (setq pos (+ pos l) step (+ step 1))))
+            (dcp-check "next-piece-5-pieces-newest-wins" (and ok (= step 5) (= pos 256))))
+          (present:gfx-win-wb-reset)
+
+          ;; 6. Trapped kind=0 clean-WMEM gap on a shared 4 KiB page cleanly refuses before any assembly!
+          (core:gpuown-reset core:*gpuown*)
+          (mx-gpuown-init-page-size)
+          (present:gfx-win-wb-record #x400000 256 (logior #x80000000 0))
+          ;; Physical page #x200000 backs #x400000..#x401000 (both CWB [0..256) and gap [256..512)).
+          (core:gpuown-begin core:*gpuown* #x200000 #x1000 1 0 1)
+          (dcp-check "cwb-gaps-pure-kind1-allowed" (= (mx-cwb-gaps-trapped-p #x400000 256) 0))
+          (dcp-check "cwb-gaps-trapped-kind0-refused" (= (mx-cwb-gaps-trapped-p #x400000 512) 1))
+          (core:gpuown-reset core:*gpuown*)
+          (dcp-check "cwb-gaps-untrapped-kind0-allowed" (= (mx-cwb-gaps-trapped-p #x400000 512) 0))
+          (present:gfx-win-wb-reset)
+
+          ;; 7. Vulkan bl=1 piecewise present-vk-tex-cwb-assemble atomic validation:
+          ;;    failure on a later piece (kind=0 guest-put failure or kind=1 OOB goff) must emit 0 stray vkCmdCopyBuffer!
+          (let ((saved-copy-to-up (symbol-function 'present::host-vkp-copy-ssbo-to-upload))
+                (saved-up-chunk (symbol-function 'present::host-vkp-upload-chunk))
+                (saved-gp (symbol-function 'present::present-guest-put))
+                (vk-copy-calls 0)
+                (fail-gap-addr 0))
+            (unwind-protect
+                (progn
+                  (setf (symbol-function 'present::host-vkp-upload-chunk) (lambda () 65536))
+                  (setf (symbol-function 'present::host-vkp-copy-ssbo-to-upload)
+                        (lambda (up-off ssbo-off bytes)
+                          (declare (ignore up-off ssbo-off bytes))
+                          (setq vk-copy-calls (+ vk-copy-calls 1))
+                          1))
+                  (setf (symbol-function 'present::present-guest-put)
+                        (lambda (at addr bytes)
+                          (declare (ignore at bytes))
+                          (if (= addr fail-gap-addr) 0 1)))
+                  ;; 7A: piece 0 = valid kind=1 SSBO, piece 1 = kind=0 gap failing present-guest-put -> 0 GPU copies!
+                  (present:gfx-win-wb-reset)
+                  (present:gfx-win-wb-record #x800000 256 (logior #x80000000 0))
+                  (setq vk-copy-calls 0 fail-gap-addr #x800100)
+                  (dcp-check "vk-assemble-gap-fail-returns-0"
+                             (= (present::present-vk-tex-cwb-assemble 64 #x800000 512) 0))
+                  (dcp-check "vk-assemble-gap-fail-0-stray-copies" (= vk-copy-calls 0))
+                  ;; 7B: piece 0 = valid kind=1 SSBO, piece 1 = kind=1 OOB SSBO offset -> 0 GPU copies!
+                  (present:gfx-win-wb-reset)
+                  (present:gfx-win-wb-record #x800000 256 (logior #x80000000 0))
+                  (present:gfx-win-wb-record #x800100 256 (logior #x80000000 *dcp-ssbo-cap*))
+                  (setq vk-copy-calls 0 fail-gap-addr 0)
+                  (dcp-check "vk-assemble-oob-goff-returns-0"
+                             (= (present::present-vk-tex-cwb-assemble 64 #x800000 512) 0))
+                  (dcp-check "vk-assemble-oob-goff-0-stray-copies" (= vk-copy-calls 0))
+                  ;; 7C: valid 2-piece (kind=1 + kind=0) succeeds and emits exactly 1 GPU copy.
+                  (present:gfx-win-wb-reset)
+                  (present:gfx-win-wb-record #x800000 256 (logior #x80000000 0))
+                  (setq vk-copy-calls 0 fail-gap-addr 0)
+                  (dcp-check "vk-assemble-valid-returns-1"
+                             (= (present::present-vk-tex-cwb-assemble 64 #x800000 512) 1))
+                  (dcp-check "vk-assemble-valid-1-copy" (= vk-copy-calls 1)))
+              (setf (symbol-function 'present::host-vkp-copy-ssbo-to-upload) saved-copy-to-up
+                    (symbol-function 'present::host-vkp-upload-chunk) saved-up-chunk
+                    (symbol-function 'present::present-guest-put) saved-gp)))
+          (present:gfx-win-wb-reset))
       (setf present:*present* saved-pr
             (symbol-function 'present:present-frame) saved-present-frame
             (symbol-function 'present:present-end-pass) saved-end-pass
