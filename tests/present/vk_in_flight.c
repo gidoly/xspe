@@ -37,19 +37,26 @@ static uint32_t count_submitted(void)
 	return n;
 }
 
-void CTIL_N(main)(void)
+static void run_in_flight_suite(const char *label, uint32_t mode, int expect_async_rec)
 {
 	const uint32_t w = 16u, h = 16u, px = w * h, img_bytes = px * 4u;
 	uint32_t img, i, k, half_up;
 	uint64_t hashes[5];
 
-	if (CTIL_N(host_vkp_open)(w, h, 2u) != 0) {
+	if (CTIL_N(host_vkp_open)(w, h, mode) != 0) {
 		printf("SKIP: no Vulkan device\n");
-		return;
+		exit(0);
 	}
 
 	CHECK(FRAMES_IN_FLIGHT == 8u);
 	CHECK(CTIL_N(host_vkp_in_flight)() == 8u);
+#ifdef CTIL_ONE_THREAD
+	(void)expect_async_rec;
+	CHECK(P.rec_q.running == 0);
+#else
+	CHECK(P.rec_q.running == expect_async_rec);
+#endif
+	(void)label;
 	CHECK(P.up_chunk >= img_bytes * 16u);
 	half_up = (P.up_n >= 2u) ? P.up_chunk : (P.up_chunk / 2u);
 
@@ -157,5 +164,23 @@ void CTIL_N(main)(void)
 
 	CTIL_N(host_vkp_image_free)(img);
 	CTIL_N(host_vkp_close)();
+}
+
+void CTIL_N(main)(void)
+{
+	const char *env_rec = CTIL_N(setting)("ASYNC_REC");
+	int expect_default = (env_rec != NULL && env_rec[0] == '0' && env_rec[1] == '\0') ? 0 : 1;
+
+	/* 1. Default run (honors caller's ASYNC_REC env/setting). */
+	run_in_flight_suite("default", 2u, expect_default);
+
+	/* 2. Explicit ASYNC_REC=0 kill-switch (inline fallback). */
+	CHECK(CTIL_N(setting_put)("ASYNC_REC", NULL, "0") == 0);
+	run_in_flight_suite("async_rec_off", 2u, 0);
+
+	/* 3. ASYNC_REC=1 with deterministic mode bit 32 (inline fallback). */
+	CHECK(CTIL_N(setting_put)("ASYNC_REC", NULL, "1") == 0);
+	run_in_flight_suite("async_rec_det", 2u | 32u, 0);
+
 	printf("vk_in_flight ok (slots=%u)\n", (unsigned)FRAMES_IN_FLIGHT);
 }

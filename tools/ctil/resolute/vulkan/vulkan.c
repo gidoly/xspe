@@ -17,6 +17,7 @@
 #include <vulkan/vulkan.h>
 
 #include "vulkan.h"
+#include "vulkan_priv.h"
 #include "../common/async_pso.h"
 #include "vkexts.h" /* the extensions this build's Vulkan headers declare (<build>/gen, cmake/vkexts.cmake) */
 #include "pipeline_record.h"
@@ -29,6 +30,9 @@ VkPipelineCache CTIL_N(vk_pipeline_cache);
 uint32_t CTIL_N(vk_pipeline_cache_used);
 /* off-thread cold PSO compiler owned by present.c */
 struct async_pso *CTIL_N(vk_pso_q);
+/* off-thread command recorder owned by present.c */
+struct async_rec *CTIL_N(vk_rec_q);
+VkCommandBuffer CTIL_N(vk_rec_cb);
 /* optional retirement hooks registered by present.c while a frame is recording or in flight */
 void (*CTIL_N(vk_retire_sampler_fn))(VkDevice dev, VkSampler s, const VkAllocationCallbacks *alloc);
 void (*CTIL_N(vk_retire_image_view_fn))(VkDevice dev, VkImageView v, const VkAllocationCallbacks *alloc);
@@ -106,7 +110,7 @@ void CTIL_N(host_vk_cmd_set_viewport)(uint64_t command_buffer, uint32_t first_vi
 	} else {
 		st->vp_count = 0;
 	}
-	vkCmdSetViewport((VkCommandBuffer)(uintptr_t)command_buffer, first_viewport, viewport_count, vps);
+	vkr_cmd_set_viewport((VkCommandBuffer)(uintptr_t)command_buffer, first_viewport, viewport_count, vps);
 }
 
 void CTIL_N(host_vk_cmd_set_scissor)(uint64_t command_buffer, uint32_t first_scissor,
@@ -126,42 +130,42 @@ void CTIL_N(host_vk_cmd_set_scissor)(uint64_t command_buffer, uint32_t first_sci
 	} else {
 		st->sc_count = 0;
 	}
-	vkCmdSetScissor((VkCommandBuffer)(uintptr_t)command_buffer, first_scissor, scissor_count, scs);
+	vkr_cmd_set_scissor((VkCommandBuffer)(uintptr_t)command_buffer, first_scissor, scissor_count, scs);
 }
 
 void CTIL_N(host_vk_cmd_set_depth_test_enable)(uint64_t command_buffer, uint32_t depth_test_enable)
 {
 	if (!command_buffer)
 		return;
-	vkCmdSetDepthTestEnable((VkCommandBuffer)(uintptr_t)command_buffer, depth_test_enable);
+	vkr_cmd_set_dyn_u32((VkCommandBuffer)(uintptr_t)command_buffer, VKR_DYN_DEPTH_TEST_ENABLE, depth_test_enable);
 }
 
 void CTIL_N(host_vk_cmd_set_depth_write_enable)(uint64_t command_buffer, uint32_t depth_write_enable)
 {
 	if (!command_buffer)
 		return;
-	vkCmdSetDepthWriteEnable((VkCommandBuffer)(uintptr_t)command_buffer, depth_write_enable);
+	vkr_cmd_set_dyn_u32((VkCommandBuffer)(uintptr_t)command_buffer, VKR_DYN_DEPTH_WRITE_ENABLE, depth_write_enable);
 }
 
 void CTIL_N(host_vk_cmd_set_depth_compare_op)(uint64_t command_buffer, uint32_t depth_compare_op)
 {
 	if (!command_buffer)
 		return;
-	vkCmdSetDepthCompareOp((VkCommandBuffer)(uintptr_t)command_buffer, (VkCompareOp)depth_compare_op);
+	vkr_cmd_set_dyn_u32((VkCommandBuffer)(uintptr_t)command_buffer, VKR_DYN_DEPTH_COMPARE_OP, depth_compare_op);
 }
 
 void CTIL_N(host_vk_cmd_set_cull_mode)(uint64_t command_buffer, uint32_t cull_mode)
 {
 	if (!command_buffer)
 		return;
-	vkCmdSetCullMode((VkCommandBuffer)(uintptr_t)command_buffer, cull_mode);
+	vkr_cmd_set_dyn_u32((VkCommandBuffer)(uintptr_t)command_buffer, VKR_DYN_CULL_MODE, cull_mode);
 }
 
 void CTIL_N(host_vk_cmd_set_front_face)(uint64_t command_buffer, uint32_t front_face)
 {
 	if (!command_buffer)
 		return;
-	vkCmdSetFrontFace((VkCommandBuffer)(uintptr_t)command_buffer, (VkFrontFace)front_face);
+	vkr_cmd_set_dyn_u32((VkCommandBuffer)(uintptr_t)command_buffer, VKR_DYN_FRONT_FACE, front_face);
 }
 
 void CTIL_N(host_vk_cmd_set_stencil_reference)(uint64_t command_buffer, uint32_t face_mask,
@@ -176,7 +180,7 @@ void CTIL_N(host_vk_cmd_set_stencil_reference)(uint64_t command_buffer, uint32_t
 	st->stencil_face = face_mask;
 	st->stencil_ref = reference;
 	st->stencil_valid = 1;
-	vkCmdSetStencilReference((VkCommandBuffer)(uintptr_t)command_buffer, face_mask, reference);
+	vkr_cmd_set_stencil_reference((VkCommandBuffer)(uintptr_t)command_buffer, face_mask, reference);
 }
 
 void CTIL_N(host_vk_cmd_set_blend_constants)(uint64_t command_buffer, uint64_t blend_constants)
@@ -190,7 +194,7 @@ void CTIL_N(host_vk_cmd_set_blend_constants)(uint64_t command_buffer, uint64_t b
 		return;
 	memcpy(st->blend, bc, sizeof st->blend);
 	st->blend_valid = 1;
-	vkCmdSetBlendConstants((VkCommandBuffer)(uintptr_t)command_buffer, bc);
+	vkr_cmd_set_blend_constants((VkCommandBuffer)(uintptr_t)command_buffer, bc);
 }
 
 /* VK_EXT_extended_dynamic_state3's (vkexts.h: headers without it compile it out, a call then sets nothing) */
@@ -208,7 +212,8 @@ void CTIL_N(host_vk_cmd_set_color_blend_equation_ext)(uint64_t command_buffer,
 			"vkCmdSetColorBlendEquationEXT") : NULL;
 	}
 	if (fn)
-		fn((VkCommandBuffer)(uintptr_t)command_buffer, first_attachment, attachment_count,
+		vkr_cmd_set_color_blend_eq_ext((VkCommandBuffer)(uintptr_t)command_buffer, fn,
+			first_attachment, attachment_count,
 			(const VkColorBlendEquationEXT *)(uintptr_t)p_color_blend_equations);
 #else
 	(void)command_buffer, (void)first_attachment, (void)attachment_count, (void)p_color_blend_equations;
@@ -231,7 +236,7 @@ void CTIL_N(host_vk_cmd_bind_pipeline)(uint64_t command_buffer, uint32_t pipelin
 			return;
 		st->comp_pipeline = pipeline;
 	}
-	vkCmdBindPipeline((VkCommandBuffer)(uintptr_t)command_buffer,
+	vkr_cmd_bind_pipeline((VkCommandBuffer)(uintptr_t)command_buffer,
 		(VkPipelineBindPoint)pipeline_bind_point, (VkPipeline)(uintptr_t)pipeline);
 }
 
@@ -240,7 +245,7 @@ void CTIL_N(host_vk_cmd_bind_vertex_buffers)(uint64_t command_buffer, uint32_t f
 {
 	if (!command_buffer || binding_count == 0 || !p_buffers || !p_offsets)
 		return;
-	vkCmdBindVertexBuffers((VkCommandBuffer)(uintptr_t)command_buffer, first_binding, binding_count,
+	vkr_cmd_bind_vertex_buffers((VkCommandBuffer)(uintptr_t)command_buffer, first_binding, binding_count,
 		(const VkBuffer *)(uintptr_t)p_buffers, (const VkDeviceSize *)(uintptr_t)p_offsets);
 }
 
@@ -257,7 +262,7 @@ void CTIL_N(host_vk_cmd_bind_index_buffer)(uint64_t command_buffer, uint64_t buf
 	st->idx_off = offset;
 	st->idx_type = index_type;
 	st->idx_valid = 1;
-	vkCmdBindIndexBuffer((VkCommandBuffer)(uintptr_t)command_buffer, (VkBuffer)(uintptr_t)buffer,
+	vkr_cmd_bind_index_buffer((VkCommandBuffer)(uintptr_t)command_buffer, (VkBuffer)(uintptr_t)buffer,
 		offset, (VkIndexType)index_type);
 }
 
@@ -266,7 +271,7 @@ void CTIL_N(host_vk_cmd_begin_rendering)(uint64_t command_buffer, uint64_t p_ren
 	if (!command_buffer || !p_rendering_info)
 		return;
 	flush_pending_barriers((VkCommandBuffer)(uintptr_t)command_buffer);
-	vkCmdBeginRendering((VkCommandBuffer)(uintptr_t)command_buffer,
+	vkr_cmd_begin_rendering((VkCommandBuffer)(uintptr_t)command_buffer,
 		(const VkRenderingInfo *)(uintptr_t)p_rendering_info);
 }
 
@@ -275,7 +280,7 @@ void CTIL_N(host_vk_cmd_end_rendering)(uint64_t command_buffer)
 	if (!command_buffer)
 		return;
 	flush_pending_barriers((VkCommandBuffer)(uintptr_t)command_buffer);
-	vkCmdEndRendering((VkCommandBuffer)(uintptr_t)command_buffer);
+	vkr_cmd_end_rendering((VkCommandBuffer)(uintptr_t)command_buffer);
 }
 
 void CTIL_N(host_vk_cmd_draw)(uint64_t command_buffer, uint32_t vertex_count, uint32_t instance_count,
@@ -284,7 +289,7 @@ void CTIL_N(host_vk_cmd_draw)(uint64_t command_buffer, uint32_t vertex_count, ui
 	if (!command_buffer || vertex_count == 0 || instance_count == 0)
 		return;
 	flush_pending_barriers((VkCommandBuffer)(uintptr_t)command_buffer);
-	vkCmdDraw((VkCommandBuffer)(uintptr_t)command_buffer, vertex_count, instance_count, first_vertex,
+	vkr_cmd_draw((VkCommandBuffer)(uintptr_t)command_buffer, vertex_count, instance_count, first_vertex,
 		first_instance);
 }
 
@@ -294,7 +299,7 @@ void CTIL_N(host_vk_cmd_draw_indexed)(uint64_t command_buffer, uint32_t index_co
 	if (!command_buffer || index_count == 0 || instance_count == 0)
 		return;
 	flush_pending_barriers((VkCommandBuffer)(uintptr_t)command_buffer);
-	vkCmdDrawIndexed((VkCommandBuffer)(uintptr_t)command_buffer, index_count, instance_count,
+	vkr_cmd_draw_indexed((VkCommandBuffer)(uintptr_t)command_buffer, index_count, instance_count,
 		first_index, vertex_offset, first_instance);
 }
 
@@ -305,8 +310,8 @@ void CTIL_N(host_vk_cmd_draw_indirect)(uint64_t command_buffer, uint64_t buffer,
 	    (draw_count > 1 && (stride < 16u || (stride & 3u) != 0)))
 		return;
 	flush_pending_barriers((VkCommandBuffer)(uintptr_t)command_buffer);
-	vkCmdDrawIndirect((VkCommandBuffer)(uintptr_t)command_buffer, (VkBuffer)(uintptr_t)buffer,
-		(VkDeviceSize)offset, draw_count, stride);
+	vkr_cmd_draw_indirect((VkCommandBuffer)(uintptr_t)command_buffer, (VkBuffer)(uintptr_t)buffer,
+		(VkDeviceSize)offset, draw_count, stride, 0u);
 }
 
 void CTIL_N(host_vk_cmd_draw_indexed_indirect)(uint64_t command_buffer, uint64_t buffer, uint64_t offset,
@@ -316,8 +321,8 @@ void CTIL_N(host_vk_cmd_draw_indexed_indirect)(uint64_t command_buffer, uint64_t
 	    (draw_count > 1 && (stride < 20u || (stride & 3u) != 0)))
 		return;
 	flush_pending_barriers((VkCommandBuffer)(uintptr_t)command_buffer);
-	vkCmdDrawIndexedIndirect((VkCommandBuffer)(uintptr_t)command_buffer, (VkBuffer)(uintptr_t)buffer,
-		(VkDeviceSize)offset, draw_count, stride);
+	vkr_cmd_draw_indirect((VkCommandBuffer)(uintptr_t)command_buffer, (VkBuffer)(uintptr_t)buffer,
+		(VkDeviceSize)offset, draw_count, stride, 1u);
 }
 
 
@@ -383,7 +388,7 @@ void CTIL_N(host_vk_cmd_clear_attachments)(uint64_t command_buffer, uint32_t att
 	if (!command_buffer || attachment_count == 0 || !p_attachments || rect_count == 0 || !p_rects)
 		return;
 	flush_pending_barriers((VkCommandBuffer)(uintptr_t)command_buffer);
-	vkCmdClearAttachments((VkCommandBuffer)(uintptr_t)command_buffer, attachment_count,
+	vkr_cmd_clear_attachments((VkCommandBuffer)(uintptr_t)command_buffer, attachment_count,
 		(const VkClearAttachment *)(uintptr_t)p_attachments, rect_count,
 		(const VkClearRect *)(uintptr_t)p_rects);
 }
@@ -420,6 +425,7 @@ void CTIL_N(host_vk_destroy_pipeline)(uint64_t device, uint64_t pipeline, uint64
 		return;
 	if (g_pipeline_record.on)
 		vk_record_library_drop(p);
+	vkr_drain_before_destroy();
 	vkDestroyPipeline((VkDevice)(uintptr_t)device, p, (const VkAllocationCallbacks *)(uintptr_t)p_allocator);
 }
 
@@ -451,6 +457,7 @@ void CTIL_N(host_vk_destroy_sampler)(uint64_t device, uint64_t sampler, uint64_t
 		CTIL_N(vk_retire_sampler_fn)(dev, s, alloc);
 		return;
 	}
+	vkr_drain_before_destroy();
 	vkDestroySampler(dev, s, alloc);
 }
 
@@ -475,6 +482,7 @@ void CTIL_N(host_vk_destroy_image_view)(uint64_t device, uint64_t image_view, ui
 		CTIL_N(vk_retire_image_view_fn)(dev, v, alloc);
 		return;
 	}
+	vkr_drain_before_destroy();
 	vkDestroyImageView(dev, v, alloc);
 }
 
@@ -491,9 +499,9 @@ void CTIL_N(host_vk_cmd_push_descriptor_set)(uint64_t command_buffer, uint32_t p
 			"vkCmdPushDescriptorSetKHR") : NULL;
 	}
 	if (fn)
-		fn((VkCommandBuffer)(uintptr_t)command_buffer, (VkPipelineBindPoint)pipeline_bind_point,
-			(VkPipelineLayout)(uintptr_t)layout, set, descriptor_write_count,
-			(const VkWriteDescriptorSet *)(uintptr_t)p_descriptor_writes);
+		vkr_cmd_push_descriptor_set((VkCommandBuffer)(uintptr_t)command_buffer, fn,
+			(VkPipelineBindPoint)pipeline_bind_point, (VkPipelineLayout)(uintptr_t)layout, set,
+			descriptor_write_count, (const VkWriteDescriptorSet *)(uintptr_t)p_descriptor_writes);
 }
 
 int32_t CTIL_N(host_vk_allocate_descriptor_sets)(uint64_t device, uint64_t p_allocate_info, uint64_t p_descriptor_sets)
@@ -524,7 +532,7 @@ void CTIL_N(host_vk_cmd_bind_descriptor_sets)(uint64_t command_buffer, uint32_t 
 	if (!command_buffer || !layout || descriptor_set_count == 0 || !p_descriptor_sets ||
 	    (dynamic_offset_count && !p_dynamic_offsets))
 		return;
-	vkCmdBindDescriptorSets((VkCommandBuffer)(uintptr_t)command_buffer, (VkPipelineBindPoint)pipeline_bind_point,
+	vkr_cmd_bind_descriptor_sets((VkCommandBuffer)(uintptr_t)command_buffer, (VkPipelineBindPoint)pipeline_bind_point,
 		(VkPipelineLayout)(uintptr_t)layout, first_set, descriptor_set_count,
 		(const VkDescriptorSet *)(uintptr_t)p_descriptor_sets, dynamic_offset_count,
 		(const uint32_t *)(uintptr_t)p_dynamic_offsets);
