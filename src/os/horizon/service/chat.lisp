@@ -43,6 +43,7 @@
 
 ;; UNVERIFIED: Switch 2 MLE stub
 (defipc-command "nn::chat::IUserService" 3 "OpenVirtualCameraShimScopedObject"
+  :args ((pid pid))
   rc-ok)
 
 ;; UNVERIFIED: Switch 2 MLE stub

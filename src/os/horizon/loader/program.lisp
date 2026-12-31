@@ -22,7 +22,7 @@
 ;;;; RELR), so the loader applies no relocation to them. When an ExeFS has
 ;;;; no rtld and module 0 starts with UDF (#0 or #1) rather than an entry
 ;;;; instruction, PROGRAM-FINISH zeroes each module's BSS, runs
-;;;; RELOCATE-ALL, appends a 1-page synthetic bootstrap module calling
+;;;; RELOCATE-ALL, appends a synthetic bootstrap module calling
 ;;;; nn::init::Start with the loaded modules' DT_INIT and DT_FINI tables,
 ;;;; and enters there. Then the RTTI reader is fed from the modules
 ;;;; (rtti.lisp), relocated for it and put back where the program relocates
@@ -143,7 +143,7 @@
       (host-wmem-zero (wa (+ base s)) (- e s)))))
 
 (defun bootstrap-no-rtld (start)
-  "relocate loaded modules and emit a 1-page bootstrap calling nn::init::Start at START -> FMT-OK or FMT-E-SPACE"
+  "relocate loaded modules and emit a bootstrap calling nn::init::Start at START -> FMT-OK or FMT-E-SPACE"
   (declare (type u64 start))
   (let ((real *mod-count*)
         (sname (stage-alloc 4)))
@@ -154,82 +154,99 @@
       (zero-module-bss m)
       (setf (aref *mod-text-hashed* m) 0))
     (relocate-all)
-    (let ((stub (module-add +mod-nso+ sname 4 +page+ 0)))
-      (declare (type (signed-byte 32) stub))
-      (when (< stub 0) (return-from bootstrap-no-rtld fmt-e-space))
-      (setf (aref *mod-text* stub) 0 (aref *mod-text-size* stub) +page+
-            (aref *mod-ro* stub) +page+ (aref *mod-data* stub) +page+)
-      (let* ((b (aref *mod-base* stub))
-             (init-off #x68)
-             (fini-off (+ init-off (* 8 (+ real 1))))
-             (p 0))
-        (declare (type u64 b p) (type u32 init-off fini-off))
-        ;; collect DT_INIT / DT_INIT_ARRAY (reverse load order) and DT_FINI_ARRAY / DT_FINI (load order), 0-terminated
-        (setq p (+ b init-off))
-        (dotimes (k real)
-          (let* ((m (- real 1 k))
-                 (fn (aref *mod-init* m))
-                 (arr (aref *mod-init-array* m))
-                 (sz (aref *mod-init-arraysz* m)))
-            (declare (type u32 m) (type u64 fn arr sz))
-            (when (and (/= fn 0) (< (+ p 16) (+ b +page+)))
-              (ww64 p (+ (aref *mod-base* m) fn))
-              (setq p (+ p 8)))
-            (when (/= sz 0)
-              (dotimes (i (floor sz 8))
-                (let ((ent (wr64 (+ (aref *mod-base* m) arr (* 8 i)))))
-                  (declare (type u64 ent))
-                  (when (and (/= ent 0) (< (+ p 16) (+ b +page+)))
-                    (ww64 p ent)
-                    (setq p (+ p 8))))))))
-        (ww64 p 0)
-        (setq fini-off (wrap 32 (+ (- p b) 8)))
-        (setq p (+ b fini-off))
-        (dotimes (m real)
-          (let ((fn (aref *mod-fini* m))
-                (arr (aref *mod-fini-array* m))
-                (sz (aref *mod-fini-arraysz* m)))
-            (declare (type u64 fn arr sz))
-            (when (/= sz 0)
-              (let ((cnt (floor sz 8)))
-                (declare (type u64 cnt))
-                (dotimes (k cnt)
-                  (let ((ent (wr64 (+ (aref *mod-base* m) arr (* 8 (- cnt 1 k))))))
-                    (declare (type u64 ent))
-                    (when (and (/= ent 0) (< (+ p 16) (+ b +page+)))
-                      (ww64 p ent)
-                      (setq p (+ p 8)))))))
-            (when (and (/= fn 0) (< (+ p 16) (+ b +page+)))
-              (ww64 p (+ (aref *mod-base* m) fn))
-              (setq p (+ p 8)))))
-        (ww64 p 0)
-        ;; +0x00: b entry (+0x38); +0x04: ready; +0x08: init; +0x10: fini; +0x18: walk; +0x38: entry
-        (ww32 b (a64-b 14))
-        (ww32 (+ b #x04) #xD65F03C0)                    ; ret (ready)
-        (ww32 (+ b #x08) (a64-adr 9 (- init-off #x08))) ; adr x9, init_tbl
-        (ww32 (+ b #x0C) (a64-b 3))                     ; b walk
-        (ww32 (+ b #x10) (a64-adr 9 (- fini-off #x10))) ; adr x9, fini_tbl
-        (ww32 (+ b #x14) (a64-b 1))                     ; b walk
-        (ww32 (+ b #x18) #xA9BF7BF3)                    ; stp x19, x30, [sp, #-16]!
-        (ww32 (+ b #x1C) #xAA0903F3)                    ; mov x19, x9
-        (ww32 (+ b #x20) #xF8408668)                    ; ldr x8, [x19], #8
-        (ww32 (+ b #x24) #xB4000068)                    ; cbz x8, +12
-        (ww32 (+ b #x28) #xD63F0100)                    ; blr x8
-        (ww32 (+ b #x2C) #x17FFFFFD)                    ; b -12
-        (ww32 (+ b #x30) #xA8C17BF3)                    ; ldp x19, x30, [sp], #16
-        (ww32 (+ b #x34) #xD65F03C0)                    ; ret
-        (ww32 (+ b #x38) #xAA0103E0)                    ; mov x0, x1 (main_thread_handle)
-        (ww32 (+ b #x3C) (a64-ldr-lit 1 7))             ; ldr x1, main_base_slot (+0x58)
-        (ww32 (+ b #x40) (a64-adr 2 (- #x04 #x40)))     ; adr x2, ready
-        (ww32 (+ b #x44) (a64-adr 3 (- #x08 #x44)))     ; adr x3, init
-        (ww32 (+ b #x48) (a64-adr 4 (- #x10 #x48)))     ; adr x4, fini
-        (ww32 (+ b #x4C) (a64-ldr-lit 8 5))             ; ldr x8, start_slot (+0x60)
-        (ww32 (+ b #x50) #xD63F0100)                    ; blr x8
-        (ww32 (+ b #x54) #x14000000)                    ; b .
-        (ww64 (+ b #x58) (aref *mod-base* 0))
-        (ww64 (+ b #x60) start)
-        (setq *program-entry* b)
-        fmt-ok))))
+    (let ((init-cnt 0) (fini-cnt 0))
+      (declare (type u64 init-cnt fini-cnt))
+      (dotimes (m real)
+        (when (/= (aref *mod-init* m) 0) (setq init-cnt (+ init-cnt 1)))
+        (let ((isz (floor (aref *mod-init-arraysz* m) 8)))
+          (declare (type u64 isz))
+          (when (> isz #x20000) (return-from bootstrap-no-rtld fmt-e-space))
+          (setq init-cnt (+ init-cnt isz)))
+        (when (/= (aref *mod-fini* m) 0) (setq fini-cnt (+ fini-cnt 1)))
+        (let ((fsz (floor (aref *mod-fini-arraysz* m) 8)))
+          (declare (type u64 fsz))
+          (when (> fsz #x20000) (return-from bootstrap-no-rtld fmt-e-space))
+          (setq fini-cnt (+ fini-cnt fsz))))
+      (when (> (+ init-cnt fini-cnt) #x20000) (return-from bootstrap-no-rtld fmt-e-space))
+      (let ((stub-size (page-up (+ #x68 (* 8 (+ init-cnt 1 fini-cnt 1))))))
+        (declare (type u64 stub-size))
+        (when (> stub-size #x100000) (return-from bootstrap-no-rtld fmt-e-space))
+        (let ((stub (module-add +mod-nso+ sname 4 stub-size 0)))
+          (declare (type (signed-byte 32) stub))
+          (when (< stub 0) (return-from bootstrap-no-rtld fmt-e-space))
+          (setf (aref *mod-text* stub) 0 (aref *mod-text-size* stub) stub-size
+                (aref *mod-ro* stub) stub-size (aref *mod-data* stub) stub-size)
+          (let* ((b (aref *mod-base* stub))
+                 (init-off #x68)
+                 (fini-off 0)
+                 (p 0))
+            (declare (type u64 b p) (type u32 init-off fini-off))
+            ;; collect DT_INIT / DT_INIT_ARRAY (reverse load order) and DT_FINI_ARRAY / DT_FINI (load order), 0-terminated
+            (setq p (+ b init-off))
+            (dotimes (k real)
+              (let* ((m (- real 1 k))
+                     (fn (aref *mod-init* m))
+                     (arr (aref *mod-init-array* m))
+                     (sz (aref *mod-init-arraysz* m)))
+                (declare (type u32 m) (type u64 fn arr sz))
+                (when (and (/= fn 0) (<= (+ p 24) (+ b stub-size)))
+                  (ww64 p (+ (aref *mod-base* m) fn))
+                  (setq p (+ p 8)))
+                (when (/= sz 0)
+                  (dotimes (i (floor sz 8))
+                    (let ((ent (wr64 (+ (aref *mod-base* m) arr (* 8 i)))))
+                      (declare (type u64 ent))
+                      (when (and (/= ent 0) (<= (+ p 24) (+ b stub-size)))
+                        (ww64 p ent)
+                        (setq p (+ p 8))))))))
+            (ww64 p 0)
+            (setq fini-off (wrap 32 (+ (- p b) 8)))
+            (setq p (+ b fini-off))
+            (dotimes (m real)
+              (let ((fn (aref *mod-fini* m))
+                    (arr (aref *mod-fini-array* m))
+                    (sz (aref *mod-fini-arraysz* m)))
+                (declare (type u64 fn arr sz))
+                (when (/= sz 0)
+                  (let ((cnt (floor sz 8)))
+                    (declare (type u64 cnt))
+                    (dotimes (k cnt)
+                      (let ((ent (wr64 (+ (aref *mod-base* m) arr (* 8 (- cnt 1 k))))))
+                        (declare (type u64 ent))
+                        (when (and (/= ent 0) (<= (+ p 16) (+ b stub-size)))
+                          (ww64 p ent)
+                          (setq p (+ p 8)))))))
+                (when (and (/= fn 0) (<= (+ p 16) (+ b stub-size)))
+                  (ww64 p (+ (aref *mod-base* m) fn))
+                  (setq p (+ p 8)))))
+            (ww64 p 0)
+            ;; +0x00: b entry (+0x38); +0x04: ready; +0x08: init; +0x10: fini; +0x18: walk; +0x38: entry
+            (ww32 b (a64-b 14))
+            (ww32 (+ b #x04) #xD65F03C0)                    ; ret (ready)
+            (ww32 (+ b #x08) (a64-adr 9 (- init-off #x08))) ; adr x9, init_tbl
+            (ww32 (+ b #x0C) (a64-b 3))                     ; b walk
+            (ww32 (+ b #x10) (a64-adr 9 (- fini-off #x10))) ; adr x9, fini_tbl
+            (ww32 (+ b #x14) (a64-b 1))                     ; b walk
+            (ww32 (+ b #x18) #xA9BF7BF3)                    ; stp x19, x30, [sp, #-16]!
+            (ww32 (+ b #x1C) #xAA0903F3)                    ; mov x19, x9
+            (ww32 (+ b #x20) #xF8408668)                    ; ldr x8, [x19], #8
+            (ww32 (+ b #x24) #xB4000068)                    ; cbz x8, +12
+            (ww32 (+ b #x28) #xD63F0100)                    ; blr x8
+            (ww32 (+ b #x2C) #x17FFFFFD)                    ; b -12
+            (ww32 (+ b #x30) #xA8C17BF3)                    ; ldp x19, x30, [sp], #16
+            (ww32 (+ b #x34) #xD65F03C0)                    ; ret
+            (ww32 (+ b #x38) #xAA0103E0)                    ; mov x0, x1 (main_thread_handle)
+            (ww32 (+ b #x3C) (a64-ldr-lit 1 7))             ; ldr x1, main_base_slot (+0x58)
+            (ww32 (+ b #x40) (a64-adr 2 (- #x04 #x40)))     ; adr x2, ready
+            (ww32 (+ b #x44) (a64-adr 3 (- #x08 #x44)))     ; adr x3, init
+            (ww32 (+ b #x48) (a64-adr 4 (- #x10 #x48)))     ; adr x4, fini
+            (ww32 (+ b #x4C) (a64-ldr-lit 8 5))             ; ldr x8, start_slot (+0x60)
+            (ww32 (+ b #x50) #xD63F0100)                    ; blr x8
+            (ww32 (+ b #x54) #x14000000)                    ; b .
+            (ww64 (+ b #x58) (aref *mod-base* 0))
+            (ww64 (+ b #x60) start)
+            (setq *program-entry* b)
+            fmt-ok))))))
 
 (defun program-finish ()
   "read each module's MOD0; relocate and emit a bootstrap stub when no rtld is present; feed the RTTI reader

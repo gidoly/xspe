@@ -490,7 +490,7 @@
   (check "ounce gsv/chat declared cmds return ok"
          (list (progn (request 4 103 '()) (ask gsv-c "gsv ChatSession Cmd103" 0))
                (progn (request 4 121 '()) (ask gsv-c "gsv ChatSession Cmd121" 0))
-               (progn (request 4 3 '()) (ask chat-u "chat IUserService Cmd3" 0))
+               (progn (request 4 3 '(0 0) :pid t) (ask chat-u "chat IUserService Cmd3" 0))
                (progn (request 4 2 '()) (ask chat-s "chat IUserShimScopedObject Cmd2" 0)))
          '(0 0 0 0))
   (close-all gsv-c chat-u chat-s))
