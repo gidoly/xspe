@@ -406,7 +406,71 @@
           (dolist (bad bad-list)
             (multiple-value-bind (fz word dn) (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp (cdr bad))
               (unless (and (= fz 0) (= word 0) (= dn 0))
-                (error "fp_ftz_dn_fcmp: ~A was not rejected: fz=#x~X word=#x~X dn=#x~X" (car bad) fz word dn))))))))
+                (error "fp_ftz_dn_fcmp: ~A was not rejected: fz=#x~X word=#x~X dn=#x~X" (car bad) fz word dn))))
+          ;; 20. Slice 2 positive checks: FMLS (XORPS+VSPLAT), FADDP vec (VSHUFPS), FADDP pair (VPSRLDQ/VPEXTRQ),
+          ;;     and vector output sign-flip + UNORD trap -> strip FZ+DN
+          (let* ((vneg-rn (dn-op 'isa.x86::xorps.xmm.xmm/m128 rn '(:leaf (isel::vsplat 32 #x80000000))))
+                 (fmls-v (dn-op 'isa.x86::vfmadd132ps.xmm.xmm.xmm/m128 vneg-rn '(:leaf (:rf isel::vreg isa.a64::rd)) rm))
+                 (fmls-tr (dn-op 'isa.x86::vcmpps.xmm.xmm.xmm/m128.imm8 fmls-v fmls-v '(:leaf 3)))
+                 (shuf-lo (dn-op 'isa.x86::vshufps.xmm.xmm.xmm/m128.imm8 rn rm '(:leaf 136)))
+                 (shuf-hi (dn-op 'isa.x86::vshufps.xmm.xmm.xmm/m128.imm8 rn rm '(:leaf 221)))
+                 (faddp-v (dn-op 'isa.x86::vaddps.xmm.xmm.xmm/m128 shuf-lo shuf-hi))
+                 (faddp-v-tr (dn-op 'isa.x86::vcmpps.xmm.xmm.xmm/m128.imm8 faddp-v faddp-v '(:leaf 3)))
+                 (rn-hi32 (dn-op 'isa.x86::vmovq.r64/m64.xmm (dn-op 'isa.x86::vpsrldq.xmm.xmm.imm8 rn '(:leaf 4))))
+                 (faddp-s (dn-op '(:xmm isa.x86::addss.xmm.xmm/m32) rn-g rn-hi32))
+                 (rn-hi64 (dn-op 'isa.x86::vpextrq.r64/m64.xmm.imm8 rn '(:leaf 1)))
+                 (faddp-d (dn-op '(:xmm isa.x86::addsd.xmm.xmm/m64) rn-g rn-hi64))
+                 (vneg-mul (dn-op 'isa.x86::xorps.xmm.xmm/m128 mulps '(:leaf (isel::vsplat 32 #x80000000)))))
+            (dolist (pair (list (cons "fmls-advsimd-vec" (list (cons '(:rf isel::vreg isa.a64::rd) fmls-v)
+                                                               (cons '(:trap) fmls-tr)))
+                                (cons "faddp-advsimd-vec" (list (cons '(:rf isel::vreg isa.a64::rd) faddp-v)
+                                                                (cons '(:trap) faddp-v-tr)))
+                                (cons "faddp-advsimd-pair-s" (list (cons '(:rf isel::vreg isa.a64::rd) (dn-op 'isa.x86::vmovd.xmm.r32/m32 faddp-s))
+                                                                   (cons '(:trap) (funcall nan32 faddp-s))))
+                                (cons "faddp-advsimd-pair-d" (list (cons '(:rf isel::vreg isa.a64::rd) (dn-op 'isa.x86::vmovq.xmm.r64/m64 faddp-d))
+                                                                   (cons '(:trap) (funcall nan64 faddp-d))))
+                                (cons "vec-out-sign-flip" (list (cons '(:rf isel::vreg isa.a64::rd) vneg-mul)
+                                                                (cons '(:trap) mul-trap)))))
+              (multiple-value-bind (fz word dn) (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp (cdr pair))
+                (unless (and (= fz #x01000000) (= word #x9FC0) (= dn #x02000000))
+                  (error "fp_ftz_dn_fcmp: ~A (:trap) got fz=#x~X word=#x~X dn=#x~X" (car pair) fz word dn))))
+            ;; 21. Slice 2 negative checks: non-lane VPSRLDQ (imm=1), vpsrldq(addpd, 4), addsd(rn, vpsrldq(rn, 4)),
+            ;;     non-sign VSPLAT, mismatched v4f32 mask on addpd, vsplat64 on xorps (vmap 32), and vector maxps -> REJECTED
+            (let* ((bad-sh1 (dn-op 'isa.x86::vmovq.r64/m64.xmm (dn-op 'isa.x86::vpsrldq.xmm.xmm.imm8 rn '(:leaf 1))))
+                   (bad-add-sh1 (dn-op '(:xmm isa.x86::addss.xmm.xmm/m32) rn-g bad-sh1))
+                   (bad-sh4-addpd (dn-op 'isa.x86::vpsrldq.xmm.xmm.imm8 addpd '(:leaf 4)))
+                   (bad-addsd-sh4 (dn-op '(:xmm isa.x86::addsd.xmm.xmm/m64) rn-g rn-hi32))
+                   (bad-vsplat-7f (dn-op 'isa.x86::xorps.xmm.xmm/m128 mulps '(:leaf (isel::vsplat 32 #x7FFFFFFF))))
+                   (bad-v4f32-on-f64 (dn-op 'isa.x86::xorps.xmm.xmm/m128 addpd '(:leaf (isel::vsplat 32 #x80000000))))
+                   (bad-vsplat64-on-xorps (dn-op 'isa.x86::xorps.xmm.xmm/m128 addpd '(:leaf (isel::vsplat 64 #x8000000000000000))))
+                   (addpd-tr (dn-op 'isa.x86::cmppd.xmm.xmm/m128.imm8 addpd addpd '(:leaf 3))))
+              (dolist (bad (list (cons "vpsrldq-imm1-unaligned"
+                                       (list (cons '(:rf isel::vreg isa.a64::rd) (dn-op 'isa.x86::vmovd.xmm.r32/m32 bad-add-sh1))
+                                             (cons '(:trap) (funcall nan32 bad-add-sh1))))
+                                 (cons "vpsrldq-4-on-addpd"
+                                       (list (cons '(:rf isel::vreg isa.a64::rd) bad-sh4-addpd)
+                                             (cons '(:trap) addpd-tr)))
+                                 (cons "vpsrldq-4-on-addpd-notrap"
+                                       (list (cons '(:rf isel::vreg isa.a64::rd) bad-sh4-addpd)))
+                                 (cons "addsd-with-vpsrldq-4-leaf"
+                                       (list (cons '(:rf isel::vreg isa.a64::rd) (dn-op 'isa.x86::vmovq.xmm.r64/m64 bad-addsd-sh4))
+                                             (cons '(:trap) (funcall nan64 bad-addsd-sh4))))
+                                 (cons "xorps-vsplat-0x7FFFFFFF"
+                                       (list (cons '(:rf isel::vreg isa.a64::rd) bad-vsplat-7f)
+                                             (cons '(:trap) mul-trap)))
+                                 (cons "v4f32-xorps-on-addpd"
+                                       (list (cons '(:rf isel::vreg isa.a64::rd) bad-v4f32-on-f64)
+                                             (cons '(:trap) addpd-tr)))
+                                 (cons "v4f32-xorps-on-addpd-notrap"
+                                       (list (cons '(:rf isel::vreg isa.a64::rd) bad-v4f32-on-f64)))
+                                 (cons "vsplat64-on-xorps-vmap32"
+                                       (list (cons '(:rf isel::vreg isa.a64::rd) bad-vsplat64-on-xorps)
+                                             (cons '(:trap) addpd-tr)))
+                                 (cons "vector-maxps"
+                                       (list (cons '(:rf isel::vreg isa.a64::rd) (dn-op 'isa.x86::maxps.xmm.xmm/m128 rn rm))))))
+                (multiple-value-bind (fz word dn) (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp (cdr bad))
+                  (unless (and (= fz 0) (= word 0) (= dn 0))
+                    (error "fp_ftz_dn_fcmp: ~A was not rejected: fz=#x~X word=#x~X dn=#x~X" (car bad) fz word dn))))))))))
 
   (defparameter *dn-fcmp-plans*
     (let* ((rn '(:leaf (:rf isel::vreg isa.a64::rn)))
@@ -462,6 +526,16 @@
                            '(:leaf 1)))
            (fcmgt-s (dn-op '(:cc isa.x86::cmp.r/m8.imm8 isa.x86::cmove.r32.r/m32)
                            fgt-bit '(:leaf 1) '(:leaf #xFFFFFFFF) '(:leaf 0)))
+           ;; Slice 2 AdvSIMD vector FP plans
+           (vneg-rn (dn-op 'isa.x86::xorps.xmm.xmm/m128 rn '(:leaf (isel::vsplat 32 #x80000000))))
+           (fmls-v (dn-op 'isa.x86::vfmadd132ps.xmm.xmm.xmm/m128 vneg-rn '(:leaf (:rf isel::vreg isa.a64::rd)) rm))
+           (shuf-lo (dn-op 'isa.x86::vshufps.xmm.xmm.xmm/m128.imm8 rn rm '(:leaf 136)))
+           (shuf-hi (dn-op 'isa.x86::vshufps.xmm.xmm.xmm/m128.imm8 rn rm '(:leaf 221)))
+           (faddp-v (dn-op 'isa.x86::vaddps.xmm.xmm.xmm/m128 shuf-lo shuf-hi))
+           (rn-hi32 (dn-op 'isa.x86::vmovq.r64/m64.xmm (dn-op 'isa.x86::vpsrldq.xmm.xmm.imm8 rn '(:leaf 4))))
+           (faddp-s (dn-op '(:xmm isa.x86::addss.xmm.xmm/m32) rn-g rn-hi32))
+           (rn-hi64 (dn-op 'isa.x86::vpextrq.r64/m64.xmm.imm8 rn '(:leaf 1)))
+           (faddp-d (dn-op '(:xmm isa.x86::addsd.xmm.xmm/m64) rn-g rn-hi64))
            (nan32 (lambda (v)
                     (dn-op '(:cc isa.x86::cmp.r/m32.imm32 isa.x86::seta.r/m8)
                            (dn-op 'isa.x86::and.r/m32.imm32 v '(:leaf #x7FFFFFFF))
@@ -657,6 +731,40 @@
              (list 1 '((= isa.a64::sz 0)
                        (core:seed isel::fpcr 24 1 0))
                    (list (cons '(:rf isel::vreg isa.a64::rd) (dn-op 'isa.x86::vmovd.xmm.r32/m32 fcmgt-s)))
+                   nil))
+       ;; Slice 2: FMLS.4S (Q=1, sz=0): VPXORD+VSPLAT sign-flip + VFMADD132PS + VCMPPS UNORD trap -> strips FZ+DN
+       (list 'isa.a64::fmls-advsimd-vec
+             (list 1 '((= isa.a64::q 1) (= isa.a64::sz 0)
+                       (core:seed isel::fpcr 24 1 0)
+                       (core:seed isel::fpcr 25 1 0)
+                       (core:seed isel::fpcr 22 2 0))
+                   (list (cons '(:rf isel::vreg isa.a64::rd) fmls-v)
+                         (cons '(:trap) (dn-op 'isa.x86::vcmpps.xmm.xmm.xmm/m128.imm8 fmls-v fmls-v '(:leaf 3))))
+                   nil))
+       ;; Slice 2: FADDP.4S (Q=1, sz=0): VSHUFPS + VADDPS + VCMPPS UNORD trap -> strips FZ+DN
+       (list 'isa.a64::faddp-advsimd-vec
+             (list 1 '((= isa.a64::q 1) (= isa.a64::sz 0)
+                       (core:seed isel::fpcr 24 1 0)
+                       (core:seed isel::fpcr 25 1 0)
+                       (core:seed isel::fpcr 22 2 0))
+                   (list (cons '(:rf isel::vreg isa.a64::rd) faddp-v)
+                         (cons '(:trap) (dn-op 'isa.x86::vcmpps.xmm.xmm.xmm/m128.imm8 faddp-v faddp-v '(:leaf 3))))
+                   nil))
+       ;; Slice 2: FADDP Sd, Vn.2S / Dd, Vn.2D: VPSRLDQ / VPEXTRQ + ADDSS/ADDSD + |Y|>Inf trap -> strips FZ+DN
+       (list 'isa.a64::faddp-advsimd-pair
+             (list 1 '((= isa.a64::sz 0)
+                       (core:seed isel::fpcr 24 1 0)
+                       (core:seed isel::fpcr 25 1 0)
+                       (core:seed isel::fpcr 22 2 0))
+                   (list (cons '(:rf isel::vreg isa.a64::rd) (dn-op 'isa.x86::vmovd.xmm.r32/m32 faddp-s))
+                         (cons '(:trap) (funcall nan32 faddp-s)))
+                   nil)
+             (list 1 '((= isa.a64::sz 1)
+                       (core:seed isel::fpcr 24 1 0)
+                       (core:seed isel::fpcr 25 1 0)
+                       (core:seed isel::fpcr 22 2 0))
+                   (list (cons '(:rf isel::vreg isa.a64::rd) (dn-op 'isa.x86::vmovq.xmm.r64/m64 faddp-d))
+                         (cons '(:trap) (funcall nan64 faddp-d)))
                    nil))))))
 
 ;;; ---- C-side MXCSR verification probe and real a64-execute fallback ----------------------------
@@ -805,6 +913,22 @@
 (defun make-fcmgt-s (rd rn rm)
   (declare (type u32 rd rn rm))
   (logior #x7EA0E400 (ash rm 16) (ash rn 5) rd))
+
+(defun make-fmls-4s (rd rn rm)
+  (declare (type u32 rd rn rm))
+  (logior #x4EA0CC00 (ash rm 16) (ash rn 5) rd))
+
+(defun make-faddp-4s (rd rn rm)
+  (declare (type u32 rd rn rm))
+  (logior #x6E20D400 (ash rm 16) (ash rn 5) rd))
+
+(defun make-faddp-pair-s (rd rn)
+  (declare (type u32 rd rn))
+  (logior #x7E30D800 (ash rn 5) rd))
+
+(defun make-faddp-pair-d (rd rn)
+  (declare (type u32 rd rn))
+  (logior #x7E70D800 (ash rn 5) rd))
 
 (declaim (type a64 *cpu-jit* *cpu-ref*) (type u32 *blk-entry*))
 (defvar *cpu-jit* (make-a64))
@@ -1219,7 +1343,68 @@
           (diff-vec e-fcmgt fcmgt-insn fpcr #x7F800000 #xFF800000 0 "fcmgt +Inf vs -Inf")
           (diff-vec e-fcmgt fcmgt-insn fpcr #x7FC12345 #x3F800000 0 "fcmgt qNaN")
           (diff-vec e-fcmgt fcmgt-insn fpcr #x7F812345 #x3F800000 0 "fcmgt sNaN")))
-      (host-write-string "slice1-fma-fcvtzs-fcmgt: ok=1") (host-newline)))
+      (host-write-string "slice1-fma-fcvtzs-fcmgt: ok=1") (host-newline))
+
+    ;; 12. Slice 2: AdvSIMD vector FMLS.4S, FADDP.4S, FADDP pair (2S/2D) under FPCR = DN=1|FZ=1 and FPCR = 0
+    (let* ((fmls-4s-insn (make-fmls-4s 3 1 2))
+           (faddp-4s-insn (make-faddp-4s 3 1 2))
+           (faddp-ps-insn (make-faddp-pair-s 3 1))
+           (faddp-pd-insn (make-faddp-pair-d 3 1))
+           (e-fmls-4s (compile-one fmls-4s-insn))
+           (e-faddp-4s (compile-one faddp-4s-insn))
+           (e-faddp-ps (compile-one faddp-ps-insn))
+           (e-faddp-pd (compile-one faddp-pd-insn)))
+      (declare (type u32 fmls-4s-insn faddp-4s-insn faddp-ps-insn faddp-pd-insn
+                     e-fmls-4s e-faddp-4s e-faddp-ps e-faddp-pd))
+      (dotimes (mode 3)
+        (let ((fpcr (cond ((= mode 0) #x03000000) ((= mode 1) #x01000000) (t 0))))
+          (declare (type u32 fpcr))
+          ;; FMLS.4S (Vd = Vd - Vn*Vm; V3 starts at 0 in diff-vec): normals, DAZ, FTZ, -0.0 -> 0 traps; NaN/0*Inf -> 1 trap
+          (diff-vec e-fmls-4s fmls-4s-insn fpcr
+                    (pack4 #x40000000 #xBF800000 #x00400000 #x00800000)
+                    (pack4 #x40400000 #x40000000 #x3F800000 #x3E800000)
+                    0 "fmls.4s normal+DAZ+FTZ")
+          (diff-vec e-fmls-4s fmls-4s-insn fpcr
+                    (pack4 #x80000000 #x00000000 #x7F800000 #xFF800000)
+                    (pack4 #x00000000 #x80000000 #x3F800000 #xBF800000)
+                    0 "fmls.4s +-0+Inf")
+          (diff-vec e-fmls-4s fmls-4s-insn fpcr
+                    (pack4 #x3F800000 #x7FC12345 #x3F800000 #x3F800000)
+                    (pack4 #x3F800000 #x3F800000 #x3F800000 #x3F800000)
+                    1 "fmls.4s qNaN lane traps")
+          (diff-vec e-fmls-4s fmls-4s-insn fpcr
+                    (pack4 #x3F800000 #x3F800000 #x7F812345 #x3F800000)
+                    (pack4 #x3F800000 #x3F800000 #x3F800000 #x3F800000)
+                    1 "fmls.4s sNaN lane traps")
+          (diff-vec e-fmls-4s fmls-4s-insn fpcr
+                    (pack4 #x3F800000 #x3F800000 #x3F800000 #x00000000)
+                    (pack4 #x3F800000 #x3F800000 #x3F800000 #x7F800000)
+                    1 "fmls.4s 0*Inf lane traps")
+          ;; FADDP.4S: pairwise sums of Vn and Vm
+          (diff-vec e-faddp-4s faddp-4s-insn fpcr
+                    (pack4 #x3F800000 #x40000000 #x00400000 #x80400000)
+                    (pack4 #x40400000 #x40800000 #x80000000 #x80000000)
+                    0 "faddp.4s normal+DAZ+-0")
+          (diff-vec e-faddp-4s faddp-4s-insn fpcr
+                    (pack4 #x3F800000 #x40000000 #x7FC12345 #x3F800000)
+                    (pack4 #x3F800000 #x3F800000 #x3F800000 #x3F800000)
+                    1 "faddp.4s qNaN lane traps")
+          (diff-vec e-faddp-4s faddp-4s-insn fpcr
+                    (pack4 #x3F800000 #x3F800000 #x3F800000 #x3F800000)
+                    (pack4 #x7F800000 #xFF800000 #x3F800000 #x3F800000)
+                    1 "faddp.4s Inf-Inf lane traps")
+          ;; FADDP Sd, Vn.2S (VPSRLDQ imm=4)
+          (diff-vec e-faddp-ps faddp-ps-insn fpcr (pack4 #x3FC00000 #x40100000 0 0) 0 0 "faddp.2s normal")
+          (diff-vec e-faddp-ps faddp-ps-insn fpcr (pack4 #x00400000 #x80400000 0 0) 0 0 "faddp.2s DAZ")
+          (diff-vec e-faddp-ps faddp-ps-insn fpcr (pack4 #x80000000 #x80000000 0 0) 0 0 "faddp.2s -0+-0")
+          (diff-vec e-faddp-ps faddp-ps-insn fpcr (pack4 #x3F800000 #x7FC12345 0 0) 0 1 "faddp.2s qNaN traps")
+          (diff-vec e-faddp-ps faddp-ps-insn fpcr (pack4 #x7F800000 #xFF800000 0 0) 0 1 "faddp.2s Inf-Inf traps")
+          ;; FADDP Dd, Vn.2D (VPEXTRQ imm=1)
+          (diff-vec e-faddp-pd faddp-pd-insn fpcr (pack4 #x00000000 #x3FF80000 #x00000000 #x40020000) 0 0 "faddp.2d normal")
+          (diff-vec e-faddp-pd faddp-pd-insn fpcr (pack4 #x00000001 #x00000000 #x00000001 #x80000000) 0 0 "faddp.2d DAZ")
+          (diff-vec e-faddp-pd faddp-pd-insn fpcr (pack4 #x00000000 #x80000000 #x00000000 #x80000000) 0 0 "faddp.2d -0+-0")
+          (diff-vec e-faddp-pd faddp-pd-insn fpcr (pack4 #x00000000 #x3FF00000 #x00012345 #x7FF80000) 0 1 "faddp.2d qNaN traps")))
+      (host-write-string "slice2-advsimd-vec-trap: ok=1") (host-newline)))
   nil)
 
 (define-entry main "main" ()

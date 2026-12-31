@@ -6,4 +6,5 @@ dn1-seed: ok=1
 inline-trap: ok=1
 scalar-trap-dyn-ftz: ok=1
 slice1-fma-fcvtzs-fcmgt: ok=1
+slice2-advsimd-vec-trap: ok=1
 failures: 0
