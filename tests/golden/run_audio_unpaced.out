@@ -1,0 +1,27 @@
+ok non-host-clock run-audio-unpaced-p
+ok non-host-clock *aout-pace*
+ok non-host-clock waits
+ok non-host-clock dropped
+ok non-host-clock frames
+ok host-clock run-audio-unpaced-p
+ok host-clock *aout-unpaced*
+ok host-clock *aout-pace*
+audio: the ring was full (the machine ran ahead of the device): a period's frames dropped
+ok host-clock waits
+ok host-clock dropped
+ok host-clock frames
+ok post-start initial *aout-pace*
+ok post-start unpaced *aout-pace*
+audio: the ring was full (the machine ran ahead of the device): a period's frames dropped
+ok post-start unpaced waits
+ok post-start unpaced dropped
+ok post-start re-paced *aout-pace*
+ok deterministic run-audio-unpaced-p
+ok unpaced run-audio-unpaced-p
+ok default run-audio-unpaced-p
+ok state-loaded synced *aout-played*
+ok state-loaded host-clock *aout-unpaced*
+ok state-loaded host-clock *aout-pace*
+ok state-loaded non-host-clock *aout-unpaced*
+ok state-loaded non-host-clock *aout-pace*
+[exit 0]

@@ -201,7 +201,7 @@
 (defparameter *aout-width* 2)           ; its bytes a sample
 (defparameter *aout-chans* 2)           ; its samples a frame: 2, or 1 (a mono card)
 (defparameter *aout-pace* 0)            ; 1: the host paces the machine
-(defparameter *aout-unpaced* 0)         ; 1: --unpaced / --deterministic disables host audio pacing
+(defparameter *aout-unpaced* 0)         ; 1: --unpaced / --deterministic / host-clock mode disables host audio pacing
 (defparameter *aout-at* 0)              ; the current period's first frame in the ring
 (defparameter *aout-fill* 0)            ; frames written into it
 (defparameter *aout-skip* 0)            ; frames still to drop: the ring was full when the period started
@@ -210,7 +210,7 @@
 (defparameter *aout-dropped* 0)         ; frames dropped with the ring full
 
 (defun aout-set-unpaced (v)
-  "Set whether host audio pacing is disabled (1 for --unpaced / --deterministic, 0 for paced)."
+  "Set whether host audio pacing is disabled (1 for --unpaced / --deterministic / host-clock mode, 0 for paced)."
   (declare (type u8 v))
   (setq *aout-unpaced* (if (/= v 0) 1 0))
   (if (/= *aout-unpaced* 0)
@@ -222,7 +222,7 @@
 (defun aout-state-loaded (unpaced)
   "Reconcile audio ring state after HOST-STATE-LOAD: sync *AOUT-PLAYED* to *AOUT-COMMITTED* so a
    saved full ring never hangs paced mode or permanently mutes unpaced mode before the next commit,
-   and re-apply the current run's --unpaced/--deterministic flag UNPACED."
+   and re-apply the current run's --unpaced/--deterministic/host-clock flag UNPACED."
   (declare (type u8 unpaced))
   (setq *aout-played* *aout-committed*)
   (aout-set-unpaced unpaced)

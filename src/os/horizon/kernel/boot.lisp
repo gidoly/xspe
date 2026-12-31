@@ -244,7 +244,7 @@
     (if (sched-host-mode-p)
         (progn
           (sched-lock-enter +sched-lc-tick+)
-          (os.horizon.ipc:services-slice-begin (if (> budget 1000000) 16000 0))
+          (os.horizon.ipc:services-slice-begin 16000)
           (os.horizon.ipc:services-tick (clock-now))
           (sched-lock-leave))
         (progn

@@ -1143,15 +1143,21 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
         (unless (= stop +run-go+)
           (return stop)))))))
 
+(defun run-audio-unpaced-p ()
+  "T when host audio backpressure pacing must be disabled: --deterministic, --unpaced, or a machine
+   whose virtual clock is already the host's real-time clock (MACHINE-CLOCK-HOST-P), where blocking
+   in HOST-AUDIO-WAIT would stall host-thread scheduling."
+  (or (= *opt-deterministic* 1) (= *opt-unpaced* 1) (machine-clock-host-p)))
+
 (defun load-state ()
   "load the state file (host-state-load) -> 0 loaded, 1 none, negative an error (+STATE-REFUSED+: the machine's
    own check, after the file replaced its globals)"
   (machine-before-load)
   (let ((r (machine-state-check (host-state-load))))
     (when (= r 0)
-      (aout-state-loaded (if (or (= *opt-deterministic* 1) (= *opt-unpaced* 1)) 1 0))
       (net-loaded)
-      (machine-loaded))
+      (machine-loaded)
+      (aout-state-loaded (if (run-audio-unpaced-p) 1 0)))
     r))
 
 (defun state-refused-p (what save)
@@ -1360,7 +1366,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
   (when (setting-is "INPUT_DEV" "none")
     (host-hid-devices 0))
   (rec-set-enabled)
-  (aout-set-unpaced (if (or (= *opt-deterministic* 1) (= *opt-unpaced* 1)) 1 0))
+  (aout-set-unpaced (if (run-audio-unpaced-p) 1 0))
   (maybe-nvn-set-unpaced (if (= *opt-unpaced* 1) 1 0))
   (unless (= (counter-init) 0)
     (return-from run-main 2))
@@ -1373,6 +1379,8 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
     (unless (= r 0)
       (say-boot-error r)
       (return-from run-main 1)))
+  ;; Re-apply after machine-boot once apply-options has finalized host-clock / scheduler mode
+  (aout-set-unpaced (if (run-audio-unpaced-p) 1 0))
   (unless (= *opt-no-gpu* 1)
     (maybe-present-set-astc-bc7 *opt-astc-bc7*)
     (let* ((size (machine-size))

@@ -18,6 +18,9 @@ xspe_eval_test(run_counters EXPECT_NONZERO ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSP
 # a machine without a picture: its frame, files and report by the forms of src/run/machine.lisp
 xspe_eval_test(run_frame ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
     ${CMAKE_CURRENT_LIST_DIR}/frame.lisp)
+# host-clock mode disables audio backpressure pacing so host threads never block in host-audio-wait
+xspe_eval_test(run_audio_unpaced ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
+    ${CMAKE_CURRENT_LIST_DIR}/audio_unpaced.lisp)
 # :rec package loaded without CPU recompiler definitions (e.g. interpreted LV2 kits with grvspurt)
 xspe_lower_test(run_recstub ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT}
     ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${XSPE_RUN} ${CMAKE_CURRENT_LIST_DIR}/recstub.lisp)

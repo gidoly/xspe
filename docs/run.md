@@ -637,9 +637,10 @@ deterministic`:
   time catches up. A machine fast enough for the game thus runs it at real
   speed: vblanks at the mode's rate in real time, an idle game sleeping. A slower one never
   waits; its clock falls behind, as a loaded console's would.
-  Where the machine's clock is the host's own (`machine-clock-host-p`: the
-  PS3's guest threads on host threads), it is at real time by itself, so no
-  run is bounded in time. There the threads and the units also go on while
+  Where the machine's clock is the host's own (`machine-clock-host-p`:
+  guest threads on host threads, as on PS3 and Horizon), it is at real time
+  by itself, so no run is bounded in time and host audio backpressure pacing
+  is disabled. There the threads and the units also go on while
   the run loop has its turn, which comes with each new frame and at least
   once a vblank of the output's mode. They stop only for what reads or
   changes the machine as a whole (`machine-rest`): the end of a run, a

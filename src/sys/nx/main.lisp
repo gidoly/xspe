@@ -257,6 +257,16 @@
   (build-case (:services (or (= *opt-deterministic* 1) (= *opt-hook-verify* 1) (not (build-has :threads-host))))
               (t t)))
 
+(defmacro nx-define-clock-host ()
+  (if (build-has :services)
+      `(defun machine-clock-host-p ()
+         "T when the kernel runs guest threads on host threads, paced by the host clock"
+         (,(or (find-symbol "SCHED-HOST-MODE-P" "SCHED")
+               (error "missing sched symbol SCHED-HOST-MODE-P"))))
+      '(defun machine-clock-host-p () nil)))
+
+(nx-define-clock-host)
+
 (defun machine-size ()
   ;; boot-direct: the panel as the console shows it, 1280 x 720, at half its size
   (build-case (:boot-direct (+ 640 (* 65536 360))) (t (+ 1280 (* 65536 720)))))
