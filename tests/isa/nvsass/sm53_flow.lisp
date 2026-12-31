@@ -165,6 +165,20 @@
    (exit))
   :region #x18F00)
 
+;; 9. SAM and RAM: launched with mask #x5 (lanes 0 and 2 active, lanes 1 and 3 off). Pre-SAM R1=#x11 runs on
+;; lanes 0, 2 only; SAM activates all lanes so R2=R0+#x20 runs on lanes 0..3; RAM restores mask #x5 so post-RAM
+;; R3=#x33 and EXIT run on lanes 0, 2 only. Steps: MOV32I, SAM, IADD32I, RAM, MOV32I, EXIT = 6.
+(defprog *p-sam* #x1A000
+  ((mov32i :rd 1 :imm32 #x11)
+   (sam)
+   (iadd32i :rd 2 :ra 0 :imm32 #x20)
+   (ram)
+   (mov32i :rd 3 :imm32 #x33)
+   (exit)))
+
+;; 10. RAM without matching SAM raises :crs (2) at the RAM.
+(defprog *p-ram-underflow* #x1B000 ((ram) (exit)))
+
 (defvar *warp* (make-sm53-warp))
 (declaim (type sm53-warp *warp*))
 
@@ -177,7 +191,7 @@
 
 ;; load PROG at CODE, R0 = the lane and R10 = +BRX10+ in lanes 2 and 3, run it on lanes 0-3, print the steps,
 ;; the exception, the pc of the last step and the registers REGS of each lane, its stack depth, done and killed
-(defmacro run-case (name prog code region &rest regs)
+(defmacro run-case-mask (name prog code region mask &rest regs)
   `(let ((w *warp*))
      (dotimes (i (length ,prog))
        (with-isa (sm53) (set-mem 64 (+ ,code (* 8 i)) (aref ,prog i))))
@@ -186,7 +200,7 @@
          (dotimes (r 255) (setf (aref (sm53-r cpu) r) 0))
          (setf (sm53-pr cpu) #x80 (sm53-cc cpu) 0 (aref (sm53-r cpu) 0) lane
                (aref (sm53-r cpu) 10) (if (>= lane 2) +brx10+ 0))))
-     (sm53-warp-start w #xF ,code ,region)
+     (sm53-warp-start w ,mask ,code ,region)
      (let ((steps (sm53-warp-run w 1000)))
        (host-write-string ,name)
        (host-write-string ": steps ")
@@ -195,6 +209,9 @@
        (host-write-dec (sm53-warp-exc w))
        (host-write-string " pc ")
        (host-write-hex (sm53-warp-pc w) 0)
+       (when (/= ,mask #xF)
+         (host-write-string " mask ")
+         (host-write-hex (sm53-warp-mask w) 0))
        (host-newline))
      (dotimes (lane 4)
        (let ((cpu (aref (sm53-warp-lanes w) lane)))
@@ -208,6 +225,9 @@
          (host-write-string " killed ")
          (host-write-dec (sm53-killed cpu))
          (host-newline)))))
+
+(defmacro run-case (name prog code region &rest regs)
+  `(run-case-mask ,name ,prog ,code ,region #xF ,@regs))
 
 (define-entry main "main" ()
   (run-case "if" *p-if* #x10000 0 2 3)
@@ -223,6 +243,8 @@
         (aref *sm53-cb* (+ (* 1 16384) 1)) #x150
         (aref *sm53-cb* (+ (* 1 16384) 2)) #x130
         (aref *sm53-cb* (+ (* 1 16384) 3)) #x168)
-  (run-case "cbuf-flow" *p-cbuf-flow* #x19000 #x18F00 15 16 17))
+  (run-case "cbuf-flow" *p-cbuf-flow* #x19000 #x18F00 15 16 17)
+  (run-case-mask "sam-ram" *p-sam* #x1A000 0 #x5 1 2 3)
+  (run-case "ram-underflow" *p-ram-underflow* #x1B000 0 1))
 
 #-ctil (main)

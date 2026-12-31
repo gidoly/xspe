@@ -768,7 +768,16 @@
     (run1 cpu 'bar :bop-hi 1 :bop-lo 0 :rop 2 :pa 0 :b42 1 :pd 3 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
     (want "bar.red.or !P0=0 -> P3=0" (p 3) 0)
     (run1 cpu 'bar :bop-hi 1 :bop-lo 0 :rop 0 :pa 7 :b42 0 :rd 255 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
-    (want "bar.red.popc RZ: no exc" (sm53-exc cpu) 0)))
+    (want "bar.red.popc RZ: no exc" (sm53-exc cpu) 0)
+    ;; SAM (0xE37) and RAM (0xE38): unguarded active-mask instructions
+    (let ((w-sam (sm53-assemble 'sam))
+          (w-ram (sm53-assemble 'ram)))
+      (want "sam word" w-sam #xE370000000000000)
+      (want "ram word" w-ram #xE380000000000000)
+      (want "sam decode" (if (>= (sm53-decode w-sam) 0) 1 0) 1)
+      (want "ram decode" (if (>= (sm53-decode w-ram) 0) 1 0) 1)
+      (run1 cpu 'sam) (want "sam single-lane: ok" (sm53-exc cpu) 0)
+      (run1 cpu 'ram) (want "ram single-lane: ok" (sm53-exc cpu) 0))))
 
 (format t "~D encodings, ~D with semantics~%" (length (sm53-encodings)) (length (isa-insns (find-isa 'sm53))))
 (format t "~:[FAIL~;PASS~]~%" (= *fails* 0))

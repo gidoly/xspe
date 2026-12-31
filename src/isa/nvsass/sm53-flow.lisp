@@ -41,7 +41,7 @@
 (in-package :isa.nvsass)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *sm53-unguarded* '(ssy pbk pcnt cal pret)
+  (defparameter *sm53-unguarded* '(ssy pbk pcnt cal pret sam ram)
     "the encodings whose bits 16-19 are no guard (see the header)"))
 
 ;;; the condition code's test (cc-test, 5 bits at 0; [ENVYGM107] tabf0f8_0
@@ -213,6 +213,15 @@
 ;; VOTE.VTG (0x50E0..0x50E7): vertex/tessellation/geometry lane vote; single-lane
 ;; translator treats it as a no-op with no register or predicate write ([SCARLETNX] forms.c).
 (defsm53enc vote-vtg "0101000011100............................... pred-not:1 pred:3 ................")
+;; SAM (0xE37) and RAM (0xE38): Set/Restore Active Mask around quad-derivative / texture regions.
+;; Encodings from [DOCUMENTSASS] (nvdisasm 12.9 SIDL tables, gen/sidl-sm60.lisp / sidl-sm61.lisp:
+;; SAM #xE370000000000000, RAM #xE380000000000000, unguarded, no operands; also listed in [EDEN]
+;; maxwell.inc). Single-lane body is a no-op (SPIR-V/DXIL fragment stages keep 2x2 helper lanes
+;; active automatically); sm53-warp-step in sm53-exec.lisp handles the warp active-mask stack.
+(defsm53enc sam "111000110111................................ pred-not:1 pred:3 ................")
+(defsm53enc ram "111000111000................................ pred-not:1 pred:3 ................")
 (defsm53 nop (:doc "NOP: no operation") nil)
 (defsm53 depbar (:doc "DEPBAR: wait for the scoreboard's results") nil)
 (defsm53 vote-vtg (:doc "VOTE.VTG: lane vote (no result)") nil)
+(defsm53 sam (:doc "SAM: push active mask and activate all warp lanes") nil)
+(defsm53 ram (:doc "RAM: pop and restore active mask saved by SAM") nil)

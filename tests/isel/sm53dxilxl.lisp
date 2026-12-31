@@ -50,7 +50,7 @@
           isa.nvsass::f2f-r isa.nvsass::f2i-r isa.nvsass::f2i-i isa.nvsass::i2f-r isa.nvsass::i2f-c
           isa.nvsass::nop isa.nvsass::depbar isa.nvsass::bar isa.nvsass::membar
           isa.nvsass::lds isa.nvsass::sts isa.nvsass::shfl
-          isa.nvsass::cctl isa.nvsass::cctll isa.nvsass::bpt))
+          isa.nvsass::cctl isa.nvsass::cctll isa.nvsass::bpt isa.nvsass::sam isa.nvsass::ram))
 
 (define-dxil-translator sm53dxla :isa isa.nvsass::sm53
   :hosts (:dxil-float-any)
@@ -275,7 +275,9 @@
                  (cctl)
                  (cctll)
                  (bpt)
+                 (sam)
                  (iadd-r :rd 0 :ra 12 :rb 18)
+                 (ram)
                  (exit)))
   (dx-run-case "cs-wave10" xl
                '((mov32i :rd 1 :imm32 #x12345678)

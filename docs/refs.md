@@ -2490,7 +2490,8 @@ they belong to.
   not committed; processed into Lisp tables): the Pascal SM60/SM61 tables
   (`src/isa/nvsass/gen/sidl-sm60.lisp`, `sidl-sm61.lisp`), extracted from
   nvdisasm 12.9 (CUDA 12.9, `/opt/cuda`) in the legacy 88-bit field-table
-  format, SM89 opcode verification,
+  format (including unguarded active-mask opcodes `SAM` `0xE37` and `RAM` `0xE38`
+  in `src/isa/nvsass/sm53-flow.lisp`), SM89 opcode verification,
   Ada `QMMA` (`0x27A`) bitfield layout, and scheduling control-code bits
   105-125 (`src/isa/nvsass/gen/sm89-enc.lisp`, `sm89-state.lisp`), plus the SASS
   scheduling cost models and pairwise `TABLE_TRUE`/`TABLE_OUTPUT`/

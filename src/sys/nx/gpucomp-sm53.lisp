@@ -374,9 +374,11 @@
                      ;; Predicated-off guarded instruction: no lane runs
                      ((and (= run-mask 0)
                            (/= op ,(op 'ssy)) (/= op ,(op 'pbk)) (/= op ,(op 'pcnt))
-                           (/= op ,(op 'cal)) (/= op ,(op 'pret)))
+                           (/= op ,(op 'cal)) (/= op ,(op 'pret))
+                           (/= op ,(op 'sam)) (/= op ,(op 'ram)))
                       (adv next-pc))
                      ((or (= op ,(op 'nop)) (= op ,(op 'depbar)) (= op ,(op 'vote-vtg))
+                          (= op ,(op 'sam)) (= op ,(op 'ram))
                           (= op ,(op 'cctl)) (= op ,(op 'cctll)) (= op ,(op 'membar)))
                       (adv next-pc))
                      ((= op ,(op 'bar))

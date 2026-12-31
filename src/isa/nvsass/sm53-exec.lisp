@@ -69,7 +69,8 @@
 ;; with REGION the program region; their stacks empty
 (defun sm53-warp-start (w mask code region)
   (declare (type sm53-warp w) (type (unsigned-byte 32) mask) (type (unsigned-byte 64) code region))
-  (setf (sm53-warp-mask w) mask (sm53-warp-exc w) 0 (sm53-warp-pc w) (wrap 64 (+ code 8)))
+  (setf (sm53-warp-mask w) mask (sm53-warp-exc w) 0 (sm53-warp-pc w) (wrap 64 (+ code 8))
+        (sm53-warp-am-depth w) 0)
   (dotimes (lane +warp+)
     (let ((cpu (aref (sm53-warp-lanes w) lane)))
       (setf (sm53-pc cpu) (wrap 64 (+ code 8)) (sm53-code cpu) code (sm53-region cpu) region
@@ -89,6 +90,79 @@
 (defmacro sm53-vote-p (insn)
   (let ((i (find 'vote (isa-insn-list 'sm53) :key #'insn-name)))
     `(if (= (logand ,insn ,(insn-mask i)) ,(insn-match i)) 1 0)))
+
+(defmacro sm53-sam-p (insn)
+  (let ((i (find 'sam (isa-insn-list 'sm53) :key #'insn-name)))
+    `(if (= (logand ,insn ,(insn-mask i)) ,(insn-match i)) 1 0)))
+
+(defmacro sm53-ram-p (insn)
+  (let ((i (find 'ram (isa-insn-list 'sm53) :key #'insn-name)))
+    `(if (= (logand ,insn ,(insn-mask i)) ,(insn-match i)) 1 0)))
+
+;; next instruction pc after PC, skipping a scheduling word
+(defun sm53-next-pc (pc code)
+  (declare (type (unsigned-byte 64) pc code))
+  (let ((p (wrap 64 (+ pc 8))))
+    (declare (type (unsigned-byte 64) p))
+    (if (= (sm53-sched-p p code) 1) (wrap 64 (+ p 8)) p)))
+
+;; SAM: push the warp's active mask, per-lane PCs, and done bits; activate all warp lanes at the next instruction
+(defun sm53-warp-sam (w pc)
+  (declare (type sm53-warp w) (type (unsigned-byte 64) pc))
+  (let ((d (sm53-warp-am-depth w)))
+    (declare (type (unsigned-byte 8) d))
+    (if (>= d +crs-depth+)
+        (setf (sm53-warp-exc w) +exc-crs+)
+        (let* ((code (sm53-code (aref (sm53-warp-lanes w) 0)))
+               (next (sm53-next-pc pc code))
+               (ran 0)
+               (done-mask 0)
+               (base (* (the (unsigned-byte 32) d) +warp+)))
+          (declare (type (unsigned-byte 64) code next)
+                   (type (unsigned-byte 32) ran done-mask base))
+          (dotimes (lane +warp+)
+            (let ((cpu (aref (sm53-warp-lanes w) lane)))
+              (setf (aref (sm53-warp-am-pc w) (+ base lane)) (sm53-pc cpu))
+              (when (/= (sm53-done cpu) 0)
+                (setf done-mask (logior done-mask (ash 1 lane))))
+              (when (and (sm53-live-p w lane) (= (sm53-pc cpu) pc))
+                (setf ran (logior ran (ash 1 lane))))))
+          (setf (aref (sm53-warp-am-mask w) d) (sm53-warp-mask w)
+                (aref (sm53-warp-am-active w) d) ran
+                (aref (sm53-warp-am-done w) d) done-mask
+                (sm53-warp-am-depth w) (+ d 1)
+                (sm53-warp-mask w) #xFFFFFFFF)
+          (dotimes (lane +warp+)
+            (let ((cpu (aref (sm53-warp-lanes w) lane)))
+              (setf (sm53-pc cpu) next (sm53-done cpu) 0))))))
+  nil)
+
+;; RAM: pop and restore the active mask and pre-SAM state of lanes that were inactive at SAM
+(defun sm53-warp-ram (w pc)
+  (declare (type sm53-warp w) (type (unsigned-byte 64) pc))
+  (let ((d (sm53-warp-am-depth w)))
+    (declare (type (unsigned-byte 8) d))
+    (if (= d 0)
+        (setf (sm53-warp-exc w) +exc-crs+)
+        (let* ((top (- d 1))
+               (code (sm53-code (aref (sm53-warp-lanes w) 0)))
+               (next (sm53-next-pc pc code))
+               (ran (aref (sm53-warp-am-active w) top))
+               (done-mask (aref (sm53-warp-am-done w) top))
+               (base (* (the (unsigned-byte 32) top) +warp+)))
+          (declare (type (unsigned-byte 8) top)
+                   (type (unsigned-byte 64) code next)
+                   (type (unsigned-byte 32) ran done-mask base))
+          (setf (sm53-warp-am-depth w) top
+                (sm53-warp-mask w) (aref (sm53-warp-am-mask w) top))
+          (dotimes (lane +warp+)
+            (let ((cpu (aref (sm53-warp-lanes w) lane)))
+              (if (= (bit-at ran lane) 1)
+                  (when (and (= (sm53-done cpu) 0) (= (sm53-pc cpu) pc))
+                    (setf (sm53-pc cpu) next))
+                  (setf (sm53-pc cpu) (aref (sm53-warp-am-pc w) (+ base lane))
+                        (sm53-done cpu) (bit-at done-mask lane))))))))
+  nil)
 
 ;; the lanes of W that run the VOTE INSN at PC, with their source predicate before it
 (defun sm53-vote-view (w pc insn)
@@ -133,15 +207,18 @@
         (let ((insn (with-isa (sm53) (mem 64 pc))))
           (declare (type (unsigned-byte 64) insn))
           (setf (sm53-warp-pc w) pc)
-          (when (= (sm53-shfl-p insn) 1) (sm53-shfl-view w pc insn))
-          (when (= (sm53-vote-p insn) 1) (sm53-vote-view w pc insn))
-          (dotimes (lane +warp+)
-            (when (and (= (sm53-warp-exc w) 0) (sm53-live-p w lane))
-              (let ((cpu (aref (sm53-warp-lanes w) lane)))
-                (when (= (sm53-pc cpu) pc)
-                  (sm53-lane-step cpu insn)
-                  (setf (sm53-warp-exc w) (sm53-exc cpu))))))
-          (setq *sm53-shfl-lanes* 0 *shade-warp-lanes* 0)
+          (cond ((= (sm53-sam-p insn) 1) (sm53-warp-sam w pc))
+                ((= (sm53-ram-p insn) 1) (sm53-warp-ram w pc))
+                (t
+                 (when (= (sm53-shfl-p insn) 1) (sm53-shfl-view w pc insn))
+                 (when (= (sm53-vote-p insn) 1) (sm53-vote-view w pc insn))
+                 (dotimes (lane +warp+)
+                   (when (and (= (sm53-warp-exc w) 0) (sm53-live-p w lane))
+                     (let ((cpu (aref (sm53-warp-lanes w) lane)))
+                       (when (= (sm53-pc cpu) pc)
+                         (sm53-lane-step cpu insn)
+                         (setf (sm53-warp-exc w) (sm53-exc cpu))))))
+                 (setq *sm53-shfl-lanes* 0 *shade-warp-lanes* 0)))
           1))))
 
 ;; steps until no lane is live, an exception, or LIMIT steps: the steps run
@@ -210,7 +287,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *sm53-xl-names*
-    '(exit nop depbar vote-vtg mov-r mov-c mov-i mov32i iadd-r iadd-c iadd-i iadd32i iadd3-r iadd3-c iadd3-i
+    '(exit nop depbar vote-vtg sam ram mov-r mov-c mov-i mov32i iadd-r iadd-c iadd-i iadd32i iadd3-r iadd3-c iadd3-i
       iscadd-r iscadd-c iscadd-i iscadd32i lop-r lop-c lop-i lop32i lop3-r lop3-c lop3-i sel-r sel-c sel-i
       iset-r iset-c iset-i isetp-r isetp-c isetp-i imnmx-r imnmx-c imnmx-i shl-r shl-c shl-i shr-r shr-c shr-i
       shf-lr shf-li shf-rr shf-ri popc-r popc-c popc-i flo-r flo-c flo-i

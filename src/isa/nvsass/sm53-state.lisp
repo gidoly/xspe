@@ -99,7 +99,17 @@
    :type (simple-array sm53 (32)))
   (mask #xFFFFFFFF :type (unsigned-byte 32)) ; the lanes launched
   (pc 0 :type (unsigned-byte 64))        ; the pc of the last step (the lowest of the lanes that ran)
-  (exc 0 :type (unsigned-byte 8)))       ; a lane's exception, left for the run loop
+  (exc 0 :type (unsigned-byte 8))        ; a lane's exception, left for the run loop
+  ;; active-mask stack: SAM pushes the current mask/lane pcs/done bits and activates all lanes; RAM restores them
+  (am-mask (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (16)))
+  (am-active (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (16)))
+  (am-done (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (16)))
+  (am-pc (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (512)))
+  (am-depth 0 :type (unsigned-byte 8)))
 
 ;;; what the lanes share: the constant buffers and the block's shared memory
 (declaim (type (simple-array (unsigned-byte 32) (524288)) *sm53-cb*))

@@ -53,7 +53,7 @@
           isa.nvsass::fadd-r isa.nvsass::fadd-c isa.nvsass::fmul-r isa.nvsass::ffma-r isa.nvsass::fmnmx-r
           isa.nvsass::fsetp-r isa.nvsass::fset-r isa.nvsass::fcmp-r isa.nvsass::rro-r isa.nvsass::fchk-r isa.nvsass::mufu
           isa.nvsass::f2f-r isa.nvsass::f2f-c isa.nvsass::f2i-r isa.nvsass::f2i-c
-          isa.nvsass::nop isa.nvsass::depbar))
+          isa.nvsass::nop isa.nvsass::depbar isa.nvsass::sam isa.nvsass::ram))
 
 (define-spv-translator sm53xla :isa isa.nvsass::sm53 :hosts (:spv-float-any)
   :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p :combine isa.nvsass::*sm53-modifier-sets*
@@ -232,7 +232,9 @@
            '((mov32i :rd 3 :imm32 #x12345678)
              (nop)
              (depbar :pred 0)
+             (sam)
              (iadd32i :rd 4 :ra 3 :imm32 1)
+             (ram)
              (depbar)
              (exit)))
      ;; the predicates: ISETP and PSETP into P0-P3, instructions under @P0, @!P1 and @!PT, SEL, PSET
