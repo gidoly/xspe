@@ -792,15 +792,12 @@ Returns 1 if SLOT is now GPU-owned (caller may skip eager writeback), else 0."
           (return-from mx-gpuown-cwb-resource-live-p 1)))))
   0)
 
-(defun mx-gpuown-cwb-try-arm-run (arm-gva arm-span arm-pa allow-merge &optional (win-gva arm-gva) (win-span arm-span) (check-acool 0))
+(defun mx-gpuown-cwb-try-arm-run (arm-gva arm-span arm-pa allow-merge &optional (win-gva arm-gva) (win-span arm-span))
   "Arm a single contiguous physical run [ARM-GVA, ARM-GVA + ARM-SPAN) -> ARM-PA in core:*gpuown*.
 When ALLOW-MERGE is 1, adjacent contiguous CWB slots may coalesce; when 0 (multi-run arming),
 existing slots are never mutated so rollback is strictly atomic.
-When CHECK-ACOOL is non-zero (semaphore-address arming), enforce multi-frame adaptive cooldown
-backoff; when 0 (CWB-window arming), enforce only the base 1-frame granule cooldown floor.
 Returns (values ok new-slot), where NEW-SLOT is the newly allocated CWB slot index or +MX-GPUOWN-CWB-CAP+."
-  (declare (type (unsigned-byte 64) arm-gva arm-span arm-pa win-gva win-span)
-           (type (unsigned-byte 8) allow-merge check-acool))
+  (declare (type (unsigned-byte 64) arm-gva arm-span arm-pa win-gva win-span) (type (unsigned-byte 8) allow-merge))
   (let ((free +mx-gpuown-cwb-cap+)
         (merge +mx-gpuown-cwb-cap+)
         (o core:*gpuown*))
@@ -847,8 +844,7 @@ Returns (values ok new-slot), where NEW-SLOT is the newly allocated CWB slot ind
                                    (= cpa (wrap 64 (+ arm-pa (- cgva arm-gva))))))
                       (setq merge c))))))))
     (when (or (/= (core:gpuown-granule-cooldown-p o arm-pa arm-span) 0)
-              (and (/= check-acool 0)
-                   (/= (mx-gpuown-adaptive-cooldown-p arm-pa arm-span) 0)))
+              (/= (mx-gpuown-adaptive-cooldown-p arm-pa arm-span) 0))
       (setq *mx-gpuown-cwb-fail-cooldown* (wrap 64 (+ *mx-gpuown-cwb-fail-cooldown* 1)))
       (return-from mx-gpuown-cwb-try-arm-run (values 0 +mx-gpuown-cwb-cap+)))
     ;; Verify merge candidate does not collide with any other CWB slot.
@@ -911,15 +907,13 @@ Returns (values ok new-slot), where NEW-SLOT is the newly allocated CWB slot ind
           (aref *mx-gpuown-cwb-win-span* free) win-span)
     (values 1 free)))
 
-(defun mx-gpuown-cwb-try-arm (gva span &optional (allow-merge 1) (check-acool 0))
+(defun mx-gpuown-cwb-try-arm (gva span &optional (allow-merge 1))
   "Ensure GPU-resident ownership + host-wmem-guard is armed for a pending compute writeback window
 [GVA, GVA + SPAN). Fast-paths contiguous PA spans (rounding to host-page boundaries and coalescing
 adjacent CWB spans when ALLOW-MERGE is non-zero); falls back to atomic multi-run PA arming (up to
-+MX-GPUOWN-CWB-MAX-RUNS+ contiguous runs) for non-contiguous virtual-mapped GMMU spans.
-When CHECK-ACOOL is non-zero (semaphore-address arming), enforce multi-frame adaptive cooldown
-backoff; when 0 (CWB-window arming), enforce only the base 1-frame granule cooldown floor.
-Returns 1 if fully protected, else 0."
-  (declare (type (unsigned-byte 64) gva span) (type (unsigned-byte 8) allow-merge check-acool))
++MX-GPUOWN-CWB-MAX-RUNS+ contiguous runs) for non-contiguous virtual-mapped GMMU spans. Returns 1 if
+fully protected, else 0."
+  (declare (type (unsigned-byte 64) gva span) (type (unsigned-byte 8) allow-merge))
   (when (or (and (= *mx-gpuown-trap-enabled* 0) (= *mx-gpuown-cwb-enabled* 0))
             (= gva 0) (= span 0)
             (and (> span 1) (< (wrap 64 (+ gva (- span 1))) gva)))
@@ -940,7 +934,7 @@ Returns 1 if fully protected, else 0."
       (setq arm-gva gva arm-span span arm-pa (mx-gpuown-contiguous-pa gva span)))
     (when (/= arm-pa 0)
       (multiple-value-bind (ok new-slot)
-          (mx-gpuown-cwb-try-arm-run arm-gva arm-span arm-pa allow-merge arm-gva arm-span check-acool)
+          (mx-gpuown-cwb-try-arm-run arm-gva arm-span arm-pa allow-merge)
         (declare (ignore new-slot) (type (unsigned-byte 8) ok))
         (return-from mx-gpuown-cwb-try-arm ok)))
     ;; Multi-run PA fallback: walk 4 KiB pages, coalesce contiguous PA runs, pre-check all runs,
@@ -1090,8 +1084,7 @@ Returns 1 if fully protected, else 0."
                       (setq *mx-gpuown-cwb-fail-overlap* (wrap 64 (+ *mx-gpuown-cwb-fail-overlap* 1)))
                       (return-from mx-gpuown-cwb-try-arm 0)))))
               (when (or (/= (core:gpuown-granule-cooldown-p o rp rs) 0)
-                        (and (/= check-acool 0)
-                             (/= (mx-gpuown-adaptive-cooldown-p rp rs) 0)))
+                        (/= (mx-gpuown-adaptive-cooldown-p rp rs) 0))
                 (setq *mx-gpuown-cwb-fail-cooldown* (wrap 64 (+ *mx-gpuown-cwb-fail-cooldown* 1)))
                 (return-from mx-gpuown-cwb-try-arm 0))
               ;; Bound core:*gpuown* owner growth (1 new CWB owner + any existing owner strictly split in two).
