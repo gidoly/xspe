@@ -173,6 +173,25 @@
   (declare (ignore v s img))
   (vs-check "tmemo-rt-miss-after-99" hit 0))
 
+;; 8. vertex-stamp is :cache metadata: excluded from draw-plan & baked pipeline, preserved by gfx-copy-draw-state
+(vs-check "cache-flag-vfmt-gen" (gff-cache (gfx-find-field 'vertex-stamp 'vfmt-gen)) t)
+(vs-check "cache-flag-vb-gen" (gff-cache (gfx-find-field 'vertex-stamp 'vb-gen)) t)
+(vs-check "cache-flag-vb-addr" (gff-cache (gfx-find-field 'vertex-buffer 'address)) nil)
+(let ((plan-only (isa.vk:vk-state-change-plan '((vertex-stamp vfmt-gen) (vertex-stamp vb-gen))))
+      (plan-mix  (isa.vk:vk-state-change-plan '((vertex-buffer offset) (vertex-stamp vb-gen)))))
+  (vs-check "plan-stamp-only-cost" (getf plan-only :cost) 0)
+  (vs-check "plan-stamp-only-pipe" (getf plan-only :pipeline) nil)
+  (vs-check "plan-stamp-only-key" (getf plan-only :shader-key) nil)
+  (vs-check "plan-mix-no-switch" (getf plan-mix :pipeline) nil)
+  (vs-check "plan-mix-no-key" (getf plan-mix :shader-key) nil))
+(let ((src (make-gfx))
+      (dst (make-gfx)))
+  (setf (gfx-ref src vertex-attribute 0 enable) 1
+        (gfx-ref src vertex-buffer 0 address) #x20000)
+  (gfx-copy-draw-state dst src)
+  (vs-check "copy-draw-state-vfmt-gen" (= (gfx-ref dst vertex-stamp vfmt-gen) (gfx-ref src vertex-stamp vfmt-gen)) t)
+  (vs-check "copy-draw-state-vb-gen" (= (gfx-ref dst vertex-stamp vb-gen) (gfx-ref src vertex-stamp vb-gen)) t))
+
 (when (> *vs-fail* 0)
   (error "present_vfmt_stamp: ~D check(s) failed" *vs-fail*))
 (format t "PASS present_vfmt_stamp~%")

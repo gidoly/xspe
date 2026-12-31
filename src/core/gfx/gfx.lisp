@@ -48,6 +48,7 @@
 ;;;;   :count t   also (gs group count): how many elements are in use
 ;;;;   :binding t bound by commands (buffers, views, sets), never by a pipeline
 ;;;;   :event t   the last event of its kind and a serial number, not state
+;;;;   :cache t   host-side cache/validity metadata, not architectural GPU state
 ;;;;   :part p    the pipeline part that holds it: :vertex-input,
 ;;;;              :pre-rasterization, :fragment-shader, :fragment-output or
 ;;;;              :shaders (Vulkan's graphics pipeline library split)
@@ -62,7 +63,7 @@
     type           ; u1 u4 u8 u16 u32 u64 s32 f32 or (enum kind)
     index          ; the group's element count, or nil
     count          ; t for a group's count field
-    binding event part default)
+    binding event cache part default)
 
   ;; DEFGFXSTATE's expansion holds field descriptors as constants: a file
   ;; compiler (ECL's compile-file) needs to know how to save them. ctil never
@@ -147,12 +148,12 @@
                                   :type (second s) :index index
                                   :default (gfx-field-default (second s) (third s))
                                   :binding (getf options :binding) :event (getf options :event)
-                                  :part (getf options :part))
+                                  :cache (getf options :cache) :part (getf options :part))
                   fields))
           (when (getf options :count)
             (push (make-gfx-field :group group :name 'count :slot (gfx-sym group 'count) :type 'u8
                                   :index index :count t :binding (getf options :binding)
-                                  :part (getf options :part))
+                                  :cache (getf options :cache) :part (getf options :part))
                   fields)))))
     (setq fields (nreverse fields))
     `(progn
@@ -617,7 +618,7 @@
     (buffer u64) (offset u64) (size u64) (address u64)  ; reads element v / f (or v mod f with modulo)
     (frequency u32) (modulo u1))
   ;; shared per-gfx vertex-format / vertex-buffer validity stamp (used by both VK pdraw and DX12)
-  (vertex-stamp (:binding t)
+  (vertex-stamp (:cache t)
     (vfmt-gen u32 0) (vb-gen u32 1)
     (valid-vfmt-gen u32 0) (valid-vb-gen u32 0)
     (vfmt-ok u8 0) (check-ok u8 0)

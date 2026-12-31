@@ -266,8 +266,8 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun gfx-baked-fields ()
-    "the fields a pipeline holds: not bindings, not events"
-    (remove-if (lambda (f) (or (gff-binding f) (gff-event f))) *gfx-fields*))
+    "the fields a pipeline holds: not bindings, not events, not host cache metadata"
+    (remove-if (lambda (f) (or (gff-binding f) (gff-event f) (gff-cache f))) *gfx-fields*))
 
   (defun vk-field-dynamic-mask (f)
     "the dynamic-state bits whose command assigns field F"

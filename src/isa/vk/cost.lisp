@@ -276,32 +276,33 @@
    a baked field that no enabled dynamic state covers needs a pipeline switch."
   (let ((commands-out nil) (pipeline nil) (pass nil) (shader-key nil) (data nil))
     (dolist (gf fields)
-      (let* ((f (gfx-find-field (first gf) (second gf)))
-             (all (vk-field-writers (first gf) (second gf)))
-             (writers (remove-if-not
-                       (lambda (c)
-                         (and (not (member (vk-cost-class c) '(:pipeline :create :pass)))
-                              (or (gff-binding f)
-                                  (let ((d (vk-command-dynamic-state c)))
-                                    (if d
-                                        (member d dynamic :test #'string-equal)
-                                        (and (vk-state-command-p c)
-                                             (member c commands :test #'string-equal)))))))
-                       all))
-             (best (car (stable-sort (copy-list writers) #'< :key #'vk-cost)))
-             (pipeline-needed (if pipeline-cached :switch :create)))
-        (cond (best
-               (unless (some (lambda (w) (member w commands-out :test #'string=)) writers) ; already chosen
-                 (push best commands-out)))
-              ((and all (every (lambda (c) (eq (vk-cost-class c) :pass)) all))
-               (setq pass :restart))
-              ((vk-pipeline-field-p gf)
-               (setq pipeline pipeline-needed))
-              ((eq (gff-part f) :vertex-input)
-               (push gf data))
-              (t
-               (push gf shader-key)
-               (setq pipeline pipeline-needed)))))
+      (let ((f (gfx-find-field (first gf) (second gf))))
+        (unless (gff-cache f)
+          (let* ((all (vk-field-writers (first gf) (second gf)))
+                 (writers (remove-if-not
+                           (lambda (c)
+                             (and (not (member (vk-cost-class c) '(:pipeline :create :pass)))
+                                  (or (gff-binding f)
+                                      (let ((d (vk-command-dynamic-state c)))
+                                        (if d
+                                            (member d dynamic :test #'string-equal)
+                                            (and (vk-state-command-p c)
+                                                 (member c commands :test #'string-equal)))))))
+                           all))
+                 (best (car (stable-sort (copy-list writers) #'< :key #'vk-cost)))
+                 (pipeline-needed (if pipeline-cached :switch :create)))
+            (cond (best
+                   (unless (some (lambda (w) (member w commands-out :test #'string=)) writers) ; already chosen
+                     (push best commands-out)))
+                  ((and all (every (lambda (c) (eq (vk-cost-class c) :pass)) all))
+                   (setq pass :restart))
+                  ((vk-pipeline-field-p gf)
+                   (setq pipeline pipeline-needed))
+                  ((eq (gff-part f) :vertex-input)
+                   (push gf data))
+                  (t
+                   (push gf shader-key)
+                   (setq pipeline pipeline-needed)))))))
     (setq commands-out (nreverse commands-out))
     (let ((pipe-cost
             (case pipeline
