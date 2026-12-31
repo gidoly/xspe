@@ -26,20 +26,26 @@
         (write-byte (ldb (byte 8 24) w) s)))))
 
 (defun tx-compile-and-check (name kind dump-dir &optional (mode 0))
-  (setq isel::*grv-group-log2* 6 *sxg-group-y-log2* 0 *sx-image-io* 0
-        *sxg-cd-priv-binding* 2 *sxg-cd-priv-shift* 6)
-  (let ((ok (texdecg-body kind mode 1))
-        (frame (texdecg-frame kind mode)))
-    (tx-check (format nil "~A body=1" name) ok 1)
-    (tx-check (format nil "~A scratch-need=0" name) (sxg-cd-scratch-words frame) 0)
-    (setq isel:*gd-local-x* 64 isel:*gd-local-y* 1 isel:*gd-local-z* 1)
-    (let ((len (isel:grvdxil-compile-stage +dxil-stage-cs+)))
-      (tx-check (format nil "~A why=0" name) isel:*grvdxil-why* 0)
-      (tx-check (format nil "~A bytes>0" name) (> len 0) t)
-      (format t "grvdxil ~A cs_6_0: ~D bytes (why=~D frame=~D scratch-need=~D)~%"
-              name len isel:*grvdxil-why* frame (sxg-cd-scratch-words frame))
-      (when (and dump-dir (> len 0))
-        (tx-dump-file (format nil "~A/~A.dxo" dump-dir name) (isa.dxil:dxm-out isel:*gd-m*) len)))))
+  (let ((prev-local *sxg-cd-local-allow*))
+    (setq isel::*grv-group-log2* 6 *sxg-group-y-log2* 0 *sx-image-io* 0
+          *sxg-cd-priv-binding* 2 *sxg-cd-priv-shift* 6
+          *sxg-cd-local-allow* 1)
+    (let ((ok (texdecg-body kind mode 1))
+          (frame (texdecg-frame kind mode)))
+      (tx-check (format nil "~A body=1" name) ok 1)
+      (tx-check (format nil "~A scratch-need=0" name) (sxg-cd-scratch-words frame) 0)
+      (setq *sxg-cd-local-allow* prev-local)
+      (when (> frame 0)
+        (tx-check (format nil "~A default-scratch>0" name) (> (sxg-cd-scratch-words frame) 0) t)
+        (tx-check (format nil "~A local-scratch=0" name) (sxg-cd-scratch-words frame 1) 0))
+      (setq isel:*gd-local-x* 64 isel:*gd-local-y* 1 isel:*gd-local-z* 1)
+      (let ((len (isel:grvdxil-compile-stage +dxil-stage-cs+)))
+        (tx-check (format nil "~A why=0" name) isel:*grvdxil-why* 0)
+        (tx-check (format nil "~A bytes>0" name) (> len 0) t)
+        (format t "grvdxil ~A cs_6_0: ~D bytes (why=~D frame=~D scratch-need=~D)~%"
+                name len isel:*grvdxil-why* frame (sxg-cd-scratch-words frame 1))
+        (when (and dump-dir (> len 0))
+          (tx-dump-file (format nil "~A/~A.dxo" dump-dir name) (isa.dxil:dxm-out isel:*gd-m*) len))))))
 
 (defun run-dx12-texdec-grv-test ()
   (assert (= (present-open 64 64 2) 0))

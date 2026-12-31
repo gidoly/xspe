@@ -36,22 +36,23 @@
 (defconstant +sxg-cd-binding+ 2 "the binding of the codecs' tables: the pool and the scratch")
 (defconstant +sxg-cd-local-max+ 80 "max mutable codec frame (words) promoted to per-invocation local alloca (0 global scratch)")
 
-(declaim (type u32 *sxg-cd-pool* *sxg-cd-frame* *sxg-cd-priv-binding* *sxg-cd-priv-shift* *sxg-cd-local*))
+(declaim (type u32 *sxg-cd-pool* *sxg-cd-frame* *sxg-cd-priv-binding* *sxg-cd-priv-shift* *sxg-cd-local* *sxg-cd-local-allow*))
 (defparameter *sxg-cd-pool* 0 "the node of the pool's byte offset")
 (defparameter *sxg-cd-frame* 0 "the node of this lane's frame: its word 0's byte offset")
 (defparameter *sxg-cd-priv-binding* 2 "binding for mutable scratch tables (2 = SSBO, 3 = per-invocation Private)")
 (defparameter *sxg-cd-priv-shift* 6 "log2 byte stride per scratch word (6 = 16-lane SSBO, 2 = per-invocation Private)")
 (defparameter *sxg-cd-local* 0 "1 when mutable codec tables use per-invocation local-load/local-store (alloca, 0 global scratch)")
+(defparameter *sxg-cd-local-allow* 0 "1 when the target GRV backend lowers local-load/local-store to per-invocation local storage")
 
 (defun sxg-cd-local-frame-p (words)
   "1 when a codec frame of WORDS (1..+SXG-CD-LOCAL-MAX+) should use per-invocation local-load/local-store"
   (declare (type u32 words))
-  (if (and (> words 0) (<= words +sxg-cd-local-max+)) 1 0))
+  (if (and (= *sxg-cd-local-allow* 1) (> words 0) (<= words +sxg-cd-local-max+)) 1 0))
 
-(defun sxg-cd-scratch-words (words)
+(defun sxg-cd-scratch-words (words &optional (local-allow *sxg-cd-local-allow*))
   "global scratch words per lane needed for a codec frame of WORDS (0 when promoted to per-invocation local alloca)"
-  (declare (type u32 words))
-  (if (<= words +sxg-cd-local-max+) 0 words))
+  (declare (type u32 words local-allow))
+  (if (and (= local-allow 1) (> words 0) (<= words +sxg-cd-local-max+)) 0 words))
 
 (defun sxg-cd-mut-shift ()
   (if (or (= *sxg-cd-priv-shift* 2) (= *sxg-cd-local* 1)) 2 *sxg-cd-priv-shift*))
@@ -491,7 +492,7 @@
                (incf i))))
          (defun sxg-codec-begin (pool scratch tidx words)
            "the codecs' tables: the pool at byte POOL, this invocation's frame of WORDS (SXG-CODEC-FRAME) in
-            per-invocation local alloca (when WORDS <= +SXG-CD-LOCAL-MAX+ and *SXG-CD-PRIV-SHIFT* /= 2),
+            per-invocation local alloca (when *SXG-CD-LOCAL-ALLOW* = 1, WORDS <= +SXG-CD-LOCAL-MAX+, and *SXG-CD-PRIV-SHIFT* /= 2),
             Private zero-based arrays (when *SXG-CD-PRIV-SHIFT* = 2), or SCRATCH by its index TIDX"
            (declare (type u32 pool scratch tidx words))
            (let ((loc (if (and (/= *sxg-cd-priv-shift* 2) (= (sxg-cd-local-frame-p words) 1)) 1 0)))

@@ -60,7 +60,11 @@
 (defun gtd-emit-case (name kind w h bw bh flags nblocks bwords out-bpp pkind)
   "compile KIND via texdecg -> grvspv and emit .spv, .u0, .buf, .want into *GRVSPVTD-DIR*"
   (let* ((fl (if (= (logand flags 2) 0) 0 1))
-         (ok (texdecg-body kind fl))
+         (prev-local *sxg-cd-local-allow*)
+         (ok (progn (setq *sxg-cd-local-allow* 1)
+                    (let ((r (texdecg-body kind fl)))
+                      (setq *sxg-cd-local-allow* prev-local)
+                      r)))
          (texels (* w h))
          (blocks-x (floor (+ w (- bw 1)) bw))
          (invocs (if (and (= fl 0) (texdec-r16-kind-p kind)) (floor (+ texels 1) 2) texels))

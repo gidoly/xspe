@@ -547,18 +547,24 @@
     (declare (type u32 fl slot))
     (when (or (= (aref *dx12-texdec-psos* slot) 0)
               (/= (aref *dx12-texdec-pso-gen* slot) *dx12-detile-gen*))
-      (setq isel::*grv-group-log2* 6 *sxg-group-y-log2* 0 *sx-image-io* 0
-            *sxg-cd-priv-binding* 2 *sxg-cd-priv-shift* 6)
-      (if (= (texdecg-body kind fl 1) 0)
-          (setf (aref *dx12-texdec-psos* slot) 0
-                (aref *dx12-texdec-pso-gen* slot) *dx12-detile-gen*)
-          (progn
-            (setq isel:*gd-local-x* 64 isel:*gd-local-y* 1 isel:*gd-local-z* 1)
-            (let* ((sh (present-dx12-compile-grv-cs))
-                   (pso (if (= sh 0) 0 (host-dx12p-detile-pso sh isel:*gd-bytes*))))
-              (declare (type u64 sh pso))
-              (setf (aref *dx12-texdec-psos* slot) pso
-                    (aref *dx12-texdec-pso-gen* slot) *dx12-detile-gen*)))))
+      (let ((prev-local *sxg-cd-local-allow*))
+        (declare (type u32 prev-local))
+        (setq isel::*grv-group-log2* 6 *sxg-group-y-log2* 0 *sx-image-io* 0
+              *sxg-cd-priv-binding* 2 *sxg-cd-priv-shift* 6
+              *sxg-cd-local-allow* 1)
+        (let ((ok (texdecg-body kind fl 1)))
+          (declare (type u32 ok))
+          (setq *sxg-cd-local-allow* prev-local)
+          (if (= ok 0)
+              (setf (aref *dx12-texdec-psos* slot) 0
+                    (aref *dx12-texdec-pso-gen* slot) *dx12-detile-gen*)
+              (progn
+                (setq isel:*gd-local-x* 64 isel:*gd-local-y* 1 isel:*gd-local-z* 1)
+                (let* ((sh (present-dx12-compile-grv-cs))
+                       (pso (if (= sh 0) 0 (host-dx12p-detile-pso sh isel:*gd-bytes*))))
+                  (declare (type u64 sh pso))
+                  (setf (aref *dx12-texdec-psos* slot) pso
+                        (aref *dx12-texdec-pso-gen* slot) *dx12-detile-gen*)))))))
     (aref *dx12-texdec-psos* slot)))
 
 (defun dx12-texdec-prepare (p detile-pso kind src-bytes lin-wb lin-rows width height bw bh out-bpp flags)
@@ -590,7 +596,7 @@
            (dec-gx (min dec-groups 32768))
            (dec-gy (floor (+ dec-groups dec-gx -1) dec-gx))
            (total-lanes (* 64 dec-gx dec-gy))
-           (frame (sxg-cd-scratch-words (texdecg-frame kind (if bc7 2 0))))
+           (frame (sxg-cd-scratch-words (texdecg-frame kind (if bc7 2 0)) 1))
            (scratch-need (* total-lanes frame 4))
            (out-pitch-bytes (logand (+ (if bc7 (* (the (unsigned-byte 64) bc7-nx) 16) (* (the (unsigned-byte 64) width) out-bpp)) 255) (lognot 255)))
            (out-bytes (* out-pitch-bytes (if bc7 bc7-ny height)))
@@ -706,7 +712,7 @@
            (dec-gy (floor (+ dec-groups dec-gx -1) dec-gx))
            (dec-inv-row (* 64 dec-gx))
            (total-lanes (* 64 (the (unsigned-byte 64) dec-gx) dec-gy))
-           (frame (sxg-cd-scratch-words (texdecg-frame kind (if bc7 2 0))))
+           (frame (sxg-cd-scratch-words (texdecg-frame kind (if bc7 2 0)) 1))
            (scratch-need (* total-lanes frame 4))
            (out-pitch-bytes (logand (+ (if bc7 (* bc7-nx 16) (* width out-bpp)) 255) (lognot 255)))
            (out-stride-texels (floor out-pitch-bytes (if bc7 16 out-bpp)))

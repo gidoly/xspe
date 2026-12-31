@@ -326,9 +326,14 @@
         (ab-dump-u32s (format nil "~A/astc_bc7.spv" dump-dir) isel:*gs-words* n)))
 
     ;; 3. Compile via grvdxil (DX12 compute cs_6_0)
-    (setq isel::*grv-group-log2* 6 *sxg-group-y-log2* 0 *sx-image-io* 0
-          *sxg-cd-priv-binding* 2 *sxg-cd-priv-shift* 6)
-    (ab-check "texdecg-body-dxil" (texdecg-body +texdec-astc+ 2) 1)
+    (let ((prev-local *sxg-cd-local-allow*))
+      (setq isel::*grv-group-log2* 6 *sxg-group-y-log2* 0 *sx-image-io* 0
+            *sxg-cd-priv-binding* 2 *sxg-cd-priv-shift* 6
+            *sxg-cd-local-allow* 1)
+      (ab-check "texdecg-body-dxil" (texdecg-body +texdec-astc+ 2) 1)
+      (ab-check "astc-bc7-scratch-local=0" (sxg-cd-scratch-words (texdecg-frame +texdec-astc+ 2)) 0)
+      (setq *sxg-cd-local-allow* prev-local)
+      (ab-check "astc-bc7-scratch-default>0" (> (sxg-cd-scratch-words (texdecg-frame +texdec-astc+ 2)) 0) t))
     (setq isel:*gd-local-x* 64 isel:*gd-local-y* 1 isel:*gd-local-z* 1)
     (let ((len (isel:grvdxil-compile-stage +dxil-stage-cs+)))
       (ab-check "grvdxil-why" isel:*grvdxil-why* 0)
