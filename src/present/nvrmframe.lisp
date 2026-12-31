@@ -36,5 +36,6 @@
 (defun nv3d-mem-fence () (hostisa.nvrm:host-nvrm-fence) nil)
 (defun nv3d-host-ws-handle () (wrap 64 (hostisa.nvrm::block-map gpucard::*card-0* 1)))
 
-(defun nv-3d-reset () (nv3d-surf-reset-all) nil)
-(defun nv-draws-status () (present-nv-sw-status) (nv3d-surf-status) (nv3d-refusal-status) nil)
+(defun nv-3d-reset () (nv3d-surf-reset-all) (nv3d-batch-reset) nil)
+(defun nv-3d-flush () (nv3d-batch-flush-live) nil)
+(defun nv-draws-status () (present-nv-sw-status) (nv3d-surf-status) (nv3d-batch-status) (nv3d-refusal-status) nil)

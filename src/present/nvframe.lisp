@@ -115,7 +115,8 @@ or Blackwell's QMD[256..639] and PB[640..1023]")
                (nv-3d-reset)
                (setf (pr-draws *present*) 0 (pr-skipped *present*) 0 (pr-uploads *present*) 0)
                (setq *nv-gpu* (nv-gpu-open)))
-  :before-close ((when (> *nv-pending* 0) (present-nv-sync))
+  :before-close ((nv-3d-flush)
+                 (when (> *nv-pending* 0) (present-nv-sync))
                  (present-nv-status)
                  (nv-draws-status))
   :close-device (;; a hung dispatch may still run from the blocks: CARD-CLOSE stops the channel before it frees them
@@ -912,6 +913,7 @@ Blackwell, which runs neither's words."
 (defun present-frame (p)
   "Flush pending GPU commands before starting a new frame."
   (declare (ignore p))
+  (nv-3d-flush)
   (when (> *nv-pending* 0)
     (present-nv-sync))
   nil)
@@ -919,6 +921,7 @@ Blackwell, which runs neither's words."
 (defun present-frame-end (p image)
   "Flush pending GPU commands and show IMAGE: 0 is black, and no other handle is made here (pictures: PRESENT-SHOW)."
   (declare (type present p) (type u32 image) (ignore p))
+  (nv-3d-flush)
   (when (> *nv-pending* 0)
     (present-nv-sync))
   (when (= image 0)
@@ -927,6 +930,7 @@ Blackwell, which runs neither's words."
 
 (defun present-flush (p)
   (declare (ignore p))
+  (nv-3d-flush)
   (when (> *nv-pending* 0)
     (present-nv-sync))
   nil)
