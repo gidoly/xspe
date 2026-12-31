@@ -417,7 +417,7 @@
     (mx-zpass-flush))
   (when (and (= *mx-vk-flushing-comp-wb* 0)
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
-    (mx-vk-flush-comp-wb-range present:*present* gva bytes 16))
+    (mx-vk-flush-comp-wb-range present:*present* gva bytes 12))
   (present:present-paged-get-wmem gva bytes gmmu-translate mx-unmapped 39 gmmu-translate-run))
 
 ;; the block linear layout's detile shader: (x y z) and the layout's words WB H BH BD
@@ -492,9 +492,9 @@
   "an engine's or CPU flush's write: invalidate textures, staged buffers, constant blocks, and any cached render target over [GVA, GVA + BYTES)"
   (declare (type (unsigned-byte 64) gva bytes))
   (mx-sem-shadow-invalidate-range gva bytes)
-  (when (and (= *mx-vk-flushing-comp-wb* 0) present:*present*)
-    (mx-wrote-reconcile-comp-wb gva bytes
-      (mx-vk-flush-comp-wb-range present:*present* gva bytes 13)))
+  (when (and (= *mx-vk-flushing-comp-wb* 0)
+             present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
+    (mx-vk-flush-comp-wb-range present:*present* gva bytes 13))
   (when (/= (mx-tic-tsc-pool-overlaps-p gva bytes) 0)
     (mx-tex-units-forget 0))
   (present:texcache-wrote gva bytes)
@@ -516,6 +516,14 @@
     (mx-bump-rt-gen)
     (present:present-invalidate-targets present:*present* gva bytes present:present-tex-views-drop))
   nil)
+
+(defun mx-wrote-dense (gva bytes)
+  "Dense contiguous overwrite of every byte in [GVA, GVA + BYTES): prune covered CWB windows before invalidation."
+  (declare (type (unsigned-byte 64) gva bytes))
+  (when (and (= *mx-vk-flushing-comp-wb* 0) present:*present*)
+    (mx-wrote-reconcile-comp-wb gva bytes
+      (mx-vk-flush-comp-wb-range present:*present* gva bytes 13)))
+  (mx-wrote gva bytes))
 
 (defun mx-invalidate-shader-cache ()
   (mx-bump-prog-gen)

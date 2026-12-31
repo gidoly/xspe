@@ -309,7 +309,7 @@
             (return-from mx-sem-shadow-met-p t))
           (return-from mx-sem-shadow-met-p nil))))))
 
-(declaim (notinline mx-wrote mx-before-cb-write mx-before-sem-write mx-cpu-mem-will-write mx-cpu-mem-wrote mx-before-read mx-try-gpu-blit mx-try-gpu-vic mx-try-gpu-vic-multi mx-vic-slot-reset mx-vic-slot-add mx-nvdec-publish mx-nvdec-invalidate-ch mx-flush-targets mx-flush-all-targets mx-gpuown-mbox-drain mx-vk-const-word mx-invalidate-shader-cache mx-try-gpu-semaphore))
+(declaim (notinline mx-wrote mx-wrote-dense mx-before-cb-write mx-before-sem-write mx-cpu-mem-will-write mx-cpu-mem-wrote mx-before-read mx-try-gpu-blit mx-try-gpu-vic mx-try-gpu-vic-multi mx-vic-slot-reset mx-vic-slot-add mx-nvdec-publish mx-nvdec-invalidate-ch mx-flush-targets mx-flush-all-targets mx-gpuown-mbox-drain mx-vk-const-word mx-invalidate-shader-cache mx-try-gpu-semaphore))
 (declaim (type (unsigned-byte 64) *mx-sem-gpu-writes*))
 (defparameter *mx-sem-gpu-writes* 0)
 
@@ -324,6 +324,12 @@
   (declare (type (unsigned-byte 64) gva bytes))
   (mx-sem-shadow-invalidate-range gva bytes)
   nil)
+
+(defun mx-wrote-dense (gva bytes)
+  "BYTES bytes from GPU address GVA were densely and contiguously overwritten by an engine.
+   Default falls back to mx-wrote; presenters override to prune covered CWB windows before invalidation."
+  (declare (type (unsigned-byte 64) gva bytes))
+  (mx-wrote gva bytes))
 
 (defun mx-before-cb-write (gva bytes)
   "BYTES bytes from GPU address GVA are about to be written by LOAD_CONSTANT_BUFFER / mx-3d-cb-burst.

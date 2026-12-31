@@ -87,20 +87,28 @@
   nil)
 
 (defun mx-i2m-flush (ch)
-  "Issue one mx-wrote for channel CH's pending upload range, if any, and clear it."
+  "Issue one mx-wrote-dense (when contiguous linear) or mx-wrote (when 2D pitch/BL hull) for channel CH's pending upload range."
   (declare (type (unsigned-byte 32) ch))
   (when (/= (aref *mx-i2m-wact* ch) 0)
     (let* ((lo (aref *mx-i2m-wlo* ch))
            (hi (aref *mx-i2m-whi* ch))
-           (span (if (> hi lo) (- hi lo) 1)))
-      (declare (type (unsigned-byte 64) lo hi span))
+           (span (if (> hi lo) (- hi lo) 1))
+           (len (aref *mx-i2m-len* ch))
+           (size (aref *mx-i2m-size* ch))
+           (pitch (aref *mx-i2m-pitch* ch))
+           (dense (and (= (aref *mx-i2m-linear* ch) 1)
+                       (> len 0)
+                       (or (<= size len) (= pitch len)))))
+      (declare (type (unsigned-byte 64) lo hi span) (type (unsigned-byte 32) len size pitch))
       (setf (aref *mx-i2m-wact* ch) 0
             (aref *mx-i2m-wlo* ch) 0
             (aref *mx-i2m-whi* ch) 0)
       (when (> *mx-i2m-pending* 0)
         (setq *mx-i2m-pending* (- *mx-i2m-pending* 1)))
       (mx-bump-cb-mem-gen)
-      (mx-wrote lo span)))
+      (if dense
+          (mx-wrote-dense lo span)
+          (mx-wrote lo span))))
   nil)
 
 (defun mx-i2m-flush-all ()

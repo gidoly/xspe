@@ -143,7 +143,55 @@
           (csu-check "mx-wrote-mixed-caller-13" (= *csu-last-caller* 13))
           (csu-check "mx-wrote-mixed-rel-after-flush" (= *csu-rel-calls* 1))
           (csu-check "mx-wrote-mixed-order" (equal (nreverse *csu-events*) '(:flush-partial :rel-pruned)))
-          (present:gfx-win-wb-reset))
+          (present:gfx-win-wb-reset)
+          ;; 3C: mx-i2m-flush dispatch: 1D contiguous linear calls mx-wrote-dense (prunes CWB),
+          ;;     while 2D pitch hull (pitch > len, lines > 1) calls mx-wrote (does NOT prune CWB in gap).
+          (let ((orig-wrote (symbol-function 'mx-wrote))
+                (orig-dense (symbol-function 'mx-wrote-dense)))
+            (unwind-protect
+                (progn
+                  (setf (symbol-function 'mx-wrote)
+                        (lambda (gva bytes)
+                          (declare (ignore gva bytes))
+                          (push :mx-wrote *csu-events*)
+                          nil))
+                  (setf (symbol-function 'mx-wrote-dense)
+                        (lambda (gva bytes)
+                          (push :mx-wrote-dense *csu-events*)
+                          (mx-wrote-reconcile-comp-wb gva bytes
+                            (push :dense-flush *csu-events*))
+                          nil))
+                  ;; 1D contiguous linear I2M: len=64, size=64, pitch=64, linear=1 -> mx-wrote-dense prunes window.
+                  (present:gfx-win-wb-reset)
+                  (present:gfx-win-wb-record #x400000 64 0)
+                  (setq *csu-events* nil *mx-i2m-pending* 1)
+                  (setf (aref *mx-i2m-linear* 0) 1
+                        (aref *mx-i2m-len* 0) 64
+                        (aref *mx-i2m-size* 0) 64
+                        (aref *mx-i2m-pitch* 0) 64
+                        (aref *mx-i2m-wlo* 0) #x400000
+                        (aref *mx-i2m-whi* 0) #x400040
+                        (aref *mx-i2m-wact* 0) 1)
+                  (mx-i2m-flush 0)
+                  (csu-check "i2m-1d-dense-pruned" (= (present:gfx-win-wb-count) 0))
+                  (csu-check "i2m-1d-dense-order" (equal (nreverse *csu-events*) '(:mx-wrote-dense :rel-pruned)))
+                  ;; 2D pitch I2M hull: len=16, lines=2 (size=32), pitch=64, linear=1 -> calls mx-wrote, window in gap NOT pruned!
+                  (present:gfx-win-wb-reset)
+                  (present:gfx-win-wb-record #x400010 32 0)
+                  (setq *csu-events* nil *mx-i2m-pending* 1)
+                  (setf (aref *mx-i2m-linear* 0) 1
+                        (aref *mx-i2m-len* 0) 16
+                        (aref *mx-i2m-size* 0) 32
+                        (aref *mx-i2m-pitch* 0) 64
+                        (aref *mx-i2m-wlo* 0) #x400000
+                        (aref *mx-i2m-whi* 0) #x400050
+                        (aref *mx-i2m-wact* 0) 1)
+                  (mx-i2m-flush 0)
+                  (csu-check "i2m-2d-pitch-preserved" (= (present:gfx-win-wb-count) 1))
+                  (csu-check "i2m-2d-pitch-calls-mx-wrote" (equal (nreverse *csu-events*) '(:mx-wrote)))
+                  (present:gfx-win-wb-reset))
+              (setf (symbol-function 'mx-wrote) orig-wrote
+                    (symbol-function 'mx-wrote-dense) orig-dense))))
       (setf (symbol-function 'mx-gpuown-cwb-release-pruned-range) orig-rel-pruned)))
 
   ;; 4. Async semaphore release ordering: zpass-flush + i2m-flush-all BEFORE mx-try-gpu-semaphore,
@@ -219,7 +267,16 @@
           (setq *csu-events* nil *csu-try-ret* 0 *csu-w32-hits* 0)
           (mx-i2m-release-sem 0)
           (csu-check "i2m-rel-fb-order" (equal (nreverse *csu-events*) '(:zpass :i2m :try-sem :flush-targets :before-sem-write)))
-          (csu-check "i2m-rel-fb-w32" (= *csu-w32-hits* 1)))
+          (csu-check "i2m-rel-fb-w32" (= *csu-w32-hits* 1))
+          ;; 4H: mx-sem-exec RELEASE (GA10F path: GPU hit -> no flush-targets; fallback -> flush-targets + CPU write)
+          (setq *csu-events* nil *csu-try-ret* 1 *csu-w32-hits* 0)
+          (mx-sem-exec 0 0 #x400000 55 0 0 1 0 0 nil 0 t 0 0)
+          (csu-check "sem-exec-gpu-order" (equal (nreverse *csu-events*) '(:zpass :i2m :try-sem)))
+          (csu-check "sem-exec-gpu-no-w32" (= *csu-w32-hits* 0))
+          (setq *csu-events* nil *csu-try-ret* 0 *csu-w32-hits* 0)
+          (mx-sem-exec 0 0 #x400000 55 0 0 1 0 0 nil 0 t 0 0)
+          (csu-check "sem-exec-fb-order" (equal (nreverse *csu-events*) '(:zpass :i2m :try-sem :flush-targets :before-sem-write)))
+          (csu-check "sem-exec-fb-w32" (= *csu-w32-hits* 1)))
       (setf (symbol-function 'mx-zpass-flush) orig-zpass
             (symbol-function 'mx-i2m-flush-all) orig-i2m
             (symbol-function 'mx-try-gpu-semaphore) orig-try
