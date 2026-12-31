@@ -42,7 +42,7 @@ fsqrt: cases 826, differ 0
 fsqrt at squares, midpoints' squares, subnormals' leading bits and the significand's ends: cases 1410, differ 0
 frsq: cases 826, differ 0
 fsqrt expanded in a graph (live nodes 74, fsqrt or frsq 0), by grvrun: lanes 1416, differ 0
-frsq expanded in a graph (live nodes 167, fsqrt or frsq 0), by grvrun: lanes 1416, differ 0
+frsq expanded in a graph (live nodes 168, fsqrt or frsq 0), by grvrun: lanes 1416, differ 0
 funpack-unorm8: cases 826, differ 0
 fpack-unorm8: cases 826, differ 0
 fdiv of every 64th 16-bit integer by 65535 and 32767: differ 0

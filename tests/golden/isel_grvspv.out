@@ -5,4 +5,4 @@ gamma: 435 words, hash 02662C99, float 0, approximate nodes 0, result words 4, 0
 theta: 531 words, hash 54B0B796, float 0, approximate nodes 0, result words 4, 0 of them reached by an f32 subnormal
 mem: 414 words, hash DD638377, float 0, approximate nodes 0, result words 8, 0 of them reached by an f32 subnormal
 atomic: 461 words, hash 7E9EE413, float 0, approximate nodes 0, result words 8, 0 of them reached by an f32 subnormal
-float: 5131 words, hash 91379865, float 1, approximate nodes 0, result words 32, 339 of them reached by an f32 subnormal
+float: 5149 words, hash A21401D0, float 1, approximate nodes 0, result words 32, 339 of them reached by an f32 subnormal
