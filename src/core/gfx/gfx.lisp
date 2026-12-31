@@ -618,7 +618,7 @@
     (frequency u32) (modulo u1))
   ;; shared per-gfx vertex-format / vertex-buffer validity stamp (used by both VK pdraw and DX12)
   (vertex-stamp (:binding t)
-    (vfmt-gen u32 1) (vb-gen u32 1)
+    (vfmt-gen u32 0) (vb-gen u32 1)
     (valid-vfmt-gen u32 0) (valid-vb-gen u32 0)
     (vfmt-ok u8 0) (check-ok u8 0)
     (vb-mask u32 0)
@@ -732,6 +732,38 @@
     (flip-h u1) (flip-v u1))
   (copy-buffer (:event t)                               ; GPU-to-GPU linear buffer copy
     (serial u32) (dst u64) (dst-offset u64) (src u64) (src-offset u64) (bytes u64)))
+
+(declaim (type u32 *gfx-vfmt-gen-clock*))
+(defparameter *gfx-vfmt-gen-clock* 0)
+
+(defun gfx-bump-vfmt-gen (g)
+  "Assign G a globally unique non-zero vertex-format generation counter (wrapping u32, never 0)."
+  (declare (type gfx g))
+  (let ((next (wrap 32 (+ *gfx-vfmt-gen-clock* 1))))
+    (declare (type u32 next))
+    (when (= next 0) (setq next 1))
+    (setq *gfx-vfmt-gen-clock* next)
+    (setf (gfx-vertex-stamp-vfmt-gen g) next))
+  nil)
+
+(defun gfx-bump-vb-gen (g)
+  "Increment G's vertex-buffer generation counter (wrapping u32, never 0)."
+  (declare (type gfx g))
+  (let ((next (wrap 32 (+ (gfx-vertex-stamp-vb-gen g) 1))))
+    (declare (type u32 next))
+    (setf (gfx-vertex-stamp-vb-gen g) (if (= next 0) 1 next)))
+  nil)
+
+(defun gfx-vfmt-invalidate (g)
+  "Invalidate G's cached vertex-format and vertex-buffer validity stamps."
+  (declare (type gfx g))
+  (gfx-bump-vfmt-gen g)
+  (gfx-bump-vb-gen g)
+  (setf (gfx-vertex-stamp-valid-vfmt-gen g) 0
+        (gfx-vertex-stamp-valid-vb-gen g) 0
+        (gfx-vertex-stamp-vfmt-ok g) 0
+        (gfx-vertex-stamp-check-ok g) 0)
+  nil)
 
 ;;; ---- for matchers ----------------------------------------------------------------------------------
 
@@ -1184,33 +1216,6 @@
   (let ((mask (wrap 64 (- align 1))))
     (declare (type u64 mask))
     (* (wrap 64 (logand (+ row-bytes mask) (lognot mask))) rows)))
-
-(defun gfx-bump-vfmt-gen (g)
-  "Increment G's vertex-format generation counter (wrapping u32, never 0)."
-  (declare (type gfx g))
-  (let ((next (wrap 32 (+ (gfx-vertex-stamp-vfmt-gen g) 1))))
-    (declare (type u32 next))
-    (setf (gfx-vertex-stamp-vfmt-gen g) (if (= next 0) 1 next)))
-  nil)
-
-(defun gfx-bump-vb-gen (g)
-  "Increment G's vertex-buffer generation counter (wrapping u32, never 0)."
-  (declare (type gfx g))
-  (let ((next (wrap 32 (+ (gfx-vertex-stamp-vb-gen g) 1))))
-    (declare (type u32 next))
-    (setf (gfx-vertex-stamp-vb-gen g) (if (= next 0) 1 next)))
-  nil)
-
-(defun gfx-vfmt-invalidate (g)
-  "Invalidate G's cached vertex-format and vertex-buffer validity stamps."
-  (declare (type gfx g))
-  (gfx-bump-vfmt-gen g)
-  (gfx-bump-vb-gen g)
-  (setf (gfx-vertex-stamp-valid-vfmt-gen g) 0
-        (gfx-vertex-stamp-valid-vb-gen g) 0
-        (gfx-vertex-stamp-vfmt-ok g) 0
-        (gfx-vertex-stamp-check-ok g) 0)
-  nil)
 
 (defun gfx-vertex-buffer-bytes (gfx b max-v &optional (cap #x100000))
   "Guest byte span to stage for vertex binding B of GFX, clamped by buffer size and CAP."

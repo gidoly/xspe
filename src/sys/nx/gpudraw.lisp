@@ -1545,7 +1545,9 @@
                                    (present:present-rt-tmemo-store handle mtag mframe
                                      (aref (present::vkc-views vkc) u)
                                      (aref (present::vkc-samplers vkc) u)
-                                     image)))))
+                                     image)
+                                   (when (/= chk-img image)
+                                     (present:present-tmemo-bloom-mark chk-img))))))
                          0)
                        7)))))))))
 

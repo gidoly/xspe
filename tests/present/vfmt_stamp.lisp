@@ -20,7 +20,7 @@
   ;; 1. Initial stamp values and no-op write stability
   (let ((fg0 (gfx-ref g vertex-stamp vfmt-gen))
         (bg0 (gfx-ref g vertex-stamp vb-gen)))
-    (vs-check "init-vfmt-gen" fg0 1)
+    (vs-check "init-vfmt-gen" fg0 0)
     (vs-check "init-vb-gen" bg0 1)
     ;; Writing same value must NOT bump gen
     (setf (gfx-ref g vertex-attribute 0 enable) 0)
@@ -98,6 +98,22 @@
   ;; vsize=160, offset=0, abytes=16 (test-pdraw-vtx-f32x4), stride=16 -> floor((160-16)/16) = 9
   (vs-check "check-verts-min-vroom" (gfx-ref g vertex-stamp min-vert-room) 9)
 
+  ;; 5b. present-stage-vertices across two identical draws preserves vb-gen (no spurious 0 write)
+  (setf (aref *gfx-so-va* 0) #x10000
+        (aref *gfx-so-size* 0) 256
+        (aref *gfx-so-hi* 0) 256
+        (aref *gfx-so-host-buf* 0) #xBEEF
+        (aref *gfx-so-stride* 0) 16
+        (aref *gfx-so-valid* 0) 1
+        (aref *gfx-so-dirty* 0) 1
+        (gfx-ref g vertex-buffer 0 address) #x10000
+        (gfx-ref g vertex-buffer 0 size) 256)
+  (present-stage-vertices p g 1)
+  (let ((bg-after-first (gfx-ref g vertex-stamp vb-gen)))
+    (present-stage-vertices p g 1)
+    (vs-check "stage-verts-stable-vb-gen" (= (gfx-ref g vertex-stamp vb-gen) bg-after-first) t))
+  (setf (aref *gfx-so-valid* 0) 0 (aref *gfx-so-dirty* 0) 0)
+
   ;; Explicit invalidation clears both stamps
   (gfx-vfmt-invalidate g)
   (vs-check "invalidate-clears-vfmt-ok" (gfx-ref g vertex-stamp vfmt-ok) 0)
@@ -148,6 +164,14 @@
   (declare (ignore v s img))
   (vs-check "tmemo-miss-after-42" hit 0))
 (vs-check "tmemo-bloom-cleared" (present-tmemo-img-aliased-p 42) 0)
+;; RT crop/alias bloom mark: crop image 42 aliasing RT image 99
+(present-rt-tmemo-store #x300 #x400 1 #xCCC #xDDD 42)
+(present-tmemo-bloom-mark 99)
+(vs-check "tmemo-rt-alias-99" (present-tmemo-img-aliased-p 99) 1)
+(vs-check "tmemo-invalidate-rt-alias-99" (present-tmemo-invalidate-if-aliased 99) 1)
+(multiple-value-bind (hit v s img) (present-rt-tmemo-lookup #x300 #x400 1)
+  (declare (ignore v s img))
+  (vs-check "tmemo-rt-miss-after-99" hit 0))
 
 (when (> *vs-fail* 0)
   (error "present_vfmt_stamp: ~D check(s) failed" *vs-fail*))

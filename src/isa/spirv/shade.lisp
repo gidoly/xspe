@@ -1071,7 +1071,7 @@
          (ptr (spv-op m OpTypePointer :new 'UniformConstant image))
          (var (spv-op-in m :types OpVariable ptr :new 'UniformConstant)))
     (spv-op m OpCapability 'InputAttachment)
-    (spv-op m OpDecorate var 'DescriptorSet 0)
+    (spv-op m OpDecorate var 'DescriptorSet 3)
     (spv-op m OpDecorate var 'Binding 32)
     (spv-op m OpDecorate var 'InputAttachmentIndex 0)
     (setf (sif-reads-color (sps-iface sh)) 1)

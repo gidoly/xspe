@@ -77,9 +77,10 @@
 (defparameter *present-vk-uav-snap-epoch* 0)
 
 (defun present-vkcache-invalidate-binds ()
-  "clear cached set-0 descriptor binding state so the next PRESENT-VKCACHE-BIND emits unconditionally"
+  "clear cached set-0 and set-3 descriptor binding state so the next bind emits unconditionally"
   (let ((c *present-vkcache*))
     (setf (vkc-bound-cb c) 0 (vkc-bound-mask c) 0))
+  (setq *present-frag-sto-bound-cb* 0 *present-frag-sto-bound-mask* 0)
   nil)
 
 (defun vkc-view-bucket (image key)

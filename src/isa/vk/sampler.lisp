@@ -177,24 +177,22 @@
 (declaim (type u32 *vk-texture-bindings*))
 (defparameter *vk-texture-bindings* 32)
 
-(defun vk-texture-writes (a mask views samplers layouts color-view &optional (sto-mask 0) sto-views)
-  "-> the VkWriteDescriptorSet (in A) of the combined image samplers of the
+(defun vk-texture-writes (a mask views samplers layouts color-view)
+  "-> the VkWriteDescriptorSet (in A) of set 0's combined image samplers of the
    bindings in MASK (bit b: binding b): VIEWS, SAMPLERS and image LAYOUTS
-   (VkImageLayout) per binding; with COLOR-VIEW not 0, binding 32, the
-   input attachment of the colour attachment read in place; and with STO-MASK
-   not 0, storage images at bindings 33..40 from STO-VIEWS. Their set left to
-   who writes them; 0 when there is none or A is full"
-  (declare (type vk-arena a) (type u32 mask sto-mask) (type (unsigned-byte 64) color-view)
+   (VkImageLayout) per binding; COLOR-VIEW is kept for caller compatibility (input
+   attachments live in set 3 via VK-FRAG-STO-WRITES). 0 when there is none or A is full"
+  (declare (type vk-arena a) (type u32 mask) (type (unsigned-byte 64) color-view)
            (type (simple-array (unsigned-byte 64) (32)) views samplers)
-           (type (simple-array (unsigned-byte 32) (32)) layouts))
+           (type (simple-array (unsigned-byte 32) (32)) layouts)
+           (ignore color-view))
   (when (and (< *vk-texture-bindings* 32) (/= (ash mask (- *vk-texture-bindings*)) 0))
     (return-from vk-texture-writes 0))
-  (let* ((sm (logand sto-mask #xFF))
-         (n (+ (logcount mask) (if (= color-view 0) 0 1) (logcount sm)))
+  (let* ((n (logcount mask))
          (writes (vk-alloc a VkWriteDescriptorSet n))
          (infos (vk-alloc a VkDescriptorImageInfo n))
          (k 0))
-    (declare (type u32 sm n k))
+    (declare (type u32 n k))
     (when (or (= n 0) (= (vka-overflow a) 1))
       (return-from vk-texture-writes 0))
     (dotimes (b 32)
@@ -207,6 +205,21 @@
                   :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                   :p-image-info info)
           (setq k (+ k 1)))))
+    writes))
+
+(defun vk-frag-sto-writes (a sto-mask sto-views &optional (color-view 0))
+  "VkWriteDescriptorSet array in arena A for set 3: optional COLOR-VIEW (binding 32, input attachment)
+   and fragment storage images (bindings 33..40) -> address, or 0."
+  (declare (type vk-arena a) (type u32 sto-mask) (type (simple-array (unsigned-byte 64) (8)) sto-views)
+           (type (unsigned-byte 64) color-view))
+  (let* ((sm (logand sto-mask #xFF))
+         (n (+ (logcount sm) (if (= color-view 0) 0 1)))
+         (infos (vk-alloc a VkDescriptorImageInfo n))
+         (writes (vk-alloc a VkWriteDescriptorSet n))
+         (k 0))
+    (declare (type u32 sm n k) (type (unsigned-byte 64) infos writes))
+    (when (or (= n 0) (= (vka-overflow a) 1))
+      (return-from vk-frag-sto-writes 0))
     (unless (= color-view 0)
       (let ((info (vk-elt VkDescriptorImageInfo infos k)))
         (vk-set a VkDescriptorImageInfo info :sampler 0 :image-view color-view
@@ -215,31 +228,6 @@
                 :dst-binding 32 :descriptor-count 1
                 :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT) :p-image-info info)
         (setq k (+ k 1))))
-    (when (and (/= sm 0) sto-views)
-      (let ((sv sto-views))
-        (declare (type (simple-array (unsigned-byte 64) (8)) sv))
-        (dotimes (s 8)
-          (when (logbitp s sm)
-            (let ((info (vk-elt VkDescriptorImageInfo infos k)))
-              (vk-set a VkDescriptorImageInfo info :sampler 0 :image-view (aref sv s)
-                      :image-layout (vk-value VK_IMAGE_LAYOUT_GENERAL))
-              (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
-                      :dst-binding (+ 33 s) :descriptor-count 1
-                      :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) :p-image-info info)
-              (setq k (+ k 1)))))))
-    writes))
-
-(defun vk-frag-sto-writes (a sto-mask sto-views)
-  "VkWriteDescriptorSet array in arena A for fragment storage images (set 3, bindings 33..40) -> address, or 0."
-  (declare (type vk-arena a) (type u32 sto-mask) (type (simple-array (unsigned-byte 64) (8)) sto-views))
-  (let* ((sm (logand sto-mask #xFF))
-         (n (logcount sm))
-         (infos (vk-alloc a VkDescriptorImageInfo n))
-         (writes (vk-alloc a VkWriteDescriptorSet n))
-         (k 0))
-    (declare (type u32 sm n k) (type (unsigned-byte 64) infos writes))
-    (when (or (= n 0) (= (vka-overflow a) 1))
-      (return-from vk-frag-sto-writes 0))
     (dotimes (s 8)
       (when (logbitp s sm)
         (let ((info (vk-elt VkDescriptorImageInfo infos k)))

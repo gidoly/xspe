@@ -94,7 +94,7 @@
     #:texcache-needs-recheck-p #:texcache-note-clean #:texcache-reset-clean
     #:texcache-signal #:texcache-look-gen #:texcache-look-epoch #:texcache-submit-epoch
     #:present-tmemo-invalidate #:present-tmemo-lookup #:present-tmemo-store
-    #:present-tmemo-img-aliased-p #:present-tmemo-invalidate-if-aliased
+    #:present-tmemo-bloom-mark #:present-tmemo-img-aliased-p #:present-tmemo-invalidate-if-aliased
     #:present-rt-tmemo-invalidate #:present-rt-tmemo-lookup #:present-rt-tmemo-store
     #:rtcache-full-color-clear-p #:rtcache-full-depth-clear-p #:rtcache-evict-covered
     #:rtc-use #:rtc-use-stamp #:rtc-evicted #:rtc-evicted-dirty

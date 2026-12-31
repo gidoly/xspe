@@ -240,6 +240,55 @@
     (present-texture-fragment-shader m alpha-test compare)
     (present-emit-spv-module a device m)))
 
+(defun present-spv-rebind-input-attachment (words n)
+  "Rewrite OpDecorate <var> DescriptorSet 0 -> 3 for any InputAttachment variable in WORDS[0..N-1]."
+  (declare (type (simple-array (unsigned-byte 32) (#.(isa.spirv::spv-total-words))) words)
+           (type u32 n))
+  (when (< n 5) (return-from present-spv-rebind-input-attachment nil))
+  (let ((has-cap 0) (ia-vid 0) (idx 5)
+        (op-cap (isa.spirv::spv-opcode OpCapability))
+        (op-dec (isa.spirv::spv-opcode OpDecorate))
+        (cap-ia (isa.spirv::spv-enum Capability InputAttachment))
+        (d-set (isa.spirv::spv-enum Decoration DescriptorSet))
+        (d-iai (isa.spirv::spv-enum Decoration InputAttachmentIndex)))
+    (declare (type u32 has-cap ia-vid idx op-cap op-dec cap-ia d-set d-iai))
+    ;; Fast exit: scan OpCapability instructions at the top of the module (always precede everything else)
+    (loop while (< idx n) do
+      (let* ((w0 (aref words idx)) (wc (ash w0 -16)) (op (logand w0 #xFFFF)))
+        (declare (type u32 w0 wc op))
+        (when (or (= wc 0) (> (+ idx wc) n) (/= op op-cap)) (return))
+        (when (and (= wc 2) (= (aref words (+ idx 1)) cap-ia))
+          (setq has-cap 1))
+        (setq idx (+ idx wc))))
+    (when (= has-cap 0) (return-from present-spv-rebind-input-attachment nil))
+    ;; Locate the variable decorated with InputAttachmentIndex
+    (let ((scan idx))
+      (declare (type u32 scan))
+      (loop while (< scan n) do
+        (let* ((w0 (aref words scan)) (wc (ash w0 -16)) (op (logand w0 #xFFFF)))
+          (declare (type u32 w0 wc op))
+          (when (or (= wc 0) (> (+ scan wc) n)) (return))
+          (when (and (= op op-dec) (= wc 4) (= (aref words (+ scan 2)) d-iai))
+            (setq ia-vid (aref words (+ scan 1)))
+            (return))
+          (setq scan (+ scan wc)))))
+    (when (= ia-vid 0) (return-from present-spv-rebind-input-attachment nil))
+    ;; Rewrite OpDecorate ia-vid DescriptorSet 0 -> 3
+    (let ((scan idx))
+      (declare (type u32 scan))
+      (loop while (< scan n) do
+        (let* ((w0 (aref words scan)) (wc (ash w0 -16)) (op (logand w0 #xFFFF)))
+          (declare (type u32 w0 wc op))
+          (when (or (= wc 0) (> (+ scan wc) n)) (return))
+          (when (and (= op op-dec) (= wc 4)
+                     (= (aref words (+ scan 1)) ia-vid)
+                     (= (aref words (+ scan 2)) d-set)
+                     (= (aref words (+ scan 3)) 0))
+            (setf (aref words (+ scan 3)) 3)
+            (return))
+          (setq scan (+ scan wc))))))
+  nil)
+
 (defun present-vk-module (device words n)
   "create a VkShaderModule on DEVICE from the first N SPIR-V words of WORDS using *PRESENT-ARENA* -> handle, 0 on failure"
   (declare (type u64 device)
@@ -252,6 +301,7 @@
           (if (= (vka-overflow a) 1)
               (progn (vka-reset a) 0)
               (progn
+                (present-spv-rebind-input-attachment words n)
                 (dotimes (i n) (vk-set a "uint32_t" (vk-elt "uint32_t" code i) (aref words i)))
                 (let ((h (vk-emit-shader-module a device code (* 4 n))))
                   (vka-reset a)

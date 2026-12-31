@@ -127,7 +127,7 @@
     #:pbc1-patch-bytes #:pbc1-saved-bytes #:pbc1-promotes #:pbc1-evicts #:pbc1-invalidated
     #:present-vrepack-lookup #:present-vrepack-store
     #:present-tmemo-invalidate #:present-tmemo-lookup #:present-tmemo-store
-    #:present-tmemo-img-aliased-p #:present-tmemo-invalidate-if-aliased
+    #:present-tmemo-bloom-mark #:present-tmemo-img-aliased-p #:present-tmemo-invalidate-if-aliased
     #:present-rt-tmemo-invalidate #:present-rt-tmemo-lookup #:present-rt-tmemo-store
     #:present-tkind-lookup #:present-tkind-store
     #:*present-cbufcache* #:pcb-valid #:pcb-hits #:pcb-misses #:pcb-dedups #:pcb-invalidated

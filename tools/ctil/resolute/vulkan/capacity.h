@@ -36,7 +36,7 @@ static int vkp_capacity_for(struct vkp_capacity *c, uint64_t host, uint64_t loca
 	uint64_t visible = vkp_less(host, local);
 	uint64_t alignment = copy_align > atom ? copy_align : atom;
 	uint32_t slots = (uint32_t)vkp_less(allocations / 2, VKP_IMAGE_SLOTS);
-	if (bound_sets < 3 || !sampled || !samplers || !storage || !slots || !alignment ||
+	if (bound_sets < 4 || !sampled || !samplers || !storage || !slots || !alignment ||
 	    alignment > UINT32_MAX || !storage_align)
 		return -1;
 	c->alignment = alignment < 4 ? 4 : (uint32_t)alignment;

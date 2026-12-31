@@ -794,7 +794,7 @@
                  (var (isa.spirv::spv-op-in m :types isa.spirv::OpVariable ptr :new 'isa.spirv::UniformConstant)))
             (declare (type u32 img ptr var))
             (isa.spirv:spv-op m isa.spirv::OpCapability 'isa.spirv::InputAttachment)
-            (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::DescriptorSet 0)
+            (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::DescriptorSet 3)
             (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::Binding 32)
             (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::InputAttachmentIndex 0)
             (setq *gs-color-in-img* img *gs-color-in-var* var)

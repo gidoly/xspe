@@ -56,8 +56,8 @@
 
 (defun dx12-stream-ensure-binding (slot g)
   (declare (type u32 slot) (type core:gfx g))
-  (when (>= (+ slot 1) (core:gfx-vertex-binding-count g))
-    (setf (core:gfx-vertex-binding-count g) (+ slot 1)))
+  (when (>= (+ slot 1) (core:gfx-ref g vertex-binding count))
+    (setf (core:gfx-ref g vertex-binding count) (+ slot 1)))
   0)
 
 (defun dx12-stream-create-pipeline (desc &optional (s *dx12-stream*))
@@ -105,7 +105,7 @@
                 (core:gfx-ref g blend c dst-alpha) (core:gfx-code blend-factor zero)
                 (core:gfx-ref g blend c alpha-op) (core:gfx-code blend-op add)
                 (core:gfx-ref g blend c write-bits) #xFFFFFFFF)))
-      (setf (core:gfx-vertex-binding-count g) 0)
+      (setf (core:gfx-ref g vertex-binding count) 0)
       (dotimes (i 16)
         (setf (core:gfx-ref g vertex-attribute i enable) 0 (core:gfx-ref g vertex-attribute i binding) 0
               (core:gfx-ref g vertex-attribute i format) 0 (core:gfx-ref g vertex-attribute i offset) 0

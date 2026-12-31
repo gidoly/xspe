@@ -284,38 +284,43 @@
 
 (defparameter *present-frag-sto-mask* 0)
 (defparameter *present-frag-sto-views* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
-(declaim (type u32 *present-frag-sto-mask*) (type (simple-array (unsigned-byte 64) (8)) *present-frag-sto-views*))
+(defparameter *present-frag-sto-bound-cb* 0)
+(defparameter *present-frag-sto-bound-mask* 0)
+(declaim (type u32 *present-frag-sto-mask* *present-frag-sto-bound-mask*)
+         (type u64 *present-frag-sto-bound-cb*)
+         (type (simple-array (unsigned-byte 64) (8)) *present-frag-sto-views*))
 
 (defun pair-bind-textures (c p mask &optional (color-view 0))
-  "set 0's descriptors for the draw (after the pipeline) from the bindings in MASK and optional COLOR-VIEW (binding 32),
-   plus set 3's optional fragment storage images (*PRESENT-FRAG-STO-MASK*, bindings 33..40) -> 1, or 0 when none could be made"
+  "set 0's sampler descriptors for the draw (MASK), plus set 3's optional COLOR-VIEW (binding 32, input attachment)
+   and optional fragment storage images (*PRESENT-FRAG-STO-MASK*, bindings 33..40) -> 1, or 0 when none could be made"
   (declare (type pair-cache c) (type present p) (type u32 mask) (type u64 color-view))
   (let ((m mask) (sm (logand *present-frag-sto-mask* #xFF)) (ok 1))
     (declare (type u32 m sm ok))
     (dotimes (u 32)
       (when (or (= (aref (pc-views c) u) 0) (= (aref (pc-samplers c) u) 0))
         (setq m (logand m (lognot (ash 1 u))))))
-    (unless (and (= m 0) (= color-view 0))
-      (let ((writes (vk-texture-writes *present-arena* m (pc-views c) (pc-samplers c) (pc-layouts c) color-view)))
+    (unless (= m 0)
+      (let ((writes (vk-texture-writes *present-arena* m (pc-views c) (pc-samplers c) (pc-layouts c) 0)))
         (declare (type u64 writes))
         (setq ok (if (= writes 0)
                      0
                      (prog1
                          (vk-emit-descriptors *present-arena* (pr-cb p) (pr-layout p) (pr-device p) (host-vkp-texture-pool)
-                                              (host-vkp-texture-set-layout)
-                                              (+ (logcount m) (if (= color-view 0) 0 1)) writes)
+                                              (host-vkp-texture-set-layout) (logcount m) writes)
                        (present-vkcache-invalidate-binds)))))
       (vka-reset *present-arena*))
-    (when (and (= ok 1) (/= sm 0))
-      (let ((sto-writes (vk-frag-sto-writes *present-arena* sm *present-frag-sto-views*)))
+    (when (and (= ok 1) (or (/= sm 0) (/= color-view 0)))
+      (let ((sto-writes (vk-frag-sto-writes *present-arena* sm *present-frag-sto-views* color-view)))
         (declare (type u64 sto-writes))
         (setq ok (if (= sto-writes 0)
                      0
                      (prog1
                          (vk-emit-descriptor-set *present-arena* (pr-cb p) (pr-layout p) (pr-device p)
                                                  (host-vkp-frag-sto-pool) (host-vkp-frag-sto-set-layout)
-                                                 (logcount sm) sto-writes 3)
-                       (present-vkcache-invalidate-binds)))))
+                                                 (+ (logcount sm) (if (= color-view 0) 0 1)) sto-writes 3)
+                       (present-vkcache-invalidate-binds)
+                       (setq *present-frag-sto-bound-cb* (pr-cb p)
+                             *present-frag-sto-bound-mask* sm)))))
       (vka-reset *present-arena*))
     ok))
 

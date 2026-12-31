@@ -290,9 +290,12 @@
     (dotimes (b 16)
       (setf (aref *present-vb-staged-bytes* b) 0))
     (dotimes (b nb)
-      (let ((size (gfx-ref gfx vertex-buffer b size)) (address (gfx-ref gfx vertex-buffer b address)))
-        (declare (type u64 size address))
-        (setf (gfx-ref gfx vertex-buffer b buffer) 0 (gfx-ref gfx vertex-buffer b offset) 0)
+      (let ((size (gfx-ref gfx vertex-buffer b size))
+            (address (gfx-ref gfx vertex-buffer b address))
+            (new-buf 0)
+            (new-off 0)
+            (new-bytes 0))
+        (declare (type u64 size address new-buf new-off new-bytes))
         (when (and (logbitp b vb-mask) (/= size 0) (/= address 0))
           (let ((so (gfx-so-lookup-vb address (gfx-ref gfx vertex-binding b stride))))
             (declare (type u32 so))
@@ -300,10 +303,10 @@
                 (let* ((off (- address (aref *gfx-so-va* so)))
                        (rem (- (aref *gfx-so-size* so) off)))
                   (declare (type u64 off rem))
-                  (setf (gfx-ref gfx vertex-buffer b buffer) (aref *gfx-so-host-buf* so)
-                        (gfx-ref gfx vertex-buffer b offset) off
-                        (aref *present-vb-staged-bytes* b) (min #xFFFFFFFF (min size rem)))
-                  (setq n (+ n 1)))
+                  (setq new-buf (aref *gfx-so-host-buf* so)
+                        new-off off
+                        new-bytes (min #xFFFFFFFF (min size rem))
+                        n (+ n 1)))
                 (progn
                   (when (and (> size (min +present-vb-most+ vb-cap)) (= have-max-v 0))
                     (setq max-v (present-draw-max-vertex p gfx)
@@ -330,10 +333,13 @@
                                         (setq buf ph2 poff 0)))))))
                           (setq at (present-stage p address bytes 4))))
                     (unless (= at #xFFFFFFFF)
-                      (setf (gfx-ref gfx vertex-buffer b buffer) (if (= buf 0) (present-upload-buffer-of p at) buf)
-                            (gfx-ref gfx vertex-buffer b offset) (if (= buf 0) (present-upload-local p at) poff)
-                            (aref *present-vb-staged-bytes* b) bytes)
-                      (setq n (+ n 1))))))))))
+                      (setq new-buf (if (= buf 0) (present-upload-buffer-of p at) buf)
+                            new-off (if (= buf 0) (present-upload-local p at) poff)
+                            new-bytes bytes
+                            n (+ n 1))))))))
+        (setf (gfx-ref gfx vertex-buffer b buffer) new-buf
+              (gfx-ref gfx vertex-buffer b offset) new-off
+              (aref *present-vb-staged-bytes* b) new-bytes)))
     n))
 
 (defun present-stage-inputs (p gfx)

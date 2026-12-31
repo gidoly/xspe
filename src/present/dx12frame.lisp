@@ -1819,18 +1819,39 @@
 (defvar *dx12-vpad-src-addr* (make-array 16 :element-type 'u64 :initial-element 0))
 (defvar *dx12-vpad-src-sz* (make-array 16 :element-type 'u64 :initial-element 0))
 
+(declaim (type u32 *dx12-vfmt-cache-gen* *dx12-vfmt-cache-vb-mask* *dx12-vfmt-cache-attr-mask*)
+         (type u64 *dx12-vfmt-stamp-hits* *dx12-vfmt-stamp-misses*)
+         (type (simple-array u32 (16)) *dx12-vfmt-cache-dxf*))
+(defparameter *dx12-vfmt-cache-gen* 0)
+(defparameter *dx12-vfmt-cache-vb-mask* 0)
+(defparameter *dx12-vfmt-cache-attr-mask* 0)
+(defparameter *dx12-vfmt-stamp-hits* 0)
+(defparameter *dx12-vfmt-stamp-misses* 0)
+(defvar *dx12-vfmt-cache-dxf* (make-array 16 :element-type 'u32 :initial-element 0))
+
 (defun present-translate-vertex-formats (g)
   "Translate G's enabled vertex attribute formats from guest codes to DXGI_FORMAT -> bound VB mask, or #xFFFFFFFF on refusal.
    Attributes whose DXGI plan requires :repack (xfm = 1) or whose offset violates D3D12 IA format alignment are assigned
    a dedicated or unshared binding at offset 0 and recorded for staging.
    Bindings whose non-zero stride is not 4-byte aligned (D3D12 IA StrideInBytes rule) are recorded for stride padding."
   (declare (type gfx g))
-  (when (and (= (gfx-ref g vertex-stamp valid-vfmt-gen) (gfx-ref g vertex-stamp vfmt-gen))
-             (= (gfx-ref g vertex-stamp vfmt-ok) 1))
-    (setq *dx12-vrepack-count* 0 *dx12-vrepack-dst-mask* 0 *dx12-vpad-mask* 0)
-    (return-from present-translate-vertex-formats (gfx-ref g vertex-stamp vb-mask)))
-  (let ((vb-mask 0) (used-b 0) (share-b 0))
-    (declare (type u32 vb-mask used-b share-b))
+  (let ((fg (gfx-ref g vertex-stamp vfmt-gen)))
+    (declare (type u32 fg))
+    (when (and (/= fg 0) (= fg *dx12-vfmt-cache-gen*))
+      (setq *dx12-vrepack-count* 0 *dx12-vrepack-dst-mask* 0 *dx12-vpad-mask* 0
+            *dx12-vfmt-stamp-hits* (+ *dx12-vfmt-stamp-hits* 1))
+      (let ((am *dx12-vfmt-cache-attr-mask*))
+        (declare (type u32 am))
+        (loop while (/= am 0) do
+          (let* ((lsb (logand am (wrap 32 (- 0 am))))
+                 (i (- (integer-length lsb) 1)))
+            (declare (type u32 lsb i))
+            (setq am (logand am (- am 1)))
+            (setf (aref (gfx-vertex-attribute-format g) i) (aref *dx12-vfmt-cache-dxf* i)))))
+      (return-from present-translate-vertex-formats *dx12-vfmt-cache-vb-mask*))
+    (setq *dx12-vfmt-stamp-misses* (+ *dx12-vfmt-stamp-misses* 1))
+  (let ((vb-mask 0) (used-b 0) (share-b 0) (attr-mask 0))
+    (declare (type u32 vb-mask used-b share-b attr-mask))
     (setq *dx12-vrepack-count* 0 *dx12-vrepack-dst-mask* 0 *dx12-vpad-mask* 0)
     (dotimes (i 16)
       (when (/= (gfx-ref g vertex-attribute i enable) 0)
@@ -1856,6 +1877,8 @@
             (cond
               ((and (= xfm 0) (not misaligned))
                (setf (aref (gfx-vertex-attribute-format g) i) dxf
+                     (aref *dx12-vfmt-cache-dxf* i) dxf
+                     attr-mask (logior attr-mask (ash 1 i))
                      vb-mask (logior vb-mask (ash 1 slot))))
               ((or (= xfm 1) misaligned)
                (let* ((raw-hb (if (= xfm 1)
@@ -1909,11 +1932,11 @@
                     *dx12-vpad-mask* (logior *dx12-vpad-mask* (ash 1 b))
                     (gfx-ref g vertex-binding b stride) aligned)
               (setq vb-mask (logand vb-mask (lognot (ash 1 b)))))))))
-    (when (and (= *dx12-vrepack-count* 0) (= *dx12-vpad-mask* 0))
-      (setf (gfx-ref g vertex-stamp valid-vfmt-gen) (gfx-ref g vertex-stamp vfmt-gen)
-            (gfx-ref g vertex-stamp vfmt-ok) 1
-            (gfx-ref g vertex-stamp vb-mask) vb-mask))
-    vb-mask))
+    (when (and (/= fg 0) (= *dx12-vrepack-count* 0) (= *dx12-vpad-mask* 0))
+      (setq *dx12-vfmt-cache-gen* fg
+            *dx12-vfmt-cache-vb-mask* vb-mask
+            *dx12-vfmt-cache-attr-mask* attr-mask))
+    vb-mask)))
 
 (defun present-dx12-ensure-wb-coherent (p up0 addr bytes)
   "Ensure [ADDR, ADDR + BYTES) is coherent in guest RAM before reserving upload space -> 1 if current frame/upload

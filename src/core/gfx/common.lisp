@@ -2008,6 +2008,14 @@ or clock (bit 63 = 0) when HW-watched across signals."
   (present-rt-tmemo-invalidate)
   nil)
 
+(defun present-tmemo-bloom-mark (img)
+  "Mark host image IMG (e.g. an underlying render target aliased by a crop/snapshot) in *PRESENT-TMEMO* bloom filter."
+  (declare (type u32 img))
+  (when (/= img 0)
+    (let ((c *present-tmemo*))
+      (setf (ptm-img-bloom c) (logior (ptm-img-bloom c) (ash (the u64 1) (logand img 63))))))
+  nil)
+
 (defun present-tmemo-img-aliased-p (img)
   "1 when host image IMG may be present in *PRESENT-TMEMO* (64-bit bloom filter, zero false negatives), else 0."
   (declare (type u32 img))

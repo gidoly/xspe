@@ -1670,7 +1670,9 @@
                                   (present:present-rt-tmemo-store handle mtag mframe
                                     (aref (present::pu-unit-srvs pu) u)
                                     (aref (present::pu-unit-smps pu) u)
-                                    image))))))
+                                    image)
+                                  (when (/= chk-img image)
+                                    (present:present-tmemo-bloom-mark chk-img)))))))
                       rc))))))))))
 
 (defun present::present-before-flush-range (p address bytes)
