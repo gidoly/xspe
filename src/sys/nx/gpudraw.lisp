@@ -443,7 +443,7 @@
 (defun present::present-guest-bytes-hash (gva bytes)
   (declare (type (unsigned-byte 64) gva bytes))
   (if (mx-vk-valid-va-p gva)
-      (let ((h (isel:mxgfx-bytes-hash gva bytes)))
+      (let ((h (mx-bytes-hash gva (wrap 32 bytes))))
         (declare (type (unsigned-byte 64) h))
         (if (= h 0) 1 h))
       0))

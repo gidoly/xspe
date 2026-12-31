@@ -1,0 +1,9 @@
+ok small initial upload hashes once and records hash + watch
+ok small invalidation-hit hashes once and skips upload
+ok small invalidation-miss hashes once (cached th) and updates hash
+ok small recheck-miss hashes once (cached th) and updates hash
+ok 8 MiB initial upload skips hash and arms wmem-watch
+ok 8 MiB recheck queries wmem-watch and skips hash
+ok 8 MiB wmem-watch dirty re-uploads with zero hashes and re-arms watch
+ok 8 MiB external invalidation skips hash and upload
+[exit 0]

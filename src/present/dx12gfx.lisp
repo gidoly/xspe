@@ -985,16 +985,21 @@
                                             upload-d host-dxf dim-kind has-st hash-form prep-form on-refuse
                                             &optional (s 'present:*dx12gfx*) (job-gen 0) (layer-stride 0))
   "Look up/evict/recheck texcache entry, upload on miss via PREP-FORM + present-texture-upload -> (values img made)."
-  (let ((iv (gensym "I")) (sg (gensym "SG")) (sz (gensym "SZ")) (ls (gensym "LS"))
+  (let ((iv (gensym "I")) (sg (gensym "SG")) (sz (gensym "SZ")) (ls (gensym "LS")) (th (gensym "TH"))
         (dlo (gensym "DLO")) (dhi (gensym "DHI")) (full (gensym "FULL")) (ws (gensym "WS")))
     `(let* ((,sz ,size)
             (,ls ,layer-stride)
+            (,th 0)
             (,iv (present:texcache-find ,gva ,code ,w ,h ,d ,levels ,layout ,key ,pitch ,sz))
             (,sg (present:texcache-look-gen (core:wrap 32 (present:pr-frames ,p)) ,job-gen)))
-       (declare (type (unsigned-byte 32) ,iv) (type (unsigned-byte 64) ,sg ,sz ,ls))
+       (declare (type (unsigned-byte 32) ,iv) (type (unsigned-byte 64) ,sg ,sz ,ls ,th))
        (unless (= present:*texcache-evicted* 0)
          (present:present-dx12-image-free present:*texcache-evicted*))
-       (present:texcache-recheck-hash ,iv ,sz ,sg ,hash-form present:+texcache-recheck-max-bytes+
+       (present:texcache-recheck-hash ,iv ,sz ,sg
+         (if (<= ,sz (* 4 1024 1024))
+             (setq ,th ,hash-form)
+             (present:texcache-hash ,iv))
+         present:+texcache-recheck-max-bytes+
          (when (and (= (present:texcache-nonrt-hash ,iv) 0)
                     (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,levels 1))
                     (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
@@ -1003,17 +1008,20 @@
        (when (and (= present:*texcache-fresh* 1)
                   (/= (present:texcache-image ,iv) 0)
                   (>= (present:texcache-dirty-lo ,iv) (present:texcache-dirty-hi ,iv)))
-         (if (<= ,sz present:+texcache-recheck-max-bytes+)
-             (if (= ,hash-form (present:texcache-hash ,iv))
-                 (progn
-                   (present:texcache-uploaded ,iv)
-                   (present:texcache-note-clean ,iv ,sg)
-                   (when (and (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,levels 1))
-                              (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
-                     (present:texcache-seed-nonrt-hash ,iv ,gva ,host-dxf ,w ,h ,layers ,levels ,ls ,sz
-                                                       present:*gfx-rt-mip-offs* (present:gfx-rt-mip-offs-count)))
-                   (setq present:*texcache-fresh* 0))
-                 (present:texcache-mark-dirty ,iv 0 #xFFFFFFFFFFFFFFFF))
+         (if (<= ,sz (* 4 1024 1024))
+             (progn
+               (when (= ,th 0)
+                 (setq ,th ,hash-form))
+               (if (= ,th (present:texcache-hash ,iv))
+                   (progn
+                     (present:texcache-uploaded ,iv)
+                     (present:texcache-note-clean ,iv ,sg)
+                     (when (and (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,levels 1))
+                                (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
+                       (present:texcache-seed-nonrt-hash ,iv ,gva ,host-dxf ,w ,h ,layers ,levels ,ls ,sz
+                                                         present:*gfx-rt-mip-offs* (present:gfx-rt-mip-offs-count)))
+                     (setq present:*texcache-fresh* 0))
+                   (present:texcache-mark-dirty ,iv 0 #xFFFFFFFFFFFFFFFF)))
              (progn
                (present:texcache-uploaded ,iv)
                (present:texcache-note-clean ,iv ,sg)
@@ -1043,7 +1051,10 @@
                    (progn (present:texcache-clear-dirty ,iv)
                           (present:texcache-set-watch-seen ,iv ,ws)
                           (present:texcache-reset-clean ,iv ,sg)
-                          (present:texcache-set-hash ,iv (if (<= ,sz present:+texcache-recheck-max-bytes+) ,hash-form 0))
+                          (present:texcache-set-hash ,iv
+                            (if (<= ,sz (* 4 1024 1024))
+                                (if (/= ,th 0) ,th ,hash-form)
+                                0))
                           (when (and ,full (= ,d 1) (> ,layers 0) (or (> ,layers 1) (> ,levels 1))
                                      (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
                             (present:texcache-seed-nonrt-hash ,iv ,gva ,host-dxf ,w ,h ,layers ,levels ,ls ,sz

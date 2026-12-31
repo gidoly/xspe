@@ -9,7 +9,7 @@
   (:use :cl :core :lib :dev.gpu.nvgpu :isa.nvsass)
   (:import-from :isel
     #:+mxgfx-va-limit+ #:mxgfx-valid-va-p #:mxgfx-clamp-span #:mxgfx-texfmt-num-kind #:mxgfx-attr-types
-    #:mxgfx-bound-rt-types #:mxgfx-read8 #:mxgfx-read16 #:mxgfx-read32 #:mxgfx-read64 #:mxgfx-bytes-hash
+    #:mxgfx-bound-rt-types #:mxgfx-read8 #:mxgfx-read16 #:mxgfx-read32 #:mxgfx-read64
     #:mxgfx-program-hash #:mxgfx-target-span #:mxgfx-sph-prepare #:mxgfx-tex-shape #:mxgfx-tex-comps
     #:mxgfx-stencil-offset #:mxgfx-stencil-component #:mxgfx-reads-stencil-p #:mxgfx-ds-repack-p
     #:mxgfx-ds-repack-bits #:mxgfx-depth-bpp #:mxgfx-depth-wb-info #:mxgfx-wb-depth-texel
@@ -1540,7 +1540,7 @@
               (present:present-dx12gfx-tex-cache-upload
                p gva code w h d layers levels (gs texture u layout) (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
                pitch size (if is-cube 1 d) host-dxf (mxgfx-tex-dim-kind d3 is-cube) has-st
-               (mxgfx-bytes-hash gva size)
+               (dev.gpu.nvgpu::mx-bytes-hash gva (wrap 32 size))
                (let ((x *mx-dx12-tex*))
                  (setf (mxt-gva x) gva (mxt-layer-stride x) layer-stride (mxt-code x) code (mxt-comps x) comps
                        (mxt-w x) w (mxt-h x) h (mxt-d x) d (mxt-bl x) (if bl 1 0) (mxt-bh x) bh (mxt-bd x) bd
@@ -1753,7 +1753,7 @@
 (defun present::present-guest-bytes-hash (address bytes)
   (declare (type (unsigned-byte 64) address bytes))
   (if (mx-dx12-valid-va-p address)
-      (let ((h (mxgfx-bytes-hash address bytes)))
+      (let ((h (dev.gpu.nvgpu::mx-bytes-hash address (wrap 32 bytes))))
         (declare (type (unsigned-byte 64) h))
         (if (= h 0) 1 h))
       0))
