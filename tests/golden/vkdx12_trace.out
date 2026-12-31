@@ -18,12 +18,12 @@ dx12p: "frame-prepare" 1
 dx12p: "frame-submit" 1
 dx12p: "frame-present"
 dx12p: "image-free" 1
+dx12p: "wait"
 dx12p: "close"
 dx12: host_dx12_cmd_set_graphics_root_signature
 dx12: host_dx12_cmd_clear_render_target_view
 dx12: host_dx12_create_graphics_pipeline_state
 dx12: host_dx12_create_graphics_pipeline_state
-dx12: host_dx12_cmd_set_graphics_root_signature
 dx12: host_dx12_cmd_set_pipeline_state
 dx12: host_dx12_cmd_om_set_render_targets
 dx12: host_dx12_cmd_rs_set_viewports
