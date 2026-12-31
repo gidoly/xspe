@@ -975,7 +975,10 @@
         *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
   nil)
 
-(declaim (notinline rec-fm-quiet))
+(declaim (notinline rec-fm-begin rec-fm-quiet))
+(defun rec-fm-begin ()
+  "reset per-block fault-map state before emitting a block (or re-emitting on flag-track retry)"
+  nil)
 (defun rec-fm-quiet ()
   "the instruction begun is written as code that touches no guest memory, so no fault can be in it: for a build with
    the page faults' side table (block.lisp, DEFINE-REC-FAULT-MAP)"
@@ -2113,6 +2116,7 @@
         *rec-blk-hook* 0 *rec-loop-body* 0 *rec-blk-self-loop* 0 *rec-blk-inline-flush* 0
         *rec-sl-reg* 0 *rec-sl-max-cost* 0
         *rec-blk-loop-dirty* 0 *rec-blk-loop-vdirty* 0 *rec-seed-ok-n* 0)
+  (rec-fm-begin)
   (rec-choose-saved)
   (when (= *rec-aot* 0)
     (rec-emit-epilogue))

@@ -5,3 +5,7 @@ fastmem: chained-oob-load PASS
 fastmem: self-loop-iter2-fault PASS
 fastmem: vec128-oob-load PASS
 fastmem: repeated-fault-unmasked PASS
+fastmem: diamond-ft-arm PASS
+fastmem: diamond-ft-join PASS
+fastmem: diamond-tk-else PASS
+fastmem: diamond-tk-join PASS

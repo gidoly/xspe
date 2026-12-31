@@ -89,10 +89,35 @@
                 (w 'isa.a64::str-v-q-uimm :size 0 :rt 0 :rn 3 :imm12 0)             ; 3 [x3] = Q0
                 (w 'isa.a64::str-v-q-uimm :size 0 :rt 1 :rn 3 :imm12 1)             ; 4 [x3+16] = Q1
                 (w 'isa.a64::add-addsub-shift-64 :rd 4 :rn 4 :rm 7 :shift 0 :imm6 0); 5
-                (w 'isa.a64::brk :imm16 0))))                                       ; 6
+                (w 'isa.a64::brk :imm16 0)))                                        ; 6
+          ;; Prog 7: 2-way if/else/join diamond with FastMem loads/stores in Arm, Else, and Join
+          ;; + write-first GPR (x20) + live NZCV + live 128-bit vector Q0
+          (p7 (list
+                ;; Head [0..2]
+                (w 'isa.a64::eor-advsimd :q 1 :rd 0 :rn 0 :rm 1)                    ; 0 Q0 ^= Q1 (live dirty 128b vec)
+                (w 'isa.a64::subs-addsub-imm-64 :rd 31 :rn 4 :imm12 #x10 :sh 0)     ; 1 set NZCV (Z=1 when x4=#x10)
+                (w 'isa.a64::cbnz-64 :rt 0 :imm19 (rel 2 7 19))                     ; 2 if x0 != 0 -> Else (7)
+                ;; Arm [3..6] (FT path; insn 6 is elided B Join)
+                (w 'isa.a64::add-addsub-imm-64 :rd 4 :rn 4 :imm12 #x11 :sh 0)       ; 3
+                (w 'isa.a64::ldr-64-uimm :rt 7 :rn 1 :imm12 0)                      ; 4 FT Arm FAULT: [x1]
+                (w 'isa.a64::movz-64 :rd 20 :imm16 #x1234 :hw 0)                    ; 5 write-first x20
+                (w 'isa.a64::b-uncond :imm26 (rel 6 10 26))                         ; 6 B Join (10)
+                ;; Else [7..9] (TK path)
+                (w 'isa.a64::add-addsub-imm-64 :rd 4 :rn 4 :imm12 #x22 :sh 0)       ; 7
+                (w 'isa.a64::str-64-uimm :rt 4 :rn 1 :imm12 3)                      ; 8 TK Else FAULT: [x1+24]
+                (w 'isa.a64::movz-64 :rd 20 :imm16 #x5678 :hw 0)                    ; 9 write-first x20
+                ;; Join [10..15]
+                (w 'isa.a64::csinc-64 :rd 8 :rn 4 :rm 20 :cond 0)                   ; 10 EQ: x8 = x4 (Z=1!)
+                (w 'isa.a64::ldr-64-uimm :rt 9 :rn 5 :imm12 1)                      ; 11 FT/TK Join FAULT: [x5+8]
+                (w 'isa.a64::add-addsub-shift-64 :rd 4 :rn 8 :rm 9 :shift 0 :imm6 0); 12
+                (w 'isa.a64::eor-advsimd :q 1 :rd 0 :rn 0 :rm 2)                    ; 13 Q0 ^= Q2 (verifies Q0 intact)
+                (w 'isa.a64::add-addsub-shift-64 :rd 4 :rn 4 :rm 7 :shift 0 :imm6 0); 14
+                (w 'isa.a64::b-uncond :imm26 (rel 15 16 26))                        ; 15 B brk (16)
+                (w 'isa.a64::brk :imm16 0))))                                       ; 16
       `(progn
          ,@(loop for (sym lst) in (list (list '*fm-p1* p1) (list '*fm-p2* p2) (list '*fm-p3* p3)
-                                        (list '*fm-p4* p4) (list '*fm-p5* p5) (list '*fm-p6* p6))
+                                        (list '*fm-p4* p4) (list '*fm-p5* p5) (list '*fm-p6* p6)
+                                        (list '*fm-p7* p7))
                  append `((declaim (type (simple-array u32 (,(length lst))) ,sym))
                           (defparameter ,sym
                             (make-array ,(length lst) :element-type 'u32 :initial-contents ',lst))))))))
@@ -289,4 +314,58 @@
         (let ((nb2 (rec-run *fm-b* +fm-none+ 100)))
           (fm-check "repeated-fault-unmasked" na nb2
                     (and (= mask-ok 1) (= nb1 na) (fm-same-p *fm-a* *fm-b*) (>= *rec-fastmem-faults* (+ f0 2))))))))
+
+  ;; Test 8: 2-way if/else/join diamond with FastMem faults in FT Arm, FT Join, TK Else, and TK Join
+  (let ((pc (+ +fm-org+ #x600)) (r0 *rec-regions*)
+        (q0-init (logior (the (unsigned-byte 128) #xCAFEBABEDEADBEEF)
+                         (ash (the (unsigned-byte 128) #xFEEDFACED00DFEED) 64)))
+        (q1-init (logior (the (unsigned-byte 128) #x13579BDF2468ACE0)
+                         (ash (the (unsigned-byte 128) #x0F1E2D3C4B5A6978) 64)))
+        (q2-init (logior (the (unsigned-byte 128) #x0123456789ABCDEF)
+                         (ash (the (unsigned-byte 128) #xFEDCBA9876543210) 64))))
+    (declare (type u64 pc r0) (type (unsigned-byte 128) q0-init q1-init q2-init))
+    (fm-load-prog pc *fm-p7*)
+    (rec-reset)
+    (dotimes (case-i 4)
+      (let* ((tk (if (>= case-i 2) 1 0))
+             (x1 (if (or (= case-i 0) (= case-i 2)) +fm-oob+ +fm-data+))
+             (x5 (if (or (= case-i 1) (= case-i 3)) +fm-oob+ +fm-data+))
+             (f0 *rec-fastmem-faults*)
+             (na 0) (nb 0) (ma 0) (mb 0))
+        (declare (type u64 tk x1 x5 f0 ma mb) (type u32 na nb))
+        (host-wmem-write64 (+ +fm-data+ 24) 0)
+        (fm-reset-cpu *fm-a* pc)
+        (setf (aref (a64-x *fm-a*) 0) tk
+              (aref (a64-x *fm-a*) 1) x1
+              (aref (a64-x *fm-a*) 4) #x10
+              (aref (a64-x *fm-a*) 5) x5
+              (aref (a64-x *fm-a*) 7) #x77
+              (aref (a64-x *fm-a*) 20) #x9999
+              (aref (a64-v *fm-a*) 0) q0-init
+              (aref (a64-v *fm-a*) 1) q1-init
+              (aref (a64-v *fm-a*) 2) q2-init)
+        (setq na (a64-run *fm-a* +fm-none+ 100)
+              ma (host-wmem-read64 (+ +fm-data+ 24)))
+        (host-wmem-write64 (+ +fm-data+ 24) 0)
+        (fm-reset-cpu *fm-b* pc)
+        (setf (aref (a64-x *fm-b*) 0) tk
+              (aref (a64-x *fm-b*) 1) x1
+              (aref (a64-x *fm-b*) 4) #x10
+              (aref (a64-x *fm-b*) 5) x5
+              (aref (a64-x *fm-b*) 7) #x77
+              (aref (a64-x *fm-b*) 20) #x9999
+              (aref (a64-v *fm-b*) 0) q0-init
+              (aref (a64-v *fm-b*) 1) q1-init
+              (aref (a64-v *fm-b*) 2) q2-init)
+        (setq nb (rec-run *fm-b* +fm-none+ 100)
+              mb (host-wmem-read64 (+ +fm-data+ 24)))
+        (fm-check (case case-i
+                    (0 "diamond-ft-arm")
+                    (1 "diamond-ft-join")
+                    (2 "diamond-tk-else")
+                    (t "diamond-tk-join"))
+                  na nb
+                  (and (= ma mb) (fm-same-p *fm-a* *fm-b*)
+                       (> *rec-regions* r0)
+                       (= *rec-fastmem-faults* (+ f0 1)))))))
   0)
