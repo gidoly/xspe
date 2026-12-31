@@ -848,7 +848,7 @@
 (defun mx-load-code128 (gva code start count)
   "COUNT 128-bit instructions following the 128-byte SPH v4 header at GPU address GVA into CODE from START, an
    unmapped word read as 0 -> the unmapped words"
-  (declare (type (unsigned-byte 64) gva) (type (simple-array (unsigned-byte 128) (4096)) code)
+  (declare (type (unsigned-byte 64) gva) (type (simple-array (unsigned-byte 128) (8192)) code)
            (type (unsigned-byte 32) start count))
   (let ((faults 0))
     (declare (type (unsigned-byte 32) faults))

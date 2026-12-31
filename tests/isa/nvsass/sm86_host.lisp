@@ -21,7 +21,7 @@
                            (if (symbolp it) it (cons (intern (symbol-name (car it)) :isa.nvsass) (cdr it))))
                          items)
                  :code 0))
-         (buf (make-array 4096 :element-type '(unsigned-byte 128) :initial-element 0)))
+         (buf (make-array 8192 :element-type '(unsigned-byte 128) :initial-element 0)))
     (dotimes (i (length words)) (setf (aref buf i) (aref words i)))
     (values buf (length words))))
 
@@ -102,11 +102,11 @@
 
 ;; 3. Bindless texture handle tracker
 (defun call-track (code n pc reg &optional blocks)
-  (let ((i-block (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
-        (b-start (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
-        (b-end (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
-        (i-term (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
-        (i-a (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
+  (let ((i-block (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0))
+        (b-start (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
+        (b-end (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
+        (i-term (make-array 8192 :element-type '(unsigned-byte 8) :initial-element 0))
+        (i-a (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0))
         (exitb 0))
     (if blocks
         (dolist (blk blocks)
