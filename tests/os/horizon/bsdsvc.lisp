@@ -250,8 +250,12 @@
        '(-1 95))
 ;; EventFd(u64 initval, u32 flags): CMIF sorts raw args by alignment -> flags (u32) at 0, pad at 4, initval (u64) at 8
 (check "EventFd unknown flags -> EINVAL"
-       (bsd *bsd* "EventFd(0, bad flags)" 31 '(#x2 0 0 0))
+       (bsd *bsd* "EventFd(0, bad flags)" 31 '(#x8 0 0 0))
        '(-1 22))
+(let ((cf (first (bsd *bsd* "EventFd(0, NONBLOCK|CLOEXEC_NX)" 31 '(#x6 0 0 0)))))
+  (check "EventFd NONBLOCK|CLOEXEC_NX returns valid fd" (>= cf 0) t)
+  (check "EventFd NONBLOCK|CLOEXEC_NX reflected in F_GETFL" (bsd *bsd* "Fcntl F_GETFL" 20 (list cf 3 0)) '(#x800 0))
+  (bsd *bsd* "Close efd cloexec" 26 (list cf)))
 (let ((ef (first (bsd *bsd* "EventFd(3, NONBLOCK)" 31 '(4 0 3 0)))))
   (check "EventFd returns valid fd" (>= ef 0) t)
   (check "EventFd NONBLOCK reflected in F_GETFL" (bsd *bsd* "Fcntl F_GETFL" 20 (list ef 3 0)) '(#x800 0))

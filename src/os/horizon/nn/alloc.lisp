@@ -1073,8 +1073,8 @@
         (and (= count 0) (not by-heap))))))
 
 (defun alloc-kept ()
-  "non-zero (*ALLOC-KEPT-SYM* = 1..5) when the game's malloc/calloc/realloc/aligned_alloc/free runs through its
-   own allocator object (alloc_kept), 0 otherwise"
+  "non-zero (*ALLOC-KEPT-SYM* = 1..6) when the game's malloc/calloc/realloc/aligned_alloc/free runs through its
+   own allocator object (1..5, alloc_kept) or a module uses a block-indexed heap (6), 0 otherwise"
   (when (/= *alloc-kept-done* 0) (return-from alloc-kept *alloc-kept-sym*))
   (setq *alloc-kept-done* 1)
   (dotimes (m *mod-count* 0)
@@ -1093,4 +1093,9 @@
               (when (and (>= kind 1) (<= kind 5) (>= a base) (< (- a base) msize)
                          (alloc-object-call a ssz))
                 (setq *alloc-kept-sym* kind *alloc-kept-mod* m *alloc-kept-off* (- a base))
-                (return-from alloc-kept kind)))))))))
+                (return-from alloc-kept kind))))))
+      (when (alloc-heap-by-block m)
+        (setq *alloc-kept-sym* 6 *alloc-kept-mod* m *alloc-kept-off* (- *alloc-by-block* base))
+        (say 1 "hooks: module " (udec m) " uses a block-indexed heap at 0x" (hex *alloc-by-block* 10)
+             ": the alloc family is off")
+        (return-from alloc-kept 6)))))

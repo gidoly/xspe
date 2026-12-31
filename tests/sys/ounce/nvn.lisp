@@ -178,9 +178,11 @@
                    (if (logbitp +prg-flag-early-z+ (nr8 (+ prg +prg-cb-on+))) 1 0)
                    (nr32 (+ prg +prg-block-xy+)))
              (list 1 1 (logior 16 (ash 8 16))))
-    ;; Ounce 0xC9 control section format 17 accepted without warning alongside 7 and 11
+    ;; Ounce 0xC9 control section formats 17 and 20 accepted without warning alongside 7 and 11
     (nw32 (+ ctrlm 8) 17)
     (t-check "ounce 0xC9 format 17 accepted" (nvn-program-set-shaders prg 1 (+ sdata 16)) 1)
+    (nw32 (+ ctrlm 8) 20)
+    (t-check "ounce 0xC9 format 20 accepted" (nvn-program-set-shaders prg 1 (+ sdata 16)) 1)
     ;; nvnMultisampleStateGetSampleLocations: lookup, valid round-trip, and invalid range / NULL guard
     (let ((p-msget (nvn-device-get-proc-address dev (t-put-cstr (+ strbuf #x280) "nvnMultisampleStateGetSampleLocations")))
           (ms (+ +t-obj-base+ #x1400))

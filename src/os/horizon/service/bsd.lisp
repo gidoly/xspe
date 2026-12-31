@@ -91,11 +91,12 @@
 (defconstant bsd-o-nonblock-nx #x800)              ; what the SDK and libnx send (Eden's NONBLOCK_NX)
 (defconstant bsd-o-nonblock #x4)                   ; FreeBSD's
 (defconstant bsd-efd-semaphore #x1)                ; EventFd flags (ScarletNX's BSD_EFD_*)
+(defconstant bsd-efd-cloexec-nx #x2)               ; nn::socket::EventFdFlag::CloseOnExec
 (defconstant bsd-efd-nonblock #x4)
 (defconstant bsd-efd-cloexec #x80000)
 (defconstant bsd-efd-cloexec-bsd #x100000)         ; FreeBSD's O_CLOEXEC
-(defconstant bsd-efd-flags (logior bsd-efd-semaphore bsd-efd-nonblock bsd-o-nonblock-nx
-                                   bsd-efd-cloexec bsd-efd-cloexec-bsd))
+(defconstant bsd-efd-flags (logior bsd-efd-semaphore bsd-efd-cloexec-nx bsd-efd-nonblock
+                                   bsd-o-nonblock-nx bsd-efd-cloexec bsd-efd-cloexec-bsd))
 (defconstant bsd-sol-socket #xFFFF)
 (defconstant bsd-msg-peek #x2)                     ; abi/bsd_msgflag.inc
 (defconstant bsd-msg-waitall #x40)

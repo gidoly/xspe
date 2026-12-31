@@ -26,8 +26,9 @@ hooks: 9 functions take their hook, 0 declared run their own code, 0 of no versi
 case6b hook-install installs all 9 os-sync hooks: ok
 hooks: module 0 uses a block-indexed heap at 0x0008001200: operator new keeps its own code
 case7 alloc-new-shape rejects pacibsp + large inlined _ZdlPvm: ok
-hooks: module 0 uses a block-indexed heap at 0x0008001200: operator new keeps its own code
-hooks: 1 functions take their hook, 1 declared run their own code, 0 of no version that holds, 0 aliases
-case7 hook-install leaves _Znwm unhooked: ok
+hooks: module 0 uses a block-indexed heap at 0x0008001200: the alloc family is off
+case7 alloc-kept detects block-indexed heap (kind 6): ok
+hooks: module 0 uses a block-indexed heap at 0x0008001200: the alloc family is off
+case7 hook-install disables full alloc family: ok
 nnalloc_check_fails=0
 [exit 0]
