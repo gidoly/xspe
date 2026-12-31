@@ -33,12 +33,23 @@ typedef uint64_t wmem_watch_word __attribute__((aligned(8)));
 #define WMEM_WATCH_WORD_BITS 64u
 #endif
 
+#define WMEM_REARM_CHUNK_SHIFT 21u /* 2 MiB per hint bit */
+#define WMEM_REARM_CHUNK_BYTES (UINT64_C(1) << WMEM_REARM_CHUNK_SHIFT)
+#define WMEM_REARM_CHUNK_PAGES (WMEM_REARM_CHUNK_BYTES >> 12) /* 512 4KiB pages */
+#define WMEM_REARM_CHUNKS      (WMEM_WATCH_BITSET_MAX_PA >> WMEM_REARM_CHUNK_SHIFT) /* 8192 */
+#define WMEM_REARM_CHUNK_WORDS (WMEM_REARM_CHUNKS / WMEM_WATCH_WORD_BITS) /* 128 on 64-bit (1 KiB) */
+
 static wmem_watch_word wmem_watch_clock = 1u;
 static wmem_watch_word wmem_watch_all_gen = 0u;
 static uint32_t wmem_watch_active = 0u;
 static uint32_t wmem_watch_in_flight = 0u;
+static wmem_watch_word wmem_arming_seq = 0u;
+static uint32_t wmem_rearm_pending = 0u;
 static wmem_watch_word wmem_watch_gen[WMEM_WATCH_SLOTS];
 static wmem_watch_word wmem_noaccess_bits[WMEM_WATCH_BITSET_WORDS];
+static wmem_watch_word wmem_armed_bits[WMEM_WATCH_BITSET_WORDS];
+static wmem_watch_word wmem_was_armed_bits[WMEM_WATCH_BITSET_WORDS];
+static wmem_watch_word wmem_rearm_chunk_bits[WMEM_REARM_CHUNK_WORDS];
 
 static inline wmem_watch_word wmem_bit_mask(uint64_t pg4k)
 {
@@ -64,14 +75,129 @@ static inline int wmem_bit_test(const wmem_watch_word *bits, uint64_t pg4k)
 	return (__atomic_load_n(&bits[pg4k / WMEM_WATCH_WORD_BITS], __ATOMIC_ACQUIRE) & wmem_bit_mask(pg4k)) != 0u;
 }
 
+static inline wmem_watch_word wmem_word_range_mask(unsigned lo, unsigned hi)
+{
+	unsigned cnt = (hi - lo) + 1u;
+	if (cnt >= WMEM_WATCH_WORD_BITS)
+		return ~(wmem_watch_word)0u;
+	return ((((wmem_watch_word)1u << cnt) - (wmem_watch_word)1u) << lo);
+}
+
 static inline int wmem_noaccess_any(uint64_t sp0, uint64_t sp1)
 {
-	uint64_t sp;
-	for (sp = sp0; sp <= sp1; sp++) {
-		if (wmem_bit_test(wmem_noaccess_bits, sp))
+	uint64_t w0, w1, w;
+	if (sp0 > sp1 || sp0 >= WMEM_WATCH_BITSET_PAGES)
+		return 0;
+	if (sp1 >= WMEM_WATCH_BITSET_PAGES)
+		sp1 = WMEM_WATCH_BITSET_PAGES - 1u;
+	w0 = sp0 / WMEM_WATCH_WORD_BITS;
+	w1 = sp1 / WMEM_WATCH_WORD_BITS;
+	for (w = w0; w <= w1; w++) {
+		unsigned lo = (w == w0) ? (unsigned)(sp0 % WMEM_WATCH_WORD_BITS) : 0u;
+		unsigned hi = (w == w1) ? (unsigned)(sp1 % WMEM_WATCH_WORD_BITS) : (WMEM_WATCH_WORD_BITS - 1u);
+		wmem_watch_word mask = wmem_word_range_mask(lo, hi);
+		if ((__atomic_load_n(&wmem_noaccess_bits[w], __ATOMIC_ACQUIRE) & mask) != 0u)
 			return 1;
 	}
 	return 0;
+}
+
+/* Word-at-a-time atomic ACQUIRE check: returns 1 iff every 4 KiB page in [sp0, sp1]
+ * has its bit set in wmem_armed_bits and clear in wmem_noaccess_bits. */
+static inline int wmem_bits_all_armed_and_accessible(uint64_t sp0, uint64_t sp1)
+{
+	uint64_t w0, w1, w;
+	if (sp0 > sp1 || sp1 >= WMEM_WATCH_BITSET_PAGES)
+		return 0;
+	w0 = sp0 / WMEM_WATCH_WORD_BITS;
+	w1 = sp1 / WMEM_WATCH_WORD_BITS;
+	for (w = w0; w <= w1; w++) {
+		unsigned lo = (w == w0) ? (unsigned)(sp0 % WMEM_WATCH_WORD_BITS) : 0u;
+		unsigned hi = (w == w1) ? (unsigned)(sp1 % WMEM_WATCH_WORD_BITS) : (WMEM_WATCH_WORD_BITS - 1u);
+		wmem_watch_word mask = wmem_word_range_mask(lo, hi);
+		wmem_watch_word armed = __atomic_load_n(&wmem_armed_bits[w], __ATOMIC_ACQUIRE);
+		wmem_watch_word noacc = __atomic_load_n(&wmem_noaccess_bits[w], __ATOMIC_ACQUIRE);
+		if ((armed & mask) != mask || (noacc & mask) != 0u)
+			return 0;
+	}
+	return 1;
+}
+
+/* 100% async-signal-safe, wait-free hint that a 2 MiB chunk had a write-watch fault. */
+static inline void wmem_rearm_hint_set(uint64_t pa)
+{
+	if (pa < WMEM_WATCH_BITSET_MAX_PA) {
+		uint64_t chunk = pa >> WMEM_REARM_CHUNK_SHIFT;
+		__atomic_fetch_or(&wmem_rearm_chunk_bits[chunk / WMEM_WATCH_WORD_BITS],
+				  wmem_bit_mask(chunk), __ATOMIC_RELEASE);
+		__atomic_store_n(&wmem_rearm_pending, 1u, __ATOMIC_RELEASE);
+	}
+}
+
+static inline void wmem_arming_begin(void)
+{
+	__atomic_fetch_add(&wmem_arming_seq, (wmem_watch_word)1u, __ATOMIC_SEQ_CST);
+}
+
+static inline void wmem_arming_end(void)
+{
+	__atomic_fetch_add(&wmem_arming_seq, (wmem_watch_word)1u, __ATOMIC_RELEASE);
+}
+
+/* Lock-free seqlock fast-path check: returns 1 iff no arming/rollback is in flight
+ * or completed mid-check (no ABA) AND every 4 KiB page in [sp0, sp1] is armed and accessible. */
+static inline int wmem_fast_armed_check(uint64_t sp0, uint64_t sp1)
+{
+	wmem_watch_word s0 = __atomic_load_n(&wmem_arming_seq, __ATOMIC_ACQUIRE);
+	if ((s0 & (wmem_watch_word)1u) != 0u)
+		return 0;
+	if (!wmem_bits_all_armed_and_accessible(sp0, sp1))
+		return 0;
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	return __atomic_load_n(&wmem_arming_seq, __ATOMIC_ACQUIRE) == s0;
+}
+
+static inline void wmem_armed_clear_range(uint64_t pa, uint64_t bytes)
+{
+	uint64_t p0, p1, k;
+	if (bytes == 0u)
+		return;
+	p0 = pa >> 12;
+	p1 = (bytes > UINT64_MAX - pa ? UINT64_MAX : pa + bytes - 1u) >> 12;
+	if (p1 >= WMEM_WATCH_BITSET_PAGES)
+		p1 = WMEM_WATCH_BITSET_PAGES - 1u;
+	for (k = p0; k <= p1; k++)
+		wmem_bit_clear(wmem_armed_bits, k);
+}
+
+/* Clear both wmem_armed_bits and wmem_was_armed_bits across [pa, pa + bytes)
+ * before mutating guest mappings (zero/decommit, alias, unalias). */
+static inline void wmem_watch_clear_range(uint64_t pa, uint64_t bytes)
+{
+	uint64_t p0, p1, k;
+	if (bytes == 0u)
+		return;
+	p0 = pa >> 12;
+	p1 = (bytes > UINT64_MAX - pa ? UINT64_MAX : pa + bytes - 1u) >> 12;
+	if (p1 >= WMEM_WATCH_BITSET_PAGES)
+		p1 = WMEM_WATCH_BITSET_PAGES - 1u;
+	for (k = p0; k <= p1; k++) {
+		wmem_bit_clear(wmem_armed_bits, k);
+		wmem_bit_clear(wmem_was_armed_bits, k);
+	}
+}
+
+static inline void wmem_watch_clear_all_bits(void)
+{
+	uint64_t i;
+	for (i = 0; i < WMEM_WATCH_BITSET_WORDS; i++) {
+		__atomic_store_n(&wmem_noaccess_bits[i], (wmem_watch_word)0u, __ATOMIC_RELEASE);
+		__atomic_store_n(&wmem_armed_bits[i], (wmem_watch_word)0u, __ATOMIC_RELEASE);
+		__atomic_store_n(&wmem_was_armed_bits[i], (wmem_watch_word)0u, __ATOMIC_RELEASE);
+	}
+	for (i = 0; i < WMEM_REARM_CHUNK_WORDS; i++)
+		__atomic_store_n(&wmem_rearm_chunk_bits[i], (wmem_watch_word)0u, __ATOMIC_RELEASE);
+	__atomic_store_n(&wmem_rearm_pending, 0u, __ATOMIC_RELEASE);
 }
 
 static inline void wmem_watch_wait_no_faults(void)

@@ -23,6 +23,11 @@ add_test(NAME present_pbuf_pool
     COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t}
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present -P ${present_t}/pbuf_pool.cmake)
 set_property(TEST present_pbuf_pool APPEND PROPERTY LABELS perf)
+# off-thread coalesced wmem write-watch re-arm worker (common/async_wmem_watch.h, threaded + CTIL_ONE_THREAD)
+add_test(NAME present_async_wmem_watch
+    COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t}
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present -P ${present_t}/async_wmem_watch.cmake)
+set_property(TEST present_async_wmem_watch APPEND PROPERTY LABELS perf)
 # the driver table (tools/ctil/resolute/vulkan/bans.h) against stand-in devices (no device needed)
 add_test(NAME present_bans
     COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t}

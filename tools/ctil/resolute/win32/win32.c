@@ -43,6 +43,7 @@
 #include "utf8argv.h"
 #include "../dirent_cache.h"
 #include "../common/wmem_watch.h"
+#include "../common/async_wmem_watch.h"
 #if !defined(CTIL_AUDIO_HOST) && defined(CTIL_HAVE_SDL3)
 #define CTIL_AUDIO_SDL3 1 /* a build that names no audio host (a test's): SDL 3's, as before the option */
 #endif
@@ -131,6 +132,27 @@ static win32_uvex_fn p_uvex;
 static int ph_init_done;
 static SRWLOCK mem_commit_lock = SRWLOCK_INIT;
 static SRWLOCK wmem_watch_lock = SRWLOCK_INIT;
+static uint32_t wmem_page_size;
+static struct async_wmem_watch win32_wmem_rearm;
+static int win32_wmem_rearm_init;
+
+static inline uint32_t win32_wmem_page_size(void)
+{
+	uint32_t p = __atomic_load_n(&wmem_page_size, __ATOMIC_ACQUIRE);
+	if (!p) {
+		SYSTEM_INFO si;
+		GetSystemInfo(&si);
+		p = si.dwPageSize >= 4096u ? (uint32_t)si.dwPageSize : 4096u;
+		__atomic_store_n(&wmem_page_size, p, __ATOMIC_RELEASE);
+	}
+	return p;
+}
+
+static void win32_wmem_rearm_shutdown(void)
+{
+	if (__atomic_load_n(&win32_wmem_rearm_init, __ATOMIC_ACQUIRE))
+		async_wmem_watch_stop(&win32_wmem_rearm);
+}
 static int CTIL_N(argc);
 static char **CTIL_N(argv);
 static int exit_status;
@@ -2015,11 +2037,14 @@ void CTIL_N(host_wmem_zero)(uint64_t to, uint64_t size)
 				if (pfirst < pend) {
 					if (pfirst > off)
 						memset(wmem_ptr(off), 0, (size_t)(pfirst - off));
+					AcquireSRWLockExclusive(&wmem_watch_lock);
 					wmem_watch_fault_begin();
+					wmem_watch_clear_range(pfirst, pend - pfirst);
 					VirtualFree(wmem_ptr(pfirst), (SIZE_T)(pend - pfirst), MEM_DECOMMIT);
 					if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u)
 						wmem_watch_note_write(pfirst, pend - pfirst);
 					wmem_watch_fault_end();
+					ReleaseSRWLockExclusive(&wmem_watch_lock);
 					if (stop > pend)
 						memset(wmem_ptr(pend), 0, (size_t)(stop - pend));
 				} else {
@@ -2441,8 +2466,10 @@ static HANDLE alias_share(struct alias_range *table, unsigned *n, unsigned max, 
 	for (i = 0; i < *n; i++)
 		if (table[i].from <= from && size <= table[i].size && from - table[i].from <= table[i].size - size) {
 			*off = from - table[i].from;
-			if (watch_remap)
+			if (watch_remap) {
+				AcquireSRWLockExclusive(&wmem_watch_lock);
 				wmem_watch_fault_begin();
+			}
 			return table[i].sec;
 		}
 	for (i = 0; i < *n; i++)
@@ -2475,14 +2502,17 @@ static HANDLE alias_share(struct alias_range *table, unsigned *n, unsigned max, 
 		}
 		UnmapViewOfFile(tmp);
 		if (watch_remap) {
+			AcquireSRWLockExclusive(&wmem_watch_lock);
 			wmem_watch_fault_begin();
 			/* Close TOCTOU: if a page in [from, from + size) was re-guarded while copying,
-			 * drop fault_begin and retry so the newly guarded page faults and lands cleanly. */
+			 * drop watch lock/fault_begin and retry so the newly guarded page faults and lands cleanly. */
 			if (wmem_noaccess_any(from >> 12, (from + size - 1u) >> 12)) {
 				wmem_watch_fault_end();
+				ReleaseSRWLockExclusive(&wmem_watch_lock);
 				CloseHandle(sec);
 				continue;
 			}
+			wmem_watch_clear_range(from, size);
 		}
 		break;
 	}
@@ -2575,6 +2605,9 @@ void CTIL_N(host_wmem_alias)(uint64_t to, uint64_t from, uint64_t size)
 #endif
 	sec = alias_share(wmem_shared, &wmem_nshared, CTIL_WMEM_ALIASES, CTIL_N(wmem), wmem_has_ph, from, size, &off,
 			  "CTIL_N(host_wmem_alias)", 1);
+	wmem_watch_clear_range(to, size);
+	if (from != to)
+		wmem_watch_clear_range(from, size);
 	if (to != from)
 		alias_map_chunks(CTIL_N(wmem), to, size, sec, off, "CTIL_N(host_wmem_alias)");
 	if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u) {
@@ -2583,6 +2616,7 @@ void CTIL_N(host_wmem_alias)(uint64_t to, uint64_t from, uint64_t size)
 			wmem_watch_note_write(from, size);
 	}
 	wmem_watch_fault_end();
+	ReleaseSRWLockExclusive(&wmem_watch_lock);
 }
 
 void CTIL_N(host_wmem_unalias)(uint64_t to, uint64_t size)
@@ -2598,11 +2632,14 @@ void CTIL_N(host_wmem_unalias)(uint64_t to, uint64_t size)
 		return;
 	}
 #endif
+	AcquireSRWLockExclusive(&wmem_watch_lock);
 	wmem_watch_fault_begin();
+	wmem_watch_clear_range(to, size);
 	alias_unmap_chunks(CTIL_N(wmem), to, size, "CTIL_N(host_wmem_unalias)");
 	if (__atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u)
 		wmem_watch_note_write(to, size);
 	wmem_watch_fault_end();
+	ReleaseSRWLockExclusive(&wmem_watch_lock);
 }
 
 void CTIL_N(host_fmem_share)(uint32_t from, uint32_t size)
@@ -5787,8 +5824,12 @@ int32_t CTIL_N(host_state_load)(void)
 	/* guest memory: a fresh zero mapping, with no alias, then the saved pages */
 	mem_reset_zero();
 	fmem_forget();
-	memset(wmem_noaccess_bits, 0, sizeof wmem_noaccess_bits);
+	if (__atomic_load_n(&win32_wmem_rearm_init, __ATOMIC_ACQUIRE))
+		async_wmem_watch_drain(&win32_wmem_rearm);
+	AcquireSRWLockExclusive(&wmem_watch_lock);
+	wmem_watch_clear_all_bits();
 	wmem_watch_reset_all();
+	ReleaseSRWLockExclusive(&wmem_watch_lock);
 	for (;;) {
 		/* the globals are in: a short file now leaves a machine that cannot go on */
 		if (state_get(f, &page, 4))
@@ -6720,14 +6761,14 @@ static LONG CALLBACK guard_fault(EXCEPTION_POINTERS *ep)
 	if (in_wmem && ep->ExceptionRecord->ExceptionInformation[0] == 1) {
 		DWORD prot = mbi.Protect & 0xFFu;
 		if (prot == PAGE_READONLY) {
-			SYSTEM_INFO si;
 			uint32_t page;
 			uintptr_t pg_addr;
 			uint64_t pg_off, sp0, sp1;
 			DWORD old_prot = 0;
 			last_err = GetLastError();
-			GetSystemInfo(&si);
-			page = si.dwPageSize >= 4096u ? (uint32_t)si.dwPageSize : 4096u;
+			page = __atomic_load_n(&wmem_page_size, __ATOMIC_ACQUIRE);
+			if (!page)
+				page = 4096u;
 			pg_addr = fault_addr & ~(uintptr_t)(page - 1u);
 			pg_off = woff & ~(uint64_t)(page - 1u);
 			sp0 = pg_off >> 12;
@@ -6746,6 +6787,10 @@ static LONG CALLBACK guard_fault(EXCEPTION_POINTERS *ep)
 						SetLastError(last_err);
 						mbi.Protect = PAGE_NOACCESS;
 					} else {
+						uint64_t sp;
+						for (sp = sp0; sp <= sp1; sp++)
+							wmem_bit_clear(wmem_armed_bits, sp);
+						wmem_rearm_hint_set(pg_off);
 						wmem_watch_note_write(pg_off, (uint64_t)page);
 						wmem_watch_fault_end();
 						SetLastError(last_err);
@@ -6857,8 +6902,11 @@ static int32_t guard_range(uint8_t *res_base, uint64_t alloc_bytes, uint8_t *add
 	p1 = (ea + size - 1u) >> 12;
 	if (!on) {
 		int32_t rc;
-		if (is_wmem)
+		if (is_wmem) {
 			AcquireSRWLockExclusive(&wmem_watch_lock);
+			for (k = p0; k <= p1; k++)
+				wmem_bit_clear(wmem_armed_bits, k);
+		}
 		rc = guard_restore_rw(start, end, page);
 		if (is_wmem && rc == 0) {
 			for (k = p0; k <= p1; k++)
@@ -6872,13 +6920,13 @@ static int32_t guard_range(uint8_t *res_base, uint64_t alloc_bytes, uint8_t *add
 	}
 	/* Install the VEH before protecting so there is zero unprotected window across multi-chunk guards. */
 	AcquireSRWLockExclusive(&mem_commit_lock);
-	if (!guard_on) {
+	if (!__atomic_load_n(&guard_on, __ATOMIC_ACQUIRE)) {
 		guard_veh = AddVectoredExceptionHandler(1, guard_fault);
 		if (!guard_veh) {
 			ReleaseSRWLockExclusive(&mem_commit_lock);
 			return -1;
 		}
-		guard_on = 1;
+		__atomic_store_n(&guard_on, 1, __ATOMIC_RELEASE);
 	}
 	ReleaseSRWLockExclusive(&mem_commit_lock);
 	npages = size / page;
@@ -6911,6 +6959,8 @@ static int32_t guard_range(uint8_t *res_base, uint64_t alloc_bytes, uint8_t *add
 				newly_na[rel >> 6] |= UINT64_C(1) << (rel & 63u);
 				wmem_bit_set(wmem_noaccess_bits, k);
 			}
+			wmem_bit_clear(wmem_armed_bits, k);
+			wmem_bit_clear(wmem_was_armed_bits, k);
 		}
 		__atomic_thread_fence(__ATOMIC_SEQ_CST);
 		wmem_watch_wait_no_faults();
@@ -7032,18 +7082,177 @@ uint32_t CTIL_N(host_wmem_watch_supported)(void)
 	return (wmem_reserved && wmem_size > 0) ? 1u : 0u;
 }
 
+static int win32_wmem_watch_arm_runs_locked(uint64_t pg_start, uint64_t pg_end, uint32_t page, int is_rearm)
+{
+	uint64_t sp0 = pg_start >> 12;
+	uint64_t sp1 = (pg_end - 1u) >> 12;
+	int attempt;
+
+	for (attempt = 0; attempt < (is_rearm ? 1 : 3); attempt++) {
+		uint64_t cur = pg_start;
+		int rolled_back = 0;
+
+		if (!is_rearm && wmem_noaccess_any(sp0, sp1))
+			return -1;
+
+		while (cur < pg_end) {
+			uint64_t run_start, run_end;
+			uintptr_t sub, sub_end;
+			while (cur < pg_end) {
+				uint64_t c0 = cur >> 12;
+				uint64_t c1 = (cur + (uint64_t)page - 1u) >> 12;
+				if (wmem_bits_all_armed_and_accessible(c0, c1)) {
+					cur += page;
+					continue;
+				}
+				if (is_rearm && wmem_noaccess_any(c0, c1)) {
+					cur += page;
+					continue;
+				}
+				break;
+			}
+			if (cur >= pg_end)
+				break;
+			run_start = cur;
+			while (cur < pg_end) {
+				uint64_t c0 = cur >> 12;
+				uint64_t c1 = (cur + (uint64_t)page - 1u) >> 12;
+				if (wmem_bits_all_armed_and_accessible(c0, c1))
+					break;
+				if (wmem_noaccess_any(c0, c1)) {
+					if (!is_rearm)
+						return -1;
+					break;
+				}
+				cur += page;
+			}
+			run_end = cur;
+			if (run_end <= run_start)
+				continue;
+
+			sub = (uintptr_t)CTIL_N(wmem) + (uintptr_t)run_start;
+			sub_end = (uintptr_t)CTIL_N(wmem) + (uintptr_t)run_end;
+			while (sub < sub_end) {
+				MEMORY_BASIC_INFORMATION mbi;
+				uintptr_t next;
+				uint64_t sub_pa, sub_bytes, sub_sp0, sub_sp1, sp;
+				wmem_watch_word c0;
+				DWORD prot, old_prot = 0;
+
+				/* Sample clock BEFORE win32_vm_query so a fault flipping RO -> RW
+				 * between query and armed-bit publish is always caught by written_since. */
+				c0 = __atomic_load_n(&wmem_watch_clock, __ATOMIC_SEQ_CST);
+				if (!win32_vm_query((void *)sub, &mbi)) {
+					if (is_rearm)
+						return 0;
+					return -1;
+				}
+				next = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
+				if (next > sub_end)
+					next = sub_end;
+				if (next <= sub)
+					next = sub + page;
+				prot = mbi.Protect & 0xFFu;
+				sub_pa = (uint64_t)(sub - (uintptr_t)CTIL_N(wmem));
+				sub_bytes = (uint64_t)(next - sub);
+				sub_sp0 = sub_pa >> 12;
+				sub_sp1 = (sub_pa + sub_bytes - 1u) >> 12;
+				/* NEVER downgrade a gpuown PAGE_NOACCESS guard or touch uncommitted pages. */
+				if (mbi.State != MEM_COMMIT ||
+				    (prot != PAGE_READWRITE && prot != PAGE_READONLY) ||
+				    wmem_noaccess_any(sub_sp0, sub_sp1)) {
+					if (is_rearm) {
+						sub = next;
+						continue;
+					}
+					return -1;
+				}
+				if (prot == PAGE_READWRITE) {
+					if (!win32_vm_protect((void *)sub, (SIZE_T)sub_bytes, PAGE_READONLY, &old_prot)) {
+						if (is_rearm) {
+							sub = next;
+							continue;
+						}
+						return -1;
+					}
+				}
+				/* Set wmem_armed_bits with RELEASE strictly AFTER VirtualProtect succeeds.
+				 * Gate lock-free fast-path readers with wmem_arming_seq across rollback. */
+				wmem_arming_begin();
+				for (sp = sub_sp0; sp <= sub_sp1; sp++) {
+					wmem_bit_set(wmem_armed_bits, sp);
+					if (!is_rearm)
+						wmem_bit_set(wmem_was_armed_bits, sp);
+				}
+				__atomic_thread_fence(__ATOMIC_SEQ_CST);
+				wmem_watch_wait_no_faults();
+				if (wmem_watch_written_since(sub_pa, sub_bytes, c0) != 0u) {
+					for (sp = sub_sp0; sp <= sub_sp1; sp++) {
+						if (wmem_watch_written_since(sp << 12, 4096u, c0) != 0u) {
+							wmem_bit_clear(wmem_armed_bits, sp);
+							wmem_rearm_hint_set(sp << 12);
+							rolled_back = 1;
+						}
+					}
+				}
+				wmem_arming_end();
+				sub = next;
+			}
+		}
+		if (!rolled_back || is_rearm)
+			return 0;
+	}
+	return -1;
+}
+
+static int win32_wmem_rearm_cb(void *ctx, uint64_t pa, uint64_t bytes)
+{
+	uint32_t page = win32_wmem_page_size();
+	uint64_t pg_start, pg_end;
+	int rc;
+	(void)ctx;
+	if (bytes == 0u || !wmem_reserved || !wmem_res_base || !__atomic_load_n(&guard_on, __ATOMIC_ACQUIRE))
+		return 0;
+	if (pa >= wmem_size || bytes > wmem_size - pa)
+		return 0;
+	pg_start = pa & ~(uint64_t)(page - 1u);
+	pg_end = (pa + bytes + (uint64_t)(page - 1u)) & ~(uint64_t)(page - 1u);
+	if (pg_end < pg_start || pg_end > wmem_size || pg_end > WMEM_WATCH_BITSET_MAX_PA)
+		return 0;
+	AcquireSRWLockExclusive(&wmem_watch_lock);
+	rc = win32_wmem_watch_arm_runs_locked(pg_start, pg_end, page, 1);
+	ReleaseSRWLockExclusive(&wmem_watch_lock);
+	return rc;
+}
+
+static uint32_t win32_wmem_rearm_mode(void)
+{
+	int i;
+	const char *det = CTIL_N(setting)("DETERMINISTIC");
+	if (det && det[0] && det[0] != '0')
+		return ASYNC_SUBMIT_MODE_DETERMINISTIC;
+	if (CTIL_N(argv)) {
+		for (i = 1; i < CTIL_N(argc) && CTIL_N(argv)[i]; i++) {
+			if (strcmp(CTIL_N(argv)[i], "--") == 0)
+				break;
+			if (strcmp(CTIL_N(argv)[i], "--deterministic") == 0)
+				return ASYNC_SUBMIT_MODE_DETERMINISTIC;
+		}
+	}
+	return 0u;
+}
+
 int32_t CTIL_N(host_wmem_watch_arm)(uint64_t pa, uint64_t bytes)
 {
-	SYSTEM_INFO si;
 	uint32_t page;
-	uint64_t pg_start, pg_end;
+	uint64_t pg_start, pg_end, sp0, sp1;
 	uintptr_t cur, end;
+	int rc;
 	if (bytes == 0)
 		return 0;
 	if (!wmem_reserved || !wmem_res_base || pa >= wmem_size || bytes > wmem_size - pa)
 		return -1;
-	GetSystemInfo(&si);
-	page = si.dwPageSize >= 4096u ? (uint32_t)si.dwPageSize : 4096u;
+	page = win32_wmem_page_size();
 	pg_start = pa & ~(uint64_t)(page - 1u);
 	pg_end = (pa + bytes + (uint64_t)(page - 1u)) & ~(uint64_t)(page - 1u);
 	cur = (uintptr_t)CTIL_N(wmem) + (uintptr_t)pg_start;
@@ -7052,54 +7261,45 @@ int32_t CTIL_N(host_wmem_watch_arm)(uint64_t pa, uint64_t bytes)
 	    cur < (uintptr_t)wmem_res_base || end < cur ||
 	    (uint64_t)(end - (uintptr_t)wmem_res_base) > wmem_res_bytes)
 		return -1;
-	AcquireSRWLockExclusive(&mem_commit_lock);
-	if (!guard_on) {
-		guard_veh = AddVectoredExceptionHandler(1, guard_fault);
-		if (!guard_veh) {
-			ReleaseSRWLockExclusive(&mem_commit_lock);
-			return -1;
-		}
-		guard_on = 1;
+	sp0 = pg_start >> 12;
+	sp1 = (pg_end - 1u) >> 12;
+	/* Lock-free fast path: already armed, accessible, and no arming rollback in flight. */
+	if (__atomic_load_n(&guard_on, __ATOMIC_ACQUIRE) &&
+	    wmem_fast_armed_check(sp0, sp1)) {
+		if (__atomic_load_n(&win32_wmem_rearm_init, __ATOMIC_ACQUIRE))
+			async_wmem_watch_poke(&win32_wmem_rearm);
+		return 0;
 	}
-	ReleaseSRWLockExclusive(&mem_commit_lock);
-	AcquireSRWLockExclusive(&wmem_watch_lock);
-	__atomic_store_n(&wmem_watch_active, 1u, __ATOMIC_RELEASE);
-	cur = (uintptr_t)CTIL_N(wmem) + (uintptr_t)pg_start;
-	end = (uintptr_t)CTIL_N(wmem) + (uintptr_t)pg_end;
-	while (cur < end) {
-		MEMORY_BASIC_INFORMATION mbi;
-		uintptr_t next;
-		uint64_t sp0, sp1;
-		DWORD prot, old_prot = 0;
-		if (!win32_vm_query((void *)cur, &mbi)) {
-			ReleaseSRWLockExclusive(&wmem_watch_lock);
-			return -1;
-		}
-		next = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
-		if (next > end)
-			next = end;
-		if (next <= cur)
-			next = cur + page;
-		prot = mbi.Protect & 0xFFu;
-		sp0 = (uint64_t)(cur - (uintptr_t)CTIL_N(wmem)) >> 12;
-		sp1 = (uint64_t)(next - 1u - (uintptr_t)CTIL_N(wmem)) >> 12;
-		/* NEVER downgrade a gpuown PAGE_NOACCESS guard or touch uncommitted pages; refuse so callers don't cache. */
-		if (mbi.State != MEM_COMMIT ||
-		    (prot != PAGE_READWRITE && prot != PAGE_READONLY) ||
-		    wmem_noaccess_any(sp0, sp1)) {
-			ReleaseSRWLockExclusive(&wmem_watch_lock);
-			return -1;
-		}
-		if (prot == PAGE_READWRITE) {
-			if (!win32_vm_protect((void *)cur, (SIZE_T)(next - cur), PAGE_READONLY, &old_prot)) {
-				ReleaseSRWLockExclusive(&wmem_watch_lock);
+	if (!__atomic_load_n(&guard_on, __ATOMIC_ACQUIRE)) {
+		AcquireSRWLockExclusive(&mem_commit_lock);
+		if (!__atomic_load_n(&guard_on, __ATOMIC_ACQUIRE)) {
+			guard_veh = AddVectoredExceptionHandler(1, guard_fault);
+			if (!guard_veh) {
+				ReleaseSRWLockExclusive(&mem_commit_lock);
 				return -1;
 			}
+			__atomic_store_n(&guard_on, 1, __ATOMIC_RELEASE);
 		}
-		cur = next;
+		ReleaseSRWLockExclusive(&mem_commit_lock);
 	}
+	AcquireSRWLockExclusive(&wmem_watch_lock);
+	if (!__atomic_load_n(&win32_wmem_rearm_init, __ATOMIC_ACQUIRE)) {
+		(void)async_wmem_watch_start(&win32_wmem_rearm, win32_wmem_rearm_cb, NULL, NULL,
+					     (uint64_t)page, wmem_size, win32_wmem_rearm_mode());
+		atexit(win32_wmem_rearm_shutdown);
+		__atomic_store_n(&win32_wmem_rearm_init, 1, __ATOMIC_RELEASE);
+	}
+	__atomic_store_n(&wmem_watch_active, 1u, __ATOMIC_RELEASE);
+	rc = win32_wmem_watch_arm_runs_locked(pg_start, pg_end, page, 0);
 	ReleaseSRWLockExclusive(&wmem_watch_lock);
-	return 0;
+	if (__atomic_load_n(&win32_wmem_rearm.running, __ATOMIC_ACQUIRE)) {
+		uint32_t cur_mode = win32_wmem_rearm_mode();
+		if (cur_mode != 0u)
+			async_wmem_watch_set_mode(&win32_wmem_rearm, cur_mode);
+	}
+	if (rc == 0)
+		async_wmem_watch_poke(&win32_wmem_rearm);
+	return rc;
 }
 
 uint64_t CTIL_N(host_wmem_watch_clock)(void)
