@@ -332,9 +332,13 @@
                             (cons "lognot-over-cmp" (list (cons '(:gpr isa.a64::rd)
                                                                 (dn-op 'isa.x86::not.r/m32 fgt-bit))))
                             (cons "vmap-over-vec-cmp" (list (cons '(:rf isel::vreg isa.a64::rd)
-                                                                  (dn-op 'isa.x86::vpandd.xmm.xmm.xmm/m128
+                                                                  (dn-op 'isa.x86::andps.xmm.xmm/m128
                                                                          (dn-op 'isa.x86::cmpps.xmm.xmm/m128.imm8 rn rm '(:leaf 1))
-                                                                         (dn-op 'isa.x86::cmpps.xmm.xmm/m128.imm8 rn rm '(:leaf 2))))))))
+                                                                         (dn-op 'isa.x86::cmpps.xmm.xmm/m128.imm8 rn rm '(:leaf 2))))))
+                            (cons "f32-sign-test-on-f32-mulss"
+                                  (list (cons '(:gpr isa.a64::rd)
+                                              (dn-op '(:cc isa.x86::cmp.r/m32.imm32 isa.x86::cmova.r64.r/m64)
+                                                     fnmul-core '(:leaf #x7FFFFFFF) '(:leaf 1) '(:leaf 0)))))))
           (multiple-value-bind (fz word dn) (seeded-dyn-ftz-info 'isa.a64::a64 fz-only-grp (cdr pair))
             (unless (and (= fz #x01000000) (= word #x9FC0) (= dn 0))
               (error "fp_ftz_dn_fcmp: ~A got fz=#x~X word=#x~X dn=#x~X" (car pair) fz word dn))))
