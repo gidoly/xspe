@@ -3,6 +3,7 @@ nop words 328 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 321AC3CEA37168
 pred words 1360 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 13FB336AADA23D69
 cbuf words 878 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash E1566E0A70B847C4
 cc words 966 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 474CD6EF03C16793
+iadd3-cc words 1568 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash A21FC4C048541C0A
 float words 1844 why 0 at 0 env 1 floats 1 relaxed 0 fallback 0 hash DF0E5EAE8FDD6071
 ftz words 526 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash 298672561CBAB743
 ftz-neg words 442 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash CEBD062CA4CF7840
@@ -22,6 +23,7 @@ nop-stage words 60 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 9DB6E3DB8
 pred-stage words 60 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 9DB6E3DB8BA1D37E
 cbuf-stage words 60 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 9DB6E3DB8BA1D37E
 cc-stage words 60 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 9DB6E3DB8BA1D37E
+iadd3-cc-stage words 60 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 9DB6E3DB8BA1D37E
 float-stage words 79 why 0 at 0 env 1 floats 1 relaxed 0 fallback 0 hash A08DB3B36AADFD14
 ftz-stage words 79 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash 3DE1D08808FD0D3E
 ftz-neg-stage words 79 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash 3DE1D08808FD0D3E

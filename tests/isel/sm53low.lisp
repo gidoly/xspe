@@ -35,7 +35,7 @@
                   (list* "end" 1 '((mov32i :rd 1 :imm32 1) (exit :pred 0)))
                   (list* "open" 1 '((mov32i :rd 1 :imm32 1) (iadd-r :rd 2 :ra 1 :rb 1)))
                   (list* "range" 1 '((mov-c :rd 1 :cbuf-bank 0 :cbuf-offset 5000 :mask 15) (exit)))
-                  (list* "plan" 1 '((iadd-r :rd 1 :ra 2 :rb 3 :x 1 :cc 1) (exit)))
+                  (list* "plan" 1 '((iadd-r :rd 1 :ra 2 :rb 3 :avg 1 :x 1 :cc 1) (exit)))
                   (list* "unlisted" 1 '((bfe-r :rd 1 :ra 2 :rb 3) (exit)))
                   (list* "mufu-exact" 1 '((mufu :rd 1 :ra 2 :fn 3) (exit)))
                   (list* "ffma-rz" 1 '((ffma-r :rd 1 :ra 2 :rb 3 :rc 4 :rnd 3) (exit)))

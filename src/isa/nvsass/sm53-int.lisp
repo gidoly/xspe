@@ -111,14 +111,18 @@
 ;; a + b + c, each negated with neg-a, neg-b, neg-c; the register form's
 ;; halves (1 the low, 2 the high) and the shift of the first sum (1 right by
 ;; 16 with its carry as bit 16, 2 left by 16); x the carry in; cc writes Z, S
-;; and C (O keeps its value)
+;; and C (O keeps its value). As with IADD.X ([NAK] OpIAdd2X), when x = 1 a
+;; negation is the one's complement (not32) so CC.C is the sole carry in and
+;; IADD3.CC + IADD3.X subtract 64 bits; when x = 0 a negation is ~v + 1 (low
+;; word (- v), and a negated 0 sets carry out into k0 for a/b when unshifted
+;; and into k1 for c).
 (defmacro half3 (v half) `(case ,half (1 (logand ,v #xFFFF)) (2 (ash ,v -16)) (t ,v)))
 
 (defmacro iadd3-body (a0 b0 c0 shift-form)
   `(let* ((sh ,shift-form)
-          (a1 (if (= neg-a 1) (wrap 32 (- ,a0)) ,a0))
-          (b1 (if (= neg-b 1) (wrap 32 (- ,b0)) ,b0))
-          (c1 (if (= neg-c 1) (wrap 32 (- ,c0)) ,c0))
+          (a1 (if (= neg-a 1) (if (= x 1) (not32 ,a0) (wrap 32 (- ,a0))) ,a0))
+          (b1 (if (= neg-b 1) (if (= x 1) (not32 ,b0) (wrap 32 (- ,b0))) ,b0))
+          (c1 (if (= neg-c 1) (if (= x 1) (not32 ,c0) (wrap 32 (- ,c0))) ,c0))
           (s0 (wrap 32 (+ a1 b1)))
           (k0 (carry-out 32 a1 b1))
           (s1 (case sh (1 (logior (ash s0 -16) (ash k0 16))) (2 (wrap 32 (ash s0 16))) (t s0)))
@@ -128,10 +132,15 @@
           (s3 (wrap 32 (+ s2 cin)))
           (k2 (carry-out 32 s2 cin)))
      (when (= cc 1)
-       (set-reg-fields cc
-         zf (if (= x 1) (logand (b2i (= s3 0)) (reg-field cc zf)) (b2i (= s3 0)))
-         sf (bit-at s3 31)
-         cf (logior k1 k2 (if (or (= sh 1) (= sh 2)) 0 k0))))
+       (let ((k0z (if (= x 0)
+                      (logior (if (= neg-a 1) (b2i (= a1 0)) 0)
+                              (if (= neg-b 1) (b2i (= b1 0)) 0))
+                      0))
+             (k1z (if (and (= x 0) (= neg-c 1)) (b2i (= c1 0)) 0)))
+         (set-reg-fields cc
+           zf (if (= x 1) (logand (b2i (= s3 0)) (reg-field cc zf)) (b2i (= s3 0)))
+           sf (bit-at s3 31)
+           cf (logior (logior k1 k1z) k2 (if (or (= sh 1) (= sh 2)) 0 (logior k0 k0z))))))
      (set-reg gpr rd s3)))
 
 (defsm53 iadd3-r (:doc "IADD3_R")

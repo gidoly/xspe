@@ -272,6 +272,17 @@
              (iadd-r :rd 7 :ra 1 :rb 2 :avg 1 :cc 1)
              (iadd-r :rd 8 :ra 3 :rb 1 :x 1)
              (exit)))
+     ;; IADD3 carry/CC + operand negation combinations (verified bit-for-bit on GPU for rd and CC)
+     (cons "iadd3-cc"
+           '((iadd3-r :rd 4 :ra 1 :rb 2 :rc 3 :neg-a 1 :cc 1)
+             (iadd3-r :rd 5 :ra 1 :rb 2 :rc 3 :neg-a 1 :x 1)
+             (iadd3-r :rd 6 :ra 1 :rb 2 :rc 3 :neg-b 1 :cc 1)
+             (iadd3-r :rd 7 :ra 1 :rb 2 :rc 3 :neg-b 1 :x 1)
+             (iadd3-r :rd 8 :ra 1 :rb 2 :rc 3 :neg-c 1 :cc 1)
+             (iadd3-r :rd 9 :ra 1 :rb 2 :rc 3 :neg-c 1 :x 1)
+             (iadd3-r :rd 10 :ra 1 :rb 2 :rc 3 :x 1 :cc 1)
+             (iadd3-r :rd 11 :ra 1 :rb 2 :rc 3 :neg-c 1 :x 1 :cc 1)
+             (exit)))
      ;; floats (step 9e) under DenormPreserve: FADD in the four roundings (the
      ;; directed ones as TwoSum's step), FTZ, .SAT and a modifier; FMUL;
      ;; FMNMX; FSETP, FSET, FCMP; RRO; FCHK; a constant buffer's word

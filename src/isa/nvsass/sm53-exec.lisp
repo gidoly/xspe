@@ -191,6 +191,7 @@
     (abs-b src-signed) (neg-b src-signed) (abs-b neg-b src-signed) (w signed) (signed w)
     (hi a-signed b-signed) (e size) (e size rd) (imm-sign b50) (imm-sign f51w3 b50 f28w3)
     (neg-a neg-c) (neg-a neg-b neg-c)
+    (neg-a cc) (neg-b cc) (neg-c cc) (neg-a x) (neg-b x) (neg-c x) (x cc) (neg-c x cc)
     (b28 b29) (b28 f30w2) (b29 f30w2) (b28 b29 f30w2)
     (b28 b29 f34w13) (b28 b29 f34w13 f30w2) (dim bound raw) (b42 rd)
     (b43 b31) (b44 b43) (b30 b31) (b44 b30) (b44 b31) (b43 b30)

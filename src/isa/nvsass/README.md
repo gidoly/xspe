@@ -86,9 +86,11 @@ functions the Sail calls (`emit_int.c`, `registers.c`, `emit_memory.c`).
 The Sail describes ScarletNX's translator, not the hardware: where they
 can differ, a body says so. One such place is known: with .X, a negation is
 the NOT of its operand and the carry in is CC.C alone, so IADD.CC and
-IADD.X subtract 64 bits (IADD and IADD32I, from [NAK]; the Sail adds 1
-more). Not known, and left as the Sail has them: .X with both negations
-(.PO), and a negation with .X in IADD3, IMAD and LEA.
+IADD.X (and IADD3.CC and IADD3.X) subtract 64 bits (IADD, IADD32I and
+IADD3, matching [NAK]; the Sail adds 1 more). Not known, and left as the
+Sail has them: .X with both negations (.PO), two simultaneous negations
+with .CC in IADD3 (two negations can carry twice and C is one bit), and a
+negation with .X in IMAD and LEA.
 
 ### The normalized vocabulary (SM53)
 

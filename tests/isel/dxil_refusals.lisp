@@ -871,6 +871,27 @@
     (let ((nb (sm53dxr-translate x n 0 0)))
       (dxr-check "sm53-dxil-cs-shfl-shr-iadd3-bar"
                  (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb)))))
+  ;; 13b. IADD3.CC + -Rn, IADD3.X + -Rn, IADD3.X.CC, and IADD3.X.CC + -Rc
+  (let* ((words (isa.nvsass::sm53-program
+                 '((isa.nvsass::mov32i :rd 1 :imm32 3)
+                   (isa.nvsass::mov32i :rd 2 :imm32 10)
+                   (isa.nvsass::mov32i :rd 3 :imm32 4)
+                   (isa.nvsass::iadd3-r :rd 4 :ra 1 :rb 2 :rc 255 :neg-a 1 :cc 1)
+                   (isa.nvsass::iadd3-r :rd 5 :ra 1 :rb 2 :rc 255 :neg-a 1 :x 1)
+                   (isa.nvsass::iadd3-r :rd 6 :ra 1 :rb 2 :rc 255 :neg-b 1 :cc 1)
+                   (isa.nvsass::iadd3-r :rd 7 :ra 2 :rb 1 :rc 255 :neg-b 1 :x 1)
+                   (isa.nvsass::iadd3-r :rd 8 :ra 2 :rb 255 :rc 1 :neg-c 1 :cc 1)
+                   (isa.nvsass::iadd3-r :rd 9 :ra 2 :rb 255 :rc 1 :neg-c 1 :x 1)
+                   (isa.nvsass::iadd3-r :rd 10 :ra 1 :rb 2 :rc 3 :x 1 :cc 1)
+                   (isa.nvsass::iadd3-r :rd 11 :ra 1 :rb 255 :rc 3 :neg-c 1 :x 1 :cc 1)
+                   (isa.nvsass::stg :rd 11 :ra 12 :offset 0 :size 4 :e 1)
+                   (isa.nvsass::exit))))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (setf (sm53dxr-stage x) (gfx-code shade-stage compute))
+    (let ((nb (sm53dxr-translate x n 0 0)))
+      (dxr-check "sm53-dxil-cs-iadd3-cc-x"
+                 (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb)))))
   ;; Predicated SHFL with lane-varying P0 must still be refused with +gpuxl-why-guard+
   (let* ((words (isa.nvsass::sm53-program
                  '((isa.nvsass::s2r :rd 0 :sr #x21)

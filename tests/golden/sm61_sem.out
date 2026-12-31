@@ -42,6 +42,31 @@ iadd32i.x -4 + 9, C 0            00000004
 iadd3 5 + 5 - 5                  00000005
 iadd3 hi(a) + lo(b)              00000004
 iadd3 (a << 16) + c              00010005
+iadd3.cc -3 + 10 + 0: rd         00000007
+iadd3.cc -3 + 10 + 0: CC         00000004
+iadd3.x -3 + 10 + 0 + C1         00000007
+iadd3.cc 3 - 10 + 0: rd          FFFFFFF9
+iadd3.cc 3 - 10 + 0: CC          00000002
+iadd3.x 10 - 3 + 0 + C0          00000006
+iadd3.cc 10 + 0 - 3: rd          00000007
+iadd3.cc 10 + 0 - 3: CC          00000004
+iadd3.x 10 + 0 - 3 + C1          00000007
+iadd3.x.cc 3 + 0 - 4 + C1: rd    FFFFFFFF
+iadd3.x.cc 3 + 0 - 4 + C1: CC    00000002
+iadd3.x.cc 3 + 0 - 4 + C0: rd    FFFFFFFE
+iadd3.x.cc 3 + 0 - 4 + C0: CC    00000002
+iadd3 9:5 - 4:3: high            00000005
+iadd3 9:5 - 4:3: low             00000002
+iadd3 9:3 - 4:5: high            00000004
+iadd3 9:3 - 4:5: low             FFFFFFFE
+iadd3 9:5 - 4:0: high            00000005
+iadd3 9:5 - 4:0: low             00000005
+iadd3 0:0 - 0:0: high            00000000
+iadd3 0:0 - 0:0: low             00000000
+iadd3 neg-c 9:5 - 4:0: high      00000005
+iadd3 neg-c 9:5 - 4:0: low       00000005
+iadd3 neg-c 0:0 - 0:0: high      00000000
+iadd3 neg-c 0:0 - 0:0: low       00000000
 lop.and                          00000005
 lop.xor                          80000000
 lop.and a & ~b                   00000000
