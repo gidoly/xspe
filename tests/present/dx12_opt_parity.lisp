@@ -2147,6 +2147,107 @@
                    (null (member "wait" *present-dx12-trace* :key #'car :test #'equal)))
         (error "dx12_opt_parity: (31b) present-dx12-flush-win-wb-single expected wait-last trace & wait-gen bump")))
 
+    ;; (32) Mid-bind upload-ring flush inside present-bind-constants / present-bind-gs-constants
+    ;;      must abort BEFORE host-dx12p-bind-cbv-table / present-bind-cbv so SetGraphicsRootDescriptorTable
+    ;;      is never invoked on a reset command list with NULL pRootSignature, and present-draw retries cleanly.
+    (let ((orig-targets (symbol-function 'present-pass-targets))
+          (orig-vfmt (symbol-function 'present-translate-vertex-formats))
+          (orig-views (symbol-function 'present-pass-views))
+          (orig-pipe (symbol-function 'present-pipeline))
+          (orig-units (symbol-function 'present-draw-units))
+          (orig-bind (symbol-function 'present-draw-bind))
+          (orig-bu (symbol-function 'present-bind-units))
+          (orig-stage (symbol-function 'present-stage-input-buffers))
+          (orig-call (symbol-function 'present-draw-call))
+          (orig-gput (symbol-function 'present-guest-put))
+          (orig-tbl (symbol-function 'host-dx12p-bind-cbv-table))
+          (orig-cbv (symbol-function 'present-bind-cbv))
+          (g (make-gfx))
+          (rs-bound 0)
+          (tbl-on-null-rs 0)
+          (cbv-on-null-rs 0)
+          (tbl-calls 0)
+          (flushed-once 0)
+          (views 0)
+          (pipes 0)
+          (binds 0))
+      (setf (gfx-ref g vertex-buffer 0 address) #x300000
+            (gfx-ref g vertex-buffer 0 size) 128
+            (gfx-ref g constant-buffer 0 address) #x600000
+            (gfx-ref g constant-buffer 0 size) 256
+            (gfx-ref g constant-buffer 15 address) #x601000
+            (gfx-ref g constant-buffer 15 size) 256
+            (gfx-ref g constant-buffer 18 address) #x602000
+            (gfx-ref g constant-buffer 18 size) 256
+            (gfx-ref g primitive topology) (gfx-code topology triangle-list)
+            (gfx-ref g draw kind) (gfx-code draw-kind direct)
+            (gfx-ref g draw count) 3
+            (gfx-ref g draw instances) 1
+            (gfx-ref g draw first) 0)
+      (unwind-protect
+           (progn
+             (present-frame p)
+             (present-cbuf-invalidate)
+             (setf (symbol-function 'present-pass-targets) (lambda (pr gf) (declare (ignore pr gf)) (values 1 1))
+                   (symbol-function 'present-translate-vertex-formats) (lambda (gf) (declare (ignore gf)) 1)
+                   (symbol-function 'present-pass-views) (lambda (gf) (declare (ignore gf)) (incf views) nil)
+                   (symbol-function 'present-pipeline) (lambda (gf) (declare (ignore gf)) (incf pipes) (setq rs-bound 1) 1)
+                   (symbol-function 'present-draw-units) (lambda (pr gf) (declare (ignore pr gf)) 0)
+                   (symbol-function 'present-stage-input-buffers) (lambda (pr gf mask) (declare (ignore pr gf mask)) 1)
+                   (symbol-function 'present-bind-units) (lambda () nil)
+                   (symbol-function 'present-draw-call)
+                   (lambda (gf vc ic fv bi ix xc fi bv &optional pso skip-views)
+                     (declare (ignore gf vc ic fv bi ix xc fi bv pso skip-views))
+                     1)
+                   (symbol-function 'present-guest-put)
+                   (lambda (off addr sz)
+                     (declare (ignore off sz))
+                     ;; Simulate a mid-bind upload-ring wrap flushing P.cl while staging extra CBV bank 15.
+                     (when (and (= flushed-once 0) (= addr #x601000))
+                       (setq flushed-once 1 rs-bound 0)
+                       (present-flush p)
+                       (present-frame p))
+                     1)
+                   (symbol-function 'present-bind-cbv)
+                   (lambda (slot off)
+                     (declare (ignore slot off))
+                     (when (= rs-bound 0) (incf cbv-on-null-rs))
+                     nil)
+                   (symbol-function 'host-dx12p-bind-cbv-table)
+                   (lambda (root-slot stage count offs szs)
+                     (declare (ignore root-slot stage count offs szs))
+                     (incf tbl-calls)
+                     (when (= rs-bound 0) (incf tbl-on-null-rs))
+                     nil)
+                   (symbol-function 'present-draw-bind)
+                   (lambda (pr gf)
+                     (incf binds)
+                     (if (and (= (present-bind-constants pr gf 0 18 (logior 1 (ash 1 15)) 0) 1)
+                              (= (present-bind-gs-constants pr gf 18 18 1 33) 1))
+                         1 0)))
+             (let ((rc (present-draw p g 1 2)))
+               (unless (= rc 1)
+                 (error "dx12_opt_parity: (32a) mid-bind flush draw expected rc=1, got ~D" rc)))
+             (unless (= tbl-on-null-rs 0)
+               (error "dx12_opt_parity: (32b) bind-cbv-table called ~D time(s) with null root sig" tbl-on-null-rs))
+             (unless (= cbv-on-null-rs 0)
+               (error "dx12_opt_parity: (32c) bind-cbv called ~D time(s) with null root sig" cbv-on-null-rs))
+             (unless (and (= binds 2) (= views 2) (= pipes 2) (= tbl-calls 2))
+               (error "dx12_opt_parity: (32d) mid-bind flush retry expected (2 2 2 2), got (~D ~D ~D ~D)"
+                      binds views pipes tbl-calls)))
+        (setf (symbol-function 'present-pass-targets) orig-targets
+              (symbol-function 'present-translate-vertex-formats) orig-vfmt
+              (symbol-function 'present-pass-views) orig-views
+              (symbol-function 'present-pipeline) orig-pipe
+              (symbol-function 'present-draw-units) orig-units
+              (symbol-function 'present-draw-bind) orig-bind
+              (symbol-function 'present-bind-units) orig-bu
+              (symbol-function 'present-stage-input-buffers) orig-stage
+              (symbol-function 'present-draw-call) orig-call
+              (symbol-function 'present-guest-put) orig-gput
+              (symbol-function 'host-dx12p-bind-cbv-table) orig-tbl
+              (symbol-function 'present-bind-cbv) orig-cbv)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

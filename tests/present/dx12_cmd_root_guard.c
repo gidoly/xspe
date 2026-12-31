@@ -350,14 +350,56 @@ int64_t CTIL_N(main)(void)
 		}
 	}
 
+	/* 6) Present-layer graphics descriptor-table binds after frame_begin (NULL pRootSignature)
+	 *    must be dropped before SetGraphicsRootDescriptorTable, with 0 debug-layer errors. */
+	{
+		uint32_t drops6_before, drops6_after;
+		uint32_t cbv_offs[1] = { 0u };
+		uint32_t cbv_szs[1] = { 256u };
+		uint32_t srvs[16];
+		uint32_t smps[16];
+		uint32_t uav_imgs[8];
+		uint32_t uav_dims[8];
+		int32_t uav_rc;
+		uint32_t so_rc;
+		uint64_t cl6;
+		memset(srvs, 0, sizeof srvs);
+		memset(smps, 0, sizeof smps);
+		memset(uav_imgs, 0, sizeof uav_imgs);
+		memset(uav_dims, 0, sizeof uav_dims);
+		CTIL_N(host_dx12p_flush)();
+		CTIL_N(host_dx12p_wait)();
+		drops6_before = CTIL_N(host_dx12p_guard_drops)();
+		cl6 = CTIL_N(host_dx12p_frame_begin)();
+		if (cl6 == 0u) {
+			fprintf(stderr, "FAIL: phase 6 frame_begin\n");
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		CTIL_N(host_dx12p_bind_cbv_table)(31u, 0u, 1u, cbv_offs, cbv_szs);
+		CTIL_N(host_dx12p_bind_textures)(0u, srvs, smps);
+		uav_rc = CTIL_N(host_dx12p_gfx_bind_uavs)(1u, uav_imgs, uav_dims);
+		so_rc = CTIL_N(host_dx12p_so_bind)(0u, 0u, 0u, 0u, 0u);
+		CTIL_N(host_dx12p_flush)();
+		CTIL_N(host_dx12p_wait)();
+		drops6_after = CTIL_N(host_dx12p_guard_drops)();
+		if (uav_rc != 0 || so_rc != 0u || drops6_after < drops6_before + 2u) {
+			fprintf(stderr,
+				"FAIL: phase 6 present root-table guard (uav_rc=%d so_rc=%u before=%u after=%u)\n",
+				(int)uav_rc, so_rc, drops6_before, drops6_after);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+	}
+
 	errs = CTIL_N(host_dx12p_debug_errors)();
 	CTIL_N(host_dx12p_close)();
 	if (errs != 0) {
 		fprintf(stderr, "FAIL: debug_errors=%d\n", (int)errs);
 		return 1;
 	}
-	printf("OK dx12_cmd_root_guard frames=64 locked_draws=%ld drops_phase4=0 phase5=ok errs=%d\n", (long)lctx.draws,
-	       (int)errs);
+	printf("OK dx12_cmd_root_guard frames=64 locked_draws=%ld drops_phase4=0 phase5=ok phase6=ok errs=%d\n",
+	       (long)lctx.draws, (int)errs);
 	return 0;
 #endif
 }

@@ -1500,6 +1500,16 @@ static const char *dx12_rs_drop_reason(uint64_t cmd_list)
 	return "no graphics root signature bound";
 }
 
+int CTIL_N(dx12_cmd_has_graphics_rs_locked)(uint64_t cmd_list)
+{
+	return dx12_cmd_has_graphics_rs(cmd_list);
+}
+
+void CTIL_N(dx12_cmd_note_rs_drop_locked)(const char *op, uint64_t cmd_list)
+{
+	dx12_note_guard_drop(op, dx12_rs_drop_reason(cmd_list));
+}
+
 static const char *dx12_pso_drop_reason(uint64_t cmd_list)
 {
 	if (!dx12_cmd_has_graphics_rs(cmd_list))

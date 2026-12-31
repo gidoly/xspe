@@ -6364,6 +6364,11 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 		CTIL_N(dx12_cmd_unlock)();
 		return;
 	}
+	if (stage != 2u && !CTIL_N(dx12_cmd_has_graphics_rs_locked)((uint64_t)(uintptr_t)P.cl)) {
+		CTIL_N(dx12_cmd_note_rs_drop_locked)("host_dx12p_bind_cbv_table", (uint64_t)(uintptr_t)P.cl);
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
 	if (!P.heaps_bound) {
 		ID3D12DescriptorHeap *heaps[2];
 		heaps[0] = P.srv_heap;
@@ -6428,6 +6433,11 @@ static void dx12p_bind_textures(uint32_t mask, const uint32_t *srv_ids, const ui
 		return;
 	CTIL_N(dx12_cmd_lock)();
 	if (!P.recording) {
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
+	if (!compute && !CTIL_N(dx12_cmd_has_graphics_rs_locked)((uint64_t)(uintptr_t)P.cl)) {
+		CTIL_N(dx12_cmd_note_rs_drop_locked)("host_dx12p_bind_textures", (uint64_t)(uintptr_t)P.cl);
 		CTIL_N(dx12_cmd_unlock)();
 		return;
 	}
@@ -6598,6 +6608,11 @@ static int32_t dx12p_bind_uavs(uint32_t mask, const uint32_t *img_ids, const uin
 		return 1;
 	CTIL_N(dx12_cmd_lock)();
 	if (!P.open || !P.dev || !P.cl || !P.recording || !P.heaps_bound || !P.srv_cpu_heap) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0;
+	}
+	if (!compute && !CTIL_N(dx12_cmd_has_graphics_rs_locked)((uint64_t)(uintptr_t)P.cl)) {
+		CTIL_N(dx12_cmd_note_rs_drop_locked)("host_dx12p_gfx_bind_uavs", (uint64_t)(uintptr_t)P.cl);
 		CTIL_N(dx12_cmd_unlock)();
 		return 0;
 	}
@@ -9807,6 +9822,11 @@ uint32_t CTIL_N(host_dx12p_so_bind)(uint64_t b0, uint64_t b1, uint64_t b2, uint6
 	CTIL_N(dx12_cmd_lock)();
 	if (!P.open || !P.recording || !P.upload_buf || !P.srv_heap || !P.sampler_heap ||
 	    P.smp_root_slot <= 1u || (uint64_t)param_off + 48u > P.upload_size) {
+		CTIL_N(dx12_cmd_unlock)();
+		return 0;
+	}
+	if (!CTIL_N(dx12_cmd_has_graphics_rs_locked)((uint64_t)(uintptr_t)P.cl)) {
+		CTIL_N(dx12_cmd_note_rs_drop_locked)("host_dx12p_so_bind", (uint64_t)(uintptr_t)P.cl);
 		CTIL_N(dx12_cmd_unlock)();
 		return 0;
 	}
