@@ -8,3 +8,7 @@ oob-straddle-8b: ok
 oob-straddle-16b: ok
 oob-disabled: ok
 multi-thread-switch: ok
+ftz-oob-fp-mode: ok
+ldar-stlr-excluded: ok
+bl-stp-x30-no-inline: ok
+guard-page-invalidation: ok

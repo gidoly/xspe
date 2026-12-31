@@ -1101,7 +1101,7 @@
                                (getf (core::find-mem 'isa.a64::a64 nil) :stack-subspace))
                       `((defun ,stack-sync (cpu lo size)
                           (declare (type a64 cpu) (type (unsigned-byte 64) lo size))
-                          (rec-stack-sync cpu lo size)
+                          (rec-a64-stack-sync cpu lo size)
                           nil)))))))
          (define-os-run))))
 (define-a64-runtime)

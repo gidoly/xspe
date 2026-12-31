@@ -702,7 +702,10 @@
            (gpr (find :gpr (find-regs state) :key #'rf-role))
            (bits (regmap-guest-gpr-bits state isa))
            (use-alias (if (eq gpr-alias :auto) (and gpr (not (> bits 64))) gpr-alias))
-           (use-stack (if (eq stack-host :auto) (regmap-stack-host hkey) (and stack-host (regmap-stack-host hkey))))
+           (use-stack (if (eq stack-host :auto)
+                          (and (null (getf (core::find-mem state nil) :stack-subspace))
+                               (regmap-stack-host hkey))
+                          (and stack-host (regmap-stack-host hkey))))
            (dkeys (or keys (rec-derived-keys isa state hkey)))
            (table (regmap-derive hkey :gpr-alias use-alias :gprs (if gpr (rf-count gpr) 0)
                                       :stack-host use-stack

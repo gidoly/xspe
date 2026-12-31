@@ -886,7 +886,9 @@
           (setf (aref *k-weak-vm-lo* (+ vbase k)) 0
                 (aref *k-weak-vm-hi* (+ vbase k)) 0))
         (setf (aref *k-weak-vm-next* slot) 0
-              (aref *k-weak-vm-gen* slot) gen))))
+              (aref *k-weak-vm-gen* slot) gen)))
+    (when (and (not (proc32-p)) (/= (aref *k-stack-vm-gen* slot) gen))
+      (vm-record-stack slot (aref *k-stack* slot))))
   (let ((cgen (vm-change-gen)))
     (declare (type (unsigned-byte 64) cgen))
     (when (/= (aref *k-weak-qm-gen* slot) cgen)

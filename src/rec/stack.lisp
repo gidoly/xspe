@@ -22,16 +22,12 @@
 
 ;;; ---- per-thread :stack subspace descriptor (TLS) -------------------------------------------
 
-(declaim (type u64 *rec-stack-lo* *rec-stack-size* *rec-stack-host* *rec-stack-emitted*)
-         (type u32 *rec-stack-align* *rec-stack-gen*)
+(declaim (type u64 *rec-stack-lo* *rec-stack-size* *rec-stack-emitted*)
          (type u8 *rec-stack-enabled*))
-(define-tls *rec-stack-lo* *rec-stack-size* *rec-stack-host* *rec-stack-align* *rec-stack-gen*)
+(define-tls *rec-stack-lo* *rec-stack-size*)
 
 (defparameter *rec-stack-lo* 0 "current thread's :stack subspace guest base address")
 (defparameter *rec-stack-size* 0 "current thread's :stack subspace size in bytes (0: inactive)")
-(defparameter *rec-stack-host* 0 "current thread's :stack subspace host base pointer (0: wide-space membase)")
-(defparameter *rec-stack-align* 1 "current thread's :stack subspace required alignment in bytes")
-(defparameter *rec-stack-gen* 0 "per-thread :stack subspace generation counter")
 (defparameter *rec-stack-enabled*
   (if (and (build-has :direct-stack) (getf (find-model 'build nil) :stack-ram)) 1 0)
   "1: emit generalized :stack subspace fast paths when declared")
@@ -47,21 +43,16 @@
 (defun rec-stack-invalidate ()
   "invalidate the current thread's :stack subspace TLS descriptor"
   (setq *rec-stack-lo* 0
-        *rec-stack-size* 0
-        *rec-stack-host* 0
-        *rec-stack-gen* (wrap 32 (+ *rec-stack-gen* 1)))
+        *rec-stack-size* 0)
   nil)
 
-(defun rec-stack-register (lo size &optional (host 0) (align 1))
+(defun rec-stack-register (lo size)
   "register [LO, LO + SIZE) as the current thread's :stack subspace in TLS -> T if valid, NIL if invalidated"
-  (declare (type u64 lo size host) (type u32 align))
+  (declare (type u64 lo size))
   (if (rec-stack-valid-range-p lo size)
       (progn
         (setq *rec-stack-lo* lo
-              *rec-stack-size* size
-              *rec-stack-host* host
-              *rec-stack-align* (if (> align 0) align 1)
-              *rec-stack-gen* (wrap 32 (+ *rec-stack-gen* 1)))
+              *rec-stack-size* size)
         t)
       (progn
         (rec-stack-invalidate)
@@ -177,10 +168,21 @@
            (canon (isel::insn-canon insn)))
       (unless (rec-stack-names-p '(core::wmem-read core::wmem-write core::mem-read core::mem-write) canon)
         (return-from rec-stack-access-of nil))
-      ;; Exclude ordered/atomic/exclusive/unprivileged/exception-raising instructions
-      (when (rec-stack-names-p '(core::wmem-cas core::wmem-cas128 core::mem-cas core::cas-mem core::cas-mem128
-                                 core::order-barrier core::raise) canon)
-        (return-from rec-stack-access-of nil))
+      ;; Exclude ordered/atomic/exclusive/unprivileged/exception-raising instructions:
+      ;; check declared :order and active :atomic properties (non-relaxed or >64-bit e.g. :lse2)
+      (let* ((props (insn-props insn))
+             (ord (getf props :order))
+             (atom (getf props :atomic))
+             (atom-when (and atom (getf atom :when)))
+             (atom-active (and atom (or (null atom-when)
+                                        (core::model-has-all (core::isa-model (insn-isa insn)) (list atom-when))))))
+        (when (or ord
+                  (and atom-active
+                       (or (not (eq (getf atom :order) :relaxed))
+                           (> (or (getf atom :width) 0) 64)))
+                  (rec-stack-names-p '(core::wmem-cas core::wmem-cas128 core::mem-cas core::cas-mem core::cas-mem128
+                                       core::raise) canon))
+          (return-from rec-stack-access-of nil)))
       (let* ((ea-bits (core::mem-addr-width (find-mem state) nil))
              (reg-bits (or (core::static-file-width state :gpr) 64))
              (fields (insn-fields insn))
@@ -294,16 +296,19 @@
 
 ;;; ---- generalized host-neutral :stack subspace emitter macro --------------------------------
 
-(defmacro define-rec-stack-subspace (name isa &key decode abi)
-  "define generalized :stack subspace runtime sync (REC-STACK-SYNC / REC-STACK-CLEAR) and
-   host-neutral emitter NAME for ISA, driven by DEFABI (:sp), DEFMEM (:stack-subspace),
+(defmacro define-rec-stack-subspace (name isa &key decode abi prefix)
+  "define generalized :stack subspace runtime sync (<PREFIX>-STACK-SYNC / <PREFIX>-STACK-CLEAR)
+   and host-neutral emitter NAME for ISA, driven by DEFABI (:sp), DEFMEM (:stack-subspace),
    and DEFINSN canonical semantics (REC-STACK-ACCESS-OF)."
   (let* ((state (isa-state (find-isa isa)))
          (m (core::find-mem state nil))
          (slots (getf m :stack-subspace))
          (abi-name (or abi (abi-of-build)))
          (sp-name (and abi-name (abi abi-name :sp)))
-         (sp-reg (and sp-name (abi-reg-number abi-name sp-name))))
+         (sp-reg (and sp-name (abi-reg-number abi-name sp-name)))
+         (sym-pfx (if prefix (symbol-name prefix) (format nil "REC-~A" (symbol-name isa))))
+         (sync-fn (intern (format nil "~A-STACK-SYNC" sym-pfx) :rec))
+         (clear-fn (intern (format nil "~A-STACK-CLEAR" sym-pfx) :rec)))
     (unless (and slots (= (length slots) 2) sp-reg)
       (error "define-rec-stack-subspace: ~S requires DEFMEM :stack-subspace and DEFABI :sp (got ~S, ~S)"
              isa slots sp-reg))
@@ -337,7 +342,7 @@
       (unless cases
         (error "define-rec-stack-subspace: no stack-candidate instructions derived for ~S" isa))
       `(progn
-         (defun rec-stack-sync (cpu lo size)
+         (defun ,sync-fn (cpu lo size)
            "sync per-thread :stack subspace [LO, LO + SIZE) into TLS and CPU state slots"
            (declare (type ,state cpu) (type u64 lo size))
            (if (rec-stack-register lo size)
@@ -347,7 +352,7 @@
                      (,neg-sz-acc cpu) 0))
            nil)
 
-         (defun rec-stack-clear (cpu)
+         (defun ,clear-fn (cpu)
            "invalidate the current thread's :stack subspace in TLS and CPU state slots"
            (declare (type ,state cpu))
            (rec-stack-invalidate)
@@ -371,14 +376,22 @@
                      (t nil))
                    (when (or (= width 0) (/= base ,sp-reg))
                      (return-from ,name nil))
+                   (when (and (/= mode 0) (= store 0) (/= ,sp-reg zreg)
+                              (or (= rt ,sp-reg) (and (= pair 1) (= rt2 ,sp-reg))))
+                     (return-from ,name nil))
                    (if (not emit)
                        (progn
-                         ;; Pass 1: count register uses, scratch temporaries, and block memory features
+                         ;; Pass 1: count register uses (*rec-uses* + read/write first-use), temps, and features
+                         (rec-gpr-count ,sp-reg)
                          (rec-gpr-read ,sp-reg)
-                         (when (/= mode 0) (rec-gpr-write ,sp-reg))
+                         (when (/= mode 0)
+                           (rec-gpr-count ,sp-reg)
+                           (rec-gpr-write ,sp-reg))
                          (unless (= rt zreg)
+                           (rec-gpr-count rt)
                            (if (= store 1) (rec-gpr-read rt) (rec-gpr-write rt)))
                          (when (and (= pair 1) (/= rt2 zreg))
+                           (rec-gpr-count rt2)
                            (if (= store 1) (rec-gpr-read rt2) (rec-gpr-write rt2)))
                          (rec-need-temps 4)
                          (rec-note-feat (if (= store 1) +rec-feat-store+ +rec-feat-load+))
@@ -462,6 +475,9 @@
                          (setq *rec-reserved* 0
                                *rec-stack-emitted* (wrap 64 (+ *rec-stack-emitted* 1)))
                          ;; Slow path: OOB / straddling / unregistered stack -> exact interpreter fallback
+                         ;; Restore host FP word to chain mode on both paths so post-merge FP ops reload
+                         ;; non-chain modes (e.g. FTZ/DN) accurately (matching src/rec/gen.lisp).
+                         (rec-fp-restore-chain)
                          (let ((post-dirty *rec-dirty*))
                            (declare (type u64 post-dirty))
                            (setq done (rec-emit-skip))
@@ -470,8 +486,9 @@
                                  *rec-vdirty* pre-vdirty
                                  *rec-fp-cur-word* pre-fp)
                            (rec-emit-fallback at i insn step-addr)
+                           (rec-fp-restore-chain)
                            (setq *rec-dirty* (logior pre-dirty post-dirty)
                                  *rec-vdirty* pre-vdirty
-                                 *rec-fp-cur-word* pre-fp))
+                                 *rec-fp-cur-word* *rec-fp-chain-word*))
                          (rec-patch-rel32 done)
                          t)))))))))
