@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define DIR_CACHE_SLOTS 64u
+#define DIR_CACHE_SLOTS 1024u
 #define DIR_CACHE_ISDIR UINT32_C(0x80000000)
 #define DIR_CACHE_HAS_SIZE UINT32_C(0x40000000)
 #define DIR_CACHE_LEN_MASK UINT32_C(0x3fffffff)
@@ -28,6 +28,7 @@ struct dir_cache_entry {
 struct dir_cache_slot {
 	char *path;
 	size_t path_len;
+	uint64_t path_hash;
 	uint64_t lru_tick;
 	uint64_t gen;
 	uint64_t stamp_sec;
@@ -57,8 +58,20 @@ static pthread_mutex_t dir_cache_lock = PTHREAD_MUTEX_INITIALIZER;
 #endif
 
 static struct dir_cache_slot dir_cache[DIR_CACHE_SLOTS];
+static uint32_t dir_cache_last;
 static uint64_t dir_cache_tick;
 static uint64_t dir_cache_gen;
+
+static uint64_t dir_cache_hash_path(const char *p, size_t plen)
+{
+	uint64_t h = UINT64_C(14695981039346656037);
+	size_t i;
+	for (i = 0u; i < plen; i++) {
+		h ^= (uint8_t)p[i];
+		h *= UINT64_C(1099511628211);
+	}
+	return h;
+}
 
 static void dir_cache_bump(void)
 {
@@ -223,19 +236,25 @@ static int32_t dir_cache_extract_size(const struct dir_cache_entry *entries, uin
 	return 0;
 }
 
-static int dir_cache_find_path(const char *p, size_t plen)
+static int dir_cache_find_path(const char *p, size_t plen, uint64_t phash)
 {
-	uint32_t i;
+	uint32_t i, last = dir_cache_last;
+	if (last < DIR_CACHE_SLOTS && dir_cache[last].path && dir_cache[last].path_len == plen &&
+	    dir_cache[last].path_hash == phash && memcmp(dir_cache[last].path, p, plen) == 0)
+		return (int)last;
 	for (i = 0u; i < DIR_CACHE_SLOTS; i++) {
-		if (dir_cache[i].path && dir_cache[i].path_len == plen && memcmp(dir_cache[i].path, p, plen) == 0)
+		if (dir_cache[i].path && dir_cache[i].path_len == plen && dir_cache[i].path_hash == phash &&
+		    memcmp(dir_cache[i].path, p, plen) == 0) {
+			dir_cache_last = i;
 			return (int)i;
+		}
 	}
 	return -1;
 }
 
 static struct dir_cache_slot *dir_cache_find_valid(const char *p, size_t plen, uint64_t stamp_sec, uint64_t stamp_nsec)
 {
-	int idx = dir_cache_find_path(p, plen);
+	int idx = dir_cache_find_path(p, plen, dir_cache_hash_path(p, plen));
 	if (idx >= 0) {
 		struct dir_cache_slot *s = &dir_cache[idx];
 		if (s->gen == dir_cache_gen && s->stamp_sec == stamp_sec && s->stamp_nsec == stamp_nsec) {
@@ -244,6 +263,49 @@ static struct dir_cache_slot *dir_cache_find_valid(const char *p, size_t plen, u
 		}
 	}
 	return NULL;
+}
+
+static int dir_cache_lookup_fast(const char *p, size_t plen, uint32_t index, uint32_t max, char *sbuf, size_t scap,
+				 char **hbuf, size_t *out_k, int32_t *out_rc, uint64_t *gen_out)
+{
+	int idx;
+	uint64_t phash = dir_cache_hash_path(p, plen);
+	dir_cache_acquire();
+	*gen_out = dir_cache_gen;
+	idx = dir_cache_find_path(p, plen, phash);
+	if (idx >= 0 && dir_cache[idx].gen == dir_cache_gen) {
+		struct dir_cache_slot *s = &dir_cache[idx];
+		s->lru_tick = ++dir_cache_tick;
+		*out_rc = dir_cache_extract(s->entries, s->count, s->arena, index, max, sbuf, scap, hbuf, out_k);
+		dir_cache_release();
+		return 1;
+	}
+	dir_cache_release();
+	return 0;
+}
+
+static int dir_cache_lookup_size_fast(const char *p, size_t plen, uint32_t index, int *out_is_dir, int *out_has_size,
+				      uint64_t *out_size, char *sbuf, size_t scap, char **hbuf, size_t *out_k,
+				      int32_t *out_rc, uint64_t *gen_out, uint64_t *stamp_sec_out,
+				      uint64_t *stamp_nsec_out)
+{
+	int idx;
+	uint64_t phash = dir_cache_hash_path(p, plen);
+	dir_cache_acquire();
+	*gen_out = dir_cache_gen;
+	idx = dir_cache_find_path(p, plen, phash);
+	if (idx >= 0 && dir_cache[idx].gen == dir_cache_gen) {
+		struct dir_cache_slot *s = &dir_cache[idx];
+		s->lru_tick = ++dir_cache_tick;
+		*stamp_sec_out = s->stamp_sec;
+		*stamp_nsec_out = s->stamp_nsec;
+		*out_rc = dir_cache_extract_size(s->entries, s->count, s->arena, index, out_is_dir, out_has_size,
+						 out_size, sbuf, scap, hbuf, out_k);
+		dir_cache_release();
+		return 1;
+	}
+	dir_cache_release();
+	return 0;
 }
 
 static int dir_cache_lookup(const char *p, size_t plen, uint64_t stamp_sec, uint64_t stamp_nsec, uint32_t index,
@@ -287,7 +349,7 @@ static void dir_cache_set_size(const char *p, size_t plen, uint64_t stamp_sec, u
 	struct dir_cache_slot *s;
 	dir_cache_acquire();
 	if (dir_cache_gen == gen_snap) {
-		int idx = dir_cache_find_path(p, plen);
+		int idx = dir_cache_find_path(p, plen, dir_cache_hash_path(p, plen));
 		if (idx >= 0) {
 			s = &dir_cache[idx];
 			if (s->gen == gen_snap && s->stamp_sec == stamp_sec && s->stamp_nsec == stamp_nsec &&
@@ -306,13 +368,14 @@ static void dir_cache_commit(const char *p, size_t plen, uint64_t gen_snap, uint
 	int idx;
 	uint32_t i, vic = 0u;
 	uint64_t min_tick = UINT64_MAX;
+	uint64_t phash = dir_cache_hash_path(p, plen);
 	dir_cache_acquire();
 	if (dir_cache_gen != gen_snap) {
 		dir_cache_release();
 		dir_cache_build_free(b);
 		return;
 	}
-	idx = dir_cache_find_path(p, plen);
+	idx = dir_cache_find_path(p, plen, phash);
 	if (idx >= 0) {
 		vic = (uint32_t)idx;
 	} else {
@@ -341,6 +404,8 @@ static void dir_cache_commit(const char *p, size_t plen, uint64_t gen_snap, uint
 		free(s->arena);
 		s->path = pcopy;
 		s->path_len = plen;
+		s->path_hash = phash;
+		dir_cache_last = vic;
 		s->lru_tick = ++dir_cache_tick;
 		s->gen = gen_snap;
 		s->stamp_sec = stamp_sec;

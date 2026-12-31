@@ -270,3 +270,17 @@
 (host-does :file host-fs-open host-fs-close host-fs-read host-fs-write host-fs-seek
            host-fs-size host-fs-stat host-fs-mkdir host-fs-unlink host-fs-rmdir
            host-fs-rename host-fs-dirent host-fs-ftruncate host-fs-mtime)
+
+(defhost host-blobcache-kit-get ((kit u64) (key-lo u64) (key-hi u64)
+                                 (dst (simple-array u8 (262144)))
+                                 (cap u32)) s32
+  (declare (ignore kit key-lo key-hi dst cap))
+  0)
+
+(defhost host-blobcache-kit-put ((kit u64) (key-lo u64) (key-hi u64)
+                                 (src (simple-array u8 (262144)))
+                                 (len u32)) s32
+  (declare (ignore kit key-lo key-hi src len))
+  0)
+
+(host-does :blobcache host-blobcache-kit-get host-blobcache-kit-put)

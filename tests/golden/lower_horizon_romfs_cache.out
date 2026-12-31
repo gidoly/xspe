@@ -1,0 +1,28 @@
+create a.bin: ok
+create sub/b.bin: ok
+fs: the RomFS: made from romfs/, 2 folders, 2 files, 536 bytes
+cold built: ok
+cold size fits: ok
+cold romfs-read: ok
+fs: the RomFS: made from romfs/, 2 folders, 2 files, 536 bytes
+warm cache hit: ok
+warm counts match: ok
+warm romfs-read: ok
+warm bit-exact: ok
+fs: the RomFS: made from romfs/, 2 folders, 3 files, 548 bytes
+add invalidates cache: ok
+fs: the RomFS: made from romfs/, 2 folders, 3 files, 548 bytes
+warm hit after add: ok
+fs: the RomFS: made from romfs/, 2 folders, 3 files, 564 bytes
+resize invalidates cache: ok
+fs: the RomFS: made from romfs/, 2 folders, 2 files, 548 bytes
+remove invalidates cache: ok
+read part1 for corrupt test: ok
+fs: the RomFS: made from romfs/, 2 folders, 2 files, 548 bytes
+corrupt fst/cnt rejected: ok
+fs: the RomFS: made from romfs/, 2 folders, 72 files, 4228 bytes
+many (>64) cold built: ok
+fs: the RomFS: made from romfs/, 2 folders, 72 files, 4228 bytes
+many (>64) warm hit: ok
+fs: the RomFS: made from romfs/, 2 folders, 72 files, 4248 bytes
+many (>64) resize invalidates: ok

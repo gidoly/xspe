@@ -20,7 +20,11 @@ no IPC. The behaviour is ScarletNX's `src/nx/hle/filesystem/fs.c` and
 The RomFS's tables are sized when its folder is read: a first walk counts
 the folders, the files and the bytes of their names, then one region of
 the staging area holds them (48 bytes for each folder or file, the names,
-the header and tables). The other tables are fixed: 16 file systems, 32
+the header and tables). Unlayered loose-folder `romfs/` builds also
+persist their node table and name pool in the shared `blobcache.h` store
+(under kit 0 with a canonicalised path key, cross-part FNV-1a digest,
+and full directory mtime / child validation) so warm boots skip the
+two-pass directory walk. The other tables are fixed: 16 file systems, 32
 files and 16 directories open; a full table refuses the next open with
 OutOfHandles, said once.
 

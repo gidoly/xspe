@@ -4452,8 +4452,21 @@ static int dir_scan(const char *p, size_t plen, struct dir_cache_build *b)
 		{
 			/* a path cut short would name another entry: not asked about */
 			struct stat est;
-			int m = snprintf(q, sizeof q, "%s%s%s", p, sep, e->d_name);
-			if (m >= 0 && (size_t)m < sizeof q && stat(q, &est) == 0) {
+			int stat_ok = 0;
+#if !defined(__xspe_cc__) && (!defined(__ANDROID__) || __ANDROID_API__ >= 8) && \
+	(defined(_ATFILE_SOURCE) || (defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE >= 200809L) || defined(__APPLE__) || \
+	 defined(__FreeBSD__))
+			int dfd = dirfd(d);
+			if (dfd >= 0) {
+				stat_ok = (fstatat(dfd, e->d_name, &est, 0) == 0);
+			} else
+#endif
+			{
+				int m = snprintf(q, sizeof q, "%s%s%s", p, sep, e->d_name);
+				if (m >= 0 && (size_t)m < sizeof q)
+					stat_ok = (stat(q, &est) == 0);
+			}
+			if (stat_ok) {
 				is_dir = S_ISDIR(est.st_mode);
 				if (!is_dir && est.st_size >= 0) {
 					has_size = 1;
@@ -4483,6 +4496,13 @@ static int32_t dir_entry(const char *p, uint32_t index, uint32_t name, uint32_t 
 	int32_t r = FS_ENOENT;
 	int rc;
 	struct dir_cache_build b = {0};
+	if (index > 0u &&
+	    dir_cache_lookup_fast(p, plen, index, max, sbuf, sizeof sbuf, &hbuf, &out_k, &r, &gen_snap)) {
+		if (out_k > 0u)
+			guest_put_host_bytes(name, hbuf ? hbuf : sbuf, (uint32_t)out_k);
+		free(hbuf);
+		return r;
+	}
 	if (stat(p, &st) != 0)
 		return fs_error(errno);
 	if (!S_ISDIR(st.st_mode))
@@ -4518,19 +4538,23 @@ static int64_t dir_entry_size(const char *p, uint32_t index)
 	int32_t r = DIR_CACHE_ENOENT;
 	int rc, is_dir = 0, has_size = 0;
 	struct dir_cache_build b = {0};
-	if (stat(p, &st) != 0)
-		return fs_error(errno);
-	if (!S_ISDIR(st.st_mode))
-		return FS_ENOTDIR;
-	stamp_sec = (uint64_t)st.st_mtime;
-	stamp_nsec = dir_unix_nsec(&st);
-	if (!dir_cache_lookup_size(p, plen, stamp_sec, stamp_nsec, index, &is_dir, &has_size, &fsize, sbuf, sizeof sbuf,
-				   &hbuf, &out_k, &r, &gen_snap)) {
-		rc = dir_scan(p, plen, &b);
-		if (rc != 0)
-			return rc;
-		r = dir_cache_store_size(p, plen, gen_snap, stamp_sec, stamp_nsec, &b, index, &is_dir, &has_size,
-					 &fsize, sbuf, sizeof sbuf, &hbuf, &out_k);
+	if (index == 0u ||
+	    !dir_cache_lookup_size_fast(p, plen, index, &is_dir, &has_size, &fsize, sbuf, sizeof sbuf, &hbuf, &out_k,
+					&r, &gen_snap, &stamp_sec, &stamp_nsec)) {
+		if (stat(p, &st) != 0)
+			return fs_error(errno);
+		if (!S_ISDIR(st.st_mode))
+			return FS_ENOTDIR;
+		stamp_sec = (uint64_t)st.st_mtime;
+		stamp_nsec = dir_unix_nsec(&st);
+		if (!dir_cache_lookup_size(p, plen, stamp_sec, stamp_nsec, index, &is_dir, &has_size, &fsize, sbuf,
+					   sizeof sbuf, &hbuf, &out_k, &r, &gen_snap)) {
+			rc = dir_scan(p, plen, &b);
+			if (rc != 0)
+				return rc;
+			r = dir_cache_store_size(p, plen, gen_snap, stamp_sec, stamp_nsec, &b, index, &is_dir,
+						 &has_size, &fsize, sbuf, sizeof sbuf, &hbuf, &out_k);
+		}
 	}
 	if (r < 0) {
 		free(hbuf);

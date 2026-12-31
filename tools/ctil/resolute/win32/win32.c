@@ -575,6 +575,10 @@ static BOOL win32_get_file_attributes_ex(const char *p, GET_FILEEX_INFO_LEVELS l
 	return ok;
 }
 
+#ifndef FIND_FIRST_EX_LARGE_FETCH
+#define FIND_FIRST_EX_LARGE_FETCH 0x00000002u
+#endif
+
 static HANDLE win32_find_first(const char *pat, WIN32_FIND_DATAW *fd)
 {
 	wchar_t sb[512], *hb = NULL;
@@ -584,8 +588,22 @@ static HANDLE win32_find_first(const char *pat, WIN32_FIND_DATAW *fd)
 		SetLastError(ERROR_PATH_NOT_FOUND);
 		return INVALID_HANDLE_VALUE;
 	}
+#if !defined(CTIL_WIN32_9X) && (!defined(_WIN32_WINNT) || _WIN32_WINNT >= 0x0601)
+	h = FindFirstFileExW(wp, FindExInfoBasic, fd, FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
+	if (h == INVALID_HANDLE_VALUE) {
+		DWORD err = GetLastError();
+		if (err == ERROR_INVALID_PARAMETER || err == ERROR_NOT_SUPPORTED || err == ERROR_CALL_NOT_IMPLEMENTED)
+			h = FindFirstFileW(wp, fd);
+	}
+#else
 	h = FindFirstFileW(wp, fd);
-	free(hb);
+#endif
+	if (hb) {
+		DWORD err = (h == INVALID_HANDLE_VALUE) ? GetLastError() : 0u;
+		free(hb);
+		if (h == INVALID_HANDLE_VALUE)
+			SetLastError(err);
+	}
 	return h;
 }
 
@@ -4076,13 +4094,30 @@ static int32_t dir_entry(const char *p, uint32_t index, uint32_t name, uint32_t 
 	int32_t r = FS_ENOENT;
 	int rc;
 	struct dir_cache_build b = {0};
+	if (index > 0u &&
+	    dir_cache_lookup_fast(p, plen, index, max, sbuf, sizeof sbuf, &hbuf, &out_k, &r, &gen_snap)) {
+		if (out_k > 0u) {
+			if (out_k > (size_t)CTIL_N(mem_room)(name)) {
+				free(hbuf);
+				return FS_EINVAL;
+			}
+			guest_put_host_bytes(name, hbuf ? hbuf : sbuf, (uint32_t)out_k);
+		}
+		free(hbuf);
+		return r;
+	}
 	rc = dir_win32_stamp(p, &stamp_sec, &stamp_nsec);
 	if (rc != 0)
 		return rc;
 	if (dir_cache_lookup(p, plen, stamp_sec, stamp_nsec, index, max, sbuf, sizeof sbuf, &hbuf, &out_k, &r,
 			     &gen_snap)) {
-		if (out_k > 0u)
-			memcpy(CTIL_N(mem_at)((uint32_t)(name + out_k - 1u)) - (out_k - 1u), hbuf ? hbuf : sbuf, out_k);
+		if (out_k > 0u) {
+			if (out_k > (size_t)CTIL_N(mem_room)(name)) {
+				free(hbuf);
+				return FS_EINVAL;
+			}
+			guest_put_host_bytes(name, hbuf ? hbuf : sbuf, (uint32_t)out_k);
+		}
 		free(hbuf);
 		return r;
 	}
@@ -4091,8 +4126,13 @@ static int32_t dir_entry(const char *p, uint32_t index, uint32_t name, uint32_t 
 		return rc;
 	r = dir_cache_store(p, plen, gen_snap, stamp_sec, stamp_nsec, &b, index, max, sbuf, sizeof sbuf, &hbuf,
 			    &out_k);
-	if (out_k > 0u)
-		memcpy(CTIL_N(mem_at)((uint32_t)(name + out_k - 1u)) - (out_k - 1u), hbuf ? hbuf : sbuf, out_k);
+	if (out_k > 0u) {
+		if (out_k > (size_t)CTIL_N(mem_room)(name)) {
+			free(hbuf);
+			return FS_EINVAL;
+		}
+		guest_put_host_bytes(name, hbuf ? hbuf : sbuf, (uint32_t)out_k);
+	}
 	free(hbuf);
 	return r;
 }
@@ -4108,16 +4148,20 @@ static int64_t dir_entry_size(const char *p, uint32_t index)
 	int rc, is_dir = 0, has_size = 0;
 	struct _stat64 st;
 	struct dir_cache_build b = {0};
-	rc = dir_win32_stamp(p, &stamp_sec, &stamp_nsec);
-	if (rc != 0)
-		return rc;
-	if (!dir_cache_lookup_size(p, plen, stamp_sec, stamp_nsec, index, &is_dir, &has_size, &fsize, sbuf, sizeof sbuf,
-				   &hbuf, &out_k, &r, &gen_snap)) {
-		rc = dir_scan(p, plen, &b);
+	if (index == 0u ||
+	    !dir_cache_lookup_size_fast(p, plen, index, &is_dir, &has_size, &fsize, sbuf, sizeof sbuf, &hbuf, &out_k,
+					&r, &gen_snap, &stamp_sec, &stamp_nsec)) {
+		rc = dir_win32_stamp(p, &stamp_sec, &stamp_nsec);
 		if (rc != 0)
 			return rc;
-		r = dir_cache_store_size(p, plen, gen_snap, stamp_sec, stamp_nsec, &b, index, &is_dir, &has_size,
-					 &fsize, sbuf, sizeof sbuf, &hbuf, &out_k);
+		if (!dir_cache_lookup_size(p, plen, stamp_sec, stamp_nsec, index, &is_dir, &has_size, &fsize, sbuf,
+					   sizeof sbuf, &hbuf, &out_k, &r, &gen_snap)) {
+			rc = dir_scan(p, plen, &b);
+			if (rc != 0)
+				return rc;
+			r = dir_cache_store_size(p, plen, gen_snap, stamp_sec, stamp_nsec, &b, index, &is_dir,
+						 &has_size, &fsize, sbuf, sizeof sbuf, &hbuf, &out_k);
+		}
 	}
 	if (r < 0) {
 		free(hbuf);

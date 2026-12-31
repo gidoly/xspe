@@ -24,6 +24,7 @@
     #:romfs-read-direct-begin #:romfs-read-direct-end #:*romfs-size* #:*romfs-kind* #:+romfs-none+ #:+romfs-image+
     #:+romfs-built+ #:+romfs-dump+
     #:*romfs-dirs* #:*romfs-files* #:*romfs-meta-size* #:*romfs-data-off* #:*romfs-gen*
+    #:*romfs-cache-hits* #:*romfs-cache-misses* #:*romfs-cache-saves*
     ;; the system data by its id (sysdata.lisp)
     #:sysdata-open #:sysdata-size #:sysdata-read #:sysdata-reset #:+sd-none+ #:+sd-miimodel+ #:+sd-empty+ #:+sd-ngword2+ #:+sd-fw-base+
     ;; the file systems of folders, their files and directories (files.lisp)
