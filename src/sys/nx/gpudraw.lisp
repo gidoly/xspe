@@ -360,17 +360,16 @@
         (declare (type core:gpuuma u) (type (unsigned-byte 64) pa mask lo hi))
         ;; Resolve aliases before either import or a cached copy. The flush invalidates
         ;; the writer VA only. Restart the frame so the draw retries stale bindings.
-        (when (and (> wb-n 0) (= (mx-vb-wb-alias-p gva pa lo hi) 1))
+        (when (and (> wb-n 0) (= (mx-vb-wb-alias-p gva (the (unsigned-byte 64) bytes) pa lo hi) 1))
           (mx-vk-flush-comp-wb present:*present* 15)
           (present:present-stage-invalidate-range gva bytes)
           (present:present-cbuf-invalidate-range gva bytes)
           (present:present-frame present:*present*)
           (return-from present::present-import-vb 0))
         (when (= *mx-uma-cap* 0)
-          (when (> pa 0)
-            (setf (aref *mx-vb-alias-tag* mslot) *mx-vb-alias-tag-cur*
-                  (aref *mx-vb-alias-gva* mslot) gva
-                  (aref *mx-vb-alias-bytes* mslot) bytes))
+          (setf (aref *mx-vb-alias-tag* mslot) *mx-vb-alias-tag-cur*
+                (aref *mx-vb-alias-gva* mslot) gva
+                (aref *mx-vb-alias-bytes* mslot) bytes)
           (return-from present::present-import-vb 0))
         (when (or (/= (logand gva 3) 0)
                   (/= (present:gfx-win-wb-overlaps-p gva bytes) 0)

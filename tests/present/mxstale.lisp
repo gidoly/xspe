@@ -409,28 +409,30 @@
           (unless (= (present:gfx-win-wb-count) 0)
             (error "mxstale: gmmu-map alias must invalidate VB memo and flush"))
           (gmmu-map #x410000 #x2000410000 #x10000 0)
-          ;; (d) Fragmented pa=0 conservatively flushes and is never memoized
-          (present:gfx-win-wb-record #x400000 256 0)
-          (present::present-import-vb #x430000 8192)
-          (unless (= (present:gfx-win-wb-count) 0)
-            (error "mxstale: fragmented pa=0 VB must conservatively flush"))
+          ;; (d) Non-overlapping non-contiguous VB (#x430000 -> PA #x2000430000 + #x2000450000) does NOT flush
+          ;;     against WB #x400000 (PA #x2000400000), and is memoized across repeated calls
           (present:gfx-win-wb-record #x400000 256 0)
           (setq contig-calls 0)
           (present::present-import-vb #x430000 8192)
-          (unless (and (> contig-calls 0) (= (present:gfx-win-wb-count) 0))
-            (error "mxstale: fragmented pa=0 VB must never be memoized"))
+          (let ((c1 contig-calls))
+            (present::present-import-vb #x430000 8192)
+            (unless (and (> c1 0) (= contig-calls c1) (= (present:gfx-win-wb-count) 1))
+              (error "mxstale: non-overlapping non-contiguous VB must not flush and should memoize (c1=~D c2=~D wb=~D)"
+                     c1 contig-calls (present:gfx-win-wb-count))))
+          (present:gfx-win-wb-reset)
           ;; (e) Warm-memo invalidation via gfx-win-wb-record: adding a new aliased WB AND growing an existing WB
           (present:gfx-win-wb-record #x400000 256 0)
           (present::present-import-vb #x410000 256)
           (unless (= (present:gfx-win-wb-count) 1)
             (error "mxstale: warm-memo seed #x410000 should not flush"))
-          ;; Add new WB at #x420000 (which aliases #x400000, wait: map #x421000 -> PA #x2000410000 to alias #x410000!)
+          ;; Add new WB at #x421000 (mapped to PA #x2000410000) to alias #x410000
           (gmmu-map #x421000 #x2000410000 #x1000 0)
           (present::present-import-vb #x410000 256) ; re-warm memo after gmmu-map
           (present:gfx-win-wb-record #x421000 256 0)
           (present::present-import-vb #x410000 256)
           (unless (= (present:gfx-win-wb-count) 0)
             (error "mxstale: new aliased gfx-win-wb-record must invalidate warm VB memo and flush"))
+          (gmmu-map #x421000 #x2000401000 #x1000 0)
           ;; Grow existing WB at #x420000 (PA #x2000400000) from 256 to 8192 to reach #x401000 (PA #x2000401000)
           (present:gfx-win-wb-record #x420000 256 0)
           (present::present-import-vb #x401000 256)
@@ -440,30 +442,57 @@
           (present::present-import-vb #x401000 256)
           (unless (= (present:gfx-win-wb-count) 0)
             (error "mxstale: growing existing gfx-win-wb-record must invalidate warm VB memo and flush"))
-          ;; (f) gmmu-unmap of a warm-memoized VB triggers pa=0 conservative flush
+          ;; (f) gmmu-unmap of a warm-memoized VB invalidates memo without false-positive flush
           (present:gfx-win-wb-record #x400000 256 0)
           (present::present-import-vb #x410000 256)
           (unless (= (present:gfx-win-wb-count) 1)
             (error "mxstale: warm-memo seed #x410000 before unmap should not flush"))
           (gmmu-unmap #x410000 #x10000 0 0)
+          (setq contig-calls 0)
           (present::present-import-vb #x410000 256)
-          (unless (= (present:gfx-win-wb-count) 0)
-            (error "mxstale: gmmu-unmap of warm-memoized VB must flush"))
+          (unless (and (> contig-calls 0) (= (present:gfx-win-wb-count) 1))
+            (error "mxstale: gmmu-unmap must invalidate VB memo without false flush (c=~D wb=~D)"
+                   contig-calls (present:gfx-win-wb-count)))
           (gmmu-map #x410000 #x2000410000 #x10000 0)
-          ;; (g) Fragmented WB (*mx-wb-pa-any-zero*) flushes even on a non-aliasing VB
+          (present:gfx-win-wb-reset)
+          ;; (g) Non-contiguous WB (#x430000 8192B -> PA #x2000430000 + #x2000450000):
+          ;;     - non-overlapping contiguous VB #x410000 -> no flush
+          ;;     - non-overlapping non-contiguous VB #x440000 -> no flush
+          ;;     - same-translation VA overlap (#x430000 8192B and #x431000 256B) -> no flush
+          ;;     - true PA-aliasing non-contiguous VB (#x450000 -> PA #x2000470000 + #x2000450000) -> flushes
+          (gmmu-map #x440000 #x2000460000 #x1000 0)
+          (gmmu-map #x441000 #x2000480000 #x1000 0)
+          (gmmu-map #x450000 #x2000470000 #x1000 0)
+          (gmmu-map #x451000 #x2000450000 #x1000 0) ; aliases second page of #x430000 at a different VA
           (present:gfx-win-wb-record #x430000 8192 0)
-          (present::present-import-vb #x410000 256)
+          (unless (= (mx-vb-wb-alias-check-p #x410000 256) 0)
+            (error "mxstale: non-overlapping contiguous VB vs non-contiguous WB must return 0"))
+          (unless (= (mx-vb-wb-alias-check-p #x440000 8192) 0)
+            (error "mxstale: non-overlapping non-contiguous VB vs non-contiguous WB must return 0"))
+          (unless (= (mx-vb-wb-alias-check-p #x430000 8192) 0)
+            (error "mxstale: same-translation VA overlap on non-contiguous pages must return 0"))
+          (unless (= (mx-vb-wb-alias-check-p #x431000 256) 0)
+            (error "mxstale: partial same-translation VA overlap on second non-contiguous page must return 0"))
+          (unless (= (mx-vb-wb-alias-check-p #x450000 8192) 1)
+            (error "mxstale: PA-aliasing non-contiguous VB vs non-contiguous WB must return 1"))
+          (present::present-import-vb #x440000 8192)
+          (unless (= (present:gfx-win-wb-count) 1)
+            (error "mxstale: non-overlapping non-contiguous VB must not flush non-contiguous WB"))
+          (present::present-import-vb #x430000 8192)
+          (unless (= (present:gfx-win-wb-count) 1)
+            (error "mxstale: same-translation non-contiguous VB must not flush non-contiguous WB"))
+          (present::present-import-vb #x450000 8192)
           (unless (= (present:gfx-win-wb-count) 0)
-            (error "mxstale: fragmented WB (*mx-wb-pa-any-zero*) must flush non-aliasing VB"))
-          ;; (h) Larger bytes > cached-bytes miss extending into a fragmented page flushes
-          (present:gfx-win-wb-record #x400000 256 0)
-          (present::present-import-vb #x430000 256) ; first page is contiguous and non-aliasing -> memoized for 256B
+            (error "mxstale: PA-aliasing non-contiguous VB must flush non-contiguous WB"))
+          ;; (h) Larger bytes > cached-bytes miss extending into an aliasing second page flushes
+          (present:gfx-win-wb-record #x451000 256 0) ; PA #x2000450000 at VA #x451000
+          (present::present-import-vb #x430000 256) ; first page (#x2000430000) non-aliasing -> memoized for 256B
           (unless (= (present:gfx-win-wb-count) 1)
             (error "mxstale: 256B non-aliasing prefix of #x430000 should not flush"))
-          (present::present-import-vb #x430000 8192) ; extends into fragmented second page -> must miss memo and flush
+          (present::present-import-vb #x430000 8192) ; extends into #x431000 -> PA #x2000450000 (aliases #x451000)
           (unless (= (present:gfx-win-wb-count) 0)
-            (error "mxstale: larger bytes > cached-bytes extending into fragmented page must flush")))
-      (gmmu-unmap #x400000 #x32000 0 0)
+            (error "mxstale: larger bytes > cached-bytes extending into aliasing second page must flush")))
+      (gmmu-unmap #x400000 #x52000 0 0)
       (setf (symbol-function 'mx-gpuown-contiguous-pa) orig-contig)
       (setq *mx-uma-cap* saved-cap)
       (present:gfx-win-wb-reset)
