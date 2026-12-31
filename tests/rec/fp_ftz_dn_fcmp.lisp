@@ -500,7 +500,65 @@
                                        (list (cons '(:rf isel::vreg isa.a64::rd) (dn-op 'isa.x86::maxps.xmm.xmm/m128 rn rm))))))
                 (multiple-value-bind (fz word dn) (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp (cdr bad))
                   (unless (and (= fz 0) (= word 0) (= dn 0))
-                    (error "fp_ftz_dn_fcmp: ~A was not rejected: fz=#x~X word=#x~X dn=#x~X" (car bad) fz word dn))))))
+                    (error "fp_ftz_dn_fcmp: ~A was not rejected: fz=#x~X word=#x~X dn=#x~X" (car bad) fz word dn))))
+              ;; 22. core:fp-nan-fast-guard-writes unwraps (wrap 64 (vmap 32 ...)) for 2S AdvSIMD:
+              ;;     preserves outer (wrap 64 ...) on value write and wraps raw in (wrap 64 ...) inside
+              ;;     the (:trap) vmap so inactive upper lanes 2..3 are +0.0f (ordered, never trapping).
+              (let* ((f2s-expr '(wrap 64
+                                  (vmap 32
+                                    (lambda (a b)
+                                      (if (fnan-p :f32 a) (fquiet :f32 a)
+                                          (if (fnan-p :f32 b) (fquiet :f32 b)
+                                              (fadd :f32 :rne a b))))
+                                    (:rf isel::vreg isa.a64::rn) (:rf isel::vreg isa.a64::rm))))
+                     (exact-fn (lambda (op fmt rm args) (list* op fmt rm args)))
+                     (fw (core:fp-nan-fast-guard-writes (list (cons '(:rf isel::vreg isa.a64::rd) f2s-expr))
+                                                        'isa.a64::a64 exact-fn #'identity))
+                     (val (and fw (cdar fw)))
+                     (trp (and fw (cdr (assoc '(:trap) fw :test #'equal))))
+                     (bad-expr `(wrap 48 ,(third f2s-expr)))
+                     (fw-bad (core:fp-nan-fast-guard-writes (list (cons '(:rf isel::vreg isa.a64::rd) bad-expr))
+                                                            'isa.a64::a64 exact-fn #'identity)))
+                (unless (and fw (= (length fw) 2)
+                             (consp val) (eq (car val) 'wrap) (eql (second val) 64)
+                             (consp (third val)) (eq (car (third val)) 'vmap)
+                             (consp trp) (eq (car trp) 'vmap) (eql (second trp) 32)
+                             (consp (fourth trp)) (eq (car (fourth trp)) 'wrap) (eql (second (fourth trp)) 64)
+                             (equal (fourth trp) (fifth trp)))
+                  (error "fp_ftz_dn_fcmp: 2S fp-nan-fast-guard-writes mismatch: ~S" fw))
+                (when fw-bad
+                  (error "fp_ftz_dn_fcmp: non-multiple (wrap 48 (vmap 32 ...)) was not rejected: ~S" fw-bad)))
+              ;; 23. 2S AdvSIMD (VMOVQ.XMM.XMM/M64 + VCMPPS UNORD trap) positive & negative dyn-FTZ checks
+              (let* ((rd '(:leaf (:rf isel::vreg isa.a64::rd)))
+                     (add-2s (dn-op 'isa.x86::vmovq.xmm.xmm/m64 addps))
+                     (mul-2s (dn-op 'isa.x86::vmovq.xmm.xmm/m64 mulps))
+                     (fmla-2s (dn-op 'isa.x86::vmovq.xmm.xmm/m64
+                                     (dn-op 'isa.x86::vfmadd132ps.xmm.xmm.xmm/m128 rn rd rm)))
+                     (div-2s (dn-op 'isa.x86::vmovq.xmm.xmm/m64
+                                    (dn-op 'isa.x86::divps.xmm.xmm/m128 rn rm)))
+                     (sqrt-2s (dn-op 'isa.x86::vmovq.xmm.xmm/m64
+                                     (dn-op 'isa.x86::sqrtps.xmm.xmm/m128 rn))))
+                (dolist (pair (list (cons "fadd.2s" add-2s)
+                                    (cons "fmul.2s" mul-2s)
+                                    (cons "fmla.2s" fmla-2s)
+                                    (cons "fdiv.2s" div-2s)
+                                    (cons "fsqrt.2s" sqrt-2s)))
+                  (let* ((v (cdr pair))
+                         (tr (dn-op 'isa.x86::vcmpps.xmm.xmm.xmm/m128.imm8 v v '(:leaf 3))))
+                    (multiple-value-bind (fz word dn)
+                        (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp
+                                             (list (cons '(:rf isel::vreg isa.a64::rd) v)
+                                                   (cons '(:trap) tr)))
+                      (unless (and (= fz #x01000000) (= word #x9FC0) (= dn #x02000000))
+                        (error "fp_ftz_dn_fcmp: ~A (:trap) got fz=#x~X word=#x~X dn=#x~X"
+                               (car pair) fz word dn)))))
+                (multiple-value-bind (fz word dn)
+                    (seeded-dyn-ftz-info 'isa.a64::a64 a64-grp
+                                         (list (cons '(:rf isel::vreg isa.a64::rd) add-2s)
+                                               (cons '(:trap)
+                                                     (dn-op 'isa.x86::vcmpps.xmm.xmm.xmm/m128.imm8 add-2s add-2s '(:leaf 0)))))
+                  (unless (and (= fz 0) (= word 0) (= dn 0))
+                    (error "fp_ftz_dn_fcmp: 2S EQ trap was not rejected: fz=#x~X word=#x~X dn=#x~X" fz word dn))))))
           ;; 20. fp-scalar-nan-fast-expr :rna lowering emits non-NaN fp-round-away-form + input NaN trap
           (dolist (spec '((:f32 #x7FFFFFFF #x7F800000) (:f64 #x7FFFFFFFFFFFFFFF #x7FF0000000000000)))
             (destructuring-bind (fmt mag inf) spec
@@ -738,6 +796,16 @@
            (faddp-s (dn-op '(:xmm isa.x86::addss.xmm.xmm/m32) rn-g rn-hi32))
            (rn-hi64 (dn-op 'isa.x86::vpextrq.r64/m64.xmm.imm8 rn '(:leaf 1)))
            (faddp-d (dn-op '(:xmm isa.x86::addsd.xmm.xmm/m64) rn-g rn-hi64))
+           ;; 2S AdvSIMD (Q=0, sz=0): VMOVQ.XMM.XMM/M64 zeroes upper 64 bits before VCMPPS UNORD trap
+           (rd '(:leaf (:rf isel::vreg isa.a64::rd)))
+           (addps-2s (dn-op 'isa.x86::vmovq.xmm.xmm/m64 addps))
+           (mulps-2s (dn-op 'isa.x86::vmovq.xmm.xmm/m64 mulps))
+           (fmla-2s (dn-op 'isa.x86::vmovq.xmm.xmm/m64
+                           (dn-op 'isa.x86::vfmadd132ps.xmm.xmm.xmm/m128 rn rd rm)))
+           (divps-2s (dn-op 'isa.x86::vmovq.xmm.xmm/m64
+                            (dn-op 'isa.x86::divps.xmm.xmm/m128 rn rm)))
+           (sqrtps-2s (dn-op 'isa.x86::vmovq.xmm.xmm/m64
+                             (dn-op 'isa.x86::sqrtps.xmm.xmm/m128 rn)))
            (nan32 (lambda (v)
                     (dn-op '(:cc isa.x86::cmp.r/m32.imm32 isa.x86::seta.r/m8)
                            (dn-op 'isa.x86::and.r/m32.imm32 v '(:leaf #x7FFFFFFF))
@@ -747,7 +815,7 @@
                            (dn-op 'isa.x86::and.r/m64.r64 v '(:leaf #x7FFFFFFFFFFFFFFF))
                            '(:leaf #x7FF0000000000000)))))
       (list
-       ;; FADD.4S/2D (Q=1): :STATIC + (:TRAP) unordered-NaN self-check
+       ;; FADD.4S/2D (Q=1) and FADD.2S (Q=0, sz=0): :STATIC / VMOVQ + (:TRAP) unordered-NaN self-check
        (list 'isa.a64::fadd-advsimd
              (list 1 '((= isa.a64::q 1)
                        (core:seed isel::fpcr 24 1 0)
@@ -759,6 +827,13 @@
                                (list :static '(= isa.a64::sz 0)
                                      (dn-op 'isa.x86::cmpps.xmm.xmm/m128.imm8 addps addps '(:leaf 3))
                                      (dn-op 'isa.x86::cmppd.xmm.xmm/m128.imm8 addpd addpd '(:leaf 3)))))
+                   nil)
+             (list 1 '((= isa.a64::q 0) (= isa.a64::sz 0)
+                       (core:seed isel::fpcr 24 1 0)
+                       (core:seed isel::fpcr 25 1 0)
+                       (core:seed isel::fpcr 22 2 0))
+                   (list (cons '(:rf isel::vreg isa.a64::rd) addps-2s)
+                         (cons '(:trap) (dn-op 'isa.x86::vcmpps.xmm.xmm.xmm/m128.imm8 addps-2s addps-2s '(:leaf 3))))
                    nil))
        ;; FSUB.4S (Q=1, sz=0): real DN=1 seed (expect bit 25 = 1) + (:TRAP) unordered-NaN self-check
        (list 'isa.a64::fsub-advsimd
@@ -769,7 +844,7 @@
                    (list (cons '(:rf isel::vreg isa.a64::rd) subps)
                          (cons '(:trap) (dn-op 'isa.x86::cmpps.xmm.xmm/m128.imm8 subps subps '(:leaf 3))))
                    nil))
-       ;; FMUL.4S (Q=1, sz=0): (:TRAP) unordered-NaN self-check
+       ;; FMUL.4S (Q=1, sz=0) and FMUL.2S (Q=0, sz=0): (:TRAP) unordered-NaN self-check
        (list 'isa.a64::fmul-advsimd-vec
              (list 1 '((= isa.a64::q 1) (= isa.a64::sz 0)
                        (core:seed isel::fpcr 24 1 0)
@@ -777,6 +852,13 @@
                        (core:seed isel::fpcr 22 2 0))
                    (list (cons '(:rf isel::vreg isa.a64::rd) mulps)
                          (cons '(:trap) (dn-op 'isa.x86::cmpps.xmm.xmm/m128.imm8 mulps mulps '(:leaf 3))))
+                   nil)
+             (list 1 '((= isa.a64::q 0) (= isa.a64::sz 0)
+                       (core:seed isel::fpcr 24 1 0)
+                       (core:seed isel::fpcr 25 1 0)
+                       (core:seed isel::fpcr 22 2 0))
+                   (list (cons '(:rf isel::vreg isa.a64::rd) mulps-2s)
+                         (cons '(:trap) (dn-op 'isa.x86::vcmpps.xmm.xmm.xmm/m128.imm8 mulps-2s mulps-2s '(:leaf 3))))
                    nil))
        ;; FCMP Sn, Sm (ftype=0): FZ-only seeded FP compare writing NZCV
        (list 'isa.a64::fcmp-float-reg
@@ -986,6 +1068,31 @@
                        (core:seed isel::fpcr 22 2 0))
                    (list (cons '(:rf isel::vreg isa.a64::rd) (dn-op 'isa.x86::vmovq.xmm.r64/m64 faddp-d))
                          (cons '(:trap) (funcall nan64 faddp-d)))
+                   nil))
+       ;; 2S AdvSIMD: FMLA.2S, FDIV.2S, FSQRT.2S (Q=0, sz=0) with VMOVQ + VCMPPS UNORD trap
+       (list 'isa.a64::fmla-advsimd-vec
+             (list 1 '((= isa.a64::q 0) (= isa.a64::sz 0)
+                       (core:seed isel::fpcr 24 1 0)
+                       (core:seed isel::fpcr 25 1 0)
+                       (core:seed isel::fpcr 22 2 0))
+                   (list (cons '(:rf isel::vreg isa.a64::rd) fmla-2s)
+                         (cons '(:trap) (dn-op 'isa.x86::vcmpps.xmm.xmm.xmm/m128.imm8 fmla-2s fmla-2s '(:leaf 3))))
+                   nil))
+       (list 'isa.a64::fdiv-advsimd
+             (list 1 '((= isa.a64::q 0) (= isa.a64::sz 0)
+                       (core:seed isel::fpcr 24 1 0)
+                       (core:seed isel::fpcr 25 1 0)
+                       (core:seed isel::fpcr 22 2 0))
+                   (list (cons '(:rf isel::vreg isa.a64::rd) divps-2s)
+                         (cons '(:trap) (dn-op 'isa.x86::vcmpps.xmm.xmm.xmm/m128.imm8 divps-2s divps-2s '(:leaf 3))))
+                   nil))
+       (list 'isa.a64::fsqrt-advsimd
+             (list 1 '((= isa.a64::q 0) (= isa.a64::sz 0)
+                       (core:seed isel::fpcr 24 1 0)
+                       (core:seed isel::fpcr 25 1 0)
+                       (core:seed isel::fpcr 22 2 0))
+                   (list (cons '(:rf isel::vreg isa.a64::rd) sqrtps-2s)
+                         (cons '(:trap) (dn-op 'isa.x86::vcmpps.xmm.xmm.xmm/m128.imm8 sqrtps-2s sqrtps-2s '(:leaf 3))))
                    nil))))))
 
 ;;; ---- C-side MXCSR verification probe and real a64-execute fallback ----------------------------
@@ -1159,6 +1266,26 @@
   (declare (type u32 rd rn))
   (logior #x7E70D800 (ash rn 5) rd))
 
+(defun make-fadd-2s (rd rn rm)
+  (declare (type u32 rd rn rm))
+  (logior #x0E20D400 (ash rm 16) (ash rn 5) rd))
+
+(defun make-fmul-2s (rd rn rm)
+  (declare (type u32 rd rn rm))
+  (logior #x2E20DC00 (ash rm 16) (ash rn 5) rd))
+
+(defun make-fmla-2s (rd rn rm)
+  (declare (type u32 rd rn rm))
+  (logior #x0E20CC00 (ash rm 16) (ash rn 5) rd))
+
+(defun make-fdiv-2s (rd rn rm)
+  (declare (type u32 rd rn rm))
+  (logior #x2E20FC00 (ash rm 16) (ash rn 5) rd))
+
+(defun make-fsqrt-2s (rd rn)
+  (declare (type u32 rd rn))
+  (logior #x2EA1F800 (ash rn 5) rd))
+
 (declaim (type a64 *cpu-jit* *cpu-ref*) (type u32 *blk-entry*))
 (defvar *cpu-jit* (make-a64))
 (defvar *cpu-ref* (make-a64))
@@ -1200,6 +1327,30 @@
                      (= *interp-calls* want-calls)
                      (= *interp-saw-reset* want-calls)
                      (= vj vr))
+                label)
+      vj)))
+
+(defun diff-vec-2s (entry insn fpcr v1 v2 v3-init want-calls label)
+  (declare (type u32 entry insn fpcr want-calls) (type u128 v1 v2 v3-init) (type string label))
+  (setf (a64-fpcr *cpu-jit*) fpcr (a64-fpcr *cpu-ref*) fpcr
+        (a64-fpsr *cpu-jit*) 0 (a64-fpsr *cpu-ref*) 0
+        (aref (a64-v *cpu-jit*) 1) v1 (aref (a64-v *cpu-ref*) 1) v1
+        (aref (a64-v *cpu-jit*) 2) v2 (aref (a64-v *cpu-ref*) 2) v2
+        (aref (a64-v *cpu-jit*) 3) v3-init (aref (a64-v *cpu-ref*) 3) v3-init)
+  (setq *interp-calls* 0 *interp-saw-reset* 0)
+  (let* ((ran (host-code-run entry *cpu-jit*))
+         (c-ok (c-host-is-reset-p)))
+    (declare (type u32 ran c-ok))
+    (a64-execute *cpu-ref* insn)
+    (let ((vj (aref (a64-v *cpu-jit*) 3))
+          (vr (aref (a64-v *cpu-ref*) 3)))
+      (declare (type u128 vj vr))
+      (dn-check (and (= ran 1) (= c-ok 1)
+                     (= *interp-calls* want-calls)
+                     (= *interp-saw-reset* want-calls)
+                     (= vj vr)
+                     (= (fp-lane vj 2) 0)
+                     (= (fp-lane vj 3) 0))
                 label)
       vj)))
 
@@ -1687,7 +1838,115 @@
           (diff-vec e-frinta-d frinta-d-insn fpcr (pack4 #x00000000 #xFFF00000 0 0) 0 0 "frinta.d -Inf")
           (diff-vec e-frinta-d frinta-d-insn fpcr (pack4 #x00012345 #x7FF80000 0 0) 0 1 "frinta.d qNaN traps")
           (diff-vec e-frinta-d frinta-d-insn fpcr (pack4 #x00012345 #x7FF00000 0 0) 0 1 "frinta.d sNaN traps")))
-      (host-write-string "frinta-fz16-prune: ok=1") (host-newline)))
+      (host-write-string "frinta-fz16-prune: ok=1") (host-newline))
+    ;; 13. AdvSIMD 2S (Q=0, sz=0): FADD.2S, FMUL.2S, FMLA.2S, FDIV.2S, FSQRT.2S under FPCR = FZ|DN, FZ, and 0.
+    ;;     Upper inactive lanes 2..3 carry qNaN/sNaN bit-patterns and must NEVER spuriously trap,
+    ;;     while upper 64 bits of destination V3 (pre-filled with non-zero garbage) must be zeroed.
+    (let* ((fadd-2s-insn (make-fadd-2s 3 1 2))
+           (fmul-2s-insn (make-fmul-2s 3 1 2))
+           (fmla-2s-insn (make-fmla-2s 3 1 2))
+           (fdiv-2s-insn (make-fdiv-2s 3 1 2))
+           (fsqrt-2s-insn (make-fsqrt-2s 3 1))
+           (e-fadd-2s (compile-one fadd-2s-insn))
+           (e-fmul-2s (compile-one fmul-2s-insn))
+           (e-fmla-2s (compile-one fmla-2s-insn))
+           (e-fdiv-2s (compile-one fdiv-2s-insn))
+           (e-fsqrt-2s (compile-one fsqrt-2s-insn))
+           (v3-acc (pack4 #x3F800000 #x40000000 #x7FC55555 #x7F855555)))
+      (declare (type u32 fadd-2s-insn fmul-2s-insn fmla-2s-insn fdiv-2s-insn fsqrt-2s-insn
+                     e-fadd-2s e-fmul-2s e-fmla-2s e-fdiv-2s e-fsqrt-2s)
+               (type u128 v3-acc))
+      (dotimes (mode 3)
+        (let ((fpcr (cond ((= mode 0) #x03000000) ((= mode 1) #x01000000) (t 0))))
+          (declare (type u32 fpcr))
+          ;; FADD.2S: normals + subnormals + +-0 + Inf with NaNs in upper inactive lanes 2..3 -> 0 traps
+          (diff-vec-2s e-fadd-2s fadd-2s-insn fpcr
+                       (pack4 #x3FC00000 #x00400000 #x7FC12345 #x7F812345)
+                       (pack4 #x40100000 #x80400000 #x7FC99999 #xFF800000)
+                       v3-acc 0 "fadd.2s normal+DAZ+hiNaN")
+          (diff-vec-2s e-fadd-2s fadd-2s-insn fpcr
+                       (pack4 #x80000000 #x7F800000 #x7FC12345 #x7F812345)
+                       (pack4 #x80000000 #x3F800000 #x7FC12345 #x7F812345)
+                       v3-acc 0 "fadd.2s -0+Inf+hiNaN")
+          ;; FADD.2S: active lane 0/1 NaN or Inf-Inf -> 1 trap
+          (diff-vec-2s e-fadd-2s fadd-2s-insn fpcr
+                       (pack4 #x3F800000 #x7FC12345 #x00000000 #x00000000)
+                       (pack4 #x3F800000 #x3F800000 #x00000000 #x00000000)
+                       v3-acc 1 "fadd.2s lane1 qNaN traps")
+          (diff-vec-2s e-fadd-2s fadd-2s-insn fpcr
+                       (pack4 #x7F800000 #x3F800000 #x00000000 #x00000000)
+                       (pack4 #xFF800000 #x3F800000 #x00000000 #x00000000)
+                       v3-acc 1 "fadd.2s lane0 Inf-Inf traps")
+          ;; FMUL.2S: normals + DAZ + FTZ + +-0 + Inf with NaNs in upper lanes 2..3 -> 0 traps
+          (diff-vec-2s e-fmul-2s fmul-2s-insn fpcr
+                       (pack4 #x40400000 #x00800000 #x7FC12345 #x7F812345)
+                       (pack4 #x40000000 #x3E800000 #x7FC99999 #x7F899999)
+                       v3-acc 0 "fmul.2s normal+FTZ+hiNaN")
+          (diff-vec-2s e-fmul-2s fmul-2s-insn fpcr
+                       (pack4 #x00400000 #x7F800000 #x7FC12345 #x7F812345)
+                       (pack4 #x80000000 #xBF800000 #x7FC12345 #x7F812345)
+                       v3-acc 0 "fmul.2s DAZ+-0+Inf+hiNaN")
+          ;; FMUL.2S: active lane sNaN and 0*Inf -> 1 trap
+          (diff-vec-2s e-fmul-2s fmul-2s-insn fpcr
+                       (pack4 #x7F812345 #x3F800000 #x00000000 #x00000000)
+                       (pack4 #x3F800000 #x3F800000 #x00000000 #x00000000)
+                       v3-acc 1 "fmul.2s lane0 sNaN traps")
+          (diff-vec-2s e-fmul-2s fmul-2s-insn fpcr
+                       (pack4 #x3F800000 #x00000000 #x00000000 #x00000000)
+                       (pack4 #x3F800000 #x7F800000 #x00000000 #x00000000)
+                       v3-acc 1 "fmul.2s lane1 0*Inf traps")
+          ;; FMLA.2S: Vd = Vd + Vn*Vm with NaNs in upper lanes of Vn, Vm, AND Vd -> 0 traps
+          (diff-vec-2s e-fmla-2s fmla-2s-insn fpcr
+                       (pack4 #x40000000 #x00400000 #x7FC12345 #x7F812345)
+                       (pack4 #x40400000 #x3F800000 #x7FC99999 #x7F899999)
+                       v3-acc 0 "fmla.2s normal+DAZ+hiNaN")
+          (diff-vec-2s e-fmla-2s fmla-2s-insn fpcr
+                       (pack4 #x00800000 #x80000000 #x7FC12345 #x7F812345)
+                       (pack4 #x3E800000 #x00000000 #x7FC12345 #x7F812345)
+                       (pack4 #x00000000 #x80000000 #x7FC55555 #x7F855555)
+                       0 "fmla.2s FTZ+-0+hiNaN")
+          ;; FMLA.2S: active lane qNaN and 0*Inf -> 1 trap
+          (diff-vec-2s e-fmla-2s fmla-2s-insn fpcr
+                       (pack4 #x3F800000 #x7FC12345 #x00000000 #x00000000)
+                       (pack4 #x3F800000 #x3F800000 #x00000000 #x00000000)
+                       v3-acc 1 "fmla.2s lane1 qNaN traps")
+          (diff-vec-2s e-fmla-2s fmla-2s-insn fpcr
+                       (pack4 #x00000000 #x3F800000 #x00000000 #x00000000)
+                       (pack4 #x7F800000 #x3F800000 #x00000000 #x00000000)
+                       v3-acc 1 "fmla.2s lane0 0*Inf traps")
+          ;; FDIV.2S: normals + DAZ + FTZ + Inf with NaNs in upper lanes 2..3 -> 0 traps
+          (diff-vec-2s e-fdiv-2s fdiv-2s-insn fpcr
+                       (pack4 #x40C00000 #x00400000 #x7FC12345 #x7F812345)
+                       (pack4 #x40000000 #x3F800000 #x7FC99999 #x7F899999)
+                       v3-acc 0 "fdiv.2s normal+DAZ+hiNaN")
+          (diff-vec-2s e-fdiv-2s fdiv-2s-insn fpcr
+                       (pack4 #x00800000 #x3F800000 #x7FC12345 #x7F812345)
+                       (pack4 #x40800000 #x00000000 #x7FC12345 #x7F812345)
+                       v3-acc 0 "fdiv.2s FTZ+div0-Inf+hiNaN")
+          ;; FDIV.2S: active lane 0/0 and sNaN -> 1 trap
+          (diff-vec-2s e-fdiv-2s fdiv-2s-insn fpcr
+                       (pack4 #x00000000 #x3F800000 #x00000000 #x00000000)
+                       (pack4 #x00000000 #x3F800000 #x00000000 #x00000000)
+                       v3-acc 1 "fdiv.2s lane0 0/0 traps")
+          (diff-vec-2s e-fdiv-2s fdiv-2s-insn fpcr
+                       (pack4 #x3F800000 #x7F812345 #x00000000 #x00000000)
+                       (pack4 #x3F800000 #x3F800000 #x00000000 #x00000000)
+                       v3-acc 1 "fdiv.2s lane1 sNaN traps")
+          ;; FSQRT.2S: normals + DAZ + -0 + +Inf with NaNs in upper lanes 2..3 -> 0 traps
+          (diff-vec-2s e-fsqrt-2s fsqrt-2s-insn fpcr
+                       (pack4 #x41100000 #x00400000 #x7FC12345 #x7F812345)
+                       0 v3-acc 0 "fsqrt.2s normal+DAZ+hiNaN")
+          (diff-vec-2s e-fsqrt-2s fsqrt-2s-insn fpcr
+                       (pack4 #x80000000 #x7F800000 #x7FC12345 #x7F812345)
+                       0 v3-acc 0 "fsqrt.2s -0++Inf+hiNaN")
+          ;; FSQRT.2S: active lane negative and qNaN -> 1 trap
+          (diff-vec-2s e-fsqrt-2s fsqrt-2s-insn fpcr
+                       (pack4 #xBF800000 #x3F800000 #x00000000 #x00000000)
+                       0 v3-acc 1 "fsqrt.2s lane0 neg traps")
+          (diff-vec-2s e-fsqrt-2s fsqrt-2s-insn fpcr
+                       (pack4 #x3F800000 #x7FC12345 #x00000000 #x00000000)
+                       0 v3-acc 1 "fsqrt.2s lane1 qNaN traps")))
+      (host-write-string "advsimd-2s-trap: ok=1") (host-newline)))
   nil)
 
 (define-entry main "main" ()
