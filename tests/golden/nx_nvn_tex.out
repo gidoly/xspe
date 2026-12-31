@@ -21,7 +21,11 @@ texture: flags, levels, samples, stride, pool is +mp+, offset, view offset, GPU 
 texture: swizzle, ds mode, storage class, raw class, ZCull: 4 3 2 1 0 1FE 2 0
 texture: sparse layout (none): 0 0
 compare: itself, with a texture of another width: 1 0
-NvRm surface: w h, color, layout, pitch, handle, offset, kind, block height, flags, size: 40 20 200532120 3 100 0 200 FE 2 8000000000000000 2000
+NvRm surface: w h, color, layout, pitch, handle, offset, kind, block height, flags, size: 40 20 200532120 3 100 1 200 FE 2 8000000000000000 2000
+NvRm nvmap: cached, init=0, h2==h2', live 1->0, cleared=0, *nv-d* intact: 1 0 1 1 0 0 1
+NvRm NvColorFormat 53.312 (R8 RGBA8 BGRA8): E09200408 100532120 100D12120
+NvRm NvColorFormat 55.12 (R8 RGBA8 BGRA8): F09200408 200532120 200D12120
+NvRm NvColorFormat 55.15 (R8 RGBA8 BGRA8): F12400408 200A62120 201A22120
 texels: 4x2 RGBA8 at (3, 9) read back the same; texel (3, 9) and (4, 9) in the layout: 1 4030201 8070605
 strided read, rows 32 bytes apart: row 1 starts with: 14131211 14131211
 negative strided read/write guarded cleanly: 5A5A5A5A

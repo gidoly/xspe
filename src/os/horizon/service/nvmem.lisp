@@ -779,31 +779,40 @@
   (if (nvh-live-p id) (aref *nvh-addr* id) 0))
 
 (defun nvmap-handle-new (addr size)
-  "create and allocate an nvmap handle for guest ADDR of SIZE bytes -> handle, or 0 (UNVERIFIED)"
+  "create and allocate an nvmap handle for guest ADDR of SIZE bytes without touching *NV-D* -> handle, or 0 (UNVERIFIED)"
   (declare (type u64 addr size))
   (if (or (= size 0) (> size #xFFFFFFFF) (not (page-aligned-p addr)) (not (cpu-ok-p addr size)))
       0
       (let ((h 0))
         (declare (type u32 h))
-        (sd32 0 (ldb (byte 32 0) size))
-        (if (/= (nvmap-create) nv-ok)
-            0
+        (cond ((< *nvh-next* nvmap-handles) (setq h *nvh-next* *nvh-next* (+ *nvh-next* 1)))
+              ((> *nvh-nfree* 0)
+               (setq h (aref *nvh-free* 0) *nvh-nfree* (- *nvh-nfree* 1))
+               (dotimes (i *nvh-nfree*) (setf (aref *nvh-free* i) (aref *nvh-free* (+ i 1))))))
+        (if (= h 0)
+            (progn (when (nv-say-once 0) (say 0 "nvdrv: nvmap has no handle left (" (udec nvmap-handles) " in all)"))
+                   0)
             (progn
-              (setq h (d32 4))
-              (dotimes (i 32) (sd8 i 0))
-              (sd32 0 h)
-              (sd64 24 addr)
-              (if (= (nvmap-alloc) nv-ok)
-                  h
-                  (progn (sd32 0 h) (nvmap-free) 0)))))))
+              (setf (aref *nvh-size* h) (ldb (byte 32 0) size)
+                    (aref *nvh-refs* h) 1
+                    (aref *nvh-pins* h) 0
+                    (aref *nvh-alive* h) 1
+                    (aref *nvh-alloc* h) 1
+                    (aref *nvh-heap* h) 0
+                    (aref *nvh-flags* h) 0
+                    (aref *nvh-align* h) 0
+                    (aref *nvh-kind* h) 0
+                    (aref *nvh-addr* h) addr)
+              h)))))
 
 (defun nvmap-handle-drop (h)
-  "release one reference on nvmap handle H (UNVERIFIED)"
+  "release one reference on nvmap handle H without touching *NV-D* (UNVERIFIED)"
   (declare (type u32 h))
-  (when (/= h 0)
-    (dotimes (i 24) (sd8 i 0))
-    (sd32 0 h)
-    (nvmap-free))
+  (when (nvh-live-p h)
+    (when (> (aref *nvh-refs* h) 0)
+      (setf (aref *nvh-refs* h) (- (aref *nvh-refs* h) 1)))
+    (when (and (= (aref *nvh-refs* h) 0) (= (aref *nvh-pins* h) 0))
+      (nvh-retire h)))
   nil)
 
 (defun nvmem-reset ()

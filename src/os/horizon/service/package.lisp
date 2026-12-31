@@ -17,6 +17,8 @@
     #:nv-syncpt-alloc #:nv-syncpt-free #:nv-gpu-wait-idle #:nv-gpu-run-unlocked
     #:nv-gpu-stage-begin #:nv-gpu-stage-entry #:nv-gpu-stage-room-p
     #:nv-gpu-kick #:nv-gpu-staged-count #:nv-syncpt-wake-hook
+    ;; nvmap direct handle lifecycle for NVN surfaces (nvmem.lisp)
+    #:nvmap-handle-new #:nvmap-handle-drop
     ;; a frame the GPU drew, shown (vi.lisp)
     #:vi-show-gpu #:vi-show-gpu-cpu
     ;; Switch 2 gsv native image lookup for NVN native-handle memory pools (gsv.lisp)

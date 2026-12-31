@@ -181,6 +181,7 @@
 (defconstant +mp-memory+ 8)
 (defconstant +mp-size+ 16)
 (defconstant +mp-gpu+ 24)
+(defconstant +mp-nvmap+ 32)
 
 ;; NVNbufferBuilder (fits 0x28)
 (defconstant +bufb-device+ 0)

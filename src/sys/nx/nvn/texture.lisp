@@ -512,17 +512,38 @@
                 (mx-wrote gpu sz))))))))
   nil)
 
+(defun nvn-nvrm-color-format (fmt nvrm)
+  "NvColorFormat code for NVN format FMT and driver column NVRM (0: <=53.312, 1: 53.313..55.14, 2: >=55.15)."
+  (declare (type (unsigned-byte 32) fmt nvrm))
+  (case nvrm
+    (0 (case fmt
+         (#x01 #xE09200408) (#x0D #xE08440710) (#x25 #x100532120) (#x37 #x10A532120) (#x38 #x100532120)
+         (#x3C #x10A881210) (#x6D #x10A532120) (#x9A #x100D12120) (#x9C #x100D12120) (otherwise 0)))
+    (2 (case fmt
+         (#x01 #xF12400408) (#x0D #xF10880710) (#x25 #x200A62120) (#x37 #x214A62120) (#x38 #x200A62120)
+         (#x3C #x215101210) (#x6D #x214A62120) (#x9A #x201A22120) (#x9C #x201A22120) (otherwise 0)))
+    (otherwise
+     (case fmt
+       (#x01 #xF09200408) (#x0D #xF08440710) (#x25 #x200532120) (#x37 #x20A532120) (#x38 #x200532120)
+       (#x3C #x20A881210) (#x6D #x20A532120) (#x9A #x200D12120) (#x9C #x200D12120) (otherwise 0)))))
+
 (defun nvn-texture-get-nv-rm-surface-nvx (tex surface)
   "the NvRmSurface (#x58 bytes) the game's driver fills for TEX, which a movie player hands its decoder: the size,
-   the color format (the nine the driver knows, 55.12's codes), the layout (1 pitch, 3 block linear), the pitch, the
-   pool's nvmap handle (none here: 0) and the offset, the kind, the block height, and the size known in bit 63"
+   the versioned NvColorFormat (<=53.312, 53.313..55.14, >=55.15), the layout (1 pitch, 3 block linear), the pitch,
+   the pool's cached nvmap handle and the offset, the kind, the block height, and the size known in bit 63"
   (declare (type (unsigned-byte 64) tex surface))
   (let* ((fmt (nr32 (+ tex +tex-format+)))
          (w (nr32 (+ tex +tex-width+)))
          (h (nr32 (+ tex +tex-height+)))
-         (color (case fmt
-                  (#x01 #xF09200408) (#x0D #xF08440710) (#x25 #x200532120) (#x37 #x20A532120) (#x38 #x200532120)
-                  (#x3C #x20A881210) (#x6D #x20A532120) (#x9A #x200D12120) (#x9C #x200D12120) (otherwise 0)))
+         (pool (nr64 (+ tex +tex-pool+)))
+         (api (if (logbitp 0 *nvn-driver-ver-mask*)
+                  (logior (ash (aref *nvn-driver-ver* 0) 16)
+                          (if (logbitp 1 *nvn-driver-ver-mask*) (aref *nvn-driver-ver* 1) 0))
+                  0))
+         (nvrm (cond ((>= api (logior (ash 55 16) 15)) 2)
+                     ((and (/= api 0) (< api (logior (ash 53 16) 313))) 0)
+                     (t 1)))
+         (color (nvn-nvrm-color-format fmt nvrm))
          (bitsz (ldb (byte 8 0) color))
          (linear (= (nvn-tex-linear-p (nr32 (+ tex +tex-flags+))) 1))
          (bh (if linear 0 (nvn-tex-bh (nr8 (+ tex +tex-bits+)) (max 1 h))))
@@ -531,13 +552,15 @@
                     (logand (+ (floor (+ (* w bitsz) 7) 8) 63) (lognot 63))))
          (rows (if linear h (logand (+ h (ash 8 bh) -1) (lognot (- (ash 8 bh) 1)))))
          (size (* pitch rows)))
-    (declare (type (unsigned-byte 32) fmt w h bitsz bh pitch rows) (type (unsigned-byte 64) color size))
+    (declare (type (unsigned-byte 32) fmt w h api nvrm bitsz bh pitch rows)
+             (type (unsigned-byte 64) pool color size))
     (nvn-zero surface #x58)
     (nw32 surface w)
     (nw32 (+ surface 4) h)
     (nw64 (+ surface 8) color)
     (nw32 (+ surface #x10) (if linear 1 3))
     (nw32 (+ surface #x14) pitch)
+    (nw32 (+ surface #x18) (if (/= pool 0) (nvn-pool-nvmap pool) 0))
     (nw32 (+ surface #x1C) (wrap 32 (nr64 (+ tex +tex-offset+))))
     (nw32 (+ surface #x20) (if linear 0 #xFE))
     (nw32 (+ surface #x24) bh)

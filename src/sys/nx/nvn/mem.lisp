@@ -102,7 +102,28 @@
       (nw64 (+ pool +mp-memory+) mem)
       (nw64 (+ pool +mp-size+) size)
       (nw64 (+ pool +mp-gpu+) gva)
+      (nw32 (+ pool +mp-nvmap+) 0)
       1)))
+
+(defun nvn-pool-nvmap (pool)
+  "lazily allocate and cache an nvmap handle for POOL's guest storage -> handle, or 0"
+  (declare (type (unsigned-byte 64) pool))
+  (if (/= (nr32 (+ pool +mp-magic+)) +nvn-magic-pol+)
+      0
+      (let ((h (nr32 (+ pool +mp-nvmap+))))
+        (declare (type (unsigned-byte 32) h))
+        (if (/= h 0)
+            h
+            (let ((mem (nr64 (+ pool +mp-memory+)))
+                  (size (nr64 (+ pool +mp-size+))))
+              (declare (type (unsigned-byte 64) mem size))
+              (if (or (= mem 0) (= size 0))
+                  0
+                  (let ((nh (nvmap-handle-new mem size)))
+                    (declare (type (unsigned-byte 32) nh))
+                    (when (/= nh 0)
+                      (nw32 (+ pool +mp-nvmap+) nh))
+                    nh)))))))
 
 (defun nvn-memory-pool-finalize (pool)
   (declare (type (unsigned-byte 64) pool))
@@ -110,8 +131,9 @@
     (nv-gpu-wait-idle)
     (when (= (nr32 (+ pool +mp-magic+)) +nvn-magic-pol+)
       (let ((gva (nr64 (+ pool +mp-gpu+)))
-            (size (nr64 (+ pool +mp-size+))))
-        (declare (type (unsigned-byte 64) gva size))
+            (size (nr64 (+ pool +mp-size+)))
+            (h (nr32 (+ pool +mp-nvmap+))))
+        (declare (type (unsigned-byte 64) gva size) (type (unsigned-byte 32) h))
         (when (and (/= gva 0) (> size 0))
           (let* ((lead (logand gva #xFFF))
                  (gva-base (- gva lead))
@@ -119,7 +141,10 @@
             (declare (type (unsigned-byte 64) lead gva-base aligned))
             (mx-gpu-resident-remove gva-base aligned)
             (mx-pool-range-remove gva-base aligned)
-            (gmmu-unmap gva-base aligned 0 0))))
+            (gmmu-unmap gva-base aligned 0 0)))
+        (when (/= h 0)
+          (nvmap-handle-drop h)
+          (nw32 (+ pool +mp-nvmap+) 0)))
       (nw32 (+ pool +mp-magic+) 0)))
   nil)
 
