@@ -47,6 +47,7 @@
     #:nv3d-stage-draw #:nv3d-emit-draw-mrt #:nv3d-emit-draw
     #:nv3d-surface #:make-nv3d-surface #:*nv3d-surfs* #:*nv3d-gpu-draws* #:*nv3d-gpu-clears* #:*nv3d-uploads* #:*nv3d-readbacks*
     #:nv3d-surf-evict-range #:nv3d-surf-ensure-gpu #:nv3d-surf-mark-gpu-dirty #:nv3d-surf-sync-cpu #:nv3d-surf-forget #:nv3d-surf-sync-all #:nv3d-surf-reset-all #:nv3d-surf-status
+    #:nv3d-linear-to-srgb8 #:nv3d-srgb8-to-linear
     ;; pictures a machine makes itself
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     #:present-show-guest #:present-shot

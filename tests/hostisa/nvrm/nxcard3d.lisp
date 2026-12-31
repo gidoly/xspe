@@ -292,7 +292,7 @@
       (expect "align-pad" present::+nv3d-r-space+ (present::nv3d-draw-refusal gfx sm 1 fit-cap #xC0 +nxc-scratch-off+))
       (state-cases
         ("instances=0"       u32 (draw instances)              0                              present::+nv3d-r-draw+)
-        ("vertex-offset!=0"  s32 (draw vertex-offset)          1                              present::+nv3d-r-draw+)
+        ("instances>64"      u32 (draw instances)              65                             present::+nv3d-r-draw+)
         ("immediate!=0"      u8  (immediate count)             1                              present::+nv3d-r-draw+)
         ("attachment0-read"  u1  (attachment 0 read)           1                              present::+nv3d-r-target+)
         ("input-rate-const"  u8  (vertex-binding 0 input-rate) (gfx-code input-rate constant) present::+nv3d-r-input+))
@@ -324,6 +324,68 @@
         ("generic-ld"        0                            0                               (sidl-w "LD")                                            present::+nv3d-r-global+)
         ("generic-st"        0                            0                               (sidl-w "ST")                                            present::+nv3d-r-global+)))
     (host-write-string "  refusals: ") (host-write-udec ok) (host-write-string " passed, ") (host-write-udec bad) (host-write-string " failed") (host-newline))
+  nil)
+
+(defun nxc-pr6a-cases ()
+  "Live Pascal HW checks for PR 6A: masked clear (mask4=#x5), instanced draw (instances=3), sRGB target, and 2-RT MRT."
+  (let* ((gfx dev.gpu.nvgpu::*mx-gfx*)
+         (m (nvrmm-map *b3-mem*)) (va (nvrmm-gpu-va *b3-mem*))
+         (pb-map (nvrmx-buf-map *b3-ex*)) (pb-off (nvrmx-cmd-base *b3-ex*)) (pb-cap (nvrmx-cmd-bytes *b3-ex*))
+         (sem-va (+ (nvrmx-buf-gpu-va *b3-ex*) (wrap 64 (nvrmx-sem-off *b3-ex*))))
+         (ok 0) (bad 0))
+    (declare (type u32 m pb-map pb-off pb-cap ok bad) (type u64 va sem-va))
+    (flet ((run-pb (len)
+             (declare (type u32 len))
+             (setq *b3-seq* (+ *b3-seq* 1))
+             (macrolet ((put32 (off val) `(host-nvrm-map-write32 pb-map (wrap 64 (+ pb-off ,off)) ,val)))
+               (incf len (nvrm-3d-emit-release-body put32 len sem-va *b3-seq*)))
+             (if (= (nvrm-linux-exec-submit-pb *b3-ex* pb-off len) 0)
+                 (nvrm-linux-exec-wait-sem *b3-ex* *b3-seq* 3000) 0)))
+      ;; 1. Masked clear (mask4=#x5 = R|B): seed #xC0404040, clear to (1,0,1,0) -> #xC0FF40FF
+      (dotimes (i 512) (host-nvrm-map-write32 m (wrap 64 (* i 4)) +b3-before+))
+      (let* ((m4 #x5)
+             (len (macrolet ((put32 (off val) `(host-nvrm-map-write32 pb-map (wrap 64 (+ pb-off ,off)) ,val)))
+                    (nvrm-3d-emit-clear-body put32 0 va 128 16 16 *b3-format* 0 0 16 16
+                                             (f32-bits 1.0) (f32-bits 0.0) (f32-bits 1.0) (f32-bits 0.0) m4))))
+        (declare (type u32 m4 len))
+        (if (and (= (run-pb len) 1) (= (host-nvrm-map-read32 m 0) #xC0FF40FF))
+            (incf ok) (progn (incf bad) (setq *b3-bad* (+ *b3-bad* 1)))))
+      ;; 2. Instanced draw (instances=3) on guest-draw 0
+      (nxcard3d::guest-draw 0)
+      (setf (nxg draw instances) 3)
+      (if (and (= (present::nv3d-draw-refusal gfx (nvrml-sm *b3-nv*) 1 +nxc-scratch-cap+ va +nxc-scratch-off+) 0)
+               (= (nxc-draw-nv3d 0) 1))
+          (incf ok) (progn (incf bad) (setq *b3-bad* (+ *b3-bad* 1))))
+      (setf (nxg draw instances) 1)
+      ;; 3. sRGB target draw (a8bl8gl8rl8)
+      (let ((srgb-code (dev.gpu.nvgpu::mx-color-texfmt (dev.gpu.nvgpu:mxv :3d set-color-target-format v a8bl8gl8rl8)))
+            (lin-code (nxg color-target 0 format)))
+        (declare (type u32 srgb-code lin-code))
+        (setf (nxg color-target 0 format) srgb-code)
+        (if (and (= (present::nv3d-draw-refusal gfx (nvrml-sm *b3-nv*) 1 +nxc-scratch-cap+ va +nxc-scratch-off+) 0)
+                 (= (nxc-draw-nv3d 0) 1))
+            (incf ok) (progn (incf bad) (setq *b3-bad* (+ *b3-bad* 1))))
+        (setf (nxg color-target 0 format) lin-code))
+      ;; 4. 2-RT MRT draw via nv3d-emit-draw-mrt
+      (let ((tgts (present:make-nv3d-targets)))
+        (declare (type present:nv3d-targets tgts))
+        (setf (nxg color-target count) 2 (nxg blend count) 2
+              (nxg color-target 1 format) (nxg color-target 0 format)
+              (present:nv3dt-nrt tgts) 2
+              (aref (present:nv3dt-rt-va tgts) 0) va
+              (aref (present:nv3dt-rt-va tgts) 1) (+ va #x800)
+              (aref (present:nv3dt-rt-pitch tgts) 0) 128
+              (aref (present:nv3dt-rt-pitch tgts) 1) 128
+              (aref (present:nv3dt-rt-tiled tgts) 0) 0
+              (aref (present:nv3dt-rt-tiled tgts) 1) 0)
+        (let ((len (if (= (present::nv3d-stage-draw gfx *nxc-staged* m va +nxc-scratch-off+ +nxc-scratch-cap+) 0)
+                       (present:nv3d-emit-draw-mrt gfx *nxc-staged* tgts pb-map pb-off (- pb-cap 20))
+                       0)))
+          (declare (type u32 len))
+          (if (and (> len 0) (= (run-pb len) 1))
+              (incf ok) (progn (incf bad) (setq *b3-bad* (+ *b3-bad* 1)))))
+        (setf (nxg color-target count) 1 (nxg blend count) 1)))
+    (host-write-string "  pr6a: ") (host-write-udec ok) (host-write-string " passed, ") (host-write-udec bad) (host-write-string " failed") (host-newline))
   nil)
 
 (defun nxcard-cases ()
@@ -380,4 +442,5 @@
       ;; whose centre lies on such an edge, or next to it, differs now and then
       (when (or (= drawn 0) (> far 0) (and (< kind 5) (> near 0)) (> edge (if (= kind 4) 8 0))) (setq *b3-bad* (+ *b3-bad* 1)))))
   (nxc-refusal-cases)
+  (nxc-pr6a-cases)
   nil)
