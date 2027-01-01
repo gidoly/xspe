@@ -133,15 +133,24 @@
   (vtx-size 0 :type u32)                 ; the bytes of one
   (vtx-n 0 :type u32)                    ; the draw's vertices so far
   (in-call 0 :type u8)                   ; 1 while a display list runs
-  ;; the primitive's vertices, four slots (SoA): screen x and y (pixels), z (24-bit units),
-  ;; the clip w; colour 0 and 1 (#xRRGGBBAA); eight texture coordinates' s t q
-  (vx (make-array 4 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (4)))
-  (vy (make-array 4 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (4)))
-  (vz (make-array 4 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (4)))
-  (vw (make-array 4 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (4)))
-  (vc0 (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4)))
-  (vc1 (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4)))
-  (vt (make-array 96 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (96)))
+  ;; the primitive's vertices, slots 0-3 for assembly and 4-7 for near-plane clipped output (SoA):
+  ;; screen x and y (pixels), z (24-bit units), clip w and clip x y z, vclip flag (1 if clip coords valid);
+  ;; colour 0 and 1 (#xRRGGBBAA); eight texture coordinates' s t q
+  (vx (make-array 8 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (8)))
+  (vy (make-array 8 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (8)))
+  (vz (make-array 8 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (8)))
+  (vw (make-array 8 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (8)))
+  (vcx (make-array 8 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (8)))
+  (vcy (make-array 8 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (8)))
+  (vcz (make-array 8 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (8)))
+  (vclip (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (8)))
+  (vc0 (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (8)))
+  (vc1 (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (8)))
+  (vt (make-array 192 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (192)))
+  ;; per-triangle barycentric derivatives per screen pixel for texture LOD (raster.lisp)
+  (dlx (make-array 3 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (3)))
+  (dly (make-array 3 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (3)))
   ;; scratch texture coordinates for expanding lines and points into quads (raster.lisp)
   (vt-a (make-array 24 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (24)))
   (vt-b (make-array 24 :element-type 'single-float :initial-element 0.0) :type (simple-array single-float (24)))
@@ -245,7 +254,7 @@
   (dotimes (i 256) (setf (aref (fl-cp g) i) 0 (aref (fl-bp g) i) 0))
   (dotimes (i #x800) (setf (aref (fl-xf g) i) 0))
   (dotimes (i #x58) (setf (aref (fl-xr g) i) 0))
-  (dotimes (i 8) (setf (aref (fl-kreg g) i) 0))
+  (dotimes (i 8) (setf (aref (fl-kreg g) i) 0 (aref (fl-vclip g) i) 0))
   (dotimes (i +efb-pixels+) (setf (aref (fl-color g) i) 0 (aref (fl-depth g) i) 0))
   (dotimes (i +tmem-size+) (setf (aref (fl-tmem g) i) 0))
   (dotimes (i 16) (setf (aref (fl-gaps g) i) 0))

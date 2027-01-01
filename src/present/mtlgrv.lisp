@@ -381,7 +381,7 @@
         (return-from present-mtl-gx-tev-fs (aref *mtl-gx-fs-fn* i))))
     (when (= (core:gx-tev-fp-graph g 1) 0)
       (return-from present-mtl-gx-tev-fs 0))
-    (core:gx-tev-fp-iface *mtl-gx-iface*)
+    (core:gx-tev-fp-iface *mtl-gx-iface* (core:gx-tev-fog-active-p g))
     (let ((fn (present-mtl-load-grv-stage a device (gfx-code shade-stage fragment) *mtl-gx-iface* 256)))
       (declare (type u64 fn))
       (when (/= fn 0)

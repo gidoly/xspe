@@ -87,7 +87,9 @@
     (setf (gfx-ref dst tev-alpha enable) (gfx-ref g tev-alpha enable)
           (gfx-ref dst tev-alpha compare0) (gfx-ref g tev-alpha compare0)
           (gfx-ref dst tev-alpha compare1) (gfx-ref g tev-alpha compare1)
-          (gfx-ref dst tev-alpha logic) (gfx-ref g tev-alpha logic)))
+          (gfx-ref dst tev-alpha logic) (gfx-ref g tev-alpha logic)
+          (gfx-ref dst tev-fog type) (gfx-ref g tev-fog type)
+          (gfx-ref dst tev-fog proj) (gfx-ref g tev-fog proj)))
   nil)
 
 ;;; ---- shared PRESENT-GRV-FP-* / PRESENT-GRV-VP-* implementations ----------------------------------

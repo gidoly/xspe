@@ -1,0 +1,28 @@
+ok light front-facing FFC86432
+ok light back-facing ambient FF320000
+ok light spot atten R 1
+ok light specular R 1
+ok lighting gap count 0 0
+ok clip 1-behind triangles 2
+ok clip 1-behind pixel drawn 1
+ok clip 2-behind triangles 1
+ok clip 3-behind triangles 0
+ok clip gap count 0 0
+ok fog ortho linear mid R 1
+ok fog ortho linear mid B 1
+ok fog exp mid R 1
+ok fog exp mid B 1
+ok fog rev-exp mid R 1
+ok fog rev-exp mid B 1
+ok fog persp b_shift=2 R 1
+ok fog persp b_shift=2 B 1
+ok fog persp b_shift=2 draw-word A 3F800000
+ok fog gap count 0 0
+ok lod 0 -> base 0x20 20
+ok lod 1 -> mip1 0x80 80
+ok lod 2 -> mip2 0xE0 E0
+ok lod 0.5 trilinear 1
+ok lod bias +1 -> mip1 80
+ok lod max clamp -> mip1 80
+ok lod gap count 0 0
+all as wanted

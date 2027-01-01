@@ -171,7 +171,7 @@
   (bp-load #xEE #xE00000) (quad 400 40 402 42 -2 #xFFFFFFFF)
   (show "EEh's high bits ask for no fog (0)" (gx-gap-count *g* +gap-fog+))
   (bp-load #xEE 0) (bp-load #xF1 (ash 2 21)) (quad 400 40 402 42 -2 #xFFFFFFFF)
-  (show "F1h's kind 2 on 4 pixels: said to be left out (4)" (gx-gap-count *g* +gap-fog+))
+  (show "F1h's kind 2 on 4 pixels: applied (0)" (gx-gap-count *g* +gap-fog+))
   (bp-load #xF1 0)
   nil)
 

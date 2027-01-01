@@ -168,7 +168,7 @@
              (defparameter *gxs-z-cpu-newer* 1)
 
              (defun gxs-put-vertex (g slot)
-               (declare (type isa.gx:flipper g) (type (unsigned-byte 2) slot))
+               (declare (type isa.gx:flipper g) (type (unsigned-byte 3) slot))
                (let* ((at (* +gxs-floats+ *gxs-count*)) (b *gxs-batch*)
                       (w (aref (isa.gx:fl-vw g) slot))
                       (c0 (aref (isa.gx:fl-vc0 g) slot)) (c1 (aref (isa.gx:fl-vc1 g) slot))
@@ -478,9 +478,19 @@
                (declare (type isa.gx:flipper g) (type (unsigned-byte 2) ia ib ic))
                (if (= (,s-pr-open ,s-present) 0)
                    (isa.gx:gx-triangle g ia ib ic)
-                   (progn
-                     (when (> (+ *gxs-count* 3) +gxs-batch+) (gxs-draw g))
-                     (gxs-put-vertex g ia) (gxs-put-vertex g ib) (gxs-put-vertex g ic)))
+                   (let ((n (isa.gx:gx-clip-triangle g ia ib ic)))
+                     (declare (type (signed-byte 32) n))
+                     (cond
+                       ((= n -1)
+                        (when (> (+ *gxs-count* 3) +gxs-batch+) (gxs-draw g))
+                        (gxs-put-vertex g ia) (gxs-put-vertex g ib) (gxs-put-vertex g ic))
+                       ((= n 3)
+                        (when (> (+ *gxs-count* 3) +gxs-batch+) (gxs-draw g))
+                        (gxs-put-vertex g 4) (gxs-put-vertex g 5) (gxs-put-vertex g 6))
+                       ((= n 4)
+                        (when (> (+ *gxs-count* 6) +gxs-batch+) (gxs-draw g))
+                        (gxs-put-vertex g 4) (gxs-put-vertex g 5) (gxs-put-vertex g 6)
+                        (gxs-put-vertex g 4) (gxs-put-vertex g 6) (gxs-put-vertex g 7)))))
                nil)
 
              (defun isa.gx:gx-host-flush (g)

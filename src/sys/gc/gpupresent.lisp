@@ -64,7 +64,7 @@
 ;;; ---- batch & textures ---------------------------------------------------------------------------
 
 (defun gv-put-vertex (g slot)
-  (declare (type isa.gx:flipper g) (type (unsigned-byte 2) slot))
+  (declare (type isa.gx:flipper g) (type (unsigned-byte 3) slot))
   (let* ((vx *vkgfx*) (at (* +gv-floats+ (vgx-batch-count vx))) (b *gv-batch*)
          (w (aref (isa.gx:fl-vw g) slot))
          (c0 (aref (isa.gx:fl-vc0 g) slot)) (c1 (aref (isa.gx:fl-vc1 g) slot)) (vt (isa.gx:fl-vt g)))
@@ -132,10 +132,11 @@
 (defun gv-sampler (p g map)
   (declare (type present p) (type isa.gx:flipper g) (type (unsigned-byte 3) map))
   (let* ((mode0 (isa.gx:gx-reg g TEX_MODE_0 (+ (if (>= map 4) #x20 0) (logand map 3)))) (gfx (isa.gx:fl-gfx g))
-         (flt (if (isa.gx:gx-flag TEX_MODE_0 mag mode0) (gfx-code filter linear) (gfx-code filter nearest))))
-    (declare (type u32 mode0) (type u8 flt))
+         (mag-flt (if (isa.gx:gx-flag TEX_MODE_0 mag mode0) (gfx-code filter linear) (gfx-code filter nearest)))
+         (min-flt (if (isa.gx:gx-flag TEX_MODE_0 min mode0) (gfx-code filter linear) (gfx-code filter nearest))))
+    (declare (type u32 mode0) (type u8 mag-flt min-flt))
     (present-set-sampler gfx 0 (isa.gx:gx-wrap-mode (isa.gx:gx-field TEX_MODE_0 wrap-s mode0))
-                         (isa.gx:gx-wrap-mode (isa.gx:gx-field TEX_MODE_0 wrap-t mode0)) flt flt)
+                         (isa.gx:gx-wrap-mode (isa.gx:gx-field TEX_MODE_0 wrap-t mode0)) mag-flt min-flt)
     (pair-sampler (vgx-pc *vkgfx*) p gfx 0)))
 
 (defun gv-prepare-textures (p g)
@@ -230,8 +231,19 @@
 
 (defun present-gx-triangle (g ia ib ic)
   (declare (type isa.gx:flipper g) (type (unsigned-byte 2) ia ib ic))
-  (when (> (+ (vgx-batch-count *vkgfx*) 3) +gv-batch+) (gv-draw g))
-  (gv-put-vertex g ia) (gv-put-vertex g ib) (gv-put-vertex g ic)
+  (let ((n (isa.gx:gx-clip-triangle g ia ib ic)))
+    (declare (type (signed-byte 32) n))
+    (cond
+      ((= n -1)
+       (when (> (+ (vgx-batch-count *vkgfx*) 3) +gv-batch+) (gv-draw g))
+       (gv-put-vertex g ia) (gv-put-vertex g ib) (gv-put-vertex g ic))
+      ((= n 3)
+       (when (> (+ (vgx-batch-count *vkgfx*) 3) +gv-batch+) (gv-draw g))
+       (gv-put-vertex g 4) (gv-put-vertex g 5) (gv-put-vertex g 6))
+      ((= n 4)
+       (when (> (+ (vgx-batch-count *vkgfx*) 6) +gv-batch+) (gv-draw g))
+       (gv-put-vertex g 4) (gv-put-vertex g 5) (gv-put-vertex g 6)
+       (gv-put-vertex g 4) (gv-put-vertex g 6) (gv-put-vertex g 7))))
   nil)
 
 (defun present-gx-flush (g)

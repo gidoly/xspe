@@ -549,6 +549,9 @@
   ;; against the draw's references, joined by LOGIC (0 and, 1 or, 2 xor, 3 xnor); ENABLE 0: none
   (tev-alpha (:part :fragment-shader)
     (enable u1) (compare0 u8 7) (compare1 u8 7) (logic u8))
+  ;; GX's BP fog: TYPE (0 none, 2 linear, 4 exp, 5 exp2, 6 rev-exp, 7 rev-exp2), PROJ (0 persp, 1 ortho)
+  (tev-fog (:part :fragment-shader)
+    (type u8) (proj u1))
   ;; the NV2A's register combiners (src/isa/nv2a/combine.lisp has the arithmetic), as the Kelvin
   ;; class's words ([XEMU] psh_regs.h): COUNT general stages, each with its colour and alpha input
   ;; words (four operands A B C D, a byte each: register 0-15, alpha channel bit 4, mapping bits 5-7),
@@ -1391,16 +1394,22 @@
     lbh))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(+gx-ind-base+ +gx-ind-float-base+ +gx-ind-stride+ +gx-draw-words+ gx-draw-count) :core))
+  (export '(+gx-ind-base+ +gx-ind-float-base+ +gx-ind-stride+ +gx-fog-base+ +gx-fog-float-base+
+            +gx-fog-words+ +gx-draw-words+ gx-draw-count) :core))
 
 (defconstant +gx-ind-base+ 21 "Packed TEV registers, K colours and alpha references precede indirect data.")
 (defconstant +gx-ind-float-base+ 34 "Float-only shaders read unpacked colours and references.")
 (defconstant +gx-ind-stride+ 8 "Two scales and the S and T rows of the indirect matrix, in A/B/G order.")
-(defconstant +gx-draw-words+ (+ +gx-ind-base+ (* 16 +gx-ind-stride+)))
+(defconstant +gx-fog-base+ (+ +gx-ind-base+ (* 16 +gx-ind-stride+)) "Six f32 fog words (A, B, C, R, G, B) follow indirect data.")
+(defconstant +gx-fog-float-base+ (+ +gx-ind-float-base+ (* 16 +gx-ind-stride+)) "Float-only fog base.")
+(defconstant +gx-fog-words+ 6 "A, B, C, and normalized fog R, G, B as f32 words.")
+(defconstant +gx-draw-words+ (+ +gx-fog-base+ +gx-fog-words+))
 
 (defun gx-draw-count (g)
-  "Packed draw words through the last indirect stage. Direct draws keep the original block."
+  "Packed draw words through the last indirect stage, or all words when GX fog is active."
   (declare (type gfx g))
+  (when (/= (gfx-ref g tev-fog type) 0)
+    (return-from gx-draw-count +gx-draw-words+))
   (let ((end +gx-ind-base+))
     (declare (type u32 end))
     (dotimes (s (max 1 (min 16 (gfx-ref g tev-stage count))))

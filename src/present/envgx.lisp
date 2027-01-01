@@ -389,7 +389,7 @@
           (gx-tev-vs-iface isel:*gs-iface*)
           (setq n (isel:grvspv-compile-iface (gfx-code shade-stage vertex))))
         (when (= (gx-tev-fp-graph g 1) 1)
-          (gx-tev-fp-iface isel:*gs-iface*)
+          (gx-tev-fp-iface isel:*gs-iface* (gx-tev-fog-active-p g))
           (setq n (isel:grvspv-compile-iface (gfx-code shade-stage fragment)))))
     (if (= n 0)
         0

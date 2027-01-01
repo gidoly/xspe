@@ -26,7 +26,8 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(gx-tev-key gx-tev-vs-iface gx-tev-fp-iface gx-tev-vs-graph gx-tev-fp-graph)))
+  (export '(gx-tev-key gx-tev-fog-active-p gx-tev-vs-iface gx-tev-fp-iface
+            gx-tev-vs-graph gx-tev-fp-graph)))
 
 (declaim (type (simple-array u32 (16)) *gxt-reg* *gxt-konst*)
          (type (simple-array u32 (8)) *gxt-ras*)
@@ -332,7 +333,8 @@
       (setq h (gxt-mix h (logior (gfx-ref g tev-swap n r) (ash (gfx-ref g tev-swap n g) 2)
                                  (ash (gfx-ref g tev-swap n b) 4) (ash (gfx-ref g tev-swap n a) 6)))))
     (gxt-mix h (logior (gfx-ref g tev-alpha enable) (ash (gfx-ref g tev-alpha compare0) 1)
-                       (ash (gfx-ref g tev-alpha compare1) 4) (ash (gfx-ref g tev-alpha logic) 7)))))
+                       (ash (gfx-ref g tev-alpha compare1) 4) (ash (gfx-ref g tev-alpha logic) 7)
+                       (ash (gfx-ref g tev-fog type) 10) (ash (gfx-ref g tev-fog proj) 13)))))
 
 (defun gx-tev-vs-iface (f)
   "populate SHADE-IFACE F for GX's passthrough vertex shader (inputs 0..10 -> Position + locations 0..9)"
@@ -345,14 +347,37 @@
     (shade-iface-output f (1+ s) (gfx-code shade-slot varying) s))
   nil)
 
-(defun gx-tev-fp-iface (f)
-  "populate SHADE-IFACE F for GX's TEV fragment shader (locations 0..9 -> colour 0)"
-  (declare (type shade-iface f))
+(defun gx-tev-fog-active-p (g)
+  "1 when GX BP fog is enabled on state G (type 2 or 4..7), 0 otherwise."
+  (declare (type gfx g))
+  (let ((ftype (gfx-ref g tev-fog type)))
+    (declare (type u8 ftype))
+    (if (or (= ftype 2) (>= ftype 4)) 1 0)))
+
+(defun gx-tev-fp-iface (f &optional (fog-p 0))
+  "populate SHADE-IFACE F for GX's TEV fragment shader (locations 0..9, plus frag-coord when FOG-P = 1 -> colour 0)"
+  (declare (type shade-iface f) (type u8 fog-p))
   (shade-iface-reset f (gfx-code shade-stage fragment))
   (dotimes (s 10)
     (shade-iface-input f s (gfx-code shade-slot varying) s 0))
+  (when (= fog-p 1)
+    (shade-iface-input f 10 (gfx-code shade-slot frag-coord) 0 0))
   (shade-iface-output f 0 (gfx-code shade-slot color) 0)
   nil)
+
+(defun gxt-exp2-neg8 (x)
+  "host-neutral 2^(-8*X) for X in [0, 1] as (2^(-X))^8 using degree-5 Taylor polynomial"
+  (declare (type u32 x))
+  (let* ((t0 (grv "fmul" x (gxt-f -0.6931472)))
+         (p (grv "fadd" (gxt-f 0.041666668) (grv "fmul" t0 (gxt-f 0.008333334))))
+         (p (grv "fadd" (gxt-f 0.16666667) (grv "fmul" t0 p)))
+         (p (grv "fadd" (gxt-f 0.5) (grv "fmul" t0 p)))
+         (p (grv "fadd" (gxt-f 1.0) (grv "fmul" t0 p)))
+         (p (grv "fadd" (gxt-f 1.0) (grv "fmul" t0 p)))
+         (p2 (grv "fmul" p p))
+         (p4 (grv "fmul" p2 p2)))
+    (declare (type u32 t0 p p2 p4))
+    (grv "fmul" p4 p4)))
 
 (defun gx-tev-vs-graph ()
   "build the host-neutral core:grv vertex graph for GX (input 0..10 -> output 0..10) -> 1 ok, 0 full"
@@ -421,6 +446,37 @@
                        (t (grv "bnot" (grv "bxor" p0 p1))))))
           (declare (type u32 ref0 ref1 p0 p1 pass))
           (setq st (grv "kill" st (grv "bnot" pass)))))
+      (let ((ftype (gfx-ref g tev-fog type)))
+        (declare (type u8 ftype))
+        (when (or (= ftype 2) (>= ftype 4))
+          (let* ((fb (if (= float-p 1) +gx-fog-float-base+ +gx-fog-base+))
+                 (z (grv "input" :imm 42))
+                 (fa (gxt-word fb cbank))
+                 (fbo (gxt-word (+ fb 1) cbank))
+                 (fc (gxt-word (+ fb 2) cbank))
+                 (fr (gxt-word (+ fb 3) cbank))
+                 (fg (gxt-word (+ fb 4) cbank))
+                 (fbl (gxt-word (+ fb 5) cbank))
+                 (ze (if (= (gfx-ref g tev-fog proj) 1)
+                         (grv "fmul" fa z)
+                         (let* ((den (grv "fsub" fbo z))
+                                (nz (grv "bnot" (grv "feq" den (gxt-f 0.0)))))
+                           (declare (type u32 den nz))
+                           (grv "select" nz (grv "fdiv" fa den) (gxt-f 1.0)))))
+                 (zf (grv "fmin2" (grv "fmax2" (grv "fsub" ze fc) (gxt-f 0.0)) (gxt-f 1.0)))
+                 (ff (case ftype
+                       (2 zf)
+                       (4 (grv "fsub" (gxt-f 1.0) (gxt-exp2-neg8 zf)))
+                       (5 (grv "fsub" (gxt-f 1.0) (gxt-exp2-neg8 (grv "fmul" zf zf))))
+                       (6 (gxt-exp2-neg8 (grv "fsub" (gxt-f 1.0) zf)))
+                       (t (let ((iz (grv "fsub" (gxt-f 1.0) zf)))
+                            (declare (type u32 iz))
+                            (gxt-exp2-neg8 (grv "fmul" iz iz))))))
+                 (inv (grv "fsub" (gxt-f 1.0) ff)))
+            (declare (type u32 fb z fa fbo fc fr fg fbl ze zf ff inv))
+            (setq r0 (grv "fadd" (grv "fmul" r0 inv) (grv "fmul" fr ff))
+                  g0 (grv "fadd" (grv "fmul" g0 inv) (grv "fmul" fg ff))
+                  b0 (grv "fadd" (grv "fmul" b0 inv) (grv "fmul" fbl ff))))))
       (setq st (grv "output" st r0 :imm 0)
             st (grv "output" st g0 :imm 1)
             st (grv "output" st b0 :imm 2)

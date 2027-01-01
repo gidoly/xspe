@@ -17,3 +17,5 @@ xspe_eval_test(gx_edges ${XSPE_CORE} ${XSPE_GX} ${gx_t}/edges.lisp ${gx_t}/edges
 xspe_lower_test(gx_edges ${XSPE_CORE} ${XSPE_GX} ${gx_t}/edges.lisp)
 xspe_eval_test(gx_rules ${XSPE_CORE} ${XSPE_GX} ${gx_t}/rules.lisp ${gx_t}/rules_eval.lisp)
 xspe_lower_test(gx_rules ${XSPE_CORE} ${XSPE_GX} ${gx_t}/rules.lisp)
+xspe_eval_test(gx_features ${XSPE_CORE} ${XSPE_GX} ${gx_t}/features.lisp ${gx_t}/features_eval.lisp)
+xspe_lower_test(gx_features ${XSPE_CORE} ${XSPE_GX} ${gx_t}/features.lisp)
