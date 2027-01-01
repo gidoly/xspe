@@ -131,6 +131,16 @@ if(XSPE_MACHINE STREQUAL "ps1")
         ${ps1_t}/rsxfill.lisp)
     xspe_eval_test(ps1_rsxfill ${ps1_rsxfill_lisp})
     xspe_lower_run(lower_ps1_rsxfill ps1_rsxfill ${ps1_rsxfill_lisp})
+    # PS1 Direct3D 12 presenter wiring through shared core:gfx + dx12gfx + noraster.lisp
+    set(ps1_dx12_lisp ${ps1_lisp}
+        ${ps1_t}/dx12wire_build.lisp
+        ${XSPE_SPIRV} ${XSPE_DX12} ${XSPE_DXIL}
+        ${XSPE_PRESENT_DX12}
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/noraster.lisp
+        ${PROJECT_SOURCE_DIR}/src/present/nopixeldraws.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/ps1/show.lisp
+        ${ps1_t}/dx12wire.lisp)
+    xspe_eval_test(ps1_dx12 ${ps1_dx12_lisp})
 
     include(${PROJECT_SOURCE_DIR}/tests/input.cmake)
     xspe_test_input(XSPE_TEST_PS1_CUE FILEPATH "a PS1 disc's CUE sheet for the game runs gamerun_ps1_disc, gamerun_ps1_game, gamerun_ps1_game_raster and gamerun_ps1_audio_* (their hashes: Vib-Ribbon (Europe)'s frames and sound)" gamerun_ps1_disc gamerun_ps1_game gamerun_ps1_game_raster gamerun_ps1_audio_48k gamerun_ps1_audio_44k gamerun_ps1_audio_sinc)

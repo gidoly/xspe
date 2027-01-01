@@ -35,13 +35,13 @@ set(XSPE_MACHINE_BASE dev/timer/rcnt dev/audio/spu)
 set(XSPE_MACHINE_AREAS os/ps1/bios)
 set(XSPE_MACHINE_HLE_AREAS os/ps1/bios)
 # the binary only: the picture shown through the presenter, the entry
-# the GPU hosts it is described for: Vulkan, the Voodoo (its pictures and draws through
+# the GPU hosts it is described for: Vulkan, Direct3D 12, Metal, the Voodoo (its pictures and draws through
 # the presenter's planner, src/present/vd*.lisp), the 3DS's PICA200 (src/present/pc*.lisp),
 # and the PS3's RSX (src/present/rsxraster.lisp + lv2_rsx scanout on XSPE_PLATFORM=lv2)
 set(XSPE_MACHINE_PIXELS psxgpu:px)
 set(XSPE_MACHINE_PICTURES OFF)
 set(XSPE_MACHINE_LOOPS psxgpu:px-loops:src/isa/psxgpu/loops.lisp)
-set(XSPE_MACHINE_GPUS vk mtl voodoo pica rsx)
+set(XSPE_MACHINE_GPUS vk dx12 mtl voodoo pica rsx)
 # the GPU's pixels in lines, by the loops that the kit's build writes; the picture shown; the entry
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../../isa/psxgpu/line.lisp ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 set(XSPE_MACHINE_PICTURE_PIXELS 524288)

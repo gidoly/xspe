@@ -62,6 +62,10 @@
     #:present-dx12-query-eval-pred #:present-dx12-query-eval-cmp
     #:*present-query-pred-buf* #:*present-query-pred-off*
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
+    ;; fallback rasterizer surface (core/gfx/noraster.lisp)
+    #:present-raster-open #:present-raster-draw #:present-raster-upload-begin #:present-raster-upload
+    #:present-raster-show #:present-raster-read #:present-raster-put16 #:present-raster-get
+    #:present-raster-want-x #:present-raster-want-y #:present-raster-want-w #:present-raster-want-h
     ;; frame, target, state & drawing API (for Direct3D 12 & dx12gfx)
     #:dx12gfx #:make-dx12gfx #:*dx12gfx* #:dgx-gfx #:dgx-color-img #:dgx-depth-img
     #:dgx-root-sig #:dgx-saved-root-sig #:dgx-last-image
