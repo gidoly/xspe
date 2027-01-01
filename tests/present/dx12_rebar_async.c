@@ -5,9 +5,71 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#ifndef COBJMACROS
+#define COBJMACROS
+#endif
+#include <windows.h>
+#include <d3dcommon.h>
+#endif
 
 #include "dx12.h"
 #include "setting.h"
+
+#ifdef _WIN32
+typedef HRESULT(WINAPI *pfn_d3d_compile)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO *, ID3DInclude *, LPCSTR,
+	LPCSTR, UINT, UINT, ID3DBlob **, ID3DBlob **);
+
+static uint64_t make_texdec_mips_pso(void)
+{
+	static const char cs_src[] =
+		"cbuffer C : register(b0) { uint4 c0; };\n"
+		"RWByteAddressBuffer detile : register(u1);\n"
+		"RWByteAddressBuffer texdec : register(u2);\n"
+		"[numthreads(1, 1, 1)]\n"
+		"void main(uint3 tid : SV_DispatchThreadID) {\n"
+		"  uint base0 = detile.Load(72) * 4;\n"
+		"  uint base1 = detile.Load(104) * 4;\n"
+		"  uint lut = texdec.Load(0);\n"
+		"  uint y, x;\n"
+		"  for (y = 0; y < 4; y++)\n"
+		"    for (x = 0; x < 4; x++)\n"
+		"      detile.Store(base0 + y * 256 + x * 4, c0.x ^ lut);\n"
+		"  for (y = 0; y < 2; y++)\n"
+		"    for (x = 0; x < 2; x++)\n"
+		"      detile.Store(base1 + y * 256 + x * 4, c0.y ^ lut);\n"
+		"}\n";
+	HMODULE d3dcomp;
+	pfn_d3d_compile compile_fn;
+	ID3DBlob *cs_blob = NULL, *err_blob = NULL;
+	uint64_t pso = 0;
+
+	d3dcomp = LoadLibraryA("d3dcompiler_47.dll");
+	if (!d3dcomp)
+		return 0;
+	compile_fn = (pfn_d3d_compile)(uintptr_t)GetProcAddress(d3dcomp, "D3DCompile");
+	if (!compile_fn) {
+		FreeLibrary(d3dcomp);
+		return 0;
+	}
+	if (FAILED(compile_fn(cs_src, sizeof(cs_src) - 1u, "texdec_mips.hlsl", NULL, NULL, "main", "cs_5_0", 0u, 0u,
+			      &cs_blob, &err_blob))) {
+		if (err_blob)
+			ID3D10Blob_Release(err_blob);
+		FreeLibrary(d3dcomp);
+		return 0;
+	}
+	if (err_blob)
+		ID3D10Blob_Release(err_blob);
+	pso = CTIL_N(host_dx12p_detile_pso)((uint64_t)(uintptr_t)ID3D10Blob_GetBufferPointer(cs_blob),
+					    (uint32_t)ID3D10Blob_GetBufferSize(cs_blob));
+	ID3D10Blob_Release(cs_blob);
+	FreeLibrary(d3dcomp);
+	return pso;
+}
+#endif
 
 static void fail(const char *msg)
 {
@@ -38,7 +100,7 @@ static uint32_t make_clear_target(float r, float g, float b, float a)
 	return CTIL_N(host_dx12p_image_clear)(64u, 64u, DX12_FORMAT_R8G8B8A8_UNORM, &cv);
 }
 
-static int run_cycle(const char *label, uint32_t mode)
+static int run_cycle(const char *label, uint32_t mode, int expect_debug)
 {
 	uint32_t up_sz;
 	uint32_t img_r, img_g, img_b, img_def;
@@ -46,6 +108,7 @@ static int run_cycle(const char *label, uint32_t mode)
 	uint32_t px;
 	int32_t rc;
 	int32_t errs;
+	int32_t dbg_active;
 
 	rc = CTIL_N(host_dx12p_open)(64u, 64u, mode);
 	if (rc < 0) {
@@ -121,9 +184,11 @@ static int run_cycle(const char *label, uint32_t mode)
 		return 1;
 	}
 
-	/* Default DX12_DEBUG must be off unless explicitly requested. */
-	if (CTIL_N(host_dx12_debug_active)()) {
-		fprintf(stderr, "FAIL: %s debug layer active by default\n", label);
+	/* Verify D3D12 debug layer state matches the requested setting. */
+	dbg_active = CTIL_N(host_dx12_debug_active)();
+	if (expect_debug ? !dbg_active : dbg_active) {
+		fprintf(stderr, "FAIL: %s unexpected debug_active=%d (expected %d)\n",
+			label, (int)dbg_active, expect_debug);
 		CTIL_N(host_dx12p_close)();
 		return 1;
 	}
@@ -236,6 +301,125 @@ static int run_cycle(const char *label, uint32_t mode)
 		}
 	}
 
+	/* Regression: queued async_rec draw/copy burst immediately followed by
+	 * direct SSBO (coalesced read_ssbo_at) and image rect readbacks must
+	 * serialize cleanly with exact data and zero debug-layer errors. */
+	{
+		uint32_t k, got_a, got_b, got_px;
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		if (!cl)
+			fail("frame_begin async_rec readback");
+		for (k = 0u; k < 8u; k++)
+			clear_target_rgba(cl, img_def, 0.0f, 1.0f, 1.0f, 1.0f);
+		for (k = 0u; k < 8u; k++)
+			CTIL_N(host_dx12p_put32)(2048u + k * 4u, 0xA5000000u + k);
+		if (CTIL_N(host_dx12p_copy_up_to_ssbo)(0u, 2048u, 32u) == 0) {
+			fprintf(stderr, "FAIL: %s copy_up_to_ssbo failed\n", label);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		if (CTIL_N(host_dx12p_copy_ssbo)(64u, 0u, 32u) == 0) {
+			fprintf(stderr, "FAIL: %s copy_ssbo failed\n", label);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		if (CTIL_N(host_dx12p_read_ssbo_at)(0u, 0u, 16u, 32u) != 0 ||
+		    CTIL_N(host_dx12p_read_ssbo_at)(64u + 16u, 16u, 16u, 32u) != 0) {
+			fprintf(stderr, "FAIL: %s coalesced read_ssbo_at failed\n", label);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		CTIL_N(host_dx12p_flush)();
+		CTIL_N(host_dx12p_wait)();
+		got_a = CTIL_N(host_dx12p_get)(0u, 4u);
+		got_b = CTIL_N(host_dx12p_get)(28u, 4u);
+		if (got_a != 0xA5000000u || got_b != 0xA5000007u) {
+			fprintf(stderr, "FAIL: %s read_ssbo_at got 0x%08X / 0x%08X\n", label, got_a, got_b);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		if (!cl)
+			fail("frame_begin async_rec image readback");
+		for (k = 0u; k < 8u; k++)
+			clear_target_rgba(cl, img_def, 1.0f, 1.0f, 0.0f, 1.0f);
+		if (CTIL_N(host_dx12p_read_image_rect)(img_def, 0u, 0u, 16u, 16u, 0u, 4u, 0u) != 0) {
+			fprintf(stderr, "FAIL: %s async_rec read_image_rect failed\n", label);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		CTIL_N(host_dx12p_flush)();
+		CTIL_N(host_dx12p_wait)();
+		got_px = CTIL_N(host_dx12p_get)(0u, 4u);
+		if (got_px != 0xFF00FFFFu) {
+			fprintf(stderr, "FAIL: %s async_rec read_image_rect expected 0xFF00FFFF got 0x%08X\n",
+				label, got_px);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+	}
+
+#ifdef _WIN32
+	/* Regression: queued async_rec burst immediately followed by
+	 * host_dx12p_texdec_dispatch_mips_to_tex must route all P.cl commands
+	 * through dx12r_* without racing the async_rec worker thread. */
+	{
+		uint64_t dec_pso = make_texdec_mips_pso();
+		uint32_t mip_tex, k, got0, got1;
+		if (!dec_pso) {
+			fprintf(stderr, "FAIL: %s make_texdec_mips_pso failed\n", label);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		CTIL_N(host_dx12p_zero)(3584u, 256u);
+		CTIL_N(host_dx12p_put32)(3584u, 0x00110022u);
+		if (CTIL_N(host_dx12p_texdec_init_pool)(3584u, 256u) == 0u) {
+			fprintf(stderr, "FAIL: %s texdec_init_pool failed\n", label);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		mip_tex = CTIL_N(host_dx12p_texture)(4u, 4u, 1u, 1u, 2u, DX12_FORMAT_R8G8B8A8_UNORM, 0u);
+		if (!mip_tex) {
+			fprintf(stderr, "FAIL: %s mip_tex create failed\n", label);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		CTIL_N(host_dx12p_zero)(4096u, 512u);
+		CTIL_N(host_dx12p_put32)(4096u + 18u * 4u, 512u / 4u);
+		CTIL_N(host_dx12p_put32)(4096u + 26u * 4u, 1536u / 4u);
+		CTIL_N(host_dx12p_put32)(4352u + 0u, 0xFF102030u);
+		CTIL_N(host_dx12p_put32)(4352u + 4u, 0xFF405060u);
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		if (!cl)
+			fail("frame_begin texdec_mips");
+		for (k = 0u; k < 8u; k++)
+			clear_target_rgba(cl, img_def, 0.25f, 0.5f, 0.75f, 1.0f);
+		if (CTIL_N(host_dx12p_texdec_dispatch_mips_to_tex)(dec_pso, 4096u, 256u, 4352u, 1u, 1u,
+								   mip_tex, 0u, 2u, 0u) == 0u) {
+			fprintf(stderr, "FAIL: %s texdec_dispatch_mips_to_tex failed\n", label);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		if (CTIL_N(host_dx12p_read_image_rect)(mip_tex, 0u, 0u, 4u, 4u, 0u, 4u, 0u) != 0) {
+			fprintf(stderr, "FAIL: %s texdec_mips read_image_rect failed\n", label);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		CTIL_N(host_dx12p_flush)();
+		CTIL_N(host_dx12p_wait)();
+		got0 = CTIL_N(host_dx12p_get)(0u, 4u);
+		got1 = CTIL_N(host_dx12p_get)((4u * 4u - 1u) * 4u, 4u);
+		if (got0 != 0xFF012012u || got1 != 0xFF012012u) {
+			fprintf(stderr, "FAIL: %s texdec_mips expected 0xFF012012 got 0x%08X / 0x%08X\n",
+				label, got0, got1);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		CTIL_N(host_dx12p_image_free)(mip_tex);
+	}
+#endif
+
 	CTIL_N(host_dx12p_image_free)(img_def);
 	CTIL_N(host_dx12p_image_free)(img_g);
 	CTIL_N(host_dx12p_image_free)(img_r);
@@ -245,7 +429,8 @@ static int run_cycle(const char *label, uint32_t mode)
 		fprintf(stderr, "FAIL: %s debug_errors=%d\n", label, (int)errs);
 		return 1;
 	}
-	printf("OK %s upload_mib=%u errs=%d\n", label, up_sz / (1024u * 1024u), (int)errs);
+	printf("OK %s upload_mib=%u debug_active=%d errs=%d\n",
+	       label, up_sz / (1024u * 1024u), (int)dbg_active, (int)errs);
 	return 0;
 }
 
@@ -256,13 +441,13 @@ int64_t CTIL_N(main)(void)
 	/* 1) Headless + mode 16 (ReBAR / UMA upload ring enabled) */
 	if (CTIL_N(setting_put)("DX12_UPLOAD_HOST", NULL, "0") != 0)
 		fail("setting_put DX12_UPLOAD_HOST=0");
-	if (run_cycle("rebar", 2u | 16u) != 0)
+	if (run_cycle("rebar", 2u | 16u, 0) != 0)
 		return 1;
 
 	/* 2) Headless + mode 16 with DX12_UPLOAD_HOST=1 kill-switch (forces standard UPLOAD heap) */
 	if (CTIL_N(setting_put)("DX12_UPLOAD_HOST", NULL, "1") != 0)
 		fail("setting_put DX12_UPLOAD_HOST=1");
-	if (run_cycle("host_fallback", 2u | 16u) != 0)
+	if (run_cycle("host_fallback", 2u | 16u, 0) != 0)
 		return 1;
 
 	/* 3) Headless + ASYNC_REC=0 kill-switch (inline recording fallback) */
@@ -270,13 +455,19 @@ int64_t CTIL_N(main)(void)
 		fail("setting_put DX12_UPLOAD_HOST=0");
 	if (CTIL_N(setting_put)("ASYNC_REC", NULL, "0") != 0)
 		fail("setting_put ASYNC_REC=0");
-	if (run_cycle("async_rec_off", 2u | 16u) != 0)
+	if (run_cycle("async_rec_off", 2u | 16u, 0) != 0)
 		return 1;
 
 	/* 4) Headless + ASYNC_REC=1 with deterministic mode bit 32 (inline recording) */
 	if (CTIL_N(setting_put)("ASYNC_REC", NULL, "1") != 0)
 		fail("setting_put ASYNC_REC=1");
-	if (run_cycle("async_rec_det", 2u | 16u | 32u) != 0)
+	if (run_cycle("async_rec_det", 2u | 16u | 32u, 0) != 0)
+		return 1;
+
+	/* 5) Headless + ASYNC_REC=1 (worker thread) + DX12_DEBUG=1 live debug-layer verification */
+	if (CTIL_N(setting_put)("DX12_DEBUG", NULL, "1") != 0)
+		fail("setting_put DX12_DEBUG=1");
+	if (run_cycle("debug_layer", 2u | 16u, 1) != 0)
 		return 1;
 
 	return 0;
