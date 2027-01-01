@@ -1096,13 +1096,13 @@
                          (symbol-function 'present-guest-put) orig-gp
                          (symbol-function 'present-guest-bytes-hash) orig-gh)))
                ;; (e3) present-stage-cbufs flushes once on upload-slot exhaustion and returns (0 0) cleanly if still too large
-               (let ((orig-fl (symbol-function 'present-flush))
+               (let ((orig-fl (symbol-function 'present-flush-flip-upload))
                      (orig-fr (symbol-function 'present-frame))
                      (fl-n 0) (fr-n 0)
                      (saved-up (pr-upload p)) (saved-sz (pr-upload-size p)) (saved-lim (pr-upload-limit p)))
                  (unwind-protect
                      (progn
-                       (setf (symbol-function 'present-flush)
+                       (setf (symbol-function 'present-flush-flip-upload)
                              (lambda (pp)
                                (incf fl-n)
                                (setf (pr-cb pp) 0)
@@ -1134,7 +1134,7 @@
                          (unless (and (= ok-o 0) (= at-o 0) (= fl-n 2) (= fr-n 2))
                            (error "present_pdraw: oversized cbuf request did not fail cleanly once (ok=~D at=~D fl=~D fr=~D)"
                                   ok-o at-o fl-n fr-n))))
-                   (setf (symbol-function 'present-flush) orig-fl
+                   (setf (symbol-function 'present-flush-flip-upload) orig-fl
                          (symbol-function 'present-frame) orig-fr
                          (pr-upload p) saved-up (pr-upload-size p) saved-sz (pr-upload-limit p) saved-lim)))
                ;; (e4) compute SSBO: written dispatch range-invalidates only written VA (preserves unrelated TCB/bufcache);
@@ -2189,11 +2189,15 @@
           (error "present_pdraw: rtc-unowned-dirty expected 0 after reset")))
       ;; Mid-frame present-flush lockstep: keep pr-slot unchanged, advance pr-upload monotonically,
       ;; defer present-destroy-retired & present-kept-turn until real upload-half switch, and
-      ;; drain+reset cleanly on upload-half overflow (present-reserve-upload can-flush=1).
+      ;; flip upload half without full host-vkp-wait on upload-half overflow (present-reserve-upload can-flush=1).
       (let* ((orig-retire (symbol-function 'present::present-destroy-retired))
              (orig-kept (symbol-function 'present::present-kept-turn))
+             (orig-wait (symbol-function 'host-vkp-wait))
+             (orig-flip (symbol-function 'host-vkp-flush-flip-upload))
              (retire-calls 0)
              (kept-calls 0)
+             (wait-calls 0)
+             (flip-calls 0)
              (saved-in-fl (pr-in-flight p))
              (saved-tot (pr-upload-total p))
              (saved-ch (pr-upload-chunk p))
@@ -2204,6 +2208,10 @@
                     (lambda (pp) (setq retire-calls (+ retire-calls 1)) (funcall orig-retire pp)))
               (setf (symbol-function 'present::present-kept-turn)
                     (lambda () (setq kept-calls (+ kept-calls 1)) (funcall orig-kept)))
+              (setf (symbol-function 'host-vkp-wait)
+                    (lambda () (setq wait-calls (+ wait-calls 1)) (funcall orig-wait)))
+              (setf (symbol-function 'host-vkp-flush-flip-upload)
+                    (lambda () (setq flip-calls (+ flip-calls 1)) (funcall orig-flip)))
               (present-frame-end p 0)
               (setf (pr-in-flight p) 2
                     (pr-slot p) 0
@@ -2238,30 +2246,34 @@
                     (error "present_pdraw: mid-frame resume ~D broke lockstep slot=~D up=~D prev=~D gen=~D/~D ep=~D/~D ret=~D kept=~D"
                            k (pr-slot p) (pr-upload p) prev-up (pr-uploads p) (wrap 32 (+ up-gen0 k 1))
                            present::*present-vk-slot-epoch* slot-ep0 retire-calls kept-calls)))
-                ;; Upload-overflow fallback (present-reserve-upload can-flush=1) drains and resets within slot 0.
+                ;; Upload-overflow fallback (present-reserve-upload can-flush=1) flips to slot 1 without full host-vkp-wait.
                 (setf (pr-upload p) (- (pr-upload-limit p) 256))
                 (let ((ov-at (present-reserve-upload p 0 0 4096 0 1)))
-                  (unless (and (/= ov-at #xFFFFFFFF) (= (pr-slot p) 0) (= ov-at 0)
+                  (unless (and (/= ov-at #xFFFFFFFF) (= (pr-slot p) 1) (= ov-at (* 4 1024 1024))
+                               (= flip-calls 1) (= wait-calls 0)
                                (= present::*present-vk-slot-epoch* (wrap 32 (+ slot-ep0 1)))
                                (= retire-calls 2) (= kept-calls 2))
-                    (error "present_pdraw: upload overflow drain failed at=~D slot=~D ep=~D/~D ret=~D kept=~D"
-                           ov-at (pr-slot p) present::*present-vk-slot-epoch* (wrap 32 (+ slot-ep0 1))
-                           retire-calls kept-calls)))
-                ;; Real frame-end switches to slot 1 and fires retirement on next frame begin.
+                    (error "present_pdraw: upload overflow flip failed at=~D slot=~D flip=~D wait=~D ep=~D/~D ret=~D kept=~D"
+                           ov-at (pr-slot p) flip-calls wait-calls present::*present-vk-slot-epoch*
+                           (wrap 32 (+ slot-ep0 1)) retire-calls kept-calls)))
+                ;; Real frame-end switches back to slot 0 and fires retirement on next frame begin.
                 (present-frame-end p 0)
-                (unless (= (pr-slot p) 1)
-                  (error "present_pdraw: frame-end did not flip pr-slot to 1 (got ~D)" (pr-slot p)))
+                (unless (= (pr-slot p) 0)
+                  (error "present_pdraw: frame-end did not flip pr-slot back to 0 (got ~D)" (pr-slot p)))
                 (present-frame p)
-                (unless (and (= (pr-slot p) 1)
-                             (= (pr-upload p) (* 4 1024 1024))
+                (unless (and (= (pr-slot p) 0)
+                             (= (pr-upload p) 0)
+                             (= wait-calls 0)
                              (= present::*present-vk-slot-epoch* (wrap 32 (+ slot-ep0 2)))
                              (= retire-calls 3)
                              (= kept-calls 3))
-                  (error "present_pdraw: frame 1 begin failed slot=~D up=~D ep=~D/~D ret=~D kept=~D"
-                         (pr-slot p) (pr-upload p) present::*present-vk-slot-epoch* (wrap 32 (+ slot-ep0 2))
-                         retire-calls kept-calls))))
+                  (error "present_pdraw: frame 1 begin failed slot=~D up=~D wait=~D ep=~D/~D ret=~D kept=~D"
+                         (pr-slot p) (pr-upload p) wait-calls present::*present-vk-slot-epoch*
+                         (wrap 32 (+ slot-ep0 2)) retire-calls kept-calls))))
           (setf (symbol-function 'present::present-destroy-retired) orig-retire
                 (symbol-function 'present::present-kept-turn) orig-kept
+                (symbol-function 'host-vkp-wait) orig-wait
+                (symbol-function 'host-vkp-flush-flip-upload) orig-flip
                 (pr-in-flight p) saved-in-fl
                 (pr-upload-total p) saved-tot
                 (pr-upload-chunk p) saved-ch

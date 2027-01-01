@@ -78,6 +78,11 @@
   (declare (ignore p))
   nil)
 
+(defun present-flush-flip-upload (p)
+  "Standalone test stub: no-op."
+  (declare (ignore p))
+  nil)
+
 (defun present-gpu-wait ()
   "Standalone test stub: no-op."
   nil)

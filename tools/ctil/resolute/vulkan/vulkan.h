@@ -229,6 +229,7 @@ int32_t CTIL_N(host_vkp_hash_later)(uint32_t image, uint32_t width, uint32_t hei
 uint32_t CTIL_N(host_vkp_hashes)(void);
 uint64_t CTIL_N(host_vkp_hash_take)(void);
 void CTIL_N(host_vkp_flush)(void);
+void CTIL_N(host_vkp_flush_flip_upload)(void);
 /* occlusion queries (SAMPLES_PASSED) */
 uint32_t CTIL_N(host_vkp_query_begin)(void);
 void CTIL_N(host_vkp_query_end)(void);

@@ -651,6 +651,12 @@
   (setq *ref-vk-timeline* (+ *ref-vk-timeline* 1))
   nil)
 
+;; submit what the frame recorded without showing it and flip the active 2-slot upload half
+(defhost host-vkp-flush-flip-upload () nil
+  (present-ref-trace "flush-flip-upload")
+  (setq *ref-vk-timeline* (+ *ref-vk-timeline* 1))
+  nil)
+
 ;; occlusion queries (SAMPLES_PASSED): begin/end inside a rendering, remaining slots, clear, read accumulated sum
 (defhost host-vkp-query-begin () u32
   (present-ref-trace "query-begin")
@@ -945,7 +951,8 @@
 (define-host-setting "VKP_TIMELINE_STATS" "1"
   "print Vulkan timeline semaphore ticket, wait, wait-skip, and deferred-reclaim totals on close (default 0: off)")
 
-(host-does :gpu-wait host-vkp-wait host-vkp-wait-last host-vkp-wait-timeline host-vkp-flush host-vkp-frame-begin
+(host-does :gpu-wait host-vkp-wait host-vkp-wait-last host-vkp-wait-timeline
+           host-vkp-flush host-vkp-flush-flip-upload host-vkp-frame-begin
            host-vkp-frame-end host-vkp-read-image host-vkp-read-image-aspect
            host-vkp-read-image-rect host-vkp-read-upload host-vkp-read-upload-at
            host-vkp-query-read host-vkp-raster-read host-vkp-raster-read-runs

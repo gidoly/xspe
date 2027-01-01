@@ -10438,29 +10438,46 @@ void CTIL_N(host_vkp_nvdec_invalidate_ch)(uint32_t ch)
 	pthread_mutex_unlock(&nvdec_lock);
 }
 
-/* submit what the frame recorded without showing anything (host_vkp_wait waits for it) */
-void CTIL_N(host_vkp_flush)(void)
+/* submit what the frame recorded without showing anything (host_vkp_wait waits for it);
+ * when flip_up != 0, rotate the 2-slot upload half so the next frame_begin retires only
+ * submissions tagged with the reused upload half instead of draining all in-flight slots. */
+static void vkp_flush_impl(int flip_up)
 {
 	uint32_t s = P.slot;
-	if (!P.open || !P.recording)
+	if (!P.open)
 		return;
-	if (P.cond_active)
-		CTIL_N(host_vkp_cond_end)();
-	if (P.q_active && P.qpool[s]) {
-		vkr_cmd_query_op(P.cb[s], P.qpool[s], VKR_QUERY_END, P.q_used[s], 0, 0);
-		P.q_used[s]++;
-		P.q_active = 0;
+	if (P.recording) {
+		if (P.cond_active)
+			CTIL_N(host_vkp_cond_end)();
+		if (P.q_active && P.qpool[s]) {
+			vkr_cmd_query_op(P.cb[s], P.qpool[s], VKR_QUERY_END, P.q_used[s], 0, 0);
+			P.q_used[s]++;
+			P.q_active = 0;
+		}
+		flush_img_barriers(P.cb[s]);
+		P.recording = 0;
+		if (vkp_enqueue_slot(s, 0, 0) == 0) {
+			P.submitted[s] = 1;
+			gpu_slot_mark_submitted(&P.sr, s);
+			P.last_submit_slot = s;
+		} else {
+			vkp_retire_failed_enqueue(s);
+		}
+		gpu_slot_advance(&P.sr, &P.slot, P.in_flight, flip_up);
+	} else if (flip_up && P.in_flight > 1u) {
+		P.sr.cur_up ^= 1u;
+		P.sr.up_switched = 1;
 	}
-	flush_img_barriers(P.cb[s]);
-	P.recording = 0;
-	if (vkp_enqueue_slot(s, 0, 0) == 0) {
-		P.submitted[s] = 1;
-		gpu_slot_mark_submitted(&P.sr, s);
-		P.last_submit_slot = s;
-	} else {
-		vkp_retire_failed_enqueue(s);
-	}
-	gpu_slot_advance(&P.sr, &P.slot, P.in_flight, 0);
+}
+
+void CTIL_N(host_vkp_flush)(void)
+{
+	vkp_flush_impl(0);
+}
+
+void CTIL_N(host_vkp_flush_flip_upload)(void)
+{
+	vkp_flush_impl(1);
 }
 
 uint32_t CTIL_N(host_vkp_query_begin)(void)

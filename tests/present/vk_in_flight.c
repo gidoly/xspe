@@ -162,6 +162,62 @@ static void run_in_flight_suite(const char *label, uint32_t mode, int expect_asy
 	}
 	CHECK(CTIL_N(host_vkp_hashes)() == 0u);
 
+	/* 4. Mid-frame host_vkp_flush_flip_upload() rotates cur_up without full drain:
+	 *    3 slots on up0 -> flip to up1 (all 3 remain in flight) ->
+	 *    2 slots on up1 -> flip back to up0 -> next frame_begin retires
+	 *    all 3 up0 slots while leaving the 2 up1 slots in flight. */
+	{
+		uint32_t up0 = P.sr.cur_up, up1 = up0 ^ 1u;
+		uint32_t base0 = up0 ? half_up : 0u;
+		uint32_t base1 = up1 ? half_up : 0u;
+		for (i = 0; i < 2u; i++) {
+			CHECK(CTIL_N(host_vkp_frame_begin)() != 0u);
+			fill_upload_rgba(base0 + i * img_bytes, px, 0xFF213243u + i);
+			CTIL_N(host_vkp_texture_copy)(img, 0u, 0u, w, h, 1u, base0 + i * img_bytes);
+			CTIL_N(host_vkp_flush)();
+		}
+		CHECK(CTIL_N(host_vkp_frame_begin)() != 0u);
+		fill_upload_rgba(base0 + 2u * img_bytes, px, 0xFF546576u);
+		CTIL_N(host_vkp_texture_copy)(img, 0u, 0u, w, h, 1u, base0 + 2u * img_bytes);
+		CTIL_N(host_vkp_flush_flip_upload)();
+		CHECK(P.sr.cur_up == up1);
+		CHECK(P.sr.up_switched == 1);
+		CHECK(count_submitted() == 3u);
+
+		/* Begin on up1: must NOT retire up0 submissions. */
+		CHECK(CTIL_N(host_vkp_frame_begin)() != 0u);
+		CHECK(P.sr.up_switched == 0);
+		CHECK(count_submitted() == 3u);
+		fill_upload_rgba(base1, px, 0xFF8798A9u);
+		CTIL_N(host_vkp_texture_copy)(img, 0u, 0u, w, h, 1u, base1);
+		CTIL_N(host_vkp_flush)();
+		CHECK(CTIL_N(host_vkp_frame_begin)() != 0u);
+		fill_upload_rgba(base1 + img_bytes, px, 0xFFBACBDCu);
+		CTIL_N(host_vkp_texture_copy)(img, 0u, 0u, w, h, 1u, base1 + img_bytes);
+		CTIL_N(host_vkp_flush_flip_upload)();
+		CHECK(P.sr.cur_up == up0);
+		CHECK(P.sr.up_switched == 1);
+		CHECK(count_submitted() == 5u);
+
+		/* Re-entering up0 retires all 3 up0 slots while keeping the 2 up1 slots in flight. */
+		CHECK(CTIL_N(host_vkp_frame_begin)() != 0u);
+		CHECK(P.sr.up_switched == 0);
+		for (k = 0; k < FRAMES_IN_FLIGHT; k++) {
+			if (P.submitted[k])
+				CHECK(P.sr.up_slot[k] == up1);
+		}
+		CHECK(count_submitted() == 2u);
+		/* Non-recording flip_upload still rotates cur_up and arms up_switched. */
+		CTIL_N(host_vkp_flush)();
+		CHECK(P.recording == 0);
+		CHECK(P.sr.cur_up == up0);
+		CTIL_N(host_vkp_flush_flip_upload)();
+		CHECK(P.sr.cur_up == up1);
+		CHECK(P.sr.up_switched == 1);
+		CTIL_N(host_vkp_wait)();
+		CHECK(count_submitted() == 0u);
+	}
+
 	CTIL_N(host_vkp_image_free)(img);
 	CTIL_N(host_vkp_close)();
 }

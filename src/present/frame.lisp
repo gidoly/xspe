@@ -521,7 +521,7 @@
 ;;; ---- frames, images, renderings ------------------------------------------------------------------
 
 (defun present-frame (p)
-  "begin a frame unless one is being recorded; flush and drain when the active upload half is nearly full"
+  "begin a frame unless one is being recorded; flip the upload half when the active half is nearly full"
   (declare (type present p))
   (when (/= (pr-cb p) 0)
     (let* ((half (if (= (pr-in-flight p) 2) (ash (pr-upload-total p) -1) (pr-upload-total p)))
@@ -533,7 +533,7 @@
                  (> headroom 0)
                  (or (>= (pr-upload p) (pr-upload-limit p))
                      (< (- (pr-upload-limit p) (pr-upload p)) headroom)))
-        (present-flush-drain p))))
+        (present-flush-flip-upload p))))
   (when (= (pr-cb p) 0)
     (if (= *present-vk-slot-switched* 0)
         (progn
@@ -851,6 +851,27 @@
     (maybe-prof-phase-void 2 (maybe-prof-finish-void 0 (host-vkp-flush))))
   (progs-advance-submit)
   (setf (pr-cb p) 0 (pr-pipeline p) 0 (pr-pass-cached p) 0 (pr-pclear-valid p) 0)
+  (present-cb-invalidate p)
+  nil)
+
+(defun present-flush-flip-upload (p)
+  "submit what the frame recorded without showing it and flip the active 2-slot upload half without draining all in-flight command buffers"
+  (declare (type present p))
+  (unless (= (pr-cb p) 0)
+    (present-materialize-clears p 0)
+    (present-end-pass-raw p 0))
+  (when (and (= *present-vk-flushing-wb* 0) (> (gfx-win-wb-count) 0)
+             (= (present-vk-persist-win-wb p) 0))
+    (present-before-flush p))
+  (unless (= (pr-cb p) 0)
+    (present-materialize-clears p 0)
+    (present-end-pass-raw p 0))
+  (maybe-prof-phase-void 2 (maybe-prof-finish-void 0 (host-vkp-flush-flip-upload)))
+  (when (= (pr-in-flight p) 2)
+    (setf (pr-slot p) (logxor (pr-slot p) 1)))
+  (progs-advance-submit)
+  (setf *present-vk-slot-switched* 1
+        (pr-cb p) 0 (pr-pipeline p) 0 (pr-pass-cached p) 0 (pr-pclear-valid p) 0)
   (present-cb-invalidate p)
   nil)
 
@@ -2573,7 +2594,7 @@
                 (present-upload-block p bytes-a))))
     (declare (type u32 at))
     (when (and (= at #xFFFFFFFF) (= can-flush 1))
-      (present-flush-drain p)
+      (present-flush-flip-upload p)
       (present-frame p)
       (unless (= image 0)
         (host-vkp-image-use image 3))

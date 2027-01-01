@@ -245,7 +245,7 @@
     #:present-show-image
     #:present-shot
     ;; a rasterizer's primitives drawn exactly by compute shaders (raster.lisp, sx.lisp)
-    #:present-flush #:present-flush-drain #:present-raster-open #:present-raster-draw #:present-raster-upload-begin
+    #:present-flush #:present-flush-flip-upload #:present-flush-drain #:present-raster-open #:present-raster-draw #:present-raster-upload-begin
     #:present-raster-upload #:present-raster-show #:present-raster-read #:*raster* #:rs-open
     #:present-raster-put16 #:present-raster-put32 #:present-raster-put64 #:present-raster-put-wmem #:present-raster-up-get64
     #:present-raster-put-words
@@ -289,7 +289,7 @@
     #:host-vkp-read-image #:host-vkp-read-image-aspect #:host-vkp-read-image-rect #:host-vkp-wait #:host-vkp-wait-last #:host-vkp-get-guest
     #:host-vkp-get-guest-units #:host-vkp-get-guest-rect #:host-vkp-defer-writeback #:host-vkp-get #:host-vkp-get-span #:host-vkp-hash-rgb
     #:host-vkp-hash-later #:host-vkp-hashes #:host-vkp-hash-take #:host-vkp-bind-programs #:host-vkp-bind-gcn
-    #:host-vkp-shade-debug #:host-vkp-flush #:host-vkp-bind-vertex-buffer
+    #:host-vkp-shade-debug #:host-vkp-flush #:host-vkp-flush-flip-upload #:host-vkp-bind-vertex-buffer
     #:host-vkp-query-begin #:host-vkp-query-end #:host-vkp-query-room #:host-vkp-query-clear #:host-vkp-query-read
     #:host-vkp-query-mark #:host-vkp-query-mark-read #:host-vkp-query-marks-reset #:host-vkp-query-copy-mark
     #:host-vkp-has-cond-render #:host-vkp-has-sto-fmtless #:present-storage-fmtless-ok #:host-vkp-cond-begin #:host-vkp-cond-end

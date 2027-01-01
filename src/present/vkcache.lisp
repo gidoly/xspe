@@ -1454,7 +1454,7 @@
              (bank-n 0))
         (declare (type u32 at wcount next seen-n bank-n))
         (when (or (= at #xFFFFFFFF) (> (+ at bytes) (pr-upload-size p)))
-          (present-flush-drain p)
+          (present-flush-flip-upload p)
           (present-frame p)
           (setq tcb-half-off (if (and (= (pr-in-flight p) 2) (/= (pr-slot p) 0)) tcb-cap 0))
           (when (= use-tcb 1)
