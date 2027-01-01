@@ -35,6 +35,9 @@ if(XSPE_MACHINE STREQUAL "n64")
     xspe_eval_test(n64_audio ${n64_lisp} ${n64_t}/audio.lisp)
     # opt-in subsystem time buckets (--stats-time): disabled zero-probe path and enabled step/dev-exit/draw/audio/present/other
     xspe_eval_test(n64_stats_time ${n64_lisp} ${n64_t}/stats_time.lisp)
+    # N64 VI picture presentation through the shared core:gfx + DX12 presenter (src/sys/n64/show.lisp)
+    xspe_eval_test(n64_dx12_show ${n64_lisp} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12}
+        ${PROJECT_SOURCE_DIR}/src/sys/n64/show.lisp ${n64_t}/dx12_show.lisp)
     # the save files at the boot, on a host that has none, has them, or cannot give them (saves.lisp)
     xspe_eval_test(n64_saves ${n64_lisp} ${n64_t}/saves.lisp)
     # every register of the MI, PI, SI, VI, AI and RI from its table, as the hand-written functions had it

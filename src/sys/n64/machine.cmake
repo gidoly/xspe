@@ -52,12 +52,12 @@ endif()
 set(XSPE_MACHINE_MEM_WINDOW 1073741824)
 set(XSPE_MACHINE_PICTURE_PIXELS 307200)
 set(XSPE_MACHINE_SW_RASTER ON)
-# the GPU hosts it is described for: Vulkan, and the Voodoo (its pictures and draws through
-# the presenter's planner, src/present/vd*.lisp); and the CPU, as its picture is one that the
+# the GPU hosts it is described for: Vulkan, Direct3D 12, Metal, and the Voodoo (its pictures and
+# draws through the presenter's planner, src/present/vd*.lisp); and the CPU, as its picture is one that the
 # CPU's presenter shows (show.lisp's PRESENT-PICTURE, swframe.lisp): so also an Adreno through
 # KGSL, whose presenter is the CPU's with a copy by its 2D engine (cmake/gpudefault.cmake), first
 # under auto where the device has one
-set(XSPE_MACHINE_GPUS vk mtl voodoo sw)
+set(XSPE_MACHINE_GPUS vk dx12 mtl voodoo sw)
 # the RDP's pixel, its rules as loops over a line (src/isa/rdp/line.lisp)
 set(XSPE_MACHINE_LOOPS rdp:rdp-loops:src/isa/rdp/loops.lisp)
 # the binary only: the picture shown through the presenter, the entry
