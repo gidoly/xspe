@@ -1,0 +1,7 @@
+nx: deadlock: every thread waits:
+nx: the run stopped (1)
+nx: the run stopped (4)
+nx: the run stopped (1)
+nx: refused (not described yet) at 7100001234
+horizon_say_stop: PASS
+[exit 0]

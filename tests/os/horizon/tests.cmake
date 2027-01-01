@@ -738,6 +738,8 @@ xspe_eval_test(horizon_clock_wait ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_
     ${hz_t}/clockwait.lisp)
 xspe_eval_test(horizon_cv_requeue ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel}
     ${hz_t}/cv_requeue.lisp)
+xspe_eval_test(horizon_say_stop ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel}
+    ${hz_t}/say_stop.lisp)
 xspe_eval_test(horizon_os_pick_multicore ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel}
     ${hz_t}/os_pick_multicore.lisp)
 xspe_eval_test(horizon_kernopt ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel} ${hz_nn}
