@@ -18,6 +18,15 @@ if(XSPE_MACHINE STREQUAL "ctr")
         xspe_eval_test(ctr_hidpad ${ctr_ipc_in} ${XSPE_HID_PROVE} ${CMAKE_CURRENT_LIST_DIR}/hidpad.lisp)
         # the sound's 48 kHz blocks: their count, their periods and each frame's two levels (sndout.lisp)
         xspe_eval_test(ctr_sound_out ${ctr_ipc_in} ${PROJECT_SOURCE_DIR}/tests/lib/soundcatch.lisp ${CMAKE_CURRENT_LIST_DIR}/sndout.lisp)
+        # DSP HLE PCM16/ADPCM decoding, biquad/interp filtering, channel mixing, and host audio output
+        xspe_eval_test(ctr_dsp_mix ${ctr_ipc_in} ${PROJECT_SOURCE_DIR}/src/sys/ctr/kernel/last.lisp
+            ${PROJECT_SOURCE_DIR}/tests/lib/soundcatch.lisp ${CMAKE_CURRENT_LIST_DIR}/dspmix.lisp)
+        # nfc:u / nfc:m IPC lifecycle (tag-absent, tag-in-range, LoadAmiiboData, app area read/write, Format)
+        xspe_eval_test(ctr_nfc ${ctr_ipc_in} ${PROJECT_SOURCE_DIR}/src/sys/ctr/kernel/last.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/nfctest.lisp)
+        # error (406h), extrapad (408h), photo/sound selectors, and err:f port
+        xspe_eval_test(ctr_applets_extra ${ctr_ipc_in} ${PROJECT_SOURCE_DIR}/src/sys/ctr/kernel/last.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/applets_extra.lisp)
         # core:concplan verification of CTR's declared :STREAM unit (ctr-gx) across host profiles
         set(ctr_concplan_in ${ctr_ipc_in})
         foreach(f ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
@@ -449,7 +458,7 @@ set(ctr_applets
     "Mii selector: cancelled, the Guest index, the Mii's first word 00000000 FFFFFFFF 30000003"
     "Mii selector: the CRC, the nickname's and the author's first words 0000B9C6 00610042 00730078"
     "GetAppletInfo of the closed keyboard 00000000 C880CFFA "
-    "PrepareToStartLibraryApplet 408 00000000 C880CFFA "
+    "PrepareToStartLibraryApplet 40F 00000000 C880CFFA "
     "ReceiveParameter, nothing waiting 00000000 C8A0CFEF ")
 string(JOIN "[^\n]*\n(ctr: [^d][^\n]*\n)*ctr: debug: applets: " ctr_applets_re ${ctr_applets})
 set_tests_properties(ctr_applets PROPERTIES FIXTURES_REQUIRED ctr_prog

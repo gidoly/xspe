@@ -98,16 +98,20 @@ with no add-on content; and `frd:u`/`frd:a`, the friends
 module of a console that is offline (a login's event signalled at once, logged out); and `mic:u`,
 which samples silence into the block a game lends, at the rate it asks; and `ir:USER` with no infrared
 accessory in range (the connection status event never comes); and `cam:u`, its cameras pointed at
-nothing: black frames at each camera's frame rate. APT plays two library applets, which answer at once
+nothing: black frames at each camera's frame rate. APT plays the library applets, which answer at once
 in the player's place (`service/applets.lisp`): the software keyboard (the game's own text, else the
-user name, with OK, or Cancel when it breaks the game's rule; `--swkbd-text` gives it the text to answer) and the Mii selector (the kit's own Mii).
+user name, with OK, or Cancel when it breaks the game's rule; `--swkbd-text` gives it the text to answer), the Mii selector (the kit's own Mii), the error display applet (`406h`/`206h`, alongside `err:f`), `extrapad` (`408h`/`208h`), and the photo/sound selectors (`404h`/`405h`).
 An application that closes itself through APT (PrepareToCloseApplication, CloseApplication) ends the
 run at the next vblank: no Home Menu takes it back, and a game's own close never returns.
 `ldr:ro` loads a game's CRO modules against its static module (`service/ldr.lisp`, `cro.lisp`): checked,
 shown at their address, rebased, linked by name, by index and anonymously, fixed, unloaded; a step that
 fails puts back every word it changed. `nwm::UDS` is the local wireless of a console with no other console
 near (`service/uds.lisp`): a scan finds no network, a network hosted has its host alone, a connection
-times out after 5 s. The DSP is a named gap: its firmware is not loaded and nothing plays. A service name that the kit does not have gets a
+times out after 5 s. `dsp::DSP` runs the HLE audio pipeline (`audio/source.lisp`, `audio/dsp.lisp`,
+`audio/out.lisp`, `service/dsp.lisp`, including `SendData`/`SendDataIsEmpty`/`GetSemaphore`):
+24 sources with PCM8/PCM16/GC-ADPCM decoding, interpolation, simple/biquad filters,
+aux delay buses, and mixing into the host's 48 kHz sound output. `nfc:u`/`nfc:m` (`service/nfc.lisp`)
+provides the NFC tag-detection and 216-byte application-area state machine (tag-absent by default). A service name that the kit does not have gets a
 stand-in session. That session answers each command with success and zeros in every other word of
 the reply, never the request's own, and says so once per name; a command a service's file does not
 describe is answered so too.
@@ -115,9 +119,8 @@ describe is answered so too.
 ## Gaps
 
 - The PICA200 (the `pica` branch): until it lands, nothing is drawn.
-- The DSP's audio, NFC and the library applets but the keyboard and the Mii selector; a network beyond
-  the console's own loopback; a host microphone (mic:u samples silence) and cameras (cam:u's frames are
-  black).
+- A network beyond the console's own loopback; a host microphone (mic:u samples silence) and cameras
+  (cam:u's frames are black); host NFC reader hardware (nfc:u/nfc:m defaults to tag-absent).
 - NCCH seed crypto and a system title's fixed key.
 - Page aliasing (see Memory).
 - A second core: application threads asking for core 1 run on core 0.

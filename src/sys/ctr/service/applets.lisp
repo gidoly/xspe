@@ -32,7 +32,8 @@
 
 (in-package :sys.ctr.hle)
 
-(declaim (type u32 *swkbd-config* *swkbd-text* *swkbd-buf* *swkbd-given* *mii-result*))
+(declaim (type u32 *swkbd-config* *swkbd-text* *swkbd-buf* *swkbd-given* *mii-result* *applet-buf*
+               *errf-throws* *errf-last-type* *errf-last-code*))
 (defparameter *swkbd-config* 0)       ; the configuration (400h bytes of the staging area)
 (defparameter *swkbd-text* 0)         ; the text block while the keyboard runs, 0 when closed
 (defparameter *swkbd-buf* 0)          ; the answer's text being made (1000h bytes)
@@ -41,12 +42,16 @@
 (defconstant +swkbd-given-max+ #x2000) ; 2047 UTF-16 units take 8188 bytes of UTF-8 at most
 
 (defparameter *mii-result* 0)         ; the Mii selector's result (84h bytes)
+(defparameter *applet-buf* 0)         ; shared exit parameter buffer for error/extrapad/other applets (1000h bytes)
+(defparameter *errf-throws* 0)        ; err:f Throw count
+(defparameter *errf-last-type* 0)
+(defparameter *errf-last-code* 0)
 
 (defun applets-reset ()
   (when (= *swkbd-config* 0)
     (setq *swkbd-config* (stage-alloc #x400) *swkbd-buf* (stage-alloc #x1004) *mii-result* (stage-alloc #x84)
-          *swkbd-given* (stage-alloc +swkbd-given-max+)))
-  (setq *swkbd-text* 0)
+          *swkbd-given* (stage-alloc +swkbd-given-max+) *applet-buf* (stage-alloc #x1000)))
+  (setq *swkbd-text* 0 *errf-throws* 0 *errf-last-type* 0 *errf-last-code* 0)
   nil)
 
 ;;; ---- the software keyboard -----------------------------------------------------------------------
@@ -253,3 +258,70 @@
         (apt-library-closed)
         (apt-send applet +apt-wakeup-by-exit+ 0 r #x84)
         +ok+)))
+
+;;; ---- error applet (406h, 206h), extrapad (408h, 208h), photo/sound selectors, and err:f ----------
+
+(defun error-applet-start (src size)
+  "StartLibraryApplet of the error display applet (406h, 206h): logs type/code and acknowledges immediately"
+  (declare (type u32 src size))
+  (if (or (= size 0) (> size #x1000))
+      (progn (say 0 "ctr: error applet: invalid parameter size " (hex size 3) ": refused")
+             +r-invalid-combination+)
+      (let ((applet *apt-library*) (buf *applet-buf*) (etype (if (>= size 4) (rd32 src) 0))
+            (ecode (if (>= size 8) (rd32 (+ src 4)) 0)))
+        (declare (type u32 applet buf etype ecode))
+        (guest-zero buf size)
+        (unless (= src 0) (guest-move buf src size))
+        ;; errorConf returnCode at +18h: 1 (acknowledged / success)
+        (when (>= size #x1C) (wr32 (+ buf #x18) 1))
+        (say 1 "ctr: error applet: type " (udec etype) ", code " (hex ecode 8)
+             ": acknowledged immediately as no box asks the player")
+        (apt-library-closed)
+        (apt-send applet +apt-wakeup-by-exit+ 0 buf size)
+        +ok+)))
+
+(defun extrapad-applet-start (src size)
+  "StartLibraryApplet of extrapad (408h, 208h): Circle Pad Pro calibration, answers no accessory attached"
+  (declare (type u32 src size))
+  (if (> size #x1000)
+      (progn (say 0 "ctr: extrapad: invalid parameter size " (hex size 3) ": refused")
+             +r-invalid-combination+)
+      (let ((applet *apt-library*) (buf *applet-buf*) (out-size (if (= size 0) #x14 size)))
+        (declare (type u32 applet buf out-size))
+        (guest-zero buf out-size)
+        (when (and (/= src 0) (> size 0)) (guest-move buf src size))
+        ;; status = 0 (OK), extrapad_enabled = 0 (no accessory)
+        (when (>= out-size 4) (wr32 buf 0))
+        (when (>= out-size 8) (wr32 (+ buf 4) 0))
+        (say 1 "ctr: extrapad: calibration answered with no accessory attached")
+        (apt-library-closed)
+        (apt-send applet +apt-wakeup-by-exit+ 0 buf out-size)
+        +ok+)))
+
+(defun media-selector-start (id src size)
+  "StartLibraryApplet of the photo (404h, 204h) or sound (405h, 205h) selector: answers cancelled/none"
+  (declare (type u32 id src size))
+  (if (> size #x1000)
+      +r-invalid-combination+
+      (let ((applet *apt-library*) (buf *applet-buf*) (out-size (if (= size 0) 4 size)))
+        (declare (type u32 applet buf out-size))
+        (guest-zero buf out-size)
+        (when (and (/= src 0) (> size 0)) (guest-move buf src size))
+        (when (>= out-size 4) (wr32 buf 1))
+        (say 1 "ctr: applet " (hex id 3) ": answered cancelled (no media library in headless kit)")
+        (apt-library-closed)
+        (apt-send applet +apt-wakeup-by-exit+ 0 buf out-size)
+        +ok+)))
+
+(defctr-interface "xspe::ctr::errf" :services ("err:f") :commands ())
+
+;; Throw (#x1): records fatal error type, result code, and PC, logs it, and answers +ok+
+(defctr-raw-command "xspe::ctr::errf" #x1 (1 0)
+  (let ((etype (logand (in 1) #xFF)) (code (in 2)) (pc (in 3)))
+    (declare (type u32 etype code pc))
+    (setq *errf-throws* (+ *errf-throws* 1) *errf-last-type* etype *errf-last-code* code)
+    (say 0 "ctr: err:f: Throw type " (udec etype) " result " (hex code 8) " pc " (hex pc 8)))
+  +ok+)
+
+;; SetUserString (#x2): accepts user error string and answers +ok+
+(defctr-raw-command "xspe::ctr::errf" #x2 (1 0) +ok+)

@@ -165,10 +165,10 @@ code:   sub     sp, sp, #0x3000
         word    1, 0x401
         request
         report  "GetAppletInfo of the closed keyboard"
-        word    0, 0x00180040           @ PrepareToStartLibraryApplet(408h), which the kit does not play
-        word    1, 0x408
+        word    0, 0x00180040           @ PrepareToStartLibraryApplet(40Fh), which the kit does not play
+        word    1, 0x40F
         request
-        report  "PrepareToStartLibraryApplet 408"
+        report  "PrepareToStartLibraryApplet 40F"
         word    0, 0x000D0080           @ ReceiveParameter with nothing waiting
         word    1, 0x300
         word    2, 0

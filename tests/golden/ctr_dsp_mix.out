@@ -1,0 +1,14 @@
+dsp-state-on: ok (1 == 1)
+tick-1: ok (1 == 1)
+tick-2: ok (1 == 1)
+mix-left-positive: ok
+mix-stereo-match: ok (1032 == 1032)
+mix-written-dsp-ram: ok (1032 == 1032)
+out-frames-count: ok (2 == 2)
+host-audio-periods: ok
+ipc-send-data: ok (0 == 0)
+ipc-send-empty-res: ok (0 == 0)
+ipc-send-empty-val: ok (1 == 1)
+ipc-get-sem-res: ok (0 == 0)
+ipc-get-sem-val: ok (0 == 0)
+[exit 0]

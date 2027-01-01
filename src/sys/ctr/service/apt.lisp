@@ -70,9 +70,11 @@
   nil)
 
 (defun apt-library-p (id)
-  "T for an applet the kit plays: the software keyboard or the Mii selector"
+  "T for an applet the kit plays: swkbd, Mii selector, photo/sound selectors, error, extrapad"
   (declare (type u32 id))
-  (or (= id #x201) (= id #x401) (= id #x202) (= id #x402)))
+  (or (= id #x201) (= id #x401) (= id #x202) (= id #x402)
+      (= id #x204) (= id #x404) (= id #x205) (= id #x405)
+      (= id #x206) (= id #x406) (= id #x208) (= id #x408)))
 
 (defun apt-drop ()
   "the waiting parameter dropped, its object let go"
@@ -224,7 +226,11 @@
            (say 0 "ctr: APT: library applet " (hex id 3) " started, not registered: refused")
            (ipc-error +apt-not-found+))
           ((= *apt-next* 1) (ipc-error +apt-parameter-present+))
-          (t (let ((r (if (or (= id #x201) (= id #x401)) (swkbd-start src size o) (mii-selector-start src size))))
+          (t (let ((r (cond ((or (= id #x201) (= id #x401)) (swkbd-start src size o))
+                            ((or (= id #x202) (= id #x402)) (mii-selector-start src size))
+                            ((or (= id #x206) (= id #x406)) (error-applet-start src size))
+                            ((or (= id #x208) (= id #x408)) (extrapad-applet-start src size))
+                            (t (media-selector-start id src size)))))
                (declare (type u32 r))
                (if (= r +ok+) (progn (out 0 #x001E0040) (out 1 +ok+)) (ipc-error r))))))
   nil)
