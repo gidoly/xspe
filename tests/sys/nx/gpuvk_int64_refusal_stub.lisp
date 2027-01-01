@@ -110,7 +110,7 @@
 (defun mx-vk-unit (p ch stage idx u w) (declare (ignore p ch stage idx u w)) 0)
 (defun mx-comp-install-cbufs (ch) (declare (ignore ch)) nil)
 (defun mx-comp-restore-cbufs (ch) (declare (ignore ch)) nil)
-(defun mx-comp-collect-ssbos (fn) (declare (ignore fn)) nil)
+(defun mx-comp-collect-ssbos (fn &optional idx) (declare (ignore fn idx)) nil)
 (defun mx-stage-look () nil)
 (defun mx-vk-unit-storage-view (p ch stage idx s w sdim)
   (declare (ignore p ch stage idx s w sdim))

@@ -583,3 +583,9 @@ xspe_eval_test(nx_gpuwb_unaligned_height ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0
     ${CMAKE_CURRENT_LIST_DIR}/gpuwb_present_stub.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gpuwb_unaligned_height.lisp)
+# Switch gpucomp.lisp mx-comp-collect-ssbos declarative CB pointer tracking (core:grv -> progs -> gpucomp)
+xspe_eval_test(nx_gpucomp_ssbo_filter ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/dev/gpu/nvgpu/hlebuild.lisp ${XSPE_LIB}
+    ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+    ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK}
+    ${XSPE_ISEL_HANDLES} ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gpucomp_ssbo_filter.lisp)

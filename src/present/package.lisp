@@ -157,6 +157,8 @@
     #:progs-extra #:progs-corner #:progs-set-corner #:progs-in-mask #:progs-set-in-mask #:progs-iface-attr-mask #:progs-prune-attrs #:progs-start #:progs-bytes #:progs-unit #:progs-unit-mask #:progs-set-unit
     #:progs-unit-bindless #:progs-set-unit-bindless #:progs-note-refusal #:progs-say #:progs-say-prof
     #:progs-note-create-ns #:progs-create-ns #:progs-frame-create-ns #:progs-last-create-ns #:progs-frame-roll
+    #:+progs-win-cb-cap+ #:progs-win-cb-count #:progs-win-cb-dynamic #:progs-win-cb-slot
+    #:progs-set-win-cb #:progs-set-win-cb-slot
     #:pgc-total-hits #:pgc-total-misses #:pgc-total-created #:pgc-total-evicted
     #:pgc-frame-hits #:pgc-frame-misses #:pgc-frame-created #:pgc-frame-evicted
     #:pgc-last-hits #:pgc-last-misses #:pgc-last-created #:pgc-last-evicted

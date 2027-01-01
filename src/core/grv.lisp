@@ -901,7 +901,8 @@
   "an empty graph: the arena and the table cleared"
   (dotimes (k +grv-table+) (setf (aref *grv-table* k) 0))
   (setq *grv-n* 0 *grv-nargs-used* 0 *grv-nroots* 0 *grv-full* 0 *grv-cse* 0 *grv-folded* 0 *grv-ruled* 0
-        *grv-nregions* 1 *grv-cur* 0 *grv-bank-n* 0)
+        *grv-nregions* 1 *grv-cur* 0 *grv-bank-n* 0
+        *grvxl-cb-tag-n* 0)
   (setf (aref *grv-rg-owner* 0) +grv-none+ (aref *grv-rg-first* 0) 0 (aref *grv-rg-nres* 0) 0)
   nil)
 
@@ -1775,6 +1776,242 @@
           *grv-bank-last-tbl* is-tbl)
     0))
 
+(defconstant +grvxl-cb-tag-cap+ 512)
+(defconstant +grvxl-win-cb-cap+ 16)
+(declaim (type (simple-array u32 (#.+grvxl-cb-tag-cap+)) *grvxl-cb-tag-node* *grvxl-cb-tag-bank* *grvxl-cb-tag-word*)
+         (type u32 *grvxl-cb-tag-n* *grvxl-win-cb-n* *grvxl-win-cb-dynamic*)
+         (type (simple-array u32 (#.+grvxl-win-cb-cap+)) *grvxl-win-cb-slots*)
+         (type (simple-array u32 (32)) *grvxl-win-wl* *grvxl-win-arm-wl* *grvxl-win-lo-slots* *grvxl-win-hi-slots*))
+(defvar *grvxl-cb-tag-node* (make-array +grvxl-cb-tag-cap+ :element-type 'u32 :initial-element 0))
+(defvar *grvxl-cb-tag-bank* (make-array +grvxl-cb-tag-cap+ :element-type 'u32 :initial-element 0))
+(defvar *grvxl-cb-tag-word* (make-array +grvxl-cb-tag-cap+ :element-type 'u32 :initial-element 0))
+(defvar *grvxl-cb-tag-n* 0)
+(defvar *grvxl-win-cb-slots* (make-array +grvxl-win-cb-cap+ :element-type 'u32 :initial-element 0))
+(defvar *grvxl-win-cb-n* 0)
+(defvar *grvxl-win-cb-dynamic* 0)
+(defvar *grvxl-win-wl* (make-array 32 :element-type 'u32 :initial-element 0))
+(defvar *grvxl-win-arm-wl* (make-array 32 :element-type 'u32 :initial-element 0))
+(defvar *grvxl-win-lo-slots* (make-array 32 :element-type 'u32 :initial-element 0))
+(defvar *grvxl-win-hi-slots* (make-array 32 :element-type 'u32 :initial-element 0))
+
+(defun grvxl-win-cb-reset ()
+  "Clear per-shader tracked global-pointer CB slots, dynamic flag, and CB load tags."
+  (setq *grvxl-win-cb-n* 0
+        *grvxl-win-cb-dynamic* 0
+        *grvxl-cb-tag-n* 0)
+  nil)
+
+(defun grvxl-win-cb-count ()
+  "Number of distinct tracked global-pointer constant-bank slots in the current graph (0..16)."
+  *grvxl-win-cb-n*)
+
+(defun grvxl-win-cb-slot (k)
+  "Packed (bank << 16 | word) for tracked global-pointer CB slot K."
+  (declare (type u32 k))
+  (if (< k *grvxl-win-cb-n*) (aref *grvxl-win-cb-slots* k) 0))
+
+(defun grvxl-win-cb-dynamic ()
+  "1 when any global window access had a dynamic or untraceable pointer source, else 0."
+  *grvxl-win-cb-dynamic*)
+
+(defun grvxl-tag-cb-load (node bank word)
+  "Tag RVSDG NODE as loading constant bank BANK (0..17, or #xFFFF for dynamic) at word WORD."
+  (declare (type u32 node bank word))
+  (when (and (or (< bank 18) (= bank #xFFFF)) (< word #x10000))
+    (let ((n *grvxl-cb-tag-n*))
+      (declare (type u32 n))
+      (dotimes (i n)
+        (when (= (aref *grvxl-cb-tag-node* i) node)
+          (return-from grvxl-tag-cb-load node)))
+      (if (< n +grvxl-cb-tag-cap+)
+          (progn
+            (setf (aref *grvxl-cb-tag-node* n) node
+                  (aref *grvxl-cb-tag-bank* n) bank
+                  (aref *grvxl-cb-tag-word* n) word)
+            (setq *grvxl-cb-tag-n* (+ n 1)))
+          (setq *grvxl-win-cb-dynamic* 1))))
+  node)
+
+(defun grvxl-cb-tag-find (node)
+  "Return packed (bank << 16 | word) for tagged CB load NODE, #xFFFF0000 if dynamic CB load, or #xFFFFFFFF if untagged."
+  (declare (type u32 node))
+  (when (< node *grv-n*)
+    (when (= (aref *grv-kind* node) (grv-kind "cbank"))
+      (let ((bank (grv-imm-of node))
+            (idx (grv-arg-of node 0)))
+        (declare (type u32 bank idx))
+        (if (and (< bank 18) (grv-const-p idx) (< (grv-imm-of idx) #x10000))
+            (return-from grvxl-cb-tag-find (logior (ash bank 16) (grv-imm-of idx)))
+            (return-from grvxl-cb-tag-find #xFFFF0000))))
+    (let ((n *grvxl-cb-tag-n*))
+      (declare (type u32 n))
+      (dotimes (i n)
+        (when (= (aref *grvxl-cb-tag-node* i) node)
+          (let ((b (aref *grvxl-cb-tag-bank* i))
+                (w (aref *grvxl-cb-tag-word* i)))
+            (declare (type u32 b w))
+            (return-from grvxl-cb-tag-find (logior (ash b 16) w)))))))
+  #xFFFFFFFF)
+
+(defun grvxl-win-arith-p (kind)
+  "1 when RVSDG node KIND is pure address arithmetic walked by GRVXL-NOTE-WIN-PTR."
+  (declare (type u32 kind))
+  (if (or (= kind (grv-kind "add"))
+          (= kind (grv-kind "sub"))
+          (= kind (grv-kind "or"))
+          (= kind (grv-kind "and"))
+          (= kind (grv-kind "shl"))
+          (= kind (grv-kind "shr"))
+          (= kind (grv-kind "select")))
+      1 0))
+
+(defun grvxl-win-arm-ok-p (arm)
+  "1 when select data arm ARM is a constant or traces within 32 nodes to >= 1 static CB load with no dynamic CB load, else 0."
+  (declare (type u32 arm))
+  (when (and (< arm *grv-n*) (grv-const-p arm))
+    (return-from grvxl-win-arm-ok-p 1))
+  (let ((wl *grvxl-win-arm-wl*)
+        (wl-n 1)
+        (wl-i 0)
+        (found 0))
+    (declare (type u32 wl-n wl-i found))
+    (setf (aref wl 0) arm)
+    (loop while (< wl-i wl-n) do
+      (let* ((x (aref wl wl-i))
+             (tag (grvxl-cb-tag-find x)))
+        (declare (type u32 x tag))
+        (setq wl-i (+ wl-i 1))
+        (cond
+          ((= tag #xFFFF0000)
+           (return-from grvxl-win-arm-ok-p 0))
+          ((/= tag #xFFFFFFFF)
+           (setq found 1))
+          ((and (< x *grv-n*) (= (grvxl-win-arith-p (aref *grv-kind* x)) 1))
+           (let* ((k (aref *grv-kind* x))
+                  (na (aref *grv-nargs* x))
+                  (start (if (= k (grv-kind "select")) 1 0)))
+             (declare (type u32 k na start))
+             (loop for ai from start below na do
+               (let ((arg (grv-arg-of x ai))
+                     (seen 0))
+                 (declare (type u32 arg seen))
+                 (dotimes (j wl-n)
+                   (when (= (aref wl j) arg) (setq seen 1)))
+                 (when (= seen 0)
+                   (when (>= wl-n 32)
+                     (return-from grvxl-win-arm-ok-p 0))
+                   (setf (aref wl wl-n) arg)
+                   (setq wl-n (+ wl-n 1))))))))))
+    found))
+
+(defun grvxl-win-walk-cb (root dst)
+  "Walk ROOT backward through pure address arithmetic (<= 32 nodes), recording tagged CB slots in DST -> count, or #xFFFFFFFF on dynamic/overflow."
+  (declare (type u32 root) (type (simple-array u32 (32)) dst))
+  (let ((wl *grvxl-win-wl*)
+        (wl-n 1)
+        (wl-i 0)
+        (out-n 0))
+    (declare (type u32 wl-n wl-i out-n))
+    (setf (aref wl 0) root)
+    (loop while (< wl-i wl-n) do
+      (let* ((x (aref wl wl-i))
+             (tag (grvxl-cb-tag-find x)))
+        (declare (type u32 x tag))
+        (setq wl-i (+ wl-i 1))
+        (cond
+          ((= tag #xFFFF0000)
+           (return-from grvxl-win-walk-cb #xFFFFFFFF))
+          ((/= tag #xFFFFFFFF)
+           (let ((dup 0))
+             (declare (type u32 dup))
+             (dotimes (j out-n)
+               (when (= (aref dst j) tag) (setq dup 1)))
+             (when (= dup 0)
+               (when (>= out-n 32)
+                 (return-from grvxl-win-walk-cb #xFFFFFFFF))
+               (setf (aref dst out-n) tag)
+               (setq out-n (+ out-n 1)))))
+          ((and (< x *grv-n*) (= (grvxl-win-arith-p (aref *grv-kind* x)) 1))
+           (let* ((k (aref *grv-kind* x))
+                  (na (aref *grv-nargs* x))
+                  (sel-p (= k (grv-kind "select")))
+                  (start (if sel-p 1 0)))
+             (declare (type u32 k na start))
+             (loop for ai from start below na do
+               (let ((arg (grv-arg-of x ai))
+                     (seen 0))
+                 (declare (type u32 arg seen))
+                 (when sel-p
+                   (unless (and (< arg *grv-n*) (grv-const-p arg))
+                     (when (= (grvxl-win-arm-ok-p arg) 0)
+                       (return-from grvxl-win-walk-cb #xFFFFFFFF))))
+                 (dotimes (j wl-n)
+                   (when (= (aref wl j) arg) (setq seen 1)))
+                 (when (= seen 0)
+                   (when (>= wl-n 32)
+                     (return-from grvxl-win-walk-cb #xFFFFFFFF))
+                   (setf (aref wl wl-n) arg)
+                   (setq wl-n (+ wl-n 1))))))))))
+    out-n))
+
+(defun grvxl-win-cb-record (slot)
+  "Record packed ([bit31=hi0] | bank << 16 | word) SLOT for 1 <= bank <= 7 in *GRVXL-WIN-CB-SLOTS*, setting dynamic on overflow."
+  (declare (type u32 slot))
+  (let ((bank (logand (ash slot -16) #x7FFF)))
+    (declare (type u32 bank))
+    (when (and (>= bank 1) (<= bank 7))
+      (let ((n *grvxl-win-cb-n*))
+        (declare (type u32 n))
+        (dotimes (i n)
+          (when (= (aref *grvxl-win-cb-slots* i) slot)
+            (return-from grvxl-win-cb-record nil)))
+        (if (< n +grvxl-win-cb-cap+)
+            (progn
+              (setf (aref *grvxl-win-cb-slots* n) slot)
+              (setq *grvxl-win-cb-n* (+ n 1)))
+            (setq *grvxl-win-cb-dynamic* 1)))))
+  nil)
+
+(defun grvxl-note-win-ptr (lo hi)
+  "Trace global-pointer pair (LO, HI) backward to tagged constant-bank loads and record (bank, word) slots."
+  (declare (type u32 lo hi))
+  (when (= *grvxl-win-cb-dynamic* 1)
+    (return-from grvxl-note-win-ptr nil))
+  (let* ((lo-n (grvxl-win-walk-cb lo *grvxl-win-lo-slots*))
+         (hi-n (grvxl-win-walk-cb hi *grvxl-win-hi-slots*)))
+    (declare (type u32 lo-n hi-n))
+    (when (or (= lo-n #xFFFFFFFF) (= hi-n #xFFFFFFFF))
+      (setq *grvxl-win-cb-dynamic* 1)
+      (return-from grvxl-note-win-ptr nil))
+    (when (= lo-n 0)
+      (unless (and (< lo *grv-n*) (grv-const-p lo)
+                   (< hi *grv-n*) (grv-const-p hi))
+        (setq *grvxl-win-cb-dynamic* 1))
+      (return-from grvxl-note-win-ptr nil))
+    (if (> hi-n 0)
+        (let ((all-paired 1))
+          (declare (type u32 all-paired))
+          (dotimes (i lo-n)
+            (let ((ls (aref *grvxl-win-lo-slots* i))
+                  (found 0))
+              (declare (type u32 ls found))
+              (when (< (logand ls #xFFFF) #xFFFF)
+                (let ((want (+ ls 1)))
+                  (declare (type u32 want))
+                  (dotimes (j hi-n)
+                    (when (= (aref *grvxl-win-hi-slots* j) want)
+                      (setq found 1)))))
+              (if (= found 1)
+                  (grvxl-win-cb-record ls)
+                  (setq all-paired 0))))
+          (when (= all-paired 0)
+            (setq *grvxl-win-cb-dynamic* 1)))
+        (if (and (< hi *grv-n*) (grv-const-p hi) (= (grv-imm-of hi) 0))
+            (dotimes (i lo-n)
+              (grvxl-win-cb-record (logior #x80000000 (aref *grvxl-win-lo-slots* i))))
+            (setq *grvxl-win-cb-dynamic* 1))))
+  nil)
+
 (defun grvxl-storage-word (first size w)
   "Load word W from a bank entry at (FIRST, SIZE): bit 31 of FIRST selects the frame-persistent table (binding 4),
    otherwise per-draw storage-table binding 1; returns 0 past SIZE."
@@ -1796,14 +2033,23 @@
       (declare (type u32 re ve))
       (grv-stage 0 ve)
       (grv-region-close re 1)
-      (let ((v (grv-out (grv-gamma is-tbl rt re) 0 +grv-u32+)))
-        (declare (type u32 v))
-        (grv "select" in v c0)))))
+      (let* ((v (grv-out (grv-gamma is-tbl rt re) 0 +grv-u32+))
+             (res (grv "select" in v c0)))
+        (declare (type u32 v res))
+        (if (and (grv-const-p first) (grv-const-p w))
+            (let ((bank (ash (grv-imm-of first) -1))
+                  (word (grv-imm-of w)))
+              (declare (type u32 bank word))
+              (when (< bank 18)
+                (grvxl-tag-cb-load res bank word)))
+            (grvxl-tag-cb-load res #xFFFF 0))
+        res))))
 
 (defun grvxl-window-load64 (lo hi off)
   "Emit pure-32-bit core:grv lookup for 64-bit byte address (LO + (HI<<32) + sext32(OFF)) & ~3
    against the global-memory descriptor table at words 310.. in storage-table binding 1 -> raw grv u32 node."
   (declare (type u32 lo hi off))
+  (grvxl-note-win-ptr lo hi)
   (let* ((c0 (grv "const" :imm 0))
          (c1 (grv "const" :imm 1))
          (c2 (grv "const" :imm 2))
@@ -2175,6 +2421,7 @@
   "Emit pure-32-bit core:grv store of VAL (BITS 8/16/32; sub-word via atomic AND+OR) to 64-bit byte address
    (LO + (HI<<32) + sext32(OFF)) against the descriptor table at words 310.. in binding 1 -> updated state node."
   (declare (type u32 mem guard lo hi off val bits))
+  (grvxl-note-win-ptr lo hi)
   (let* ((c0 (grv "const" :imm 0))
          (c1 (grv "const" :imm 1))
          (c2 (grv "const" :imm 2))
@@ -2249,6 +2496,7 @@
   "Emit 32-bit global atomic (binop OP 0..8 or CAS when CAS-P=1) to 64-bit byte address (LO+(HI<<32)+sext32(OFF))
    against descriptor table at words 310.. in binding 1. Sets *GRVXL-ATOMIC-MEM* -> old u32 node."
   (declare (type u32 mem guard op lo hi off val cmp cas-p))
+  (grvxl-note-win-ptr lo hi)
   (let* ((c0 (grv "const" :imm 0))
          (c1 (grv "const" :imm 1))
          (c2 (grv "const" :imm 2))
@@ -2472,7 +2720,17 @@
       (let ((val (grv "cbank" cw :imm b)))
         (declare (type u32 val))
         (setq acc (grv "select" (grv "eq" bank (grv "const" :imm b)) val acc))))
-    (grv "select" in-w acc c0)))
+    (let ((res (grv "select" in-w acc c0)))
+      (declare (type u32 res))
+      (if (grv-const-p idx)
+          (let* ((iv (grv-imm-of idx))
+                 (bk (ash iv (- shift)))
+                 (wd (logand iv mask)))
+            (declare (type u32 iv bk wd))
+            (when (and (< bk nbanks) (< wd max-words))
+              (grvxl-tag-cb-load res bk wd)))
+          (grvxl-tag-cb-load res #xFFFF 0))
+      res)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun grv-daz-flushed-p (expr)
@@ -2756,6 +3014,7 @@
                 grvxl-guarded-mesh-prim grvxl-guarded-task-emit grvxl-harness-copy
                 grvxl-alpha-test-kill grvxl-emit-mesh-op
                 define-grv-tables grvxl-window-load64 grvxl-window-store64 *grvxl-atomic-mem* grvxl-window-atomic64 grvxl-lds-atomic grvxl-atomic
+                grvxl-win-cb-reset grvxl-win-cb-count grvxl-win-cb-slot grvxl-win-cb-dynamic grvxl-note-win-ptr
                 grvxl-corner-coord grvxl-in-i32-p grvxl-out-slot-klim grvxl-out-default-imm grvxl-init-out-defaults
                 grvxl-tex-invalid-p grvxl-array-at-cbank
                 grv-daz-flushed-p grv-gpu-cost grv-u16-float-tile grv-gpu-i2f-alternatives grv-gpu-any-nan-rnd-relax
@@ -2767,9 +3026,11 @@
     (export syms :core)
     (when (find-package :isel)
       (export syms :isel)))
-  (export '(grv-iface-varying-in-mask grv-tess-passthrough-key grv-tess-passthrough-iface grv-tess-passthrough-graph) :core)
+  (export '(grv-iface-varying-in-mask grv-tess-passthrough-key grv-tess-passthrough-iface grv-tess-passthrough-graph
+            grvxl-win-cb-reset grvxl-win-cb-count grvxl-win-cb-slot grvxl-win-cb-dynamic grvxl-note-win-ptr) :core)
   (when (find-package :isel)
-    (export '(grv-iface-varying-in-mask grv-tess-passthrough-key grv-tess-passthrough-iface grv-tess-passthrough-graph) :isel)))
+    (export '(grv-iface-varying-in-mask grv-tess-passthrough-key grv-tess-passthrough-iface grv-tess-passthrough-graph
+              grvxl-win-cb-reset grvxl-win-cb-count grvxl-win-cb-slot grvxl-win-cb-dynamic grvxl-note-win-ptr) :isel)))
 
 (defun grv-stage-input-v-p (stage)
   "1 when shader STAGE supports per-vertex indexed inputs (geometry, tess-control, tess-eval), else 0."

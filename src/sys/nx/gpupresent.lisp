@@ -483,7 +483,7 @@
               (return-from mx-dx12-comp-dispatch 0)))
           (when (/= has-ssbo 0)
             (present:gfx-win-reset)
-            (dev.gpu.nvgpu::mx-comp-collect-ssbos present:gfx-win-add)
+            (dev.gpu.nvgpu::mx-comp-collect-ssbos present:gfx-win-add idx)
             (mx-dx12-sync-collected-ssbos))
           (when (/= ind-addr 0)
             (when (and (> dev.gpu.nvgpu:*mx-zpass-n* 0) (/= (dev.gpu.nvgpu:mx-zpass-pending-overlaps-p ind-addr 12) 0))

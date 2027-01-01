@@ -247,39 +247,85 @@
              (when (and (/= (isel:mxgfx-valid-va-p gva) 0) (/= (gmmu-translate gva) 0))
                (,win-add-fn gva sz))))))))
 
-(defmacro mx-comp-collect-ssbos (win-add-fn)
-  "Collect compute storage buffer descriptors from c[0] (#x44/#xC4) and 64-bit mapped GPU VA pointers from c[0..7]."
-  `(let ((cs-stage (gfx-code shade-stage compute)))
-     (declare (type (unsigned-byte 8) cs-stage))
-     ;; Explicit NVN compute SSBO tables in c[0] at word #x44 (0x110) and #xC4 (0x310);
-     ;; pass max-sz = 0 so large SSBOs are never silently dropped here (each backend stager
-     ;; enforces its real buffer/writeback capacity and refuses cleanly on overflow).
-     (mx-collect-stage-ssbos cs-stage #x44 0 ,win-add-fn)
-     (mx-collect-stage-ssbos cs-stage #xC4 0 ,win-add-fn)
-     ;; Also scan bound CBs c[1..7] for aligned 40-bit mapped GPU VA pointers (e.g. pointer tables)
-     (dotimes (b 7)
-       (let ((bank (+ b 1)))
-         (declare (type (unsigned-byte 32) bank))
-         (when (logbitp bank *mx-launch-cb-on*)
-           (let* ((csz (min 4096 (aref *mx-launch-cb-size* bank)))
-                  (nw (ash csz -3)))
-             (declare (type (unsigned-byte 32) csz nw))
-             (dotimes (q nw)
-               (let* ((lo (mx-vk-const-word cs-stage bank (* 2 q)))
-                      (hi (mx-vk-const-word cs-stage bank (+ (* 2 q) 1))))
-                 (declare (type (unsigned-byte 64) lo hi))
-                 (when (and (/= lo #xFFFFFFFFFFFFFFFF) (/= hi #xFFFFFFFFFFFFFFFF)
-                            (= (logand lo 3) 0) (< hi #x100))
-                   (let ((gva (logior (ldb (byte 32 0) lo) (ash (ldb (byte 32 0) hi) 32))))
-                     (declare (type (unsigned-byte 64) gva))
-                     (when (and (>= gva #x100000) (/= (isel:mxgfx-valid-va-p gva) 0) (/= (gmmu-translate gva) 0))
-                       ;; Measure contiguous mapped pages up to 1 MiB
-                       (let ((span #x1000))
-                         (declare (type (unsigned-byte 64) span))
-                         (loop while (and (< span #x100000)
-                                          (/= (gmmu-translate (wrap 64 (+ gva span))) 0))
-                               do (setq span (+ span #x1000)))
-                         (,win-add-fn gva span)))))))))))))
+(defmacro mx-comp-add-ptr-ssbo (lo hi win-add-fn)
+  "Validate 64-bit GPU VA pair (LO, HI) and add its contiguous mapped span (up to 1 MiB) via WIN-ADD-FN."
+  (let ((lv (gensym "LO")) (hv (gensym "HI")) (gva (gensym "GVA")) (span (gensym "SPAN")))
+    `(let ((,lv ,lo) (,hv ,hi))
+       (declare (type (unsigned-byte 64) ,lv ,hv))
+       (when (and (/= ,lv #xFFFFFFFFFFFFFFFF) (/= ,hv #xFFFFFFFFFFFFFFFF)
+                  (= (logand ,lv 3) 0) (< ,hv #x100))
+         (let ((,gva (logior (ldb (byte 32 0) ,lv) (ash (ldb (byte 32 0) ,hv) 32))))
+           (declare (type (unsigned-byte 64) ,gva))
+           (when (and (>= ,gva #x100000) (/= (isel:mxgfx-valid-va-p ,gva) 0) (/= (gmmu-translate ,gva) 0))
+             ;; Measure contiguous mapped pages up to 1 MiB
+             (let ((,span #x1000))
+               (declare (type (unsigned-byte 64) ,span))
+               (loop while (and (< ,span #x100000)
+                                (/= (gmmu-translate (wrap 64 (+ ,gva ,span))) 0))
+                     do (setq ,span (+ ,span #x1000)))
+               (,win-add-fn ,gva ,span))))))))
+
+(defmacro mx-comp-collect-ssbos (win-add-fn &optional idx)
+  "Collect compute storage buffer descriptors from c[0] (#x44/#xC4) and tracked (or fallback) c[1..7] GPU VA pointers."
+  (let* ((idx-var (gensym "IDX"))
+         (entries-sym (find-symbol "+PROGS-ENTRIES+" :present))
+         (dyn-sym (find-symbol "PROGS-WIN-CB-DYNAMIC" :present))
+         (cnt-sym (find-symbol "PROGS-WIN-CB-COUNT" :present))
+         (slot-sym (find-symbol "PROGS-WIN-CB-SLOT" :present))
+         (has-progs (and entries-sym (or (fboundp entries-sym) (boundp entries-sym))
+                         dyn-sym (fboundp dyn-sym)
+                         cnt-sym (fboundp cnt-sym)
+                         slot-sym (fboundp slot-sym)))
+         (entries-expr (when has-progs
+                         (if (fboundp entries-sym) `(,entries-sym) entries-sym)))
+         (fallback-scan
+           `(dotimes (b 7)
+              (let ((bank (+ b 1)))
+                (declare (type (unsigned-byte 32) bank))
+                (when (logbitp bank *mx-launch-cb-on*)
+                  (let* ((csz (min 4096 (aref *mx-launch-cb-size* bank)))
+                         (nw (ash csz -3)))
+                    (declare (type (unsigned-byte 32) csz nw))
+                    (dotimes (q nw)
+                      (mx-comp-add-ptr-ssbo (mx-vk-const-word cs-stage bank (* 2 q))
+                                            (mx-vk-const-word cs-stage bank (+ (* 2 q) 1))
+                                            ,win-add-fn))))))))
+    (if has-progs
+        `(let ((cs-stage (gfx-code shade-stage compute))
+               (,idx-var ,(or idx entries-expr)))
+           (declare (type (unsigned-byte 8) cs-stage) (type (unsigned-byte 32) ,idx-var))
+           ;; Explicit NVN compute SSBO tables in c[0] at word #x44 (0x110) and #xC4 (0x310);
+           ;; pass max-sz = 0 so large SSBOs are never silently dropped here (each backend stager
+           ;; enforces its real buffer/writeback capacity and refuses cleanly on overflow).
+           (mx-collect-stage-ssbos cs-stage #x44 0 ,win-add-fn)
+           (mx-collect-stage-ssbos cs-stage #xC4 0 ,win-add-fn)
+           ;; For c[1..7]: when IDX has static CB-pointer tracking (dynamic == 0), read only the exact
+           ;; (bank, word) pairs that fed global loads/stores/atomics (allowing both hi == 0 and hi >= 1
+           ;; without misclassifying unrelated float constants). Otherwise fall back to scanning c[1..7].
+           (if (and (< ,idx-var ,entries-expr)
+                    (= (,dyn-sym ,idx-var) 0))
+               (let ((wn (,cnt-sym ,idx-var)))
+                 (declare (type (unsigned-byte 32) wn))
+                 (dotimes (k wn)
+                   (let* ((slot (,slot-sym ,idx-var k))
+                          (hi-zero (logand slot #x80000000))
+                          (bank (logand (ash slot -16) #x7FFF))
+                          (word (logand slot #xFFFF)))
+                     (declare (type (unsigned-byte 32) slot hi-zero bank word))
+                     (when (and (>= bank 1) (< bank 8) (logbitp bank *mx-launch-cb-on*))
+                       (mx-comp-add-ptr-ssbo (mx-vk-const-word cs-stage bank word)
+                                             (if (/= hi-zero 0) 0 (mx-vk-const-word cs-stage bank (+ word 1)))
+                                             ,win-add-fn)))))
+               ,fallback-scan))
+        `(let ((cs-stage (gfx-code shade-stage compute)))
+           (declare (type (unsigned-byte 8) cs-stage))
+           ,@(when idx `((progn ,idx)))
+           ;; Explicit NVN compute SSBO tables in c[0] at word #x44 (0x110) and #xC4 (0x310);
+           ;; pass max-sz = 0 so large SSBOs are never silently dropped here (each backend stager
+           ;; enforces its real buffer/writeback capacity and refuses cleanly on overflow).
+           (mx-collect-stage-ssbos cs-stage #x44 0 ,win-add-fn)
+           (mx-collect-stage-ssbos cs-stage #xC4 0 ,win-add-fn)
+           ,fallback-scan))))
 
 (defvar *mx-comp-saved-cb-addr* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
 (defvar *mx-comp-saved-cb-size* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
