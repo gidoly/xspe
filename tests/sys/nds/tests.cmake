@@ -23,6 +23,18 @@ set(nds_gpu_board ${XSPE_CORE} ${XSPE_LIB} ${XSPE_CORE_DEVREG} ${XSPE_NDSGX} ${X
     ${PROJECT_SOURCE_DIR}/src/sys/nds/gpu.lisp ${nds_t}/gpuboard.lisp)
 xspe_eval_test(nds_gpu_board ${nds_gpu_board} ${nds_t}/runboard.lisp)
 xspe_lower_test(nds_gpu_board ${nds_gpu_board})
+# DS 2D/3D presentation through the shared core:gfx + DX12 presenter (src/sys/nds/gpu.lisp + gxcardstub.lisp +
+# pic.lisp + gpushow.lisp over XSPE_PRESENT_DX12 + nopixelpicture/nopixeldraws/noraster).
+set(nds_dx12_present ${XSPE_CORE} ${XSPE_LIB} ${XSPE_CORE_DEVREG} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before}
+    ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12}
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/noraster.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/nopixelpicture.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/nopixeldraws.lisp
+    ${nds_t}/boardfix.lisp ${nds_t}/dx12fix.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/nds/gpu.lisp ${PROJECT_SOURCE_DIR}/src/sys/nds/gxcardstub.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/nds/pic.lisp ${PROJECT_SOURCE_DIR}/src/sys/nds/gpushow.lisp
+    ${nds_t}/dx12present.lisp)
+xspe_eval_test(nds_dx12_present ${nds_dx12_present})
 # Board-level regression test loading src/sys/nds/gpu.lisp + pic.lisp + gpushow.lisp over swgrvraster:
 # nds-pic-reset / (NAME-picture-reset) mid-frame scanline jump, :zero-unmapped mid-frame VRAM mapping, and dual-screen guards.
 set(nds_pic_reset ${XSPE_CORE} ${XSPE_LIB} ${XSPE_CORE_DEVREG} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before}

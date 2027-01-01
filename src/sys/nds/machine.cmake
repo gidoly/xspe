@@ -48,9 +48,9 @@ set(XSPE_MACHINE_SERVICE_AREAS sys/nds/bios)
 set(XSPE_MACHINE_HLE_AREAS sys/nds/arm7)
 set(XSPE_MACHINE_ABI aapcs32)
 # the binary only: the entry
-# the GPU hosts it is described for: Vulkan, and the Voodoo (its pictures and draws through
+# the GPU hosts it is described for: Vulkan, Direct3D 12, Metal, and the Voodoo (its pictures and draws through
 # the presenter's planner, src/present/vd*.lisp)
-set(XSPE_MACHINE_GPUS vk mtl voodoo)
+set(XSPE_MACHINE_GPUS vk dx12 mtl voodoo)
 # its two screens, the top and the bottom (the touch screen): a window each with XSPE_WINDOW_MUX (cmake/switch.cmake)
 set(XSPE_MACHINE_SCREENS 2)
 # where they are in the machine's picture (gpushow.lisp: 256 x 384, the top screen above), x,y,w,h a screen: the
