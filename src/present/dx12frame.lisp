@@ -821,6 +821,162 @@
     (when (and p (/= (pr-cmd p) 0) (= (host-dx12p-recording) 0))
       (present-end-cmd p)))
   nil)
+
+(defun present-target-drop (p i)
+  "Drop render target slot I from P's target table and free its DX12 image."
+  (declare (type present p) (type u32 i))
+  (let ((image (aref (pr-target-image p) i)))
+    (declare (type u32 image))
+    (present-pass-targets-invalidate)
+    (unless (= image 0)
+      (let ((rs (rtcache-slot-of image)))
+        (declare (type u32 rs))
+        (when (< rs (+rtcache-entries+))
+          (present-rtcache-evicted rs)
+          (rtcache-clear-slot *rtcache* rs)))
+      (present-target-free image))
+    (present-target-table-drop-slot p i))
+  nil)
+
+(defun present-ubo-alloc (p bytes)
+  "Allocate BYTES at D3D12 256-byte constant-buffer alignment in P's upload ring -> offset, or #xFFFFFFFF."
+  (declare (type present p) (type u32 bytes))
+  (let ((at (logand (+ (pr-upload p) 255) (lognot 255))))
+    (declare (type u32 at))
+    (if (> (+ at bytes) (pr-upload-size p))
+        #xFFFFFFFF
+        (progn (setf (pr-upload p) (+ at bytes)) at))))
+
+(defun present-prepare-pipeline-gfx (p pg g vs fs)
+  "Copy guest state G into pipeline state PG and populate pass DXGI formats, shader handles VS/FS, and defaults."
+  (declare (type present p) (type gfx pg g) (type u64 vs fs))
+  (present-copy-gfx pg g)
+  (dotimes (i 8)
+    (setf (gfx-ref pg color-target i format)
+          (if (= (aref (pr-pass-color p) i) 0)
+              0
+              (let* ((f (gfx-ref g color-target i format))
+                     (dxf (present-dx12-surface-format f)))
+                (declare (type u32 f dxf))
+                (if (/= dxf 0) dxf f)))))
+  (setf (gfx-ref pg program (gfx-code shade-stage vertex) identity) vs
+        (gfx-ref pg program (gfx-code shade-stage fragment) identity) fs
+        (gfx-ref pg viewport count) 1 (gfx-ref pg scissor count) 1 (gfx-ref pg multisample samples) 1
+        (gfx-ref pg primitive restart) 0
+        (gfx-ref pg depth-target format)
+        (if (= (pr-pass-depth p) 0)
+            0
+            (let* ((f (gfx-ref g depth-target format))
+                   (dxf (present-dx12-surface-format f)))
+              (declare (type u32 f dxf))
+              (if (/= dxf 0) dxf f)))
+        (gfx-ref pg depth-target stencil-format)
+        (if (= (pr-pass-depth p) 0)
+            0
+            (let* ((f (gfx-ref g depth-target stencil-format))
+                   (dxf (present-dx12-surface-format f)))
+              (declare (type u32 f dxf))
+              (if (/= dxf 0) dxf f))))
+  (when (= (pr-pass-depth p) 0)
+    (setf (gfx-ref pg depth test) 0 (gfx-ref pg depth write) 0))
+  (when (= (gfx-ref pg depth-target stencil-format) 0)
+    (setf (gfx-ref pg stencil test) 0))
+  (when (= (gfx-ref pg logic-op op) (gfx-code logic-op copy))
+    (setf (gfx-ref pg logic-op enable) 0))
+  nil)
+
+(defun present-dx12-wb-to-guest (ea at bytes swap)
+  "Copy BYTES from DX12 writeback buffer offset AT to big-endian guest EA, reversing every SWAP-byte chunk."
+  (declare (type u32 ea at bytes swap))
+  (if (<= swap 1)
+      (dotimes (i bytes)
+        (mem-write 8 (wrap 32 (+ ea i)) (host-dx12p-get (wrap 32 (+ at i)) 1) :be))
+      (let ((full (- bytes (mod bytes swap))))
+        (declare (type u32 full))
+        (dotimes (i full)
+          (let* ((rem (mod i swap))
+                 (src-off (+ (- i rem) (- swap 1 rem))))
+            (mem-write 8 (wrap 32 (+ ea i)) (host-dx12p-get (wrap 32 (+ at src-off)) 1) :be)))
+        (do ((i full (1+ i)))
+            ((>= i bytes))
+          (mem-write 8 (wrap 32 (+ ea i)) (host-dx12p-get (wrap 32 (+ at i)) 1) :be))))
+  nil)
+
+(defun present-writeback-sync-p (mode)
+  "1 when eager synchronous write-back is forced (MODE >= 2)."
+  (declare (type u8 mode))
+  (if (>= mode 2) 1 0))
+
+(defun present-writeback-ask (p slot bytes at)
+  "Record the read-back of colour target SLOT into DX12 write-back buffer at AT -> byte count, or 0."
+  (declare (type present p) (type u32 slot bytes at))
+  (let* ((i (1- slot)) (code (aref (pr-target-format p) i)) (w (aref (pr-target-width p) i))
+         (h (aref (pr-target-height p) i)) (total (* w h bytes)))
+    (declare (type u32 i code w h total))
+    (if (or (= (dx12-format-transform code :color) 1)
+            (dx12-depth-format-p (present-dx12-surface-format code))
+            (> (+ at total) (host-dx12p-writeback-size))
+            (/= (present-read-rect-enqueue p (aref (pr-target-image p) i) 0 0 w h at bytes 0) 0))
+        0
+        total)))
+
+(defun present-writeback-put (p slot bytes pitch at)
+  "Copy rows of colour target SLOT from writeback AT into guest memory at PITCH."
+  (declare (type present p) (type u32 slot bytes pitch at))
+  (let* ((i (1- slot)) (w (aref (pr-target-width p) i)) (h (aref (pr-target-height p) i))
+         (row (* w bytes)) (stride (max pitch row))
+         (ea (wrap 32 (aref (pr-target-address p) i)))
+         (swap (dx12-format-transform (aref (pr-target-format p) i) :color)))
+    (declare (type u32 i w h row stride ea swap))
+    (dotimes (y h)
+      (present-dx12-wb-to-guest (wrap 32 (+ ea (* y stride))) (wrap 32 (+ at (* y row))) row swap)))
+  nil)
+
+(defun present-writeback-piece (p slot at bytes ea)
+  "Copy BYTES at AT of colour target SLOT from writeback buffer to guest EA."
+  (declare (type present p) (type u32 slot at bytes ea))
+  (present-dx12-wb-to-guest ea at bytes (dx12-format-transform (aref (pr-target-format p) (1- slot)) :color))
+  nil)
+
+(defun present-writeback-units (p slot at row ea places x x-end y y-end)
+  "Copy 32-byte tile units of rows Y..Y-END (bytes X..X-END) from writeback AT (stride ROW) to guest EA via PLACES."
+  (declare (type present p) (type u32 slot at row ea x x-end y y-end) (type (simple-array u16 (512)) places))
+  (let ((swap (dx12-format-transform (aref (pr-target-format p) (1- slot)) :color)))
+    (declare (type u32 swap))
+    (do ((yy y (1+ yy)))
+        ((>= yy y-end))
+      (let ((base-src (wrap 32 (+ at (* yy row))))
+            (row-off (* (logand yy 31) 16)))
+        (declare (type u32 base-src row-off))
+        (do ((xx x (+ xx 32)))
+            ((>= xx x-end))
+          (let* ((chunk (min 32 (- x-end xx)))
+                 (u (logand (ash xx -5) 15))
+                 (dst (wrap 32 (+ ea (* (the u32 (aref places (+ row-off u))) 32)))))
+            (declare (type u32 chunk u dst))
+            (present-dx12-wb-to-guest dst (wrap 32 (+ base-src xx)) chunk swap))))))
+  nil)
+
+(defun present-writeback-display (p slot bytes pitch mode finish-p)
+  "Finish (FINISH-P t) or perform display write-back for target SLOT -> byte extent, or 0."
+  (declare (type present p) (type u32 slot bytes pitch) (type u8 mode))
+  (when (= slot 0) (return-from present-writeback-display 0))
+  (let* ((i (1- slot)) (w (aref (pr-target-width p) i)) (h (aref (pr-target-height p) i))
+         (stride (max pitch (* w bytes))))
+    (declare (type u32 i w h stride))
+    (cond (finish-p
+           (present-wait-last +pconc-wait-site-rt-read+)
+           (present-writeback-put p slot bytes stride 0)
+           (* h stride))
+          ((and (= mode 1) (= (present-writeback-sync-p mode) 0))
+           (if (= (present-writeback-ask p slot bytes 0) 0)
+               0
+               (progn
+                 (present-flush p)
+                 (present-wait-last +pconc-wait-site-rt-read+)
+                 (present-writeback-put p slot bytes stride 0)
+                 (* h stride))))
+          (t 0))))
 (defun present-target-handle (img) (declare (type u32 img)) (host-dx12p-image-handle img))
 (defun present-target-view (img) (declare (type u32 img)) (host-dx12p-image-view img))
 (defun present-target-use (img use)
@@ -907,6 +1063,11 @@
                             (declare (type u32 old))
                             (unless (= old 0)
                               (present-target-evicted p slot address)
+                              (do-present-ht-probe (ti (pr-target-img-ht p) (present-target-hash-bucket old)
+                                                    (present-target-ht-cap) (present-target-ht-mask) (present-targets))
+                                (when (= (aref (pr-target-image p) ti) old)
+                                  (present-target-table-drop-slot p ti)
+                                  (return)))
                               (present-target-free old))
                             (present-pass-targets-invalidate)
                             (present-tmemo-invalidate)
@@ -914,6 +1075,8 @@
                                             span depth-p)))))))
       (declare (type u32 hit img))
       (unless (= img 0)
+        (when (= (present-target-find p address width height format) 0)
+          (present-target-store p address width height format img 1))
         (present-target-use img 0)
         (unless (= dirty 0) (rtcache-mark-dirty img)))
       img)))
@@ -1287,13 +1450,19 @@
               *dx12-pt-first* first)))
     (values 1 first)))
 
-(defun present-pass (p g)
+(defun present-pass (p g &optional (clear 0))
   "the rendering to the targets of the state G, by their guest addresses (PRESENT-PASS-TARGETS), recorded with
    its viewports and scissors (PRESENT-PASS-VIEWS) -> 1, or PRESENT-PASS-TARGETS's reason"
-  (declare (type present p) (type gfx g))
+  (declare (type present p) (type gfx g) (type u8 clear) (ignore clear))
   (let ((why (present-pass-targets p g)))
     (declare (type u32 why))
-    (when (= why 1) (present-pass-views g))
+    (when (= why 1)
+      (dotimes (c 8)
+        (setf (aref (pr-pass-color p) c) (aref (core::rtc-active-imgs *rtcache*) c)))
+      (setf (pr-pass-depth p) (aref (core::rtc-active-imgs *rtcache*) 8)
+            (pr-pass-width p) (gfx-ref g pass width)
+            (pr-pass-height p) (gfx-ref g pass height))
+      (present-pass-views g))
     why))
 
 ;;; ---- a draw's inputs staged from guest memory, and the draw (as core/gfx/input.lisp's and pdraw.lisp's) -------

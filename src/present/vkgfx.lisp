@@ -2363,6 +2363,9 @@
         (present-target-forget p key))))
   nil)
 
+(defun present-replay-stage-iface ()
+  isel:*gs-iface*)
+
 (defun present-replay-shade-debug ()
   (present-vkgfx-shade-debug))
 

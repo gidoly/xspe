@@ -36,6 +36,29 @@
 (defparameter *dx12-gx-vs-len* 0)
 (defvar *dx12-gx-ps-len* (make-array +dx12-gx-cache+ :element-type 'u32 :initial-element 0))
 
+(defun present-replay-stage-iface ()
+  isel:*gd-iface*)
+
+(defun present-replay-compile-stage-cache (p sc frag-p hash aux allow-fpow
+                                           &optional (state-key 0) (guest-hash 0) (guest-bytes 0))
+  "Compile isel:*gd-iface* through core:grv -> grvdxil into a DX12 shader handle and store in SC -> slot + 1, or 0."
+  (declare (type present p) (type stage-cache sc)
+           (type u1 frag-p allow-fpow) (type u64 hash state-key guest-hash guest-bytes) (type u32 aux)
+           (ignore allow-fpow state-key guest-hash guest-bytes))
+  (let* ((ctx *dx12gfx*)
+         (stage (if (= frag-p 1) +dxil-stage-ps+ +dxil-stage-vs+))
+         (handle (present-dx12-compile-grv-iface stage isel:*gd-iface*)))
+    (declare (type u32 stage) (type u64 handle))
+    (when (= handle 0)
+      (setf (rp-failed ctx) (+ (rp-failed ctx) 1))
+      (return-from present-replay-compile-stage-cache 0))
+    (let* ((inputs (if (= frag-p 1) 0 (sif-in-used isel:*gd-iface*)))
+           (samplers (sif-sampler-used isel:*gd-iface*))
+           (slot (stage-cache-store sc p hash handle inputs samplers aux)))
+      (declare (type u32 inputs samplers slot))
+      (setf (rp-made ctx) (+ (rp-made ctx) 1))
+      (1+ slot))))
+
 (defun present-gpu-shader-size (ptr)
   (declare (type u64 ptr))
   (when (= ptr *dx12-gx-vs*) (return-from present-gpu-shader-size *dx12-gx-vs-len*))

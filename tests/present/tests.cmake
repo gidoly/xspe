@@ -1377,6 +1377,18 @@ set(present_dx12_grv_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lis
     ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp ${PROJECT_SOURCE_DIR}/src/core/grvcbfold.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp
     ${CMAKE_CURRENT_BINARY_DIR}/grvdxilpl_exact.lisp ${XSPE_PRESENT_DX12} ${XSPE_PRESENT_DX12_GRV})
 xspe_eval_test(present_dx12_grv_trace ${present_dx12_grv_lisp} ${present_t}/dx12grvtrace.lisp)
+# PS3 RSX presentation over shared core:gfx + grv -> DXIL (dx12gfx + sys/ps3/present.lisp)
+xspe_eval_test(present_ps3_dx12 ${XSPE_CORE} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_DX12} ${XSPE_DXIL}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${XSPE_ISEL_FMODEL_EXACT} ${XSPE_GRV_FOUND}
+    ${PROJECT_SOURCE_DIR}/src/core/grv.lisp ${PROJECT_SOURCE_DIR}/src/core/gfx/gxtev.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/grvcbfold.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp
+    ${CMAKE_CURRENT_BINARY_DIR}/grvdxilpl_exact.lisp ${XSPE_PRESENT_DX12} ${XSPE_PRESENT_DX12_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/flatwatch.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/kept.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/ps3/present.lisp
+    ${present_t}/ps3_dx12.lisp)
 if(WIN32)
     add_test(NAME present_dx12_present_blit
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_dx12_present_blit.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} ${present_cc_launcher_arg}

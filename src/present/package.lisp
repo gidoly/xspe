@@ -406,6 +406,7 @@
     #:present-replay-set-vb-count #:present-replay-tex-image
     #:present-replay-srgb-by-view #:present-replay-depth-target-at-p #:present-replay-shade-debug
     #:present-replay-stage-cache-load #:present-replay-compile-stage-cache
+    #:present-replay-stage-iface #:present-replay-target
     #:present-replay-put-constants #:present-replay-put32 #:present-replay-viewport-params
     #:present-replay-bind-programs
     #:present-replay-upload-gfx-texture #:present-replay-ensure-gfx-texture #:present-replay-prepare-gfx-unit

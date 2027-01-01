@@ -795,6 +795,26 @@
   (setf (pr-upload p) (logand (+ (pr-upload p) 15) (lognot 15)))
   (pr-upload p))
 
+(defun present-reset-vertex-input (pg)
+  "reset all 16 vertex attributes and bindings of pipeline state PG to disabled/default"
+  (declare (type gfx pg))
+  (dotimes (i 16)
+    (setf (gfx-ref pg vertex-attribute i enable) 0 (gfx-ref pg vertex-attribute i binding) 0
+          (gfx-ref pg vertex-attribute i format) 0 (gfx-ref pg vertex-attribute i offset) 0
+          (gfx-ref pg vertex-binding i stride) 0
+          (gfx-ref pg vertex-binding i input-rate) (gfx-code input-rate vertex)
+          (gfx-ref pg vertex-binding i divisor) 1))
+  nil)
+
+(defun present-depth-aliased-p (g n daddr)
+  "1 when depth address DADDR aliases an active colour attachment (dummy depth surface)"
+  (declare (type gfx g) (type u32 n) (type u64 daddr))
+  (when (= daddr 0)
+    (return-from present-depth-aliased-p 0))
+  (dotimes (i n 0)
+    (when (= (gfx-ref g attachment i address) daddr)
+      (return 1))))
+
 ;; Unified growable DOA pipeline cache column layout (u64_stride = 7, u32_stride = 0, n_ht = 1).
 ;; Estimated host driver PSO footprint per entry = 16 KiB; upper ceiling derived from host RAM / 32.
 (defconstant +pipe-col-key+ 0)

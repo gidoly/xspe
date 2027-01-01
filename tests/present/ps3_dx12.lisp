@@ -1,0 +1,161 @@
+;;;; ps3_dx12.lisp - unit test for PS3 RSX presentation over shared core:gfx + grv -> DXIL (dx12gfx).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :present)
+
+(defun ps3-dx12-build-vs (f)
+  "Build a minimal passthrough grv VS and populate SHADE-IFACE F."
+  (declare (type shade-iface f))
+  (isel:grv-reset)
+  (shade-iface-default f (gfx-code shade-stage vertex))
+  (let* ((s  (isel:grv "state0" :imm 0))
+         (p0 (isel:grv "input" :imm 0))
+         (p1 (isel:grv "input" :imm 1))
+         (p2 (isel:grv "input" :imm 2))
+         (p3 (isel:grv "input" :imm 3)))
+    (declare (type u32 s p0 p1 p2 p3))
+    (setq s (isel:grv "output" s p0 :imm 0))
+    (setq s (isel:grv "output" s p1 :imm 1))
+    (setq s (isel:grv "output" s p2 :imm 2))
+    (setq s (isel:grv "output" s p3 :imm 3))
+    (isel:grv-root s))
+  nil)
+
+(defun ps3-dx12-build-ps (f)
+  "Build a minimal constant-colour grv PS and populate SHADE-IFACE F."
+  (declare (type shade-iface f))
+  (isel:grv-reset)
+  (shade-iface-default f (gfx-code shade-stage fragment))
+  (let* ((s (isel:grv "state0" :imm 0))
+         (z (isel:grv "const" :imm 0))
+         (o (isel:grv "const" :imm #x3F800000)))
+    (declare (type u32 s z o))
+    (setq s (isel:grv "output" s o :imm 0))
+    (setq s (isel:grv "output" s z :imm 1))
+    (setq s (isel:grv "output" s z :imm 2))
+    (setq s (isel:grv "output" s o :imm 3))
+    (isel:grv-root s))
+  nil)
+
+(defun run-ps3-dx12-test ()
+  (present-dx12-trace-reset t)
+  (setq *dx12-trace* (list :start))
+  ;; 1. Host-neutral replay stage interface routes to DXIL (*gd-iface*)
+  (assert (eq (present-replay-stage-iface) isel:*gd-iface*))
+  ;; 2. Open DX12 presenter and exercise shared replay target/pipeline/UBO/draw/writeback hooks
+  (let* ((rc (present-open 64 64 2))
+         (p *present*))
+    (assert (= rc 0))
+    (present-video-mode 64 64 16 9)
+    (let* ((color-fmt (isa.rsx:rsx-color-format-code 8))
+           (depth-fmt #x12102)
+           (addr #xC0000000)
+           (img (present-replay-target p addr 64 64 color-fmt))
+           (slot (present-target-at p addr))
+           (g (make-gfx))
+           (pg (make-gfx)))
+      (assert (> img 0))
+      (assert (> slot 0))
+      ;; UBO allocation must be 256-byte aligned for D3D12 CBVs
+      (let* ((vp-off (present-ubo-alloc p 256))
+             (fp-off (present-ubo-alloc p 256)))
+        (assert (/= vp-off #xFFFFFFFF))
+        (assert (/= fp-off #xFFFFFFFF))
+        (assert (= (logand vp-off 255) 0))
+        (assert (= (logand fp-off 255) 0))
+        ;; Compile VS and PS via shared grv -> grvdxil stage-cache hook
+        (let* ((vs-sc (present-replay-stage-cache 0))
+               (fs-sc (present-replay-stage-cache 1))
+               (made0 (present-replay-made)))
+          (ps3-dx12-build-vs (present-replay-stage-iface))
+          (let ((vs-slot1 (present-replay-compile-stage-cache p vs-sc 0 #x1111 0 1 0 0 0)))
+            (assert (> vs-slot1 0))
+            (ps3-dx12-build-ps (present-replay-stage-iface))
+            (let ((fs-slot1 (present-replay-compile-stage-cache p fs-sc 1 #x2222 0 1 0 0 0)))
+              (assert (> fs-slot1 0))
+              (assert (= (present-replay-made) (+ made0 2)))
+              (let ((vs (aref (sc-handle vs-sc) (1- vs-slot1)))
+                    (fs (aref (sc-handle fs-sc) (1- fs-slot1))))
+                (assert (/= vs 0))
+                (assert (/= fs 0))
+                ;; Prepare abstract core:gfx state and test depth aliasing check
+                (setf (gfx-color-target-count g) 1
+                      (gfx-ref g color-target 0 format) color-fmt
+                      (gfx-ref g attachment 0 address) addr
+                      (gfx-ref g pass width) 64
+                      (gfx-ref g pass height) 64
+                      (gfx-ref g blend 0 write-enable) 1
+                      (gfx-ref g blend 0 write-mask) #xF
+                      (gfx-ref g viewport 0 min-depth) 0.0
+                      (gfx-ref g viewport 0 max-depth) 1.0
+                      (gfx-ref g scissor 0 width) 64
+                      (gfx-ref g scissor 0 height) 64
+                      (gfx-ref g depth-target format) depth-fmt)
+                (assert (= (present-depth-aliased-p g 1 addr) 1))
+                (assert (= (present-depth-aliased-p g 1 #xC0100000) 0))
+                (setf (gfx-ref g depth-target format) 0)
+                (present-frame p)
+                (assert (= (present-pass p g 0) 1))
+                (present-reset-vertex-input pg)
+                (present-prepare-pipeline-gfx p pg g vs fs)
+                (assert (= (gfx-ref pg color-target 0 format) (present-dx12-surface-format color-fmt)))
+                (assert (= (gfx-ref pg program (gfx-code shade-stage vertex) identity) vs))
+                (assert (= (gfx-ref pg program (gfx-code shade-stage fragment) identity) fs))
+                ;; Bind VP/FP CBVs (deduplicated) and commit direct + indexed draws
+                (present-replay-bind-programs (pr-uploads p) vp-off fp-off)
+                (present-replay-bind-programs (pr-uploads p) vp-off fp-off)
+                (let ((draws0 (pr-draws p))
+                      (vb-off (present-upload 48 16))
+                      (ib-off (present-upload 12 4)))
+                  (assert (/= vb-off #xFFFFFFFF))
+                  (assert (/= ib-off #xFFFFFFFF))
+                  (present-replay-bind-vertex-attr pg 0 0 (isa.rsx:rsx-vertex-format-code 2 4) 1 nil 16 vb-off)
+                  (present-replay-set-vb-count 1)
+                  (assert (= (present-replay-commit-draw p g pg (gfx-code topology triangle-list) nil 0 0 0 3 0 0 0) 1))
+                  (assert (= (present-replay-commit-draw p g pg (gfx-code topology triangle-list) t 1 ib-off 3 0 0 0 0) 1))
+                  (assert (= (pr-draws p) (+ draws0 2))))
+                ;; Write-back helpers, display write-back modes, eviction cleanup, and target drop
+                (assert (= (present-writeback-sync-p 1) 0))
+                (assert (= (present-writeback-sync-p 2) 1))
+                (assert (= (present-writeback-ask p slot 4 0) (* 64 64 4)))
+                (assert (= (present-replay-record-readback p slot 4 2) slot))
+                ;; mode=0 with finish-p=nil must skip writeback and return 0
+                (assert (= (present-writeback-display p slot 4 256 0 nil) 0))
+                ;; mode=1 with finish-p=nil must perform readback + flush + wait and return extent
+                (let ((tr0 *present-dx12-trace*))
+                  (assert (= (present-writeback-display p slot 4 256 1 nil) (* 64 256)))
+                  (let ((saw-read nil) (saw-flush nil) (saw-wait nil))
+                    (do ((cur *present-dx12-trace* (cdr cur)))
+                        ((or (null cur) (eq cur tr0)))
+                      (let ((ev (car cur)))
+                        (when (and (consp ev) (stringp (car ev)))
+                          (when (string= (car ev) "read-image-rect") (setq saw-read t))
+                          (when (string= (car ev) "flush") (setq saw-flush t))
+                          (when (string= (car ev) "wait-last") (setq saw-wait t)))))
+                    (assert saw-read)
+                    (assert saw-flush)
+                    (assert saw-wait)))
+                ;; finish-p=t must wait and return extent
+                (assert (= (present-writeback-display p slot 4 256 2 t) (* 64 256)))
+                ;; Evicting *rtcache* slot at same address must drop old image from pr-target-*
+                (let* ((count0 (pr-target-count p))
+                       (img2 (present-replay-target p addr 128 64 color-fmt))
+                       (slot2 (present-target-at p addr)))
+                  (assert (> img2 0))
+                  (assert (/= img2 img))
+                  (assert (= (present-target-find p addr 64 64 color-fmt) 0))
+                  (assert (= (present-target-find p addr 128 64 color-fmt) img2))
+                  (assert (= (pr-target-count p) count0))
+                  (assert (> slot2 0))
+                  (assert (= (aref (pr-target-image p) (1- slot2)) img2))
+                  (present-target-drop p (1- slot2))
+                  (assert (= (present-target-at p addr) 0))))))))
+      ;; 3. Exercise PS3 RSX clear event through sys.ps3.present::rsx-event on DX12
+      (let ((rsx (isa.rsx:make-rsx)))
+        (sys.ps3.present::rsx-event rsx isa.rsx:+rsx-event-clear+)
+        (sys.ps3.present::ps3-present-forget-uploads))
+      (present-close)))
+  (format t "ps3-dx12: ok~%")
+  t)
+
+(assert (run-ps3-dx12-test))

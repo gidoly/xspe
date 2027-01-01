@@ -10,7 +10,7 @@
   (:use :cl :core :isa.dx12 :isa.dxil)
   (:export
     ;; presenter state (dx12state.lisp / dx12frame.lisp)
-    #:present #:make-present #:*present* #:*present-gfx*
+    #:present #:make-present #:*present* #:*present-gfx* #:present-max-images
     #:pr-open #:pr-frames #:pr-width #:pr-height #:pr-refusal
     #:texrefusal-count #:texrefusal-said
     #:pr-device #:pr-root-sig #:pr-bound-root-sig
@@ -117,6 +117,7 @@
     #:present-replay-set-vb-count #:present-replay-tex-image
     #:present-replay-srgb-by-view #:present-replay-depth-target-at-p #:present-replay-shade-debug
     #:present-replay-stage-cache-load #:present-replay-compile-stage-cache
+    #:present-replay-stage-iface #:present-replay-target #:present-depth-aliased-p
     #:present-replay-put-constants #:present-replay-put32 #:present-replay-viewport-params
     #:present-replay-bind-programs
     #:present-replay-upload-gfx-texture #:present-replay-ensure-gfx-texture #:present-replay-prepare-gfx-unit
@@ -145,6 +146,16 @@
     #:present-target-free #:present-target-handle #:present-target-view #:present-target-use
     #:present-target-touch #:present-target-touch-image #:present-target-active-p #:present-target-check-lost
     #:pr-target-lost-reads
+    #:pr-target-address #:pr-target-evicted #:pr-target-format #:pr-target-height
+    #:pr-target-image #:pr-target-made #:pr-target-new #:pr-target-offset
+    #:pr-target-pitch #:pr-target-stamp #:pr-target-use #:pr-target-width
+    #:pr-upload-buffer #:pr-want-read
+    #:present-color-target-at #:present-prepare-pipeline-gfx #:present-reset-vertex-input
+    #:present-target-at #:present-target-drawn #:present-target-drop #:present-target-find
+    #:present-target-lose #:present-target-oldest #:present-texture-hash #:present-ubo-alloc
+    #:present-upload-buffer-of
+    #:present-writeback-ask #:present-writeback-display #:present-writeback-piece
+    #:present-writeback-put #:present-writeback-sync-p #:present-writeback-units
     #:present-clear #:present-clear-images #:present-clear-masked #:present-pass #:present-pass-targets #:present-pass-views #:present-pipeline #:present-draw #:present-draw-call #:present-stage-inputs #:present-bind-constants #:present-bind-gs-constants
     #:present-units-reset #:present-srvs-drop #:present-srv #:present-sampler #:present-stencil-srv-format
     #:present-unit-bind #:present-units-unbind #:*present-units* #:pu-unit-mask

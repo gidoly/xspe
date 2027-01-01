@@ -1373,15 +1373,6 @@
         (present-target-drop-unattached p (aref *rtcache-evict-imgs* k)))))
   nil)
 
-(defun present-depth-aliased-p (g n daddr)
-  "1 when depth address DADDR aliases an active colour attachment (dummy depth surface)"
-  (declare (type gfx g) (type u32 n) (type u64 daddr))
-  (when (= daddr 0)
-    (return-from present-depth-aliased-p 0))
-  (dotimes (i n 0)
-    (when (= (gfx-ref g attachment i address) daddr)
-      (return 1))))
-
 (defun present-slot-writes-p (g i)
   "1 when colour slot I has write-enable and a non-zero write-mask"
   (declare (type gfx g) (type u32 i))
@@ -2260,17 +2251,6 @@
     (gfx-clear pg aspects att r g b a depth stencil x y w h)
     (let ((gfx pg)) (vk-emit-clear *present-arena* (pr-cb p) gfx))
     (vka-reset *present-arena*))
-  nil)
-
-(defun present-reset-vertex-input (pg)
-  "reset all 16 vertex attributes and bindings of pipeline state PG to disabled/default"
-  (declare (type gfx pg))
-  (dotimes (i 16)
-    (setf (gfx-ref pg vertex-attribute i enable) 0 (gfx-ref pg vertex-attribute i binding) 0
-          (gfx-ref pg vertex-attribute i format) 0 (gfx-ref pg vertex-attribute i offset) 0
-          (gfx-ref pg vertex-binding i stride) 0
-          (gfx-ref pg vertex-binding i input-rate) (gfx-code input-rate vertex)
-          (gfx-ref pg vertex-binding i divisor) 1))
   nil)
 
 (defun present-reset-blend-default (pg &optional (write-mask #xF))

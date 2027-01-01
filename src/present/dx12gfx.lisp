@@ -1375,6 +1375,8 @@
 
 ;;; ---- DX12-specific replay hooks (the host-neutral part is src/core/gfx/replay.lisp) -----------
 
+(declaim (notinline present-replay-compile-stage-cache))
+
 (defun present-replay-shade-debug ()
   0)
 
@@ -1392,16 +1394,79 @@
   0)
 
 (defun present-replay-bind-programs (up vp fp)
-  (declare (type u32 up vp fp) (ignore up vp fp))
+  "Deduplicated binding of vertex/fragment CBV offsets VP (slot 0) and FP (slot 1) for upload generation UP."
+  (declare (type u32 up vp fp))
+  (let ((ctx *dx12gfx*))
+    (unless (and (/= up 0) (= (rp-bound-up ctx) up) (= (rp-bound-vp ctx) vp) (= (rp-bound-fp ctx) fp))
+      (present-bind-cbv 0 vp)
+      (present-bind-cbv 1 fp)
+      (setf (rp-bound-up ctx) up (rp-bound-vp ctx) vp (rp-bound-fp ctx) fp)))
   nil)
 
 (defun present-replay-commit-draw (p g pg topology indexed listed indices index-count count first-sub vertex-offset tex-mask)
+  "Bind DX12 pipeline, dynamic state, upload VBs, SRVs/samplers, and emit Draw/DrawIndexed -> 1 ok, 0 skipped."
   (declare (type present p) (type gfx g pg) (type u8 topology listed)
-           (type u32 indices index-count count first-sub tex-mask) (type s32 vertex-offset)
-           (ignore p g pg topology indexed listed indices index-count count first-sub vertex-offset tex-mask))
-  0)
+           (type u32 indices index-count count first-sub tex-mask) (type s32 vertex-offset))
+  (let* ((ctx *dx12gfx*)
+         (pc (rp-pc ctx))
+         (left (max 0 (gfx-ref g pass x)))
+         (top (max 0 (gfx-ref g pass y)))
+         (sx (gfx-clip-start (gfx-ref g scissor 0 x) left (pr-pass-width p)))
+         (sy (gfx-clip-start (gfx-ref g scissor 0 y) top (pr-pass-height p)))
+         (sw (gfx-clip-length (gfx-ref g scissor 0 x) (gfx-ref g scissor 0 width) left (pr-pass-width p)))
+         (sh (gfx-clip-length (gfx-ref g scissor 0 y) (gfx-ref g scissor 0 height) top (pr-pass-height p)))
+         (use-idx (if (or indexed (= listed 1)) 1 0)))
+    (declare (type u32 left top sx sy sw sh use-idx))
+    (setf (gfx-ref pg primitive topology) topology
+          (gfx-ref pg primitive patch-points) (gfx-ref g primitive patch-points)
+          (gfx-ref pg viewport 0 x) 0.0
+          (gfx-ref pg viewport 0 y) 0.0
+          (gfx-ref pg viewport 0 width) (float (pr-pass-width p) 1.0)
+          (gfx-ref pg viewport 0 height) (float (pr-pass-height p) 1.0)
+          (gfx-ref pg viewport 0 min-depth) (gfx-ref g viewport 0 min-depth)
+          (gfx-ref pg viewport 0 max-depth) (gfx-ref g viewport 0 max-depth)
+          (gfx-ref pg scissor 0 x) sx
+          (gfx-ref pg scissor 0 y) sy
+          (gfx-ref pg scissor 0 width) sw
+          (gfx-ref pg scissor 0 height) sh
+          (gfx-ref pg draw kind) (if (= use-idx 1) (gfx-code draw-kind indexed) (gfx-code draw-kind direct)))
+    (when (and (/= topology (gfx-code topology triangle-list))
+               (/= topology (gfx-code topology line-list))
+               (/= topology (gfx-code topology point-list)))
+      (setf (gfx-ref pg primitive restart) (gfx-ref g primitive restart)))
+    (dotimes (b (pc-vb-count pc))
+      (let* ((off (aref (pc-vb-offsets pc) b))
+             (rem (if (< off (pr-upload-size p)) (- (pr-upload-size p) off) 0)))
+        (declare (type u32 off rem))
+        (setf (gfx-ref pg vertex-buffer b address) (present-upload-gpu-va off)
+              (gfx-ref pg vertex-buffer b size) rem)))
+    (when (= use-idx 1)
+      (setf (gfx-ref pg index address) (present-upload-gpu-va indices)
+            (gfx-ref pg index size) (* 4 index-count)
+            (gfx-ref pg index type) (gfx-code index-type uint32)))
+    (let ((pso (present-pipeline pg)))
+      (declare (type u64 pso))
+      (when (= pso 0) (return-from present-replay-commit-draw 0))
+      (let ((u-mask (logand tex-mask #xFFFF))
+            (c *present-units*))
+        (declare (type u32 u-mask))
+        (setf (pu-unit-mask c) u-mask)
+        (dotimes (u 16)
+          (when (logbitp u u-mask)
+            (setf (aref (pu-unit-srvs c) u) (wrap 32 (aref (pc-views pc) u))
+                  (aref (pu-unit-smps c) u) (wrap 32 (aref (pc-samplers pc) u)))))
+        (present-bind-units))
+      (present-draw-call pg count 1 first-sub 0 use-idx index-count 0 (if indexed vertex-offset 0) pso 0))))
 
 (defun present-replay-record-readback (p slot bpp write-back)
-  (declare (type present p) (type u32 slot bpp) (type u8 write-back)
-           (ignore p slot bpp write-back))
-  0)
+  "Record an eager DX12 readback of colour target SLOT when synchronous write-back is forced -> SLOT or 0."
+  (declare (type present p) (type u32 slot bpp) (type u8 write-back))
+  (when (or (= slot 0) (= write-back 0) (= (present-writeback-sync-p write-back) 0))
+    (return-from present-replay-record-readback 0))
+  (let* ((i (1- slot)) (code (aref (pr-target-format p) i)))
+    (declare (type u32 i code))
+    (when (= (dx12-format-transform code :color) 1)
+      (return-from present-replay-record-readback 0))
+    (if (= (present-read-rect-enqueue p (aref (pr-target-image p) i) 0 0
+                                      (aref (pr-target-width p) i) (aref (pr-target-height p) i) 0 bpp 0) 0)
+        slot 0)))

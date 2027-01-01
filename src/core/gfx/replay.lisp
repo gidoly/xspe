@@ -1290,6 +1290,13 @@
   (declare (type u32 slot))
   (aref (pc-tex-image (rp-pc (rh-ctx))) slot))
 
+(defun present-replay-target (p address width height format)
+  "Find or allocate a render target image at guest ADDRESS of WIDTH x HEIGHT and guest FORMAT -> image id or 0."
+  (declare (type present p) (type u64 address) (type u32 width height format))
+  (multiple-value-bind (img evicted) (rh-target-swap p address width height format 0)
+    (declare (type u32 img evicted) (ignore evicted))
+    img))
+
 (defun present-replay-overwritten () (rp-overwritten (rh-ctx)))
 
 (defun present-replay-async-enable (on)

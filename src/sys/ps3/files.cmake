@@ -23,6 +23,10 @@ elseif(XSPE_PRESENT_CLEARS_ONLY)
     # the neutral interface's clears and pictures, draws counted (presentgen.lisp): Metal
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/presentgen.lisp)
 else()
+    # RSX vertex/fragment programs as core:grv graphs (rsxgrv.lisp) for any GPU presenter (vk, dx12)
+    if(NOT "${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp" IN_LIST XSPE_LISP)
+        list(APPEND XSPE_LISP ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp)
+    endif()
     # the written pages of flat guest memory, and the vertices and indices that stay on the card until they are written
     list(APPEND XSPE_LISP
         ${PROJECT_SOURCE_DIR}/src/core/gfx/flatwatch.lisp

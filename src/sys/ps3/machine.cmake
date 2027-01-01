@@ -55,11 +55,13 @@ set(XSPE_MACHINE_SPACE ${CMAKE_CURRENT_LIST_DIR}/space.lisp)
 # 128 MiB. The user's choice, 2026-12-14 (a table of places, over 64-bit Windows only or a page table)
 set(XSPE_MACHINE_I386_WIN32_REGIONS 0x307F)
 set(XSPE_MACHINE_I386_WIN32_PLACE "0:9;C:A;D:7/27")
-# the GPU hosts: Vulkan (the RSX's pairs, src/isel/rsxvk*.lisp),
+# the GPU hosts: Vulkan (shared core:gfx + grv -> SPIR-V),
+# Direct3D 12 (shared core:gfx + grv -> DXIL via dx12gfx),
 # Metal 4 (presentgen.lisp: a flip's display buffer shown; the RSX's draws not lowered yet),
 # an Intel GPU through the freebsd-drm host (raster.lisp: the software rasterizer, fragment programs on gen 9's EU),
-# and direct NVIDIA Windows D3DKMT (presentgen.lisp: opens NVIDIA WDDM adapter, shows flips)
+# and direct Windows WDDM D3DKMT (presentgen.lisp: opens WDDM adapter, shows flips)
 set(XSPE_MACHINE_GPUS vk mtl i915 amdgpu d3dkmt_nv sw adreno)
+list(APPEND XSPE_MACHINE_GPUS dx12)
 set(XSPE_MACHINE_SW_RASTER ON)
 # XSPE_GPU=auto only picks hosts with full RSX 3D lowering (explicit -DXSPE_GPU=... still enables
 # bring-up/experimental raw GPU hosts listed in XSPE_MACHINE_GPUS above)
