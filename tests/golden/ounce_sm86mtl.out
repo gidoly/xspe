@@ -1,0 +1,9 @@
+MTLDevice.newArgumentTableWithDescriptor:error: null null
+MTLDevice.newArgumentTableWithDescriptor:error: null null
+MTLDevice.newLibraryWithData:error: @2240={@16 2221} null
+MTLDevice.newLibraryWithData:error: @2208={@16 2189} null
+maxwell: a compare function 0x0000 is no value the class header names: using always
+MTL4CommandBuffer.renderCommandEncoderWithDescriptor: @96={64 32 1 1 1 @16[{2113929217 0 0 2 1 2 0 {3FD0000000000000 3FE0000000000000 3FF0000000000000 3FF0000000000000}}] @0 @0}
+MTL4CommandEncoder.endEncoding
+PASS: ounce_sm86mtl clears=1 draws=1 (live macOS Metal HW UNVERIFIED)
+[exit 0]

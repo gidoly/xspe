@@ -109,6 +109,15 @@ xspe_eval_test(ounce_sm86dx12_trace ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/dev
     ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpupresent.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpudx12-sm53.lisp ${CMAKE_CURRENT_LIST_DIR}/sm86dx12.lisp)
 xspe_ctil_opts(TESTS ounce_sm86dx12_trace OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(ounce_sm86dx12_trace PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+# ounce_sm86mtl, in every build: GA10F / SM86 Metal presenter wiring through shared core:gfx (presentgen.lisp ->
+# mtlframe.lisp) and host-neutral core:grv -> binary AIR 2.9 MTLB lowering (mtlgrv.lisp) on the eval host
+# (live macOS Metal hardware execution UNVERIFIED).
+xspe_mtl_pinned(oz_mtl_pinned spec)
+xspe_eval_test(ounce_sm86mtl ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/dev/gpu/nvgpu/hlebuild.lisp ${XSPE_LIB}
+    ${XSPE_NVMME_MME2} ${XSPE_DEV_GPU_NVGPU_GA10F} ${XSPE_NVSASS_SM86} ${XSPE_AIR} ${oz_mtl_pinned}
+    ${XSPE_PRESENT_MTL} ${XSPE_PRESENT_MTL_GRV} ${XSPE_ISEL_MXGFX}
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/presentgen.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86mtl.lisp)
 xspe_eval_test(ounce_sm86_comp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/dev/gpu/nvgpu/hlebuild.lisp ${XSPE_LIB}
     ${XSPE_NVMME_MME2} ${XSPE_DEV_GPU_NVGPU_GA10F} ${XSPE_NVSASS_SM86} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK}
     ${XSPE_ISEL_HANDLES} ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${CMAKE_CURRENT_LIST_DIR}/sm86_comp.lisp)

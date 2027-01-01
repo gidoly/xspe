@@ -52,7 +52,7 @@ else()
     set(XSPE_GUESTS arm nvmme nvsass)
     set(XSPE_ARM_MODES a64)
 endif()
-set(XSPE_MACHINE_GPUS vk dx12)
+set(XSPE_MACHINE_GPUS vk dx12 mtl)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A64's, as on the Switch (src/sys/nx/machine.cmake,
 # src/rec/a64x86.lisp); -DXSPE_MACHINE_INTERP=ON or --interp interprets
 set(XSPE_MACHINE_REC a64)
