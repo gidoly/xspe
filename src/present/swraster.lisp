@@ -1349,6 +1349,10 @@
   "Clear committed stream-out write-pointer reload bits in MASK (no-op default)."
   (declare (type u32 mask) (ignore mask))
   nil)
+(declaim (notinline present-sw-tess-params))
+(defun present-sw-tess-params ()
+  "Current guest SET_TESSELLATION_PARAMETERS word (default #x301: triangle, integer, triangles-ccw)."
+  #x301)
 
 (defun sw-number-vertices (gfx count)
   "the draw's COUNT positions: each one's place in the draw's vertices (*SW-VP-RAW-IDX*, #xFFFFFFFF for a restart), a vertex

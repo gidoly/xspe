@@ -83,6 +83,11 @@
           (logand (aref dev.gpu.nvgpu::*mx-xfb-reload* *nxsw-ch*) (logand (lognot mask) #xFF))))
   nil)
 
+(defun present::present-sw-tess-params ()
+  (if (< *nxsw-ch* 128)
+      (dev.gpu.nvgpu::reg-3d *nxsw-ch* dev.gpu.nvgpu::set-tessellation-parameters)
+      #x301))
+
 ;;; ---- Declarative vertex attribute decode over 40-bit GMMU ------------------------------------------
 
 (defmacro define-nxsw-attr-load ()
@@ -296,7 +301,7 @@
                   (setq present::*sw-tx-unremapped* 1)
                   (let ((handle (mx-read32 (+ (gs constant-buffer idx address) (* 4 tid)))) (seen 0))
                     (declare (type u32 handle) (type u8 seen))
-                    (when (/= group 3)
+                    (when (or (= group 0) (= group 4))
                       (setf (aref isa.nvsass::*sm53-th* tid) handle))
                     (dotimes (k n)
                       (when (= (aref *nxsw-tx-handle* (+ first k)) handle)
@@ -319,6 +324,8 @@
                                     (aref present::*sw-tx-hoff* u) (wrap 16 (* 4 tid))
                                     (aref present::*sw-tx-hstage* u) (case group
                                                                        (0 0)
+                                                                       (1 3)
+                                                                       (2 4)
                                                                        (3 2)
                                                                        (t 1))
                                     (aref present::*sw-tx-hvalid* u) (if (< (* 4 tid) #x10000) 1 0))
@@ -592,11 +599,17 @@
   (nxsw-load-stage-cbs gfx 4)
   (dotimes (u 28) (setf (gs texture u enable) 0))
   (nxsw-textures-drop)
-  (let ((nfs (nxsw-textures-take gfx *nxsw-fs-code* 4 0 28 0))
+  (let ((used (nxsw-textures-take gfx *nxsw-fs-code* 4 0 28 0))
+        (tcs-code (gs program (gfx-code shade-stage tess-control) identity))
+        (tes-code (gs program (gfx-code shade-stage tess-eval) identity))
         (gs-code (gs program (gfx-code shade-stage geometry) identity)))
-    (declare (type u32 nfs) (type u64 gs-code))
-    (when (/= gs-code 0)
-      (nxsw-textures-take gfx gs-code 3 (min nfs 28) (if (< nfs 28) (- 28 nfs) 0) 0)))
+    (declare (type u32 used) (type u64 tcs-code tes-code gs-code))
+    (when (and (/= tcs-code 0) (< used 28))
+      (incf used (nxsw-textures-take gfx tcs-code 1 used (- 28 used) 0)))
+    (when (and (/= tes-code 0) (< used 28))
+      (incf used (nxsw-textures-take gfx tes-code 2 used (- 28 used) 0)))
+    (when (and (/= gs-code 0) (< used 28))
+      (nxsw-textures-take gfx gs-code 3 used (- 28 used) 0)))
   nil)
 
 (defun present:present-sw-texture-back (u)

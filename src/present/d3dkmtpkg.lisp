@@ -42,6 +42,7 @@
     #:nv3d-draw-refusal #:nv3d-refusal-name #:nv3d-note-refusal #:nv3d-reset-refusals #:nv3d-refusal-status
     #:nv3d-c797-sm-p #:nv3d-3d-sm-p
     #:nv3d-staged #:make-nv3d-staged #:nv3ds-used #:nv3ds-ib-va #:nv3ds-cond-va
+    #:nv3ds-tcs-va #:nv3ds-tes-va #:nv3ds-has-tcs #:nv3ds-has-tes
     #:nv3ds-gs-va #:nv3ds-has-gs #:nv3ds-has-so #:nv3ds-so-va #:nv3ds-so-size #:nv3ds-so-report-va #:nv3ds-so-guest-va
     #:nv3ds-ind-n #:nv3ds-ind-count #:nv3ds-ind-inst #:nv3ds-ind-first #:nv3ds-ind-voff #:nv3ds-ind-finst
     #:nv3ds-vs-va #:nv3ds-fs-va #:nv3ds-region-va #:nv3ds-zeros-va #:nv3ds-vb-va #:nv3ds-cb-va #:nv3ds-cb-size
