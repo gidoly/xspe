@@ -1,4 +1,4 @@
-;;;; showgen.lisp - backend-neutral PS2 picture display through the presenter (Metal, future WebGPU).
+;;;; showgen.lisp - backend-neutral PS2 picture display through the presenter (Direct3D 12, Metal, SW, RSX).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Loaded by the binary only (XSPE_MACHINE_MAIN) when XSPE_GPU is not

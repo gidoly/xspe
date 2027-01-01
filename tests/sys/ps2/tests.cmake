@@ -68,6 +68,9 @@ if(xspe_ps2_show MATCHES "/show\\.lisp$")
         ${XSPE_PRESENT} ${xspe_gs_card} ${XSPE_RCNT} ${XSPE_DEV_AUDIO_SPU} ${XSPE_SPU2} ${XSPE_DEV} ${XSPE_OHCI} ${XSPE_PS2}
         ${PROJECT_SOURCE_DIR}/src/sys/ps2/video.lisp ${PROJECT_SOURCE_DIR}/src/sys/ps2/show.lisp ${ps2_t}/gsdecline.lisp)
 endif()
+# PS2 GS presentation over the shared abstract DX12 presenter (showgen.lisp + dx12frame/dx12gfx)
+xspe_eval_test(ps2_dx12 ${ps2_files} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12}
+    ${PROJECT_SOURCE_DIR}/src/sys/ps2/video.lisp ${PROJECT_SOURCE_DIR}/src/sys/ps2/showgen.lisp ${ps2_t}/dx12.lisp)
 # PS2 GS local-memory page ownership transitions through core:*gpuown* and show.lisp
 set(ps2_gsown_lisp ${ps2_files} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp
     ${ps2_t}/gsown_mock.lisp ${PROJECT_SOURCE_DIR}/src/sys/ps2/video.lisp

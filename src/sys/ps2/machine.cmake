@@ -38,10 +38,10 @@ set(XSPE_THREADS_HOST ON)
 # SPU2 (src/dev/audio/spu2), its voices two banks of the sound chips' (src/dev/audio/spu); the
 # USB host controller (src/dev/usb/ohci, on the baseline device src/dev/dev)
 set(XSPE_MACHINE_BASE dev/timer/rcnt dev/audio/spu dev/audio/spu2 dev/dev dev/usb/ohci)
-# the binary only: the picture shown through the presenter, the entry
-# sw allows CPU-rendered GS pictures on hosts without a GPU GS pair; rsx on LV2 (XSPE_GPU_HAS_RASTER OFF -> showgen.lisp)
-# shows CPU-rendered GS pictures directly through LV2 RSX scanout without loading swgrvraster
-set(XSPE_MACHINE_GPUS vk mtl sw rsx)
+# the binary only: the picture shown through the presenter; dx12, mtl, sw, and
+# rsx on LV2 (XSPE_GPU_HAS_RASTER OFF -> showgen.lisp) show CPU-rendered GS
+# pictures through the shared abstract presenter without loading swgrvraster
+set(XSPE_MACHINE_GPUS vk dx12 mtl sw rsx)
 # the window of addresses for a host that puts RAM behind the parts the machine uses alone. The parts are what the bus maps,
 # OWN-MEMORY and OWN-STAGING say (src/core/guestram.lisp)
 set(XSPE_MACHINE_MEM_WINDOW 1073741824)
