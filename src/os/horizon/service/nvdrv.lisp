@@ -613,13 +613,23 @@
    (t nil))
   nil)
 
+(declaim (notinline nv-gpu-wake-waiters))
+(defun nv-gpu-wake-waiters ()
+  "Under sched_lock: wake all waiters recorded on *nv-gpu-wait-mask*."
+  (sched-wmask-wake-all *nv-gpu-wait-mask*)
+  nil)
+
 (defun nv-gpu-async-worker-p ()
   "Under sched_lock: T when the dedicated :gpu-thread host worker is active and owns async Maxwell execution."
   (build-case
    (:gpu-thread
-    (and (sched-host-mode-p)
-         (/= (sched-conc-units-default-p) 0)
-         (= (aref sched::*unit-host* (aref sched::*unit-worker* +nv-gpu-unit+)) 1)))
+    (let ((w (aref sched::*unit-worker* +nv-gpu-unit+)))
+      (declare (type u32 w))
+      (and (sched-host-mode-p)
+           (/= (sched-conc-units-default-p) 0)
+           (= sched::*sched-stop* sched::sched-stop-running)
+           (= (aref sched::*unit-host* w) 1)
+           (= (aref sched::*unit-parked* w) 0))))
    (t nil)))
 
 (defun nv-gpu-self-worker-p ()
@@ -704,13 +714,14 @@
                     (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* self)))
             (let ((saved-cur *thr-current*)
                   (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*)
-                  (prev-turns *nv-gpu-turns*)
-                  (prev-stage *nv-stage-njobs*)
-                  (prev-mx-njobs *mx-njobs*)
-                  (prev-mx-words *mx-words*))
+                  (have-prev 0)
+                  (prev-turns 0)
+                  (prev-stage 0)
+                  (prev-mx-njobs 0)
+                  (prev-mx-words 0))
               (declare (type u32 saved-cur prev-stage prev-mx-njobs)
                        (type u64 prev-turns prev-mx-words)
-                       (type u8 kp kt ks))
+                       (type u8 kp kt ks have-prev))
               (when (< self thread-max)
                 (hook-suspend-save self)
                 (ipc-suspend-save self))
@@ -722,12 +733,12 @@
                     do (cond
                          ((and (= *sched-world-stop* 1) (/= sched::*sched-world-who* self))
                           (sched-park-world-wait self +sched-lc-thread+))
-                         ((/= sched::*sched-stop* sched::sched-stop-running)
+                         ((and (= *nv-gpu-busy* 0) (not (nv-gpu-async-worker-p)))
                           (return))
                          (t
                           (when (and (= *nv-gpu-busy* 0)
                                      (or (/= *nv-gpu-kick* 0) (/= *nv-stage-njobs* 0) (/= *mx-njobs* 0)))
-                            (if (/= *nv-gpu-turns* prev-turns)
+                            (if (and (/= have-prev 0) (/= *nv-gpu-turns* prev-turns))
                                 (if (and (= *nv-stage-njobs* prev-stage)
                                          (= *mx-njobs* prev-mx-njobs)
                                          (= *mx-words* prev-mx-words))
@@ -736,7 +747,12 @@
                                           prev-stage *nv-stage-njobs*
                                           prev-mx-njobs *mx-njobs*
                                           prev-mx-words *mx-words*))
-                                nil)
+                                (when (= have-prev 0)
+                                  (setq have-prev 1
+                                        prev-turns *nv-gpu-turns*
+                                        prev-stage *nv-stage-njobs*
+                                        prev-mx-njobs *mx-njobs*
+                                        prev-mx-words *mx-words*)))
                             (nv-gpu-kick))
                           (sched-lock-wait self 0 +sched-lc-thread+))))
               (sched-wmask-del *nv-gpu-wait-mask* self)
@@ -749,7 +765,7 @@
               (when (= *nv-gpu-waiters* 0) (sched-wmask-wake-all *nv-gpu-wait-mask*)))))
         (progn
           (nv-gpu-wait-busy)
-          (loop while (/= *nv-stage-njobs* 0) do
+          (loop while (or (/= *nv-stage-njobs* 0) (/= *mx-njobs* 0)) do
             (let ((prev-stage *nv-stage-njobs*)
                   (prev-mx-njobs *mx-njobs*)
                   (prev-mx-words *mx-words*))
@@ -768,11 +784,15 @@
 
 (defun nv-gpu-run ()
   "the channels' queue runs now, then the ctrl slots whose value it reached are signaled"
-  (nv-gpu-wait-busy)
-  (setq *nv-gpu-kick* 0
-        *maxwell-ticks* (gpu-ticks))
-  (nv-gpu-run-unlocked (clock-now))
-  (nv-events-check)
+  (let ((prev-owner *nv-gpu-wait-idle-owner*))
+    (declare (type u32 prev-owner))
+    (nv-gpu-wait-busy)
+    (setq *nv-gpu-kick* 0
+          *maxwell-ticks* (gpu-ticks))
+    (nv-gpu-run-unlocked (clock-now))
+    (setq *nv-gpu-wait-idle-owner* (+ (host-sched-self) 1))
+    (nv-events-check)
+    (setq *nv-gpu-wait-idle-owner* prev-owner))
   nil)
 
 ;;; ---- the GPU thread (hle: the gpu-thread switch) --------------------------------------------------------------

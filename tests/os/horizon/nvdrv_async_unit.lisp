@@ -17,6 +17,24 @@
 (defparameter *test-forget-calls* 0)
 (defparameter *test-coherence-calls* 0)
 (defparameter *test-flush-calls* 0)
+(defparameter *test-mx-held-calls* 0)
+(defparameter *test-mx-held* 0)
+(defparameter *test-held-clears-waiters* 0)
+(defparameter *test-gpu-wake-calls* 0)
+(defparameter *test-wake-clears-waiters* 0)
+
+(defun dev.gpu.nvgpu:mx-channel-held-p (ch)
+  (declare (type (unsigned-byte 32) ch) (ignorable ch))
+  (setq *test-mx-held-calls* (+ *test-mx-held-calls* 1))
+  (when (/= *test-held-clears-waiters* 0)
+    (setq os.horizon.service::*nv-gpu-waiters* 0))
+  (if (/= *test-mx-held* 0) 1 0))
+
+(defun os.horizon.service::nv-gpu-wake-waiters ()
+  (setq *test-gpu-wake-calls* (+ *test-gpu-wake-calls* 1))
+  (when (/= *test-wake-clears-waiters* 0)
+    (setq os.horizon.service::*nv-gpu-waiters* 0))
+  nil)
 
 (defun dev.gpu.nvgpu:mx-tex-units-forget (mask)
   (declare (type (unsigned-byte 32) mask) (ignorable mask))
@@ -94,11 +112,26 @@
   (format t "~%---- nvdrv async: active :gpu-thread worker mode~%")
   (let* ((saved-host sched:*sched-host*)
          (saved-det sched::*sched-conc-deterministic*)
+         (saved-stop sched::*sched-stop*)
          (w (aref sched::*unit-worker* os.horizon.service::+nv-gpu-unit+))
-         (saved-uh (aref sched::*unit-host* w)))
-    (setq sched:*sched-host* 1 sched::*sched-conc-deterministic* 0)
+         (saved-uh (aref sched::*unit-host* w))
+         (saved-parked (aref sched::*unit-parked* w)))
+    (setq sched:*sched-host* 1
+          sched::*sched-conc-deterministic* 0
+          sched::*sched-stop* sched::sched-stop-running)
     (setf (aref sched::*unit-host* w) 1)
+    (setf (aref sched::*unit-parked* w) 0)
     (check "nv-gpu-async-worker-p is T with :gpu-thread + host + conc + unit-host=1"
+           (os.horizon.service::nv-gpu-async-worker-p) t)
+    (setf (aref sched::*unit-parked* w) 1)
+    (check "nv-gpu-async-worker-p is NIL when unit-parked=1"
+           (os.horizon.service::nv-gpu-async-worker-p) nil)
+    (setf (aref sched::*unit-parked* w) 0)
+    (setq sched::*sched-stop* (+ sched::sched-stop-running 1))
+    (check "nv-gpu-async-worker-p is NIL when sched-stop /= running"
+           (os.horizon.service::nv-gpu-async-worker-p) nil)
+    (setq sched::*sched-stop* sched::sched-stop-running)
+    (check "nv-gpu-async-worker-p is T again when running and unparked"
            (os.horizon.service::nv-gpu-async-worker-p) t)
     ;; dev-ctrl GPU-safe ioctls
     (check "ctrl SYNCPT_READ (#x14) skips wait-idle"
@@ -174,8 +207,11 @@
         (check "ctrl-event-wait async=1 returns nv-timeout without running GPU"
                (list res (= os.horizon.service::*nv-gpu-turns* turns-before))
                (list os.horizon.service::nv-timeout t))))
+    (setf (aref sched::*unit-parked* w) saved-parked)
     (setf (aref sched::*unit-host* w) saved-uh)
-    (setq sched:*sched-host* saved-host sched::*sched-conc-deterministic* saved-det)))
+    (setq sched:*sched-host* saved-host
+          sched::*sched-conc-deterministic* saved-det
+          sched::*sched-stop* saved-stop)))
  (t
   (format t "~%---- nvdrv async: MLE build (:gpu-thread disabled)~%")
   (let* ((saved-host sched:*sched-host*)
@@ -246,3 +282,97 @@
 (os.horizon.service::nvdrv-reset)
 (check "nvdrv-reset clears *nv-tex-forget-pending*"
        os.horizon.service::*nv-tex-forget-pending* 0)
+
+;;; ---- (d) parked GPU worker: nv-gpu-wait-idle + services-drain deadlock/stall regression
+(format t "~%---- nvdrv async: parked worker nv-gpu-wait-idle and services-drain~%")
+(let* ((saved-host sched:*sched-host*)
+       (saved-det sched::*sched-conc-deterministic*)
+       (saved-stop sched::*sched-stop*)
+       (w (aref sched::*unit-worker* os.horizon.service::+nv-gpu-unit+))
+       (saved-uh (aref sched::*unit-host* w))
+       (saved-parked (aref sched::*unit-parked* w))
+       (saved-stage os.horizon.service::*nv-stage-njobs*)
+       (saved-njobs dev.gpu.nvgpu:*mx-njobs*)
+       (saved-kick os.horizon.service::*nv-gpu-kick*)
+       (saved-busy os.horizon.service::*nv-gpu-busy*)
+       (saved-waiters os.horizon.service::*nv-gpu-waiters*))
+  (setq sched:*sched-host* 1
+        sched::*sched-conc-deterministic* 0
+        sched::*sched-stop* sched::sched-stop-running)
+  (setf (aref sched::*unit-host* w) 1)
+  (setf (aref sched::*unit-parked* w) 1)
+  ;; 1. nv-gpu-wait-idle inline fallback drains direct-submitted *mx-njobs*=1 when worker is parked
+  (setf (aref dev.gpu.nvgpu::*job-chan* 0) 0
+        (aref dev.gpu.nvgpu::*job-n* 0) 0
+        (aref dev.gpu.nvgpu::*mx-park* 0) 0)
+  (setq os.horizon.service::*nv-stage-njobs* 0
+        dev.gpu.nvgpu:*mx-njobs* 1
+        os.horizon.service::*nv-gpu-kick* 0
+        os.horizon.service::*nv-gpu-busy* 0
+        os.horizon.service::*nv-gpu-waiters* 0
+        *test-mx-held-calls* 0
+        *test-mx-held* 0
+        *test-held-clears-waiters* 0)
+  (os.horizon.service::nv-gpu-wait-idle)
+  (check "nv-gpu-wait-idle with unit-parked=1 drains *mx-njobs* inline"
+         (list dev.gpu.nvgpu:*mx-njobs* *test-mx-held-calls*)
+         '(0 1))
+  ;; 2. nv-gpu-wait-idle inline fallback exits cleanly on stalled *mx-njobs*=1 (no spin)
+  (setf (aref dev.gpu.nvgpu::*job-chan* 0) 0
+        (aref dev.gpu.nvgpu::*job-n* 0) 0)
+  (setq os.horizon.service::*nv-stage-njobs* 0
+        dev.gpu.nvgpu:*mx-njobs* 1
+        *test-mx-held-calls* 0
+        *test-mx-held* 1)
+  (os.horizon.service::nv-gpu-wait-idle)
+  (check "nv-gpu-wait-idle with unit-parked=1 escapes stalled *mx-njobs* cleanly"
+         (list dev.gpu.nvgpu:*mx-njobs* *test-mx-held-calls*)
+         '(1 1))
+  ;; 3 & 4. services-drain (active only when :threads-host is compiled in)
+  (core:build-case
+   (:threads-host
+    ;; 3. services-drain with unit-parked=1, *nv-stage-njobs*=0, *mx-njobs*=1, *nv-gpu-waiters*=1 drains inline
+    (setf (aref dev.gpu.nvgpu::*job-chan* 0) 0
+          (aref dev.gpu.nvgpu::*job-n* 0) 0)
+    (setq os.horizon.service::*nv-stage-njobs* 0
+          dev.gpu.nvgpu:*mx-njobs* 1
+          os.horizon.service::*nv-gpu-kick* 0
+          os.horizon.service::*nv-gpu-busy* 0
+          os.horizon.service::*nv-gpu-waiters* 1
+          *test-mx-held-calls* 0
+          *test-mx-held* 0
+          *test-held-clears-waiters* 1)
+    (os.horizon.service::services-drain)
+    (check "services-drain with parked worker + waiter drains *mx-njobs* inline"
+           (list dev.gpu.nvgpu:*mx-njobs* os.horizon.service::*nv-gpu-waiters* *test-mx-held-calls*)
+           '(0 0 1))
+    ;; 4. services-drain with parked worker + stalled *mx-njobs*=1 + waiter wakes waiters and escapes
+    (setf (aref dev.gpu.nvgpu::*job-chan* 0) 0
+          (aref dev.gpu.nvgpu::*job-n* 0) 0)
+    (setq os.horizon.service::*nv-stage-njobs* 0
+          dev.gpu.nvgpu:*mx-njobs* 1
+          os.horizon.service::*nv-gpu-kick* 0
+          os.horizon.service::*nv-gpu-busy* 0
+          os.horizon.service::*nv-gpu-waiters* 1
+          *test-mx-held-calls* 0
+          *test-mx-held* 1
+          *test-held-clears-waiters* 0
+          *test-gpu-wake-calls* 0
+          *test-wake-clears-waiters* 1)
+    (os.horizon.service::services-drain)
+    (check "services-drain with stalled *mx-njobs* + waiter wakes waiters and escapes"
+           (list dev.gpu.nvgpu:*mx-njobs* os.horizon.service::*nv-gpu-waiters*
+                 *test-mx-held-calls* *test-gpu-wake-calls*)
+           '(1 0 1 1)))
+   (t nil))
+  (setq *test-mx-held* 0 *test-held-clears-waiters* 0 *test-wake-clears-waiters* 0)
+  (setf (aref sched::*unit-parked* w) saved-parked)
+  (setf (aref sched::*unit-host* w) saved-uh)
+  (setq sched:*sched-host* saved-host
+        sched::*sched-conc-deterministic* saved-det
+        sched::*sched-stop* saved-stop
+        os.horizon.service::*nv-stage-njobs* saved-stage
+        dev.gpu.nvgpu:*mx-njobs* saved-njobs
+        os.horizon.service::*nv-gpu-kick* saved-kick
+        os.horizon.service::*nv-gpu-busy* saved-busy
+        os.horizon.service::*nv-gpu-waiters* saved-waiters))

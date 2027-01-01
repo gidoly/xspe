@@ -28,4 +28,8 @@ ok: nv-gpu-work-pending-p is NIL when completely idle
 ok: nv-gpu-work-pending-p is T when direct-submitted *mx-njobs* > 0
 ok: nv-gpu-work-pending-p is T when *nv-gpu-kick* = 1
 ok: nvdrv-reset clears *nv-tex-forget-pending*
+
+---- nvdrv async: parked worker nv-gpu-wait-idle and services-drain
+ok: nv-gpu-wait-idle with unit-parked=1 drains *mx-njobs* inline
+ok: nv-gpu-wait-idle with unit-parked=1 escapes stalled *mx-njobs* cleanly
 [exit 0]

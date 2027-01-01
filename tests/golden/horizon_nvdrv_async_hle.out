@@ -14,6 +14,9 @@ ok: nv-gpu-async-worker-p is NIL when unit-host=0
 
 ---- nvdrv async: active :gpu-thread worker mode
 ok: nv-gpu-async-worker-p is T with :gpu-thread + host + conc + unit-host=1
+ok: nv-gpu-async-worker-p is NIL when unit-parked=1
+ok: nv-gpu-async-worker-p is NIL when sched-stop /= running
+ok: nv-gpu-async-worker-p is T again when running and unparked
 ok: ctrl SYNCPT_READ (#x14) skips wait-idle
 ok: ctrl SYNCPT_READ_MAX (#x1A) skips wait-idle
 ok: ctrl GET_CONFIG (#x1B) skips wait-idle
@@ -56,4 +59,10 @@ ok: nv-gpu-work-pending-p is NIL when completely idle
 ok: nv-gpu-work-pending-p is T when direct-submitted *mx-njobs* > 0
 ok: nv-gpu-work-pending-p is T when *nv-gpu-kick* = 1
 ok: nvdrv-reset clears *nv-tex-forget-pending*
+
+---- nvdrv async: parked worker nv-gpu-wait-idle and services-drain
+ok: nv-gpu-wait-idle with unit-parked=1 drains *mx-njobs* inline
+ok: nv-gpu-wait-idle with unit-parked=1 escapes stalled *mx-njobs* cleanly
+ok: services-drain with parked worker + waiter drains *mx-njobs* inline
+ok: services-drain with stalled *mx-njobs* + waiter wakes waiters and escapes
 [exit 0]
