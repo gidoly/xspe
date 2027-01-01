@@ -557,6 +557,21 @@ static void test_modes_and_bypass(void)
 	async_wmem_watch_stop(&w);
 	async_wmem_watch_stop(&w); /* idempotent double-stop */
 
+	/* Starting directly in DETERMINISTIC mode (as from CLI --deterministic) stays inline. */
+	wmem_watch_clear_all_bits();
+	wmem_watch_reset_all();
+	mock_reset_stats(&m);
+	started = async_wmem_watch_start(&w, mock_rearm_cb, NULL, &m, 4096u, UINT64_C(64) << 20,
+					 ASYNC_SUBMIT_MODE_DETERMINISTIC);
+	CHECK(started == 0, "DETERMINISTIC start must not spawn worker thread");
+	for (i = 0u; i < 4u; i++)
+		wmem_bit_set(wmem_was_armed_bits, i);
+	wmem_rearm_hint_set(0u);
+	async_wmem_watch_poke(&w);
+	CHECK(w.inline_sweeps == 1u && w.worker_sweeps == 0u && m.protect_calls == 1u && m.protect_pages == 4u,
+	      "DETERMINISTIC start poke must run inline with 0 worker sweeps");
+	async_wmem_watch_stop(&w);
+
 	mock_lock_destroy(&m);
 }
 

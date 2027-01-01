@@ -9241,9 +9241,6 @@ static int unix_wmem_rearm_cb(void *ctx, uint64_t pa, uint64_t bytes)
 static uint32_t unix_wmem_rearm_mode(void)
 {
 	int i;
-	const char *det = CTIL_N(setting)("DETERMINISTIC");
-	if (det && det[0] && det[0] != '0')
-		return ASYNC_SUBMIT_MODE_DETERMINISTIC;
 	if (CTIL_N(argv)) {
 		for (i = 1; i < CTIL_N(argc) && CTIL_N(argv)[i]; i++) {
 			if (strcmp(CTIL_N(argv)[i], "--") == 0)
