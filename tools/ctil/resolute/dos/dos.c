@@ -2174,7 +2174,12 @@ static struct {
 	uint32_t pending_cell; /* the exit to fill at the next lookup, CODE_FULL: none */
 	uint64_t pending_pc;
 	uint32_t pending_gen;
-} code_chain = {0, 0, 0, 0, CODE_FULL, 0, 0};
+	uint32_t probed;
+	uint32_t inst;
+	uint32_t unused2;
+	uint64_t stamps;
+	uint64_t ras;
+} code_chain = {0, 0, 0, 0, CODE_FULL, 0, 0, 0, 0, 0, 0, 0};
 #endif
 
 uint64_t CTIL_N(host_code_link_at)(uint32_t cell)
@@ -2232,6 +2237,9 @@ uint64_t CTIL_N(host_rec_pending_pc)(void) { return code_chain.pending_pc; }
 #endif
 #ifndef CTIL_HOST_BODY_HOST_REC_PENDING_GEN
 uint32_t CTIL_N(host_rec_pending_gen)(void) { return code_chain.pending_gen; }
+#endif
+#ifndef CTIL_HOST_BODY_HOST_CODE_CHAIN_RAS_SET
+void CTIL_N(host_code_chain_ras_set)(uint64_t p) { code_chain.ras = p; }
 #endif
 
 /* the block at ENTRY and the blocks its exits link to, within LEFT instructions -> those run */

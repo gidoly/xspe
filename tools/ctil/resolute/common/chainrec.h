@@ -13,7 +13,8 @@
 	_Static_assert(offsetof(T, total) == 0 && offsetof(T, left) == 4 && offsetof(T, last) == 8 &&                  \
 			       offsetof(T, native) == 16 && offsetof(T, pending_cell) == 20 &&                         \
 			       offsetof(T, pending_pc) == 24 && offsetof(T, pending_gen) == 32 &&                      \
-			       offsetof(T, probed) == 36 && offsetof(T, inst) == 40 && offsetof(T, stamps) == 48,      \
+			       offsetof(T, probed) == 36 && offsetof(T, inst) == 40 && offsetof(T, stamps) == 48 &&    \
+			       offsetof(T, ras) == 56,                                                                 \
 		       "the chain record is not where the recompiled blocks' code looks for it")
 
 #endif

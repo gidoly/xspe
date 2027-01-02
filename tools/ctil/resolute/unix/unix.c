@@ -7255,8 +7255,9 @@ typedef struct code_chain {
 	uint32_t inst;   /* a local table's run: its instance, whose cell of a block its exit takes (at 40) */
 	uint32_t unused2;
 	uint64_t stamps; /* &stamps[inst * 256]: the stamps of this instance's pages and images (at 48) */
+	uint64_t ras;    /* per-thread inline RAS/PIC state buffer pointer (at 56) */
 } code_chain_t;
-static __thread code_chain_t code_chain = {0, 0, 0, 0, CODE_FULL, 0, 0, 0, 0, 0, 0};
+static __thread code_chain_t code_chain = {0, 0, 0, 0, CODE_FULL, 0, 0, 0, 0, 0, 0, 0};
 #endif
 
 static void code_chain_zero_total(void)
@@ -7378,6 +7379,9 @@ uint64_t CTIL_N(host_rec_pending_pc)(void) { return code_chain.pending_pc; }
 #endif
 #ifndef CTIL_HOST_BODY_HOST_REC_PENDING_GEN
 uint32_t CTIL_N(host_rec_pending_gen)(void) { return code_chain.pending_gen; }
+#endif
+#ifndef CTIL_HOST_BODY_HOST_CODE_CHAIN_RAS_SET
+void CTIL_N(host_code_chain_ras_set)(uint64_t p) { code_chain.ras = p; }
 #endif
 
 static CTIL_COLD_FN void code_runner_register(void)

@@ -322,6 +322,7 @@ void CTIL_N(host_rec_pending_set)(uint32_t cell, uint64_t pc, uint32_t gen);
 uint32_t CTIL_N(host_rec_pending_cell)(void);
 uint64_t CTIL_N(host_rec_pending_pc)(void);
 uint32_t CTIL_N(host_rec_pending_gen)(void);
+void CTIL_N(host_code_chain_ras_set)(uint64_t p);
 uint32_t CTIL_N(host_code_last_cell)(void);
 void CTIL_N(host_code_chain_ctx)(uint32_t inst, const uint64_t *stamps);
 void CTIL_N(host_code_link_own)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t len, uint64_t epoch, uint32_t pages);
@@ -420,6 +421,27 @@ static inline uint64_t CTIL_N(host_rec_u32_at)(const uint32_t *p) { return (uint
 static inline uint64_t CTIL_N(host_rec_bytes_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
 static inline uint64_t CTIL_N(host_rec_ibtc_at)(const uint64_t *ibtc) { return (uint64_t)(uintptr_t)ibtc; }
 static inline uint64_t CTIL_N(host_rec_entry_tab_at)(const uint64_t *tab) { return (uint64_t)(uintptr_t)tab; }
+/* per-thread inline RAS/PIC state buffer (src/rec/emit.lisp): endian-safe u32/slot accessors */
+static inline uint64_t CTIL_N(host_rec_ras_at)(const uint64_t *buf) { return (uint64_t)(uintptr_t)buf; }
+static inline void CTIL_N(host_rec_ras_slot_set)(uint64_t *buf, uint32_t word_off, uint64_t entry, uint64_t pc, uint32_t len)
+{
+	uint8_t *p = (uint8_t *)&buf[word_off];
+	uint32_t zero = 0;
+	memcpy(p + 0, &entry, sizeof(entry));
+	memcpy(p + 8, &pc, sizeof(pc));
+	memcpy(p + 16, &len, sizeof(len));
+	memcpy(p + 20, &zero, sizeof(zero));
+}
+static inline void CTIL_N(host_rec_ras_u32_set)(uint64_t *buf, uint32_t byte_off, uint32_t v)
+{
+	memcpy((uint8_t *)buf + byte_off, &v, sizeof(v));
+}
+static inline uint32_t CTIL_N(host_rec_ras_u32_get)(const uint64_t *buf, uint32_t byte_off)
+{
+	uint32_t v = 0;
+	memcpy(&v, (const uint8_t *)buf + byte_off, sizeof(v));
+	return v;
+}
 /* the host addresses of a local code table, which a linked exit's fast-table probe reads (src/rec/lcode.lisp) */
 static inline uint64_t CTIL_N(host_lcode_fast_u32_at)(const uint32_t *a) { return (uint64_t)(uintptr_t)a; }
 static inline uint64_t CTIL_N(host_lcode_fast_u16_at)(const uint16_t *a) { return (uint64_t)(uintptr_t)a; }

@@ -783,6 +783,12 @@
   (setq *rec-br-kept* 1)
   nil)
 
+(defmacro ppc-ras-bz (r) `(progn (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra ,r :si 0)) (rec-ppc-bc +ppc-bo-true+ +ppc-bi-eq+ 0) *rec-pos*))
+(defmacro ppc-ras-bne (a b) `(progn (rec-ppc (ppcw cmp :bf 0 :l 1 :ra ,a :rb ,b)) (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0) *rec-pos*))
+(defmacro ppc-ras-addi (d s i) `(rec-ppc (ppcw addi :rt ,d :ra ,s :si ,i)))
+(defmacro ppc-ras-andi (d s m) `(rec-ppc (ppcw andi. :ra ,d :rs ,s :ui ,m)))
+(defmacro ppc-ras-z64 (b o) `(progn (rec-ppc (ppcw addi :rt +ppc-t5+ :ra 0 :si 0)) (rec-ppc-base-mem 8 0 +ppc-t5+ ,b ,o)))
+
 (defun rec-emit-link (n cost)
   "PPC64 linked block exit (2-way inline cache, direct post-prologue chain jump, optional table probe):
    r5 (+ppc-a2+) = updated chain->left, r6 (+ppc-t2+) = chain record, r7 (+ppc-t3+) = cell,
@@ -852,7 +858,11 @@
                 (rec-ppc-ctr-branch +ppc-ip0+ 0))
     :advance-way1 (rec-ppc (ppcw addi :rt +ppc-t3+ :ra +ppc-t3+ :si 32))
     :store-missed (rec-ppc (ppcw std :rs +ppc-t3+ :ra +ppc-t2+ :ds 2))
-    :probe (rec-emit-link-probe hit))
+    :probe (rec-emit-link-probe hit)
+    :ras (:chain +ppc-t2+ :cell +ppc-t3+ :pc +ppc-t4+ :entry +ppc-ip0+ :tmp +ppc-ip1+
+          :mem rec-ppc-base-mem :bz ppc-ras-bz :bne ppc-ras-bne
+          :add-imm ppc-ras-addi :and-imm ppc-ras-andi :add rec-emit-add64
+          :shl rec-emit-shl64-imm :shr rec-emit-shr64-imm :zero64 ppc-ras-z64))
   (setq *rec-pc-preloaded* 0)
   nil)
 

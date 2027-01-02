@@ -329,6 +329,43 @@
 (defhost host-rec-pending-gen () u32
   *ref-pending-gen*)
 
+(defconstant +rec-ras-size+ 16 "entries in the per-thread inline Return Address Stack ring (power of 2)")
+(defconstant +rec-ras-mask+ (- +rec-ras-size+ 1) "index mask for +REC-RAS-SIZE+")
+(defconstant +rec-ras-cache-size+ 32 "entries in the per-thread direct-mapped RAS target cache (power of 2)")
+(defconstant +rec-ras-cache-mask+ (- +rec-ras-cache-size+ 1) "index mask for +REC-RAS-CACHE-SIZE+")
+(defconstant +rec-ras-slot-words+ 4 "u64 words per 32-byte code_link-layout RAS/PIC slot")
+(defconstant +rec-ras-hdr-words+ 8 "u64 header words in *REC-RAS-BUF* (64-byte aligned)")
+(defconstant +rec-ras-ring-word+ +rec-ras-hdr-words+ "word offset of the RAS return-PC ring in *REC-RAS-BUF*")
+(defconstant +rec-ras-cache-word+ (+ +rec-ras-ring-word+ +rec-ras-size+) "word offset of the RAS target cache")
+(defconstant +rec-ras-pic-word+ (+ +rec-ras-cache-word+ (* +rec-ras-cache-size+ +rec-ras-slot-words+))
+  "word offset of the 1-entry indirect-branch PIC slot in *REC-RAS-BUF*")
+(defconstant +rec-ras-buf-words+ (+ +rec-ras-pic-word+ +rec-ras-slot-words+) "total u64 words in *REC-RAS-BUF*")
+
+(defhost host-code-chain-ras-set ((p u64)) nil
+  (declare (ignore p))
+  nil)
+(defhost host-rec-ras-at ((buf (simple-array u64 (#.+rec-ras-buf-words+)))) u64
+  (declare (ignore buf))
+  0)
+(defhost host-rec-ras-slot-set ((buf (simple-array u64 (#.+rec-ras-buf-words+)))
+                                (word-off u32) (entry u64) (pc u64) (len u32)) nil
+  (setf (aref buf word-off) entry
+        (aref buf (+ word-off 1)) pc
+        (aref buf (+ word-off 2)) (the u64 len)
+        (aref buf (+ word-off 3)) 0)
+  nil)
+(defhost host-rec-ras-u32-set ((buf (simple-array u64 (#.+rec-ras-buf-words+))) (byte-off u32) (v u32)) nil
+  (let* ((w (ash byte-off -3)) (sh (* (logand byte-off 7) 8))
+         (cur (aref buf w)))
+    (declare (type u32 w sh) (type u64 cur))
+    (setf (aref buf w) (logior (logand cur (lognot (ash #xFFFFFFFF sh)))
+                               (ash (the u64 v) sh))))
+  nil)
+(defhost host-rec-ras-u32-get ((buf (simple-array u64 (#.+rec-ras-buf-words+))) (byte-off u32)) u32
+  (let ((w (ash byte-off -3)) (sh (* (logand byte-off 7) 8)))
+    (declare (type u32 w sh))
+    (ldb (byte 32 sh) (aref buf w))))
+
 (defhost host-code-link-at ((cell u32)) u64
   (declare (ignore cell))
   0)

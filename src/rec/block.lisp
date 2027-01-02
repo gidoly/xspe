@@ -1597,6 +1597,7 @@
         *rec-prelink-qn* 0 *rec-modes-n* 1)
   (rec-cfg-reset)
   (rec-fm-reset)
+  (rec-ras-invalidate)
   (rec-heat (rec-heat-reset))
   (rec-region-reset)
   (setq *rec-region-resets* (host-code-resets))
@@ -1619,6 +1620,7 @@
   (let ((slot (rec-slot key)))
     (declare (type u32 slot))
     (when (= (aref *rec-tag* slot) (wrap 64 (1+ key)))
+      (rec-ras-invalidate)
       (rec-dep-clear-slot slot)
       (setf (aref *rec-tag* slot) 1
             (aref *rec-ibtc* (rec-ibtc-slot key)) 0)
@@ -1629,6 +1631,25 @@
               (setf (aref *rec-dropped-q* *rec-dropped-qn*) slot)
               (setq *rec-dropped-qn* (+ *rec-dropped-qn* 1)))
             (setq *rec-dropped-overflow* 1)))))
+  nil)
+
+(defun rec-ras-prepare (pc slot mode-p)
+  "sync this thread's TLS RAS/PIC epoch, arm chain->ras for bare-PC unmode-keyed runs, and seed target cache/PIC"
+  (declare (type u64 pc) (type u32 slot) (type u8 mode-p))
+  (rec-ras-sync-epoch)
+  (if (and (= *rec-ras-enabled* 1) (= mode-p 0) (= *rec-blk-key-hi* 0)
+           (rec-link-pc-only-p) (not (rec-link-ctx-p)))
+      (progn
+        (host-code-chain-ras-set (host-rec-ras-at *rec-ras-buf*))
+        (when (and (= (aref *rec-hook* slot) 0) (> (aref *rec-len* slot) 0))
+          (let* ((entry (wrap 64 (+ (host-code-base) (aref *rec-entry* slot))))
+                 (len (aref *rec-len* slot))
+                 (idx (logand (ash pc (- (rec-slot-shift))) +rec-ras-cache-mask+))
+                 (cword (+ +rec-ras-cache-word+ (* idx +rec-ras-slot-words+))))
+            (declare (type u64 entry) (type u32 len idx cword))
+            (host-rec-ras-slot-set *rec-ras-buf* cword entry pc len)
+            (host-rec-ras-slot-set *rec-ras-buf* +rec-ras-pic-word+ entry pc len))))
+      (host-code-chain-ras-set 0))
   nil)
 
 (defun rec-home (key)
@@ -3305,6 +3326,7 @@
             (host-rec-unlock))
           (rec-link-fill cell slot pc need))))
   (setq *rec-pend-cell* +code-full+)
+  (rec-ras-prepare pc slot (if (= key pc) 0 1))
   nil)
 
 (defun rec-link-forget ()

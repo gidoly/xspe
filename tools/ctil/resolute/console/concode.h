@@ -169,6 +169,7 @@ static CTIL_THREAD_OWN struct {
 	uint64_t pending_pc;
 	uint32_t pending_gen, probed, inst, unused;
 	uint64_t stamps;
+	uint64_t ras;
 } chain = { .pending_cell = CODE_FULL };
 CTIL_CHAIN_LAYOUT(__typeof__(chain));
 
@@ -314,6 +315,7 @@ void CTIL_N(host_rec_pending_set)(uint32_t cell, uint64_t pc, uint32_t gen)
 uint32_t CTIL_N(host_rec_pending_cell)(void) { return chain.pending_cell; }
 uint64_t CTIL_N(host_rec_pending_pc)(void) { return chain.pending_pc; }
 uint32_t CTIL_N(host_rec_pending_gen)(void) { return chain.pending_gen; }
+void CTIL_N(host_code_chain_ras_set)(uint64_t p) { chain.ras = p; }
 
 /* ---- translation lock and per-thread run counters ---- */
 

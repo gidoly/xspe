@@ -1363,6 +1363,13 @@
                 (if (rec-fp-chain-own-p) 7 0)))
     :i386 (0)))
 
+(defmacro rec-x86-ras-mem (sz ld r b o) `(rec-x86-at (rec-x86-mem-form ,ld (* 8 ,sz)) ,r ,b ,o 0))
+(defmacro rec-x86-ras-bz (r) `(progn (rec-x86 (rec-form test.r/m64.r64) ,r ,r 0 0) (rec-x86 (rec-form je.rel32) 0 0 0 0) *rec-pos*))
+(defmacro rec-x86-ras-bne (a b) `(progn (rec-x86 (rec-form cmp.r/m64.r64) ,a ,b 0 0) (rec-x86 (rec-form jne.rel32) 0 0 0 0) *rec-pos*))
+(defmacro rec-x86-ras-addi (d s i) `(progn (unless (= ,d ,s) (rec-mov ,d ,s)) (rec-x86 (rec-form add.r/m64.imm32) 0 ,d 0 ,i)))
+(defmacro rec-x86-ras-andi (d s m) `(progn (unless (= ,d ,s) (rec-mov ,d ,s)) (rec-x86 (rec-form and.r/m64.imm32) 0 ,d 0 ,m)))
+(defmacro rec-x86-ras-z64 (b o) `(rec-x86-at (rec-form mov.r/m64.imm32) 0 ,b ,o 0))
+
 (defun rec-emit-link (n cost)
   "a linked block's normal end, its pc stored: N added to the chain's total and COST (N, or the
    share of a budget the guest counts in another unit: rec-chain-cost) taken from what is left;
@@ -1435,7 +1442,11 @@
                     (rec-x86 (rec-glue :jump-reg) 0 +x86-ret0+ 0 0))
         :advance-way1 (rec-x86 (rec-form add.r/m64.imm8) 0 +x86-v2+ 0 32)
         :store-missed (rec-x86-at (rec-glue :store 64) +x86-v2+ +x86-v1+ 8 0)
-        :probe (rec-emit-link-probe hit)))
+        :probe (rec-emit-link-probe hit)
+        :ras (:chain +x86-v1+ :cell +x86-v2+ :pc +x86-a1+ :entry +x86-ret0+ :tmp +x86-v3+
+              :mem rec-x86-ras-mem :bz rec-x86-ras-bz :bne rec-x86-ras-bne
+              :add-imm rec-x86-ras-addi :and-imm rec-x86-ras-andi :add rec-emit-add64
+              :shl rec-emit-shl64-imm :shr rec-emit-shr64-imm :zero64 rec-x86-ras-z64)))
     ;; IA-32: the same with ECX the chain record and EDX the cell, EAX the value compared; a 64-bit
     ;; field's address in its low word (tools/ctil/resolute/dos). The next block's entry finds the
     ;; caller's three arguments where its own call left them: the pops, then JMP. No local table

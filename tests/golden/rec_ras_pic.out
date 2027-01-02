@@ -1,0 +1,6 @@
+ras-hit: x4=400 pushes>=400=1 hits>=400=1 fewer-exits=1 ok
+ras-pic-miss: ok
+ras-recursion: sum=300 hits>=15=1 wrap-misses>=8=1 ok
+ras-inval: first=400 second=1200 zeroed=1 ok
+ras-budget: ok
+ras-safety: ok

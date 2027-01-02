@@ -3116,6 +3116,7 @@
                       ,@(when (cdr hooked) '((= (aref *rec-hook* slot) 0))))
              (host-code-link cell (aref *rec-entry* slot) ,(if mode '(rec-key-pc pc) 'pc) (aref *rec-len* slot))))
          (host-rec-pending-set +code-full+ 0 0)
+         (rec-ras-prepare pc slot ,(if mode 1 0))
          nil)
 
        (defun rec-chain-room (stop max len)

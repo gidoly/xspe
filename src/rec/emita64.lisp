@@ -708,6 +708,12 @@
      (rec-a64 (a64w ldr-64-reg :rt +a64-t4+ :rn +a64-t3+ :rm +a64-t4+ :option 3 :s 1))
      (a64-branch-if :ltu 64 +a64-t2+ +a64-t4+)))
 
+(defmacro a64-ras-bz (r) `(progn (rec-a64 (a64w cbz-64 :rt ,r :imm19 0)) *rec-pos*))
+(defmacro a64-ras-bne (a b) `(a64-branch-if :eq 64 ,a ,b t))
+(defmacro a64-ras-addi (d s i) `(rec-a64 (a64-add-word 64 ,d ,s ,i)))
+(defmacro a64-ras-andi (d s m) `(rec-a64 (a64w ubfm-64 :rd ,d :rn ,s :n 1 :immr 0 :imms (1- (integer-length ,m)))))
+(defmacro a64-ras-z64 (b o) `(rec-a64-base-mem 8 0 +a64-zr+ ,b ,o))
+
 (defun rec-emit-link (n cost)
   "a linked block's normal end, its pc stored: N added to the chain's total and COST taken from what is left;
    then straight on to the target block's post-prologue chain entry when its cell matches and fits in what is
@@ -757,7 +763,11 @@
                 (rec-a64 (a64w br :rn +a64-t1+)))
     :advance-way1 (rec-a64 (a64-add-word 64 +a64-t0+ +a64-t0+ 32))
     :store-missed (rec-a64 (a64w str-64-uimm :rt +a64-t0+ :rn +a64-t6+ :imm12 1))
-    :probe (rec-emit-link-probe hit))
+    :probe (rec-emit-link-probe hit)
+    :ras (:chain +a64-t6+ :cell +a64-t0+ :pc +a64-t5+ :entry +a64-t1+ :tmp +a64-t2+
+          :mem rec-a64-base-mem :bz a64-ras-bz :bne a64-ras-bne
+          :add-imm a64-ras-addi :and-imm a64-ras-andi :add rec-emit-add64
+          :shl rec-emit-shl64-imm :shr rec-emit-shr64-imm :zero64 a64-ras-z64))
   nil)
 
 ;; The table probe (hosts.lisp; x86-64's in emitx86.lisp): a linked exit whose cells name other blocks looks the

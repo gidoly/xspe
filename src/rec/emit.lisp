@@ -111,6 +111,8 @@
             *rec-link-known* *rec-link-probe* *rec-probe-room* *rec-probe-stub* *rec-lcode-probe-stub*
             *rec-exit-varies* *rec-cell-per-inst* *rec-step-pos*
             *rec-exit-ntargets* *rec-exit-target0* *rec-exit-target1*
+            *rec-exit-kind* *rec-exit-ret-pc* *rec-delay-exit-kind* *rec-delay-exit-ret-pc*
+            *rec-ras-buf*
             *rec-fused-mode* *rec-fused-jcc* *rec-fused-inv* *rec-fused-cond-reg*
             *rec-fused-taken* *rec-fused-fall* *rec-fused-branches* *rec-fused-flag-elided*
             *rec-native-before* *rec-prefix-exit* *rec-prefix-n*
@@ -967,6 +969,117 @@
 (defparameter *rec-exit-target0* 0 "first statically known exit target PC")
 (defparameter *rec-exit-target1* 0 "second statically known exit target PC")
 
+;;; ---- DEFINSN-driven inline Return Address Stack (RAS) & 1-entry indirect-branch PIC -------------
+(defconstant +rec-exit-call+ 1 "exit bit: DEFINSN/DEFABI call (pushes return PC onto RAS)")
+(defconstant +rec-exit-return+ 2 "exit bit: DEFINSN/DEFABI return (probes RAS before dispatcher)")
+(defconstant +rec-exit-indirect+ 4 "exit bit: DEFINSN/DEFABI indirect branch (probes 1-entry PIC)")
+(defconstant +rec-ras-chain-off+ 56 "byte offset of host-code-chain.ras pointer")
+(defconstant +rec-ras-top-off+ 0 "byte offset of u32 ring top in *REC-RAS-BUF*")
+(defconstant +rec-ras-epoch-off+ 4 "byte offset of u32 synced epoch in *REC-RAS-BUF*")
+(defconstant +rec-ras-pushes-word+ 1 "u64 word index of inline RAS push counter")
+(defconstant +rec-ras-hits-word+ 2 "u64 word index of inline RAS hit counter")
+(defconstant +rec-ras-misses-word+ 3 "u64 word index of inline RAS miss counter")
+(defconstant +rec-pic-hits-word+ 4 "u64 word index of inline PIC hit counter")
+(defconstant +rec-pic-misses-word+ 5 "u64 word index of inline PIC miss counter")
+(defconstant +rec-ras-ring-off+ (* 8 +rec-ras-ring-word+) "byte offset of RAS return-PC ring")
+(defconstant +rec-ras-cache-off+ (* 8 +rec-ras-cache-word+) "byte offset of 32-entry RAS target cache")
+(defconstant +rec-ras-pic-off+ (* 8 +rec-ras-pic-word+) "byte offset of 1-entry indirect-branch PIC slot")
+
+(declaim (type u8 *rec-exit-kind* *rec-delay-exit-kind* *rec-ras-enabled*)
+         (type u32 *rec-ras-epoch*)
+         (type u64 *rec-exit-ret-pc* *rec-delay-exit-ret-pc*)
+         (type (simple-array u64 (#.+rec-ras-buf-words+)) *rec-ras-buf*))
+(defparameter *rec-exit-kind* 0 "DEFINSN/DEFABI exit classification bitmask for the current instruction")
+(defparameter *rec-exit-ret-pc* 0 "DEFINSN-derived return guest PC for a :call exit")
+(defparameter *rec-delay-exit-kind* 0 "pending delay-slot exit classification (NNPC write)")
+(defparameter *rec-delay-exit-ret-pc* 0 "pending delay-slot return guest PC (NNPC :call write)")
+(defparameter *rec-ras-enabled* 1 "1: enable inline RAS/PIC chaining on call/return/indirect exits")
+(defparameter *rec-ras-epoch* 1 "global code-cache epoch; incremented on every flush/reset/drop")
+(defparameter *rec-ras-buf* (make-array +rec-ras-buf-words+ :element-type '(unsigned-byte 64) :initial-element 0)
+  "per-thread TLS inline RAS ring, 32-entry target cache, 1-entry PIC, and counters (pointed to by chain->ras)")
+
+(defun rec-ras-pushes () (aref *rec-ras-buf* +rec-ras-pushes-word+))
+(defun rec-ras-hits () (aref *rec-ras-buf* +rec-ras-hits-word+))
+(defun rec-ras-misses () (aref *rec-ras-buf* +rec-ras-misses-word+))
+(defun rec-pic-hits () (aref *rec-ras-buf* +rec-pic-hits-word+))
+(defun rec-pic-misses () (aref *rec-ras-buf* +rec-pic-misses-word+))
+
+(defun rec-note-exit-call (ret-pc)
+  "record a DEFINSN/DEFABI :call exit returning to guest PC RET-PC"
+  (declare (type u64 ret-pc))
+  (setq *rec-exit-kind* (logior *rec-exit-kind* +rec-exit-call+)
+        *rec-exit-ret-pc* (logand (if (= *rec-pc-bytes* 8) ret-pc (wrap 32 ret-pc)) *rec-pc-mask*))
+  nil)
+
+(defun rec-note-exit-kind (kind)
+  "record DEFINSN/DEFABI exit classification bit(s) KIND (+REC-EXIT-RETURN+ / +REC-EXIT-INDIRECT+)"
+  (declare (type u8 kind))
+  (setq *rec-exit-kind* (logior *rec-exit-kind* kind))
+  nil)
+
+(defun rec-note-delay-exit-call (ret-pc)
+  "record a delay-slot (NNPC) DEFINSN/DEFABI :call exit returning to RET-PC"
+  (declare (type u64 ret-pc))
+  (let ((masked (logand (if (= *rec-pc-bytes* 8) ret-pc (wrap 32 ret-pc)) *rec-pc-mask*)))
+    (declare (type u64 masked))
+    (setq *rec-exit-kind* (logior *rec-exit-kind* +rec-exit-call+)
+          *rec-exit-ret-pc* masked
+          *rec-delay-exit-kind* (logior *rec-delay-exit-kind* +rec-exit-call+)
+          *rec-delay-exit-ret-pc* masked))
+  nil)
+
+(defun rec-note-delay-exit-kind (kind)
+  "record a delay-slot (NNPC) DEFINSN/DEFABI exit classification bit(s) KIND"
+  (declare (type u8 kind))
+  (setq *rec-exit-kind* (logior *rec-exit-kind* kind)
+        *rec-delay-exit-kind* (logior *rec-delay-exit-kind* kind))
+  nil)
+
+(defun rec-ras-eligible-p ()
+  "true when the current block exit may emit inline RAS/PIC chaining (bare-PC, non-AOT, non-mode-keyed)"
+  (and (= *rec-ras-enabled* 1) (= *rec-aot* 0) (= *rec-cell-per-inst* 0)
+       (= *rec-blk-key-hi* 0) (= *rec-link-ctx-off* -1)
+       (rec-link-pc-only-p) (rec-self-loop-guest-ok-p)))
+
+(defun rec-ras-clear-local ()
+  "zero this thread's TLS RAS ring, target cache, and 1-entry indirect PIC"
+  (host-rec-ras-u32-set *rec-ras-buf* +rec-ras-top-off+ 0)
+  (let ((i +rec-ras-ring-word+))
+    (declare (type u32 i))
+    (loop while (< i +rec-ras-buf-words+) do
+      (setf (aref *rec-ras-buf* i) 0)
+      (setq i (+ i 1))))
+  nil)
+
+(defun rec-ras-sync-epoch ()
+  "ensure this thread's TLS RAS/PIC tables match the current global code-cache epoch"
+  (let ((ep *rec-ras-epoch*))
+    (declare (type u32 ep))
+    (unless (= (host-rec-ras-u32-get *rec-ras-buf* +rec-ras-epoch-off+) ep)
+      (rec-ras-clear-local)
+      (host-rec-ras-u32-set *rec-ras-buf* +rec-ras-epoch-off+ ep)))
+  nil)
+
+(defun rec-ras-invalidate ()
+  "invalidate all RAS/PIC entries on code-cache flush, reset, or block drop so stale host pointers are never jumped to"
+  (let ((next (wrap 32 (+ *rec-ras-epoch* 1))))
+    (declare (type u32 next))
+    (when (= next 0) (setq next 1))
+    (setq *rec-ras-epoch* next))
+  (rec-ras-clear-local)
+  (host-rec-ras-u32-set *rec-ras-buf* +rec-ras-epoch-off+ *rec-ras-epoch*)
+  nil)
+
+(defun rec-ras-all-zero-p ()
+  "true when every RAS cache entry and PIC entry pointer in this thread's TLS buffer is 0"
+  (let ((ok t))
+    (dotimes (i +rec-ras-cache-size+)
+      (when (/= (aref *rec-ras-buf* (+ +rec-ras-cache-word+ (* i +rec-ras-slot-words+))) 0)
+        (setq ok nil)))
+    (when (/= (aref *rec-ras-buf* +rec-ras-pic-word+) 0)
+      (setq ok nil))
+    ok))
+
 (declaim (type u8 *rec-fused-mode* *rec-fused-cond-reg*)
          (type u32 *rec-fused-jcc* *rec-fused-inv*)
          (type u64 *rec-fused-taken* *rec-fused-fall* *rec-fused-branches* *rec-fused-flag-elided*))
@@ -1415,7 +1528,9 @@
   (setq *rec-ntemp* 0 *rec-nvtemp* 0 *rec-tfree* (logand (- (ash 1 +rec-nscratch+) 1) (lognot *rec-reserved*)
                                           (lognot *rec-alias-scratch*))
         *rec-pinned* 0 *rec-vpinned* 0 *rec-call-result* +no-reg+ *rec-pc-preloaded* 0
-        *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
+        *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
+        *rec-exit-kind* *rec-delay-exit-kind* *rec-exit-ret-pc* *rec-delay-exit-ret-pc*
+        *rec-delay-exit-kind* 0 *rec-delay-exit-ret-pc* 0)
   nil)
 
 (declaim (notinline rec-fm-begin rec-fm-quiet))
@@ -2613,6 +2728,7 @@
         *rec-scold-n* 0 *rec-tcold-n* 0 *rec-fp-cur-word* *rec-fp-chain-word* *rec-pc-preloaded* 0
         *rec-br-capture* #xFFFFFFFF *rec-br-kept* 0 *rec-cell-imm* 0
         *rec-exit-probes* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
+        *rec-exit-kind* 0 *rec-exit-ret-pc* 0 *rec-delay-exit-kind* 0 *rec-delay-exit-ret-pc* 0
         *rec-fused-mode* 0 *rec-fused-jcc* 0 *rec-fused-inv* 0 *rec-fused-cond-reg* +no-reg+
         *rec-fused-taken* 0 *rec-fused-fall* 0
         *rec-blk-known* 0 *rec-blk-dual-direct* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0
@@ -2650,103 +2766,180 @@
 (defmacro emit-rec-two-way-link (&key begin zero-ret load-cell guard-byte step-inst load-pc
                                       load-entry-zero test-key epoch-prep epoch-page
                                       test-short emit-hit advance-way1 store-missed probe
-                                      direct-cmp direct-jmp)
-  "host-neutral 2-way inline block-chaining exit (shared by emitx86 x86-64, emita64, and emitrv64):
-   credits N/COST/*rec-native-before*, checks guard byte and guest link guard, optionally preloads guest
-   PC once (LOAD-PC) when *rec-link-known* = 0, probes Way 0 (and Way 1 when *rec-link-ways* = 2 and
-   *rec-link-known* = 0), jumps straight to hit on match, or records the missed cell and returns 0 on miss.
-   When DIRECT-CMP and DIRECT-JMP are provided and the exit is a single known-PC exit without chain guards
-   or per-instance cells, emits the direct-jmp fast path (budget check + patchable direct branch to the
-   target block's chain entry, with an inline miss stub that records the cell).
-   PROBE (a host's form of HIT, the hit's position, or nil: none): where the last way names another block
-   and the exit's next pc is dynamic (neither known-PC nor a 2-target conditional branch with 2 ways) in a
-   guest that probes (*rec-link-probe*), looks up the pc in block.lisp's table and chains on hit."
-  (flet ((probe-way (none other stale0 stale1 short check-known-p)
-           `((setq ,none ,load-entry-zero)
-             ,@(if check-known-p
-                   `((unless (= *rec-link-known* 1)
-                       (setq ,other ,test-key)))
-                   `((setq ,other ,test-key)))
-             (when (= *rec-cell-per-inst* 1)
-               ,epoch-prep
-               (setq ,stale0 (,epoch-page 20))
-               (setq ,stale1 (,epoch-page 21)))
-             (setq ,short ,test-short))))
-    `(progn
-       ,begin
-       (when (= *rec-cell-now* +code-full+)
-         ,zero-ret
-         (rec-emit-jmp *rec-exit*)
-         (return-from rec-emit-link nil))
-       ,@(when (and direct-cmp direct-jmp)
-           `((when (and (= *rec-link-known* 1) (= *rec-blk-known* 1) (= *rec-cell-per-inst* 0)
-                        (< *rec-chain-guard* 0) (rec-link-pc-only-p) (rec-link-budget-imm8-p))
-               (setq *rec-guard-own* (rec-emit-link-guard))
-         (unless (= *rec-guard-own* 0) (setq *rec-blk-guard* 1))
-               (let ((short0 ,direct-cmp) (jmp-end 0))
-                 (declare (type u32 short0 jmp-end))
-                 (setq jmp-end ,direct-jmp)
-                 (setq *rec-blk-direct-miss* *rec-pos*)
-                 (rec-patch-rel32 short0)
-                 (rec-patch-rel32 jmp-end)
-                 (unless (= *rec-guard-own* 0) (rec-patch-rel32 *rec-guard-own*))
-                 (rec-cell-address ,load-cell)
-                 (setq *rec-cell-imm* *rec-pos*)
-                 ,store-missed
-                 ,zero-ret
-                 (rec-emit-jmp *rec-exit*)
-                 (return-from rec-emit-link nil)))))
-       (rec-cell-address ,load-cell)
-       (setq *rec-cell-imm* *rec-pos*)
-       (let ((guard 0) (none0 0) (other0 0) (stale0 0) (stale1 0) (short0 0) (hit 0)
-             (none1 0) (other1 0) (stale10 0) (stale11 0) (short1 0))
-         (declare (type u32 guard none0 other0 stale0 stale1 short0 hit none1 other1 stale10 stale11 short1))
-         (when (>= *rec-chain-guard* 0)
-           (setq *rec-guard-jump* ,guard-byte
-                 guard *rec-guard-jump*))
-         (when (= *rec-cell-per-inst* 1)
-           ,step-inst)
-         (setq *rec-guard-own* (rec-emit-link-guard))
-         (unless (= *rec-guard-own* 0) (setq *rec-blk-guard* 1))
-         ,@(when load-pc
-             `((unless (= *rec-link-known* 1)
-                 ,load-pc)))
-         ;; Way 0: at [cell + 0]
-         ,@(probe-way 'none0 'other0 'stale0 'stale1 'short0 t)
-         ;; hit: jump directly to target block's post-prologue chain entry
-         (setq hit *rec-pos*)
-         ,emit-hit
-         ;; Way 1 (in the same 64-byte cache line, at [cell + 32]): checked when Way 0 held another pc
-         (when (and (= *rec-link-ways* 2) (= *rec-link-known* 0))
-           (rec-patch-rel32 other0)
-           ,advance-way1
-           ,@(probe-way 'none1 'other1 'stale10 'stale11 'short1 nil)
-           (rec-emit-jmp hit))
-         ;; the table probe: from the last way's other block, only for truly dynamic exits
-         ,@(when probe
-             `((when (and (= *rec-link-probe* 1) (= *rec-exit-varies* 1) (= *rec-link-known* 0)
-                          (not (and (> *rec-exit-ntargets* 0) (<= *rec-exit-ntargets* *rec-link-ways*))))
-                 (rec-patch-rel32 (if (= *rec-link-ways* 2) other1 other0))
-                 (setq other1 0 other0 (if (= *rec-link-ways* 2) other0 0))
-                 (setq *rec-exit-probes* 1)
-                 ,probe)))
-         (rec-patch-rel32 none0)
-         (unless (= *rec-guard-own* 0) (rec-patch-rel32 *rec-guard-own*))
-         (unless (= stale0 0) (rec-patch-rel32 stale0))
-         (unless (= stale1 0) (rec-patch-rel32 stale1))
-         (rec-patch-rel32 short0)
-         (cond ((= *rec-link-known* 1) nil)
-               ((= *rec-link-ways* 2)
-                (rec-patch-rel32 none1)
-                (unless (= other1 0) (rec-patch-rel32 other1))
-                (unless (= stale10 0) (rec-patch-rel32 stale10))
-                (unless (= stale11 0) (rec-patch-rel32 stale11))
-                (rec-patch-rel32 short1))
-               (t (unless (= other0 0) (rec-patch-rel32 other0))))
-         ,store-missed
-         (unless (= guard 0) (rec-patch-rel32 guard))
-         ,zero-ret
-         (rec-emit-jmp *rec-exit*)))))
+                                      direct-cmp direct-jmp ras)
+  "host-neutral 2-way inline block-chaining exit with optional single-target direct-jmp fast path,
+   per-thread inline RAS/PIC (loaded from [chain + 56], zero C calls, zero ASLR pointers), and table probe."
+  (let* ((r-chain (getf ras :chain))
+         (r-cell  (getf ras :cell))
+         (r-pc    (getf ras :pc))
+         (r-entry (getf ras :entry))
+         (r-tmp   (getf ras :tmp))
+         (r-mem   (getf ras :mem))
+         (r-bz    (getf ras :bz))
+         (r-bne   (getf ras :bne))
+         (r-addi  (getf ras :add-imm))
+         (r-andi  (getf ras :and-imm))
+         (r-add   (getf ras :add))
+         (r-shl   (getf ras :shl))
+         (r-shr   (getf ras :shr))
+         (r-z64   (getf ras :zero64)))
+    (flet ((probe-way (none other stale0 stale1 short check-known-p)
+             `((setq ,none ,load-entry-zero)
+               ,@(if check-known-p
+                     `((unless (= *rec-link-known* 1)
+                         (setq ,other ,test-key)))
+                     `((setq ,other ,test-key)))
+               (when (= *rec-cell-per-inst* 1)
+                 ,epoch-prep
+                 (setq ,stale0 (,epoch-page 20))
+                 (setq ,stale1 (,epoch-page 21)))
+               (setq ,short ,test-short)))
+           (emit-ras-inc (word-idx)
+             `((,r-mem 8 1 ,r-cell ,r-chain +rec-ras-chain-off+)
+               (,r-mem 8 1 ,r-tmp ,r-cell (* 8 ,word-idx))
+               (,r-addi ,r-tmp ,r-tmp 1)
+               (,r-mem 8 0 ,r-tmp ,r-cell (* 8 ,word-idx)))))
+      `(progn
+         ,begin
+         (when (= *rec-cell-now* +code-full+)
+           ,zero-ret
+           (rec-emit-jmp *rec-exit*)
+           (return-from rec-emit-link nil))
+         ;; Inline per-thread RAS push on :call exits (zero C calls, zero ASLR pointers; runs even on direct-jmp).
+         ,@(when ras
+             `((when (and (rec-ras-eligible-p)
+                          (/= (logand *rec-exit-kind* +rec-exit-call+) 0))
+                 (,r-mem 8 1 ,r-cell ,r-chain +rec-ras-chain-off+)
+                 (let ((skip (,r-bz ,r-cell)))
+                   (declare (type u32 skip))
+                   (,r-mem 4 1 ,r-entry ,r-cell +rec-ras-top-off+)
+                   (,r-addi ,r-entry ,r-entry 1)
+                   (,r-andi ,r-entry ,r-entry +rec-ras-mask+)
+                   (,r-mem 4 0 ,r-entry ,r-cell +rec-ras-top-off+)
+                   (,r-shl ,r-entry ,r-entry 3)
+                   (,r-add ,r-entry ,r-cell ,r-entry)
+                   (rec-mov-imm ,r-tmp *rec-exit-ret-pc*)
+                   (,r-mem 8 0 ,r-tmp ,r-entry +rec-ras-ring-off+)
+                   (,r-mem 8 1 ,r-tmp ,r-cell (* 8 +rec-ras-pushes-word+))
+                   (,r-addi ,r-tmp ,r-tmp 1)
+                   (,r-mem 8 0 ,r-tmp ,r-cell (* 8 +rec-ras-pushes-word+))
+                   (rec-patch-rel32 skip)))))
+         ,@(when (and direct-cmp direct-jmp)
+             `((when (and (= *rec-link-known* 1) (= *rec-blk-known* 1) (= *rec-cell-per-inst* 0)
+                          (< *rec-chain-guard* 0) (rec-link-pc-only-p) (rec-link-budget-imm8-p))
+                 (setq *rec-guard-own* (rec-emit-link-guard))
+                 (unless (= *rec-guard-own* 0) (setq *rec-blk-guard* 1))
+                 (let ((short0 ,direct-cmp) (jmp-end 0))
+                   (declare (type u32 short0 jmp-end))
+                   (setq jmp-end ,direct-jmp)
+                   (setq *rec-blk-direct-miss* *rec-pos*)
+                   (rec-patch-rel32 short0)
+                   (rec-patch-rel32 jmp-end)
+                   (unless (= *rec-guard-own* 0) (rec-patch-rel32 *rec-guard-own*))
+                   (rec-cell-address ,load-cell)
+                   (setq *rec-cell-imm* *rec-pos*)
+                   ,store-missed
+                   ,zero-ret
+                   (rec-emit-jmp *rec-exit*)
+                   (return-from rec-emit-link nil)))))
+         (let ((guard 0) (none0 0) (other0 0) (stale0 0) (stale1 0) (short0 0) (hit 0)
+               (none1 0) (other1 0) (stale10 0) (stale11 0) (short1 0) (ras-short 0)
+               (ras-mode (cond
+                           ((not (and (= *rec-link-known* 0) (rec-ras-eligible-p))) 0)
+                           ((/= (logand *rec-exit-kind* +rec-exit-return+) 0) 1)
+                           ((/= (logand *rec-exit-kind* +rec-exit-indirect+) 0) 2)
+                           (t 0))))
+           (declare (type u32 guard none0 other0 stale0 stale1 short0 hit none1 other1 stale10 stale11 short1 ras-short)
+                    (type u8 ras-mode) (ignorable ras-mode ras-short))
+           (when (>= *rec-chain-guard* 0)
+             (setq *rec-guard-jump* ,guard-byte
+                   guard *rec-guard-jump*))
+           ;; Inline per-thread RAS pop+cache (:return, mode 1) or 1-entry PIC (:indirect, mode 2).
+           ,@(when ras
+               `((when (/= ras-mode 0)
+                   ,@(when load-pc (list load-pc))
+                   (,r-mem 8 1 ,r-cell ,r-chain +rec-ras-chain-off+)
+                   (let ((ras-off (,r-bz ,r-cell)) (ras-mispred 0) (ras-none 0) (ras-other 0))
+                     (declare (type u32 ras-off ras-mispred ras-none ras-other))
+                     (if (= ras-mode 1)
+                         (progn
+                           (,r-mem 4 1 ,r-entry ,r-cell +rec-ras-top-off+)
+                           (,r-addi ,r-tmp ,r-entry +rec-ras-mask+)
+                           (,r-andi ,r-tmp ,r-tmp +rec-ras-mask+)
+                           (,r-mem 4 0 ,r-tmp ,r-cell +rec-ras-top-off+)
+                           (,r-shl ,r-entry ,r-entry 3)
+                           (,r-add ,r-entry ,r-cell ,r-entry)
+                           (,r-mem 8 1 ,r-tmp ,r-entry +rec-ras-ring-off+)
+                           (,r-z64 ,r-entry +rec-ras-ring-off+)
+                           (setq ras-mispred (,r-bne ,r-tmp ,r-pc))
+                           (if (> (rec-slot-shift) 0)
+                               (,r-shr ,r-tmp ,r-pc (rec-slot-shift))
+                               (rec-mov ,r-tmp ,r-pc))
+                           (,r-andi ,r-tmp ,r-tmp +rec-ras-cache-mask+)
+                           (,r-shl ,r-tmp ,r-tmp 5)
+                           (,r-addi ,r-cell ,r-cell +rec-ras-cache-off+)
+                           (,r-add ,r-cell ,r-cell ,r-tmp))
+                         (,r-addi ,r-cell ,r-cell +rec-ras-pic-off+))
+                     (setq ras-none ,load-entry-zero)
+                     (setq ras-other ,test-key)
+                     (setq ras-short ,test-short)
+                     (if (= ras-mode 1)
+                         (progn ,@(emit-ras-inc '+rec-ras-hits-word+))
+                         (progn ,@(emit-ras-inc '+rec-pic-hits-word+)))
+                     ,emit-hit
+                     (unless (= ras-mispred 0) (rec-patch-rel32 ras-mispred))
+                     (rec-patch-rel32 ras-none)
+                     (rec-patch-rel32 ras-other)
+                     (if (= ras-mode 1)
+                         (progn ,@(emit-ras-inc '+rec-ras-misses-word+))
+                         (progn ,@(emit-ras-inc '+rec-pic-misses-word+)))
+                     (rec-patch-rel32 ras-off)))))
+           (rec-cell-address ,load-cell)
+           (setq *rec-cell-imm* *rec-pos*)
+           (when (= *rec-cell-per-inst* 1)
+             ,step-inst)
+           (setq *rec-guard-own* (rec-emit-link-guard))
+           (unless (= *rec-guard-own* 0) (setq *rec-blk-guard* 1))
+           ,@(when load-pc
+               `((unless (or (= *rec-link-known* 1) ,(if ras '(/= ras-mode 0) nil))
+                   ,load-pc)))
+           ;; Way 0: at [cell + 0]
+           ,@(probe-way 'none0 'other0 'stale0 'stale1 'short0 t)
+           ;; hit: jump directly to target block's post-prologue chain entry
+           (setq hit *rec-pos*)
+           ,emit-hit
+           ;; Way 1 (in the same 64-byte cache line, at [cell + 32]): checked when Way 0 held another pc
+           (when (and (= *rec-link-ways* 2) (= *rec-link-known* 0))
+             (rec-patch-rel32 other0)
+             ,advance-way1
+             ,@(probe-way 'none1 'other1 'stale10 'stale11 'short1 nil)
+             (rec-emit-jmp hit))
+           ;; the table probe: from the last way's other block, only for truly dynamic exits
+           ,@(when probe
+               `((when (and (= *rec-link-probe* 1) (= *rec-exit-varies* 1) (= *rec-link-known* 0)
+                            (not (and (> *rec-exit-ntargets* 0) (<= *rec-exit-ntargets* *rec-link-ways*))))
+                   (rec-patch-rel32 (if (= *rec-link-ways* 2) other1 other0))
+                   (setq other1 0 other0 (if (= *rec-link-ways* 2) other0 0))
+                   (setq *rec-exit-probes* 1)
+                   ,probe)))
+           (rec-patch-rel32 none0)
+           (unless (= *rec-guard-own* 0) (rec-patch-rel32 *rec-guard-own*))
+           (unless (= stale0 0) (rec-patch-rel32 stale0))
+           (unless (= stale1 0) (rec-patch-rel32 stale1))
+           (rec-patch-rel32 short0)
+           (cond ((= *rec-link-known* 1) nil)
+                 ((= *rec-link-ways* 2)
+                  (rec-patch-rel32 none1)
+                  (unless (= other1 0) (rec-patch-rel32 other1))
+                  (unless (= stale10 0) (rec-patch-rel32 stale10))
+                  (unless (= stale11 0) (rec-patch-rel32 stale11))
+                  (rec-patch-rel32 short1))
+                 (t (unless (= other0 0) (rec-patch-rel32 other0))))
+           ,store-missed
+           (unless (= guard 0) (rec-patch-rel32 guard))
+           (unless (= ras-short 0) (rec-patch-rel32 ras-short))
+           ,zero-ret
+           (rec-emit-jmp *rec-exit*))))))
 
 (defmacro define-rec-block-exit (result skip &optional ret-imm)
   (let ((set-ret (if ret-imm `(,ret-imm n) `(rec-mov-imm ,result n))))

@@ -324,6 +324,11 @@
   :call-stub (rec-rv64-call-reg +rv64-ip0+)
   :bnz-hit (rec-rv64 (rv64-branch bne +rv64-ip0+ +rv64-zr+ (wrap 64 (- hit *rec-pos*)))))
 
+(defmacro rv64-ras-bz (r) `(rec-aot-emit-branch-z-skip ,r 0))
+(defmacro rv64-ras-addi (d s i) `(rec-rv64 (rv64w addi :rd ,d :rs1 ,s :imm12 ,i)))
+(defmacro rv64-ras-andi (d s m) `(rec-rv64 (rv64w andi :rd ,d :rs1 ,s :imm12 ,m)))
+(defmacro rv64-ras-z64 (b o) `(rec-rv64-base-mem 8 0 +rv64-zr+ ,b ,o))
+
 (defun rec-emit-link (n cost)
   "RV64 linked block exit (2-way inline cache, direct post-prologue chain jump, optional table probe)"
   (declare (type u32 n cost))
@@ -361,7 +366,11 @@
                 (rec-rv64-jump-reg +rv64-ip0+))
     :advance-way1 (rec-rv64 (rv64w addi :rd +rv64-t3+ :rs1 +rv64-t3+ :imm12 32))
     :store-missed (rec-rv64-base-mem 8 0 +rv64-t3+ +rv64-t2+ 8)
-    :probe (rec-emit-link-probe hit))
+    :probe (rec-emit-link-probe hit)
+    :ras (:chain +rv64-t2+ :cell +rv64-t3+ :pc +rv64-t4+ :entry +rv64-ip0+ :tmp +rv64-ip1+
+          :mem rec-rv64-base-mem :bz rv64-ras-bz :bne rec-rv64-branch-ne
+          :add-imm rv64-ras-addi :and-imm rv64-ras-andi :add rec-rv64-add
+          :shl rec-rv64-slli :shr rec-rv64-srli :zero64 rv64-ras-z64))
   nil)
 
 ;;; ---- scalar host protocol, exits, traps, seeds and calls --------------------------------------------

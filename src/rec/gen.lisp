@@ -1549,6 +1549,154 @@
                  (2 `(rec-note-exit-2 (wrap 64 ,(first ts)) (wrap 64 ,(second ts))))
                  (t nil))))))
 
+  (defconstant +rec-ret-pc-max-step+ 16
+    "maximum byte step k in (+ pc k) for a DEFINSN call return address")
+
+  (defun isa-family-name (isa)
+    "Derive the ISA family name from ISA's package (e.g. ISA.PPC -> \"PPC\", ISA.MIPS -> \"MIPS\")."
+    (let* ((pkg (and (symbolp isa) (symbol-package isa)))
+           (pname (and pkg (package-name pkg)))
+           (dot (and pname (position #\. pname :from-end t))))
+      (and dot (< (1+ dot) (length pname)) (subseq pname (1+ dot)))))
+
+  (defun isa-abi-link-info (isa)
+    "Derive (values link-gpr-num link-slot-name) from DEFABI :link for ISA (zero guest ISA names)."
+    (let ((isa-name (symbol-name isa))
+          (fam-name (isa-family-name isa)))
+      (flet ((find-for (target)
+               (when target
+                 (dolist (entry core::*abis* nil)
+                   (let* ((abi-name (car entry))
+                          (pl (cdr entry))
+                          (a-isa (getf pl :isa))
+                          (link (getf pl :link)))
+                     (when (and a-isa (string-equal (symbol-name a-isa) target)
+                                link (not (eq link :stack)))
+                       (cond
+                         ((stringp link)
+                          (let ((n (ignore-errors (core:abi-reg-number abi-name link))))
+                            (when (integerp n) (return (cons n nil)))))
+                         ((keywordp link)
+                          (return (cons nil (symbol-name link)))))))))))
+        (let ((hit (or (find-for isa-name) (find-for fam-name))))
+          (if hit (values (car hit) (cdr hit)) (values nil nil))))))
+
+  (defun raw-strip-wrap-align (expr)
+    "Strip outer WRAP / LOGAND-alignment wrappers from a DEFINSN expression."
+    (loop
+      (cond
+        ((and (consp expr) (symbolp (car expr))
+              (string= (symbol-name (car expr)) "WRAP") (= (length expr) 3))
+         (setq expr (third expr)))
+        ((and (consp expr) (symbolp (car expr))
+              (string= (symbol-name (car expr)) "LOGAND") (= (length expr) 3)
+              (integerp (third expr)))
+         (setq expr (second expr)))
+        (t (return expr)))))
+
+  (defun raw-ret-pc-step (expr pc-form)
+    "If EXPR is (+ PC-FORM k) for a small positive constant k (1..+REC-RET-PC-MAX-STEP+), return k; else nil."
+    (let ((e (raw-strip-wrap-align expr)))
+      (when (and (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "+") (= (length e) 3))
+        (cond
+          ((and (equal (second e) pc-form) (integerp (third e))
+                (<= 1 (third e) +rec-ret-pc-max-step+))
+           (third e))
+          ((and (equal (third e) pc-form) (integerp (second e))
+                (<= 1 (second e) +rec-ret-pc-max-step+))
+           (second e))
+          (t nil)))))
+
+  (defun raw-slot-name-matches-p (expr link-slot)
+    "T when EXPR references a state slot or RF named LINK-SLOT (case-insensitive)."
+    (and link-slot
+         (consp expr)
+         (or (and (eq (car expr) :rf) (symbolp (second expr))
+                  (string-equal (symbol-name (second expr)) link-slot))
+             (and (symbolp (car expr))
+                  (let* ((sn (symbol-name (car expr)))
+                         (dash (position #\- sn :from-end t)))
+                    (and dash (string-equal (subseq sn (1+ dash)) link-slot)))))))
+
+  (defun raw-expr-reads-link-cond (expr link-gpr link-slot)
+    "Inspect dynamic NPC RHS EXPR for reading the ABI link register: returns :always, a field guard form, or nil."
+    (let ((e (raw-strip-wrap-align expr)))
+      (cond
+        ((and (consp e) (eq (car e) 'if) (= (length e) 4) (eql (third e) 0))
+         (raw-expr-reads-link-cond (fourth e) link-gpr link-slot))
+        ((and link-gpr (consp e) (eq (car e) :reg))
+         (let ((r (second e)))
+           (cond ((eql r link-gpr) :always)
+                 ((symbolp r) `(= ,r ,link-gpr))
+                 (t nil))))
+        ((raw-slot-name-matches-p e link-slot) :always)
+        (t nil))))
+
+  (defun insn-exit-kind-forms (insn npc-plan &optional delay-p)
+    "Derive emit-time (rec-note-exit-call ...) / (rec-note-exit-kind ...) forms purely from DEFINSN + DEFABI."
+    (when (and insn isel::*prove-isa*)
+      (let* ((ctrl (core:find-control isel::*prove-isa* nil))
+             (pc-form (getf ctrl :pc))
+             (npc-form (getf ctrl :npc))
+             (nnpc-form (getf ctrl :nnpc))
+             (isel::*pure-fns* (isel::guest-readers isel::*prove-isa*))
+             (isel::*field-widths* (isel::guest-field-widths isel::*prove-isa* insn))
+             (isel::*static-split-depth* +rec-ret-pc-max-step+)
+             (raw (ignore-errors (isel::guest-writes insn nil)))
+             (npc-raw (or (and delay-p nnpc-form (find (list :place nnpc-form) raw :key #'car :test #'equal))
+                          (and npc-form (find (list :place npc-form) raw :key #'car :test #'equal))
+                          (and nnpc-form (find (list :place nnpc-form) raw :key #'car :test #'equal))))
+             (note-call (if delay-p 'rec-note-delay-exit-call 'rec-note-exit-call))
+             (note-kind (if delay-p 'rec-note-delay-exit-kind 'rec-note-exit-kind))
+             (call-cond nil)
+             (forms nil))
+        (when (and raw npc-raw)
+          (multiple-value-bind (link-gpr link-slot) (isa-abi-link-info isel::*prove-isa*)
+            ;; 1. Detect :call (writes (+ pc k) to DEFABI :link register)
+            (when (or link-gpr link-slot)
+              (dolist (w raw)
+                (let* ((lhs (car w)) (rhs (cdr w))
+                       (dst-cond
+                         (cond
+                           ((and link-gpr (consp lhs) (eq (car lhs) :reg) (eql (second lhs) link-gpr)) :always)
+                           ((and link-gpr (consp lhs) (eq (car lhs) :reg) (symbolp (second lhs))) `(= ,(second lhs) ,link-gpr))
+                           ((and link-slot (consp lhs) (eq (car lhs) :place)
+                                 (raw-slot-name-matches-p (second lhs) link-slot)) :always)
+                           (t nil))))
+                  (when dst-cond
+                    (let ((k (raw-ret-pc-step rhs pc-form)))
+                      (when k
+                        (setq call-cond dst-cond)
+                        (let ((call-form `(,note-call (wrap 64 (+ isel::pc ,k)))))
+                          (push (if (eq dst-cond :always) call-form `(when ,dst-cond ,call-form)) forms)
+                          (return))))))))
+            ;; 2. Detect :return vs :indirect-branch on dynamic NPC/NNPC writes (never :return on a :call like BLR X30)
+            (when (null (plan-npc-note-form npc-plan))
+              (let ((ret-cond (if (eq call-cond :always)
+                                  nil
+                                  (raw-expr-reads-link-cond (cdr npc-raw) link-gpr link-slot))))
+                (cond
+                  ((and (eq ret-cond :always) (null call-cond))
+                   (push `(,note-kind +rec-exit-return+) forms))
+                  ((and (eq ret-cond :always) call-cond)
+                   (push `(if ,call-cond
+                              (,note-kind +rec-exit-indirect+)
+                              (,note-kind +rec-exit-return+))
+                         forms))
+                  ((and ret-cond call-cond)
+                   (push `(if (and (not ,call-cond) ,ret-cond)
+                              (,note-kind +rec-exit-return+)
+                              (,note-kind +rec-exit-indirect+))
+                         forms))
+                  (ret-cond
+                   (push `(if ,ret-cond
+                              (,note-kind +rec-exit-return+)
+                              (,note-kind +rec-exit-indirect+))
+                         forms))
+                  (t
+                   (push `(,note-kind +rec-exit-indirect+) forms)))))))
+        (nreverse forms))))
+
   (defvar *shared-temps-trace* nil
     "nil, or a cons whose car SHARED-TEMPS pushes, for each node it walks, the most registers held while
      the node is computed: the live counts whose largest is the peak (spillsat.lisp reads them)")
@@ -4599,12 +4747,26 @@
                                           ((:gpr :gpr-then :gpr-seq) `((rec-gpr-out ,(second target) ,root)))
                                           ;; a 32-bit word of a guest register wider than the host's (spui386.lisp)
                                           ((:word :word-then) `((rec-word-out ,(second target) ,root)))
-                                          (:slot (let ((note (and (not trap) (string= (symbol-name (second target)) "NPC")
-                                                                  (plan-npc-note-form plan))))
-                                                   (if note
-                                                       `((rec-state-out (rec-state-off ,(second target)) ,(third target) ,root) ,note)
-                                                       `((,(if (plan-fits-p plan (third target)) 'rec-state-out-fits 'rec-state-out)
-                                                          (rec-state-off ,(second target)) ,(third target) ,root)))))
+                                          (:slot (let* ((sname (symbol-name (second target)))
+                                                        (is-npc (and (not trap) (string= sname "NPC")))
+                                                        (is-nnpc (and (not trap) (string= sname "NNPC")))
+                                                        (has-nnpc (and is-npc
+                                                                       (some (lambda (ww)
+                                                                               (and (consp (car ww)) (eq (caar ww) :slot)
+                                                                                    (string= (symbol-name (second (car ww))) "NNPC")))
+                                                                             order)))
+                                                        (note (and is-npc (plan-npc-note-form plan)))
+                                                        (ekinds (cond
+                                                                  (is-nnpc (insn-exit-kind-forms *rec-gen-cur-insn* plan t))
+                                                                  ((and is-npc (not has-nnpc))
+                                                                   (insn-exit-kind-forms *rec-gen-cur-insn* plan nil))
+                                                                  (t nil))))
+                                                   `(,(if note
+                                                          `(rec-state-out (rec-state-off ,(second target)) ,(third target) ,root)
+                                                          `(,(if (plan-fits-p plan (third target)) 'rec-state-out-fits 'rec-state-out)
+                                                            (rec-state-off ,(second target)) ,(third target) ,root))
+                                                     ,@(when note (list note))
+                                                     ,@ekinds)))
                                           (:field `((rec-state-field-out (rec-state-off ,(second target)) ,(third target)
                                                                          ,(fourth target) ,root ,(if (cc-root-p plan) 1 0))))
                                           (:fpr `((rec-state-out (rec-fpr-off ,(second target)) 64 ,root)))

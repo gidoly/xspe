@@ -6414,8 +6414,9 @@ typedef struct code_chain {
 	uint32_t inst;
 	uint32_t unused2;
 	uint64_t stamps;
+	uint64_t ras;
 } code_chain_t;
-static __thread code_chain_t code_chain = {0, 0, 0, 0, CODE_FULL, 0, 0, 0, 0, 0, 0};
+static __thread code_chain_t code_chain = {0, 0, 0, 0, CODE_FULL, 0, 0, 0, 0, 0, 0, 0};
 #endif
 
 static void code_chain_zero_total(void)
@@ -6522,6 +6523,9 @@ uint64_t CTIL_N(host_rec_pending_pc)(void) { return code_chain.pending_pc; }
 #endif
 #ifndef CTIL_HOST_BODY_HOST_REC_PENDING_GEN
 uint32_t CTIL_N(host_rec_pending_gen)(void) { return code_chain.pending_gen; }
+#endif
+#ifndef CTIL_HOST_BODY_HOST_CODE_CHAIN_RAS_SET
+void CTIL_N(host_code_chain_ras_set)(uint64_t p) { code_chain.ras = p; }
 #endif
 
 #if defined(__x86_64__)
