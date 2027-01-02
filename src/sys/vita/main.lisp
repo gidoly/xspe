@@ -52,6 +52,7 @@
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3) *dsp-hash* (if (= *opt-hashes* 1) 1 0))
+  (build-case (:hle (setq sys.vita::*vita-language* (lang-ps3 (lang-id)))) (t nil))
   (sched:sched-conc-set-deterministic (if (= *opt-deterministic* 1) 1 0))
   (build-case (:threads-host (sched:sched-host-set (if (machine-deterministic-p) 0 1))) (t nil)))
 

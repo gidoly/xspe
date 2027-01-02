@@ -39,7 +39,8 @@
       (and (= *xbox-nv2a-apart* 0) (= *xbox-nv2a-thread* 0))))
 
 (defun apply-options ()
-  (setq *fmt-verbose* (min *opt-log* 3))
+  (setq *fmt-verbose* (min *opt-log* 3)
+        sys.xbox.kernel::*xbox-language* (lang-xbox (lang-id)))
   (sched:sched-conc-set-deterministic (if (= *opt-deterministic* 1) 1 0))
   (build-case (:threads-host (sched:sched-host-set (if (machine-deterministic-p) 0 1))) (t nil)))
 

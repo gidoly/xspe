@@ -57,9 +57,15 @@
 (define-state :packages (:sys.gc :sys.wii.lle) :variables (*state-version*))
 (defconstant gc-state-version 12)
 
+(defmacro wii-apply-lang ()
+  (let ((sym (find-symbol "*WII-SYSCONF-LANGUAGE*" "SYS.GC")))
+    (when sym `(setq ,sym (lang-wii (lang-id))))))
+
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"
-  (setq *fmt-verbose* (min *opt-log* 3) *hash-every* *opt-hash* *cpi* *opt-cpi* *gc-deterministic* (if (= *opt-deterministic* 1) 1 0))
+  (setq *fmt-verbose* (min *opt-log* 3) *hash-every* *opt-hash* *cpi* *opt-cpi* *gc-deterministic* (if (= *opt-deterministic* 1) 1 0)
+        sys.gc::*gc-sram-language* (lang-gc (lang-id)))
+  (wii-apply-lang)
   (gc-gpu-set-raster-check *opt-raster-check*))
 
 (defun machine-options-check ()

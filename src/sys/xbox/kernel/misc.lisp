@@ -47,13 +47,17 @@
 
 ;;; ---- the settings [NXDK] (xboxkrnl.h: the XC_ indices, REG_DWORD 4, REG_BINARY 3) --------------------
 
+(declaim (type u32 *xbox-language*))
+(defparameter *xbox-language* 1)        ; XC_LANGUAGE: 1 English
+(define-run-variables *xbox-language*)
+
 ;; ExQueryNonVolatileSetting(ValueIndex, Type*, Value, ValueLength, ResultLength*)
 (defkernel "ExQueryNonVolatileSetting" (index type-out value len result-len)
   (let ((v 0) (known 1))
     (declare (type u32 v known))
     (case index
       (0 (setq v 0))                 ; XC_TIMEZONE_BIAS: UTC
-      (7 (setq v 1))                 ; XC_LANGUAGE: English *(unverified: 1 English)*
+      (7 (setq v *xbox-language*))   ; XC_LANGUAGE: default 1 English
       (8 (setq v 0))                 ; XC_VIDEO: no flags (no widescreen, no 480p/720p/1080i, 50 Hz)
       (9 (setq v 0))                 ; XC_AUDIO: stereo *(unverified: 0 stereo)*
       (10 (setq v 0))                ; XC_P_CONTROL_GAMES: no parental limit

@@ -43,6 +43,10 @@
 (defmacro w16 (a v) `(mem-write 16 (main-at ,a) ,v :le))
 (defmacro w32 (a v) `(mem-write 32 (main-at ,a) ,v :le))
 
+(declaim (type u8 *nds-language*))
+(defparameter *nds-language* 1)          ; DS firmware language (0=JA, 1=EN..7=KO)
+(define-run-variables *nds-language*)
+
 (defun user-settings ()
   "the user's settings as the firmware copies them to 027FFC80h ([SCARLETNX-NDS] board.c user_settings)"
   (let ((s #x027FFC80))
@@ -54,7 +58,7 @@
     (w16 (+ s #x1A) 4)                   ; its length
     (w16 (+ s #x58) 0) (w16 (+ s #x5A) 0) (w8 (+ s #x5C) 0) (w8 (+ s #x5D) 0)   ; the first calibration point
     (w16 (+ s #x5E) (* 255 16)) (w16 (+ s #x60) (* 191 16)) (w8 (+ s #x62) 255) (w8 (+ s #x63) 191)
-    (w16 (+ s #x64) (logior 1 (ash 3 4)))  ; English, the backlights at their brightest
+    (w16 (+ s #x64) (logior *nds-language* (ash 3 4)))  ; language + backlights at their brightest
     (w8 (+ s #x66) 26))                  ; the year, from 2000
   nil)
 

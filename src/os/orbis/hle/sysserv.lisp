@@ -107,7 +107,7 @@
 (defhle "libSceSystemService" "sceSystemServiceParamGetInt" :ret :i32 :args ((id :i32) (out :addr))
   (let ((pid (wrap 32 id)))
     (cond ((or (= out 0) (= pid 6)) +ss-error-parameter+)
-          (t (mem-write 32 out (case pid (1 1) (1000 1) (t 0)) :le) 0))))
+          (t (mem-write 32 out (case pid (1 *orbis-language*) (1000 1) (t 0)) :le) 0))))
 (defhle "libSceSystemService" "sceSystemServiceParamGetString" :ret :i32 :args ((id :i32) (buf :addr) (size :usize))
   (let ((pid (wrap 32 id)))
     (cond ((= buf 0) +ss-error-parameter+)

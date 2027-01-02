@@ -82,10 +82,15 @@
 (define-device-access exi :read exi-read32 :write exi-write-masked :parts (exi-part-read exi-part-write))
 (defun exi-write32 (off v) (declare (type u32 off v)) (exi-write-masked off v #xFFFFFFFF))
 
+(declaim (type u8 *gc-sram-language*))
+(defparameter *gc-sram-language* 0)    ; GameCube SRAM language byte (0=EN..5=NL)
+(define-run-variables *gc-sram-language*)
+
 (defun sram-reset ()
-  "[DOLPHIN]'s template: flags #x2C at 19, the checksum (#x2C) and its inverse (#xFFD0) at 0 and 2"
+  "[DOLPHIN]'s template: language at 18, flags #x2C at 19, the checksum and its inverse at 0 and 2"
   (dotimes (i 64) (setf (aref *sram* i) 0))
-  (setf (aref *sram* 19) #x2C)
+  (setf (aref *sram* 18) *gc-sram-language*
+        (aref *sram* 19) #x2C)
   (let ((sum 0) (inv 0))
     (declare (type u32 sum inv))
     ;; 16-bit big-endian words from the RTC bias (12) to the flags (19)

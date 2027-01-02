@@ -127,6 +127,7 @@
       (:word "--video-out" *opt-video-out* "MODE" "the video modes the console offers the game: auto, the best it has (docs/run.md, \"Video out\"; default auto)" ("auto"))
       (:word "--net" *opt-net* "MODE" "the network the console has (docs/run.md, \"Network\"): loop, its loopback alone; off, none; lan and host, the host's network, in a build with it (default loop)" ("loop" "off" "lan" "host"))
       (:flag "--fullscreen" *opt-fullscreen* "the window full screen, at the screen's resolution, the picture in its aspect (default: a window the size of the console's mode)")
+      (:path "--language" *opt-language* "CODE" "system/game language code (e.g. ja, en-US, fr, de, it, es, zh-CN, ko, nl, pt, ru, zh-TW, en-GB, fr-CA, es-419, pt-BR; default en-US)")
       (:flag "--help" *opt-help* "this text"))
     "the options every machine's binary takes")
   ;; --explore (docs/run.md, "Explore"): in a build with the explore switch an option, else refused with the switch
@@ -1282,6 +1283,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
          (option-error
            (host-write-string "--control-log logs the control mode's pad commands, and --control is not given: nothing would be logged"))
          -1)
+        ((/= (lang-check) 0) -1)
         (t 0)))
 
 (defmacro maybe-present-conc-mode (mode)

@@ -23,6 +23,10 @@
 
 ;;; ---- cfg -----------------------------------------------------------------------------------------
 
+(declaim (type u8 *cfg-language*))
+(defparameter *cfg-language* 1)                 ; CFG_Language: 1 English
+(define-run-variables *cfg-language*)
+
 (defun cfg-block (id ea size)
   "configuration block ID (SIZE bytes) at EA"
   (declare (type u32 id ea size))
@@ -39,7 +43,7 @@
     (#x00070001 (wr8 ea 1))                      ; SoundOutputMode: stereo
     (#x000A0000 (put-literal-16 ea))             ; the user's name
     (#x000A0001 (wr8 ea 11) (wr8 (1+ ea) 7))    ; birthday
-    (#x000A0002 (wr8 ea 1))                      ; language: English
+    (#x000A0002 (wr8 ea *cfg-language*))         ; language: CFG_Language (default 1 English)
     (#x000B0000 (wr8 (+ ea 2) 2) (wr8 (+ ea 3) 49)) ; country: the United States
     (#x000D0000 (wr8 ea #x7F) (wr8 (1+ ea) #x7F)) ; EULA 127.127
     (#x000F0004 (wr8 ea 1))                      ; the model: 3DS XL

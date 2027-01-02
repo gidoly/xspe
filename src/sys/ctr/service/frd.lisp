@@ -64,7 +64,7 @@
     (#x04 (frd-reply 1 0))                                ; Logout
     (#x05 (frd-reply 5 0))                                ; GetMyFriendKey: none
     (#x06 (frd-reply 4 0) (out 2 1) (out 3 1))            ; GetMyPreference: public, the game shown
-    (#x07 (frd-reply 3 0) (out 2 #x01010101) (out 3 1))   ; GetMyProfile: region, country, area, language, platform 1
+    (#x07 (frd-reply 3 0) (out 2 (logior #x00010101 (ash (the u32 *cfg-language*) 24))) (out 3 1))   ; GetMyProfile: region, country, area, language, platform 1
     (#x08 (frd-reply 1 2) (frd-zeros-out 0 #x12C 2))       ; GetMyPresence: none
     (#x09 (frd-reply 7 0) (put-literal-16 (+ *cb* 8)))      ; GetMyScreenName: cfg's user name
     (#x0A (when (first-time-p #x5E000002) (say 1 "ctr: frd: GetMyMii: the console has no Mii: zeros (once)"))

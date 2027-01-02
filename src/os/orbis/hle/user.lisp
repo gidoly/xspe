@@ -194,10 +194,12 @@
 (defhle "libSceUserService" "sceUserServiceGetIsSpartacusEnabled" :ret :i32 :args ((user :i32) (out :addr))
   (if (= out 0) +user-error-invalid-argument+ (progn (mem-write 8 out 1) 0)))
 
-;; The keyboard type follows the system language (sceSystemServiceParamGetInt 1, services.lisp: 1,
+;; The keyboard type follows the system language (sceSystemServiceParamGetInt 1, sysserv.lisp: 1,
 ;; English (United States)): the type of each language 0 to 29 as [ANYPS5], 20 for any other. The
 ;; Japanese and traditional Chinese input variants: 0
-(defconstant +user-language+ 1)
+(declaim (type u32 *orbis-language*))
+(defparameter *orbis-language* 1)       ; SCE_SYSTEM_PARAM_LANG_ENGLISH_US
+(define-run-variables *orbis-language*)
 (declaim (type (simple-array u8 (30)) *user-keyboard-types*))
 (defparameter *user-keyboard-types*
   (make-array 30 :element-type 'u8
@@ -208,7 +210,8 @@
      (cond ((= out 0) +user-error-invalid-argument+)
            ((not (user-known-p user)) +user-error-unknown-user+)
            (t (mem-write 32 out ,value :le) 0))))
-(define-user-keyboard "sceUserServiceGetKeyboardType" (aref *user-keyboard-types* +user-language+))
+(define-user-keyboard "sceUserServiceGetKeyboardType"
+  (if (< *orbis-language* 30) (aref *user-keyboard-types* *orbis-language*) 20))
 (define-user-keyboard "sceUserServiceGetJapaneseInputType" 0)
 (define-user-keyboard "sceUserServiceGetTraditionalChineseInputType" 0)
 

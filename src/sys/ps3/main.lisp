@@ -187,7 +187,8 @@
   "the options that set the HLE's globals (again after a state is loaded)"
   (setq *fmt-verbose* (min *opt-log* 2)
         *sched-log* (if (>= *opt-log* 3) 1 0)
-        *sched-profile* (if (= *opt-profile* 1) 1 0))
+        *sched-profile* (if (= *opt-profile* 1) 1 0)
+        sys.ps3.lv2::*sys-lang* (lang-ps3 (lang-id)))
   ;; the guest threads on host threads, unless the run is to be the same every time
   (sched:sched-host-set (if (machine-deterministic-p) 0 1))
   ;; ... and they go on while the run loop has its turn (MACHINE-REST), but for the log of each run's end, which

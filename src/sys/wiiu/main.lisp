@@ -46,7 +46,8 @@
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)
-        *hash-every* *opt-hash*)
+        *hash-every* *opt-hash*
+        os.cafe::*cafe-language* (lang-wiiu (lang-id)))
   (wiiu-select-core *core-id*)
   nil)
 

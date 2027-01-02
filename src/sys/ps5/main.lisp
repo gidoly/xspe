@@ -23,7 +23,8 @@
 (define-state :packages (:sys.x64 :os.orbis :sys.ps5))
 
 (defun apply-options ()
-  (setq *fmt-verbose* (min *opt-log* 3)))
+  (setq *fmt-verbose* (min *opt-log* 3))
+  (build-case (:services (setq os.orbis::*orbis-language* (lang-orbis (lang-id)))) (t nil)))
 
 ;;; ---- the run interface's hooks (src/run/machine.lisp) ----------------------------------------
 

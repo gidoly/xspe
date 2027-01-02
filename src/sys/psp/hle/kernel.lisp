@@ -106,8 +106,12 @@
 ;;; ---- system parameters --------------------------------------------------------------------
 
 ;; sceUtilityGetSystemParamInt: a console's defaults (its language English, 1; the others 0)
+(declaim (type u32 *psp-language*))
+(defparameter *psp-language* 1)         ; PSP_SYSTEMPARAM_LANGUAGE_ENGLISH
+(define-run-variables *psp-language*)
+
 (defphle #xA5DA2406 "sceUtilityGetSystemParamInt" (id p)
-  (when (/= p 0) (hle-write 32 (logand p #x1FFFFFFF) (if (= id 8) 1 0) :le))
+  (when (/= p 0) (hle-write 32 (logand p #x1FFFFFFF) (if (= id 8) *psp-language* 0) :le))
   0)
 
 ;;; ---- the test suites' emulator device ---------------------------------------------------------

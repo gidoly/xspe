@@ -110,6 +110,10 @@
           (aref *gdc-req-secs* i) 0))
   nil)
 
+(declaim (type u8 *dc-language*))
+(defparameter *dc-language* 1)          ; Dreamcast language: 0=JA, 1=EN (default), 2=DE, 3=FR, 4=ES, 5=IT
+(define-run-variables *dc-language*)
+
 (defun bios-install-hle ()
   "Write Dreamcast BIOS syscall vector pointers, metadata, and RTS;NOP trampolines into BIOS ROM."
   (let ((base +ram+)
@@ -131,7 +135,7 @@
         ;; Block 1: SYSCFG (block_id = 0x0005, English=1, Stereo=0, Autostart=1) + CCITT CRC-16
         (dotimes (i 62) (mem-write 8 (+ b1 i) 0))
         (mem-write 16 b1 #x0005 :le)
-        (mem-write 8 (+ b1 7) 1) ; English
+        (mem-write 8 (+ b1 7) *dc-language*) ; language (default 1 English)
         (mem-write 8 (+ b1 8) 0) ; Stereo
         (mem-write 8 (+ b1 9) 1) ; Autostart
         (mem-write 16 (+ b1 62) (wrap 16 (crc16-ccitt b1 62)) :le)
@@ -141,8 +145,8 @@
     ;; System metadata at 0x8C000068..0x8C00007F (USA / English / NTSC / VGA-ready)
     (mem-write 32 (+ base #x68) #x00000000 :le)
     (mem-write 32 (+ base #x6C) #x00000000 :le)
-    ;; 0x8C000070: country=1 (USA), language=1 (English), broadcast=0 (NTSC), 0
-    (mem-write 32 (+ base #x70) #x00000101 :le)
+    ;; 0x8C000070: country=1 (USA), language=*dc-language* (default 1 English), broadcast=0 (NTSC), 0
+    (mem-write 32 (+ base #x70) (logior #x00000001 (ash (the u32 *dc-language*) 8)) :le)
     (mem-write 32 (+ base #x74) #x00000000 :le)
     ;; Syscall vector pointers at 0x8C0000B0..0x8C0000E0 -> Boot ROM trampolines (0xA00010xx)
     (mem-write 32 (+ base #xB0) #xA0001000 :le)

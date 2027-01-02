@@ -1588,12 +1588,16 @@
               p (wrap 32 (1+ p))
               n (1+ n))))))
 
+(declaim (type u32 *cafe-language*))
+(defparameter *cafe-language* 1)                ; SCI_LANGUAGE: 1 English
+(define-run-variables *cafe-language*)
+
 (defmacro define-uc-helper ()
   `(defun cafe-uc-default-u32 (key-ea)
      "Default unsigned 32-bit value for standard Cafe OS UserConfig keys [WUT]."
      (declare (type u32 key-ea))
      (case (cafe-fnv32-ea key-ea)
-       ((,(cafe-fnv32-string "cafe.language")) 1)      ; English
+       ((,(cafe-fnv32-string "cafe.language")) *cafe-language*) ; SCI_LANGUAGE (default 1 English)
        ((,(cafe-fnv32-string "cafe.cntry_reg")) 49)    ; USA
        ((,(cafe-fnv32-string "cafe.eula_agree")) 1)
        ((,(cafe-fnv32-string "cafe.eula_version")) 1)

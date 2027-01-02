@@ -19,7 +19,9 @@
 (define-state :packages (:sys.psp) :variables (*state-version*))
 (define-state-version 4)
 
-(defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
+(defun apply-options ()
+  (setq *fmt-verbose* (min *opt-log* 3)
+        sys.psp::*psp-language* (lang-psp (lang-id))))
 
 (defun machine-size () (+ 480 (* 65536 272)))
 (defun machine-open () (present:present-video-mode 480 272 480 272) 0)

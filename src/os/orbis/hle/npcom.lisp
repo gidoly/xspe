@@ -1086,7 +1086,7 @@ bytes before it written, a bad low digit's high half too), too many BUFFER_TOO_S
 (defhle "libSceNpCommon" "sceNpUtilGetWebTraceSetting" :ret :i32 :args () 0)
 ;; additional environment, language and callout timer helpers ([FPPS4])
 (defhle "libSceNpCommon" "sceNpUtilGetEnv" :ret :i32 :args () 0)
-(defhle "libSceNpCommon" "sceNpUtilGetSystemLanguage" :ret :i32 :args () 1)
+(defhle "libSceNpCommon" "sceNpUtilGetSystemLanguage" :ret :i32 :args () *orbis-language*)
 (defhle "libSceNpCommon" "sceNpUtilGetDbgCommerce" :ret :i32 :args () 0)
 (defhle "libSceNpCommon" "sceNpUtilGetWebApi2FakeRateLimitTarget" :ret :i32 :args () 0)
 (defhle "libSceNpCommon" "sceNpCalloutInitCtx" :ret :i32 :args ((context :addr) (name-arg :addr) (stack-size :usize) (priority :i32) (affinity :u64))

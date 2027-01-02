@@ -315,6 +315,10 @@
      ,@(loop for i from 0 below (length s)
              collect `(sc-put8 (+ ,base ,i) ,(char-code (char s i))))))
 
+(declaim (type u8 *wii-sysconf-language*))
+(defparameter *wii-sysconf-language* 1) ; IPL.LNG: 0=JA, 1=EN (default), 2=DE..9=KO
+(define-run-variables *wii-sysconf-language*)
+
 (defun ios-fs-build-sysconf ()
   "populate 16 KiB big-endian /shared2/sys/SYSCONF at offset 0 of *NAND-POOL*"
   ;; Clear 16 KiB region
@@ -324,7 +328,7 @@
   (sc-put-ascii 0 "SCv0")
   (sc-put16 4 12)
   (setq *sysconf-cur* 32)
-  (sc-add-byte 0 "IPL.LNG" 1)           ; English
+  (sc-add-byte 0 "IPL.LNG" *wii-sysconf-language*)
   (sc-add-byte 1 "IPL.AR" 1)            ; 16:9 widescreen
   (sc-add-byte 2 "IPL.PGS" 1)           ; progressive scan
   (sc-add-byte 3 "IPL.E60" 1)           ; 60 Hz

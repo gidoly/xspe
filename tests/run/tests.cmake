@@ -31,6 +31,9 @@ xspe_lower_test(run_expnox86 ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_
 # --help settings come declaratively from loaded Lisp subsystems filtered by the build model (no dead getenv)
 xspe_eval_test(run_help_settings ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
     ${CMAKE_CURRENT_LIST_DIR}/help_settings.lisp)
+# --language parsing, validation, and per-console language mapping tables (src/run/lang.lisp)
+xspe_eval_test(run_lang ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
+    ${CMAKE_CURRENT_LIST_DIR}/lang.lisp)
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     add_test(NAME run_boot_error_bin
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/run_boot_error_bin.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}

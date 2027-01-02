@@ -99,6 +99,7 @@
 (defun machine-size () (+ 256 (* 65536 384)))
 (defun machine-title-id () (title-word-code sys.nds::*gamecode*))
 (defun board-load ()
+  (setq sys.nds::*nds-language* (lang-nds (lang-id)))
   (let ((r (build-case (:services (nds-load-card *opt-image* *opt-bios7*))
                        (t (nds-load-firmware *opt-image* *opt-bios9* *opt-bios7* *opt-firmware*)))))
     (if (and (= r 0) (/= *opt-gba-card* arg-none))

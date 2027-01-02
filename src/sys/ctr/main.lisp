@@ -58,8 +58,14 @@
       (= (sched:sched-conc-units-default-p) 0)
       (and (= *ctr-gx-apart* 0) (= *ctr-gx-thread* 0))))
 
+(defmacro ctr-apply-lang ()
+  (let* ((p (find-package :sys.ctr.hle))
+         (sym (and p (find-symbol "*CFG-LANGUAGE*" p))))
+    (when sym `(setq ,sym (lang-ctr (lang-id))))))
+
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3))
+  (ctr-apply-lang)
   (sched:sched-conc-set-deterministic (if (= *opt-deterministic* 1) 1 0))
   (build-case (:threads-host (sched:sched-host-set (if (machine-deterministic-p) 0 1))) (t nil)))
 

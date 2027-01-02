@@ -122,10 +122,14 @@
 
 (defvhle "sceAppUtilInit" :ret :u32 :args () 0)
 (defvhle "sceAppUtilShutdown" :ret :u32 :args () 0)
+(declaim (type u32 *vita-language*))
+(defparameter *vita-language* 1)        ; SCE_SYSTEM_PARAM_LANG_ENGLISH_US
+(define-run-variables *vita-language*)
+
 ;; SCE_SYSTEM_PARAM_ID_: LANG 1 (1 English, US), ENTER_BUTTON 2 (1 cross), USERNAME 3, DATE_FORMAT 4, TIME_FORMAT 5,
 ;; TIME_ZONE 6, DAYLIGHT_SAVINGS 7
 (defvhle "sceAppUtilSystemParamGetInt" :ret :u32 :args ((id :u32) (out :addr))
-  (mem-write 32 out (case id (1 1) (2 1) (t 0)) :le)
+  (mem-write 32 out (case id (1 *vita-language*) (2 1) (t 0)) :le)
   (if (or (= id 1) (= id 2) (= id 4) (= id 5) (= id 6) (= id 7)) 0 #x80100602))
 (defvhle "sceAppUtilSystemParamGetString" :ret :u32 :args ((id :u32) (out :addr) (size :u32))
   (if (and (= id 3) (>= size 5))

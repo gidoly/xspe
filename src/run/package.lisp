@@ -12,6 +12,13 @@
     ;; the command line (cli.lisp)
     #:define-options #:arg-is #:arg-length #:arg-number #:arg-none #:arg-bad-number #:say-arg #:option-error
     #:*path-arg-len* #:stage-path-arg #:read-path-arg #:with-path-arg
+    ;; system/game language (lang.lisp)
+    #:*opt-language* #:+lang-ja+ #:+lang-en-us+ #:+lang-fr+ #:+lang-de+ #:+lang-it+ #:+lang-es+
+    #:+lang-zh-cn+ #:+lang-ko+ #:+lang-nl+ #:+lang-pt+ #:+lang-ru+ #:+lang-zh-tw+ #:+lang-en-gb+
+    #:+lang-fr-ca+ #:+lang-es-419+ #:+lang-zh-hans+ #:+lang-zh-hant+ #:+lang-pt-br+ #:+lang-count+
+    #:lang-parse-arg #:lang-given-p #:lang-check #:lang-id
+    #:lang-ctr #:lang-wiiu #:lang-gc #:lang-wii #:lang-nds #:lang-ps2 #:lang-ps3 #:lang-orbis
+    #:lang-psp #:lang-dreamcast #:lang-xbox
     ;; pacing to real time (pace.lisp)
     #:pace-reset #:pace-limit #:pace-wait #:pace-real-usec #:*pace-slack*
     ;; the machine interface (machine.lisp): options, hooks, the entry

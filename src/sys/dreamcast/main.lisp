@@ -33,7 +33,8 @@
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)
         *hash-every* *opt-hash*
-        *cpi* (wrap 32 *opt-cpi*))
+        *cpi* (wrap 32 *opt-cpi*)
+        sys.dreamcast::*dc-language* (lang-dreamcast (lang-id)))
   (build-case (:threads-host
                (sched:sched-conc-set-deterministic (if (= *opt-deterministic* 1) 1 0))
                (sched:sched-host-set (if (machine-deterministic-p) 0 1))))

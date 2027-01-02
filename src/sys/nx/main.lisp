@@ -108,11 +108,12 @@
        (:flag "--no-idle-skip" *opt-no-idle-skip* "run a loop that only waits instruction by instruction (default: one turn, and those alike up to the next event counted)")
        (:word "--ldn-addr" *opt-ldn-addr* "WHERE" "the address of local play (ldn) on --net lan and host: iface, the host's interface's (127.0.0.N when it has none); loop, 127.0.0.N, the first N that no other console on this host has, for several consoles on one host (default iface)" ("iface" "loop")))))
 
-;; ldn's address to the services (src/os/horizon/service/ldn.lisp), in a build with them: ldn's variable is
-;; found when this expands, not named where a build without them reads it
+;; ldn's address and system language to the services (src/os/horizon/service/ldn.lisp, set.lisp), in a build with them:
+;; their variables are found when this expands, not named where a build without them reads them
 (defmacro nx-apply-ldn ()
   (when (build-has :services)
-    `(setq ,(find-symbol "*LDN-ADDR-LOOP*" "OS.HORIZON.SERVICE") (if (= *opt-ldn-addr* 1) 1 0))))
+    `(progn (setq ,(find-symbol "*LDN-ADDR-LOOP*" "OS.HORIZON.SERVICE") (if (= *opt-ldn-addr* 1) 1 0))
+            (setq ,(find-symbol "*SET-LANGUAGE*" "OS.HORIZON.SERVICE") (lang-id)))))
 
 ;; the GPU's work on a host thread, unless the run is --deterministic or the work is done at once (--gpu-delay 0). The guest's
 ;; CPUs take turns on this one, so their barriers stay as they are

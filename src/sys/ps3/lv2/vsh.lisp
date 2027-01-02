@@ -1078,7 +1078,7 @@
   (setf (aref *eeprom-off* 0) #x48C18 (aref *eeprom-val* 0) 0
         (aref *eeprom-off* 1) #x48C19 (aref *eeprom-val* 1) 0
         (aref *eeprom-off* 2) #x48C1A (aref *eeprom-val* 2) 0
-        (aref *eeprom-off* 3) #x48C1B (aref *eeprom-val* 3) 1
+        (aref *eeprom-off* 3) #x48C1B (aref *eeprom-val* 3) (logand *sys-lang* #xFF)
         (aref *eeprom-off* 4) #x48C1C (aref *eeprom-val* 4) 0
         (aref *eeprom-off* 5) #x48C1D (aref *eeprom-val* 5) 0
         (aref *eeprom-off* 6) #x48C1E (aref *eeprom-val* 6) 0
