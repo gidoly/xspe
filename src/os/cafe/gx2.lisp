@@ -58,6 +58,8 @@
 (defconstant +gx2-op-set-so-buf+ 42)
 (defconstant +gx2-op-set-so-ctx+ 43)
 (defconstant +gx2-op-save-so-ctx+ 44)
+(defconstant +gx2-op-set-hs+ 45)
+(defconstant +gx2-op-set-ds+ 46)
 
 (defconstant +gx2-surf-pool-cap+ 16384)
 (defconstant +gx2-surf-pool-mask+ 16383)
@@ -87,7 +89,8 @@
          (type u32 *gx2-poly-ctl* *gx2-depth-ctl* *gx2-color-ctl* *gx2-target-mask*
                *gx2-blend-r* *gx2-blend-g* *gx2-blend-b* *gx2-blend-a*
                *gx2-alpha-ctl* *gx2-alpha-ref* *gx2-stencil-mask* *gx2-stencil-mask-bf*
-               *gx2-prim-restart* *gx2-vs* *gx2-ps* *gx2-gs* *gx2-fs* *gx2-depth-buf*
+               *gx2-prim-restart* *gx2-vs* *gx2-ps* *gx2-gs* *gx2-hs* *gx2-ds* *gx2-fs* *gx2-depth-buf*
+               *gx2-tess-patch-verts* *gx2-tess-domain* *gx2-tess-spacing* *gx2-tess-winding*
                *gx2-gs-in-ring* *gx2-gs-out-ring* *gx2-verify-level* *gx2-shader-mode*
                *gx2-vp-x* *gx2-vp-y* *gx2-vp-w* *gx2-vp-h* *gx2-vp-near* *gx2-vp-far*
                *gx2-sc-x* *gx2-sc-y* *gx2-sc-w* *gx2-sc-h*
@@ -140,8 +143,14 @@
 (defparameter *gx2-vs* 0)
 (defparameter *gx2-ps* 0)
 (defparameter *gx2-gs* 0)
+(defparameter *gx2-hs* 0)
+(defparameter *gx2-ds* 0)
 (defparameter *gx2-fs* 0)
 (defparameter *gx2-depth-buf* 0)
+(defparameter *gx2-tess-patch-verts* 3)
+(defparameter *gx2-tess-domain* 1)      ; tess-domain tri
+(defparameter *gx2-tess-spacing* 1)     ; tess-spacing equal
+(defparameter *gx2-tess-winding* 2)     ; tess-winding ccw
 (defparameter *gx2-gs-in-ring* 0)
 (defparameter *gx2-gs-out-ring* 0)
 (defparameter *gx2-verify-level* 0)
@@ -212,7 +221,8 @@
   (dotimes (i 1024)
     (setf (aref *gx2-vs-ureg* i) 0 (aref *gx2-ps-ureg* i) 0))
   (cafe-gx2-set-default-state)
-  (setq *gx2-vs* 0 *gx2-ps* 0 *gx2-gs* 0 *gx2-fs* 0 *gx2-depth-buf* 0
+  (setq *gx2-vs* 0 *gx2-ps* 0 *gx2-gs* 0 *gx2-hs* 0 *gx2-ds* 0 *gx2-fs* 0 *gx2-depth-buf* 0
+        *gx2-tess-patch-verts* 3 *gx2-tess-domain* 1 *gx2-tess-spacing* 1 *gx2-tess-winding* 2
         *gx2-gs-in-ring* 0 *gx2-gs-out-ring* 0 *gx2-verify-level* 0
         *gx2-vp-x* 0 *gx2-vp-y* 0 *gx2-vp-w* #x44A00000 *gx2-vp-h* #x44340000
         *gx2-vp-near* 0 *gx2-vp-far* #x3F800000
@@ -1510,7 +1520,9 @@
                              (cafe-hw-read32 (wrap 32 (+ base 8)))))
                         (44 (cafe-gx2-apply-save-so-ctx
                              (cafe-hw-read32 base)
-                             (cafe-hw-read32 (wrap 32 (+ base 4)))))))))))
+                             (cafe-hw-read32 (wrap 32 (+ base 4)))))
+                        (45 (setq *gx2-hs* (cafe-hw-read32 base)))
+                        (46 (setq *gx2-ds* (cafe-hw-read32 base)))))))))
              (setq off (+ off pkt-bytes))))
           (t ; Type-0/1 or zero padding: advance one word
            (setq off (+ off 4)))))))
@@ -1547,6 +1559,20 @@
   (if (/= (cafe-gx2-dl-active-p cpu) 0)
       (cafe-gx2-dl-emit-pkt1 cpu +gx2-op-set-gs+ shader)
       (setq *gx2-gs* shader))
+  nil)
+
+(defun cafe-gx2-set-hs (cpu shader)
+  (declare (type ppu cpu) (type u32 shader))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt1 cpu +gx2-op-set-hs+ shader)
+      (setq *gx2-hs* shader))
+  nil)
+
+(defun cafe-gx2-set-ds (cpu shader)
+  (declare (type ppu cpu) (type u32 shader))
+  (if (/= (cafe-gx2-dl-active-p cpu) 0)
+      (cafe-gx2-dl-emit-pkt1 cpu +gx2-op-set-ds+ shader)
+      (setq *gx2-ds* shader))
   nil)
 
 (defun cafe-gx2-set-fs (cpu shader)

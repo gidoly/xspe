@@ -461,6 +461,103 @@
       (chk "vb0-trimmed-lo" (aref sys.wiiu::*wiiu-vb-lo* 0) 3200)
       (chk "vb0-trimmed-bytes" (aref (sys.wiiu::r7s-buf-bytes *wiiu-vs-st*) 0) 320)
       (chk "vb1-nonvtx-lo" (aref sys.wiiu::*wiiu-vb-lo* 1) 0)
-      (chk "vb1-nonvtx-bytes" (aref (sys.wiiu::r7s-buf-bytes *wiiu-vs-st*) 1) 65536))
+      (chk "vb1-nonvtx-bytes" (aref (sys.wiiu::r7s-buf-bytes *wiiu-vs-st*) 1) 65536)
+
+      ;; 14. GS / HS (TCS) / DS (TES) shader loading and r700grv translation from guest RAM
+      (let ((gs-va #x10500000) (gs-code #x10501000)
+            (hs-va #x10502000) (hs-code #x10503000)
+            (ds-va #x10504000) (ds-code #x10505000))
+        ;; GS descriptor: out_prim=2 (TRISTRIP) at +0x04, sz=16 at +0x4C, prog=gs-code at +0x50, maxv=3 at +0x88
+        (wiiu-write32 (+ gs-va #x04) 2)
+        (wiiu-write32 (+ gs-va #x1C) 0)
+        (wiiu-write32 (+ gs-va #x4C) 16)
+        (wiiu-write32 (+ gs-va #x50) gs-code)
+        (wiiu-write32 (+ gs-va #x88) 3)
+        (multiple-value-bind (w0 w1) (isa.r700:r700-enc-export 60 1 1 :cf-inst 'isa.r700::cf_inst_export :end-of-program 0)
+          (wiiu-write32 (+ gs-code 0) (bswap 32 w0))
+          (wiiu-write32 (+ gs-code 4) (bswap 32 w1)))
+        (multiple-value-bind (w0 w1) (isa.r700:r700-enc-cf 0 'isa.r700::cf_inst_emit_cut_vertex :end-of-program 1)
+          (wiiu-write32 (+ gs-code 8) (bswap 32 w0))
+          (wiiu-write32 (+ gs-code 12) (bswap 32 w1)))
+        (setq *gx2-gs* gs-va)
+        (chk "gpu-load-gs" (sys.wiiu::wiiu-load-gs-prog) 1)
+        (chk "gpu-xl-gs" (r700grv:r700grv-translate sys.wiiu::*wiiu-gs-prog*) 1)
+        (chk "gpu-gs-stage" (core:sif-stage r700grv:*r700grv-iface*) (gfx-code shade-stage geometry))
+
+        ;; HS descriptor: sz=16, prog=hs-code, pverts=3, dom=1 (tri), spc=1 (equal), wnd=2 (ccw)
+        (wiiu-write32 (+ hs-va #x00) 16)
+        (wiiu-write32 (+ hs-va #x04) hs-code)
+        (wiiu-write32 (+ hs-va #x08) 3)
+        (wiiu-write32 (+ hs-va #x0C) 1)
+        (wiiu-write32 (+ hs-va #x10) 1)
+        (wiiu-write32 (+ hs-va #x14) 2)
+        (wiiu-write32 (+ hs-va #x18) 0)
+        (multiple-value-bind (w0 w1) (isa.r700:r700-enc-export 60 1 1 :cf-inst 'isa.r700::cf_inst_export :end-of-program 0)
+          (wiiu-write32 (+ hs-code 0) (bswap 32 w0))
+          (wiiu-write32 (+ hs-code 4) (bswap 32 w1)))
+        (multiple-value-bind (w0 w1) (isa.r700:r700-enc-export 62 1 1 :cf-inst 'isa.r700::cf_inst_export_done :end-of-program 1)
+          (wiiu-write32 (+ hs-code 8) (bswap 32 w0))
+          (wiiu-write32 (+ hs-code 12) (bswap 32 w1)))
+        (setq *gx2-hs* hs-va)
+        (chk "gpu-load-hs" (sys.wiiu::wiiu-load-hs-prog) 1)
+        (chk "gpu-xl-hs" (r700grv:r700grv-translate sys.wiiu::*wiiu-hs-prog*) 1)
+        (chk "gpu-hs-stage" (core:sif-stage r700grv:*r700grv-iface*) (gfx-code shade-stage tess-control))
+
+        ;; DS descriptor: sz=8, prog=ds-code, pverts=3, dom=1, spc=1, wnd=2
+        (wiiu-write32 (+ ds-va #x00) 8)
+        (wiiu-write32 (+ ds-va #x04) ds-code)
+        (wiiu-write32 (+ ds-va #x08) 3)
+        (wiiu-write32 (+ ds-va #x0C) 1)
+        (wiiu-write32 (+ ds-va #x10) 1)
+        (wiiu-write32 (+ ds-va #x14) 2)
+        (wiiu-write32 (+ ds-va #x18) 0)
+        (multiple-value-bind (w0 w1) (isa.r700:r700-enc-export 60 1 3 :cf-inst 'isa.r700::cf_inst_export_done :end-of-program 1)
+          (wiiu-write32 (+ ds-code 0) (bswap 32 w0))
+          (wiiu-write32 (+ ds-code 4) (bswap 32 w1)))
+        (setq *gx2-ds* ds-va)
+        (chk "gpu-load-ds" (sys.wiiu::wiiu-load-ds-prog) 1)
+        (chk "gpu-xl-ds" (r700grv:r700grv-translate sys.wiiu::*wiiu-ds-prog*) 1)
+        (chk "gpu-ds-stage" (core:sif-stage r700grv:*r700grv-iface*) (gfx-code shade-stage tess-eval))
+
+        ;; 15. Distinct *r7g-tbl-base* slots, GX2SetHull/DomainShader, aux UBO/ureg staging, GS failure
+        (chk "tbl-base-vs" (r700grv:r700grv-stage-tbl-base r700grv:+r7g-stage-vs+) 0)
+        (chk "tbl-base-ps" (r700grv:r700grv-stage-tbl-base r700grv:+r7g-stage-ps+) 8192)
+        (chk "tbl-base-gs" (r700grv:r700grv-stage-tbl-base r700grv:+r7g-stage-gs+) 16384)
+        (chk "tbl-base-hs" (r700grv:r700grv-stage-tbl-base r700grv:+r7g-stage-hs+) 24576)
+        (chk "tbl-base-ds" (r700grv:r700grv-stage-tbl-base r700grv:+r7g-stage-ds+) 32768)
+        (chk "tbl-base-ds-live" r700grv:*r7g-tbl-base* 32768)
+        (chk "data-buffers-5st" r700grv:+r7g-data-buffers+ 10240)
+        ;; GX2SetHullShader / GX2SetDomainShader HLE dispatch
+        (setq *gx2-hs* 0 *gx2-ds* 0)
+        (setf (aref (ppu-gpr *core1*) 3) hs-va)
+        (cafe-dispatch *core1* os.cafe:+cafe-gx2-set-hs+)
+        (chk "svc-set-hs" *gx2-hs* hs-va)
+        (setf (aref (ppu-gpr *core1*) 3) ds-va)
+        (cafe-dispatch *core1* os.cafe:+cafe-gx2-set-ds+)
+        (chk "svc-set-ds" *gx2-ds* ds-va)
+        ;; Aux stage UBO & ureg staging in wiiu-fill-stages
+        (setf (aref *gx2-vs-ubo* 0) #x10400000
+              (aref *gx2-vs-ubo-size* 0) 256
+              sys.wiiu::*wiiu-gpu-gs-active* 1
+              sys.wiiu::*wiiu-gpu-gs-ubo* 1
+              sys.wiiu::*wiiu-gpu-gs-ureg* 1
+              sys.wiiu::*wiiu-gpu-tess-active* 1
+              sys.wiiu::*wiiu-gpu-hs-ubo* 1
+              sys.wiiu::*wiiu-gpu-hs-ureg* 0
+              sys.wiiu::*wiiu-gpu-ds-ubo* 1
+              sys.wiiu::*wiiu-gpu-ds-ureg* 1)
+        (wiiu-fill-stages 0 0)
+        (chk "gs-st-nbuf" (sys.wiiu::r7s-nbuf sys.wiiu::*wiiu-gs-st*) 1)
+        (chk "gs-st-tn" (sys.wiiu::r7s-tn sys.wiiu::*wiiu-gs-st*) 1088)
+        (chk "hs-st-nbuf" (sys.wiiu::r7s-nbuf sys.wiiu::*wiiu-hs-st*) 1)
+        (chk "hs-st-tn" (sys.wiiu::r7s-tn sys.wiiu::*wiiu-hs-st*) 64)
+        (chk "ds-st-nbuf" (sys.wiiu::r7s-nbuf sys.wiiu::*wiiu-ds-st*) 1)
+        (chk "ds-st-tn" (sys.wiiu::r7s-tn sys.wiiu::*wiiu-ds-st*) 1088)
+        ;; GS failure handling: invalid/empty GS descriptor refuses load
+        (wiiu-write32 (+ gs-va #x4C) 0)
+        (setq *gx2-gs* gs-va)
+        (chk "gpu-gs-fail-load" (sys.wiiu::wiiu-load-gs-prog) 0)
+        (setq *gx2-gs* 0 *gx2-hs* 0 *gx2-ds* 0
+              sys.wiiu::*wiiu-gpu-gs-active* 0 sys.wiiu::*wiiu-gpu-tess-active* 0)))
     (when (> bad 0) (error "wiiu_gpu: ~D failed" bad))
     (format t "wiiu_gpu: ~D checks ok~%" ok)))

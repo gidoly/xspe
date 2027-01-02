@@ -30,8 +30,8 @@
 (defconstant +r7-sc-cap+ 512)
 
 (declaim (type gfx *wiiu-gfx*)
-         (type r700grv:r700-prog *wiiu-vs-prog* *wiiu-ps-prog*)
-         (type r7-stage *wiiu-vs-st* *wiiu-ps-st*)
+         (type r700grv:r700-prog *wiiu-vs-prog* *wiiu-ps-prog* *wiiu-gs-prog* *wiiu-hs-prog* *wiiu-ds-prog*)
+         (type r7-stage *wiiu-vs-st* *wiiu-ps-st* *wiiu-gs-st* *wiiu-hs-st* *wiiu-ds-st*)
          (type (simple-array (unsigned-byte 64) (2048)) *wiiu-meta-key*)
          (type (simple-array (unsigned-byte 32) (2048)) *wiiu-meta-vbuf* *wiiu-meta-ubo* *wiiu-meta-tex*
                *wiiu-meta-nonvtx* *wiiu-meta-pad*)
@@ -49,22 +49,33 @@
                *wiiu-gpu-clears* *wiiu-gpu-copies* *wiiu-gpu-refusals*
                *wiiu-gpu-last-why* *wiiu-gpu-vs-vbuf* *wiiu-gpu-vs-ubo* *wiiu-gpu-vs-tex* *wiiu-gpu-vs-ureg*
                *wiiu-gpu-vs-nonvtx* *wiiu-gpu-vs-pad*
-               *wiiu-gpu-ps-ubo* *wiiu-gpu-ps-tex* *wiiu-gpu-ps-ureg* *wiiu-gpu-idx-type* *wiiu-gpu-idx-va*
+               *wiiu-gpu-ps-ubo* *wiiu-gpu-ps-tex* *wiiu-gpu-ps-ureg*
+               *wiiu-gpu-gs-ubo* *wiiu-gpu-gs-tex* *wiiu-gpu-gs-ureg*
+               *wiiu-gpu-hs-ubo* *wiiu-gpu-hs-tex* *wiiu-gpu-hs-ureg*
+               *wiiu-gpu-ds-ubo* *wiiu-gpu-ds-tex* *wiiu-gpu-ds-ureg*
+               *wiiu-gpu-gs-active* *wiiu-gpu-tess-active*
+               *wiiu-gpu-idx-type* *wiiu-gpu-idx-va*
                *wiiu-gpu-draw-base* *wiiu-gpu-draw-inst* *wiiu-gpu-draw-rect*
                *wiiu-pre-idx-at* *wiiu-vb-have-bounds* *wiiu-vb-min* *wiiu-vb-max*
-               *wiiu-vs-loaded* *wiiu-ps-loaded*
+               *wiiu-vs-loaded* *wiiu-ps-loaded* *wiiu-gs-loaded* *wiiu-hs-loaded* *wiiu-ds-loaded*
                *wiiu-vs-has-so* *wiiu-so-vb-count* *wiiu-gpu-so-draws* *wiiu-gpu-so-reads*)
          (type (simple-array (unsigned-byte 32) (4)) *wiiu-vs-so-stride* *wiiu-vk-so-slots*)
          (type (simple-array (unsigned-byte 64) (4)) *wiiu-vk-so-last-va*)
          (type (simple-array (unsigned-byte 32) (16)) *wiiu-so-vb-slot* *wiiu-so-vb-so* *wiiu-so-vb-len*)
          (type (simple-array (unsigned-byte 64) (16)) *wiiu-so-vb-off*)
-         (type u64 *wiiu-gpu-vs-key* *wiiu-gpu-ps-key*))
+         (type u64 *wiiu-gpu-vs-key* *wiiu-gpu-ps-key* *wiiu-gpu-gs-key* *wiiu-gpu-hs-key* *wiiu-gpu-ds-key*))
 
 (defparameter *wiiu-gfx* (make-gfx))
-(defparameter *wiiu-vs-prog* (r700grv:make-r700-prog :stage 0))
-(defparameter *wiiu-ps-prog* (r700grv:make-r700-prog :stage 1))
+(defparameter *wiiu-vs-prog* (r700grv:make-r700-prog :stage r700grv:+r7g-stage-vs+))
+(defparameter *wiiu-ps-prog* (r700grv:make-r700-prog :stage r700grv:+r7g-stage-ps+))
+(defparameter *wiiu-gs-prog* (r700grv:make-r700-prog :stage r700grv:+r7g-stage-gs+))
+(defparameter *wiiu-hs-prog* (r700grv:make-r700-prog :stage r700grv:+r7g-stage-hs+))
+(defparameter *wiiu-ds-prog* (r700grv:make-r700-prog :stage r700grv:+r7g-stage-ds+))
 (defparameter *wiiu-vs-st* (make-r7-stage :tn 1091))
 (defparameter *wiiu-ps-st* (make-r7-stage :tn 1088))
+(defparameter *wiiu-gs-st* (make-r7-stage :tn 1088))
+(defparameter *wiiu-hs-st* (make-r7-stage :tn 1088))
+(defparameter *wiiu-ds-st* (make-r7-stage :tn 1088))
 (defparameter *wiiu-meta-key* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *wiiu-meta-vbuf* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *wiiu-meta-ubo* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -110,6 +121,17 @@
 (defparameter *wiiu-gpu-ps-ubo* 0)
 (defparameter *wiiu-gpu-ps-tex* 0)
 (defparameter *wiiu-gpu-ps-ureg* 1)
+(defparameter *wiiu-gpu-gs-ubo* 0)
+(defparameter *wiiu-gpu-gs-tex* 0)
+(defparameter *wiiu-gpu-gs-ureg* 0)
+(defparameter *wiiu-gpu-hs-ubo* 0)
+(defparameter *wiiu-gpu-hs-tex* 0)
+(defparameter *wiiu-gpu-hs-ureg* 0)
+(defparameter *wiiu-gpu-ds-ubo* 0)
+(defparameter *wiiu-gpu-ds-tex* 0)
+(defparameter *wiiu-gpu-ds-ureg* 0)
+(defparameter *wiiu-gpu-gs-active* 0)
+(defparameter *wiiu-gpu-tess-active* 0)
 (defparameter *wiiu-gpu-idx-type* 0)
 (defparameter *wiiu-gpu-idx-va* 0)
 (defparameter *wiiu-gpu-draw-base* 0)
@@ -121,8 +143,14 @@
 (defparameter *wiiu-vb-max* 0)
 (defparameter *wiiu-vs-loaded* 0)
 (defparameter *wiiu-ps-loaded* 0)
+(defparameter *wiiu-gs-loaded* 0)
+(defparameter *wiiu-hs-loaded* 0)
+(defparameter *wiiu-ds-loaded* 0)
 (defparameter *wiiu-gpu-vs-key* 0)
 (defparameter *wiiu-gpu-ps-key* 0)
+(defparameter *wiiu-gpu-gs-key* 0)
+(defparameter *wiiu-gpu-hs-key* 0)
+(defparameter *wiiu-gpu-ds-key* 0)
 (defparameter *wiiu-vs-has-so* 0)
 (defparameter *wiiu-so-vb-count* 0)
 (defparameter *wiiu-gpu-so-draws* 0)
@@ -143,8 +171,14 @@
         *wiiu-gpu-clears* 0 *wiiu-gpu-copies* 0 *wiiu-gpu-refusals* 0 *wiiu-gpu-last-why* 0
         *wiiu-vs-has-so* 0 *wiiu-so-vb-count* 0 *wiiu-gpu-so-draws* 0 *wiiu-gpu-so-reads* 0
         *wiiu-gpu-vs-ureg* 1 *wiiu-gpu-ps-ureg* 1 *wiiu-gpu-vs-nonvtx* #xFFFF *wiiu-gpu-vs-pad* 0
+        *wiiu-gpu-gs-ubo* 0 *wiiu-gpu-gs-tex* 0 *wiiu-gpu-gs-ureg* 0
+        *wiiu-gpu-hs-ubo* 0 *wiiu-gpu-hs-tex* 0 *wiiu-gpu-hs-ureg* 0
+        *wiiu-gpu-ds-ubo* 0 *wiiu-gpu-ds-tex* 0 *wiiu-gpu-ds-ureg* 0
+        *wiiu-gpu-gs-active* 0 *wiiu-gpu-tess-active* 0
         *wiiu-pre-idx-at* #xFFFFFFFF *wiiu-vb-have-bounds* 0 *wiiu-vb-min* 0 *wiiu-vb-max* 0
-        *wiiu-vs-loaded* 0 *wiiu-ps-loaded* 0)
+        *wiiu-vs-loaded* 0 *wiiu-ps-loaded* 0
+        *wiiu-gs-loaded* 0 *wiiu-hs-loaded* 0 *wiiu-ds-loaded* 0
+        *wiiu-gpu-gs-key* 0 *wiiu-gpu-hs-key* 0 *wiiu-gpu-ds-key* 0)
   (dotimes (i 16) (setf (aref *wiiu-vb-lo* i) 0))
   (dotimes (i 4)
     (setf (aref *wiiu-vs-so-stride* i) 0
@@ -874,15 +908,106 @@
                     (gfx-ref g stream-out-slot si comp) #xFF))))))
   nil)
 
+(defun wiiu-gs-out-prim-topo (vgt-out)
+  "Map Latte VGT_GS_OUT_PRIM_TYPE (0=POINTLIST, 1=LINESTRIP, 2=TRISTRIP) -> core:gfx topology."
+  (declare (type u32 vgt-out))
+  (case vgt-out
+    (0 (gfx-code topology point-list))
+    (1 (gfx-code topology line-strip))
+    (otherwise (gfx-code topology triangle-strip))))
+
+(defun wiiu-load-gs-prog ()
+  "Populate *WIIU-GS-PROG* from bound *GX2-GS* (GX2GeometryShader [WUT]), compute *WIIU-GPU-GS-KEY* -> 1 or 0."
+  (let ((gs *gx2-gs*) (p *wiiu-gs-prog*))
+    (declare (type u32 gs))
+    (when (or (= gs 0) (= (ram-backing-addr gs) #xFFFFFFFF)) (return-from wiiu-load-gs-prog 0))
+    (r700grv:r700grv-reset-prog p r700grv:+r7g-stage-gs+)
+    (let* ((out-prim (wiiu-gx2-mem32 (wrap 32 (+ gs #x04))))
+           (nvs (min 10 (wiiu-gx2-mem32 (wrap 32 (+ gs #x1C)))))
+           (sz (wiiu-gx2-mem32 (wrap 32 (+ gs #x4C))))
+           (prog-va (wiiu-gx2-mem32 (wrap 32 (+ gs #x50))))
+           (maxv (wiiu-gx2-mem32 (wrap 32 (+ gs #x88))))
+           (key (present:present-mix #xCBF29CE484222325 (logior #x47530000 (logand out-prim 7)))))
+      (declare (type u32 out-prim nvs sz prog-va maxv) (type u64 key))
+      (when (or (= prog-va 0) (< sz 8)) (return-from wiiu-load-gs-prog 0))
+      (setf (r700grv:r7p-nvs-out p) nvs
+            (r700grv:r7p-gs-in-prim p) (gfx-code topology triangle-list)
+            (r700grv:r7p-gs-out-prim p) (wiiu-gs-out-prim-topo out-prim)
+            (r700grv:r7p-gs-max-verts p) (if (> maxv 0) (min 1024 maxv) 3)
+            (r700grv:r7p-gs-invocations p) 1)
+      (dotimes (i nvs)
+        (let ((v (wiiu-gx2-mem32 (wrap 32 (+ gs #x20 (* i 4))))))
+          (declare (type u32 v))
+          (setf (aref (r700grv:r7p-vs-out-id p) i) v)
+          (setq key (present:present-mix key v))))
+      (multiple-value-bind (nw h1)
+          (wiiu-load-shader-words (r700grv:r7p-words p) r700grv:+r7g-max-words+ prog-va sz key)
+        (declare (type u32 nw) (type u64 h1))
+        (when (< nw 2) (return-from wiiu-load-gs-prog 0))
+        (setf (r700grv:r7p-nwords p) nw)
+        (setq *wiiu-gpu-gs-key* h1 *wiiu-gs-loaded* 1)
+        1))))
+
+(defun wiiu-load-tess-prog (stage va p tag)
+  "Populate R700-PROG P for STAGE (3=HS/TCS, 4=DS/TES) from descriptor at VA -> key (or 0 on invalid)."
+  (declare (type u8 stage) (type u32 va tag) (type r700grv:r700-prog p))
+  (when (or (= va 0) (= (ram-backing-addr va) #xFFFFFFFF)) (return-from wiiu-load-tess-prog 0))
+  (r700grv:r700grv-reset-prog p stage)
+  (let* ((sz (wiiu-gx2-mem32 va))
+         (prog-va (wiiu-gx2-mem32 (wrap 32 (+ va #x04))))
+         (pverts (wiiu-gx2-mem32 (wrap 32 (+ va #x08))))
+         (dom (wiiu-gx2-mem32 (wrap 32 (+ va #x0C))))
+         (spc (wiiu-gx2-mem32 (wrap 32 (+ va #x10))))
+         (wnd (wiiu-gx2-mem32 (wrap 32 (+ va #x14))))
+         (pattrs (wiiu-gx2-mem32 (wrap 32 (+ va #x18))))
+         (key (present:present-mix #xCBF29CE484222325 tag)))
+    (declare (type u32 sz prog-va pverts dom spc wnd pattrs) (type u64 key))
+    (when (or (= prog-va 0) (< sz 8)) (return-from wiiu-load-tess-prog 0))
+    (setf (r700grv:r7p-tess-patch-verts p) (if (> pverts 0) (min 32 pverts) (max 1 *gx2-tess-patch-verts*))
+          (r700grv:r7p-tess-domain p) (if (> dom 0) (logand dom 3) (logand *gx2-tess-domain* 3))
+          (r700grv:r7p-tess-spacing p) (if (> spc 0) (logand spc 3) (logand *gx2-tess-spacing* 3))
+          (r700grv:r7p-tess-winding p) (if (> wnd 0) (logand wnd 3) (logand *gx2-tess-winding* 3))
+          (r700grv:r7p-tess-patch-attrs p) (min 8 pattrs))
+    (setq key (present:present-mix key (logior (r700grv:r7p-tess-patch-verts p)
+                                               (ash (r700grv:r7p-tess-domain p) 8)
+                                               (ash (r700grv:r7p-tess-spacing p) 12)
+                                               (ash (r700grv:r7p-tess-winding p) 16)
+                                               (ash (r700grv:r7p-tess-patch-attrs p) 20))))
+    (multiple-value-bind (nw h1)
+        (wiiu-load-shader-words (r700grv:r7p-words p) r700grv:+r7g-max-words+ prog-va sz key)
+      (declare (type u32 nw) (type u64 h1))
+      (when (< nw 2) (return-from wiiu-load-tess-prog 0))
+      (setf (r700grv:r7p-nwords p) nw)
+      h1)))
+
+(defun wiiu-load-hs-prog ()
+  "Populate *WIIU-HS-PROG* from *GX2-HS* -> 1 or 0."
+  (let ((k (wiiu-load-tess-prog r700grv:+r7g-stage-hs+ *gx2-hs* *wiiu-hs-prog* #x48530000)))
+    (declare (type u64 k))
+    (when (= k 0) (return-from wiiu-load-hs-prog 0))
+    (setq *wiiu-gpu-hs-key* k *wiiu-hs-loaded* 1)
+    1))
+
+(defun wiiu-load-ds-prog ()
+  "Populate *WIIU-DS-PROG* from *GX2-DS* -> 1 or 0."
+  (let ((k (wiiu-load-tess-prog r700grv:+r7g-stage-ds+ *gx2-ds* *wiiu-ds-prog* #x44530000)))
+    (declare (type u64 k))
+    (when (= k 0) (return-from wiiu-load-ds-prog 0))
+    (setq *wiiu-gpu-ds-key* k *wiiu-ds-loaded* 1)
+    1))
 (defun wiiu-ensure-stage-loaded (stage)
-  "Ensure *WIIU-VS-PROG* (STAGE=0) or *WIIU-PS-PROG* (STAGE=1) has bytecode loaded from guest RAM -> 1 or 0."
+  "Ensure R700-PROG for STAGE (0=VS, 1=PS, 2=GS, 3=HS, 4=DS) has bytecode loaded from guest RAM -> 1 or 0."
   (declare (type u32 stage))
-  (if (= stage 0)
-      (if (/= *wiiu-vs-loaded* 0) 1 (wiiu-load-vs-prog *wiiu-gpu-draw-rect*))
-      (if (/= *wiiu-ps-loaded* 0) 1 (wiiu-load-ps-prog))))
+  (case stage
+    (0 (if (/= *wiiu-vs-loaded* 0) 1 (wiiu-load-vs-prog *wiiu-gpu-draw-rect*)))
+    (1 (if (/= *wiiu-ps-loaded* 0) 1 (wiiu-load-ps-prog)))
+    (2 (if (/= *wiiu-gs-loaded* 0) 1 (wiiu-load-gs-prog)))
+    (3 (if (/= *wiiu-hs-loaded* 0) 1 (wiiu-load-hs-prog)))
+    (4 (if (/= *wiiu-ds-loaded* 0) 1 (wiiu-load-ds-prog)))
+    (otherwise 0)))
 
 (defun wiiu-apply-stage-meta (stage prog key)
-  "Populate active *WIIU-GPU-VS/PS-* resource bitmasks from cached metadata (scanning PROG on miss)."
+  "Populate active *WIIU-GPU-VS/PS/GS/HS/DS-* resource bitmasks from cached metadata (scanning PROG on miss)."
   (declare (type u32 stage) (type r700grv:r700-prog prog) (type u64 key))
   (let ((mi (wiiu-meta-find key)))
     (declare (type s32 mi))
@@ -896,19 +1021,55 @@
                        r700grv:*r7g-vbuf-nonvtx*
                        r700grv:*r7g-vbuf-pad*)
       (setq mi (wiiu-meta-find key)))
-    (if (= stage 0)
-        (setq *wiiu-gpu-vs-vbuf* (if (>= mi 0) (aref *wiiu-meta-vbuf* mi) #xFFFF)
-              *wiiu-gpu-vs-ubo* (if (>= mi 0) (aref *wiiu-meta-ubo* mi) #xFFFF)
-              *wiiu-gpu-vs-tex* (if (>= mi 0) (aref *wiiu-meta-tex* mi) #xFFFF)
-              *wiiu-gpu-vs-ureg* (if (>= mi 0) (aref *wiiu-meta-ureg* mi) 1)
-              *wiiu-gpu-vs-nonvtx* (if (>= mi 0) (aref *wiiu-meta-nonvtx* mi) #xFFFF)
-              *wiiu-gpu-vs-pad* (if (>= mi 0) (aref *wiiu-meta-pad* mi) 0))
-        (setq *wiiu-gpu-ps-ubo* (if (>= mi 0) (aref *wiiu-meta-ubo* mi) #xFFFF)
-              *wiiu-gpu-ps-tex* (if (>= mi 0) (aref *wiiu-meta-tex* mi) #xFFFF)
-              *wiiu-gpu-ps-ureg* (if (>= mi 0) (aref *wiiu-meta-ureg* mi) 1))))
+    (case stage
+      (0 (setq *wiiu-gpu-vs-vbuf* (if (>= mi 0) (aref *wiiu-meta-vbuf* mi) #xFFFF)
+               *wiiu-gpu-vs-ubo* (if (>= mi 0) (aref *wiiu-meta-ubo* mi) #xFFFF)
+               *wiiu-gpu-vs-tex* (if (>= mi 0) (aref *wiiu-meta-tex* mi) #xFFFF)
+               *wiiu-gpu-vs-ureg* (if (>= mi 0) (aref *wiiu-meta-ureg* mi) 1)
+               *wiiu-gpu-vs-nonvtx* (if (>= mi 0) (aref *wiiu-meta-nonvtx* mi) #xFFFF)
+               *wiiu-gpu-vs-pad* (if (>= mi 0) (aref *wiiu-meta-pad* mi) 0)))
+      (1 (setq *wiiu-gpu-ps-ubo* (if (>= mi 0) (aref *wiiu-meta-ubo* mi) #xFFFF)
+               *wiiu-gpu-ps-tex* (if (>= mi 0) (aref *wiiu-meta-tex* mi) #xFFFF)
+               *wiiu-gpu-ps-ureg* (if (>= mi 0) (aref *wiiu-meta-ureg* mi) 1)))
+      (2 (setq *wiiu-gpu-gs-ubo* (if (>= mi 0) (aref *wiiu-meta-ubo* mi) #xFFFF)
+               *wiiu-gpu-gs-tex* (if (>= mi 0) (aref *wiiu-meta-tex* mi) #xFFFF)
+               *wiiu-gpu-gs-ureg* (if (>= mi 0) (aref *wiiu-meta-ureg* mi) 1)))
+      (3 (setq *wiiu-gpu-hs-ubo* (if (>= mi 0) (aref *wiiu-meta-ubo* mi) #xFFFF)
+               *wiiu-gpu-hs-tex* (if (>= mi 0) (aref *wiiu-meta-tex* mi) #xFFFF)
+               *wiiu-gpu-hs-ureg* (if (>= mi 0) (aref *wiiu-meta-ureg* mi) 1)))
+      (4 (setq *wiiu-gpu-ds-ubo* (if (>= mi 0) (aref *wiiu-meta-ubo* mi) #xFFFF)
+               *wiiu-gpu-ds-tex* (if (>= mi 0) (aref *wiiu-meta-tex* mi) #xFFFF)
+               *wiiu-gpu-ds-ureg* (if (>= mi 0) (aref *wiiu-meta-ureg* mi) 1)))))
   nil)
 
 ;;; ---- Stage buffer population & texture derivation -------------------------------------------
+
+(defun wiiu-fill-aux-stage (st ubo-mask use-ureg active-p)
+  "Populate an auxiliary stage (GS/HS/DS) R7-STAGE with active UBO descriptors and uniform registers."
+  (declare (type r7-stage st) (type u32 ubo-mask use-ureg active-p))
+  (when (= active-p 0)
+    (setf (r7s-nbuf st) 0 (r7s-tn st) 0)
+    (return-from wiiu-fill-aux-stage nil))
+  (let ((nb 0) (tbl (r7s-table st)))
+    (declare (type u32 nb))
+    (dotimes (b 16)
+      (let ((addr (aref *gx2-vs-ubo* b))
+            (sz (aref *gx2-vs-ubo-size* b)))
+        (declare (type u32 addr sz))
+        (setf (aref tbl (+ 32 b)) 0 (aref tbl (+ 48 b)) sz)
+        (when (and (/= (logand ubo-mask (ash 1 b)) 0) (/= addr 0) (> sz 0) (< nb 32))
+          (let ((ba (ram-backing-addr addr)))
+            (declare (type u32 ba))
+            (when (/= ba #xFFFFFFFF)
+              (setf (aref (r7s-buf-addr st) nb) ba
+                    (aref (r7s-buf-bytes st) nb) (min sz 65536)
+                    (aref (r7s-buf-slot st) nb) (+ 32 b))
+              (setq nb (1+ nb)))))))
+    (when (/= use-ureg 0)
+      (dotimes (i 1024) (setf (aref tbl (+ 64 i)) (aref *gx2-vs-ureg* i))))
+    (setf (r7s-tn st) (if (/= use-ureg 0) 1088 64)
+          (r7s-nbuf st) nb))
+  nil)
 
 (defun wiiu-fill-stages (base-vtx base-inst)
   "Populate *WIIU-VS-ST* and *WIIU-PS-ST* tables and backing-RAM buffer descriptors for the active draw."
@@ -1008,7 +1169,10 @@
           (r7s-tn vs) (if (/= *wiiu-gpu-vs-ureg* 0) 1091 64)
           (r7s-tn ps) (if (/= *wiiu-gpu-ps-ureg* 0) 1088 64)
           (r7s-nbuf vs) vnb
-          (r7s-nbuf ps) pnb))
+          (r7s-nbuf ps) pnb)
+    (wiiu-fill-aux-stage *wiiu-gs-st* *wiiu-gpu-gs-ubo* *wiiu-gpu-gs-ureg* *wiiu-gpu-gs-active*)
+    (wiiu-fill-aux-stage *wiiu-hs-st* *wiiu-gpu-hs-ubo* *wiiu-gpu-hs-ureg* *wiiu-gpu-tess-active*)
+    (wiiu-fill-aux-stage *wiiu-ds-st* *wiiu-gpu-ds-ubo* *wiiu-gpu-ds-ureg* *wiiu-gpu-tess-active*))
   nil)
 
 (defun wiiu-derive-texture (g u vs-p slot)

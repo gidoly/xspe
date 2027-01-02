@@ -20,11 +20,17 @@
   (:export
     #:+r7g-table-dwords+ #:+r7g-data-buffers+ #:+r7g-rect-slot+
     #:+r7g-max-words+ #:+r7g-max-fs-words+
+    #:+r7g-stage-vs+ #:+r7g-stage-ps+ #:+r7g-stage-gs+ #:+r7g-stage-hs+ #:+r7g-stage-ds+
+    #:r700grv-shade-stage #:r700grv-stage-tbl-base #:*r7g-tbl-base*
     #:r700-prog #:make-r700-prog
     #:r7p-stage #:r7p-words #:r7p-nwords #:r7p-fs-words #:r7p-fs-nwords
     #:r7p-sem-map #:r7p-nsem #:r7p-vs-out-id #:r7p-nvs-out
     #:r7p-ps-cntl #:r7p-nps-in #:r7p-ps-in0 #:r7p-ps-in1 #:r7p-cb-mask
     #:r7p-be-ubo #:r7p-rect-p #:r7p-tex-dim #:r7p-loop-val
+    #:r7p-gs-in-prim #:r7p-gs-out-prim #:r7p-gs-max-verts #:r7p-gs-invocations
+    #:r7p-gs-in-verts #:r7p-gs-in-params
+    #:r7p-tess-domain #:r7p-tess-spacing #:r7p-tess-winding #:r7p-tess-point-mode
+    #:r7p-tess-patch-verts #:r7p-tess-patch-attrs
     #:r7p-vbuf-mask #:r7p-ubo-mask #:r7p-tex-mask #:r7p-uses-ureg #:*r7g-vbuf-nonvtx* #:*r7g-vbuf-pad*
     #:r7p-so-enable #:r7p-so-mask #:r7p-so-stride #:r7p-so-dwords #:r7p-so-slot-idx #:r7p-so-slot-comp
     #:r7p-why #:r7p-failed-op #:r7p-fail-pc
@@ -33,11 +39,34 @@
 
 (in-package :r700grv)
 
-(defconstant +r7g-table-dwords+ 2048) ; SSBO table dwords per stage (VS: 0..2047, PS: 2048..4095)
-(defconstant +r7g-data-buffers+ 4096) ; first SSBO dword after VS+PS tables
+(defconstant +r7g-table-dwords+ 2048) ; SSBO table dwords per stage (VS/PS/GS/HS/DS: 0..4)
+(defconstant +r7g-data-buffers+ 10240) ; first SSBO dword after 5 stage tables (5 * 2048)
 (defconstant +r7g-rect-slot+ 1090)    ; VS table dword holding rect-list index offset
 (defconstant +r7g-max-words+ 8192)    ; max 32-bit words per R700 shader program (32 KiB)
 (defconstant +r7g-max-fs-words+ 512)  ; max 32-bit words per fetch shader (2 KiB)
+
+;; R700 shader stage codes (matching r7p-stage):
+(defconstant +r7g-stage-vs+ 0)        ; Vertex shader (shade-stage vertex)
+(defconstant +r7g-stage-ps+ 1)        ; Pixel shader (shade-stage fragment)
+(defconstant +r7g-stage-gs+ 2)        ; Geometry shader (shade-stage geometry)
+(defconstant +r7g-stage-hs+ 3)        ; Hull / tessellation control shader (shade-stage tess-control)
+(defconstant +r7g-stage-ds+ 4)        ; Domain / tessellation evaluation shader (shade-stage tess-eval)
+
+(defun r700grv-shade-stage (stage)
+  "Map R700-PROG STAGE (0=VS, 1=PS, 2=GS, 3=HS/TCS, 4=DS/TES) -> core:shade-stage enum code."
+  (declare (type u32 stage))
+  (case stage
+    (0 (gfx-code shade-stage vertex))
+    (1 (gfx-code shade-stage fragment))
+    (2 (gfx-code shade-stage geometry))
+    (3 (gfx-code shade-stage tess-control))
+    (4 (gfx-code shade-stage tess-eval))
+    (otherwise (gfx-code shade-stage vertex))))
+
+(defun r700grv-stage-tbl-base (stage)
+  "SSBO byte offset of STAGE's 2048-dword resource table (VS=0, PS=1, GS=2, HS=3, DS=4)."
+  (declare (type u32 stage))
+  (* (min stage 4) +r7g-table-dwords+ 4))
 
 ;; Refusal codes (*why*):
 (defconstant +r7g-why-ok+ 0)
@@ -55,7 +84,7 @@
 ;;; ---- translator input/output state ----------------------------------------------------------
 
 (defstruct (r700-prog (:conc-name r7p-))
-  (stage 0 :type u8)                                                    ; 0 = VS, 1 = PS
+  (stage 0 :type u8)                                                    ; 0=VS, 1=PS, 2=GS, 3=HS(TCS), 4=DS(TES)
   (words (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0)
          :type (simple-array (unsigned-byte 32) (8192)))
   (nwords 0 :type u32)
@@ -80,6 +109,20 @@
            :type (simple-array (unsigned-byte 8) (16)))                 ; per-unit GX2SurfaceDim (1=2D)
   (loop-val (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
             :type (simple-array (unsigned-byte 32) (32)))               ; DX9 loop constants (count|init|step)
+  ;; Geometry shader configuration (stage = 2)
+  (gs-in-prim 3 :type u8)                                               ; topology triangle-list (3)
+  (gs-out-prim 4 :type u8)                                              ; topology triangle-strip (4)
+  (gs-max-verts 3 :type u16)
+  (gs-invocations 1 :type u8)
+  (gs-in-verts 3 :type u8)
+  (gs-in-params 0 :type u8)
+  ;; Tessellation shader configuration (stage = 3 HS/TCS, 4 DS/TES)
+  (tess-domain 1 :type u8)                                              ; tess-domain tri (1)
+  (tess-spacing 1 :type u8)                                             ; tess-spacing equal (1)
+  (tess-winding 2 :type u8)                                             ; tess-winding ccw (2)
+  (tess-point-mode 0 :type u8)
+  (tess-patch-verts 3 :type u8)
+  (tess-patch-attrs 0 :type u8)
   ;; Discovered resource usage bitmasks
   (vbuf-mask 0 :type u32)
   (ubo-mask 0 :type u32)
@@ -178,13 +221,21 @@
 (defparameter *r7g-vbuf-pad* 0)
 
 (defun r700grv-reset-prog (p stage)
-  "Reset R700-PROG P for STAGE (0=VS, 1=PS)."
+  "Reset R700-PROG P for STAGE (0=VS, 1=PS, 2=GS, 3=HS/TCS, 4=DS/TES)."
   (declare (type r700-prog p) (type u8 stage))
   (setq *r7g-vbuf-nonvtx* 0 *r7g-vbuf-pad* 0)
   (setf (r7p-stage p) stage (r7p-nwords p) 0 (r7p-fs-nwords p) 0
         (r7p-nsem p) 0 (r7p-nvs-out p) 0 (r7p-nps-in p) 0
         (r7p-ps-in0 p) 0 (r7p-ps-in1 p) 0 (r7p-cb-mask p) #xF
         (r7p-be-ubo p) 0 (r7p-rect-p p) 0
+        (r7p-gs-in-prim p) (gfx-code topology triangle-list)
+        (r7p-gs-out-prim p) (gfx-code topology triangle-strip)
+        (r7p-gs-max-verts p) 3 (r7p-gs-invocations p) 1
+        (r7p-gs-in-verts p) 3 (r7p-gs-in-params p) 0
+        (r7p-tess-domain p) (gfx-code tess-domain tri)
+        (r7p-tess-spacing p) (gfx-code tess-spacing equal)
+        (r7p-tess-winding p) (gfx-code tess-winding ccw)
+        (r7p-tess-point-mode p) 0 (r7p-tess-patch-verts p) 3 (r7p-tess-patch-attrs p) 0
         (r7p-vbuf-mask p) 0 (r7p-ubo-mask p) 0 (r7p-tex-mask p) 0 (r7p-uses-ureg p) 0
         (r7p-so-enable p) 1 (r7p-so-mask p) 0
         (r7p-why p) 0 (r7p-failed-op p) -1 (r7p-fail-pc p) 0)
@@ -496,6 +547,15 @@
 (defun r7g-input-node (slot comp)
   (declare (type u32 slot comp))
   (grv "input" :imm (+ (ash slot 2) (logand comp 3))))
+
+(defun r7g-input-v-node (slot comp vidx)
+  (declare (type u32 slot comp vidx))
+  (grv "input-v" vidx :imm (+ (ash slot 2) (logand comp 3))))
+
+(defun r7g-emit-tess-patch (slot comp val)
+  (declare (type u32 slot comp val))
+  (setq *r7g-out-st* (grv "tess-patch-store" *r7g-out-st* val :imm (+ (ash slot 2) (logand comp 3))))
+  nil)
 
 (defun r7g-emit-output (slot comp val)
   (declare (type u32 slot comp val))
@@ -1247,7 +1307,7 @@
              (when (= (r7g-lift-vtx-fetch p w0 w1 w2 w3 (b2i (= ti 1)) 0) 0)
                (return-from r7g-lift-tex-clause 0)))
             ((= ti 4) ; TEX_INST_GET_TEXTURE_RESINFO -> v4u32 (w, h, d, levels) ([R700ISA] 9-188, [MESAR600], [CEMU])
-             (let ((unit (if (= *r7g-stage* 0) (+ 16 rid) rid)))
+             (let ((unit (if (= *r7g-stage* +r7g-stage-ps+) rid (+ 16 rid))))
                (declare (type u32 unit))
                (multiple-value-bind (sdim aflag) (r7g-tex-dim-info (aref (r7p-tex-dim p) rid))
                  (declare (type u32 sdim aflag))
@@ -1279,7 +1339,7 @@
                (when (or (= sdim (gfx-code shade-dim dim-1d)) (= sdim (gfx-code shade-dim dim-3d)))
                  (setf (r7p-why p) +r7g-why-tex-op+ (r7p-failed-op p) -1)
                  (return-from r7g-lift-tex-clause 0))
-               (let* ((unit (if (= *r7g-stage* 0) (+ 16 rid) rid))
+               (let* ((unit (if (= *r7g-stage* +r7g-stage-ps+) rid (+ 16 rid)))
                       (scw (if (and (= sdim (gfx-code shade-dim dim-cube)) (/= aflag 0)) *r7g-cube-idx* (r7g-c #x3F800000)))
                       (node 0))
                  (declare (type u32 unit scw node))
@@ -1321,7 +1381,7 @@
                  (= ti 24) (= ti 25) (= ti 26) (= ti 27) (= ti 28))
              ;; LD(3), SAMPLE(16), SAMPLE_L(17), SAMPLE_LB(18), SAMPLE_LZ(19), SAMPLE_G(20),
              ;; SAMPLE_C(24), SAMPLE_C_L(25), SAMPLE_C_LB(26), SAMPLE_C_LZ(27), SAMPLE_C_G(28)
-             (let* ((unit (if (= *r7g-stage* 0) (+ 16 rid) rid))
+             (let* ((unit (if (= *r7g-stage* +r7g-stage-ps+) rid (+ 16 rid)))
                     (shadow (if (>= ti 24) +shade-sample-shadow+ 0))
                     (is-ld (if (= ti 3) 1 0))
                     (lod-kind (cond ((or (= ti 17) (= ti 19) (= ti 25) (= ti 27) (= is-ld 1))
@@ -1330,7 +1390,7 @@
                                      (gfx-code shade-lod bias))
                                     ((or (= ti 20) (= ti 28))
                                      (gfx-code shade-lod gradient))
-                                    ((= *r7g-stage* 0)
+                                    ((/= *r7g-stage* +r7g-stage-ps+)
                                      (gfx-code shade-lod explicit))
                                     (t (gfx-code shade-lod implicit)))))
                (declare (type u32 unit shadow is-ld lod-kind))
@@ -1340,7 +1400,7 @@
                         (unnorm-p (and (= is-cube 0) (or (/= is-ld 0) (= (r700-field tex_word1 coord_type_x w1) 0))))
                         (flags (logior shadow aflag (if unnorm-p +shade-sample-texels+ 0)))
                         (lod-val (cond ((or (= ti 19) (= ti 27)) (r7g-c 0))
-                                       ((and (= *r7g-stage* 0) (= lod-kind (gfx-code shade-lod explicit))
+                                       ((and (/= *r7g-stage* +r7g-stage-ps+) (= lod-kind (gfx-code shade-lod explicit))
                                              (/= ti 17) (/= ti 25) (= is-ld 0))
                                         (r7g-c 0))
                                        ((/= is-ld 0) (grv "u2f" cw))
@@ -1441,14 +1501,30 @@
                         (4 (r7g-c 0)) (5 (r7g-c #x3F800000))
                         (otherwise (r7g-c 0)))))
           (cond
-            ((and (= *r7g-stage* 0) (= etype 1) (= idx 60)) ; VS POS0 -> shade-slot position
+            ((and (or (= *r7g-stage* +r7g-stage-vs+) (= *r7g-stage* +r7g-stage-gs+) (= *r7g-stage* +r7g-stage-ds+))
+                  (= etype 1) (= idx 60)) ; VS/GS/DS POS0 -> shade-slot position
              (let ((sl (r7g-alloc-output (gfx-code shade-slot position) 0)))
                (declare (type u32 sl))
                (when (/= sx 7) (r7g-emit-output sl 0 (chan-val sx)))
                (when (/= sy 7) (r7g-emit-output sl 1 (chan-val sy)))
                (when (/= sz 7) (r7g-emit-output sl 2 (chan-val sz)))
                (when (/= sw 7) (r7g-emit-output sl 3 (chan-val sw)))))
-            ((and (= *r7g-stage* 0) (= etype 2) (< idx 32)) ; VS PARAM0..31 -> shade-slot varying
+            ((and (or (= *r7g-stage* +r7g-stage-vs+) (= *r7g-stage* +r7g-stage-gs+) (= *r7g-stage* +r7g-stage-ds+))
+                  (= etype 1) (= idx 61)) ; VS/GS/DS MISC -> point-size (.x), layer (.z), viewport-index (.w)
+             (when (/= sx 7)
+               (let ((sl (r7g-alloc-output (gfx-code shade-slot point-size) 0)))
+                 (declare (type u32 sl))
+                 (r7g-emit-output sl 0 (chan-val sx))))
+             (when (/= sz 7)
+               (let ((sl (r7g-alloc-output (gfx-code shade-slot layer) 0)))
+                 (declare (type u32 sl))
+                 (r7g-emit-output sl 0 (chan-val sz))))
+             (when (/= sw 7)
+               (let ((sl (r7g-alloc-output (gfx-code shade-slot viewport-index) 0)))
+                 (declare (type u32 sl))
+                 (r7g-emit-output sl 0 (chan-val sw)))))
+            ((and (or (= *r7g-stage* +r7g-stage-vs+) (= *r7g-stage* +r7g-stage-gs+) (= *r7g-stage* +r7g-stage-ds+))
+                  (= etype 2) (< idx 32)) ; VS/GS/DS PARAM0..31 -> shade-slot varying
              (let* ((sem (r7g-vs-param-semantic p idx))
                     (sl (r7g-alloc-output (gfx-code shade-slot varying) (logand sem #xFF))))
                (declare (type u32 sem sl))
@@ -1456,7 +1532,41 @@
                (when (/= sy 7) (r7g-emit-output sl 1 (chan-val sy)))
                (when (/= sz 7) (r7g-emit-output sl 2 (chan-val sz)))
                (when (/= sw 7) (r7g-emit-output sl 3 (chan-val sw)))))
-            ((and (= *r7g-stage* 1) (= etype 0) (< idx 8)) ; PS PIX0..7 -> shade-slot color (remapped via CB_SHADER_MASK)
+            ((and (= *r7g-stage* +r7g-stage-hs+) (= etype 1) (= idx 60)) ; HS/TCS POS0 -> control-point position
+             (let ((sl (r7g-alloc-output (gfx-code shade-slot position) 0)))
+               (declare (type u32 sl))
+               (when (/= sx 7) (r7g-emit-output sl 0 (chan-val sx)))
+               (when (/= sy 7) (r7g-emit-output sl 1 (chan-val sy)))
+               (when (/= sz 7) (r7g-emit-output sl 2 (chan-val sz)))
+               (when (/= sw 7) (r7g-emit-output sl 3 (chan-val sw)))))
+            ((and (= *r7g-stage* +r7g-stage-hs+) (= etype 1) (= idx 62)) ; HS/TCS outer tess levels
+             (let ((sl (r7g-alloc-output (gfx-code shade-slot tess-level-outer) 0)))
+               (declare (type u32 sl))
+               (when (/= sx 7) (r7g-emit-tess-patch sl 0 (chan-val sx)))
+               (when (/= sy 7) (r7g-emit-tess-patch sl 1 (chan-val sy)))
+               (when (/= sz 7) (r7g-emit-tess-patch sl 2 (chan-val sz)))
+               (when (/= sw 7) (r7g-emit-tess-patch sl 3 (chan-val sw)))))
+            ((and (= *r7g-stage* +r7g-stage-hs+) (= etype 1) (= idx 63)) ; HS/TCS inner tess levels
+             (let ((sl (r7g-alloc-output (gfx-code shade-slot tess-level-inner) 0)))
+               (declare (type u32 sl))
+               (when (/= sx 7) (r7g-emit-tess-patch sl 0 (chan-val sx)))
+               (when (/= sy 7) (r7g-emit-tess-patch sl 1 (chan-val sy)))))
+            ((and (= *r7g-stage* +r7g-stage-hs+) (= etype 2) (< idx 32)) ; HS/TCS control-point varying
+             (let* ((sem (r7g-vs-param-semantic p idx))
+                    (sl (r7g-alloc-output (gfx-code shade-slot varying) (logand sem #xFF))))
+               (declare (type u32 sem sl))
+               (when (/= sx 7) (r7g-emit-output sl 0 (chan-val sx)))
+               (when (/= sy 7) (r7g-emit-output sl 1 (chan-val sy)))
+               (when (/= sz 7) (r7g-emit-output sl 2 (chan-val sz)))
+               (when (/= sw 7) (r7g-emit-output sl 3 (chan-val sw)))))
+            ((and (= *r7g-stage* +r7g-stage-hs+) (= etype 3) (< idx 32)) ; HS/TCS per-patch varying
+             (let ((sl (r7g-alloc-output (gfx-code shade-slot patch-varying) (logand idx #xFF))))
+               (declare (type u32 sl))
+               (when (/= sx 7) (r7g-emit-tess-patch sl 0 (chan-val sx)))
+               (when (/= sy 7) (r7g-emit-tess-patch sl 1 (chan-val sy)))
+               (when (/= sz 7) (r7g-emit-tess-patch sl 2 (chan-val sz)))
+               (when (/= sw 7) (r7g-emit-tess-patch sl 3 (chan-val sw)))))
+            ((and (= *r7g-stage* +r7g-stage-ps+) (= etype 0) (< idx 8)) ; PS PIX0..7 -> shade-slot color (remapped via CB_SHADER_MASK)
              (let* ((rt (r7g-cb-mask-rt (r7p-cb-mask p) idx))
                     (sl (r7g-alloc-output (gfx-code shade-slot color) (logand rt #xFF))))
                (declare (type u32 rt sl))
@@ -1464,11 +1574,61 @@
                (when (/= sy 7) (r7g-emit-output sl 1 (chan-val sy)))
                (when (/= sz 7) (r7g-emit-output sl 2 (chan-val sz)))
                (when (/= sw 7) (r7g-emit-output sl 3 (chan-val sw)))))
-            ((and (= *r7g-stage* 1) (= etype 0) (= idx 61)) ; PS Z -> shade-slot depth
+            ((and (= *r7g-stage* +r7g-stage-ps+) (= etype 0) (= idx 61)) ; PS Z -> shade-slot depth
              (let ((sl (r7g-alloc-output (gfx-code shade-slot depth) 0)))
                (declare (type u32 sl))
                (when (/= sx 7) (r7g-emit-output sl 0 (chan-val sx))))))))))
   1)
+
+(defun r7g-lift-mem-ring (p w0 w1)
+  "Lift R700 CF_INST_MEM_RING in GS (ring exports -> position/varying) or HS (tess levels/patch varying)."
+  (declare (type r700-prog p) (type u32 w0 w1))
+  (let* ((abase (r700-field cf_alloc_export_word0 array_base w0))
+         (rw-gpr (r700-field cf_alloc_export_word0 rw_gpr w0))
+         (cmask (r700-field cf_alloc_export_word1_buf comp_mask w1))
+         (burst (+ (r700-field cf_alloc_export_word1 burst_count w1) 1)))
+    (declare (type u32 abase rw-gpr cmask burst))
+    (cond
+      ((= *r7g-stage* +r7g-stage-gs+)
+       (dotimes (b burst)
+         (let ((reg (logand (+ rw-gpr b) #x7F))
+               (idx (+ abase b)))
+           (declare (type u32 reg idx))
+           (let ((sl (if (= idx 0)
+                         (r7g-alloc-output (gfx-code shade-slot position) 0)
+                         (r7g-alloc-output (gfx-code shade-slot varying)
+                                           (logand (r7g-vs-param-semantic p (1- idx)) #xFF)))))
+             (declare (type u32 sl))
+             (dotimes (c 4)
+               (when (/= (logand cmask (ash 1 c)) 0)
+                 (r7g-emit-output sl c (r7g-gpr-get reg c)))))))
+       1)
+      ((= *r7g-stage* +r7g-stage-hs+)
+       (dotimes (b burst)
+         (let ((reg (logand (+ rw-gpr b) #x7F))
+               (idx (+ abase b)))
+           (declare (type u32 reg idx))
+           (cond
+             ((= idx 0)
+              (let ((sl (r7g-alloc-output (gfx-code shade-slot tess-level-outer) 0)))
+                (declare (type u32 sl))
+                (dotimes (c 4)
+                  (when (/= (logand cmask (ash 1 c)) 0)
+                    (r7g-emit-tess-patch sl c (r7g-gpr-get reg c))))))
+             ((= idx 1)
+              (let ((sl (r7g-alloc-output (gfx-code shade-slot tess-level-inner) 0)))
+                (declare (type u32 sl))
+                (dotimes (c 2)
+                  (when (/= (logand cmask (ash 1 c)) 0)
+                    (r7g-emit-tess-patch sl c (r7g-gpr-get reg c))))))
+             (t
+              (let ((sl (r7g-alloc-output (gfx-code shade-slot patch-varying) (logand (- idx 2) #xFF))))
+                (declare (type u32 sl))
+                (dotimes (c 4)
+                  (when (/= (logand cmask (ash 1 c)) 0)
+                    (r7g-emit-tess-patch sl c (r7g-gpr-get reg c)))))))))
+       1)
+      (t 0))))
 
 (defun r7g-lift-mem-stream (p stream w0 w1)
   "Lift R700 CF_INST_MEM_STREAM0..3 into core:grv varying outputs for core:grv-lower-stream-out-graph [R700ISA] 9.2."
@@ -1812,6 +1972,10 @@
                     (when (= (r7g-lift-mem-stream p (- ci 32) w0 w1) 0)
                       (setf (r7p-why p) +r7g-why-cf-op+ (r7p-failed-op p) (r700-cf-op w1) (r7p-fail-pc p) pc)
                       (return-from r7g-lift-cf-stream 0)))
+                   ((= ci 38) ; MEM_RING (GS/HS ring output)
+                    (when (= (r7g-lift-mem-ring p w0 w1) 0)
+                      (setf (r7p-why p) +r7g-why-cf-op+ (r7p-failed-op p) (r700-cf-op w1) (r7p-fail-pc p) pc)
+                      (return-from r7g-lift-cf-stream 0)))
                    (t
                     (setf (r7p-why p) +r7g-why-cf-op+ (r7p-failed-op p) (r700-cf-op w1) (r7p-fail-pc p) pc)
                     (return-from r7g-lift-cf-stream 0)))
@@ -1826,7 +1990,11 @@
              (declare (type u32 ci addr cnt cfc ccond popc))
              (setq eop (r700-field cf_word1 end_of_program w1))
              (case ci
-               ((0 26) (setq pc (1+ pc))) ; NOP / WAIT_ACK
+               (0 (setq pc (1+ pc))) ; NOP
+               (26 ; WAIT_ACK (control-point barrier in HS/TCS)
+                (when (= *r7g-stage* +r7g-stage-hs+)
+                  (setq *r7g-out-st* (grv "tess-barrier" *r7g-out-st* :imm 0)))
+                (setq pc (1+ pc)))
                (1 ; TEX
                 (when (= (r7g-lift-tex-clause p addr cnt) 0)
                   (return-from r7g-lift-cf-stream 0))
@@ -1892,6 +2060,25 @@
                 (setq pc (1+ pc)))
                (20 ; RETURN
                 (return-from r7g-lift-cf-stream 1))
+               (21 ; EMIT_VERTEX (GS only)
+                (when (/= *r7g-stage* +r7g-stage-gs+)
+                  (setf (r7p-why p) +r7g-why-cf-op+ (r7p-failed-op p) (r700-cf-op w1) (r7p-fail-pc p) pc)
+                  (return-from r7g-lift-cf-stream 0))
+                (setq *r7g-out-st* (grv "emit-vertex" *r7g-out-st* :imm 0)
+                      pc (1+ pc)))
+               (22 ; EMIT_CUT_VERTEX (GS only)
+                (when (/= *r7g-stage* +r7g-stage-gs+)
+                  (setf (r7p-why p) +r7g-why-cf-op+ (r7p-failed-op p) (r700-cf-op w1) (r7p-fail-pc p) pc)
+                  (return-from r7g-lift-cf-stream 0))
+                (setq *r7g-out-st* (grv "emit-vertex" *r7g-out-st* :imm 0)
+                      *r7g-out-st* (grv "end-primitive" *r7g-out-st* :imm 0)
+                      pc (1+ pc)))
+               (23 ; CUT_VERTEX (GS only)
+                (when (/= *r7g-stage* +r7g-stage-gs+)
+                  (setf (r7p-why p) +r7g-why-cf-op+ (r7p-failed-op p) (r700-cf-op w1) (r7p-fail-pc p) pc)
+                  (return-from r7g-lift-cf-stream 0))
+                (setq *r7g-out-st* (grv "end-primitive" *r7g-out-st* :imm 0)
+                      pc (1+ pc)))
                (24 ; KILL
                 (setq *r7g-out-st* (grv "kill" *r7g-out-st* *r7g-exec*))
                 (setf (sif-kills *r700grv-iface*) 1)
@@ -1978,17 +2165,19 @@
   nil)
 
 (defun r7g-init-stage-inputs (p)
-  "Initialise GPRs and shade-iface inputs for Vertex (stage 0) or Pixel (stage 1) stage [R700ISA][MESAR600]."
+  "Initialise GPRs and shade-iface inputs for VS(0), PS(1), GS(2), HS/TCS(3), or DS/TES(4) [R700ISA][MESAR600]."
   (declare (type r700-prog p))
   (r7g-reset-regs)
-  (if (= (r7p-stage p) 0)
+  (case (r7p-stage p)
+    (0
       ;; Vertex stage: R0.x = VertexIndex + baseVertex, R0.w = InstanceIndex + baseInstance
       (let* ((vsl (r7g-alloc-input (gfx-code shade-slot vertex-id) 0 0))
              (isl (r7g-alloc-input (gfx-code shade-slot instance-id) 0 0))
              (vid (grv "add" (r7g-input-node vsl 0) (r7g-tbl-load 1088)))
              (iid (grv "add" (r7g-input-node isl 0) (r7g-tbl-load 1089))))
         (declare (type u32 vsl isl vid iid))
-        (setf (aref *r7g-gpr* 0) vid (aref *r7g-gpr* 3) iid))
+        (setf (aref *r7g-gpr* 0) vid (aref *r7g-gpr* 3) iid)))
+    (1
       ;; Pixel stage: interpolated params R0..R(n-1) from spi_ps_input_cntls[0..31],
       ;; plus optional FragCoord (POSITION_ENA/POSITION_ADDR) and FrontFacing (FRONT_FACE_ENA/ADDR/CHAN)
       (let* ((n (min (r7p-nps-in p) 32))
@@ -2036,6 +2225,91 @@
                           ff)))
             (declare (type u32 fa fc sl ff val) (type boolean all-bits))
             (setf (aref *r7g-gpr* (+ (* fa 4) fc)) val)))))
+    (2
+      ;; Geometry stage: R0.z = PrimitiveID, R0.w = InvocationID (if >1);
+      ;; R1..R(nv) = per-vertex position via input-v, followed by per-vertex varying 0..np-1.
+      (let* ((pid-sl (r7g-alloc-input (gfx-code shade-slot primitive-id) 0 0))
+             (pos-sl (r7g-alloc-input (gfx-code shade-slot position) 0 0))
+             (nv (max 1 (min 6 (r7p-gs-in-verts p))))
+             (np (min 8 (r7p-gs-in-params p))))
+        (declare (type u32 pid-sl pos-sl nv np))
+        (setf (aref *r7g-gpr* 2) (r7g-input-node pid-sl 0))
+        (when (> (r7p-gs-invocations p) 1)
+          (let ((iid-sl (r7g-alloc-input (gfx-code shade-slot invocation-id) 0 0)))
+            (declare (type u32 iid-sl))
+            (setf (aref *r7g-gpr* 3) (r7g-input-node iid-sl 0))))
+        (dotimes (v nv)
+          (let ((vc (r7g-c v))
+                (reg (1+ v)))
+            (declare (type u32 vc reg))
+            (dotimes (ch 4)
+              (setf (aref *r7g-gpr* (+ (* reg 4) ch)) (r7g-input-v-node pos-sl ch vc)))))
+        (dotimes (k np)
+          (let ((vsl (r7g-alloc-input (gfx-code shade-slot varying) (logand k #xFF) 0)))
+            (declare (type u32 vsl))
+            (dotimes (v nv)
+              (let ((vc (r7g-c v))
+                    (reg (+ 1 nv (* k nv) v)))
+                (declare (type u32 vc reg))
+                (when (< reg 128)
+                  (dotimes (ch 4)
+                    (setf (aref *r7g-gpr* (+ (* reg 4) ch)) (r7g-input-v-node vsl ch vc))))))))))
+    (3
+      ;; Hull / Tessellation Control stage: R0.x = InvocationID, R0.y = PrimitiveID, R0.z = PatchVerticesIn;
+      ;; R1 = input control-point position[InvocationID], R2.. = input control-point varyings[InvocationID].
+      (let* ((iid-sl (r7g-alloc-input (gfx-code shade-slot invocation-id) 0 0))
+             (pid-sl (r7g-alloc-input (gfx-code shade-slot primitive-id) 0 0))
+             (pv-sl (r7g-alloc-input (gfx-code shade-slot patch-vertices-in) 0 0))
+             (pos-sl (r7g-alloc-input (gfx-code shade-slot position) 0 0))
+             (iid (r7g-input-node iid-sl 0))
+             (np (min 16 (r7p-gs-in-params p))))
+        (declare (type u32 iid-sl pid-sl pv-sl pos-sl iid np))
+        (setf (aref *r7g-gpr* 0) iid
+              (aref *r7g-gpr* 1) (r7g-input-node pid-sl 0)
+              (aref *r7g-gpr* 2) (r7g-input-node pv-sl 0))
+        (dotimes (ch 4)
+          (setf (aref *r7g-gpr* (+ 4 ch)) (r7g-input-v-node pos-sl ch iid)))
+        (dotimes (k np)
+          (let ((vsl (r7g-alloc-input (gfx-code shade-slot varying) (logand k #xFF) 0))
+                (reg (+ 2 k)))
+            (declare (type u32 vsl reg))
+            (dotimes (ch 4)
+              (setf (aref *r7g-gpr* (+ (* reg 4) ch)) (r7g-input-v-node vsl ch iid)))))))
+    (4
+      ;; Domain / Tessellation Evaluation stage:
+      ;; R0.xyz = TessCoord (u,v,w), R0.w = PrimitiveID;
+      ;; R1.xyzw = TessLevelOuter, R2.xy = TessLevelInner;
+      ;; R3..R(3+nv-1) = control-point position[0..nv-1] via input-v;
+      ;; R(3+nv).. = per-patch varyings via tess-patch-load.
+      (let* ((tc-sl (r7g-alloc-input (gfx-code shade-slot tess-coord) 0 0))
+             (pid-sl (r7g-alloc-input (gfx-code shade-slot primitive-id) 0 0))
+             (lo-sl (r7g-alloc-input (gfx-code shade-slot tess-level-outer) 0 0))
+             (li-sl (r7g-alloc-input (gfx-code shade-slot tess-level-inner) 0 0))
+             (pos-sl (r7g-alloc-input (gfx-code shade-slot position) 0 0))
+             (nv (max 1 (min 4 (r7p-tess-patch-verts p))))
+             (npa (min 8 (r7p-tess-patch-attrs p))))
+        (declare (type u32 tc-sl pid-sl lo-sl li-sl pos-sl nv npa))
+        (setf (aref *r7g-gpr* 0) (r7g-input-node tc-sl 0)
+              (aref *r7g-gpr* 1) (r7g-input-node tc-sl 1)
+              (aref *r7g-gpr* 2) (r7g-input-node tc-sl 2)
+              (aref *r7g-gpr* 3) (r7g-input-node pid-sl 0))
+        (dotimes (ch 4)
+          (setf (aref *r7g-gpr* (+ 4 ch)) (r7g-input-node lo-sl ch)))
+        (dotimes (ch 2)
+          (setf (aref *r7g-gpr* (+ 8 ch)) (r7g-input-node li-sl ch)))
+        (dotimes (v nv)
+          (let ((vc (r7g-c v))
+                (reg (+ 3 v)))
+            (declare (type u32 vc reg))
+            (dotimes (ch 4)
+              (setf (aref *r7g-gpr* (+ (* reg 4) ch)) (r7g-input-v-node pos-sl ch vc)))))
+        (dotimes (k npa)
+          (let ((psl (r7g-alloc-input (gfx-code shade-slot patch-varying) (logand k #xFF) 0))
+                (reg (+ 3 nv k)))
+            (declare (type u32 psl reg))
+            (dotimes (ch 4)
+              (setf (aref *r7g-gpr* (+ (* reg 4) ch))
+                    (grv "tess-patch-load" *r7g-st* :imm (+ (ash psl 2) ch)))))))))
   nil)
 
 (defun r700grv-translate (p)
@@ -2054,12 +2328,26 @@
   (when (< (r7p-nwords p) 2)
     (setf (r7p-why p) +r7g-why-empty+)
     (return-from r700grv-translate 0))
-  (let ((st (if (= (r7p-stage p) 0) (gfx-code shade-stage vertex) (gfx-code shade-stage fragment))))
+  (let ((st (r700grv-shade-stage (r7p-stage p))))
     (declare (type u8 st))
     (grv-reset)
     (shade-iface-reset *r700grv-iface* st)
+    (cond
+      ((= (r7p-stage p) +r7g-stage-gs+)
+       (setf (sif-gs-in-prim *r700grv-iface*) (r7p-gs-in-prim p)
+             (sif-gs-out-prim *r700grv-iface*) (r7p-gs-out-prim p)
+             (sif-gs-max-verts *r700grv-iface*) (max 1 (r7p-gs-max-verts p))
+             (sif-gs-invocations *r700grv-iface*) (max 1 (r7p-gs-invocations p))
+             (sif-gs-stream-mask *r700grv-iface*) 1))
+      ((or (= (r7p-stage p) +r7g-stage-hs+) (= (r7p-stage p) +r7g-stage-ds+))
+       (setf (sif-tess-domain *r700grv-iface*) (r7p-tess-domain p)
+             (sif-tess-spacing *r700grv-iface*) (r7p-tess-spacing p)
+             (sif-tess-winding *r700grv-iface*) (r7p-tess-winding p)
+             (sif-tess-point-mode *r700grv-iface*) (logand (r7p-tess-point-mode p) 1)
+             (sif-tess-patch-verts *r700grv-iface*) (max 1 (r7p-tess-patch-verts p))
+             (sif-tess-patch-attrs *r700grv-iface*) (r7p-tess-patch-attrs p))))
     (setq *r7g-stage* (r7p-stage p)
-          *r7g-tbl-base* (* (r7p-stage p) +r7g-table-dwords+ 4)
+          *r7g-tbl-base* (r700grv-stage-tbl-base (r7p-stage p))
           *r7g-be-ubo* (r7p-be-ubo p)
           *r7g-in-count* 0
           *r7g-out-count* 0

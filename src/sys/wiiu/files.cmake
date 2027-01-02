@@ -13,6 +13,7 @@ set(XSPE_WIIU_BASE
     ${CMAKE_CURRENT_LIST_DIR}/bus.lisp
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cafehw.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/wud.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loop.lisp)
 list(APPEND XSPE_LISP ${XSPE_WIIU_BASE})

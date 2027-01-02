@@ -67,7 +67,8 @@
     #:+cafe-gx2-get-surf-swizzle+ #:+cafe-gx2-set-surf-swizzle+
     #:+cafe-gx2-init-cb-regs+ #:+cafe-gx2-init-db-regs+
     #:+cafe-gx2-get-shader-gprs+ #:+cafe-gx2-get-shader-stack+
-    #:+cafe-gx2-set-vs+ #:+cafe-gx2-set-ps+ #:+cafe-gx2-set-gs+ #:+cafe-gx2-set-fs+
+    #:+cafe-gx2-set-vs+ #:+cafe-gx2-set-ps+ #:+cafe-gx2-set-gs+ #:+cafe-gx2-set-hs+ #:+cafe-gx2-set-ds+
+    #:+cafe-gx2-set-fs+
     #:+cafe-gx2-set-gs-in-ring+ #:+cafe-gx2-set-gs-out-ring+ #:+cafe-gx2-set-verify-level+
     #:+cafe-gx2-set-vs-ubo+ #:+cafe-gx2-set-ps-ubo+ #:+cafe-gx2-set-attrib-buf+
     #:+cafe-gx2-set-ps-tex+ #:+cafe-gx2-set-ps-smp+ #:+cafe-gx2-draw-ex+ #:+cafe-gx2-draw-indexed-ex+
@@ -126,8 +127,10 @@
     #:cafe-hw-pad-hold #:cafe-hw-pad-axis
     #:cafe-hw-gx2-clear-color #:cafe-hw-gx2-clear-depth #:cafe-hw-gx2-draw #:cafe-hw-gx2-draw-indexed
     #:cafe-hw-gx2-copy-scanbuf #:cafe-hw-gx2-copy-surface
+    #:cafe-hw-disc-find #:cafe-hw-disc-size #:cafe-hw-disc-read
     ;; GX2 pipeline state read by the board's GPU presenter (gx2.lisp)
-    #:*gx2-vs* #:*gx2-ps* #:*gx2-gs* #:*gx2-fs* #:*gx2-color-buf* #:*gx2-depth-buf*
+    #:*gx2-vs* #:*gx2-ps* #:*gx2-gs* #:*gx2-hs* #:*gx2-ds* #:*gx2-fs* #:*gx2-color-buf* #:*gx2-depth-buf*
+    #:*gx2-tess-patch-verts* #:*gx2-tess-domain* #:*gx2-tess-spacing* #:*gx2-tess-winding*
     #:*gx2-cb-snap* #:*gx2-db-snap* #:*gx2-clr-snap*
     #:*gx2-vs-tex-snap* #:*gx2-ps-tex-snap* #:*gx2-vs-smp-snap* #:*gx2-ps-smp-snap*
     #:cafe-gx2-latch-clr-surf #:cafe-gx2-latch-ps-tex #:cafe-gx2-latch-ps-smp

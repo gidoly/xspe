@@ -590,6 +590,8 @@
   :ret :void :args ((index :u32) (stream :u32) (mode :u32)))
 (defsvc-decl 335 gx2-save-so-ctx "GX2SaveStreamOutContext"
   :ret :void :args ((index :u32) (stream :addr)))
+(defsvc-decl 336 gx2-set-hs "GX2SetHullShader" :ret :void :args ((shader :addr)))
+(defsvc-decl 337 gx2-set-ds "GX2SetDomainShader" :ret :void :args ((shader :addr)))
 
 (defmacro define-cafe-ids ()
   "+CAFE-name+ for each declared call, its number"

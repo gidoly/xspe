@@ -94,7 +94,7 @@
   "Look up or compile R700-PROG via r700grv -> core:grv -> present-vkgfx-module -> VkShaderModule or 0."
   (declare (type present:present p) (type r700grv:r700-prog prog) (type u64 key))
   (let* ((stage (r700grv:r7p-stage prog))
-         (st (if (= stage 0) (gfx-code shade-stage vertex) (gfx-code shade-stage fragment)))
+         (st (r700grv:r700grv-shade-stage stage))
          (h (present:present-vkgfx-module
               (present:*vkgfx* p key st
                :sb-set 1 :sb-base 2 :sb-readonly 1
@@ -203,6 +203,32 @@
                               *wiiu-vb-max* (wrap 32 (+ *wiiu-gpu-draw-base* hi)))))))))))))
   nil)
 
+(defun wiiu-stage-aux-table (pp st slot at next)
+  "Upload auxiliary stage ST's buffers and resource table into SSBO SLOT (2=GS, 3=HS, 4=DS) -> next or #xFFFFFFFF."
+  (declare (type present:present pp) (type r7-stage st) (type u32 slot at next))
+  (let ((tbl (r7s-table st))
+        (nb (r7s-nbuf st))
+        (tn (r7s-tn st)))
+    (declare (type u32 nb tn))
+    (dotimes (b nb)
+      (let ((bytes (logand (+ (aref (r7s-buf-bytes st) b) 3) (lognot 3))))
+        (declare (type u32 bytes))
+        (when (or (> (+ next bytes) (present:present-gcn-data-bytes))
+                  (> (+ at next bytes) (present:pr-upload-size pp)))
+          (return-from wiiu-stage-aux-table #xFFFFFFFF))
+        (present:host-vkp-put-guest (+ at next) (wrap 32 (aref (r7s-buf-addr st) b)) bytes 0)
+        (setf (aref tbl (aref (r7s-buf-slot st) b)) next)
+        (setq next (logand (+ next bytes 15) (lognot 15)))))
+    (let ((base-dw (* slot r700grv:+r7g-table-dwords+)))
+      (declare (type u32 base-dw))
+      (do ((i 0 (+ i 2)))
+          ((>= (+ i 1) tn)
+           (when (< i tn)
+             (present:host-vkp-put32 (+ at (* 4 (+ i base-dw))) (aref tbl i))))
+        (declare (type u32 i))
+        (present:host-vkp-put32x2 (+ at (* 4 (+ i base-dw))) (aref tbl i) (aref tbl (+ i 1)))))
+    next))
+
 (defun wiiu-texture-image (p g u)
   "Ensure unit U's detiled image in the shared presenter cache -> slot+1 or 0."
   (declare (type present:present p) (type gfx g) (type u8 u))
@@ -246,18 +272,20 @@
                                               :layer-stride (aref *wiiu-tex-stride* u))
             (wiiu-texture-image p g u))
           (setq mask (logior mask (ash 1 u))))))
-    (dotimes (k 16)
-      (when (/= (logand *wiiu-gpu-vs-tex* (ash 1 k)) 0)
-        (let* ((u (+ 16 k)) (sb (* k 3))
-               (en (wiiu-derive-texture g u 1 k))
-               (skey (present:present-mix (present:present-mix #xCBF29CE484222325 (aref *gx2-vs-smp-snap* sb))
-                                          (aref *gx2-vs-smp-snap* (1+ sb)))))
-          (declare (type u8 u) (type u32 sb en) (type u64 skey))
-          (present:pair-prepare-sampled-unit ((present:vgx-pc present:*vkgfx*) p g u skey (/= en 0)
-                                              :depth-rtt t :allow-3d t :allow-array t
-                                              :layer-stride (aref *wiiu-tex-stride* u))
-            (wiiu-texture-image p g u))
-          (setq mask (logior mask (ash 1 u))))))
+    (let ((aux-tex (logior *wiiu-gpu-vs-tex* *wiiu-gpu-gs-tex* *wiiu-gpu-hs-tex* *wiiu-gpu-ds-tex*)))
+      (declare (type u32 aux-tex))
+      (dotimes (k 16)
+        (when (/= (logand aux-tex (ash 1 k)) 0)
+          (let* ((u (+ 16 k)) (sb (* k 3))
+                 (en (wiiu-derive-texture g u 1 k))
+                 (skey (present:present-mix (present:present-mix #xCBF29CE484222325 (aref *gx2-vs-smp-snap* sb))
+                                            (aref *gx2-vs-smp-snap* (1+ sb)))))
+            (declare (type u8 u) (type u32 sb en) (type u64 skey))
+            (present:pair-prepare-sampled-unit ((present:vgx-pc present:*vkgfx*) p g u skey (/= en 0)
+                                                :depth-rtt t :allow-3d t :allow-array t
+                                                :layer-stride (aref *wiiu-tex-stride* u))
+              (wiiu-texture-image p g u))
+            (setq mask (logior mask (ash 1 u)))))))
     mask))
 
 (defun wiiu-bulk-emit-indices (p a cb count instances)
@@ -345,10 +373,36 @@
           *wiiu-gpu-draw-rect* rect)
     (when (= (wiiu-derive-draw-state g mode) 0) (return-from wiiu-gpu-draw-common nil))
     ;; Hardware instancing for all non-stream-out draws; keep per-instance loop only for instanced stream-out.
+    (setq *wiiu-gpu-gs-ubo* 0 *wiiu-gpu-gs-tex* 0 *wiiu-gpu-gs-ureg* 0
+          *wiiu-gpu-hs-ubo* 0 *wiiu-gpu-hs-tex* 0 *wiiu-gpu-hs-ureg* 0
+          *wiiu-gpu-ds-ubo* 0 *wiiu-gpu-ds-tex* 0 *wiiu-gpu-ds-ureg* 0
+          *wiiu-gpu-gs-active* 0 *wiiu-gpu-tess-active* 0)
     (let* ((so-loop (and (= (gfx-ref g stream-out enable) 1) (> raw-inst 1)))
            (outer-n (if so-loop (min raw-inst 64) 1))
-           (hw-inst (if so-loop 1 raw-inst)))
-      (declare (type u32 outer-n hw-inst))
+           (hw-inst (if so-loop 1 raw-inst))
+           (gs-mod 0)
+           (hs-mod 0)
+           (ds-mod 0))
+      (declare (type u32 outer-n hw-inst) (type u64 gs-mod hs-mod ds-mod))
+      (present:present-frame p)
+      (when (/= *gx2-gs* 0)
+        (when (= (wiiu-load-gs-prog) 0)
+          (present:present-vkgfx-skip present:*vkgfx* p 2)
+          (return-from wiiu-gpu-draw-common nil))
+        (setq gs-mod (wiiu-compile-stage p *wiiu-gs-prog* *wiiu-gpu-gs-key*))
+        (when (= gs-mod 0)
+          (present:present-vkgfx-skip present:*vkgfx* p 2)
+          (return-from wiiu-gpu-draw-common nil))
+        (setq *wiiu-gpu-gs-active* 1))
+      (when (and (/= *gx2-hs* 0) (/= *gx2-ds* 0)
+                 (= (wiiu-load-hs-prog) 1) (= (wiiu-load-ds-prog) 1))
+        (setq hs-mod (wiiu-compile-stage p *wiiu-hs-prog* *wiiu-gpu-hs-key*)
+              ds-mod (wiiu-compile-stage p *wiiu-ds-prog* *wiiu-gpu-ds-key*))
+        (if (and (/= hs-mod 0) (/= ds-mod 0))
+            (setq *wiiu-gpu-tess-active* 1)
+            (setq hs-mod 0 ds-mod 0
+                  *wiiu-gpu-hs-ubo* 0 *wiiu-gpu-hs-tex* 0 *wiiu-gpu-hs-ureg* 0
+                  *wiiu-gpu-ds-ubo* 0 *wiiu-gpu-ds-tex* 0 *wiiu-gpu-ds-ureg* 0)))
       (dotimes (inst outer-n)
         (setq *wiiu-gpu-draw-inst* inst
               *wiiu-pre-idx-at* #xFFFFFFFF
@@ -364,12 +418,34 @@
            :compile-fs (if (= (gfx-ref g raster discard) 1)
                            0
                            (wiiu-compile-stage pp *wiiu-ps-prog* *wiiu-gpu-ps-key*))
+           :patch-pipeline
+           (progn
+             (setf (gfx-ref pg program (gfx-code shade-stage geometry) identity) gs-mod
+                   (gfx-ref pg program (gfx-code shade-stage tess-control) identity) hs-mod
+                   (gfx-ref pg program (gfx-code shade-stage tess-eval) identity) ds-mod)
+             (when (and (/= hs-mod 0) (/= ds-mod 0))
+               (setf (gfx-ref pg primitive topology) (gfx-code topology patch-list)
+                     (gfx-ref pg primitive patch-points) (max 1 *gx2-tess-patch-verts*))))
            :stage-data (progn
                          (wiiu-pre-stage-indices pp g count indexed-p rect)
                          (wiiu-fill-stages *wiiu-gpu-draw-base* *wiiu-gpu-draw-inst*)
                          (let ((ok (present:pair-stage-draw-data
                                      (pp r700grv:+r7g-data-buffers+ r700grv:+r7g-table-dwords+ *wiiu-vs-st* *wiiu-ps-st*
                                       r7s-nbuf r7s-buf-addr r7s-buf-bytes r7s-buf-slot r7s-table r7s-tn at next)
+                                     (when (/= *wiiu-gpu-gs-active* 0)
+                                       (let ((n2 (wiiu-stage-aux-table pp *wiiu-gs-st* 2 at next)))
+                                         (declare (type u32 n2))
+                                         (when (= n2 #xFFFFFFFF) (return-from present::pair-stage-draw 0))
+                                         (setq next n2)))
+                                     (when (/= *wiiu-gpu-tess-active* 0)
+                                       (let ((n3 (wiiu-stage-aux-table pp *wiiu-hs-st* 3 at next)))
+                                         (declare (type u32 n3))
+                                         (when (= n3 #xFFFFFFFF) (return-from present::pair-stage-draw 0))
+                                         (setq next n3))
+                                       (let ((n4 (wiiu-stage-aux-table pp *wiiu-ds-st* 4 at next)))
+                                         (declare (type u32 n4))
+                                         (when (= n4 #xFFFFFFFF) (return-from present::pair-stage-draw 0))
+                                         (setq next n4)))
                                      (dotimes (b 16)
                                        (let ((lo (aref *wiiu-vb-lo* b)))
                                          (declare (type u32 lo))

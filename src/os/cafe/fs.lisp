@@ -26,7 +26,7 @@
          (type (simple-array (unsigned-byte 8) (16384)) *fs-rel*)
          (type (simple-array (unsigned-byte 16) (64)) *fs-rel-len*)
          (type (simple-array (unsigned-byte 8) (64)) *fs-used*)
-         (type (simple-array (signed-byte 32) (64)) *fs-host-fd*)
+         (type (simple-array (signed-byte 32) (64)) *fs-host-fd* *fs-disc-ent*)
          (type (simple-array (unsigned-byte 64) (64)) *fs-pos* *fs-size*)
          (type u32 *fs-root-len* *fs-update-root-len* *fs-cwd-len* *fs-opens* *fs-reads* *fs-misses*
                *fs-last-suffix-start* *fs-last-suffix-len*))
@@ -37,6 +37,7 @@
 (defparameter *fs-rel-len* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *fs-used* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *fs-host-fd* (make-array 64 :element-type '(signed-byte 32) :initial-element -1))
+(defparameter *fs-disc-ent* (make-array 64 :element-type '(signed-byte 32) :initial-element -1))
 (defparameter *fs-pos* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *fs-size* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *fs-root-len* 0)
@@ -108,7 +109,8 @@
     (when (/= (aref *fs-used* i) 0)
       (when (>= (aref *fs-host-fd* i) 0)
         (host-file-close (wrap 32 (aref *fs-host-fd* i))))
-      (setf (aref *fs-used* i) 0 (aref *fs-host-fd* i) -1 (aref *fs-pos* i) 0 (aref *fs-size* i) 0
+      (setf (aref *fs-used* i) 0 (aref *fs-host-fd* i) -1 (aref *fs-disc-ent* i) -1
+            (aref *fs-pos* i) 0 (aref *fs-size* i) 0
             (aref *fs-rel-len* i) 0)))
   (setq *fs-opens* 0 *fs-reads* 0 *fs-misses* 0)
   (cafe-fs-set-default-cwd)
@@ -328,18 +330,64 @@
       (host-newline)))
   nil)
 
+(defun cafe-fs-build-rel-suffix (guest-ea)
+  "Extract relative /vol/content suffix of GUEST-EA into +cafe-fs-path-buf+ -> length > 0 or 0."
+  (declare (type u32 guest-ea))
+  (when (= guest-ea 0) (return-from cafe-fs-build-rel-suffix 0))
+  (let ((out 0) (src guest-ea) (c0 (cafe-hw-read8 guest-ea)))
+    (declare (type u32 out src) (type u8 c0))
+    (when (= c0 0) (return-from cafe-fs-build-rel-suffix 0))
+    (cond
+      ((/= (cafe-fs-prefix-vol-content-p guest-ea) 0)
+       (setq src (wrap 32 (+ guest-ea 12)))
+       (when (= (cafe-hw-read8 src) 47) (setq src (wrap 32 (1+ src)))))
+      ((= c0 47) (return-from cafe-fs-build-rel-suffix 0))
+      (t
+       (when (> *fs-cwd-len* 12)
+         (let ((k 12))
+           (declare (type u32 k))
+           (loop while (< k *fs-cwd-len*) do
+             (when (>= out +cafe-fs-path-max+) (return-from cafe-fs-build-rel-suffix 0))
+             (mem-write 8 (wrap 32 (+ +cafe-fs-path-buf+ out)) (aref *fs-cwd* k))
+             (setq out (1+ out) k (1+ k))))
+         (when (and (> out 0) (/= (cafe-hw-read8 src) 0)
+                    (/= (mem-read 8 (wrap 32 (+ +cafe-fs-path-buf+ (1- out)))) 47))
+           (when (>= out +cafe-fs-path-max+) (return-from cafe-fs-build-rel-suffix 0))
+           (mem-write 8 (wrap 32 (+ +cafe-fs-path-buf+ out)) 47)
+           (setq out (1+ out))))))
+    (loop
+      (let ((ch (cafe-hw-read8 src)))
+        (declare (type u8 ch))
+        (when (= ch 0) (return))
+        (when (>= out +cafe-fs-path-max+) (return-from cafe-fs-build-rel-suffix 0))
+        (mem-write 8 (wrap 32 (+ +cafe-fs-path-buf+ out)) ch)
+        (setq out (1+ out) src (wrap 32 (1+ src)))))
+    (if (and (> out 0) (/= (cafe-fs-suffix-safe-p 0 out) 0))
+        (progn
+          (setq *fs-last-suffix-start* 0 *fs-last-suffix-len* out)
+          out)
+        0)))
+
 (defun cafe-fs-open (path-ea out-handle)
-  "FSOpenFile: open host file under update overlay or content root -> FS_STATUS_OK (0) or negative FSStatus [WUT]."
+  "FSOpenFile: open host file under update overlay, content root, or mounted disc FST -> 0 or negative FSStatus [WUT]."
   (declare (type u32 path-ea out-handle))
-  (let ((fd (cafe-fs-open-host-path path-ea)))
-    (declare (type s32 fd))
+  (let ((fd (cafe-fs-open-host-path path-ea))
+        (dent -1))
+    (declare (type s32 fd dent))
     (when (< fd 0)
+      (let ((rlen (cafe-fs-build-rel-suffix path-ea)))
+        (declare (type u32 rlen))
+        (when (> rlen 0)
+          (setq dent (cafe-hw-disc-find +cafe-fs-path-buf+ rlen)))))
+    (when (and (< fd 0) (< dent 0))
       (setq *fs-misses* (+ *fs-misses* 1))
       (cafe-fs-log-miss path-ea)
       (return-from cafe-fs-open +fs-status-not-found+))
     (dotimes (i +cafe-fs-max+)
       (when (= (aref *fs-used* i) 0)
-        (let ((sz (max 0 (host-file-size (wrap 32 fd))))
+        (let ((sz (if (>= fd 0)
+                      (max 0 (host-file-size (wrap 32 fd)))
+                      (the s64 (cafe-hw-disc-size (wrap 32 dent)))))
               (rlen (if (< *fs-last-suffix-len* +cafe-fs-rel-max+) *fs-last-suffix-len* 0))
               (base (* i +cafe-fs-rel-max+)))
           (declare (type s64 sz) (type u32 rlen base))
@@ -349,13 +397,14 @@
           (setf (aref *fs-rel-len* i) (wrap 16 rlen)
                 (aref *fs-used* i) 1
                 (aref *fs-host-fd* i) fd
+                (aref *fs-disc-ent* i) dent
                 (aref *fs-pos* i) 0
                 (aref *fs-size* i) (wrap 64 sz)
                 *fs-opens* (+ *fs-opens* 1))
           (when (/= out-handle 0)
             (cafe-hw-write32 out-handle (1+ i)))
           (return-from cafe-fs-open +fs-status-ok+))))
-    (host-file-close (wrap 32 fd))
+    (when (>= fd 0) (host-file-close (wrap 32 fd)))
     +fs-status-max+))
 
 (defun cafe-fs-close (handle)
@@ -367,23 +416,31 @@
       (when (/= (aref *fs-used* slot) 0)
         (when (>= (aref *fs-host-fd* slot) 0)
           (host-file-close (wrap 32 (aref *fs-host-fd* slot))))
-        (setf (aref *fs-used* slot) 0 (aref *fs-host-fd* slot) -1
+        (setf (aref *fs-used* slot) 0 (aref *fs-host-fd* slot) -1 (aref *fs-disc-ent* slot) -1
               (aref *fs-pos* slot) 0 (aref *fs-size* slot) 0
               (aref *fs-rel-len* slot) 0))))
   +fs-status-ok+)
 
 (defun cafe-fs-stat-path (path-ea stat-ea)
-  "FSGetStat: stat host file at PATH-EA under update overlay or content root -> 0 or -6 [WUT]."
+  "FSGetStat: stat host file under update overlay, content root, or mounted disc FST -> 0 or -6 [WUT]."
   (declare (type u32 path-ea stat-ea))
   (let ((fd (cafe-fs-open-host-path path-ea)))
     (declare (type s32 fd))
-    (when (< fd 0)
-      (return-from cafe-fs-stat-path +fs-status-not-found+))
-    (let ((sz (max 0 (host-file-size (wrap 32 fd)))))
-      (declare (type s64 sz))
-      (host-file-close (wrap 32 fd))
-      (cafe-fs-write-stat stat-ea (wrap 64 sz) +fs-stat-file+)
-      +fs-status-ok+)))
+    (when (>= fd 0)
+      (let ((sz (max 0 (host-file-size (wrap 32 fd)))))
+        (declare (type s64 sz))
+        (host-file-close (wrap 32 fd))
+        (cafe-fs-write-stat stat-ea (wrap 64 sz) +fs-stat-file+)
+        (return-from cafe-fs-stat-path +fs-status-ok+)))
+    (let ((rlen (cafe-fs-build-rel-suffix path-ea)))
+      (declare (type u32 rlen))
+      (when (> rlen 0)
+        (let ((dent (cafe-hw-disc-find +cafe-fs-path-buf+ rlen)))
+          (declare (type s32 dent))
+          (when (>= dent 0)
+            (cafe-fs-write-stat stat-ea (the u64 (cafe-hw-disc-size (wrap 32 dent))) +fs-stat-file+)
+            (return-from cafe-fs-stat-path +fs-status-ok+)))))
+    +fs-status-not-found+))
 
 (defun cafe-fs-stat-file (handle stat-ea)
   "FSGetStatFile: stat open 1-based HANDLE into 0x64-byte FSStat at STAT-EA -> 0 or -6 [WUT]."
@@ -401,16 +458,20 @@
     (return-from cafe-fs-read-at 0))
   (let ((slot (1- handle)))
     (declare (type u32 slot))
-    (when (or (= (aref *fs-used* slot) 0) (< (aref *fs-host-fd* slot) 0))
+    (when (or (= (aref *fs-used* slot) 0)
+              (and (< (aref *fs-host-fd* slot) 0) (< (aref *fs-disc-ent* slot) 0)))
       (return-from cafe-fs-read-at +fs-status-not-found+))
-    (let* ((fd (wrap 32 (aref *fs-host-fd* slot)))
+    (let* ((host-fd (aref *fs-host-fd* slot))
+           (disc-ent (aref *fs-disc-ent* slot))
            (fsize (aref *fs-size* slot))
            (want (min (* (the u64 size) (the u64 count)) (if (< pos fsize) (- fsize pos) 0)))
            (done 0))
-      (declare (type u32 fd) (type u64 fsize want done))
+      (declare (type s32 host-fd disc-ent) (type u64 fsize want done))
       (loop while (< done want) do
         (let* ((chunk (wrap 32 (min +cafe-fs-io-chunk+ (- want done))))
-               (got (host-file-read fd (+ pos done) +cafe-fs-io-buf+ chunk)))
+               (got (if (>= host-fd 0)
+                        (host-file-read (wrap 32 host-fd) (+ pos done) +cafe-fs-io-buf+ chunk)
+                        (the s64 (cafe-hw-disc-read (wrap 32 disc-ent) (+ pos done) +cafe-fs-io-buf+ chunk)))))
           (declare (type u32 chunk) (type s64 got))
           (when (<= got 0) (return))
           (let ((n (wrap 32 got)))

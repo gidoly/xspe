@@ -34,7 +34,8 @@
                     cafe-hw-advance-tb
                     cafe-hw-pad-hold cafe-hw-pad-axis
                     cafe-hw-gx2-clear-color cafe-hw-gx2-clear-depth cafe-hw-gx2-draw cafe-hw-gx2-draw-indexed
-                    cafe-hw-gx2-copy-scanbuf cafe-hw-gx2-copy-surface))
+                    cafe-hw-gx2-copy-scanbuf cafe-hw-gx2-copy-surface
+                    cafe-hw-disc-find cafe-hw-disc-size cafe-hw-disc-read))
 
 (defun cafe-hw-read8 (ea)
   "the byte at effective address EA"
@@ -156,6 +157,21 @@
   "optional board GPU hook: GPU-side surface copy -> 1 if handled, 0 for CPU fallback"
   (declare (type u32 src src-lvl src-slice dst dst-lvl dst-slice)
            (ignorable src src-lvl src-slice dst dst-lvl dst-slice))
+  0)
+
+(defun cafe-hw-disc-find (rel-ea rel-len)
+  "optional board disc-FS hook: look up relative /vol/content path -> entry index >= 0 or -1"
+  (declare (type u32 rel-ea rel-len) (ignorable rel-ea rel-len))
+  -1)
+
+(defun cafe-hw-disc-size (entry-idx)
+  "optional board disc-FS hook: byte size of disc entry ENTRY-IDX"
+  (declare (type u32 entry-idx) (ignorable entry-idx))
+  0)
+
+(defun cafe-hw-disc-read (entry-idx off dst-ea len)
+  "optional board disc-FS hook: read LEN bytes from ENTRY-IDX at OFF into backing DST-EA -> bytes read"
+  (declare (type u32 entry-idx dst-ea len) (type u64 off) (ignorable entry-idx off dst-ea len))
   0)
 
 (defun cafe-hw-flip ()
@@ -1699,6 +1715,8 @@
 (defcafe gx2-set-vs (cafe-gx2-set-vs cpu shader) nil)
 (defcafe gx2-set-ps (cafe-gx2-set-ps cpu shader) nil)
 (defcafe gx2-set-gs (cafe-gx2-set-gs cpu shader) nil)
+(defcafe gx2-set-hs (cafe-gx2-set-hs cpu shader) nil)
+(defcafe gx2-set-ds (cafe-gx2-set-ds cpu shader) nil)
 (defcafe gx2-set-fs (cafe-gx2-set-fs cpu shader) nil)
 (defcafe gx2-set-gs-in-ring (setq *gx2-gs-in-ring* buf) nil)
 (defcafe gx2-set-gs-out-ring (setq *gx2-gs-out-ring* buf) nil)

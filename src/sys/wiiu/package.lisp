@@ -24,7 +24,18 @@
     #:wiiu-size #:tv-pixel #:drc-pixel #:wiiu-dual-size #:wiiu-dual-pixel
     #:wiiu-frame-hash #:wiiu-show #:wiiu-gpu-reset #:wiiu-gpu-show #:wiiu-gpu-summary
     #:wiiu-frame #:*hash-every*
-    ;; loader (loader.lisp)
+    ;; loader (wud.lisp, loader.lisp)
     #:*wiiu-entry* #:*wiiu-image-kind* #:*wiiu-imports-bound*
     #:*wiiu-sda-base* #:*wiiu-sda2-base* #:*wiiu-tramps*
+    #:*wiiu-wud-active* #:*wiiu-wud-is-wux* #:*wiiu-wud-sector-size*
+    #:*wiiu-wud-uncomp-size* #:*wiiu-wud-flags* #:*wiiu-wud-sector-count*
+    #:*wiiu-wud-part-count* #:*wiiu-wud-gm-base* #:*wiiu-wud-si-base*
+    #:*wiiu-wud-fst-entries* #:*wiiu-wud-have-common-key* #:*wiiu-wud-have-disc-key*
+    #:*wiiu-wud-have-title-key*
+    #:wiiu-wud-reset #:wiiu-wud-clear-keys #:wiiu-wud-unmount
+    #:wiiu-wud-load-keys-text #:wiiu-wud-load-keys-file
+    #:wiiu-wud-decrypt-title-key-from-tik
+    #:wiiu-wud-mount-bytes #:wiiu-wud-mount-file
+    #:wiiu-wud-read-logical #:wiiu-wud-find-file #:wiiu-wud-find-rpx
+    #:wiiu-wud-file-size #:wiiu-wud-read-file #:wiiu-wud-load-rpx
     #:wiiu-load-bytes #:wiiu-load-file #:wiiu-boot))

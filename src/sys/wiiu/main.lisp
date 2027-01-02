@@ -7,20 +7,23 @@
 (in-package :sys.wiiu.main)
 
 (declaim (type u64 *opt-hash*)
-         (type u32 *opt-content* *opt-update-content*))
+         (type u32 *opt-content* *opt-update-content* *opt-keys*))
 (defparameter *opt-hash* 0)
 (defparameter *opt-content* 0)
 (defparameter *opt-update-content* 0)
+(defparameter *opt-keys* 0)
 
-(define-machine-options "IMAGE: a Cafe OS RPX/RPL (.rpx/.rpl) or big-endian 32-bit PowerPC ELF (.elf)"
+(define-machine-options "IMAGE: a Cafe OS RPX/RPL (.rpx/.rpl), PowerPC ELF (.elf), or Wii U disc image (.wud/.wux)"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the TV picture every N frames (default 0: never)")
   (:path "--content" *opt-content* "DIR" "extracted Wii U title content/ directory mounted at /vol/content (default: sibling content/ beside IMAGE)")
-  (:path "--update-content" *opt-update-content* "DIR" "extracted Wii U update content/ directory overlaid on /vol/content before --content (default: none)"))
+  (:path "--update-content" *opt-update-content* "DIR" "extracted Wii U update content/ directory overlaid on /vol/content before --content (default: none)")
+  (:path "--keys" *opt-keys* "FILE" "user-supplied Wii U keys file (wiiu_common_key / wiiu_disc_key / wiiu_title_key) for .wud/.wux images"))
 
 (sched:define-machine-state :packages (:sys.wiiu :os.cafe)
   :except (os.cafe::*fs-host-fd* os.cafe::*fs-root* os.cafe::*fs-update-root*
            os.cafe::*fs-root-len* os.cafe::*fs-update-root-len*
-           os.cafe::*fs-last-suffix-start* os.cafe::*fs-last-suffix-len*))
+           os.cafe::*fs-last-suffix-start* os.cafe::*fs-last-suffix-len*
+           sys.wiiu::*wiiu-wud-fd*))
 
 (defun wiiu-apply-fs-roots ()
   "Configure Cafe OS host content and update roots from current command-line options."
@@ -63,6 +66,11 @@
   (apply-options)
   (wiiu-reset)
   (wiiu-apply-fs-roots)
+  (when (/= *opt-keys* 0)
+    (let ((p (stage-path-arg *opt-keys*)))
+      (declare (type u32 p))
+      (when (> *path-arg-len* 0)
+        (wiiu-wud-load-keys-file p *path-arg-len*))))
   (let ((r (wiiu-load-file *opt-image*)))
     (when (= r 0) (wiiu-boot))
     r))

@@ -708,7 +708,95 @@
         (put-qword w 0 w0 w1))
       (setf (r7p-nwords p) 2))
     (chk "ff-int-xl" (r700grv-translate p) 1)
-    (chk "ff-int-kind" (aref core:*grv-kind* (aref r700grv::*r7g-gpr* 0)) (core:grv-kind "select")))
+    (chk "ff-int-kind" (aref core:*grv-kind* (aref r700grv::*r7g-gpr* 0)) (core:grv-kind "select"))
+
+    ;; 17. Geometry shader (stage 2): input-v triangle vertices -> POS0 + PARAM0 -> EMIT_VERTEX + EMIT_CUT_VERTEX -> SPIR-V
+    (r700grv-reset-prog p +r7g-stage-gs+)
+    (setf (r7p-gs-in-prim p) (gfx-code topology triangle-list)
+          (r7p-gs-out-prim p) (gfx-code topology triangle-strip)
+          (r7p-gs-max-verts p) 3
+          (r7p-gs-invocations p) 1
+          (r7p-gs-in-verts p) 3
+          (r7p-gs-in-params p) 1
+          (r7p-nvs-out p) 1
+          (aref (r7p-vs-out-id p) 0) 0)
+    (let ((w (r7p-words p)))
+      ;; Emit vertex 0 (R1=pos0, R4=param0), then EMIT_VERTEX, then vertex 1 (R2=pos1, R5=param1), then EMIT_CUT_VERTEX
+      (multiple-value-bind (w0 w1) (r700-enc-export 60 1 1 :cf-inst 'cf_inst_export :end-of-program 0)
+        (put-qword w 0 w0 w1))
+      (multiple-value-bind (w0 w1) (r700-enc-export 0 2 4 :cf-inst 'cf_inst_export :end-of-program 0)
+        (put-qword w 1 w0 w1))
+      (multiple-value-bind (w0 w1) (r700-enc-cf 0 'cf_inst_emit_vertex :end-of-program 0)
+        (put-qword w 2 w0 w1))
+      (multiple-value-bind (w0 w1) (r700-enc-export 60 1 2 :cf-inst 'cf_inst_export :end-of-program 0)
+        (put-qword w 3 w0 w1))
+      (multiple-value-bind (w0 w1) (r700-enc-export 0 2 5 :cf-inst 'cf_inst_export :end-of-program 0)
+        (put-qword w 4 w0 w1))
+      (multiple-value-bind (w0 w1) (r700-enc-cf 0 'cf_inst_emit_cut_vertex :end-of-program 1)
+        (put-qword w 5 w0 w1))
+      (setf (r7p-nwords p) 12))
+    (chk "gs-translate" (r700grv-translate p) 1)
+    (chk "gs-iface-stage" (core:sif-stage *r700grv-iface*) (gfx-code shade-stage geometry))
+    (chk "gs-iface-maxv" (core:sif-gs-max-verts *r700grv-iface*) 3)
+    (let ((nw (compile-to-spv (gfx-code shade-stage geometry))))
+      (chk-true "gs-spv-ok" (> nw 20))
+      (chk "gs-spv-magic" (aref isel:*gs-words* 0) #x07230203)
+      (chk "gs-spv-why" isel::*grvspv-why* 0))
+
+    ;; 18. Hull / Tessellation Control shader (stage 3): input-v -> POS0 + tess-level-outer/inner + WAIT_ACK barrier -> SPIR-V
+    (r700grv-reset-prog p +r7g-stage-hs+)
+    (setf (r7p-tess-domain p) (gfx-code tess-domain tri)
+          (r7p-tess-spacing p) (gfx-code tess-spacing equal)
+          (r7p-tess-winding p) (gfx-code tess-winding ccw)
+          (r7p-tess-patch-verts p) 3
+          (r7p-tess-patch-attrs p) 1)
+    (let ((w (r7p-words p)))
+      ;; q0: EXPORT POS0 (R1) -> control-point position
+      (multiple-value-bind (w0 w1) (r700-enc-export 60 1 1 :cf-inst 'cf_inst_export :end-of-program 0)
+        (put-qword w 0 w0 w1))
+      ;; q1: WAIT_ACK -> tess-barrier
+      (multiple-value-bind (w0 w1) (r700-enc-cf 0 'cf_inst_wait_ack :end-of-program 0)
+        (put-qword w 1 w0 w1))
+      ;; q2: EXPORT tess-level-outer (etype=1, idx=62, R1)
+      (multiple-value-bind (w0 w1) (r700-enc-export 62 1 1 :cf-inst 'cf_inst_export :end-of-program 0)
+        (put-qword w 2 w0 w1))
+      ;; q3: EXPORT_DONE tess-level-inner (etype=1, idx=63, R1)
+      (multiple-value-bind (w0 w1) (r700-enc-export 63 1 1 :cf-inst 'cf_inst_export_done :end-of-program 1)
+        (put-qword w 3 w0 w1))
+      (setf (r7p-nwords p) 8))
+    (chk "hs-translate" (r700grv-translate p) 1)
+    (chk "hs-iface-stage" (core:sif-stage *r700grv-iface*) (gfx-code shade-stage tess-control))
+    (chk "hs-iface-verts" (core:sif-tess-patch-verts *r700grv-iface*) 3)
+    (let ((nw (compile-to-spv (gfx-code shade-stage tess-control))))
+      (chk-true "hs-spv-ok" (> nw 20))
+      (chk "hs-spv-magic" (aref isel:*gs-words* 0) #x07230203)
+      (chk "hs-spv-why" isel::*grvspv-why* 0))
+
+    ;; 19. Domain / Tessellation Evaluation shader (stage 4): tess-coord R0 + cp R3 + patch-varying R6 -> ALU -> POS0 -> SPIR-V
+    (r700grv-reset-prog p +r7g-stage-ds+)
+    (setf (r7p-tess-domain p) (gfx-code tess-domain tri)
+          (r7p-tess-spacing p) (gfx-code tess-spacing equal)
+          (r7p-tess-winding p) (gfx-code tess-winding ccw)
+          (r7p-tess-patch-verts p) 3
+          (r7p-tess-patch-attrs p) 1)
+    (let ((w (r7p-words p)))
+      ;; q0: ALU at q2, cnt=0: R7.x = MUL(R3.x, R0.x)
+      (multiple-value-bind (w0 w1) (r700-enc-cf-alu 2 0)
+        (put-qword w 0 w0 w1))
+      ;; q1: EXPORT_DONE POS0 from R7
+      (multiple-value-bind (w0 w1) (r700-enc-export 60 1 7 :cf-inst 'cf_inst_export_done :end-of-program 1)
+        (put-qword w 1 w0 w1))
+      ;; q2: MUL R7.x = R3.x * R0.x
+      (multiple-value-bind (w0 w1) (r700-enc-alu-op2 'op2_inst_mul 7 0 3 0 :src1-sel 0 :src1-chan 0 :last 1)
+        (put-qword w 2 w0 w1))
+      (setf (r7p-nwords p) 6))
+    (chk "ds-translate" (r700grv-translate p) 1)
+    (chk "ds-iface-stage" (core:sif-stage *r700grv-iface*) (gfx-code shade-stage tess-eval))
+    (chk "ds-iface-domain" (core:sif-tess-domain *r700grv-iface*) (gfx-code tess-domain tri))
+    (let ((nw (compile-to-spv (gfx-code shade-stage tess-eval))))
+      (chk-true "ds-spv-ok" (> nw 20))
+      (chk "ds-spv-magic" (aref isel:*gs-words* 0) #x07230203)
+      (chk "ds-spv-why" isel::*grvspv-why* 0)))
 
   (format t "wiiu_r700grv: ~D failures~%" *fail*))
 
