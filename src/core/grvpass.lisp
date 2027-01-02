@@ -2764,9 +2764,11 @@
   (*grv-p-theta-unrolled* :nodes "snapshot theta node -> unrolled old body region id when 1-trip, else +GRV-NONE+"))
 (define-grv-tables u64 0 (*grv-p-s-imm* :nodes))
 
-(declaim (type (simple-array (unsigned-byte 16) (8192)) *grv-p-s-rg-parent* *grv-p-s-rg-nres*)
-         (type (simple-array u32 (8192)) *grv-p-s-rg-owner* *grv-p-s-rg-first* *grv-p-s-rg-end*
-               *grv-p-s-rg-res* *grv-p-s-rg-args* *grv-p-s-root*)
+(define-grv-tables (unsigned-byte 16) 0 (*grv-p-s-rg-parent* :regions) (*grv-p-s-rg-nres* :regions))
+(define-grv-tables u32 0
+  (*grv-p-s-rg-owner* :regions) (*grv-p-s-rg-first* :regions) (*grv-p-s-rg-end* :regions)
+  (*grv-p-s-rg-res* :regions) (*grv-p-s-rg-args* :regions))
+(declaim (type (simple-array u32 (8192)) *grv-p-s-root*)
          (type u32 *grv-p-s-n* *grv-p-s-nroots* *grv-p-s-nregs* *grv-p-opt-actions*))
 
 (defun grv-p-count-s-uses ()
@@ -2801,13 +2803,6 @@
   (declare (type u64 v))
   (if (or (<= v #x7FFFFFFF) (>= v #xFFFFFFFF80000000)) 1 0))
 
-(defvar *grv-p-s-rg-parent* (make-array 8192 :element-type '(unsigned-byte 16) :initial-element 0))
-(defvar *grv-p-s-rg-nres* (make-array 8192 :element-type '(unsigned-byte 16) :initial-element 0))
-(defvar *grv-p-s-rg-owner* (make-array 8192 :element-type 'u32 :initial-element 0))
-(defvar *grv-p-s-rg-first* (make-array 8192 :element-type 'u32 :initial-element 0))
-(defvar *grv-p-s-rg-end* (make-array 8192 :element-type 'u32 :initial-element 0))
-(defvar *grv-p-s-rg-res* (make-array 8192 :element-type 'u32 :initial-element 0))
-(defvar *grv-p-s-rg-args* (make-array 8192 :element-type 'u32 :initial-element 0))
 (defvar *grv-p-s-root* (make-array 8192 :element-type 'u32 :initial-element 0))
 (defparameter *grv-p-s-n* 0)
 (defparameter *grv-p-s-nroots* 0)

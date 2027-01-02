@@ -1734,4 +1734,21 @@
           (dxr-check "dxil-cubearray-grad-no-alias" (/= c3 g0)))))
     (dxr-check "dxil-cubearray-grad-emitted" (= found 1))))
 
+;; 25. Compute (stage 5) unrolled 128-bit STG.E.128 stream ending in EXIT (0xE30000000007000F) without why 15 (+gpuxl-why-room+)
+(let ((x (make-sm53dxr-xl)))
+  (setf (sm53dxr-stage x) (gfx-code shade-stage compute)
+        (sm53dxr-cs-x x) 1 (sm53dxr-cs-y x) 1 (sm53dxr-cs-z x) 1 (sm53dxr-cs-lds x) 0)
+  (shade-iface-reset (sm53dxr-iface x) (gfx-code shade-stage compute))
+  (let* ((insns (append (loop for i below 420
+                              collect `(isa.nvsass::stg :rd 4 :ra 12 :offset ,(* i 16) :size 6 :e 1))
+                        '((isa.nvsass::exit))))
+         (words (isa.nvsass::sm53-program insns))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (dxr-check "sm53-cs-unrolled-stg128-exit-word"
+               (= (aref words (1- n)) #xE30000000007000F))
+    (let ((nb (sm53dxr-translate x n 0 0)))
+      (dxr-check "sm53-cs-unrolled-stg128-no-why15"
+                 (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))))
+
 (format t "isel_dxil_refusals: ok~%")
