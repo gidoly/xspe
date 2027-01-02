@@ -46,6 +46,12 @@ sel:
   case (n . 0) (q . 0) (sz . 0), guards (= n 0) (= q 0)
   case (q . 1) (n . 0) (sz . 0), guards (= q 1) (= n 0)
   lost: nothing; asked 6
+pck:
+  case (op . 0) (q . 0), guards (= op 0) (= q 0)
+  case (op . 1) (q . 0), guards (= op 1) (= q 0)
+  case (q . 1) (op . 0), guards (= q 1) (= op 0)
+  case (op . 1) (q . 1), guards (= op 1) (= q 1)
+  lost: nothing; asked 7
 vec :combine ((core::sz)):
   case (q . 0) (sz . 0), guards (= sz 0)
   lost: ((:form ((core::q . 1) (core::sz . 1)) "none of the sets that are combined")); asked 7

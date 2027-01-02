@@ -1201,9 +1201,9 @@
                                                     (lambda ()
                                                       (or (car gc)
                                                           (setf (car gc)
-                                                                (let ((*pure-fns* (guest-readers isa :extra extra-readers)))
+                                                                (let ((*canon-expand-calls* t) (*pure-fns* (guest-readers isa :extra extra-readers)))
                                                                   (flet ((writes (i a)
-                                                                           ;; read as GUEST-EFFECTS reads the body: a test of fields alone
+                                                                           ;; read as GUEST-EFFECTS reads the body: calls expanded, a test of fields alone
                                                                            ;; decided, its raising branch left out (A64's register-offset STR,
                                                                            ;; undefined for option<1> = 0), a trap on data a trap condition,
                                                                            ;; a mapped address as mapped. Raw, a store is :UNKNOWN whatever the fields, so no change

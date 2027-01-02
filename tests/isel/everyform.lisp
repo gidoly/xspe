@@ -16,6 +16,8 @@
 ;;;;    another one.
 ;;;;  - CYC, SEL: N 1 raises with no test of N on the way: N chooses how often a loop goes round, or a number that is
 ;;;;    tested. Q 1 has a meaning. The front took every form after N 1 for one that raises too, and said nothing.
+;;;;  - PCK: OP is only an argument of an expanded helper function (DEFSEMANTICS), as AArch32's VMAX/VMIN:
+;;;;    GUEST-GUARDS expands the call as GUEST-EFFECTS does, so OP gets a guard and (OP 1, Q 1) is not skipped (#6630).
 ;;;; Then FNEG of the A64's vectors on WebAssembly, which negates two doubles in one instruction.
 
 (in-package :core)
@@ -55,6 +57,10 @@
 (definsn nrm sel "1111 rd:3 n:1 q:1 sz:1 . . 1011"
   (if (= (nth-value n (values 0 1)) 1) (raise :illegal))
   (set-mem 8 (nth-value q (values 0 1)) (wrap 8 (reg gpr rd))))
+(defsemantics nrm nrm-pick ((x (unsigned-byte 32)) (y (unsigned-byte 32)) (hi (unsigned-byte 1)))
+  (if (= hi 1) (wrap 32 (+ x y)) (wrap 32 (- x y))))
+(definsn nrm pck "1111 rd:3 ra:3 op:1 q:1 1100"
+  (set-reg gpr rd (nrm-pick cpu (reg gpr ra) (if (= q 1) 7 3) (- 1 op))))
 
 (in-package :isel)
 
@@ -74,12 +80,12 @@
                 (remove-if (lambda (a) (member (car a) '(core::rd core::ra))) (first item))
                 (remove-if-not (lambda (g)
                                  (mentions-p g '(core::n core::q core::sz core::oe core::rc core::a core::b core::c core::d
-                                                 core::h core::s)))
+                                                 core::h core::s core::op)))
                                (funcall (third item))))))
     (format t "  lost: ~:[nothing~;~:*~(~S~)~]; asked ~D~%" (car lost) *asked*)))
 
 (let ((*print-pretty* nil))
-  (dolist (name '(core::vec core::rec core::dep core::und core::gap core::cnt core::twi core::cyc core::sel))
+  (dolist (name '(core::vec core::rec core::dep core::und core::gap core::cnt core::twi core::cyc core::sel core::pck))
     (every-form name))
   ;; a caller that says what is combined gets no more cases, and is told
   (every-form 'core::vec :combine '((core::sz)))
