@@ -52,4 +52,5 @@
     #:define-guest-struct #:guest-ref #:guest-set #:guest-offset #:guest-sizeof
     ;; the RSX's driver (gcmsys.lisp): what the scheduler calls
     #:*gcm-rsx* #:gcm-service #:gcm-service-kick #:gcm-vblank #:gcm-next-handler #:gcm-next-handler-defer-p #:*gcm-handler-arg* #:*gcm-trace*
-    #:gcm-after-load #:gcm-work-quiesce #:gcm-report-sync-unlocked))
+    #:gcm-after-load #:gcm-work-quiesce #:gcm-report-sync-unlocked
+    #:*plat-vblank-hz* #:plat-set-vblank-hz))

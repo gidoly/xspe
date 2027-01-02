@@ -9,3 +9,5 @@
 --video-resolution 576 --video-refresh 59.94 no-such-image|--video-resolution 576 is a 50 Hz mode, and --video-refresh 59.94 was given
 --video-resolution 480 --video-refresh 50 no-such-image|--video-resolution 480 is a 59.94 Hz mode, and --video-refresh 50 was given
 --video-resolution 720 --video-scan interlaced no-such-image|--video-resolution 720 has no interlaced mode, and --video-scan interlaced was given
+--vblank-hz 0 no-such-image|--vblank-hz takes 1 to 10000, and was given 0
+--vblank-hz 10001 no-such-image|--vblank-hz takes 1 to 10000, and was given 10001

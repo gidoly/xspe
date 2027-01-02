@@ -64,3 +64,17 @@ foreach(case "--watch;0x1000|${refuse_watch}" "--load-state;no-such-state.st|${r
         message("${opt} ${val} ${det}: refused ${refused}")
     endforeach()
 endforeach()
+
+if(NOT MODE STREQUAL "lle")
+    execute_process(COMMAND ${KIT} --no-gpu --unpaced --vblank-hz 240 no-such-image.elf
+        OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+    if(NOT "${out}" MATCHES "run: vertical blank at 240 Hz \\(--vblank-hz\\)")
+        message(FATAL_ERROR "--vblank-hz 240: expected vertical blank line in startup output, got:\n${out}${err}")
+    endif()
+    execute_process(COMMAND ${KIT} --help
+        OUTPUT_VARIABLE hout ERROR_VARIABLE herr RESULT_VARIABLE hrc)
+    if(NOT hrc EQUAL 0 OR NOT "${hout}" MATCHES "--unpaced[^\n]*vertical blank")
+        message(FATAL_ERROR "--help: expected --unpaced to mention vertical blank, got:\n${hout}${herr}")
+    endif()
+    message("--vblank-hz 240 and --unpaced help: ok")
+endif()

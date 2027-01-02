@@ -50,6 +50,7 @@ says which libraries stay xspe's.
 | `--video-resolution R` | 1080 | the system's output resolution, the game choosing it or one under it: `1080`, `720`, `576` or `480` (`--video-out auto`: 1080) |
 | `--video-scan SCAN` | progressive | the output's scan: `progressive` or `interlaced` (1080i is 1080 interlaced; refused with 720, which has no interlaced mode) |
 | `--video-refresh HZ` | 59.94, 50 at 576 | the output's refresh rate: `59.94` or `50`; 576 with 59.94 and 480 with 50 are refused |
+| `--vblank-hz N` | the video mode's refresh rate (59.94 or 50 Hz) | override the vertical blank's rate to `N` Hz (1 to 10000); useful with `--unpaced` on titles that wait for vertical blanks |
 | `--watch ADDR[,LEN]` | none | log each write to LEN bytes (4 by default, 1 to 64) from ADDR: the bytes, the writer (a PPU thread, an SPU, the platform), the pc of its instruction or call, before and after; the PPU runs interpreted (recompiled blocks store straight to memory); needs the deterministic scheduler, so it is refused without `--deterministic` in a build with host threads |
 | `--bdvd DIR` | the image's disc | `/dev_bdvd` as a host directory, when booting an executable rather than an image |
 | `--rap-dir DIR` | none | where an NPDRM content's `<content id>.rap` is looked for (`src/sys/ps3/loader/README.md`) |

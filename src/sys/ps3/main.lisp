@@ -34,11 +34,12 @@
 
 ;;; ---- options ---------------------------------------------------------------------------------
 
-(declaim (type u64 *opt-spu-interp* *opt-spu-lockstep* *opt-ppu-mode-check* *opt-quantum* *opt-profile* *opt-no-idle-skip*) (type u32 *opt-watch*))
+(declaim (type u64 *opt-spu-interp* *opt-spu-lockstep* *opt-ppu-mode-check* *opt-quantum* *opt-profile* *opt-no-idle-skip* *opt-vblank-hz*) (type u32 *opt-watch*))
 (defparameter *opt-spu-interp* 0)
 (defparameter *opt-spu-lockstep* 0)
 (defparameter *opt-ppu-mode-check* 0)
 (defparameter *opt-no-idle-skip* 0)
+(defparameter *opt-vblank-hz* 0)       ; 0: the video mode's refresh rate
 (defparameter *opt-watch* arg-none)    ; the argument ADDR[,LEN] of --watch
 (declaim (type u64 *opt-flip-log* *opt-line-log*))
 (defparameter *opt-flip-log* 0)
@@ -76,6 +77,7 @@
   (:word "--video-resolution" *opt-video-resolution* "R" "the system's output resolution, the game choosing it or one under it: 1080, 720, 576 or 480 (default 1080)" ("1080" "720" "576" "480"))
   (:word "--video-scan" *opt-video-scan* "SCAN" "the output's scan: progressive or interlaced (1080i is 1080 interlaced; 720 has no interlaced mode) (default progressive)" ("progressive" "interlaced"))
   (:word "--video-refresh" *opt-video-refresh* "HZ" "the output's refresh rate: 59.94 or 50 (default 59.94, 50 at 576)" ("59.94" "50") :default "59.94, 50 at 576")
+  (:number "--vblank-hz" *opt-vblank-hz* "N" "vertical blank rate in Hz, 1 to 10000 (default: the video mode's refresh rate, 59.94 or 50 Hz)" :range (1 10000))
   (:setting "--bdvd" "BDVD" "DIR" "/dev_bdvd as a host directory, when IMAGE is an executable (default: the image's disc)")
   (:setting "--rap-dir" "RAP_DIR" "DIR" "where an NPDRM content's <content id>.rap is looked for (default: none)")
   (:setting "--swkbd-text" "SWKBD_TEXT" "TEXT" "the text the on-screen keyboard answers in the player's place, UTF-8 (default: none: the game's own text, else the user name)")
@@ -205,7 +207,8 @@
     (setq sys.ps3.lv2::*spu-idle-skip* (if (or (= *opt-no-idle-skip* 1) (= *opt-spu-lockstep* 1)) 0 1))
     (setq *ldr-rtti-enabled* ppu-rec))
   (unless (= *opt-quantum* 0)                    ; 0: not given
-    (setq *sched-quantum* *opt-quantum*)))
+    (setq *sched-quantum* *opt-quantum*))
+  (plat-set-vblank-hz (wrap 32 *opt-vblank-hz*)))
 
 (defun flips ()
   "the flips the RSX has done: beside a run that goes on, those that the loop's thread took note of with the lock held"
@@ -347,6 +350,8 @@
     (say 1 "run: the SPUs interpreted, the PPU recompiled (--spu-interp)"))
   (unless (= (ps3-spu-lockstep-on) 0)
     (say 1 "run: every recompiled SPU block checked against the interpreter (--spu-lockstep)"))
+  (when (/= *opt-vblank-hz* 0)
+    (say 1 "run: vertical blank at " (udec *opt-vblank-hz*) " Hz (--vblank-hz)"))
   ;; the system's video setting, the output's mode until the game configures one
   (let ((id (case *opt-video-resolution* (0 1) (1 2) (2 5) (t 4))))
     (sys.ps3.lv2::video-system-set

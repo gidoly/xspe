@@ -1,0 +1,22 @@
+ok default: *plat-vblank-hz* is 0
+ok default 59.94 Hz: vblank 1
+ok default 59.94 Hz: vblank 2
+ok default 59.94 Hz: plat-next-deadline
+ok default 59.94 Hz: os-slice-usec
+ok default 50 Hz: vblank 1
+ok default 50 Hz: plat-next-deadline
+ok 240 Hz: *plat-vblank-hz*
+ok 240 Hz: vblank 1
+ok 240 Hz: vblank 2
+ok 240 Hz: vblank 240
+ok 240 Hz: plat-next-deadline
+ok 240 Hz: os-slice-usec
+ok plat-reset preserves *plat-vblank-hz*
+ok after plat-reset: vblank 1 still 4166
+ok 240 Hz tick at 4166 us: 1 vblank
+ok 240 Hz tick at 4166 us: next deadline 8333
+ok 240 Hz tick at 8333 us: 2 vblanks
+ok 240 Hz after mode rate change: vblank 3
+ok 120 Hz mid-run: vblank 3 is 8333 + 8333
+ok restored 59.94 Hz mid-run: vblank 3 is 8333 + 16683
+[exit 0]

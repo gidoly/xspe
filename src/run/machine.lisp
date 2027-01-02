@@ -113,7 +113,7 @@
       (:flag "--interp" *opt-interp* "interpret every guest instruction (default: recompiled where the machine has a recompiler onto this host, as a run's first line says)")
       (:number "--kept-translations" *opt-kept* "N" "the recompiler's blocks, kept from one run to the next in the shader cache's folder: 0 no, 1 yes (default), 2 a check: each block is made afresh and compared" :range (0 2))
       (:flag "--deterministic" *opt-deterministic* "time deterministic: the virtual clock alone, as fast as the host goes, the same run every time with the same input (default: time paced)")
-      (:flag "--unpaced" *opt-unpaced* "time unpaced: keep host threads, no real-time pacing (as fast as the host goes)")
+      (:flag "--unpaced" *opt-unpaced* "time unpaced: keep host threads, no real-time run-loop pacing (on a host-clock machine, guest waits on the display's vertical blank still run at its rate; e.g. --vblank-hz on PS3)")
       (:number "--log" *opt-log* "N" "0 quiet, 1 boot and summary (default), more: the machine's")
       (:setting "--pad-script" "PAD_SCRIPT" "FILE" "pad 0 from FILE, the keyboard and the first gamepad merged over it (docs/run.md, \"Scripted input\"; default: the keyboard and the first gamepad)")
       (:setting "--pad-route" "PAD_ROUTE" "FILE" "a scripted run's input as the guest got it, the live presses merged over the script, written as a pad script that replays it (default: none written)")

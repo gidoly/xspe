@@ -32,12 +32,13 @@
 (defconstant +plat-vb-defer-max-us+ 2000)
 
 (declaim (type (unsigned-byte 64) *plat-vblanks* *plat-rate-vblank* *plat-rate-time* *plat-vb-deferred-until*)
-         (type (unsigned-byte 32) *plat-last-rsx-notices*))
+         (type (unsigned-byte 32) *plat-last-rsx-notices* *plat-vblank-hz*))
 (defparameter *plat-vblanks* 0)             ; vblanks raised since the reset
 (defparameter *plat-rate-vblank* 0)         ; the vblank the mode's rate counts from
 (defparameter *plat-rate-time* 0)           ; ... and its time
 (defparameter *plat-vb-deferred-until* 0)   ; cap deadline while a vblank waits on due sleepers (0: none)
 (defparameter *plat-last-rsx-notices* 0)    ; last observed RSX notice counter (plat-handlers pull)
+(defparameter *plat-vblank-hz* 0)           ; 0: the video mode's refresh rate; else N Hz (--vblank-hz)
 ;; *plat-handler*, the slot of the running handler thread, is thread.lisp's: the thread's end clears it
 
 (defun plat-reset ()
@@ -50,13 +51,19 @@
 
 ;; A refresh rate as vblanks a second, PER over SECONDS: 59.94 Hz is
 ;; 60000 in 1001 s (on a console 59.9398 a second by mftb, [PS3CON]).
+;; When *PLAT-VBLANK-HZ* is non-zero (--vblank-hz N), vblanks run at N Hz
+;; regardless of the video mode's refresh rate.
 (defun vblank-per (rate)
   (declare (type (unsigned-byte 32) rate))
-  (if (= rate cell_video_out_refresh_rate_50hz) 50 60000))
+  (cond ((/= *plat-vblank-hz* 0) *plat-vblank-hz*)
+        ((= rate cell_video_out_refresh_rate_50hz) 50)
+        (t 60000)))
 
 (defun vblank-seconds (rate)
   (declare (type (unsigned-byte 32) rate))
-  (if (= rate cell_video_out_refresh_rate_50hz) 1 1001))
+  (cond ((/= *plat-vblank-hz* 0) 1)
+        ((= rate cell_video_out_refresh_rate_50hz) 1)
+        (t 1001)))
 
 (defun vblank-time-at (rate n)
   "the virtual time of vblank N, the vblanks since the last change of rate at RATE"
@@ -68,11 +75,23 @@
   (declare (type (unsigned-byte 64) n))
   (vblank-time-at (video-refresh-rate) n))
 
+(defun plat-set-vblank-hz (hz)
+  "set the vertical blank rate override to HZ Hz (0: the video mode's refresh rate),
+   re-anchoring the vblank timeline at *PLAT-VBLANKS* when vblanks have elapsed"
+  (declare (type (unsigned-byte 32) hz))
+  (unless (= hz *plat-vblank-hz*)
+    (when (/= *plat-vblanks* 0)
+      (setq *plat-rate-time* (vblank-time *plat-vblanks*)
+            *plat-rate-vblank* *plat-vblanks*))
+    (setq *plat-vblank-hz* hz))
+  nil)
+
 (defun plat-vblank-rate-change (rate)
   "the video mode leaves RATE: the vblanks after the last one come at the
-   new mode's rate from it"
+   new mode's rate from it (no-op while --vblank-hz overrides the rate)"
   (declare (type (unsigned-byte 32) rate))
-  (setq *plat-rate-time* (vblank-time-at rate *plat-vblanks*) *plat-rate-vblank* *plat-vblanks*)
+  (when (= *plat-vblank-hz* 0)
+    (setq *plat-rate-time* (vblank-time-at rate *plat-vblanks*) *plat-rate-vblank* *plat-vblanks*))
   nil)
 
 (defun plat-next-deadline ()
