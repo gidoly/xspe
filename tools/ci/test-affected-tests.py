@@ -685,6 +685,19 @@ with tempfile.TemporaryDirectory() as tmp:
             bad += 1
             print('FAIL LispIndex unit checks')
 
+        # Unit checks for expand_rsp: @file, -D<KEY>_RSP=<file>, -D<KEY>=@<file> (with/without :TYPE)
+        rsp = os.path.join(ltmp, 'in.rsp')
+        write(ltmp, 'in.rsp', 'a.lisp\nb.lisp\n')
+        for arg in ('@' + rsp, '-DINPUT_RSP=' + rsp, '-DINPUT_RSP:STRING=' + rsp,
+                    '-DINPUT=@' + rsp, '-DINPUT:STRING=@' + rsp):
+            got = mod.expand_rsp([arg])
+            if got != [arg, 'a.lisp', 'b.lisp']:
+                bad += 1
+                print('FAIL expand_rsp %s: %s' % (arg, got))
+        if mod.expand_rsp(['-DINPUT=' + rsp]) != ['-DINPUT=' + rsp]:
+            bad += 1
+            print('FAIL expand_rsp non-rsp -D arg expanded')
+
 # what one configured tree's tests read, asked of Reads itself
 with tempfile.TemporaryDirectory() as tmp:
     repo, build = os.path.join(tmp, 'src'), os.path.join(tmp, 'build')

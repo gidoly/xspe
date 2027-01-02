@@ -72,14 +72,24 @@ def run(cmd, cwd=None, env=None):
 
 
 def expand_rsp(cmd):
-    """CMD with each @FILE argument (a response file: xspe_search_fixture's input list, a test's ctil options) followed
-    by the arguments its lines hold, so the files a test reads through one are read too; the @FILE stays, as the file
-    the configure step wrote"""
+    """CMD with each @FILE argument (a response file: xspe_search_fixture's input list, a test's ctil options),
+    each -D<KEY>_RSP=<FILE>, and each -D<KEY>=@<FILE> followed by the arguments its lines hold, so the files a
+    test reads through one are read too; the original argument stays, as the file the configure step wrote"""
     out = []
     for a in cmd:
         out.append(a)
-        if a.startswith('@') and os.path.isfile(a[1:]):
-            with open(a[1:], encoding='utf-8', errors='replace') as f:
+        rsp = None
+        if a.startswith('@'):
+            rsp = a[1:]
+        elif a.startswith('-D') and '=' in a:
+            k, v = a[2:].split('=', 1)
+            k = k.split(':', 1)[0]
+            if v.startswith('@'):
+                rsp = v[1:]
+            elif k.endswith('_RSP'):
+                rsp = v
+        if rsp and os.path.isfile(rsp):
+            with open(rsp, encoding='utf-8', errors='replace') as f:
                 for line in f:
                     try:
                         out += shlex.split(line)
