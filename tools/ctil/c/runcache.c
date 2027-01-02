@@ -12,6 +12,7 @@
  *
  *   <key>.inputs     for each run kept under the key, what that run read besides (a line for each: its
  *                    kind, how it read, its name) and the name of its result
+ *   <key>.lock       advisory lock file serializing read-modify-rename updates to <key>.inputs
  *   <result>.run     a result: the file --emit wrote, then what the run printed on stdout and on stderr
  *
  * A run whose key has a kept run that read besides what reads the same now takes its result: it writes the
@@ -249,9 +250,87 @@ static int replace_file(const char *tmp, const char *dst)
 #ifdef CTIL_HAVE_FORK
 	return rename(tmp, dst);
 #else
-	return MoveFileExA(tmp, dst, MOVEFILE_REPLACE_EXISTING) ? 0 : -1;
+	int i;
+	for (i = 0; i < 50; i++) {
+		DWORD err;
+		if (MoveFileExA(tmp, dst, MOVEFILE_REPLACE_EXISTING))
+			return 0;
+		err = GetLastError();
+		if (err != ERROR_ACCESS_DENIED && err != ERROR_SHARING_VIOLATION)
+			return -1;
+		Sleep(5);
+	}
+	return -1;
 #endif
 }
+
+#ifdef CTIL_HAVE_FORK
+typedef int inputs_lock_t;
+#define INPUTS_LOCK_NONE (-1)
+
+static inputs_lock_t lock_inputs(const char *path)
+{
+#ifdef O_CLOEXEC
+	int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+#else
+	int fd = open(path, O_RDWR | O_CREAT, 0666);
+#endif
+	struct flock fl;
+	if (fd < 0)
+		return INPUTS_LOCK_NONE;
+	memset(&fl, 0, sizeof fl);
+	fl.l_type = F_WRLCK;
+	fl.l_whence = SEEK_SET;
+	while (fcntl(fd, F_SETLKW, &fl) < 0) {
+		if (errno == EINTR)
+			continue;
+		close(fd);
+		return INPUTS_LOCK_NONE;
+	}
+	return fd;
+}
+
+static void unlock_inputs(inputs_lock_t lk)
+{
+	if (lk >= 0) {
+		struct flock fl;
+		memset(&fl, 0, sizeof fl);
+		fl.l_type = F_UNLCK;
+		fl.l_whence = SEEK_SET;
+		(void)fcntl(lk, F_SETLK, &fl);
+		close(lk);
+	}
+}
+#else
+typedef HANDLE inputs_lock_t;
+#define INPUTS_LOCK_NONE INVALID_HANDLE_VALUE
+
+static inputs_lock_t lock_inputs(const char *path)
+{
+	HANDLE h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE,
+			       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_ALWAYS,
+			       FILE_ATTRIBUTE_NORMAL, NULL);
+	OVERLAPPED ov;
+	if (h == INVALID_HANDLE_VALUE)
+		return INPUTS_LOCK_NONE;
+	memset(&ov, 0, sizeof ov);
+	if (!LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &ov)) {
+		CloseHandle(h);
+		return INPUTS_LOCK_NONE;
+	}
+	return h;
+}
+
+static void unlock_inputs(inputs_lock_t lk)
+{
+	if (lk != INVALID_HANDLE_VALUE) {
+		OVERLAPPED ov;
+		memset(&ov, 0, sizeof ov);
+		UnlockFileEx(lk, 0, 1, 0, &ov);
+		CloseHandle(lk);
+	}
+}
+#endif
 
 static void truncate_fd_zero(int fd)
 {
@@ -2588,12 +2667,19 @@ void runcache_keep(void)
 	inputs = path_of(rc.dir, rc.key_hex, ".inputs");
 	tmp = tmp_of(rc.dir, rc.key_hex, ".inputs");
 	{
+		char *lock_path = path_of(rc.dir, rc.key_hex, ".lock");
+		inputs_lock_t lk = lock_inputs(lock_path);
 		size_t nin;
 		char *had = (char *)ctil_read_whole(inputs, &nin), *p, *end;
 		FILE *f = fopen(tmp, "wb");
 		const size_t magic = strlen(INPUTS_MAGIC);
-		if (!f)
+		int werr;
+		free(lock_path);
+		if (!f) {
+			free(had);
+			unlock_inputs(lk);
 			die("--cache %s: cannot write %s", rc.dir, tmp);
+		}
 		fputs(INPUTS_MAGIC, f);
 		if (had && nin >= magic && !memcmp(had, INPUTS_MAGIC, magic))
 			for (p = had + magic, end = had + nin; p < end;) {
@@ -2616,10 +2702,13 @@ void runcache_keep(void)
 				fprintf(f, "%s\t%s\t%s\n", v[k].kind, v[k].state, v[k].name);
 		cmd_lines(f);
 		fputs("end\n", f);
-		if (ferror(f) || fclose(f) != 0 || replace_file(tmp, inputs) != 0) {
+		werr = ferror(f);
+		if (fclose(f) != 0 || werr || replace_file(tmp, inputs) != 0) {
 			unlink_file(tmp);
+			unlock_inputs(lk);
 			die("--cache %s: cannot write %s", rc.dir, inputs);
 		}
+		unlock_inputs(lk);
 	}
 	free(tmp);
 	free(v);

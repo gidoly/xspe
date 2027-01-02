@@ -769,3 +769,52 @@ if(NOT CMAKE_HOST_WIN32)
         message("stale staging .tmp pruning with --cache-max 0: .run.tmp/.inputs.tmp removed, .notes.tmp untouched")
     endif()
 endif()
+
+# ---- concurrent --mux writers sharing a run-cache key serialize <key>.inputs updates (#6662) ----
+file(REMOVE_RECURSE ${OUT}/mux-lock-cache)
+file(MAKE_DIRECTORY ${OUT}/mux-lock-cache)
+file(WRITE ${OUT}/mux-lock.lisp
+    "(format t \"mux-lock ~A~%\" (%setting \"probe\"))\n(%cache-write \"${OUT}/ran.txt\" \"ran\")\n")
+file(REMOVE ${OUT}/ran.txt)
+execute_process(
+    COMMAND ${CTIL} --workers 2 --mux --cache ${OUT}/mux-lock-cache --cache-max 0
+        --job --set probe=alpha --eval ${OUT}/mux-lock.lisp
+        --job --set probe=beta --eval ${OUT}/mux-lock.lisp
+    OUTPUT_VARIABLE ml1_out ERROR_VARIABLE ml1_err RESULT_VARIABLE ml1_rc)
+if(NOT ml1_rc EQUAL 0)
+    message(FATAL_ERROR "concurrent --mux <key>.inputs lock (cold): exit ${ml1_rc}, stderr '${ml1_err}'")
+endif()
+if(NOT ml1_out MATCHES "mux-lock alpha\n" OR NOT ml1_out MATCHES "mux-lock beta\n")
+    message(FATAL_ERROR "concurrent --mux <key>.inputs lock (cold): unexpected stdout '${ml1_out}'")
+endif()
+file(GLOB ml_inputs ${OUT}/mux-lock-cache/*.inputs)
+list(LENGTH ml_inputs ml_ni)
+if(NOT ml_ni EQUAL 1)
+    message(FATAL_ERROR "concurrent --mux <key>.inputs lock: expected 1 shared .inputs file, got ${ml_ni}")
+endif()
+list(GET ml_inputs 0 ml_inp_file)
+file(READ "${ml_inp_file}" ml_inp_text)
+string(REGEX MATCHALL "(^|\n)run [0-9a-f]+\n" ml_entries "${ml_inp_text}")
+list(LENGTH ml_entries ml_nentries)
+if(NOT ml_nentries EQUAL 2)
+    message(FATAL_ERROR "concurrent --mux <key>.inputs lock: expected 2 entries in ${ml_inp_file}, got ${ml_nentries}:\n${ml_inp_text}")
+endif()
+file(REMOVE ${OUT}/ran.txt)
+execute_process(
+    COMMAND ${CTIL} --workers 2 --mux --cache ${OUT}/mux-lock-cache --cache-max 0
+        --job --set probe=alpha --eval ${OUT}/mux-lock.lisp
+        --job --set probe=beta --eval ${OUT}/mux-lock.lisp
+    OUTPUT_VARIABLE ml2_out ERROR_VARIABLE ml2_err RESULT_VARIABLE ml2_rc)
+if(NOT ml2_rc EQUAL 0)
+    message(FATAL_ERROR "concurrent --mux <key>.inputs lock (warm): exit ${ml2_rc}, stderr '${ml2_err}'")
+endif()
+if(EXISTS ${OUT}/ran.txt)
+    message(FATAL_ERROR "concurrent --mux <key>.inputs lock (warm): evaluated instead of hitting cache")
+endif()
+if(NOT ml2_err MATCHES "ctil: the run cache had this run:" OR ml2_err MATCHES "ctil: this run is kept in the run cache:")
+    message(FATAL_ERROR "concurrent --mux <key>.inputs lock (warm): expected cache hits only, stderr '${ml2_err}'")
+endif()
+if(NOT ml2_out MATCHES "mux-lock alpha\n" OR NOT ml2_out MATCHES "mux-lock beta\n")
+    message(FATAL_ERROR "concurrent --mux <key>.inputs lock (warm): unexpected stdout '${ml2_out}'")
+endif()
+message("concurrent --mux <key>.inputs lock: 2 concurrent writers serialized, both entries kept and hit")
