@@ -443,27 +443,62 @@
 
 (defmacro present-vkgfx-texture-image
     ((ctx p g u w h d wb hb gbytes tiled-p shape-key hash-bytes x-var y-var z-var
-      &key (allow-3d nil) (allow-array nil) (check-once t) (max-texels nil) (track-stats nil))
+      &key (allow-3d nil) (allow-array nil) (check-once t) (max-texels nil) (track-stats nil)
+           (levels 1) (side 1) (level-var nil) (lw-var nil) (lh-var nil) (lwb-var nil) (lhb-var nil))
      lin-addr-form tile-addr-form)
-  "Ensure unit U's cached Vulkan image in CTX's pair-cache, detiling and uploading via PAIR-UPLOAD-BLOCKS-LE -> slot+1 or 0."
+  "Ensure unit U's cached Vulkan image in CTX's pair-cache, detiling and uploading via PAIR-UPLOAD-BLOCKS-LE
+   (or per-level mip upload when LEVEL-VAR is supplied) -> slot+1 or 0."
   (let* ((cv (gensym "CTX")) (pv (gensym "P")) (gv (gensym "G")) (uv (gensym "U")) (pc (gensym "PC"))
          (code (gensym "CODE")) (vk (gensym "VK")) (hbytes (gensym "HB")) (wv (gensym "W")) (hv (gensym "H"))
          (dv (gensym "D")) (wbv (gensym "WB")) (hbv (gensym "HBL")) (gbv (gensym "GB")) (srgb (gensym "SRGB"))
-         (kd (gensym "KIND")) (ly (gensym "LAY")) (flags (gensym "FL")) (addr (gensym "ADDR"))
+         (kd (gensym "KIND")) (ly (gensym "LAY")) (lvls (gensym "LVLS")) (sdv (gensym "SIDE"))
+         (flags (gensym "FL")) (addr (gensym "ADDR"))
          (img (gensym "IMG")) (slot (gensym "SLOT"))
-         (up `(when (= (pair-upload-blocks-le (,pv ,img ,code ,wv ,hv ,dv ,wbv ,hbv ,gbv ,hbytes ,tiled-p
-                                               ,x-var ,y-var ,z-var ,(if track-stats pc nil) ,(if allow-array ly 1))
-                         ,lin-addr-form ,tile-addr-form)
-                       0)
-                (setf (aref (pc-tex-hash ,pc) ,slot) 0)
-                ,@(if track-stats
-                      `((setf (pc-tex-full ,pc) (+ (pc-tex-full ,pc) 1)))
-                      `((return-from vkgfx-tex 0))))))
+         (at (gensym "AT")) (row (gensym "ROW")) (tv (gensym "TILED")) (ok (gensym "OK"))
+         (lwv (or lw-var (gensym "LW"))) (lhv (or lh-var (gensym "LH")))
+         (lwbv (or lwb-var (gensym "LWB"))) (lhbv (or lhb-var (gensym "LHB")))
+         (up (if level-var
+                 `(let ((,tv (if ,tiled-p 1 0)) (,ok 1))
+                    (declare (type u32 ,tv ,ok))
+                    (present-end-pass ,pv)
+                    (dotimes (,level-var ,lvls)
+                      (let* ((,lwv (max 1 (ash ,wv (- ,level-var))))
+                             (,lhv (max 1 (ash ,hv (- ,level-var))))
+                             (,lwbv (floor (+ ,lwv ,sdv -1) ,sdv))
+                             (,lhbv (floor (+ ,lhv ,sdv -1) ,sdv))
+                             (,at (present-upload-block ,pv (* ,lwbv ,lhbv ,hbytes))))
+                        (declare (type u32 ,lwv ,lhv ,lwbv ,lhbv ,at) (ignorable ,lwv ,lhv))
+                        (when (= ,at #xFFFFFFFF)
+                          (setq ,ok 0)
+                          (return))
+                        (dotimes (,y-var ,lhbv)
+                          (let ((,row (+ ,at (* ,hbytes ,lwbv ,y-var))))
+                            (declare (type u32 ,row))
+                            (if (/= ,tv 0)
+                                (dotimes (,x-var ,lwbv)
+                                  (present-vk-convert-le :texture ,code ,tile-addr-form (+ ,row (* ,x-var ,hbytes)) 1 ,gbv ,hbytes))
+                                (present-vk-convert-le :texture ,code ,lin-addr-form ,row ,lwbv ,gbv ,hbytes))))
+                        (maybe-prof-phase-void 1 (host-vkp-texture-copy ,img ,level-var 0 ,lwv ,lhv 1 ,at))))
+                    (host-vkp-image-use ,img 1)
+                    (when (= ,ok 0)
+                      (setf (aref (pc-tex-hash ,pc) ,slot) 0)
+                      ,@(if track-stats
+                            `((setf (pc-tex-full ,pc) (+ (pc-tex-full ,pc) 1)))
+                            `((return-from vkgfx-tex 0)))))
+                 `(when (= (pair-upload-blocks-le (,pv ,img ,code ,wv ,hv ,dv ,wbv ,hbv ,gbv ,hbytes ,tiled-p
+                                                   ,x-var ,y-var ,z-var ,(if track-stats pc nil) ,(if allow-array ly 1))
+                             ,lin-addr-form ,tile-addr-form)
+                           0)
+                    (setf (aref (pc-tex-hash ,pc) ,slot) 0)
+                    ,@(if track-stats
+                          `((setf (pc-tex-full ,pc) (+ (pc-tex-full ,pc) 1)))
+                          `((return-from vkgfx-tex 0)))))))
     `(block vkgfx-tex
        (let* ((,cv ,ctx) (,pv ,p) (,gv ,g) (,uv ,u) (,pc (vgx-pc ,cv))
               (,code (gfx-ref ,gv texture ,uv format)) (,vk (vk-format-of ,code :texture))
               (,hbytes (vk-format-host-bytes ,code :texture))
               (,wv ,w) (,hv ,h) (,dv ,d) (,wbv ,wb) (,hbv ,hb) (,gbv ,gbytes)
+              (,lvls (max 1 ,levels)) (,sdv (max 1 ,side))
               (,addr (gfx-ref ,gv texture ,uv address))
               (,srgb (if (and (= (gfx-ref ,gv texture ,uv srgb) 7) (/= (vk-srgb-format ,vk) 0)) 1 0))
               ,@(when allow-array
@@ -479,14 +514,15 @@
                                   `((if (= (gfx-ref ,gv texture ,uv kind) (gfx-code texture-kind d3)) 2 0)))
                               (if ,(if (or allow-3d allow-array) `(/= (vk-srgb-format ,vk) 0) `(= ,srgb 1)) 4 0))))
          (declare (type vkgfx ,cv) (type present ,pv) (type gfx ,gv) (type u8 ,uv) (type pair-cache ,pc)
-                  (type u32 ,code ,vk ,hbytes ,wv ,hv ,dv ,wbv ,hbv ,gbv ,srgb ,flags
+                  (type u32 ,code ,vk ,hbytes ,wv ,hv ,dv ,wbv ,hbv ,gbv ,lvls ,sdv ,srgb ,flags
                         ,@(when allow-array `(,kd ,ly)))
-                  (type u64 ,addr))
+                  (type u64 ,addr) (ignorable ,sdv))
          (when (or (= ,vk 0) ,@(when max-texels `((> (* ,wv ,hv) ,max-texels))))
            (return-from vkgfx-tex 0))
          (pair-texture-ensure
            (,pc ,pv ,addr ,shape-key (+ (pr-frames ,pv) 1) ,img ,slot
             :check-once ,check-once :return-slot t :format ,vk :w ,wv :h ,hv :d ,dv
+            :levels ,lvls
             ,@(when allow-array `(:layers ,ly))
             :flags ,flags
             :hash-form (present-texture-hash (wrap 32 ,addr) ,hash-bytes)

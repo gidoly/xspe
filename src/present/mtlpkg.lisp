@@ -34,6 +34,7 @@
     #:present-copy-gfx #:present-align #:present-skip #:present-mix #:present-texture-hash
     #:present-sampler-key #:present-surface-mtl-format
     #:present-target #:present-target-touch #:present-target-touch-image #:present-target-active-p #:present-target-check-lost
+    #:present-color-target-image
     #:present-image-attach #:present-max-images #:present-gpu-open #:present-gpu-close
     #:present-vic-multi-reset #:present-vic-multi-add-slot #:present-vic-multi-has-bl-src-p #:present-gpu-vic-multi
     #:present-nvdec-publish #:present-nvdec-invalidate-va #:present-nvdec-invalidate-ch

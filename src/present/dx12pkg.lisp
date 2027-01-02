@@ -144,6 +144,7 @@
     #:present-handle-close
     #:present-target-free #:present-target-handle #:present-target-view #:present-target-use
     #:present-target-touch #:present-target-touch-image #:present-target-active-p #:present-target-check-lost
+    #:present-color-target-image
     #:pr-target-lost-reads
     #:present-clear #:present-clear-images #:present-clear-masked #:present-pass #:present-pass-targets #:present-pass-views #:present-pipeline #:present-draw #:present-draw-call #:present-stage-inputs #:present-bind-constants #:present-bind-gs-constants
     #:present-units-reset #:present-srvs-drop #:present-srv #:present-sampler #:present-stencil-srv-format

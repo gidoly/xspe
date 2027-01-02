@@ -348,30 +348,58 @@
    SW-OK 1 when SW_MODE is uploadable) -> SW_MODE + 1 or 0"
   (declare (type gfx gfx) (type u8 u) (type (simple-array u32 (192)) img) (type u32 base fmt-pair sw-ok))
   (let* ((t0 (aref img base)) (t1 (aref img (1+ base))) (t2 (aref img (+ base 2))) (t3 (aref img (+ base 3)))
+         (t4 (aref img (+ base 4)))
          (s0 (aref img (+ base 8))) (s1 (aref img (+ base 9))) (s2 (aref img (+ base 10))) (s3 (aref img (+ base 11)))
          (code (gcn-texture-format (ldb (byte 6 0) fmt-pair) (ldb (byte 4 8) fmt-pair)))
          (ty (ldb (byte 4 28) t3)) (sw (ldb (byte 5 20) t3))
-         (w (+ 1 (logior (ldb (byte 2 30) t1) (ash (ldb (byte 12 0) t2) 2)))))
-    (declare (type u32 t0 t1 t2 t3 s0 s1 s2 s3 code ty sw w))
-    (setf (gs texture u enable) 0
-          (gs texture u kind) (gfx-code texture-kind d2)
-          (gs texture u format) code
-          (gs texture u address) (ash (logior t0 (ash (ldb (byte 8 0) t1) 32)) 8)
-          (gs texture u layout) (gfx-code texture-layout linear)
-          (gs texture u tile-mode) sw
-          (gs texture u width) w
-          (gs texture u height) (if (= ty 8) 1 (+ 1 (ldb (byte 14 14) t2)))
-          (gs texture u depth) 1 (gs texture u pitch) w (gs texture u levels) 1
-          (gs texture u swizzle-r) (gcn-dst-sel (ldb (byte 3 0) t3))
-          (gs texture u swizzle-g) (gcn-dst-sel (ldb (byte 3 3) t3))
-          (gs texture u swizzle-b) (gcn-dst-sel (ldb (byte 3 6) t3))
-          (gs texture u swizzle-a) (gcn-dst-sel (ldb (byte 3 9) t3))
-          (gs texture u srgb) (if (= (ldb (byte 4 8) fmt-pair) 9) 7 0))
-    (pm4-derive-sampler gfx u s0 s1 s2 s3 0 0)
-    (if (and (/= code 0) (or (= ty 8) (= ty 9)) (= sw-ok 1) (= (gcn-format-block-side code) 1)
-             (let ((b (gcn-format-bytes code))) (or (= b 1) (= b 2) (= b 4) (= b 8) (= b 16))))
-        (progn (setf (gs texture u enable) 1) (1+ sw))
-        0)))
+         (side (gcn-format-block-side code)) (gbytes (gcn-format-bytes code))
+         (raw-w (+ 1 (logior (ldb (byte 2 30) t1) (ash (ldb (byte 12 0) t2) 2))))
+         (raw-h (if (= ty 8) 1 (+ 1 (ldb (byte 14 14) t2))))
+         (t4-pitch (ldb (byte 14 0) t4))
+         (raw-pitch (if (and (= sw 0) (/= t4-pitch 0)) (max (+ 1 t4-pitch) raw-w) raw-w))
+         (max-lvls 1))
+    (declare (type u32 t0 t1 t2 t3 t4 s0 s1 s2 s3 code ty sw side gbytes raw-w raw-h t4-pitch raw-pitch max-lvls))
+    (let ((m (max raw-w raw-h)))
+      (declare (type u32 m))
+      (loop while (> m 1) do (setq m (ash m -1) max-lvls (1+ max-lvls))))
+    (let* ((base-lvl (if (= sw 0) (min (ldb (byte 4 12) t3) (- max-lvls 1)) 0))
+           (last-lvl (ldb (byte 4 16) t3))
+           (raw-levels (if (>= last-lvl base-lvl) (+ 1 (- last-lvl base-lvl)) 1))
+           (levels (if (= sw 0) (min raw-levels (- max-lvls base-lvl)) 1))
+           (w (max 1 (ash raw-w (- base-lvl))))
+           (h (max 1 (ash raw-h (- base-lvl))))
+           (addr (ash (logior t0 (ash (ldb (byte 8 0) t1) 32)) 8))
+           (pitch (if (and (= sw 0) (= base-lvl 0)) raw-pitch w)))
+      (declare (type u32 base-lvl last-lvl raw-levels levels w h pitch) (type u64 addr))
+      ;; Advance base address past mip levels 0..base-lvl-1 when BASE_LEVEL > 0 (linear sw = 0 only;
+      ;; GFX10 tiled surfaces clamp to level 0 since tiled mip offsets use macro-tile alignment).
+      (dotimes (k base-lvl)
+        (let* ((lw (max 1 (ash raw-w (- k)))) (lh (max 1 (ash raw-h (- k))))
+               (lp (if (= k 0) raw-pitch lw))
+               (lwb (floor (+ lp side -1) side)) (lhb (floor (+ lh side -1) side))
+               (row-b (* 256 (floor (+ (* (the u64 lwb) gbytes) 255) 256)))
+               (lbytes (* row-b lhb)))
+          (declare (type u32 lw lh lp lwb lhb) (type u64 row-b lbytes))
+          (setq addr (wrap 64 (+ addr lbytes)))))
+      (setf (gs texture u enable) 0
+            (gs texture u kind) (gfx-code texture-kind d2)
+            (gs texture u format) code
+            (gs texture u address) addr
+            (gs texture u layout) (gfx-code texture-layout linear)
+            (gs texture u tile-mode) sw
+            (gs texture u width) w
+            (gs texture u height) h
+            (gs texture u depth) 1 (gs texture u pitch) pitch (gs texture u levels) levels
+            (gs texture u swizzle-r) (gcn-dst-sel (ldb (byte 3 0) t3))
+            (gs texture u swizzle-g) (gcn-dst-sel (ldb (byte 3 3) t3))
+            (gs texture u swizzle-b) (gcn-dst-sel (ldb (byte 3 6) t3))
+            (gs texture u swizzle-a) (gcn-dst-sel (ldb (byte 3 9) t3))
+            (gs texture u srgb) (if (= (ldb (byte 4 8) fmt-pair) 9) 7 0))
+      (pm4-derive-sampler gfx u s0 s1 s2 s3 0 (if (> levels 1) 1 0))
+      (if (and (/= code 0) (or (= ty 8) (= ty 9)) (= sw-ok 1) (or (= side 1) (= side 4))
+               (or (= gbytes 1) (= gbytes 2) (= gbytes 4) (= gbytes 8) (= gbytes 16)))
+          (progn (setf (gs texture u enable) 1) (1+ sw))
+          0))))
 
 (defun pm4-index (lvp k)
   "index K of LVP's draw (after DRAW_INDEX_OFFSET_2), 16 or 32-bit as VGT_INDEX_TYPE"
@@ -394,13 +422,21 @@
       (setq pitch (* pa (floor (+ pitch pa -1) pa)) rows (* ha (floor (+ rows ha -1) ha))))
     (logior pitch (ash rows 32))))
 
-(defun pm4-depth-clear-aspects (lvp g has-depth)
-  "depth/stencil clear aspects (bit 1 depth, bit 2 stencil) from DB_RENDER_CONTROL and HTILE fast-clear"
-  (declare (type lvp lvp) (type gfx g) (type u32 has-depth))
-  (let* ((rc (pm4-reg lvp #xA000)) (has-stencil (/= (gfx-ref g depth-target stencil-format) 0))
-         (fast (and (/= has-depth 0) (logbitp 29 (pm4-reg lvp +db-z-info+))
-                    (= (pm4-meta-take lvp (ash (pm4-reg lvp #xA005) 8)) 1))))
-    (declare (type u32 rc))
+(defun pm4-depth-clear-aspects (lvp g has-depth &optional (gfx10 0))
+  "depth/stencil clear aspects (bit 1 depth, bit 2 stencil) from DB_RENDER_CONTROL and HTILE fast-clear.
+   On gfx10 (GFX10=1), DB_Z_INFO bit 28 is TILE_SURFACE_ENABLE, bit 29 is ALLOW_EXPCLEAR, and
+   HTILE base includes #xA01E (DB_HTILE_DATA_BASE_HI)."
+  (declare (type lvp lvp) (type gfx g) (type u32 has-depth gfx10))
+  (let* ((rc (pm4-reg lvp #xA000)) (zi (pm4-reg lvp +db-z-info+))
+         (has-stencil (/= (gfx-ref g depth-target stencil-format) 0))
+         (htile-en (if (= gfx10 0) (logbitp 29 zi) (and (logbitp 28 zi) (logbitp 29 zi))))
+         (htile-base (if (= gfx10 0)
+                         (ash (pm4-reg lvp #xA005) 8)
+                         (ash (logior (pm4-reg lvp #xA005)
+                                      (ash (ldb (byte 8 0) (pm4-reg lvp #xA01E)) 32))
+                              8)))
+         (fast (and (/= has-depth 0) htile-en (= (pm4-meta-take lvp htile-base) 1))))
+    (declare (type u32 rc zi) (type u64 htile-base))
     (logior (if (or fast (and (logbitp 0 rc) (/= has-depth 0) (= (gfx-ref g depth test) 1) (= (gfx-ref g depth write) 1))) 2 0)
             (if (and has-stencil (/= has-depth 0) (or fast (logbitp 1 rc))) 4 0))))
 
@@ -423,20 +459,49 @@
     (min 32 (logior (ldb (byte 5 1) v) (ash (ldb (byte 1 27) v) 5)))))
 
 (defun pm4-rdna-derive-target (lvp g)
-  "gfx10 colour target 0 into G (CB_COLOR0_BASE/BASE_EXT/ATTRIB2/CB_TARGET_MASK), 1..7 and depth off"
+  "gfx10 colour targets 0..7 (CB_COLOR*_BASE/BASE_EXT/ATTRIB2/CB_TARGET_MASK) and depth/stencil target
+   (DB_Z_WRITE_BASE/HI, DB_Z_INFO, DB_STENCIL_INFO, DB_DEPTH_CONTROL, DB_DEPTH_SIZE_XY) into G"
   (declare (type lvp lvp) (type gfx g))
-  (let* ((base (logior (pm4-reg lvp #xA318) (ash (ldb (byte 8 0) (pm4-reg lvp #xA390)) 32)))
-         (a2 (pm4-reg lvp #xA3B0))
-         (on (and (/= base 0) (/= (ldb (byte 4 0) (pm4-reg lvp #xA08E)) 0)))
-         (w (+ 1 (ldb (byte 14 14) a2))) (h (+ 1 (ldb (byte 14 0) a2))))
-    (declare (type u64 base) (type u32 a2 w h))
-    (setf (gfx-ref g color-target count) (if on 1 0) (gfx-ref g blend count) (if on 1 0)
-          (gfx-ref g color-target 0 format) (if on (lvp-target-format lvp 0) 0)
-          (gfx-ref g attachment 0 address) (ash base 8) (gfx-ref g attachment 0 pitch) (* 4 w)
-          (gfx-ref g pass width) (if on w 0) (gfx-ref g pass height) (if on h 0)
-          (gfx-ref g depth-target format) 0 (gfx-ref g depth-target stencil-format) 0
-          (gfx-ref g depth-attachment address) 0 (gfx-ref g depth test) 0 (gfx-ref g depth write) 0
-          (gfx-ref g stencil test) 0))
+  (let ((mask (pm4-reg lvp +cb-target-mask+)) (n 0) (pw 0) (ph 0))
+    (declare (type u32 mask n pw ph))
+    (dotimes (i 8)
+      (let* ((base (logior (pm4-reg lvp (+ +cb-color0-base+ (* i +cb-color-stride+)))
+                           (ash (ldb (byte 8 0) (pm4-reg lvp (+ #xA390 i))) 32)))
+             (a2 (pm4-reg lvp (+ #xA3B0 i)))
+             (on (and (/= base 0) (/= (ldb (byte 4 (* 4 i)) mask) 0)))
+             (w (+ 1 (ldb (byte 14 14) a2))) (h (+ 1 (ldb (byte 14 0) a2))))
+        (declare (type u64 base) (type u32 a2 w h))
+        (when on
+          (setq n (1+ i))
+          (when (= pw 0) (setq pw w ph h)))
+        (let* ((fmt (if on (lvp-target-format lvp i) 0))
+               (bpp (if (/= fmt 0) (gcn-format-bytes fmt) 4)))
+          (declare (type u32 fmt bpp))
+          (setf (gfx-ref g color-target i format) fmt
+                (gfx-ref g attachment i address) (ash base 8)
+                (gfx-ref g attachment i pitch) (* bpp w)))))
+    (let* ((zbase (logior (pm4-reg lvp +db-z-write-base+)
+                          (ash (ldb (byte 8 0) (pm4-reg lvp #xA01C)) 32)))
+           (zi (pm4-reg lvp +db-z-info+)) (st (ldb (byte 1 0) (pm4-reg lvp +db-stencil-info+)))
+           (dc (pm4-reg lvp +db-depth-control+))
+           (zfmt-bits (ldb (byte 2 0) zi))
+           (zf (if (= zbase 0) 0 (gcn-depth-format zfmt-bits st)))
+           (dbpp (if (= zfmt-bits 1) 2 4))
+           (dsize (pm4-reg lvp #xA007))
+           (dw (+ 1 (ldb (byte 14 0) dsize))) (dh (+ 1 (ldb (byte 14 16) dsize))))
+      (declare (type u64 zbase) (type u32 zi st dc zfmt-bits zf dbpp dsize dw dh))
+      (pm4-derive-stencil lvp (if (= zf 0) 0 st))
+      (setf (gfx-ref g color-target count) n (gfx-ref g blend count) n
+            (gfx-ref g pass width) (if (> pw 0) pw (if (/= zf 0) dw 0))
+            (gfx-ref g pass height) (if (> ph 0) ph (if (/= zf 0) dh 0))
+            (gfx-ref g depth-target format) zf
+            (gfx-ref g depth-target stencil-format) (if (= st 1) zf 0)
+            (gfx-ref g depth-attachment address) (ash zbase 8)
+            (gfx-ref g depth-attachment pitch) (* dbpp dw)
+            (gfx-ref g depth-attachment layout) (gfx-code texture-layout linear)
+            (gfx-ref g depth test) (if (= zf 0) 0 (ldb (byte 1 1) dc))
+            (gfx-ref g depth write) (if (= zf 0) 0 (ldb (byte 1 2) dc))
+            (gfx-ref g depth compare) (gcn-compare (ldb (byte 3 4) dc)))))
   nil)
 
 (defun pm4-rdna-derive-viewport (lvp g)

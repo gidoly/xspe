@@ -99,6 +99,28 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND XSPE_PRESENT)
     set_tests_properties(ps5_cs PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
     set_property(GLOBAL PROPERTY xspe_input_ps5_cs "${ps5_gpu_inputs};${CMAKE_CURRENT_LIST_DIR}/cs.lisp")
 endif()
+# PS5 RDNA GPU + display through shared core:gfx + core:grv on DX12/DXIL and Metal/AIR 2.9 (live macOS Metal HW UNVERIFIED)
+if(XSPE_DX12 AND XSPE_DXIL AND XSPE_PRESENT_DX12 AND XSPE_PRESENT_DX12_GRV)
+    set(ps5_dx12_inputs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_RDNA} ${XSPE_PM4} ${XSPE_DX12} ${XSPE_DXIL}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp
+        ${CMAKE_CURRENT_BINARY_DIR}/grvdxilpl_exact.lisp ${XSPE_ISEL_RDNAGRV} ${XSPE_PRESENT_DX12}
+        ${XSPE_PRESENT_DX12_GRV} ${CMAKE_CURRENT_LIST_DIR}/gpustub.lisp
+        ${PROJECT_SOURCE_DIR}/src/os/orbis/display.lisp ${PROJECT_SOURCE_DIR}/src/sys/ps5/display.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/ps5/gpu.lisp ${CMAKE_CURRENT_LIST_DIR}/dx12.lisp)
+    list(REMOVE_DUPLICATES ps5_dx12_inputs)
+    xspe_eval_test(ps5_dx12 ${ps5_dx12_inputs})
+    set_tests_properties(ps5_dx12 PROPERTIES LABELS "golden;build:grvdxil_plans")
+endif()
+if(XSPE_AIR AND XSPE_MTL AND XSPE_PRESENT_MTL AND XSPE_PRESENT_MTL_GRV)
+    xspe_mtl_pinned(ps5_mtl_pinned spec)
+    set(ps5_mtl_inputs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_RDNA} ${XSPE_PM4} ${XSPE_AIR} ${ps5_mtl_pinned}
+        ${XSPE_ISEL_CORE} ${XSPE_PRESENT_MTL} ${XSPE_PRESENT_MTL_GRV} ${XSPE_ISEL_RDNAGRV}
+        ${CMAKE_CURRENT_LIST_DIR}/gpustub.lisp ${PROJECT_SOURCE_DIR}/src/os/orbis/display.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/ps5/display.lisp ${PROJECT_SOURCE_DIR}/src/sys/ps5/gpu.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/mtl.lisp)
+    list(REMOVE_DUPLICATES ps5_mtl_inputs)
+    xspe_eval_test(ps5_mtl ${ps5_mtl_inputs})
+endif()
 # libSceAudioOut2's queue level and pacing, libSceAjm's batch jobs and their results, libSceAudioIn's
 # silent device (audio.lisp)
 if(XSPE_MACHINE STREQUAL "ps5" AND XSPE_MODE STREQUAL "hle")

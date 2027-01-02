@@ -2930,7 +2930,14 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 			uav.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_NONE;
 			ID3D12Device_CreateUnorderedAccessView(
 				P.dev, P.ssbo_buf, NULL, &uav,
+				heap_cpu_at(P.srv_heap, P.srv_inc, P.limits.images + P.limits.extra_srv));
+			ID3D12Device_CreateUnorderedAccessView(
+				P.dev, P.ssbo_buf, NULL, &uav,
 				heap_cpu_at(P.srv_heap, P.srv_inc, P.limits.images + P.limits.extra_srv + 1u));
+			ID3D12Device_CreateUnorderedAccessView(
+				P.dev, P.ssbo_buf, NULL, &uav,
+				heap_cpu_at(P.srv_cpu_heap, P.srv_inc,
+					    P.limits.images + DX12P_MAX_SRV_VIEWS + 1u));
 			ID3D12Device_CreateUnorderedAccessView(
 				P.dev, P.ssbo_buf, NULL, &uav,
 				heap_cpu_at(P.srv_cpu_heap, P.srv_inc,

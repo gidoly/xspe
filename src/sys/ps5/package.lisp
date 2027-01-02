@@ -9,4 +9,6 @@
 (defpackage :sys.ps5
   (:use :cl :core :lib :os.orbis :isa.pm4)
   (:export
-    #:gpu-submit #:gpu-take-irq #:*gpu-submits* #:*gpu-flips*))
+    #:gpu-submit #:gpu-take-irq #:*gpu-submits* #:*gpu-flips*
+    #:*gpu-draws* #:*gpu-skips* #:*gpu-dispatches* #:*gpu-dispatch-skips*
+    #:*gpu-last-vs-bytes* #:*gpu-last-fs-bytes* #:*gpu-last-cs-bytes*))

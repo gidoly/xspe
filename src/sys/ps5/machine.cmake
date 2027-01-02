@@ -13,6 +13,9 @@ set(XSPE_MACHINE_NAME "PlayStation 5")
 set(XSPE_MACHINE_MAKER "Sony")
 set(XSPE_MACHINE_KIND home)
 set(XSPE_GUESTS x86 rdna pm4)
+# GPU hosts routed through the shared host-neutral core:gfx + core:grv interface
+# (Vulkan SPIR-V, Direct3D 12 DXIL)
+set(XSPE_MACHINE_GPUS vk dx12)
 # the Orbis family's shared area, before the machine's own files; its
 # build-time parameters for this machine (SELF magic, address layout)
 set(XSPE_MACHINE_OS orbis)

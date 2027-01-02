@@ -84,6 +84,8 @@
 (defconstant +ap-texcube-shadow+ 17) ; the fragment's depthcube<float, sample>
 (defconstant +ap-front-facing+ 18)   ; the fragment's bool [[front_facing]]
 (defconstant +ap-point-coord+ 19)    ; the fragment's float2 [[point_coord]]
+(defconstant +ap-tgid+ 20)           ; compute uint3 [[threadgroup_position_in_grid]]
+(defconstant +ap-tid-in-tg+ 21)      ; compute uint3 [[thread_position_in_threadgroup]]
 ;; The argument-table slots the constant banks occupy: 16 and 17, where the presenter binds them
 ;; (src/present/mtlframe.lisp). A texture unit below this base has a
 ;; slot of its own. A unit at or above it would take a bank's slot, so it is refused rather than bound
@@ -1429,7 +1431,10 @@
       (72 (ab-unabbrev-lit bc +md-code-string-old+ "float2"))
       (73 (ab-unabbrev-lit bc +md-code-string-old+ "air.depth_qualifier"))
       (74 (ab-unabbrev-lit bc +md-code-string-old+ "air.any"))
-      (75 (ab-unabbrev-lit bc +md-code-string-old+ "air.early_fragment_tests")))
+      (75 (ab-unabbrev-lit bc +md-code-string-old+ "air.early_fragment_tests"))
+      (76 (ab-unabbrev-lit bc +md-code-string-old+ "air.threadgroup_position_in_grid"))
+      (77 (ab-unabbrev-lit bc +md-code-string-old+ "air.thread_position_in_threadgroup"))
+      (78 (ab-unabbrev-lit bc +md-code-string-old+ "uint3")))
     (setf (ash-md-idx sh) (+ (ash-md-idx sh) 1))
     (ash-md-idx sh)))
 
@@ -1614,6 +1619,12 @@
                 ((= pk +ap-tid+)
                  (let ((tn (if (= pty isa.air::+aty-v2i32+) s-u32x2 s-u32)))
                    (setf (aref sc 0) ci (aref sc 1) s-tid (aref sc 2) s-tn
+                         (aref sc 3) tn (aref sc 4) s-an (aref sc 5) s-arg)
+                   (setf (aref in-md-ids i) (ais-md-node sh sc 6))))
+                ((or (= pk +ap-tgid+) (= pk +ap-tid-in-tg+))
+                 (let ((k (ais-md-str sh (if (= pk +ap-tgid+) 76 77)))
+                       (tn (ais-md-str sh 78)))
+                   (setf (aref sc 0) ci (aref sc 1) k (aref sc 2) s-tn
                          (aref sc 3) tn (aref sc 4) s-an (aref sc 5) s-arg)
                    (setf (aref in-md-ids i) (ais-md-node sh sc 6))))
                 ((or (= pk +ap-front-facing+) (= pk +ap-point-coord+))
