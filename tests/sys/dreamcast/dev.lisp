@@ -18,6 +18,21 @@
 (check "ram mirror 0D001000" (dc-read32 #x0D001000) #xCAFEBABE)
 (dc-write32 #xA5000000 #x12345678)
 (check "vram 05->04 mirror" (dc-read32 #xA4000000) #x12345678)
+;; Area 1 VRAM: 0x05000000/0x07000000 = 64-bit linear, 0x04000000/0x06000000 = 32-bit split-bank
+(dc-write32 #xA5001000 #xB1000000)
+(dc-write32 #xA5001004 #xB1000001)
+(dc-write32 #xA5001008 #xB1000002)
+(dc-write32 #xA500100C #xB1000003)
+(check "vram64->vram32 bank0 w0" (dc-read32 #xA4000800) #xB1000000)
+(check "vram64->vram32 bank0 w1" (dc-read32 #xA4000804) #xB1000002)
+(check "vram64->vram32 bank1 w0" (dc-read32 #xA4400800) #xB1000001)
+(check "vram64->vram32 bank1 w1" (dc-read32 #xA4400804) #xB1000003)
+(check "vram32 mirror 06 bank1" (dc-read32 #xA6400800) #xB1000001)
+(check "vram64 mirror 07 w1" (dc-read32 #xA7001004) #xB1000001)
+(dc-write32 #xA4000900 #xC0000000)
+(dc-write32 #xA4400900 #xC1000001)
+(check "vram32 bank0->vram64" (dc-read32 #xA5001200) #xC0000000)
+(check "vram32 bank1->vram64" (dc-read32 #xA5001204) #xC1000001)
 
 ;; 2. Holly SB_SBREV, PVR_ID, and interrupt routing (IML6 -> IRL 6, INTEVT 320h)
 (check "holly sbrev" (dc-read32 #xA05F689C) #x0000000B)
@@ -40,9 +55,18 @@
 (dc-write32 #xA05F7C0C 0)
 (dc-write32 #xA05F7C14 1)
 (dc-write32 #xA05F7C18 1)
-(check "pvr dma word 0" (dc-read32 #xA5001000) #xAA000000)
-(check "pvr dma word 7" (dc-read32 #xA500101C) #xAA000007)
+(check "pvr dma word 0" (dc-read32 #xA4001000) #xAA000000)
+(check "pvr dma word 7" (dc-read32 #xA400101C) #xAA000007)
 (check "pvr dma ist set" (logand *sb-istnrm* +ist-pvr-dma+) +ist-pvr-dma+)
+;; PVR DMA targeting 64-bit linear Area 1 window (0x05001800)
+(dc-write32 #xA05F7C00 #x05001800)
+(dc-write32 #xA05F7C04 #x0C020000)
+(dc-write32 #xA05F7C08 32)
+(dc-write32 #xA05F7C0C 0)
+(dc-write32 #xA05F7C14 1)
+(dc-write32 #xA05F7C18 1)
+(check "pvr dma 64-bit word 0" (dc-read32 #xA5001800) #xAA000000)
+(check "pvr dma 64-bit word 1 via 32-bit bank1" (dc-read32 #xA4400C00) #xAA000001)
 
 ;; 4. Store Queue burst -> TA FIFO + PVR2 3D triangle rasterizer
 (dreamcast-boot)
@@ -81,7 +105,7 @@
 (dc-write32 #xA05F8060 #x00000000)      ; FB_W_SOF1 = 0
 (dc-write32 #xA05F8014 1)               ; STARTRENDER
 (check "pvr render done irq" (logand *sb-istnrm* +ist-render-done+) +ist-render-done+)
-(check "ta tri rasterized red RGB565" (dc-read16 (+ #xA5000000 (* 2 (+ (* 15 640) 15)))) #xF800)
+(check "ta tri rasterized red RGB565" (dc-read16 (+ #xA4000000 (* 2 (+ (* 15 640) 15)))) #xF800)
 
 ;; 5. AICA 16-bit PCM mixer, RTC, and ARM7DI sound CPU
 (check "aica rtc hi" (dc-read32 #xA0710000) #x5000)
@@ -145,10 +169,10 @@
 (dc-write32 #xA05F8044 #x05)
 (dc-write32 #xA05F8050 #x00002000)
 (dc-write32 #xA05F805C (logior (ash 3 10) 1))
-(dc-write16 #xA5002000 #xF800)
-(dc-write16 #xA5002002 #x07E0)
-(dc-write16 #xA5002004 #x001F)
-(dc-write16 #xA5002006 #xFFFF)
+(dc-write16 #xA4002000 #xF800)
+(dc-write16 #xA4002002 #x07E0)
+(dc-write16 #xA4002004 #x001F)
+(dc-write16 #xA4002006 #xFFFF)
 (pvr-scanout)
 (check "rgb565 red" (screen-pixel 0 0) #xFF0000)
 (check "rgb565 green" (screen-pixel 1 0) #x00FF00)
@@ -157,7 +181,7 @@
 
 (dc-write32 #xA05F8044 #x0D)
 (dc-write32 #xA05F805C (logior (ash 3 10) 3))
-(dc-write32 #xA5002000 #x00123456)
+(dc-write32 #xA4002000 #x00123456)
 (pvr-scanout)
 (check "xrgb8888 pixel" (screen-pixel 0 0) #x123456)
 
@@ -232,7 +256,7 @@
 ;; 13. PowerVR2 linear stride texture (TEXT_CONTROL 0E4h stride=2 -> 64 texels/row, TCW[26:25]=3)
 (dc-write32 #xA05F80E4 2)                ; TEXT_CONTROL stride = 2 * 32 = 64 texels
 ;; Place green RGB565 pixel at (x=1, y=1) with row stride 64 -> offset (64 + 1) * 2 = 130
-(dc-write16 (+ #xA4004000 130) #x07E0)
+(dc-write16 (+ #xA5004000 130) #x07E0)
 (let* ((tsp 0)                          ; 8x8 texture
        (tcw (logior (ash 1 27) (ash 1 26) (ash 1 25) (ash #x4000 -3))) ; RGB565, linear, stride
        (px (pvr-texel-xy tsp tcw 8 8 1 1)))
@@ -582,8 +606,8 @@
 (check "flash mfr C2" (dc-read8 #xA0200000) #xC2)
 (check "flash dev B0" (dc-read8 #xA0200001) #xB0)
 (dc-write8 #xA0200000 #xF0)
-(dc-write32 #xA5003000 #xDDCCBBAA)
-(check "vram-32 peek8" (dc-peek8 #xA5003001) #xBB)
-(check "vram-32 peek16" (dc-peek16 #xA5003002) #xDDCC)
+(dc-write32 #xA4003000 #xDDCCBBAA)
+(check "vram-32 peek8" (dc-peek8 #xA4003001) #xBB)
+(check "vram-32 peek16" (dc-peek16 #xA4003002) #xDDCC)
 
 (format t "dreamcast_dev: ~D failures~%" *fails*)

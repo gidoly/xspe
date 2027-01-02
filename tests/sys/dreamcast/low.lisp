@@ -49,7 +49,7 @@
    l-fbsof1  (.long #xA05F8050)
    l-fbsize  (.long #xA05F805C)
    l-sz64x48 (.long #x0000BC1F)
-   l-vram    (.long #xA5000000)
+   l-vram    (.long #xA4000000)
    l-white   (.long #xFFFFFFFF)
    l-red     (.long #xF800F800)
    l-green   (.long #x07E007E0)

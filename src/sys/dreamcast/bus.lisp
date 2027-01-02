@@ -24,7 +24,7 @@
   nil)
 
 (defun vram-off-32 (pa)
-  "Convert a 32-bit non-interleaved VRAM address (0x05000000..0x057FFFFF) to 64-bit linear VRAM byte offset."
+  "Convert a 32-bit non-interleaved VRAM address (0x04000000..0x047FFFFF) to 64-bit linear VRAM byte offset."
   (declare (type u32 pa))
   (logior (ash (logand pa #x3FFFFC) 1)
           (ash (logand pa #x400000) -20)
@@ -68,11 +68,11 @@
                          :write (dc-note-unmapped a 1)))
   (ram      (:decode #x1C000000 #x0C000000) :mirror #x1000000 :ram +ram+ :after-write (dc-note-ram-write off))
   ;; the recompiler reads code in main memory alone (REC-CODE-P), so a write to the two others needs no word to it
-  ;; Area 1 VRAM: 64-bit linear at 04000000h/06000000h and 32-bit interleaved at 05000000h/07000000h [KOS-PVR]
-  (vram     (:decode #x1D000000 #x04000000) :mirror #x800000 :ram +vram+ :after-write nil :before (dc-pvr-sync-all))
-  (vram-32  (:decode #x1D000000 #x05000000)
+  ;; Area 1 VRAM: 32-bit split-bank at 04000000h/06000000h and 64-bit linear at 05000000h/07000000h [KOS-PVR]
+  (vram-32  (:decode #x1D000000 #x04000000)
             :read vram-32-read :write vram-32-write
             :peek vram-32-read :before (dc-pvr-sync-all))
+  (vram     (:decode #x1D000000 #x05000000) :mirror #x800000 :ram +vram+ :after-write nil :before (dc-pvr-sync-all))
   ;; SH-4 P4 (0xFF000000..0xFFFFFFFF) and physical Area 7 mirror (0x1F000000..0x1FFFFFFF) [SH4HW]
   (p4       (:decode #x1F000000 #x1F000000)
             :read (p4-periph-read (logior #xFF000000 (logand a #x00FFFFFF)))

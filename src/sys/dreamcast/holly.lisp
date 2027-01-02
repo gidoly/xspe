@@ -428,8 +428,8 @@
                  (voff (cond
                          ((and (>= da #x11000000) (< da #x12000000))
                           (vram-off-ta da))
-                         ((or (and (>= da #x04000000) (< da #x04800000))
-                              (and (>= da #x06000000) (< da #x06800000)))
+                         ((or (and (>= da #x05000000) (< da #x05800000))
+                              (and (>= da #x07000000) (< da #x07800000)))
                           (logand da #x007FFFFF))
                          (t (vram-off-32 (logand da #x007FFFFF))))))
             (declare (type u32 sa da voff))

@@ -105,7 +105,7 @@
     (setf (aref out-hashes f) (dreamcast-frame-hash))
     ;; Exercise VRAM readback hazard right after frame 0
     (when (= f 0)
-      (let ((px (dc-read16 (+ #xA5000000 (* 2 (+ (* 30 640) 30))))))
+      (let ((px (dc-read16 (+ #xA4000000 (* 2 (+ (* 30 640) 30))))))
         (declare (type u16 px))
         (dcr-check (= px #xF800) 900))))
   ;; Reading SB_ISTEXT (#x0904) must drain dc-aica and deliver the deferred Holly SPU IRQ leaf (+ist-ext-spu+)
