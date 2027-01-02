@@ -1,0 +1,5 @@
+maxwell: a texture header of an unknown header version is refused (counted)
+tic-versions: ok=5 peek-ok=5 refused=3
+3d-as-2d: kind=2 depth=8 srgb=7 l0=1 l1=4 l5=1
+PASS
+[exit 0]

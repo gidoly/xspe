@@ -97,7 +97,7 @@
     #:mx-launch-c0-word #:mx-pack-c0
     #:mx-sph-read #:mx-gs-sph-out-topo #:mx-code-hash #:mx-program-hash #:mx-load-shader-part #:mx-load-shader-parts #:mx-prog-span-hash
     #:mx-sph4-read #:mx-load-code128
-    #:mx-pool-ok-p #:mx-pool-zero #:mx-pool-fetch #:mx-tic-bl-p #:mx-tic-pitch-p #:mx-tic-types-ok-p
+    #:mx-pool-ok-p #:mx-pool-zero #:mx-pool-fetch #:mx-tic-bl-p #:mx-tic-pitch-p #:mx-tic-version-ok-p #:mx-tic-types-ok-p
     #:mx-tic-peek #:mx-stage-unit-range #:mx-pack-stage-tex-key
     #:+mx-corner-wrap+ #:+mx-corner-filter+ #:+mx-corner-aniso+ #:+mx-corner-reduction+
     #:+mx-corner-compare+ #:+mx-corner-unnorm+ #:+mx-corner-target+ #:+mx-corner-ok+

@@ -1530,10 +1530,14 @@
     (dev.gpu.nvgpu::mx-put-stencil-slice present:present-put8 at (mxt-level-gva x) 0 0 z count (mxt-lw x) (mxt-lh x) (mxt-gbytes x)
                                          (mxt-lwb x) (mxt-lrows x) (mxt-lpitch x) (mxt-bl x) (mxt-lbh x) (mxt-lbd x) (mxt-st-off x))) nil)
 
-(defun mx-dx12-texture-at (p ch u handle &optional (raw-p 0))
-  (declare (type present:present p) (type (unsigned-byte 32) ch u handle) (type (unsigned-byte 8) raw-p))
+(defun mx-dx12-texture-at (p ch u handle &optional (raw-p 0) (dim 255))
+  (declare (type present:present p) (type (unsigned-byte 32) ch u handle) (type (unsigned-byte 8) raw-p dim))
   (let ((gfx *mx-gfx*))
     (when (= (mx-derive-texture ch u handle) 0) (return-from mx-dx12-texture-at 0))
+    (when (and (/= dim 255)
+               (gfx-texture-3d-as-2d-view-p (gfx-texture-3d-p (gs texture u kind)) dim)
+               (= (gs texture u depth) 1))
+      (setf (gs texture u kind) (gfx-code texture-kind d2)))
     (when (/= raw-p 0)
       (let ((raw-fmt (dev.gpu.nvgpu:mxgfx-raw-uint-texfmt (gs texture u format))))
         (declare (type (unsigned-byte 32) raw-fmt))
@@ -1555,6 +1559,7 @@
              (levels (gpu-tex-levels w h d is-cube (gs texture u levels)))
              (wb (mx-tex-row-bytes comps w)) (rows (mx-tex-block-rows comps h))
              (bl (= (gs texture u layout) (gfx-code texture-layout block-linear)))
+             (tex-layout (gfx-texcache-layout-key (gs texture u layout) d3))
              (tile (gs texture u tile-mode)) (bh (logand tile 15)) (bd (if d3 (ash tile -4) 0))
              (pitch (gs texture u pitch)) (gva (gs texture u address))
              (layer-stride (if (or (= host-dxf 0) (= w 0) (= h 0) (= wb 0) (= rows 0))
@@ -1573,7 +1578,7 @@
                               ((/= dec-kind 0) h)
                               (t rows))))
         (declare (type (unsigned-byte 32) code raw-d d layers dec-kind dec-bw dec-bh dec-bbytes xfm host-dxf comps w h levels wb rows tile bh bd pitch gbytes copy-bpp host-wb host-rows)
-                 (type (unsigned-byte 8) srgb-bit has-st) (type (signed-byte 32) st-off)
+                 (type (unsigned-byte 8) srgb-bit has-st tex-layout) (type (signed-byte 32) st-off)
                  (type (unsigned-byte 64) gva layer-stride size))
         (when (and (/= srgb-bit 0) (= dec-kind 0) (/= host-dxf 0) (= host-dxf (mx-dx12-tex-dxf code comps 0)))
           (mx-srgb-as-it-is (present::present-texture-name code)))
@@ -1616,7 +1621,7 @@
               (let* ((ov-gen (present:texcache-look-gen (wrap 32 (present:pr-frames p)) dev.gpu.nvgpu:*mx-jobs*))
                      (ov (present:present-dx12gfx-rt-overlay-tex
                           p gfx gva code w h d layers levels
-                          (gs texture u layout) (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
+                          tex-layout (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
                           pitch size host-dxf layer-stride ov-gen)))
                 (declare (type (unsigned-byte 64) ov-gen) (type (unsigned-byte 32) ov))
                 (unless (= ov 0)
@@ -1635,7 +1640,7 @@
                   (let* ((ov-gen (present:texcache-look-gen (wrap 32 (present:pr-frames p)) dev.gpu.nvgpu:*mx-jobs*))
                          (ov (present:present-dx12gfx-rt-3d-comp-overlay
                               p gfx gva code w h d levels fmt-bw fmt-bh fmt-bpb bh bd
-                              (gs texture u layout) (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
+                              tex-layout (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
                               pitch size host-dxf ov-gen)))
                     (declare (type (unsigned-byte 64) ov-gen) (type (unsigned-byte 32) ov))
                     (unless (= ov 0)
@@ -1657,7 +1662,7 @@
                      (cwb-img (if (and (/= (present:gfx-win-wb-overlaps-p gva size) 0)
                                        (= (dev.gpu.nvgpu::mx-cwb-gaps-trapped-p gva size) 0))
                                   (present:present-dx12-tex-cwb-copy
-                                   p gva code host-dxf fmt-bpb w h (gs texture u layout)
+                                   p gva code host-dxf fmt-bpb w h tex-layout
                                    (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
                                    pitch (mxgfx-tex-dim-kind d3 is-cube) size cwb-gen
                                    d (if bl 1 0) bh (if d3 bd 0)
@@ -1676,7 +1681,7 @@
         (flet ((refuse (why) (mx-dx12-tex-refuse gfx u why)))
           (multiple-value-bind (img made)
               (present:present-dx12gfx-tex-cache-upload
-               p gva code w h d layers levels (gs texture u layout) (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
+               p gva code w h d layers levels tex-layout (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
                pitch size (if is-cube 1 d) host-dxf (mxgfx-tex-dim-kind d3 is-cube) has-st
                (dev.gpu.nvgpu::mx-bytes-hash gva (wrap 32 size))
                (let ((x *mx-dx12-tex*))
@@ -1771,7 +1776,7 @@
         (present:present-unit-bind u (ldb (byte 32 0) rsrv) (ldb (byte 32 0) rsmp))
         (return-from mx-dx12-unit 0)))
     (let* ((raw-p (if (logtest flags core::+shade-sample-raw+) 1 0))
-           (image (mx-dx12-texture-at p ch u handle raw-p)))
+           (image (mx-dx12-texture-at p ch u handle raw-p dim)))
       (declare (type (unsigned-byte 8) raw-p) (type (unsigned-byte 32) image))
       (when (= image 0)
         (setq *mx-dx12-null-unbound* (+ *mx-dx12-null-unbound* 1))

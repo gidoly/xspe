@@ -3,4 +3,5 @@ ok untracked centre write: lookup reuses stale image
 ok hash recheck mismatch invalidates entry
 ok hash recheck match keeps entry clean
 ok tracked write bumps counter
+ok depth=1 levels=1 3D vs 2D do not collide
 [exit 0]

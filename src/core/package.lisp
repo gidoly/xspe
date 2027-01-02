@@ -61,6 +61,7 @@
     #:gfx-write-overlay-quad-cbv #:gfx-trim-rtv-count #:gfx-hash-graphics-pipeline
     #:gfx-align-up-u32 #:gfx-align-up-u64 #:gfx-pack4 #:gfx-surface-row-bytes
     #:gfx-texture-3d-p #:gfx-texture-cube-p #:gfx-texture-d2-array-p #:gfx-texture-cube-array-p
+    #:gfx-texture-dim-2d-p #:gfx-texture-3d-as-2d-view-p #:gfx-texture-3d-slice-layers #:gfx-texcache-layout-key
     #:gfx-cbuf-span-ok-p #:gfx-clamp-edge-p #:gfx-fit-rect #:gfx-put-4x32
     #:gfx-drain-retire-queue #:gfx-ring-alloc-slot #:define-gfx-pipeline-copy-fn
     #:gfx-alpha-test-code #:gfx-corner-share #:gfx-corner-edge #:gfx-pass-targets-key

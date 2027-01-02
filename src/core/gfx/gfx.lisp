@@ -1700,6 +1700,26 @@
   (declare (type u8 kind))
   (or (= kind (gfx-code texture-kind cube-array)) (= kind (gfx-code texture-kind cube-array-shadow))))
 
+(defun gfx-texture-dim-2d-p (dim)
+  "Non-nil when shader sample dimension DIM expects a 1D or 2D texture view."
+  (declare (type u8 dim))
+  (or (= dim (gfx-code shade-dim dim-1d)) (= dim (gfx-code shade-dim dim-2d))))
+
+(defun gfx-texture-3d-as-2d-view-p (d3 dim &optional depth)
+  "Non-nil when a non-depth 3D texture (D3, not DEPTH) is sampled as 1D/2D (DIM), requiring a 2D slice view."
+  (declare (type u8 dim))
+  (and d3 (not depth) (gfx-texture-dim-2d-p dim)))
+
+(defun gfx-texture-3d-slice-layers (depth base-level arrayed)
+  "Layer count for a 2D/2D-array slice view of a 3D texture of DEPTH slices at BASE-LEVEL."
+  (declare (type u32 depth base-level) (type u8 arrayed))
+  (if (/= arrayed 0) (max 1 (ash depth (- base-level))) 1))
+
+(defun gfx-texcache-layout-key (layout d3)
+  "Pack texture LAYOUT (bits 0..6) and 3D-dimension flag D3 (bit 7) so 2D and 3D depth=1 keys never collide."
+  (declare (type u8 layout))
+  (logior (logand layout #x7F) (if d3 #x80 0)))
+
 (defun gfx-cbuf-span-ok-p (addr size word limit)
   "Non-nil when 32-bit word index WORD lies inside [ADDR, ADDR + SIZE) and [1, LIMIT)."
   (declare (type u64 addr limit) (type u32 size word))
