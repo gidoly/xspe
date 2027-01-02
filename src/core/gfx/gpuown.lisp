@@ -675,7 +675,10 @@
              (ex (mod eb p))
              (r (floor (+ (- base ex) (1- p)) p)))
         (declare (type u64 p ex r))
-        (if (< r ey) ey (if (> r ey2) ey2 r)))))
+        (cond
+          ((< r ey) ey)
+          ((> r ey2) ey2)
+          (t r)))))
 
 (defun gpuown-2d-cut-bot (eb ep erw ey ey2 end)
   "First row r in [EY, EY2] of 2D rect (EB, EP, ERW) whose row end (r*EP + ex + ERW) > END."
@@ -687,7 +690,10 @@
         ey
         (let ((r (+ (floor (- end row-end0) p) 1)))
           (declare (type u64 r))
-          (if (< r ey) ey (if (> r ey2) ey2 r))))))
+          (cond
+            ((< r ey) ey)
+            ((> r ey2) ey2)
+            (t r))))))
 
 (defun gpuown-begin (o base size resource tag gen)
   "Mark [BASE, BASE+SIZE) as GPU-owned by RESOURCE, trimming or removing any overlapping
@@ -1223,7 +1229,8 @@
               (when (and (= is-own want-owner)
                          (gpuown-entry-overlap-p eb es ep erw erh base size pitch row-bytes rows))
                 (setq touched (1+ touched))
-                (if (and (= new-2d 1) (= ep pitch) (> erw 0) (> erh 0) (<= (+ (mod eb p) erw) p))
+                (cond
+                  ((and (= new-2d 1) (= ep pitch) (> erw 0) (> erh 0) (<= (+ (mod eb p) erw) p))
                     (let* ((eres (aref (go-resource o) s))
                            (etag (aref (go-tag o) s))
                            (egen (aref (go-gen o) s))
@@ -1259,10 +1266,9 @@
                                    (rs (gpuown-rect-span ep rw mh)))
                               (declare (type u32 rw) (type u64 rb rs))
                               (setq nsplits (gpuown-stage-split o nsplits rb rs ep rw mh ek eres etag egen))))))
-                      (gpuown-free-slot o s))
-                    (if (= is-own 1)
-                        (setq lc (gpuown-land-slot o s lc is-write))
-                        (gpuown-free-slot o s))))))))
+                      (gpuown-free-slot o s)))
+                  ((= is-own 1) (setq lc (gpuown-land-slot o s lc is-write)))
+                  (t (gpuown-free-slot o s))))))))
       ;; Pass 3: insert surviving owner strips first, then watch strips.
       (dotimes (k nsplits)
         (when (= (aref (go-split-kind o) k) +gpuown-kind-owner+)

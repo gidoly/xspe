@@ -47,6 +47,11 @@
   "1 when stepping VAL by D (-1 or +1) can move (including wrapping round), 0 when a clamped value is at that end"
   (declare (type (signed-byte 32) kind val d lo hi))
   (the (signed-byte 32)
-       (if (= kind +ed-clamp+)
-           (if (< d 0) (if (> val lo) 1 0) (if (< val hi) 1 0))
-           (if (> hi lo) 1 0))))
+       (cond
+         ((= kind +ed-clamp+)
+           (cond
+             ((< d 0) (if (> val lo) 1 0))
+             ((< val hi) 1)
+             (t 0)))
+         ((> hi lo) 1)
+         (t 0))))

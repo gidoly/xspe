@@ -335,7 +335,10 @@
   (let ((n (if (> w *w*) *np* 1))) (declare (type u32 n))
     (dotimes (k n)
       (ldr 0 ra k) (ldr 1 rb k)
-      (cond ((= o 0) (alu and 0 1)) ((= o 1) (alu or 0 1)) (t (alu xor 0 1)))
+      (case o
+        (0 (alu and 0 1))
+        (1 (alu or 0 1))
+        (t (alu xor 0 1)))
       (when (= n 1) (low-bits 0 w))
       (str 0 rd k))
     (when (= n 1) (zero-above rd))))
@@ -427,11 +430,18 @@
   (declare (type u32 o w rd ra n))
   (cond ((<= w *w*)
          (ldr 0 ra 0)
-         (cond ((= o 0) (shift 0 0 n) (put-low w rd))
-               ((= o 1) (low-bits 0 w) (shift 1 0 n) (put-low w rd))
-               (t (shift 0 0 (- *w* w))
-                  (if (= (+ n (- *w* w)) 0) nil (shifted-right-signed (+ n (- *w* w))))
-                  (put-low w rd))))
+         (case o
+           (0
+             (shift 0 0 n)
+             (put-low w rd))
+           (1
+             (low-bits 0 w)
+             (shift 1 0 n)
+             (put-low w rd))
+           (t
+             (shift 0 0 (- *w* w))
+             (if (= (+ n (- *w* w)) 0) nil (shifted-right-signed (+ n (- *w* w))))
+             (put-low w rd))))
         ((= n 0) (x-extend 0 64 rd ra))
         ((= o 0)
          (cond ((>= n 32) (ldr 0 ra 0) (shift 0 0 (- n 32)) (str 0 rd 1) (con 0 0) (str 0 rd 0))
@@ -543,10 +553,21 @@
       (x-shift o w rd ra (ldb (byte 6 0) (logand *known-val* (- w 1))))
       (progn
         (x-extend (if (= o 2) 1 0) w +v-a+ ra)
-        (ldr 0 rb 0) (shift 0 0 (- *w* (cond ((= w 8) 3) ((= w 16) 4) ((= w 32) 5) (t 6))))
-        (shift 1 0 (- *w* (cond ((= w 8) 3) ((= w 16) 4) ((= w 32) 5) (t 6))))
+        (ldr 0 rb 0) (shift 0 0 (- *w* (case w
+                                         (8 3)
+                                         (16 4)
+                                         (32 5)
+                                         (t 6))))
+        (shift 1 0 (- *w* (case w
+                            (8 3)
+                            (16 4)
+                            (32 5)
+                            (t 6))))
         (str 0 +v-b+ 0) (zero-above +v-b+)
-        (cond ((= o 0) (with-helper +h-shl+)) ((= o 1) (with-helper +h-shr+)) (t (with-helper +h-sar+)))
+        (case o
+          (0 (with-helper +h-shl+))
+          (1 (with-helper +h-shr+))
+          (t (with-helper +h-sar+)))
         (x-extend 0 w rd +v-a+))))
 
 (defun x-mul (w rd ra rb)
@@ -917,7 +938,10 @@
     (setq *put* (+ +out+ at))
     (dotimes (i entry) (file-put 0 1))
     (dotimes (i 3)
-      (let ((name (cond ((= i 0) 1) ((= i 1) 17) (t 35))) (size (if (= i 0) 4096 8))) (declare (type u32 name size))
+      (let ((name (case i
+                    (0 1)
+                    (1 17)
+                    (t 35))) (size (if (= i 0) 4096 8))) (declare (type u32 name size))
         (file-put name 4)
         (when (= class 32) (file-put (aref *bare-places* i) 4) (file-put size 4))
         (file-put #x11 1) (file-put 0 1) (file-put #xFFF1 2)

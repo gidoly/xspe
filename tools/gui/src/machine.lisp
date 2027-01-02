@@ -122,7 +122,10 @@
       (when (/= 0 (logand modes (- modes 1)))
         (dotimes (k 3)
           (when (logbitp k modes)
-            (item (act-mode k) (cond ((= k 0) icon-hle) ((= k 1) icon-mle) (t icon-lle)) ((mode-text k 0))
+            (item (act-mode k) (case k
+                                 (0 icon-hle)
+                                 (1 icon-mle)
+                                 (t icon-lle)) ((mode-text k 0))
                   ((when (= k mode) (line-more "Selected"))) ((mode-text k 1))
                   :mark (if (= k mode) mark-on mark-none)))))
       (cond
@@ -194,7 +197,10 @@
                 ("A copy of these choices (memory, disks, cards, files) as a machine of your own, under this one."))
           (item (act-mine-remove) icon-trash ("Remove my machine") () ("Its choices go. Its disks' images and their files stay.")))
       ;; what it is
-      (item (act-none) (cond ((= mode 0) icon-hle) ((= mode 1) icon-mle) (t icon-lle)) ("Accuracy") ((mode-text mode 0))
+      (item (act-none) (case mode
+                         (0 icon-hle)
+                         (1 icon-mle)
+                         (t icon-lle)) ("Accuracy") ((mode-text mode 0))
             ((mode-text mode 2)) :state row-info)
       (item (act-none) icon-info ("Short name") ((machine-text m 0) " (" (add-mode-name mode) " mode)")
             ("Machine identifier and active emulation mode.") :state row-info)

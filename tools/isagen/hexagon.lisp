@@ -161,16 +161,16 @@
                       (setq b (cddr b)))
                      ((and (hx-punct-p tk "##") nx)
                       (let ((k2 (hx-param params nx)))
-                        (if k2
+                        (cond
+                          (k2
                             (let ((a (nth k2 args)))
                               (when a
                                 (if out
                                     (setf (first out) (hx-paste (first out) (first a)))
                                     (push (hx-copy (first a)) out))
-                                (dolist (x (rest a)) (push (hx-copy x) out))))
-                            (if out
-                                (setf (first out) (hx-paste (first out) nx))
-                                (push (hx-copy nx) out)))
+                                (dolist (x (rest a)) (push (hx-copy x) out)))))
+                          (out (setf (first out) (hx-paste (first out) nx)))
+                          (t (push (hx-copy nx) out)))
                         (setq b (cddr b))))
                      ((and k (hx-punct-p nx "##"))
                       (let ((a (nth k args)))

@@ -32,7 +32,10 @@
 ;; the upper half of the addresses has a root of its own, or none
 (defun toy-root (va)
   (declare (type u64 va))
-  (if (< va #x800000) *root0* (if (= *root1* 0) +pt-no-root+ (- *root1* 32))))
+  (cond
+    ((< va #x800000) *root0*)
+    ((= *root1* 0) +pt-no-root+)
+    (t (- *root1* 32))))
 
 (defun toy-fault (va access level reason dom)
   (declare (type u64 va) (type u8 access level reason) (type u32 dom) (ignore va access))

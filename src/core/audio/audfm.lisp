@@ -96,7 +96,9 @@
 ;; the envelope's extra steps at rates 12-15: [rate's low 2 bits][the counter's low 2 bits]
 (defun aud-fm-incstep (lo t2)
   (declare (type u32 lo t2))
-  (case lo (0 0) (1 (if (= t2 0) 1 0)) (2 (if (or (= t2 0) (= t2 2)) 1 0)) (t (if (< t2 3) 1 0))))
+  (case lo (0 0) (1 (if (= t2 0) 1 0)) (2 (case t2
+                                            ((0 2) 1)
+                                            (t 0))) (t (if (< t2 3) 1 0))))
 
 ;;; ---- the state -------------------------------------------------------------------------------------------
 

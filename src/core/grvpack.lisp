@@ -240,22 +240,22 @@
   (let* ((idx (+ (* 3 x) j))
          (sk (aref *grv-pk-skind* idx)))
     (declare (type u32 idx sk))
-    (cond
-      ((= sk 0)
-       (let ((a (aref *grv-pk-arg* idx)))
-         (declare (type u32 a))
-         (if (and (< a *grv-n*) (/= (aref *grv-pk-group* a) +grv-none+))
-             (aref *grv-pk-group* a)
-             (logior #x40000000 a))))
-      ((= sk 1) (logior #x10000000 (aref *grv-pk-sreg* idx)))
-      ((= sk 2)
-       (if (= *grv-pk-inline-lit4* 1)
-           #xFFFFFFFE ; inline constant bank words pack into the 4-word inline literal block!
-           (logior #x20000000 (aref *grv-pk-sreg* idx))))
+    (case sk
+      (0
+        (let ((a (aref *grv-pk-arg* idx)))
+          (declare (type u32 a))
+          (if (and (< a *grv-n*) (/= (aref *grv-pk-group* a) +grv-none+))
+              (aref *grv-pk-group* a)
+              (logior #x40000000 a))))
+      (1 (logior #x10000000 (aref *grv-pk-sreg* idx)))
+      (2
+        (if (= *grv-pk-inline-lit4* 1)
+            #xFFFFFFFE ; inline constant bank words pack into the 4-word inline literal block!
+            (logior #x20000000 (aref *grv-pk-sreg* idx))))
       (t
-       (if (= *grv-pk-inline-lit4* 1)
-           #xFFFFFFFE ; 4-lane inline literal block holds up to 4 distinct 32-bit literals
-           (logior #x30000000 (logand (aref *grv-pk-sreg* idx) #x0FFFFFFF)))))))
+        (if (= *grv-pk-inline-lit4* 1)
+            #xFFFFFFFE ; 4-lane inline literal block holds up to 4 distinct 32-bit literals
+            (logior #x30000000 (logand (aref *grv-pk-sreg* idx) #x0FFFFFFF)))))))
 
 (defun grv-pk-pair-compat-p (a b)
   "1 iff scalar nodes A and B can execute in the same 4-lane vector instruction with ZERO extra moves."
@@ -305,40 +305,40 @@
                  (sk (aref *grv-pk-skind* idx))
                  (sr (aref *grv-pk-sreg* idx)))
             (declare (type u32 idx sk sr))
-            (cond
-              ((= sk 1)
-               (let ((found 0))
-                 (declare (type u32 found))
-                 (dotimes (k nin) (when (= (aref *grv-pk-tmp-in* k) sr) (setq found 1)))
-                 (when (= found 0)
-                   (when (>= nin *grv-pk-max-in*) (return-from grv-pk-group-legal-p 0))
-                   (setf (aref *grv-pk-tmp-in* nin) sr)
-                   (incf nin))))
-              ((or (= sk 2) (= sk 3))
-               (if (= *grv-pk-inline-lit4* 1)
-                   ;; Count distinct inline words across the whole vector instruction (at most 4!)
-                   (let ((found 0))
-                     (declare (type u32 found))
-                     (dotimes (k nlit)
-                       (when (and (= (aref *grv-pk-tmp-co* k) sr)
-                                  (= (aref *grv-pk-tmp-co* (+ k 4)) (if (= sk 2) 1 0)))
-                         (setq found 1)))
-                     (when (= found 0)
-                       (when (>= nlit 4) (return-from grv-pk-group-legal-p 0))
-                       (setf (aref *grv-pk-tmp-co* nlit) sr
-                             (aref *grv-pk-tmp-co* (+ nlit 4)) (if (= sk 2) 1 0))
-                       (incf nlit)))
-                   (let ((found 0))
-                     (declare (type u32 found))
-                     (dotimes (k nco)
-                       (when (and (= (aref *grv-pk-tmp-co* k) sr)
-                                  (= (aref *grv-pk-tmp-co* (+ k 4)) sk))
-                         (setq found 1)))
-                     (when (= found 0)
-                       (when (>= nco *grv-pk-max-const*) (return-from grv-pk-group-legal-p 0))
-                       (setf (aref *grv-pk-tmp-co* nco) sr
-                             (aref *grv-pk-tmp-co* (+ nco 4)) sk)
-                       (incf nco))))))))))
+            (case sk
+              (1
+                (let ((found 0))
+                  (declare (type u32 found))
+                  (dotimes (k nin) (when (= (aref *grv-pk-tmp-in* k) sr) (setq found 1)))
+                  (when (= found 0)
+                    (when (>= nin *grv-pk-max-in*) (return-from grv-pk-group-legal-p 0))
+                    (setf (aref *grv-pk-tmp-in* nin) sr)
+                    (incf nin))))
+              ((2 3)
+                (if (= *grv-pk-inline-lit4* 1)
+                    ;; Count distinct inline words across the whole vector instruction (at most 4!)
+                    (let ((found 0))
+                      (declare (type u32 found))
+                      (dotimes (k nlit)
+                        (when (and (= (aref *grv-pk-tmp-co* k) sr)
+                                   (= (aref *grv-pk-tmp-co* (+ k 4)) (if (= sk 2) 1 0)))
+                          (setq found 1)))
+                      (when (= found 0)
+                        (when (>= nlit 4) (return-from grv-pk-group-legal-p 0))
+                        (setf (aref *grv-pk-tmp-co* nlit) sr
+                              (aref *grv-pk-tmp-co* (+ nlit 4)) (if (= sk 2) 1 0))
+                        (incf nlit)))
+                    (let ((found 0))
+                      (declare (type u32 found))
+                      (dotimes (k nco)
+                        (when (and (= (aref *grv-pk-tmp-co* k) sr)
+                                   (= (aref *grv-pk-tmp-co* (+ k 4)) sk))
+                          (setq found 1)))
+                      (when (= found 0)
+                        (when (>= nco *grv-pk-max-const*) (return-from grv-pk-group-legal-p 0))
+                        (setf (aref *grv-pk-tmp-co* nco) sr
+                              (aref *grv-pk-tmp-co* (+ nco 4)) sk)
+                        (incf nco))))))))))
     1))
 
 ;;; ---- Cost evaluation of a candidate pack (searched by cost!) --------------------------------------

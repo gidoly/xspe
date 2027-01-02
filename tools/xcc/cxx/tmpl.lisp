@@ -599,9 +599,10 @@
         (cond ((/= paren 0)
                (let ((inner (declarator-params-node (last-kid paren))))
                  (declare (type (unsigned-byte 32) inner))
-                 (if (/= inner 0)
-                     inner
-                     (if (declarator-has-ptr-p (last-kid paren)) 0 params))))
+                 (cond
+                   ((/= inner 0) inner)
+                   ((declarator-has-ptr-p (last-kid paren)) 0)
+                   (t params))))
               (t params)))))
   0)
 
@@ -2192,7 +2193,10 @@
   (declare (type (unsigned-byte 32) tmpl first-ty targs n))
   (let* ((tn (aref *en-node* tmpl))
          (np (aref *en-size* tmpl))
-         (ngiven (cond ((= targs 0) 0) ((= targs #xFFFFFFFE) 1) (t (nn targs))))
+         (ngiven (case targs
+                   (0 0)
+                   (#xFFFFFFFE 1)
+                   (t (nn targs))))
          (from *ntmp*)
          (nargs 0)
          (dep 0)
@@ -2513,9 +2517,10 @@
                         (setq end-k k delim 1)
                         (return)))
              (let* ((tail (- count (+ i 1)))
-                    (plen (if (= delim 1)
-                              (- end-k ai)
-                              (if (> nargs (+ ai tail)) (- nargs (+ ai tail)) 0))))
+                    (plen (cond
+                            ((= delim 1) (- end-k ai))
+                            ((> nargs (+ ai tail)) (- nargs (+ ai tail)))
+                            (t 0))))
                (declare (type (unsigned-byte 32) tail plen))
                (when (/= sym 0)
                  (let ((e (new-entity +e-pack+ sym 0 p)))
@@ -3057,7 +3062,10 @@
                                      (setq *scope* asave *tscope* asave-ts *in-template* asave-in)))
                                  nil))
                              (return-from match-spec-arg
-                               (if (> ares 0) ares (if (= depth 0) #xFFFFFFFE 0)))))
+                               (cond
+                                 ((> ares 0) ares)
+                                 ((= depth 0) #xFFFFFFFE)
+                                 (t 0)))))
                           ((/= te sp-t)
                            (return-from match-spec-arg 0)))
                         (when (if pt-tail
@@ -3318,15 +3326,16 @@
                   (let ((sub (match-spec-arg pat-i (pl args (* 2 i)) (pl args (+ (* 2 i) 1))
                                              ts bad0 bt0 bs0 0)))
                     (declare (type (unsigned-byte 32) sub))
-                    (cond ((= sub #xFFFFFFFE)
-                           (if (< i 32) (setq defer-mask (logior defer-mask (ash 1 i))) (setq ok 0)))
-                          ((= sub 0) (setq ok 0))
-                          (t (setq score (+ score sub))
-                             (when (and (< target-pidx pcount) (/= *spec-pack-n* #xFFFFFFFF))
-                               (when (= (aref *ded-pk-set* target-pidx) 0)
-                                 (setf (aref *ded-pk-lp* target-pidx) *spec-pack-lp*
-                                       (aref *ded-pk-n* target-pidx) *spec-pack-n*
-                                       (aref *ded-pk-set* target-pidx) 1)))))))))
+                    (case sub
+                      (#xFFFFFFFE (if (< i 32) (setq defer-mask (logior defer-mask (ash 1 i))) (setq ok 0)))
+                      (0 (setq ok 0))
+                      (t
+                        (setq score (+ score sub))
+                        (when (and (< target-pidx pcount) (/= *spec-pack-n* #xFFFFFFFF))
+                          (when (= (aref *ded-pk-set* target-pidx) 0)
+                            (setf (aref *ded-pk-lp* target-pidx) *spec-pack-lp*
+                                  (aref *ded-pk-n* target-pidx) *spec-pack-n*
+                                  (aref *ded-pk-set* target-pidx) 1)))))))))
             ;; explicit or partial specialization omitting defaulted trailing template args ([temp.spec.partial.general]/9)
             (when (and (= ok 1) (not has-tail-pack) (< npat nargs) (/= tmpl 0))
               (let* ((ptn (aref *en-node* tmpl))
@@ -3878,7 +3887,10 @@
                        (= (nk (kid init 0)) +n-braced+))
                   (kid init 0) init))
          (raw (and (= start 0) (= (nk src) +n-braced+) (= (aref *nd-op* src) #xFFFFFFFF)))
-         (cnt (if raw 0 (if (>= (nn src) start) (- (nn src) start) 0)))
+         (cnt (cond
+                (raw 0)
+                ((>= (nn src) start) (- (nn src) start))
+                (t 0)))
          (m *ntmp*) (dep 0))
     (declare (type (unsigned-byte 32) src cnt m dep))
     (if raw
@@ -4593,38 +4605,38 @@
               (when (and (= *bad* 0) (func-p ty))
                 (let ((hit2 (sp-find f args nargs)))
                   (declare (type (unsigned-byte 32) hit2))
-                  (if (/= hit2 0)
-                      (setq res hit2)
-                      (if (>= *nsp* +sp-cap+)
-                          (fail-name +r-full+ n (xcc::lit-sym "sp"))
-                          (let ((i *nsp*) (g (new-entity +e-func+ (esym f) ty tn)))
-                            (declare (type (unsigned-byte 32) i g))
-                            (setf (aref *en-scope* g) s
-                                  (aref *en-access* g) (aref *en-access* f))
-                            (set-eflag g (logior +ef-instance+
-                                                 (if (eflag f +ef-internal+) +ef-internal+ 0)
-                                                 (if (eflag f +ef-defined+) +ef-defined+ 0)
-                                                 (if (or (eflag f +ef-deleted+)
-                                                         (and (= (nk decl) +n-function+)
-                                                              (= (nk (last-kid decl)) +n-body+)
-                                                              (> (nn (last-kid decl)) 0)
-                                                              (= (leaf-tk (kid (last-kid decl) 0)) +k-delete+)))
-                                                     +ef-deleted+ 0)
-                                                 (if (eflag f +ef-member+) +ef-member+ 0)
-                                                 (if (eflag f +ef-ctor+) +ef-ctor+ 0)
-                                                 (if (/= (logand *ds-flags* +ds-static+) 0) +ef-static+ 0)
-                                                 (if (/= (logand *ds-flags* +ds-constexpr+) 0) +ef-constexpr+ 0)
-                                                 (if (/= (logand *ds-flags* +ds-explicit+) 0) +ef-explicit+ 0)))
-                            (setf (aref *sp-tmpl* i) f (aref *sp-args* i) args (aref *sp-nargs* i) nargs
-                                  (aref *sp-ent* i) g (aref *sp-params* i) *dn-params* (aref *sp-scope* i) s
-                                  (aref *sp-queued* i) 0 (aref *en-spec* g) (+ i 1))
-                            (sp-insert i)
-                            (setq *nsp* (+ i 1) *ephem-tainted* 1 res (+ i 1))
-                            (merge-defaults g *dn-params* tn)
-                            (when (/= (aref *en-defargs* f) 0)
-                              (let ((pp (ftmpl-node-params (aref *en-defargs* f))))
-                                (declare (type (unsigned-byte 32) pp))
-                                (when (/= pp 0) (merge-defaults g pp tn))))))))))))
+                  (cond
+                    ((/= hit2 0) (setq res hit2))
+                    ((>= *nsp* +sp-cap+) (fail-name +r-full+ n (xcc::lit-sym "sp")))
+                    (t
+                      (let ((i *nsp*) (g (new-entity +e-func+ (esym f) ty tn)))
+                        (declare (type (unsigned-byte 32) i g))
+                        (setf (aref *en-scope* g) s
+                              (aref *en-access* g) (aref *en-access* f))
+                        (set-eflag g (logior +ef-instance+
+                                             (if (eflag f +ef-internal+) +ef-internal+ 0)
+                                             (if (eflag f +ef-defined+) +ef-defined+ 0)
+                                             (if (or (eflag f +ef-deleted+)
+                                                     (and (= (nk decl) +n-function+)
+                                                          (= (nk (last-kid decl)) +n-body+)
+                                                          (> (nn (last-kid decl)) 0)
+                                                          (= (leaf-tk (kid (last-kid decl) 0)) +k-delete+)))
+                                                 +ef-deleted+ 0)
+                                             (if (eflag f +ef-member+) +ef-member+ 0)
+                                             (if (eflag f +ef-ctor+) +ef-ctor+ 0)
+                                             (if (/= (logand *ds-flags* +ds-static+) 0) +ef-static+ 0)
+                                             (if (/= (logand *ds-flags* +ds-constexpr+) 0) +ef-constexpr+ 0)
+                                             (if (/= (logand *ds-flags* +ds-explicit+) 0) +ef-explicit+ 0)))
+                        (setf (aref *sp-tmpl* i) f (aref *sp-args* i) args (aref *sp-nargs* i) nargs
+                              (aref *sp-ent* i) g (aref *sp-params* i) *dn-params* (aref *sp-scope* i) s
+                              (aref *sp-queued* i) 0 (aref *en-spec* g) (+ i 1))
+                        (sp-insert i)
+                        (setq *nsp* (+ i 1) *ephem-tainted* 1 res (+ i 1))
+                        (merge-defaults g *dn-params* tn)
+                        (when (/= (aref *en-defargs* f) 0)
+                          (let ((pp (ftmpl-node-params (aref *en-defargs* f))))
+                            (declare (type (unsigned-byte 32) pp))
+                            (when (/= pp 0) (merge-defaults g pp tn))))))))))))
         nil)
       (when (= res 0)
         (if (and (= sfinae 1) (not (refusal-not-sfinae-p *bad*)))
@@ -4885,7 +4897,10 @@
   (with-saved-vars (*cur-node* *cur-class* *vis*)
     (block deduce-body
   (let* ((tn (aref *en-node* f)) (count (aref *en-size* f))
-         (given (cond ((= targs 0) 0) ((= targs #xFFFFFFFE) 1) (t (nn targs))))
+         (given (case targs
+                  (0 0)
+                  (#xFFFFFFFE 1)
+                  (t (nn targs))))
          (decl (last-kid tn)) (sc (spec-count decl)) (d (kid decl sc)) (pnode 0)
          (has-pack nil) (pnode-has-pack nil) (targs-has-pack nil)
          (epack-idx +tp-cap+) (pack-idx +tp-cap+)
@@ -5647,7 +5662,9 @@
   (declare (type (unsigned-byte 32) f args nargs targs n))
   (let* ((pattern (etype f)) (count (aref *en-size* f)) (ln (aref *en-node* f))
          (tp-end (lambda-tparam-end ln))
-         (np (fn-nparams pattern)) (given (if (or (= targs 0) (= targs #xFFFFFFFE)) 0 (nn targs)))
+         (np (fn-nparams pattern)) (given (case targs
+                                            ((0 #xFFFFFFFE) 0)
+                                            (t (nn targs))))
          (has-fpack 0) (nfixed 0)
          (bad0 *bad*) (bt0 *bad-tok*) (bs0 *bad-sym*))
     (declare (type (unsigned-byte 32) pattern count ln tp-end np given has-fpack nfixed bad0 bt0 bs0))
@@ -6195,7 +6212,9 @@
   "deduce and instantiate C++20 abbreviated function template F ([dcl.fct]/18) -> specialization index + 1 or 0"
   (declare (type (unsigned-byte 32) f args nargs targs n))
   (let* ((pattern (etype f)) (count (aref *en-size* f)) (fn-node (aref *en-node* f))
-         (np (fn-nparams pattern)) (given (if (or (= targs 0) (= targs #xFFFFFFFE)) 0 (nn targs)))
+         (np (fn-nparams pattern)) (given (case targs
+                                            ((0 #xFFFFFFFE) 0)
+                                            (t (nn targs))))
          (bad0 *bad*) (bt0 *bad-tok*) (bs0 *bad-sym*))
     (declare (type (unsigned-byte 32) pattern count fn-node np given bad0 bt0 bs0))
     (when (or (/= nargs np) (> given count)) (return-from deduce-abbr 0))

@@ -1158,9 +1158,10 @@
   "wait ONLY on the earliest in-flight submit-table entry whose retirement frees [tail, end) to fit in
    RING-BYTES (:wait-on-wrap; WHICH: 0=ib, 1=ka, 2=up) -> 1 ok, 0 fail"
   (declare (type gputrack tr) (type u32 which ring-bytes) (type u64 end))
-  (let ((tail (cond ((= which 0) (gt-ib-tail tr))
-                    ((= which 1) (gt-ka-tail tr))
-                    (t (gt-up-tail tr))))
+  (let ((tail (case which
+                (0 (gt-ib-tail tr))
+                (1 (gt-ka-tail tr))
+                (t (gt-up-tail tr))))
         (rb (wrap 64 ring-bytes)))
     (declare (type u64 tail rb))
     (when (<= (- end tail) rb)
@@ -1174,9 +1175,10 @@
         (return-from gt-ring-wait-wrap 0))
       (dotimes (k cnt)
         (let* ((idx (mod (+ stail k) cap))
-               (e (cond ((= which 0) (aref (gt-sub-ib-end tr) idx))
-                        ((= which 1) (aref (gt-sub-ka-end tr) idx))
-                        (t (aref (gt-sub-up-end tr) idx)))))
+               (e (case which
+                    (0 (aref (gt-sub-ib-end tr) idx))
+                    (1 (aref (gt-sub-ka-end tr) idx))
+                    (t (aref (gt-sub-up-end tr) idx)))))
           (declare (type u32 idx) (type u64 e))
           (setq target (aref (gt-sub-fence tr) idx))
           (when (<= (- end e) rb)
@@ -1184,9 +1186,10 @@
       (setf (gt-wrap-waits tr) (+ (gt-wrap-waits tr) 1))
       (when (= (gputrack-wait-for-fence tr target) 0)
         (return-from gt-ring-wait-wrap 0))
-      (let ((ntail (cond ((= which 0) (gt-ib-tail tr))
-                         ((= which 1) (gt-ka-tail tr))
-                         (t (gt-up-tail tr)))))
+      (let ((ntail (case which
+                     (0 (gt-ib-tail tr))
+                     (1 (gt-ka-tail tr))
+                     (t (gt-up-tail tr)))))
         (declare (type u64 ntail))
         (if (<= (- end ntail) rb) 1 0)))))
 

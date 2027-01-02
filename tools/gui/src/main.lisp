@@ -322,17 +322,18 @@
          (declare (type s32 slot) (type u32 n))
          (cond
            ((and (= 0 (ui-games ui)) (>= slot 0) (< slot 3))
-            (cond ((= slot 0)
-                   (setf (aref (ui-cursor ui) (+ c 1)) 1)
-                   (xmb-event ui key-enter))
-                  ((= slot 1)
-                   (setf (ui-category ui) (min *bar-n* 2)
-                         (ui-changes ui) (wrap 32 (+ (ui-changes ui) 1)))
-                   (lists-make ui))
-                  (t
-                   (setf (ui-category ui) *bar-n*
-                         (ui-changes ui) (wrap 32 (+ (ui-changes ui) 1)))
-                   (lists-make ui))))
+            (case slot
+              (0
+                (setf (aref (ui-cursor ui) (+ c 1)) 1)
+                (xmb-event ui key-enter))
+              (1
+                (setf (ui-category ui) (min *bar-n* 2)
+                      (ui-changes ui) (wrap 32 (+ (ui-changes ui) 1)))
+                (lists-make ui))
+              (t
+                (setf (ui-category ui) *bar-n*
+                      (ui-changes ui) (wrap 32 (+ (ui-changes ui) 1)))
+                (lists-make ui))))
            ((and (>= slot 0) (< slot (the s32 n)))
             (let ((row (+ slot 1)))
               (declare (type u32 row))
@@ -425,7 +426,10 @@
                   (declare (type u32 c) (type s32 st cur nxt))
                   (setf (aref (ui-cursor ui) (+ c 1)) (wrap 32 nxt)
                         (ui-changes ui) (wrap 32 (+ (ui-changes ui) 1))))
-                (xmb-event ui (if down (if more key-down key-up) (if more key-right key-left))))
+                (xmb-event ui (cond
+                                (down (if more key-down key-up))
+                                (more key-right)
+                                (t key-left))))
             (setf (ui-dragged ui) (+ (ui-dragged ui) (if more 1 -1)))))
         ;; Follow vertical finger drag 1:1 without fighting a 0.11s ease restart on every row step
         (when down

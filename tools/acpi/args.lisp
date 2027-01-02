@@ -13,7 +13,7 @@
   (when (= *arg-buf* 0) (setq *arg-buf* (stage-alloc 4096)))
   (let ((n (host-arg i *arg-buf* 4000)))
     (declare (type s32 n))
-    (if (< n 0) nil (progn (setq *arg-len* n) t))))
+    (unless (< n 0) (setq *arg-len* n) t)))
 
 (defmacro arg= (s) `(tok= *arg-buf* *arg-len* ,s))
 

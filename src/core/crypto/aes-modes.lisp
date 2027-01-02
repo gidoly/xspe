@@ -400,7 +400,11 @@
       (return-from aes-mode-hw-entry #xFFFFFFFF)))
   (when (= *aes-ctr-hw-ok* 0)
     (return-from aes-mode-hw-entry #xFFFFFFFF))
-  (let ((rslot (cond ((= *aes-rounds* 10) 0) ((= *aes-rounds* 12) 1) ((= *aes-rounds* 14) 2) (t 3))))
+  (let ((rslot (case *aes-rounds*
+                 (10 0)
+                 (12 1)
+                 (14 2)
+                 (t 3))))
     (declare (type u32 rslot))
     (when (= rslot 3) (return-from aes-mode-hw-entry #xFFFFFFFF))
     (let ((ep (host-code-epoch-kern)))

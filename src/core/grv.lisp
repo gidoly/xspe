@@ -1996,7 +1996,8 @@
                    (< hi *grv-n*) (grv-const-p hi))
         (setq *grvxl-win-cb-dynamic* 1))
       (return-from grvxl-note-win-ptr nil))
-    (if (> hi-n 0)
+    (cond
+      ((> hi-n 0)
         (let ((all-paired 1))
           (declare (type u32 all-paired))
           (dotimes (i lo-n)
@@ -2013,11 +2014,11 @@
                   (grvxl-win-cb-record ls)
                   (setq all-paired 0))))
           (when (= all-paired 0)
-            (setq *grvxl-win-cb-dynamic* 1)))
-        (if (and (< hi *grv-n*) (grv-const-p hi) (= (grv-imm-of hi) 0))
-            (dotimes (i lo-n)
-              (grvxl-win-cb-record (logior #x80000000 (aref *grvxl-win-lo-slots* i))))
             (setq *grvxl-win-cb-dynamic* 1))))
+      ((and (< hi *grv-n*) (grv-const-p hi) (= (grv-imm-of hi) 0))
+        (dotimes (i lo-n)
+          (grvxl-win-cb-record (logior #x80000000 (aref *grvxl-win-lo-slots* i)))))
+      (t (setq *grvxl-win-cb-dynamic* 1))))
   nil)
 
 (defun grvxl-storage-word (first size w)
@@ -2237,9 +2238,10 @@
 (defun grv-storage-fmt-kind (fmt)
   "Numeric scalar kind of storage-image format ID FMT (1..14): 0 float/norm, 1 uint, 2 sint."
   (declare (type u32 fmt))
-  (cond ((or (= fmt 7) (= fmt 9) (= fmt 14)) 2)
-        ((or (= fmt 6) (= fmt 8) (= fmt 10) (= fmt 11) (= fmt 13)) 1)
-        (t 0)))
+  (case fmt
+    ((7 9 14) 2)
+    ((6 8 10 11 13) 1)
+    (t 0)))
 
 (defun grv-storage-fmt-ok-p (fmt)
   "Non-nil when storage-image format ID FMT is in the supported 4-bit range (1..14)."
@@ -2249,7 +2251,9 @@
 (defun grvxl-image-store4 (mem imm dim u v w r g b a)
   "Emit an image-store4 node on state MEM with encoded IMM (7 args for 1D/2D, 8 args for 2D-array/3D)."
   (declare (type u32 mem imm dim u v w r g b a))
-  (let ((has-w (if (or (= dim 4) (= dim 5)) 1 0)))
+  (let ((has-w (case dim
+                 ((4 5) 1)
+                 (t 0))))
     (declare (type u8 has-w))
     (grv-stage 0 mem) (grv-stage 1 u) (grv-stage 2 v)
     (when (= has-w 1) (grv-stage 3 w))
@@ -2314,9 +2318,10 @@
 (defun grvxl-guarded-mesh-store (mem guard prim-p slot-comp idx val)
   "Emit a per-vertex (0), per-primitive (1), or TCS control-point (2) output store predicated by 1-based GUARD -> state node."
   (declare (type u32 mem guard prim-p slot-comp idx val))
-  (let ((k (cond ((= prim-p 2) (grv-kind "tess-out-store"))
-                 ((= prim-p 1) (grv-kind "mesh-prim-store"))
-                 (t (grv-kind "mesh-out-store")))))
+  (let ((k (case prim-p
+             (2 (grv-kind "tess-out-store"))
+             (1 (grv-kind "mesh-prim-store"))
+             (t (grv-kind "mesh-out-store")))))
     (declare (type u32 k))
     (if (= guard 0)
         (progn (grv-stage 0 mem) (grv-stage 1 idx) (grv-stage 2 val) (grv-make-n k +grv-state+ slot-comp 3))
@@ -2423,7 +2428,10 @@
                              (= ok (gfx-code shade-slot tess-level-inner))
                              (= ok (gfx-code shade-slot patch-varying)))))
                   #xFFFFFFFE)
-                 (t (grvxl-guarded-mesh-store mem guard (cond ((= op 5) 2) ((= op 3) 1) (t 0)) sc (1- b) (1- c)))))))
+                 (t (grvxl-guarded-mesh-store mem guard (case op
+                                                          (5 2)
+                                                          (3 1)
+                                                          (t 0)) sc (1- b) (1- c)))))))
     (t (if (or (= d 0) (not (grv-const-p (1- d))))
            #xFFFFFFFF
            (grvxl-guarded-task-emit mem guard (1- a) (1- b) (1- c) (grv-imm-of (1- d)))))))
@@ -2431,13 +2439,13 @@
 (defun grvxl-compute-id (kind comp)
   "Emit compute thread/group ID node for SHADE-SLOT KIND (local-id or group-id) and component COMP (0..3)."
   (declare (type u32 kind comp))
-  (if (= kind (gfx-code shade-slot group-id))
-      (if (< comp 3) (grv "group-id" :imm comp) (grv "const" :imm 0))
-      (if (< comp 3)
-          (grv "local-id" :imm comp)
-          (grv "or" (grv "or" (grv "and" (grv "local-id" :imm 0) (grv "const" :imm #xFFFF))
-                              (grv "shl" (grv "and" (grv "local-id" :imm 1) (grv "const" :imm #x3FF)) (grv "const" :imm 16)))
-               (grv "shl" (grv "and" (grv "local-id" :imm 2) (grv "const" :imm #x3F)) (grv "const" :imm 26))))))
+  (cond
+    ((= kind (gfx-code shade-slot group-id)) (if (< comp 3) (grv "group-id" :imm comp) (grv "const" :imm 0)))
+    ((< comp 3) (grv "local-id" :imm comp))
+    (t
+      (grv "or" (grv "or" (grv "and" (grv "local-id" :imm 0) (grv "const" :imm #xFFFF))
+                          (grv "shl" (grv "and" (grv "local-id" :imm 1) (grv "const" :imm #x3FF)) (grv "const" :imm 16)))
+           (grv "shl" (grv "and" (grv "local-id" :imm 2) (grv "const" :imm #x3F)) (grv "const" :imm 26))))))
 
 (defun grvxl-window-store64 (mem guard lo hi off val &optional (bits 32))
   "Emit pure-32-bit core:grv store of VAL (BITS 8/16/32; sub-word via atomic AND+OR) to 64-bit byte address

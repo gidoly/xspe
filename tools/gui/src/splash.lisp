@@ -75,7 +75,10 @@
   "Resample *MARK* (*MARK-W* x *MARK-H*) into DST (SIDE x SIDE RGBA) with area supersampling."
   (declare (type u32 dst) (type s32 side))
   (let* ((iw (the s32 *mark-w*)) (ih (the s32 *mark-h*))
-         (sub (if (or (>= iw (* side 3)) (>= ih (* side 3))) 4 (if (or (>= iw (* side 2)) (>= ih (* side 2))) 2 1)))
+         (sub (cond
+                ((or (>= iw (* side 3)) (>= ih (* side 3))) 4)
+                ((or (>= iw (* side 2)) (>= ih (* side 2))) 2)
+                (t 1)))
          (sub2 (* sub sub))
          (step (/ 1d0 (float (* side sub) 1d0))))
     (declare (type s32 iw ih sub sub2) (type double-float step))

@@ -306,9 +306,12 @@
 ;; voice is (aref (CONC field b) v).
 (defmacro defaudbank (name count conc &rest extra)
   (flet ((arr (slot type)
-           (let ((ty (cond ((eq type 'u32) '(unsigned-byte 32)) ((eq type 's32) '(signed-byte 32))
-                           ((eq type 'u8) '(unsigned-byte 8)) ((eq type 's16) '(signed-byte 16))
-                           (t (error "defaudbank: no element type for ~S" type)))))
+           (let ((ty (case type
+                       (u32 '(unsigned-byte 32))
+                       (s32 '(signed-byte 32))
+                       (u8 '(unsigned-byte 8))
+                       (s16 '(signed-byte 16))
+                       (t (error "defaudbank: no element type for ~S" type)))))
              `(,slot (make-array ,count :element-type ',ty :initial-element 0)
                      :type (simple-array ,ty (,count))))))
     `(defstruct (,name (:conc-name ,conc))

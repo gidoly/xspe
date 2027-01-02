@@ -483,15 +483,16 @@
        t)
       ((or (= k +k-ident+) (= k +k-coloncolon+))
        (qn-scan i)
-       (cond ((= *qn-kind* 3) t)
-             ((= *qn-kind* 2) (conversion-operator-at (- *qn-end* 1)))
-             ((= *qn-kind* 1)
-              (and (= (tk *qn-end*) +k-lparen+)
-                   (or (= *qn-sym* *qn-prev*)
-                       ;; a deduction guide: a class template's name, a list, ->
-                       (and (type-bits-p *qn-bits*) (/= (logand *qn-bits* +nm-tmpl+) 0)
-                            (= (tk (+ (match-of *qn-end*) 1)) +k-arrow+)))))
-             (t nil)))
+       (case *qn-kind*
+         (3 t)
+         (2 (conversion-operator-at (- *qn-end* 1)))
+         (1
+           (and (= (tk *qn-end*) +k-lparen+)
+                (or (= *qn-sym* *qn-prev*)
+                    ;; a deduction guide: a class template's name, a list, ->
+                    (and (type-bits-p *qn-bits*) (/= (logand *qn-bits* +nm-tmpl+) 0)
+                         (= (tk (+ (match-of *qn-end*) 1)) +k-arrow+)))))
+         (t nil)))
       (t nil))))
 
 (defun conversion-operator-at (i)

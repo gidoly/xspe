@@ -569,8 +569,10 @@
     (let* ((env-cl (or clusters
                        (and (boundp '*cpu-clusters*) (symbol-value '*cpu-clusters*))
                        '((0 :cores 1 :smt 1 :clock-mhz 2000 :l3-kib 2048 :capacity 1024))))
-           (env-aff (if aff-p affinity
-                        (if (boundp '*cpu-affinity*) (symbol-value '*cpu-affinity*) t)))
+           (env-aff (cond
+                      (aff-p affinity)
+                      ((boundp '*cpu-affinity*) (symbol-value '*cpu-affinity*))
+                      (t t)))
            (handoff (conc-api-cost-field platform-api "helper-handoff" :cpu 3000))
            (handoff-p99 (conc-api-cost-field platform-api "helper-handoff" :p99 (* 3 handoff)))
            (kwait (conc-api-cost-field platform-api "kernel-wait" :cpu 1500))
@@ -691,10 +693,12 @@
            (mode (conc-exec-keyword (cc-rt-exec-mode pk-min)))
            (workers (cc-rt-exec-workers pk-min))
            (fpw (cc-rt-exec-fpw pk-min))
-           (exec-res (if (and (= pk-min pk-max)
-                              (every (lambda (x) (or (null (ct-work-max-ns x)) (= (ct-work-max-ns x) (ct-work-ns x)))) tasks))
-                         :static
-                         (if (= pk-min pk-max) :static :dynamic)))
+           (exec-res (cond
+                       ((and (= pk-min pk-max)
+                             (every (lambda (x) (or (null (ct-work-max-ns x)) (= (ct-work-max-ns x) (ct-work-ns x)))) tasks))
+                         :static)
+                       ((= pk-min pk-max) :static)
+                       (t :dynamic)))
            (exec-cost (ecase mode
                         (:fiber (cc-rt-fiber-cost tbl nt min-work tot-sw))
                         (:thread (cc-rt-thread-cost tbl nt min-work tot-sw max-cont))

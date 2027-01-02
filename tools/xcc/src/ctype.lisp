@@ -234,7 +234,10 @@
     ((4 6 8 10 12 14 15 16 23) 1)
     (22 (let ((u (ct uq t1)))
           (declare (type (unsigned-byte 32) u))
-          (if (/= (ct base u) 0) (ct-signed01 (ct base u)) (if (< (ct count u) 0) 1 0))))
+          (cond
+            ((/= (ct base u) 0) (ct-signed01 (ct base u)))
+            ((< (ct count u) 0) 1)
+            (t 0))))
     (t 0)))
 
 (defun ct-is-signed (t1) (declare (type (unsigned-byte 32) t1)) (= (ct-signed01 t1) 1))

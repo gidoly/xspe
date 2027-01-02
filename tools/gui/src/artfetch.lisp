@@ -231,9 +231,9 @@
 (defun art-libretro-sanitise (c)
   "Replace Libretro forbidden filename characters (& * / : < > ? \\ | \") with '_'."
   (declare (type u32 c))
-  (if (or (= c 38) (= c 42) (= c 47) (= c 58) (= c 60)
-          (= c 62) (= c 63) (= c 92) (= c 124) (= c 34))
-      95 c))
+  (case c
+    ((38 42 47 58 60 62 63 92 124 34) 95)
+    (t c)))
 
 (defun art-url-append-pct (dst pos cap src len sanitise-p)
   "Append SRC[0..LEN) percent-encoded into DST at POS (limit CAP) -> new pos."
@@ -269,9 +269,10 @@
         (setq k (art-url-append-pct dst k cap lib-sys llen 0))
         (when (>= (+ k 20) cap) (return-from art-build-libretro-url 0))
         (mem-write 8 (+ dst k) 47) (setq k (+ k 1))
-        (setq k (+ k (cond ((= dir-kind 0) (put-literal (+ dst k) "Named_Boxarts"))
-                           ((= dir-kind 1) (put-literal (+ dst k) "Named_Titles"))
-                           (t              (put-literal (+ dst k) "Named_Snaps")))))
+        (setq k (+ k (case dir-kind
+                       (0 (put-literal (+ dst k) "Named_Boxarts"))
+                       (1 (put-literal (+ dst k) "Named_Titles"))
+                       (t (put-literal (+ dst k) "Named_Snaps")))))
         (mem-write 8 (+ dst k) 47) (setq k (+ k 1))
         (when (> name-len 0)
           (if (= raw-href-p 1)
@@ -841,9 +842,10 @@
     (guest-move (+ dst k) sys-ea sys-len)
     (setq k (+ k sys-len))
     (mem-write 8 (+ dst k) 45) (setq k (+ k 1))
-    (setq k (+ k (cond ((= dir-kind 0) (put-literal (+ dst k) "box"))
-                       ((= dir-kind 1) (put-literal (+ dst k) "tit"))
-                       (t              (put-literal (+ dst k) "snp")))))
+    (setq k (+ k (case dir-kind
+                   (0 (put-literal (+ dst k) "box"))
+                   (1 (put-literal (+ dst k) "tit"))
+                   (t (put-literal (+ dst k) "snp")))))
     (setq k (+ k (put-literal (+ dst k) ".html")))
     (mem-write 8 (+ dst k) 0)
     k))
@@ -1295,14 +1297,12 @@
       (declare (type s32 st))
       (setq *af-child* 0)
       (if (and (= st 0) (= 1 (art-commit-download ui)))
-          (if (> *af-is-index* 0)
-              nil
-              (progn
-                (setq *af-got* (+ *af-got* 1))
-                (art-invalidate-game *af-game*)
-                (if (= *af-kind* 0)
-                    (setq *af-kind* 1 *af-step* 0)
-                    (setq *af-game* (+ *af-game* 1) *af-kind* 0 *af-step* 0))))
+          (unless (> *af-is-index* 0)
+            (setq *af-got* (+ *af-got* 1))
+            (art-invalidate-game *af-game*)
+            (if (= *af-kind* 0)
+                (setq *af-kind* 1 *af-step* 0)
+                (setq *af-game* (+ *af-game* 1) *af-kind* 0 *af-step* 0)))
           (when (> *af-tmp-len* 0) (host-file-remove *af-tmp* *af-tmp-len*))))
     (art-fetch-advance ui)
     1))

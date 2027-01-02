@@ -83,27 +83,28 @@
   (let ((o (make-string-output-stream)) (i 0) (n (length s)) (state :code))
     (loop while (< i n)
           do (let ((c (char s i)))
-               (cond ((eq state :code)
-                      (cond ((and (char= c #\/) (< (1+ i) n) (char= (char s (1+ i)) #\/))
-                             (setq state :line) (incf i 2))
-                            ((and (char= c #\/) (< (1+ i) n) (char= (char s (1+ i)) #\*))
-                             (setq state :block) (incf i 2))
-                            ((char= c #\")
-                             (write-char c o) (setq state :str) (incf i))
-                            (t (write-char c o) (incf i))))
-                     ((eq state :line)
-                      (when (char= c #\Newline) (write-char c o) (setq state :code))
-                      (incf i))
-                     ((eq state :block)
-                      (cond ((and (char= c #\*) (< (1+ i) n) (char= (char s (1+ i)) #\/))
-                             (setq state :code) (incf i 2))
-                            (t (when (char= c #\Newline) (write-char c o)) (incf i))))
-                     ((eq state :str)
-                      (write-char c o)
-                      (cond ((and (char= c #\\) (< (1+ i) n))
-                             (write-char (char s (1+ i)) o) (incf i 2))
-                            ((char= c #\") (setq state :code) (incf i))
-                            (t (incf i)))))))
+               (case state
+                 (:code
+                   (cond ((and (char= c #\/) (< (1+ i) n) (char= (char s (1+ i)) #\/))
+                          (setq state :line) (incf i 2))
+                         ((and (char= c #\/) (< (1+ i) n) (char= (char s (1+ i)) #\*))
+                          (setq state :block) (incf i 2))
+                         ((char= c #\")
+                          (write-char c o) (setq state :str) (incf i))
+                         (t (write-char c o) (incf i))))
+                 (:line
+                   (when (char= c #\Newline) (write-char c o) (setq state :code))
+                   (incf i))
+                 (:block
+                   (cond ((and (char= c #\*) (< (1+ i) n) (char= (char s (1+ i)) #\/))
+                          (setq state :code) (incf i 2))
+                         (t (when (char= c #\Newline) (write-char c o)) (incf i))))
+                 (:str
+                   (write-char c o)
+                   (cond ((and (char= c #\\) (< (1+ i) n))
+                          (write-char (char s (1+ i)) o) (incf i 2))
+                         ((char= c #\") (setq state :code) (incf i))
+                         (t (incf i)))))))
     (get-output-stream-string o)))
 
 (defun la-join-continuations (s)
@@ -199,15 +200,16 @@
   (let ((depth 0) (n (length text)) (j brace) (state :code) (end nil))
     (loop while (and (< j n) (null end))
           do (let ((c (char text j)))
-               (cond ((eq state :code)
-                      (cond ((char= c #\") (setq state :str))
-                            ((char= c #\{) (incf depth))
-                            ((char= c #\})
-                             (decf depth)
-                             (when (zerop depth) (setq end (1+ j))))))
-                     ((eq state :str)
-                      (cond ((and (char= c #\\) (< (1+ j) n)) (incf j))
-                            ((char= c #\") (setq state :code)))))
+               (case state
+                 (:code
+                   (cond ((char= c #\") (setq state :str))
+                         ((char= c #\{) (incf depth))
+                         ((char= c #\})
+                          (decf depth)
+                          (when (zerop depth) (setq end (1+ j))))))
+                 (:str
+                   (cond ((and (char= c #\\) (< (1+ j) n)) (incf j))
+                         ((char= c #\") (setq state :code)))))
                (incf j)))
     (or end (die "unbalanced brace at ~A" (subseq text brace (min n (+ brace 40)))))))
 
@@ -353,9 +355,10 @@
 
 (defun la-part-name (base index n)
   "the encoding-field name of component INDEX (0 is the most significant) of an N-component value BASE"
-  (cond ((= n 1) base)
-        ((= n 2) (concatenate 'string base (if (zerop index) "hi" "lo")))
-        (t (format nil "~A~D" base index))))
+  (case n
+    (1 base)
+    (2 (concatenate 'string base (if (zerop index) "hi" "lo")))
+    (t (format nil "~A~D" base index))))
 
 (defun la-paint (bits base components ctx)
   "write COMPONENTS of value BASE onto the dots of BITS. -> the immediate recipe"
@@ -607,7 +610,11 @@
 (defun la-opc-name (kind lsb lone)
   "the field of an operand: a register by its class and place as in the decode file, an immediate IMM, or IMM and its
    place when the instruction has two"
-  (let ((slot (cond ((= lsb 0) "d") ((= lsb 5) "j") ((= lsb 10) "k") (t nil))))
+  (let ((slot (case lsb
+                (0 "d")
+                (5 "j")
+                (10 "k")
+                (t nil))))
     (cond ((string= kind "r") (concatenate 'string "r" slot))
           ((string= kind "f") (concatenate 'string "f" slot))
           ((string= kind "x") (concatenate 'string "x" slot))

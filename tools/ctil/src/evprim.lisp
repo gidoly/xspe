@@ -123,12 +123,18 @@
         ((not (ev-num-ok b form)) +nil+)
         ((and (h-imm-p a) (h-imm-p b))
          (let* ((x (logand a #x7FFFFFFF)) (y (logand b #x7FFFFFFF))
-                (r (cond ((= op 0) (+ x y)) ((= op 1) (- x y)) (t (* x y)))))
+                (r (case op
+                     (0 (+ x y))
+                     (1 (- x y))
+                     (t (* x y)))))
            (declare (type s64 x y r))
            (cond ((and (>= r 0) (< r #x80000000)) (h-imm r))
                  (t (iv-set-s64 2 r) (iv-store 2)))))
         (t (iv-load 0 a) (iv-load 1 b) (setf (ivs ovf) 0)
-           (cond ((= op 0) (iv-add 2 0 1)) ((= op 1) (iv-sub 2 0 1)) (t (iv-mul 2 0 1)))
+           (case op
+             (0 (iv-add 2 0 1))
+             (1 (iv-sub 2 0 1))
+             (t (iv-mul 2 0 1)))
            (ev-ovf-check form))))
 
 (defun ev-cmp (a b form)
@@ -147,8 +153,12 @@
     (loop while (and (h-consp (hp-cdr args)) (/= r +nil+) (= (evs err) 0))
           do (let ((c (ev-cmp (hp-car args) (ev-cadr args) form)))
                (declare (type s32 c))
-               (unless (cond ((= test 0) (= c 0)) ((= test 1) (= c -1)) ((= test 2) (= c 1))
-                             ((= test 3) (or (= c -1) (= c 0))) (t (or (= c 1) (= c 0))))
+               (unless (case test
+                         (0 (= c 0))
+                         (1 (= c -1))
+                         (2 (= c 1))
+                         (3 (or (= c -1) (= c 0)))
+                         (t (or (= c 1) (= c 0))))
                  (setq r +nil+)))
              (setq args (hp-cdr args)))
     (when (and (/= r +nil+) (= (evs err) 0)) (ev-num-ok (hp-car args) form))
@@ -229,11 +239,10 @@
           ((and (ev-string-p a) (ev-string-p b))
            (let ((i (h-index a)) (j (h-index b)) (same t))
              (declare (type u32 i j))
-             (if (/= (hps slen i) (hps slen j))
-                 nil
-                 (progn (dotimes (k (hps slen i))
-                          (unless (= (hps chars (+ (hps spos i) k)) (hps chars (+ (hps spos j) k))) (setq same nil)))
-                        same))))
+             (unless (/= (hps slen i) (hps slen j))
+               (dotimes (k (hps slen i))
+                 (unless (= (hps chars (+ (hps spos i) k)) (hps chars (+ (hps spos j) k))) (setq same nil)))
+               same)))
           (t (ev-eql a b)))))
 
 ;;; ---- lists --------------------------------------------------------------------------------------
@@ -756,10 +765,11 @@
              (cond ((or (/= (rds failed) 0) (>= (rds pos) (rds ntext))) (setq more 0))
                    (t (let ((k (read1)))
                         (declare (type u32 k))
-                        (cond ((= k 1)
-                               (setf (evs ltop) (rds out))
-                               (when (= (ev-run (rds out)) 1) (setq r 2 more 0)))
-                              ((= k 0) (setq more 0)))))))
+                        (case k
+                          (1
+                            (setf (evs ltop) (rds out))
+                            (when (= (ev-run (rds out)) 1) (setq r 2 more 0)))
+                          (0 (setq more 0)))))))
     (when (= r 0)
       (setf (hps value (h-index (hps s-package))) saved (evs lfile) outer-file (evs ltop) outer-top))
     (if (and (= r 0) (/= (rds failed) 0)) 1 r)))

@@ -33,9 +33,10 @@
 
 (defun ieee-dir-nargs (k)
   (declare (type u32 k))
-  (cond ((= k 3) 3)
-        ((or (= k 5) (= k 6)) 1)
-        (t 2)))
+  (case k
+    (3 3)
+    ((5 6) 1)
+    (t 2)))
 
 (defun ieee-rm-code (rm)
   "0..4 for :RNE/:RNA/:RTZ/:RUP/:RDN, 5 for a non-keyword expression, 6 for another keyword"
@@ -50,9 +51,10 @@
 
 (defun ieee-gname (i)
   (declare (type u32 i))
-  (cond ((= i 0) (nm "A"))
-        ((= i 1) (nm "B"))
-        (t (nm "C"))))
+  (case i
+    (0 (nm "A"))
+    (1 (nm "B"))
+    (t (nm "C"))))
 
 (defun ieee-nth-tail (l n)
   (declare (type u32 l n))

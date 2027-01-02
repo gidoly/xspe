@@ -20,10 +20,10 @@
   (let ((i *tf-take-i*))
     (declare (type u32 i))
     (setq *tf-take-i* (+ i 1))
-    (cond
-      ((= *tf-take-mode* 0) +grv-none+)
-      ((= *tf-take-mode* 1) (if (= i 0) 10 +grv-none+))
-      ((= *tf-take-mode* 2) (if (= i 0) 10 12))
+    (case *tf-take-mode*
+      (0 +grv-none+)
+      (1 (if (= i 0) 10 +grv-none+))
+      (2 (if (= i 0) 10 12))
       (t (+ 10 i)))))
 
 (define-grv-ra-few tf

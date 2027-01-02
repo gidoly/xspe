@@ -895,12 +895,13 @@
   (let ((sign (ash (logand h #x8000) 16))
         (mag (logand h #x7FFF)))
     (declare (type u32 sign mag))
-    (if (< (wrap 32 (- mag #x0400)) #x7800)
-        (logior sign (ash (+ mag #x1C000) 13))
-        (cond ((>= mag #x7C00) (logior sign #x7F800000 (ash (logand mag #x3FF) 13)))
-              ((= mag 0) sign)
-              (t (let ((shift (- 11 (integer-length mag))))
-                   (logior sign (ash (- 113 shift) 23) (ash (logand (ash mag shift) #x3FF) 13))))))))
+    (cond
+      ((< (wrap 32 (- mag #x0400)) #x7800) (logior sign (ash (+ mag #x1C000) 13)))
+      ((>= mag #x7C00) (logior sign #x7F800000 (ash (logand mag #x3FF) 13)))
+      ((= mag 0) sign)
+      (t
+        (let ((shift (- 11 (integer-length mag))))
+          (logior sign (ash (- 113 shift) 23) (ash (logand (ash mag shift) #x3FF) 13)))))))
 
 (defun texfmt-f24-f32-bits (u)
   "the single-float bits of an unsigned 24-bit float (8-bit exponent biased 127, 16-bit
@@ -947,12 +948,14 @@
   "the single-float bits of an unsigned small float V: a 5-bit exponent (bias 15) over MBITS of
    mantissa (B10G11R11_UFLOAT's 11-bit and 10-bit fields)"
   (declare (type u32 v) (type (unsigned-byte 5) mbits))
-  (cond ((= mbits 6) (aref *texfmt-uf11-f32-lut* (logand v #x7FF)))
-        ((= mbits 5) (aref *texfmt-uf10-f32-lut* (logand v #x3FF)))
-        (t (let ((e (ldb (byte 5 mbits) v)) (m (ldb (byte mbits 0) v)))
-             (cond ((= e 31) (if (= m 0) #x7F800000 #x7FC00000))
-                   ((/= e 0) (logior (ash (+ e 112) 23) (ash m (- 23 mbits))))
-                   (t (f32-bits (/ (float m 1.0) (float (ash 1 (+ 14 mbits)) 1.0)))))))))
+  (case mbits
+    (6 (aref *texfmt-uf11-f32-lut* (logand v #x7FF)))
+    (5 (aref *texfmt-uf10-f32-lut* (logand v #x3FF)))
+    (t
+      (let ((e (ldb (byte 5 mbits) v)) (m (ldb (byte mbits 0) v)))
+        (cond ((= e 31) (if (= m 0) #x7F800000 #x7FC00000))
+              ((/= e 0) (logior (ash (+ e 112) 23) (ash m (- 23 mbits))))
+              (t (f32-bits (/ (float m 1.0) (float (ash 1 (+ 14 mbits)) 1.0)))))))))
 
 ;;; ---- the canonical value of a texel (the format primitives' meaning) -----------------------------
 ;;;
@@ -998,11 +1001,13 @@
              (vars (mapcar (lambda (w) (cons (first w) (gensym "W"))) (texfmt-word-offsets f)))
              (channels
                (mapcar (lambda (ch)
-                         (cond ((eql ch 0) 0)
-                               ((eql ch 1) #x3F800000)
-                               (t (let ((fl (texfmt-field f ch)))
-                                    (texfmt-kind-value-form (texfmt-field-value-form f ch vars)
-                                                            (second fl) (third fl))))))
+                         (case ch
+                           (0 0)
+                           (1 #x3F800000)
+                           (t
+                             (let ((fl (texfmt-field f ch)))
+                               (texfmt-kind-value-form (texfmt-field-value-form f ch vars)
+                                                       (second fl) (third fl))))))
                        (texfmt-meaning-channels f))))
         (unless (member nil channels)
           `(let ,(mapcar (lambda (w v) `(,(cdr v) (mem-read ,(second w) (+ ,ea ,(first w)) ,order)))
@@ -1043,11 +1048,13 @@
     (when (texfmt-plain-p f)
       (let* ((vars (mapcar (lambda (w) (cons (first w) (gensym "W"))) (texfmt-word-offsets f)))
              (values (mapcar (lambda (ch)
-                               (cond ((eql ch 0) 0)
-                                     ((eql ch 1) #x3F800000)
-                                     (t (let ((fl (texfmt-field f ch)))
-                                          (texfmt-kind-value-form (texfmt-field-value-form f ch vars)
-                                                                  (second fl) (third fl))))))
+                               (case ch
+                                 (0 0)
+                                 (1 #x3F800000)
+                                 (t
+                                   (let ((fl (texfmt-field f ch)))
+                                     (texfmt-kind-value-form (texfmt-field-value-form f ch vars)
+                                                             (second fl) (third fl))))))
                              (or channels (texfmt-meaning-channels f)))))
         (unless (member nil values)
           `(let ,(mapcar (lambda (w v) `(,(cdr v) ,(funcall read (second w) (first w))))
@@ -1385,12 +1392,13 @@
   (defun texfmt-num-kind (f)
     "Compile-time numeric kind of texfmt F: 0=float/norm/depth, 1=UINT, 2=SINT."
     (let ((fields (remove-if #'texfmt-pad-field-p (texfmt-fields f))))
-      (if (or (null fields)
-              (some (lambda (c) (member (symbol-name (first c)) '("D" "S") :test #'string=)) fields))
-          0
-          (cond ((some (lambda (c) (string= (symbol-name (third c)) "UINT")) fields) 1)
-                ((some (lambda (c) (string= (symbol-name (third c)) "SINT")) fields) 2)
-                (t 0))))))
+      (cond
+        ((or (null fields)
+             (some (lambda (c) (member (symbol-name (first c)) '("D" "S") :test #'string=)) fields))
+          0)
+        ((some (lambda (c) (string= (symbol-name (third c)) "UINT")) fields) 1)
+        ((some (lambda (c) (string= (symbol-name (third c)) "SINT")) fields) 2)
+        (t 0)))))
 
 (defmacro define-texfmt-num-kind-fn (fn-name &key prefix host-p min-code usage boolean-p doc)
   "Define (FN-NAME code) returning 0=float/norm/depth, 1=UINT, 2=SINT (or 0/1 when BOOLEAN-P) from core:*texfmts*."

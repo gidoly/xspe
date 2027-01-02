@@ -313,9 +313,10 @@
   (defun command-macros (set body)
     "BODY, a list of forms, with ITEM and the ISA in scope"
     (let ((item (command-symbol set "ITEM")))
-      (if (names-p body item)
-          `(macrolet ((,item (k) (command-item ',set k))) ,@body)
-          (if (cdr body) `(progn ,@body) (first body)))))
+      (cond
+        ((names-p body item) `(macrolet ((,item (k) (command-item ',set k))) ,@body))
+        ((cdr body) `(progn ,@body))
+        (t (first body)))))
 
   (defun command-value (set forms)
     "a body's: what it gives in a set that answers, else NIL"

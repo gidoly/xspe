@@ -638,14 +638,15 @@
   (defun muon-resolve-context (context &key isa abi os tls cost-model)
     "Resolve ahead-of-time solver context plist from CONTEXT and/or explicit
      :ISA, :ABI, :OS, :TLS, :COST-MODEL keys via CORE:DERIVE-SOLVER-CONTEXT."
-    (if (fboundp 'adamw-resolve-context)
+    (cond
+      ((fboundp 'adamw-resolve-context)
         (funcall 'adamw-resolve-context context
-                 :isa isa :abi abi :os os :tls tls :cost-model cost-model)
-        (cond ((and (null context) (not (or isa abi os tls cost-model))) nil)
-              ((and (fboundp 'derive-solver-context) (or isa abi os tls cost-model))
-               (funcall 'derive-solver-context :isa isa :abi abi :os os :tls tls
-                        :cost-model cost-model :extra context))
-              (t context))))
+                 :isa isa :abi abi :os os :tls tls :cost-model cost-model))
+      ((and (null context) (not (or isa abi os tls cost-model))) nil)
+      ((and (fboundp 'derive-solver-context) (or isa abi os tls cost-model))
+        (funcall 'derive-solver-context :isa isa :abi abi :os os :tls tls
+                 :cost-model cost-model :extra context))
+      (t context)))
 
   (defun muon-context-feature-vec (ctx &optional (keys t))
     "Extract a double-float feature vector and matching key list from solver context CTX

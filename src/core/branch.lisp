@@ -179,13 +179,14 @@
                                  (t :unknown)))
                  (taken (when t-pen (branch-check-nonneg t-pen :taken-branch-penalty "MODEL-BRANCH-INFO")))
                  (taken-src (if t-pen :documented :unknown)))
-            (if miss
+            (cond
+              (miss
                 (list :miss miss :taken taken :expects :learns :hint nil
-                      :miss-source miss-src :taken-source taken-src :ref nil)
-                (if errorp
-                    (error "MODEL-BRANCH-INFO: model ~S declares no :branch or mispredict penalty" model)
-                    (list :miss nil :taken taken :expects :unknown :hint nil
-                          :miss-source :unknown :taken-source taken-src :ref nil)))))))
+                      :miss-source miss-src :taken-source taken-src :ref nil))
+              (errorp (error "MODEL-BRANCH-INFO: model ~S declares no :branch or mispredict penalty" model))
+              (t
+                (list :miss nil :taken taken :expects :unknown :hint nil
+                      :miss-source :unknown :taken-source taken-src :ref nil)))))))
 
   (defun branch-hint-usable-p (hint &key hint-insns hint-cycles hint-dist)
     "T when HINT is present and satisfies any supplied :ahead scheduling/reach measurements."

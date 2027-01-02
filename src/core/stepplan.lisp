@@ -97,7 +97,10 @@
                 (let (let ((new vars) (binds nil))
                        (dolist (b (second x))
                          (let ((f (and (consp b) (field (second b) vars))))
-                           (push (if f (cons (car b) f) (if (consp b) (car b) b)) new)
+                           (push (cond
+                                   (f (cons (car b) f))
+                                   ((consp b) (car b))
+                                   (t b)) new)
                            (unless f (push (if (consp b) (list (car b) (walk (second b) vars)) b) binds))))
                        `(let ,(nreverse binds) ,@(body (cddr x) new))))
                 (let* (if (null (second x))

@@ -468,9 +468,10 @@
              (push (make-pass-access :res addr :mode :read :domain :host) acc))))
         ((:clear :clear-masked :draw :draw-indirect)
          (let ((nrt (gfx-color-target-count state))
-               (fo (cond ((eq kw :clear) (if full-overwrite-p full-overwrite t))
-                         ((eq kw :clear-masked) nil)
-                         (t full-overwrite))))
+               (fo (case kw
+                     (:clear (if full-overwrite-p full-overwrite t))
+                     (:clear-masked nil)
+                     (t full-overwrite))))
            (dotimes (i nrt)
              (let ((addr (aref (gfx-attachment-address state) i)))
                (unless (zerop addr)
@@ -516,8 +517,10 @@
       (setq acc (nreverse acc))
       (let* ((pw (gfx-pass-width state)) (ph (gfx-pass-height state))
              (derived-items (if items-p items (when (and (> pw 0) (> ph 0)) (* pw ph))))
-             (derived-bytes (if bytes-p bytes (if (and (integerp derived-items) (> derived-items 0))
-                                                  (* derived-items 4) 0))))
+             (derived-bytes (cond
+                              (bytes-p bytes)
+                              ((and (integerp derived-items) (> derived-items 0)) (* derived-items 4))
+                              (t 0))))
         (make-pass-op :id id :kind kw :accesses acc
                       :target-group (or target-group (passplan-infer-target-group kw acc))
                       :programmable-blend pblend

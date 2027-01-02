@@ -716,12 +716,12 @@
                 (values 0 2)
                 (values (if (= crd-mode 3) 3 4) 1)))
            (t
-            (cond
-              ((= crd-mode 0) (values 0 state))
-              ((= crd-mode 1) (values 1 state))
-              ((= crd-mode 2) (values 2 2))
-              ((= crd-mode 3) (values 3 1))
-              (t              (values 4 1))))))
+            (case crd-mode
+              (0 (values 0 state))
+              (1 (values 1 state))
+              (2 (values 2 2))
+              (3 (values 3 1))
+              (t (values 4 1))))))
         ((= use 3)
          ;; :compute-write -> unless backend explicitly supports direct compressed compute writes, decompress
          (if (= cwr-mode 0)
@@ -751,12 +751,12 @@
                 (values 0 2)
                 (values (if (= csrc-mode 3) 3 4) 1)))
            (t
-            (cond
-              ((= csrc-mode 0) (values 0 state))
-              ((= csrc-mode 1) (values 1 state))
-              ((= csrc-mode 2) (values 2 2))
-              ((= csrc-mode 3) (values 3 1))
-              (t               (values 4 1))))))
+            (case csrc-mode
+              (0 (values 0 state))
+              (1 (values 1 state))
+              (2 (values 2 2))
+              (3 (values 3 1))
+              (t (values 4 1))))))
         (t
          ;; :copy-dst -> decompress prior compressed/fast-clear state before copy overwrite
          (values 4 1))))))
@@ -1317,7 +1317,9 @@
 (defun gpumeta-f32-zero-or-one-p (bits)
   "1 when IEEE 754 single-float bit pattern BITS is +0.0, -0.0, or +1.0, else 0."
   (declare (type u32 bits))
-  (if (or (= bits #x00000000) (= bits #x80000000) (= bits #x3F800000)) 1 0))
+  (case bits
+    ((#x00000000 #x80000000 #x3F800000) 1)
+    (t 0)))
 
 (defun gpumeta-zbc-lookup-or-alloc (tbl is-depth r g b a max-slots)
   "Look up or allocate a 1-based ZBC clear-table slot (1..MAX-SLOTS). Returns 0 when table is full (miss)."

@@ -743,35 +743,35 @@
               (toff (wrap 32 (1+ dot)))
               (tlen (wrap 32 (- n (wrap 32 (1+ dot))))))
           (declare (type u32 nlen toff tlen))
-          (if (and (= nlen 1) (= (aref d pos) 42))
+          (cond
+            ((and (= nlen 1) (= (aref d pos) 42))
               (setf (pn-name-kind dst) +pn-comp-wild+
-                    (pn-name-len dst) 0)
-              (if (> nlen +pn-max-name+)
-                  (%pn-latch-overflow dst)
-                  (progn
-                    (%pn-copy-slice (pn-name-buf dst) 0 d pos nlen)
-                    (setf (pn-name-kind dst) +pn-comp-lit+
-                          (pn-name-len dst) nlen))))
-          (if (and (= tlen 1) (= (aref d toff) 42))
+                    (pn-name-len dst) 0))
+            ((> nlen +pn-max-name+) (%pn-latch-overflow dst))
+            (t
+              (%pn-copy-slice (pn-name-buf dst) 0 d pos nlen)
+              (setf (pn-name-kind dst) +pn-comp-lit+
+                    (pn-name-len dst) nlen)))
+          (cond
+            ((and (= tlen 1) (= (aref d toff) 42))
               (setf (pn-type-kind dst) +pn-comp-wild+
-                    (pn-type-len dst) 0)
-              (if (> tlen +pn-max-type+)
-                  (%pn-latch-overflow dst)
-                  (progn
-                    (%pn-copy-slice (pn-type-buf dst) 0 d toff tlen)
-                    (setf (pn-type-kind dst) +pn-comp-lit+
-                          (pn-type-len dst) tlen)))))
+                    (pn-type-len dst) 0))
+            ((> tlen +pn-max-type+) (%pn-latch-overflow dst))
+            (t
+              (%pn-copy-slice (pn-type-buf dst) 0 d toff tlen)
+              (setf (pn-type-kind dst) +pn-comp-lit+
+                    (pn-type-len dst) tlen))))
         (let ((flen (wrap 32 (- n pos))))
           (declare (type u32 flen))
-          (if (and (= flen 1) (= (aref d pos) 42))
+          (cond
+            ((and (= flen 1) (= (aref d pos) 42))
               (setf (pn-name-kind dst) +pn-comp-wild+
-                    (pn-name-len dst) 0)
-              (if (> flen +pn-max-name+)
-                  (%pn-latch-overflow dst)
-                  (progn
-                    (%pn-copy-slice (pn-name-buf dst) 0 d pos flen)
-                    (setf (pn-name-kind dst) +pn-comp-lit+
-                          (pn-name-len dst) flen))))))))
+                    (pn-name-len dst) 0))
+            ((> flen +pn-max-name+) (%pn-latch-overflow dst))
+            (t
+              (%pn-copy-slice (pn-name-buf dst) 0 d pos flen)
+              (setf (pn-name-kind dst) +pn-comp-lit+
+                    (pn-name-len dst) flen)))))))
 
 (defun pn-parse (dst src-buf syn)
   "Parse bytes in SRC-BUF into CORE-PATHNAME DST using host path syntax SYN -> T if valid."
@@ -1695,7 +1695,8 @@
         (when (< p-tot r-tot)
           (return-from pn-confined-p nil))
         (loop while (< i r-tot) do
-          (let ((ok (if (< i rk)
+          (let ((ok (cond
+                      ((< i rk)
                         (let ((ri (aref r-segs i)))
                           (declare (type u32 ri))
                           (if (< i pk)
@@ -1705,14 +1706,14 @@
                                                 (pn-dir-buf path) (aref (pn-seg-off path) pi-idx) (aref (pn-seg-len path) pi-idx)
                                                 fold))
                               (%pn-slice-eq-p (pn-dir-buf root) (aref (pn-seg-off root) ri) (aref (pn-seg-len root) ri)
-                                              p-file 0 pflen fold)))
-                        (if (< i pk)
-                            (let ((pi-idx (aref p-segs i)))
-                              (declare (type u32 pi-idx))
-                              (%pn-slice-eq-p r-file 0 rflen
-                                              (pn-dir-buf path) (aref (pn-seg-off path) pi-idx) (aref (pn-seg-len path) pi-idx)
-                                              fold))
-                            (%pn-slice-eq-p r-file 0 rflen p-file 0 pflen fold)))))
+                                              p-file 0 pflen fold))))
+                      ((< i pk)
+                        (let ((pi-idx (aref p-segs i)))
+                          (declare (type u32 pi-idx))
+                          (%pn-slice-eq-p r-file 0 rflen
+                                          (pn-dir-buf path) (aref (pn-seg-off path) pi-idx) (aref (pn-seg-len path) pi-idx)
+                                          fold)))
+                      (t (%pn-slice-eq-p r-file 0 rflen p-file 0 pflen fold)))))
             (unless ok
               (return-from pn-confined-p nil)))
           (setq i (wrap 32 (1+ i))))
@@ -1823,7 +1824,8 @@
           (pn-clear dst)
           (return-from pn-resolve-under nil))
         (loop while (< i r-tot) do
-          (let ((ok (if (< i rk)
+          (let ((ok (cond
+                      ((< i rk)
                         (if (< i pk)
                             (let ((pi-idx (aref p-segs i)))
                               (declare (type u32 pi-idx))
@@ -1831,14 +1833,14 @@
                                               (pn-dir-buf dst) (aref (pn-seg-off dst) pi-idx) (aref (pn-seg-len dst) pi-idx)
                                               fold))
                             (%pn-slice-eq-p r-dir (aref r-off i) (aref r-len i)
-                                            p-file 0 pflen fold))
-                        (if (< i pk)
-                            (let ((pi-idx (aref p-segs i)))
-                              (declare (type u32 pi-idx))
-                              (%pn-slice-eq-p r-file 0 rflen
-                                              (pn-dir-buf dst) (aref (pn-seg-off dst) pi-idx) (aref (pn-seg-len dst) pi-idx)
-                                              fold))
-                            (%pn-slice-eq-p r-file 0 rflen p-file 0 pflen fold)))))
+                                            p-file 0 pflen fold)))
+                      ((< i pk)
+                        (let ((pi-idx (aref p-segs i)))
+                          (declare (type u32 pi-idx))
+                          (%pn-slice-eq-p r-file 0 rflen
+                                          (pn-dir-buf dst) (aref (pn-seg-off dst) pi-idx) (aref (pn-seg-len dst) pi-idx)
+                                          fold)))
+                      (t (%pn-slice-eq-p r-file 0 rflen p-file 0 pflen fold)))))
             (unless ok
               (pn-clear dst)
               (return-from pn-resolve-under nil)))

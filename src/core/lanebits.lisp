@@ -409,7 +409,10 @@
               (let ((a (lane (second m))) (b (lane (third m))))
                 (when (and a b)
                   (flet ((part (f half) (let ((v (if half `(bit-field ,(first f) ,w ,w) (first f))))
-                                          (if (or (second f) (not high)) `(sext ,w ,v) (if half v `(wrap ,w ,v))))))
+                                          (cond
+                                            ((or (second f) (not high)) `(sext ,w ,v))
+                                            (half v)
+                                            (t `(wrap ,w ,v))))))
                     (let ((even `(wrap ,w2 (* ,(part a t) ,(part b t)))) (odd `(wrap ,w2 (* ,(part a nil) ,(part b nil)))))
                       `(vmap ,w2 (lambda ,(second p)
                                    ,(if high `(logior (logand ,even ,(ash ones w)) (ash ,odd ,(- w)))

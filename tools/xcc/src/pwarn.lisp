@@ -21,15 +21,13 @@
     (declare (type (unsigned-byte 32) n tok))
     (cond ((or (/= (cw inhibit) 0) (= (logand (cw on) bit) 0) (= n 0)) nil)
           (t (when (>= tok n) (setq tok (- n 1)))
-             (if (/= (logand (tk fl (+ (un tbase (un cur)) tok)) +ctf-builtin+) 0)
-                 nil
-                 (progn
-                   (setf (wn tok) tok
-                         (wn err) (if (or (and (/= (cw werror) 0) (= (logand (cw noerr) bit) 0))
-                                          (/= (logand (cw err) bit) 0))
-                                      1 0)
-                         (wn ms) (tx nscr))
-                   t))))))
+             (unless (/= (logand (tk fl (+ (un tbase (un cur)) tok)) +ctf-builtin+) 0)
+               (setf (wn tok) tok
+                     (wn err) (if (or (and (/= (cw werror) 0) (= (logand (cw noerr) bit) 0))
+                                      (/= (logand (cw err) bit) 0))
+                                  1 0)
+                     (wn ms) (tx nscr))
+               t)))))
 
 (defmacro warn-lit (text) `(progn ,@(loop for c across text collect `(warn-byte ,(char-code c)))))
 

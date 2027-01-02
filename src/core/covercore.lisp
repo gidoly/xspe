@@ -110,12 +110,12 @@
         (res +cvr-none+))
     (declare (type u32 h gen probes res))
     (loop while (and (= res +cvr-none+) (< probes +cvr-memo-cap+)) do
-      (if (/= (cvrs m-gen h) gen)
-          (setq res h)
-          (if (and (= (cvrs m-node h) node) (= (cvrs m-kind h) kind))
-              (setq res h)
-              (setq h (logand (1+ h) +cvr-memo-mask+)
-                    probes (1+ probes)))))
+      (cond
+        ((/= (cvrs m-gen h) gen) (setq res h))
+        ((and (= (cvrs m-node h) node) (= (cvrs m-kind h) kind)) (setq res h))
+        (t
+          (setq h (logand (1+ h) +cvr-memo-mask+)
+                probes (1+ probes)))))
     res))
 
 (defun cvr-pnode-hash (op kind okinds arity c0 c1 c2 c3)
@@ -321,7 +321,8 @@
         (res 0))
     (declare (type u32 h gen probes res))
     (loop while (and (= res 0) (< probes +cvr-pn-cap+)) do
-      (if (/= (cvrs p-gen h) gen)
+      (cond
+        ((/= (cvrs p-gen h) gen)
           (if (>= (cvrs pnext) 49152)
               (progn (setf (cvrs failed) +cvr-full-pnode+) (setq probes +cvr-pn-cap+))
               (let ((id (+ (cvrs pnext) 1)))
@@ -337,18 +338,19 @@
                       (cvrs p-c3 h) c3
                       (cvrs p-id h) id
                       (cvrs pnext) id)
-                (setq res id)))
-          (if (and (= (cvrs p-op h) op)
-                   (= (cvrs p-kind h) kind)
-                   (= (cvrs p-okinds h) okinds)
-                   (= (cvrs p-arity h) arity)
-                   (= (cvrs p-c0 h) c0)
-                   (= (cvrs p-c1 h) c1)
-                   (= (cvrs p-c2 h) c2)
-                   (= (cvrs p-c3 h) c3))
-              (setq res (cvrs p-id h))
-              (setq h (logand (1+ h) +cvr-pn-mask+)
-                    probes (1+ probes)))))
+                (setq res id))))
+        ((and (= (cvrs p-op h) op)
+              (= (cvrs p-kind h) kind)
+              (= (cvrs p-okinds h) okinds)
+              (= (cvrs p-arity h) arity)
+              (= (cvrs p-c0 h) c0)
+              (= (cvrs p-c1 h) c1)
+              (= (cvrs p-c2 h) c2)
+              (= (cvrs p-c3 h) c3))
+          (setq res (cvrs p-id h)))
+        (t
+          (setq h (logand (1+ h) +cvr-pn-mask+)
+                probes (1+ probes)))))
     res))
 
 (cvr-entry cvrc-pnode-count "pnode_count" ()

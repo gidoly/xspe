@@ -968,9 +968,9 @@
 
 (defun i915-pword (w)
   (i915-pspace)
-  (if (and (i915-at *i915-pt* *i915-pp* w) (not (i915-word-char-p (i915-pc (length w)))))
-      (progn (incf *i915-pp* (length w)) t)
-      nil))
+  (when (and (i915-at *i915-pt* *i915-pp* w) (not (i915-word-char-p (i915-pc (length w)))))
+    (incf *i915-pp* (length w))
+    t))
 
 (defun i915-pexpect (c)
   (i915-pspace)
@@ -1176,15 +1176,15 @@
 
 (defun i915-eword (w)
   (i915-espace)
-  (if (and (i915-at *i915-ep* *i915-epos* w) (not (i915-word-char-p (i915-ec (length w)))))
-      (progn (incf *i915-epos* (length w)) t)
-      nil))
+  (when (and (i915-at *i915-ep* *i915-epos* w) (not (i915-word-char-p (i915-ec (length w)))))
+    (incf *i915-epos* (length w))
+    t))
 
 (defun i915-esym (s)
   (i915-espace)
-  (if (i915-at *i915-ep* *i915-epos* s)
-      (progn (incf *i915-epos* (length s)) t)
-      nil))
+  (when (i915-at *i915-ep* *i915-epos* s)
+    (incf *i915-epos* (length s))
+    t))
 
 (defun i915-eprim ()
   "a number, -x, (x), MD(x) (x + 96: a message descriptor bit), devinfo->ver, devinfo->verx10, true, false"

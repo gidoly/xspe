@@ -287,11 +287,10 @@
          (return-from mentions t)))
      nil)
     (+ty-proj+
-     (if (= through 0)
-         nil
-         (progn (dotimes (i (tn ty))
-                  (when (mentions (targ ty i) p through) (return-from mentions t)))
-                nil)))
+     (unless (= through 0)
+       (dotimes (i (tn ty))
+         (when (mentions (targ ty i) p through) (return-from mentions t)))
+       nil))
     (t (dotimes (i (tn ty))
          (when (mentions (targ ty i) p through) (return-from mentions t)))
        nil)))

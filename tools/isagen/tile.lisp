@@ -343,13 +343,13 @@
 
 (defun tile-lisp-sym (part name)
   (let ((s (string-downcase (substitute #\- #\_ name))))
-    (if (string= part "tilepro")
-        (format nil "pro-~A" s)
-        (cond ((string= s "and") "tile-and")
-              ((string= s "or") "tile-or")
-              ((string= s "not") "tile-not")
-              ((string= s "mm") "tile-mm")
-              (t s)))))
+    (cond
+      ((string= part "tilepro") (format nil "pro-~A" s))
+      ((string= s "and") "tile-and")
+      ((string= s "or") "tile-or")
+      ((string= s "not") "tile-not")
+      ((string= s "mm") "tile-mm")
+      (t s))))
 
 (defun tile-generate ()
   (let* ((dir (need-setting "dir"))

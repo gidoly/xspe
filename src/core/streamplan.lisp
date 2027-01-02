@@ -241,7 +241,10 @@
             (let* ((g-items (if (= s 7)
                                 max-gpu-items
                                 (floor (* (1+ s) max-gpu-items) 8)))
-                   (g-n (if (< g-items 1) 1 (if (> g-items max-gpu-items) max-gpu-items g-items)))
+                   (g-n (cond
+                          ((< g-items 1) 1)
+                          ((> g-items max-gpu-items) max-gpu-items)
+                          (t g-items)))
                    (c-n (- items g-n))
                    (c-bytes (floor (pp-rt-sat-mul bytes c-n) items))
                    (g-bytes (- bytes c-bytes))
@@ -350,24 +353,24 @@
                    (q (or (getf op :queue) 0))
                    (sid (getf op :sync-id))
                    (val (or (getf op :sync-value) 0)))
-              (cond
-                ((eq kind :sync-signal)
-                 (when (> val (gethash sid sig-val 0))
-                   (setf (gethash sid sig-val) val
-                         (gethash sid sig-q) q))
-                 (when (sp-queue-in-order-p q profile)
-                   (let ((qk (cons q sid)))
-                     (when (> val (gethash qk sat-val 0))
-                       (setf (gethash qk sat-val) val))))
-                 (push op kept))
-                ((eq kind :sync-wait)
-                 (let* ((qk (cons q sid))
-                        (have (gethash qk sat-val 0)))
-                   (if (or (= val 0) (>= have val))
-                       (push (getf op :id) elided)
-                       (progn
-                         (setf (gethash qk sat-val) val)
-                         (push op kept)))))
+              (case kind
+                (:sync-signal
+                  (when (> val (gethash sid sig-val 0))
+                    (setf (gethash sid sig-val) val
+                          (gethash sid sig-q) q))
+                  (when (sp-queue-in-order-p q profile)
+                    (let ((qk (cons q sid)))
+                      (when (> val (gethash qk sat-val 0))
+                        (setf (gethash qk sat-val) val))))
+                  (push op kept))
+                (:sync-wait
+                  (let* ((qk (cons q sid))
+                         (have (gethash qk sat-val 0)))
+                    (if (or (= val 0) (>= have val))
+                        (push (getf op :id) elided)
+                        (progn
+                          (setf (gethash qk sat-val) val)
+                          (push op kept)))))
                 (t (push op kept)))))))
       (values (nreverse kept) (nreverse elided) (nreverse coalesced))))
 
@@ -380,20 +383,20 @@
       (dolist (op ops s-guard)
         (let ((q (or (getf op :queue) 0))
               (k (getf op :op)))
-          (cond
-            ((eq k :sync-signal)
-             (let ((sid (getf op :sync-id)))
-               (dolist (r (gethash q q-writes))
-                 (pushnew r (gethash sid s-guard) :test #'equal))))
-            ((eq k :sync-wait)
-             (let ((sid (getf op :sync-id)))
-               (dolist (r (getf op :reads))
-                 (pushnew r (gethash sid s-guard) :test #'equal))
-               (dolist (r (getf op :writes))
-                 (pushnew r (gethash sid s-guard) :test #'equal))))
+          (case k
+            (:sync-signal
+              (let ((sid (getf op :sync-id)))
+                (dolist (r (gethash q q-writes))
+                  (pushnew r (gethash sid s-guard) :test #'equal))))
+            (:sync-wait
+              (let ((sid (getf op :sync-id)))
+                (dolist (r (getf op :reads))
+                  (pushnew r (gethash sid s-guard) :test #'equal))
+                (dolist (r (getf op :writes))
+                  (pushnew r (gethash sid s-guard) :test #'equal))))
             (t
-             (dolist (r (getf op :writes))
-               (pushnew r (gethash q q-writes) :test #'equal))))))))
+              (dolist (r (getf op :writes))
+                (pushnew r (gethash q q-writes) :test #'equal))))))))
 
   (defun sp-wait-blocks-op-p (wait-op cand s-guard)
     "True when CAND reads or writes a resource guarded by WAIT-OP's sync-id."
@@ -656,13 +659,13 @@
       (let ((sig (make-hash-table :test #'equal)))
         (dolist (op ordered)
           (let ((k (getf op :op)) (sid (getf op :sync-id)) (val (or (getf op :sync-value) 0)))
-            (cond ((eq k :sync-signal)
-                   (when (> val (gethash sid sig 0)) (setf (gethash sid sig) val)))
-                  ((eq k :sync-wait)
-                   (when (< (gethash sid sig 0) val)
-                     (return-from streamplan-verify
-                       (list :error (format nil "wait ~S for (~S >= ~D) not dominated by producer signal (~D)"
-                                            (getf op :id) sid val (gethash sid sig 0))))))))))
+            (case k
+              (:sync-signal (when (> val (gethash sid sig 0)) (setf (gethash sid sig) val)))
+              (:sync-wait
+                (when (< (gethash sid sig 0) val)
+                  (return-from streamplan-verify
+                    (list :error (format nil "wait ~S for (~S >= ~D) not dominated by producer signal (~D)"
+                                         (getf op :id) sid val (gethash sid sig 0))))))))))
       ;; 3b. Unordered queues must not drop a wait whose value was not satisfied by an earlier retained wait
       (let ((sat (make-hash-table :test #'equal)))
         (dolist (op original-ops)
@@ -672,19 +675,19 @@
                  (sid (getf op :sync-id))
                  (val (or (getf op :sync-value) 0))
                  (qk (cons q sid)))
-            (cond
-              ((eq k :sync-signal)
-               (when (and (sp-queue-in-order-p q profile) (> val (gethash qk sat 0)))
-                 (setf (gethash qk sat) val)))
-              ((eq k :sync-wait)
-               (cond
-                 ((gethash id new-pos)
-                  (when (> val (gethash qk sat 0))
-                    (setf (gethash qk sat) val)))
-                 ((and (> val 0) (< (gethash qk sat 0) val))
-                  (return-from streamplan-verify
-                    (list :error (format nil "wait ~S on unordered queue ~S (~S >= ~D) illegally dropped (sat=~D)"
-                                         id q sid val (gethash qk sat 0)))))))))))
+            (case k
+              (:sync-signal
+                (when (and (sp-queue-in-order-p q profile) (> val (gethash qk sat 0)))
+                  (setf (gethash qk sat) val)))
+              (:sync-wait
+                (cond
+                  ((gethash id new-pos)
+                   (when (> val (gethash qk sat 0))
+                     (setf (gethash qk sat) val)))
+                  ((and (> val 0) (< (gethash qk sat 0) val))
+                   (return-from streamplan-verify
+                     (list :error (format nil "wait ~S on unordered queue ~S (~S >= ~D) illegally dropped (sat=~D)"
+                                          id q sid val (gethash qk sat 0)))))))))))
       ;; 4-6. Placement, split conservation, VRAM budget, dynamic conjuring
       (dolist (p placements)
         (let* ((id (getf p :id))

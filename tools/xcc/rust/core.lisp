@@ -66,50 +66,49 @@
                    (t (format nil "type ~A = ~A;~%" (cadr m) (ty (caddr m))))))
            (item (x self)
              (let ((head (car x)) (a (cdr x)))
-               (cond
-                 ((eq head :use) (format nil "pub use ~A;~%" (car a)))
-                 ((eq head :enum)
-                  (format nil "pub enum ~A~A { ~A }~%" (car a) (generics (cadr a))
-                          (seq (cddr a) ", "
-                               (lambda (v) (if (cdr v) (format nil "~A(~A)" (car v) (seq (cdr v) ", " #'ty))
-                                               (car v))))))
-                 ((eq head :trait)
-                  (format nil "pub trait ~A~A~A {~%~A}~%" (car a) (generics (cadr a))
-                          (if (caddr a) (format nil ": ~A" (seq (caddr a) " + " #'bound)) "")
-                          (seq (cdddr a) "" (lambda (m) (member-text m "" t)))))
-                 ((eq head :private-trait) (format nil "trait ~A {}~%" (car a)))
-                 ((eq head :struct)
-                  (format nil "pub struct ~A~A~A~%" (car a) (generics (cadr a))
-                          (if (cddr a)
-                              (format nil " { ~A }"
-                                      (seq (cddr a) ", "
-                                           (lambda (f)
-                                             (if (eq (car f) :pub)
-                                                 (format nil "pub ~A: ~A" (cadr f) (ty (caddr f)))
-                                                 (format nil "~A: ~A" (car f) (ty (cadr f)))))))
-                              ";")))
-                 ((eq head :fn)
-                  (func "pub " (car a) (cadr a) (caddr a) (cadddr a) (cddddr a)))
-                 ((eq head :each)
-                  (seq (car a) "" (lambda (name) (seq (cdr a) "" (lambda (f) (item f name))))))
-                 (t (let ((gens (car a)) (trait (cadr a)) (for (caddr a)) (rest (cdddr a))
-                          (args '()) (where '()))
-                      (loop while (keywordp (car rest))
-                            do (if (eq (car rest) :args) (setq args (cadr rest)) (setq where (cadr rest)))
-                               (setq rest (cddr rest)))
-                      (let ((self-ty (subst-self for self)))
-                        (format nil "impl~A ~A~A~A {~%~A}~%" (generics gens)
-                                (if trait
-                                    (format nil "~A~A for " trait
-                                            (if args (format nil "<~A>" (seq args ", " #'ty)) ""))
-                                    "")
-                                (ty self-ty)
-                                (if where
-                                    (format nil " where ~A"
-                                            (seq where ", " (lambda (w) (format nil "~A: ~A" (car w) (bound (cadr w))))))
-                                    "")
-                                (seq (subst-self rest self) ""
-                                     (lambda (m) (member-text m (if trait "" "pub ") nil))))))))))
+               (case head
+                 (:use (format nil "pub use ~A;~%" (car a)))
+                 (:enum
+                   (format nil "pub enum ~A~A { ~A }~%" (car a) (generics (cadr a))
+                           (seq (cddr a) ", "
+                                (lambda (v) (if (cdr v) (format nil "~A(~A)" (car v) (seq (cdr v) ", " #'ty))
+                                                (car v))))))
+                 (:trait
+                   (format nil "pub trait ~A~A~A {~%~A}~%" (car a) (generics (cadr a))
+                           (if (caddr a) (format nil ": ~A" (seq (caddr a) " + " #'bound)) "")
+                           (seq (cdddr a) "" (lambda (m) (member-text m "" t)))))
+                 (:private-trait (format nil "trait ~A {}~%" (car a)))
+                 (:struct
+                   (format nil "pub struct ~A~A~A~%" (car a) (generics (cadr a))
+                           (if (cddr a)
+                               (format nil " { ~A }"
+                                       (seq (cddr a) ", "
+                                            (lambda (f)
+                                              (if (eq (car f) :pub)
+                                                  (format nil "pub ~A: ~A" (cadr f) (ty (caddr f)))
+                                                  (format nil "~A: ~A" (car f) (ty (cadr f)))))))
+                               ";")))
+                 (:fn (func "pub " (car a) (cadr a) (caddr a) (cadddr a) (cddddr a)))
+                 (:each (seq (car a) "" (lambda (name) (seq (cdr a) "" (lambda (f) (item f name))))))
+                 (t
+                   (let ((gens (car a)) (trait (cadr a)) (for (caddr a)) (rest (cdddr a))
+                         (args '()) (where '()))
+                     (loop while (keywordp (car rest))
+                           do (if (eq (car rest) :args) (setq args (cadr rest)) (setq where (cadr rest)))
+                              (setq rest (cddr rest)))
+                     (let ((self-ty (subst-self for self)))
+                       (format nil "impl~A ~A~A~A {~%~A}~%" (generics gens)
+                               (if trait
+                                   (format nil "~A~A for " trait
+                                           (if args (format nil "<~A>" (seq args ", " #'ty)) ""))
+                                   "")
+                               (ty self-ty)
+                               (if where
+                                   (format nil " where ~A"
+                                           (seq where ", " (lambda (w) (format nil "~A: ~A" (car w) (bound (cadr w))))))
+                                   "")
+                               (seq (subst-self rest self) ""
+                                    (lambda (m) (member-text m (if trait "" "pub ") nil))))))))))
            (missing ()
              (let ((out '()))
                (dolist (m libcore:*core-table* out)

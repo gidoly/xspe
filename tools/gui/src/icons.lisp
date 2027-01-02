@@ -116,7 +116,10 @@
                                 (if (= i (- cnt 1)) (max 3 (len 0.56d0)) (max 4 (len 0.92d0))) lh *cutout* a))))
        (icon-settings (dotimes (i 3)
                         (let ((y (+ (- cy (* r 0.58d0)) (* (float i 1d0) r 0.58d0)))
-                              (knob (+ cx (* r (cond ((= i 0) -0.45d0) ((= i 1) 0.35d0) (t -0.1d0))))))
+                              (knob (+ cx (* r (case i
+                                                 (0 -0.45d0)
+                                                 (1 0.35d0)
+                                                 (t -0.1d0))))))
                           (declare (type double-float y knob))
                           (fill-box (at-x -1d0) (place (- y (/ thin 2d0))) (len 2d0) (place (max 1d0 thin)) *tone* a)
                           (disc knob y (* r 0.2d0) *tone* a))))

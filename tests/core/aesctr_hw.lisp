@@ -180,7 +180,9 @@
     (lib:aes-set-key sw-key key-bits)
     (when (or (eq mode :cbc-dec) (eq mode :xts-dec)) (lib::aes-ensure-drk))
     (a64-wmem-put-bytes code-addr code len)
-    (a64-wmem-put-bytes rk-addr (if (or (eq mode :cbc-dec) (eq mode :xts-dec)) lib::*aes-drk* lib::*aes-rk*) 240)
+    (a64-wmem-put-bytes rk-addr (case mode
+                                  ((:cbc-dec :xts-dec) lib::*aes-drk*)
+                                  (t lib::*aes-rk*)) 240)
     (a64-wmem-put-bytes st-addr state-bytes 16)
     (with-isa (isa.a64::a64)
       (dotimes (i nbytes) (set-mem 8 (+ buf-addr i) (logand (+ (* i 89) 37) #xFF))))

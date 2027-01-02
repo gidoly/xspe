@@ -634,7 +634,10 @@ VOICES go into"
       (dolist (m (voice-all-moves (first v)))
         (when (and (eq (second m) :pulse) (eq (first m) wire)) (return-from voice-wire (cons (first v) m))))))
 
-  (defun voice-times (forms) (if (rest forms) (cons '* forms) (if forms (first forms) 1)))
+  (defun voice-times (forms) (cond
+                               ((rest forms) (cons '* forms))
+                               (forms (first forms))
+                               (t 1)))
 
   (defun voice-dens (periods) (mapcar (lambda (p) (if (and (consp p) (eq (first p) :per)) (second p) p)) periods))
 

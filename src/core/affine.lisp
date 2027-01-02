@@ -642,9 +642,10 @@
                                (x (cond ((integerp q1) q2) ((integerp q2) q1))))
                           (when c2
                             (let ((prod (affine-mod (* c1 c2) w)))
-                              (cond ((= prod 0) 0)
-                                    ((= prod 1) `(wrap ,w ,x))
-                                    (t `(wrap ,w (* ,prod ,x))))))))))))))))
+                              (case prod
+                                (0 0)
+                                (1 `(wrap ,w ,x))
+                                (t `(wrap ,w (* ,prod ,x))))))))))))))))
         (logand
          (when (= (length expr) 3)
            (let* ((lhs (second expr)) (rhs (third expr))

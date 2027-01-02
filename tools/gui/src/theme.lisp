@@ -124,14 +124,16 @@
 
 (defun resolve-text-scale ()
   "Text and row scale factor: 1.00, 1.15, or 1.30 (from ui.textscale or OS TextScaleFactor / GTK DPI)."
-  (cond ((= *cur-tscale* 1) 1d0)
-        ((= *cur-tscale* 2) 1.15d0)
-        ((= *cur-tscale* 3) 1.30d0)
-        (t (let ((pct (ldb (byte 8 8) *os-prefs*)))
-             (declare (type u32 pct))
-             (cond ((>= pct 125) 1.30d0)
-                   ((>= pct 110) 1.15d0)
-                   (t 1d0))))))
+  (case *cur-tscale*
+    (1 1d0)
+    (2 1.15d0)
+    (3 1.30d0)
+    (t
+      (let ((pct (ldb (byte 8 8) *os-prefs*)))
+        (declare (type u32 pct))
+        (cond ((>= pct 125) 1.30d0)
+              ((>= pct 110) 1.15d0)
+              (t 1d0))))))
 
 (defun th (tok)
   "Look up colour token TOK for the active theme *CUR-THEME* and colour-vision palette *CUR-VISION*."
@@ -243,12 +245,13 @@
         ((= c cat-settings) (th th-plum))
         (t (let ((k (if (< (- c 1) group-count) (aref *group-icon* (- c 1)) 0)))
              (declare (type u32 k))
-             (cond ((= k 0) (th th-violet))
-                   ((= k 1) (th th-cyan))
-                   ((= k 2) (th th-amber))
-                   ((= k 3) (th th-emerald))
-                   ((= k 4) (th th-cerulean))
-                   (t (th th-plum)))))))
+             (case k
+               (0 (th th-violet))
+               (1 (th th-cyan))
+               (2 (th th-amber))
+               (3 (th th-emerald))
+               (4 (th th-cerulean))
+               (t (th th-plum)))))))
 
 (defun sign-badge-color (s)
   "Background colour for the 30x30 rounded row icon badge (.row-sq) matching mockup categories."

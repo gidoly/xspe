@@ -271,12 +271,14 @@
 (defact a-bin (chain-link)
   (let ((r *v*) (n 0))
     (declare (type (unsigned-byte 32) r n))
-    (if (or (= op 1) (= op 2))
-        (progn (setq n (node (if (= op 1) +ca-lor+ +ca-land+) t0))
-               (setf (ca ty n) (ct-basic +ct-int+)))
-        (progn (wide-bf-check op l r)
-               (setq n (node +ca-bin+ t0))
-               (setf (ca iv n) op (ca ty n) (bin-type op l r))))
+    (case op
+      ((1 2)
+        (setq n (node (if (= op 1) +ca-lor+ +ca-land+) t0))
+        (setf (ca ty n) (ct-basic +ct-int+)))
+      (t
+        (wide-bf-check op l r)
+        (setq n (node +ca-bin+ t0))
+        (setf (ca iv n) op (ca ty n) (bin-type op l r))))
     (setf (ca a n) l (ca b n) r)
     (setq l n)))
 
@@ -1053,9 +1055,12 @@
                         (loop while (< k (cx nbuf))
                               do (let ((c (cx buf k)))
                                    (declare (type (unsigned-byte 32) c))
-                                   (cond ((or (= c 117) (= c 85)) (setq has-u 1))
-                                         ((or (= c 108) (= c 76)) (setq lcnt (+ lcnt 1)))
-                                         (t (setq ok 0) (return-from scan))))
+                                   (case c
+                                     ((117 85) (setq has-u 1))
+                                     ((108 76) (setq lcnt (+ lcnt 1)))
+                                     (t
+                                       (setq ok 0)
+                                       (return-from scan))))
                                  (setq k (+ k 1)))
                         (when (and (= neg 1) (= esz 8)
                                    (or (= has-u 1)

@@ -637,7 +637,10 @@ scope EXT, or the innermost"
         (+n-attributed+ (bind-pattern (last-kid n) p))
         (+n-pat-path+ (declare-binding n (apply-derefs p (logand (aref *na* n) 255))))
         ((+n-pat-bind+ +n-pat-at+)
-         (letu ((sub (if (= k +n-pat-at+) (kid n 1) (if (> (nn n) 1) (kid n 1) 0))))
+         (letu ((sub (cond
+                       ((= k +n-pat-at+) (kid n 1))
+                       ((> (nn n) 1) (kid n 1))
+                       (t 0))))
            (when (and (/= sub 0) (binds-p sub)) (bk-fail +r-bk-binding+ n))
            (when (/= sub 0)
              (letu ((r (- (aref *nr* n) +res-local+)))

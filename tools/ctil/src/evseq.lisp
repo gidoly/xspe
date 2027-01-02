@@ -17,9 +17,10 @@
   (declare (type u32 slot i))
   (let ((kind (evs sd-kind slot)) (ref (evs sd-ref slot)))
     (declare (type u32 kind ref))
-    (cond ((= kind 0) (hps chars (+ ref i)))
-          ((= kind 1) (nm-at ref i))
-          (t (logand ref 255)))))
+    (case kind
+      (0 (hps chars (+ ref i)))
+      (1 (nm-at ref i))
+      (t (logand ref 255)))))
 
 (defun ev-sd-cut (slot n)
   "the length of the designator in SLOT, of N bytes, up to its first byte 0"
@@ -52,7 +53,10 @@
     (dotimes (i n)
       (let ((b (ev-sd-byte slot i)))
         (declare (type u32 b))
-        (hp-char-byte (cond ((= how 1) (ev-upcase b)) ((= how 2) (ev-downcase b)) (t b)))))
+        (hp-char-byte (case how
+                        (1 (ev-upcase b))
+                        (2 (ev-downcase b))
+                        (t b)))))
     (hp-string at n)))
 
 (defun ev-sd-name (slot)
@@ -233,10 +237,11 @@
 
 (defun ev-status-kw (st)
   (declare (type u32 st))
-  (cond ((= st 1) (pkg-intern (hps p-kw) (nm-literal "INTERNAL")))
-        ((= st 2) (pkg-intern (hps p-kw) (nm-literal "EXTERNAL")))
-        ((= st 3) (pkg-intern (hps p-kw) (nm-literal "INHERITED")))
-        (t +nil+)))
+  (case st
+    (1 (pkg-intern (hps p-kw) (nm-literal "INTERNAL")))
+    (2 (pkg-intern (hps p-kw) (nm-literal "EXTERNAL")))
+    (3 (pkg-intern (hps p-kw) (nm-literal "INHERITED")))
+    (t +nil+)))
 
 (defun ev-find-symbol (args form make)
   "INTERN (MAKE 1) or FIND-SYMBOL (MAKE 0) of ARGS: two values"

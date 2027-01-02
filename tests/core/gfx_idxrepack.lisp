@@ -113,9 +113,10 @@
   (ir-check "restart32 w3" (aref *ir-mem* 27) #x12345678))
 
 (defun ir-ref-quad (strip last v0 v1 v2 v3)
-  (if (= strip 0)
-      (if (= last 0) (list v0 v1 v2 v0 v2 v3) (list v0 v1 v3 v1 v2 v3))
-      (if (= last 0) (list v0 v1 v3 v0 v3 v2) (list v2 v0 v3 v0 v1 v3))))
+  (cond
+    ((= strip 0) (if (= last 0) (list v0 v1 v2 v0 v2 v3) (list v0 v1 v3 v1 v2 v3)))
+    ((= last 0) (list v0 v1 v3 v0 v3 v2))
+    (t (list v2 v0 v3 v0 v1 v3))))
 
 (defun ir-test-quads ()
   ;; Test all 4 (strip x last) x (non-indexed, u8, u16, u32)

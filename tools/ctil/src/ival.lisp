@@ -186,9 +186,10 @@
   "D = A and/or/xor B: OP 0, 1, 2"
   (declare (type u32 d a b op))
   (dotimes (k +big-limbs+)
-    (setf (ivl d k) (cond ((= op 0) (logand (ivl a k) (ivl b k)))
-                          ((= op 1) (logior (ivl a k) (ivl b k)))
-                          (t (logxor (ivl a k) (ivl b k))))))
+    (setf (ivl d k) (case op
+                      (0 (logand (ivl a k) (ivl b k)))
+                      (1 (logior (ivl a k) (ivl b k)))
+                      (t (logxor (ivl a k) (ivl b k))))))
   0)
 
 (defun iv-shift (d a n)

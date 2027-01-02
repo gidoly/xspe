@@ -403,9 +403,10 @@
 
 (defun dioph-emit-mono (m rspec)
   "emit canonical monomial M as an xspe IR product expression"
-  (let ((mul-op (cond ((eq rspec :gf2-bool) 'logand)
-                      ((eq rspec :gf2) 'clmul)
-                      (t '*)))
+  (let ((mul-op (case rspec
+                  (:gf2-bool 'logand)
+                  (:gf2 'clmul)
+                  (t '*)))
         (factors nil))
     (dolist (vp m)
       (dotimes (i (cdr vp))
@@ -425,9 +426,10 @@
       (let ((k (if (car term) (cdar (car term)) 0)))
         (setf (aref coeffs k) (cdr term))))
     (let* ((add-op (if (member rspec '(:gf2 :gf2-bool)) 'logxor '+))
-           (mul-op (cond ((eq rspec :gf2-bool) 'logand)
-                         ((eq rspec :gf2) 'clmul)
-                         (t '*)))
+           (mul-op (case rspec
+                     (:gf2-bool 'logand)
+                     (:gf2 'clmul)
+                     (t '*)))
            (c-hi (aref coeffs deg))
            (acc (if (= c-hi 1) var (dioph-emit-scale c-hi var rspec strength-reduce))))
       (loop for k from (1- deg) downto 0 do
@@ -678,7 +680,10 @@
              (expr (if (= pow 0) num `(ash ,num ,(- pow)))))
         (return-from dioph-synth-affine (values a b pow expr)))))
   (flet ((build-expr (m k s)
-           (let* ((term (cond ((= m 0) 0) ((= m 1) var) (t `(* ,var ,m))))
+           (let* ((term (case m
+                          (0 0)
+                          (1 var)
+                          (t `(* ,var ,m))))
                   (num (cond ((= k 0) term) ((= m 0) k) (t `(+ ,term ,k)))))
              (if (= s 0) num `(ash ,num ,(- s))))))
     (loop for s from 1 to max-shift do
@@ -718,8 +723,14 @@
     (multiple-value-bind (m k s)
         (dioph-synth-div d max-n :min-n min-n :max-shift max-shift :allow-bias allow-bias)
       (when m
-        (let* ((t0 (cond ((= w0 0) nil) ((= w0 1) xvar) (t `(* ,w0 ,xvar))))
-               (t1 (cond ((= w1 0) nil) ((= w1 1) yvar) (t `(* ,w1 ,yvar))))
+        (let* ((t0 (case w0
+                     (0 nil)
+                     (1 xvar)
+                     (t `(* ,w0 ,xvar))))
+               (t1 (case w1
+                     (0 nil)
+                     (1 yvar)
+                     (t `(* ,w1 ,yvar))))
                (lin (cond ((and t0 t1) `(+ ,t0 ,t1))
                           (t0 t0) (t1 t1) (t 0)))
                (num-in (if (= bias 0) lin `(+ ,lin ,bias)))
@@ -730,8 +741,14 @@
                (m0 (* w0 m))
                (m1 (* w1 m))
                (bout (+ (* bias m) k))
-               (ft0 (cond ((= m0 0) nil) ((= m0 1) xvar) (t `(* ,m0 ,xvar))))
-               (ft1 (cond ((= m1 0) nil) ((= m1 1) yvar) (t `(* ,m1 ,yvar))))
+               (ft0 (case m0
+                      (0 nil)
+                      (1 xvar)
+                      (t `(* ,m0 ,xvar))))
+               (ft1 (case m1
+                      (0 nil)
+                      (1 yvar)
+                      (t `(* ,m1 ,yvar))))
                (flin (cond ((and ft0 ft1) `(+ ,ft0 ,ft1)) (ft0 ft0) (ft1 ft1) (t 0)))
                (fnum (if (= bout 0) flin `(+ ,flin ,bout)))
                (fused (if (= s 0) fnum `(ash ,fnum ,(- s)))))

@@ -254,9 +254,9 @@
                                         (let* ((o (* k elem))
                                                (idx (case elem
                                                       (1 (aref s o))
-                                                      (2 (logior (aref s o) (ash (aref s (+ o 1)) 8)))
+                                                      (2 (logior (aref s o) (ash (aref s (1+ o)) 8)))
                                                       (t
-                                                        (logior (aref s o) (ash (aref s (+ o 1)) 8)
+                                                        (logior (aref s o) (ash (aref s (1+ o)) 8)
                                                                 (ash (aref s (+ o 2)) 16)
                                                                 (ash (aref s (+ o 3)) 24))))))
                                           (declare (type u32 o idx))

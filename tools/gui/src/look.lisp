@@ -220,10 +220,11 @@
              *body-bot* (- *foot-y* 3)))
       (up
        (let* ((fm (if is-t *foot-mode* 3))
-              (fh (cond ((= fm 0) 0)
-                        ((= fm 1) (max 28 (truncate (* 36d0 *sf*))))
-                        ((= fm 2) (max 48 (truncate (* 64d0 *sf*))))
-                        (t (max 36 (truncate (* 52d0 *sf*))))))
+              (fh (case fm
+                    (0 0)
+                    (1 (max 28 (truncate (* 36d0 *sf*))))
+                    (2 (max 48 (truncate (* 64d0 *sf*))))
+                    (t (max 36 (truncate (* 52d0 *sf*))))))
               (fgap (if (= fm 2) (max 8 (truncate (* 12d0 *sf*))) 0)))
          (declare (type u32 fm) (type s32 fh fgap))
          (setq *top-y* *head*
@@ -277,16 +278,25 @@
           *px2* (truncate (* ts (max (* (if up 22d0 19d0) sf) (cond (tiny 9d0) (up 12d0) ((>= *cv-h* 450) 13d0) (t 11d0)))))
           *px3* (truncate (* ts (max (* (if up 18d0 16d0) sf) (cond (tiny 8d0) (up 11d0) ((>= *cv-h* 450) 12d0) (t 10d0)))))
           *shade* 0
-          *margin* (truncate (max (if tiny 8d0 (if up 14d0 18d0)) (* (if up 24d0 36d0) sf)))
+          *margin* (truncate (max (cond
+                                    (tiny 8d0)
+                                    (up 14d0)
+                                    (t 18d0)) (* (if up 24d0 36d0) sf)))
           *head* (cond ((< *cv-h* 180) 18) (tiny 24) (up (+ st (max 38 (truncate (* 56d0 sf)))))
                        (t (max 32 (truncate (* 42d0 sf ts)))))
           *icon* (max 18d0 (* 28d0 sf))
           *across* (max 96d0 (* 136d0 sf))
           *label-x* (max 42d0 (* 52d0 sf))
-          *down* (max (* (if up (if is-t 104d0 72d0) (if tiny 34d0 58d0)) sf ts)
+          *down* (max (* (cond
+                           (up (if is-t 104d0 72d0))
+                           (tiny 34d0)
+                           (t 58d0)) sf ts)
                       (+ (float (line-height face-bold *px1*) 1d0)
                          (float (line-height face-regular *px2*) 1d0)
-                         (if tiny 6d0 (if (and up is-t) 36d0 18d0))))
+                         (cond
+                           (tiny 6d0)
+                           ((and up is-t) 36d0)
+                           (t 18d0))))
           *two-pane* (if (and (not up) (>= *cv-w* 600) (>= *cv-h* 320)) 1 0)
           *back-w* 0
           *bar-fit* 1
@@ -366,7 +376,10 @@
          (up (= *upright* 1))
          (minor (min avail-w avail-h))
          (gap (max 8 (min (max 14 (truncate (* 26d0 *sf*))) (truncate minor 36))))
-         (rows (if up 3 (if (= *grid-rows* 3) 3 2)))
+         (rows (cond
+                 (up 3)
+                 ((= *grid-rows* 3) 3)
+                 (t 2)))
          (max-t (max 156 (truncate (* 210d0 *sf*))))
          (target (if up
                      (max 96 (truncate (* avail-w (if (< (* *cv-w* 10) (* *cv-h* 7)) 31 23)) 100))
@@ -761,16 +774,28 @@
              (pl (if (and (= hl 1) (= *hover-down* 1)) 1 0))
              (pr (if (and (= hr 1) (= *hover-down* 1)) 1 0)))
         (declare (type u32 hl hr pl pr))
-        (ui-card lx0 y0 btn h r (if (= pl 1) (th th-cta-bg) (if (= hl 1) (th th-surface) bg-l))
-                 (if (= hl 1) (th th-cursor) (if (= can-l 1) (th th-border-strong) (th th-border)))
+        (ui-card lx0 y0 btn h r (cond
+                                  ((= pl 1) (th th-cta-bg))
+                                  ((= hl 1) (th th-surface))
+                                  (t bg-l))
+                 (cond
+                   ((= hl 1) (th th-cursor))
+                   ((= can-l 1) (th th-border-strong))
+                   (t (th th-border)))
                  (if (= hl 1) 2 1) a)
         (triangle (- lcx (* ar 0.65d0)) cyf (+ lcx (* ar 0.55d0)) (- cyf ar) (+ lcx (* ar 0.55d0)) (+ cyf ar)
                   (if (= pl 1) (th th-cta-ink) fg-l) a)
         (ui-card vx0 y0 (- vx1 vx0) h r bg-v bd-v 1 a)
         (when (> val-n 0)
           (words (+ vx0 pad-x) (- cy (floor lh 2)) (max 4 (- vx1 vx0 (* 2 pad-x))) val val-n face px col a))
-        (ui-card rx0 y0 btn h r (if (= pr 1) (th th-cta-bg) (if (= hr 1) (th th-surface) bg-r))
-                 (if (= hr 1) (th th-cursor) (if (= can-r 1) (th th-border-strong) (th th-border)))
+        (ui-card rx0 y0 btn h r (cond
+                                  ((= pr 1) (th th-cta-bg))
+                                  ((= hr 1) (th th-surface))
+                                  (t bg-r))
+                 (cond
+                   ((= hr 1) (th th-cursor))
+                   ((= can-r 1) (th th-border-strong))
+                   (t (th th-border)))
                  (if (= hr 1) 2 1) a)
         (triangle (+ rcx (* ar 0.65d0)) cyf (- rcx (* ar 0.55d0)) (- cyf ar) (- rcx (* ar 0.55d0)) (+ cyf ar)
                   (if (= pr 1) (th th-cta-ink) fg-r) a))))
@@ -923,9 +948,10 @@
         ;; Input indicator (frameless on status bar)
         (when (>= *cv-w* 720)
           (let ((is-t (= 1 (touch-ui-p))))
-            (if (eq (build-value :input-host :none) :lv2_pad)
-                (line-of "Gamepad")
-                (if is-t (line-of "Touch") (line-of "KB+Mouse")))
+            (cond
+              ((eq (build-value :input-host :none) :lv2_pad) (line-of "Gamepad"))
+              (is-t (line-of "Touch"))
+              (t (line-of "KB+Mouse")))
             (let* ((tw (text-width *line* *line-n* face-regular *px3*))
                    (px0 (- rx tw 16)))
               (declare (type s32 tw px0))
@@ -1006,7 +1032,10 @@
                               (ui-icon-sz 16d0) (if (and (= has-art 0) (= a 255)) 255 ia)))
               (let ((md (if (< m machine-total) (usual-mode m) 0)))
                 (declare (type u32 md))
-                (cond ((= md 0) (line-of "HLE")) ((= md 1) (line-of "MLE")) (t (line-of "LLE")))
+                (case md
+                  (0 (line-of "HLE"))
+                  (1 (line-of "MLE"))
+                  (t (line-of "LLE")))
                 (let ((tw (text-width *line* *line-n* face-bold *px3*))
                       (ta (truncate (* a 90) 100)))
                   (declare (type s32 tw ta))
@@ -1051,9 +1080,10 @@
            (kv-row "Mode" face-regular (th th-ink)
              (let ((md (if (< m-idx machine-total) (usual-mode m-idx) 0)))
                (declare (type u32 md))
-               (cond ((= md 0) (line-of "HLE (Commercial)"))
-                     ((= md 1) (line-of "MLE (Homebrew)"))
-                     (t (line-of "LLE (Firmware)")))))
+               (case md
+                 (0 (line-of "HLE (Commercial)"))
+                 (1 (line-of "MLE (Homebrew)"))
+                 (t (line-of "LLE (Firmware)")))))
            (let ((ready (if (and (< m-idx machine-total) (/= 0 (aref *kits* m-idx))) 1 0)))
              (declare (type u32 ready))
              (kv-row "Status" face-bold (if (= ready 1) (th th-ok-ink) (th th-bld-ink))
@@ -1245,8 +1275,10 @@
       (t
        (let* ((is-empty-home (and (= panel 0) (= c cat-games) (= (ui-games ui) 0)))
               (is-home-folder (and (= panel 0) (= c cat-games) (> (ui-games ui) 0)))
-              (es (if (= *upright* 1) (min (max 80 (truncate (* 124d0 *sf*))) (- h 22))
-                      (if (= compact 1) (min 104 (- h 28)) (min 140 (- h 36)))))
+              (es (cond
+                    ((= *upright* 1) (min (max 80 (truncate (* 124d0 *sf*))) (- h 22)))
+                    ((= compact 1) (min 104 (- h 28)))
+                    (t (min 140 (- h 36)))))
               (ex *margin*)
               (ey (+ y0 (floor (- h es) 2)))
               (side-w (if (and (= *upright* 0) (>= *cv-w* 840) (or is-machine (= panel panel-none)))
@@ -1357,9 +1389,10 @@
              (t
               (let* ((tb (if (= panel 0) *items* *rows*))
                      (n (tb-n tb))
-                     (idx (if (= panel 0)
-                              (if (> n 0) (min (- n 1) (- (aref (ui-cursor ui) (+ c 1)) 1)) 0)
-                              (if (> n 0) (min (- n 1) (- (ui-row ui) 1)) 0)))
+                     (idx (cond
+                            ((= panel 0) (if (> n 0) (min (- n 1) (- (aref (ui-cursor ui) (+ c 1)) 1)) 0))
+                            ((> n 0) (min (- n 1) (- (ui-row ui) 1)))
+                            (t 0)))
                      (ab (if (< idx n) (aref (tb-about tb) idx) 0))
                      (ab-n (if (/= ab 0) (cstr-len ab slot-size) 0))
                      (st (if (< idx n) (aref (tb-state tb) idx) row-normal)))
@@ -1405,8 +1438,13 @@
       (let* ((g (aref *machine-group* m))
              (k (if (< g group-count) (aref *group-icon* g) 0)))
         (declare (type u32 g k))
-        (cond ((= k 1) icon-handheld) ((= k 2) icon-arcade) ((= k 3) icon-computer)
-              ((= k 4) icon-phone) ((= k 5) icon-chip) (t icon-consoles)))))
+        (case k
+          (1 icon-handheld)
+          (2 icon-arcade)
+          (3 icon-computer)
+          (4 icon-phone)
+          (5 icon-chip)
+          (t icon-consoles)))))
 
 (defun machine-icon-of (m)
   "Unique per-console hardware silhouette icon id for machine M, falling back to its group icon."
@@ -1429,13 +1467,14 @@
         ((= c cat-settings) (line-more "Settings"))
         (t (let ((k (if (< (- c 1) group-count) (aref *group-icon* (- c 1)) 0)))
              (declare (type u32 k))
-             (cond ((= k 0) (line-more "Consoles"))
-                   ((= k 1) (line-more "Handheld"))
-                   ((= k 2) (line-more "Arcade"))
-                   ((= k 3) (line-more "PC"))
-                   ((= k 4) (line-more "Phone"))
-                   ((= k 5) (line-more "Misc"))
-                   (t (add-cat-name c))))))
+             (case k
+               (0 (line-more "Consoles"))
+               (1 (line-more "Handheld"))
+               (2 (line-more "Arcade"))
+               (3 (line-more "PC"))
+               (4 (line-more "Phone"))
+               (5 (line-more "Misc"))
+               (t (add-cat-name c))))))
   nil)
 
 (defun bar-pill-cx (k)
@@ -1472,9 +1511,10 @@
     (if (= f-on 1) (copy-upper-short *lib-filter*) (line-of "All"))
     (let ((fw (+ (text-width *line* *line-n* (if (= f-on 1) face-bold face-regular) px) 28)))
       (declare (type s32 fw))
-      (cond ((= *lib-sort* 1) (line-of "System"))
-            ((= *lib-sort* 2) (line-of "Ready"))
-            (t (line-of "A-Z")))
+      (case *lib-sort*
+        (1 (line-of "System"))
+        (2 (line-of "Ready"))
+        (t (line-of "A-Z")))
       (let ((sw (+ (text-width *line* *line-n* (if (= s-on 1) face-bold face-regular) px) 28)))
         (declare (type s32 sw))
         (setq *line-n* 0)
@@ -1531,9 +1571,10 @@
                 (if (= f-on 1) (copy-upper-short *lib-filter*) (line-of "All")))
               ;; 2. Sort dropdown trigger
               (draw-trigger x1 sw s-on 2 hover-srt
-                (cond ((= *lib-sort* 1) (line-of "System"))
-                      ((= *lib-sort* 2) (line-of "Ready"))
-                      (t (line-of "A-Z")))))
+                (case *lib-sort*
+                  (1 (line-of "System"))
+                  (2 (line-of "Ready"))
+                  (t (line-of "A-Z")))))
             ;; 3. Rounded Search pill with leading magnifying glass, centred vertical I-beam caret, and trailing clear X
             (let ((shov (if (or (= 1 (hover-is-p hover-src)) (= 1 (hover-is-p hover-src-clr))) 1 0)))
               (declare (type u32 shov))
@@ -1899,7 +1940,10 @@
                       (round-frame (- bx0 2) (- by0 2) (+ bs 4) (+ bs 4) (+ rad 2) 2
                                    (if flat-p (mix deck (th th-cursor) ha) (th th-cursor))
                                    (if flat-p 255 ha))))))
-               (let ((ibd-col (if (= focused 1) white (if (= a 255) (mix bg white (truncate (* a 16) 100)) white)))
+               (let ((ibd-col (cond
+                                ((= focused 1) white)
+                                ((= a 255) (mix bg white (truncate (* a 16) 100)))
+                                (t white)))
                      (ibd-th (if (= focused 1) 2 1)))
                  (declare (type u32 ibd-col) (type s32 ibd-th))
                  (round-card bx0 by0 bs bs rad bg ibd-col ibd-th a)
@@ -2016,7 +2060,10 @@
                                    (if flat-p (mix deck (th th-cursor) ha) (th th-cursor))
                                    (if flat-p 255 ha))))))
                (round-card bx0 by0 bs bs rad bg-ico
-                           (if (= focused 1) white (if (= a 255) (mix bg-ico white (truncate (* a 22) 100)) white))
+                           (cond
+                             ((= focused 1) white)
+                             ((= a 255) (mix bg-ico white (truncate (* a 22) 100)))
+                             (t white))
                            (if (= focused 1) 2 1) a)
                (draw-icon-on white bg-ico ico
                              (+ (float bx0 1d0) (/ (float bs 1d0) 2d0))
@@ -2582,7 +2629,10 @@
                                 *line* *line-n* face-bold *px1* (th th-cta-ink) a)))))
            ;; Right: Step / Switch hint
            (fill-box (+ w1 w2) (+ fy 2) 1 (- fh 2) (th th-border) a)
-           (if (/= 0 (ui-ed-act ui)) (line-of "Change") (if is-touch (line-of "Swipe") (line-of "Navigate")))
+           (cond
+             ((/= 0 (ui-ed-act ui)) (line-of "Change"))
+             (is-touch (line-of "Swipe"))
+             (t (line-of "Navigate")))
            (let ((tw (text-width *line* *line-n* face-bold *px2*)))
              (declare (type s32 tw))
              (if is-touch

@@ -554,9 +554,10 @@
       (when (>= (host-file-read (wrap 32 h) 0 *art-file* 124) 108)
         (when (and (= (art-be32 *art-file*) #x4D436F6D) (= (art-be32 (+ *art-file* 4)) #x70724844)) ; "MComprHD"
           (let* ((ver (art-be32 (+ *art-file* 12)))
-                 (moff (cond ((or (= ver 3) (= ver 4)) (art-be64 (+ *art-file* 36)))
-                             ((= ver 5) (art-be64 (+ *art-file* 48)))
-                             (t 0))))
+                 (moff (case ver
+                         ((3 4) (art-be64 (+ *art-file* 36)))
+                         (5 (art-be64 (+ *art-file* 48)))
+                         (t 0))))
             (declare (type u32 ver) (type u64 moff))
             (loop for guard from 0 below 64 while (/= moff 0) do
               (when (< (host-file-read (wrap 32 h) moff *art-file* 16) 16) (return))
@@ -762,8 +763,9 @@
   (declare (type u32 g path n))
   (let ((k (art-npdm-kind path n)))
     (declare (type u32 k))
-    (cond ((= k 2) (art-set-sys g "ounce"))
-          ((= k 1) (art-set-sys g "nx"))))
+    (case k
+      (2 (art-set-sys g "ounce"))
+      (1 (art-set-sys g "nx"))))
   nil)
 
 (defun art-sniff-game (g)

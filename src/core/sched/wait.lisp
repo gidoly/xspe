@@ -237,21 +237,21 @@
           (do-bits (b (aref *thr-wait-buckets* idx))
             (let ((i (+ (* word 64) b)))
               (declare (type (unsigned-byte 32) i))
-              (if (/= (aref *thr-state* i) thread-waiting)
-                  (progn
-                    (sched-wait-bit-clear i)
-                    (setf (aref *thr-wait-buckets* idx)
-                          (bitset-clear (aref *thr-wait-buckets* idx) b))
-                    (host-sched-wait-bucket-add bucket -1))
-                  (if (/= (sched-wait-bucket (aref *thr-wait* i) (aref *thr-wobj* i)) bucket)
-                      (progn
-                        (setf (aref *thr-wait-buckets* idx)
-                              (bitset-clear (aref *thr-wait-buckets* idx) b))
-                        (host-sched-wait-bucket-add bucket -1))
-                      (when (and (= (aref *thr-wait* i) kind)
-                                 (= (aref *thr-wobj* i) obj) (= (aref *thr-mark* i) 0)
-                                 (or (= best thread-max) (sched-earlier i best fifo)))
-                        (setq best i)))))))))
+              (cond
+                ((/= (aref *thr-state* i) thread-waiting)
+                  (sched-wait-bit-clear i)
+                  (setf (aref *thr-wait-buckets* idx)
+                        (bitset-clear (aref *thr-wait-buckets* idx) b))
+                  (host-sched-wait-bucket-add bucket -1))
+                ((/= (sched-wait-bucket (aref *thr-wait* i) (aref *thr-wobj* i)) bucket)
+                  (setf (aref *thr-wait-buckets* idx)
+                        (bitset-clear (aref *thr-wait-buckets* idx) b))
+                  (host-sched-wait-bucket-add bucket -1))
+                (t
+                  (when (and (= (aref *thr-wait* i) kind)
+                             (= (aref *thr-wobj* i) obj) (= (aref *thr-mark* i) 0)
+                             (or (= best thread-max) (sched-earlier i best fifo)))
+                    (setq best i)))))))))
     ;; Conservatively record returned candidates in *THR-MARKED-BITS* so callers
     ;; that set *THR-MARK* directly (e.g. sys_event_flag_set) are still cleared by
     ;; sched-clear-marks in O(marked) time.
@@ -272,20 +272,20 @@
         (do-bits (b (aref *thr-wait-buckets* idx))
           (let ((i (+ (* word 64) b)))
             (declare (type (unsigned-byte 32) i))
-            (if (/= (aref *thr-state* i) thread-waiting)
-                (progn
-                  (sched-wait-bit-clear i)
-                  (setf (aref *thr-wait-buckets* idx)
-                        (bitset-clear (aref *thr-wait-buckets* idx) b))
-                  (host-sched-wait-bucket-add bucket -1))
-                (if (/= (sched-wait-bucket (aref *thr-wait* i) (aref *thr-wobj* i)) bucket)
-                    (progn
-                      (setf (aref *thr-wait-buckets* idx)
-                            (bitset-clear (aref *thr-wait-buckets* idx) b))
-                      (host-sched-wait-bucket-add bucket -1))
-                    (when (and (= (aref *thr-wait* i) kind)
-                               (= (aref *thr-wobj* i) obj))
-                      (setq n (1+ n)))))))))))
+            (cond
+              ((/= (aref *thr-state* i) thread-waiting)
+                (sched-wait-bit-clear i)
+                (setf (aref *thr-wait-buckets* idx)
+                      (bitset-clear (aref *thr-wait-buckets* idx) b))
+                (host-sched-wait-bucket-add bucket -1))
+              ((/= (sched-wait-bucket (aref *thr-wait* i) (aref *thr-wobj* i)) bucket)
+                (setf (aref *thr-wait-buckets* idx)
+                      (bitset-clear (aref *thr-wait-buckets* idx) b))
+                (host-sched-wait-bucket-add bucket -1))
+              (t
+                (when (and (= (aref *thr-wait* i) kind)
+                           (= (aref *thr-wobj* i) obj))
+                  (setq n (1+ n)))))))))))
 
 (defun sched-clear-marks ()
   "Clear every marked thread slot recorded in *THR-MARKED-BITS* in O(marked)."

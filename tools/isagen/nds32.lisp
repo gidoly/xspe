@@ -294,7 +294,10 @@
 
 (defun nds-parse-eq (ps what)
   (nds-bin ps what #'nds-parse-rel '("==" "!=")
-           (lambda (tok a b) (if (string= tok "==") (if (= a b) 1 0) (if (= a b) 0 1)))))
+           (lambda (tok a b) (cond
+                               ((string= tok "==") (if (= a b) 1 0))
+                               ((= a b) 0)
+                               (t 1)))))
 
 (defun nds-parse-rel (ps what)
   (nds-bin ps what #'nds-parse-shift '("<" ">" "<=" ">=")

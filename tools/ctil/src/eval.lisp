@@ -552,8 +552,11 @@
 
 (defun pr-what (what)
   (declare (type u32 what))
-  (cond ((= what 0) (pr-lit "macro")) ((= what 1) (pr-lit "function")) ((= what 2) (pr-lit "variable"))
-        (t (pr-lit "constant"))))
+  (case what
+    (0 (pr-lit "macro"))
+    (1 (pr-lit "function"))
+    (2 (pr-lit "variable"))
+    (t (pr-lit "constant"))))
 
 (defun ev-site-message (name what where site)
   "the start of btil's message of a second definition: \"the WHAT pkg:name, defined first at file:line, \""

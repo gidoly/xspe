@@ -214,7 +214,10 @@
 (defun scale-apply (v)
   "Settings: Render scale is its V-th value now"
   (declare (type s32 v))
-  (when (> v 0) (setq *scale* (cond ((= v 1) 100) ((= v 2) 75) (t 50)) *win-w* 0))
+  (when (> v 0) (setq *scale* (case v
+                                (1 100)
+                                (2 75)
+                                (t 50)) *win-w* 0))
   nil)
 
 (defun screen-choice (usec)

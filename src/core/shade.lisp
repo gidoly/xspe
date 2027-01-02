@@ -271,11 +271,13 @@
   (declare (type vec4 cc) (type (unsigned-byte 8) sel) (type (unsigned-byte 1) lt eq gt))
   (let ((code (logior lt (ash eq 1) (ash gt 2))) (c (vec4-swizzle cc sel)) (m 0))
     (declare (type (unsigned-byte 4) m))
-    (cond ((= code 7) 15)
-          ((= code 0) 0)
-          (t (dotimes (k 4 m)
-               (when (= (shade-cond-lane (lane 32 c k) code) 1)
-                 (setq m (logior m (ash 1 k)))))))))
+    (case code
+      (7 15)
+      (0 0)
+      (t
+        (dotimes (k 4 m)
+          (when (= (shade-cond-lane (lane 32 c k) code) 1)
+            (setq m (logior m (ash 1 k)))))))))
 
 (defvec shade-write-merge ((old vec4) (new vec4) (mask (unsigned-byte 4)) (cc vec4) (csel (unsigned-byte 8))
                            (code (unsigned-byte 3)) (condp (unsigned-byte 1)))

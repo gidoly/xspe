@@ -354,11 +354,10 @@
   (declare (type u32 str name))
   (let ((i (h-index str)) (same 1))
     (declare (type u32 i same))
-    (if (/= (hps slen i) (nm-len name))
-        nil
-        (progn (dotimes (k (hps slen i))
-                 (unless (= (hps chars (+ (hps spos i) k)) (nm-at name k)) (setq same 0)))
-               (= same 1)))))
+    (unless (/= (hps slen i) (nm-len name))
+      (dotimes (k (hps slen i))
+        (unless (= (hps chars (+ (hps spos i) k)) (nm-at name k)) (setq same 0)))
+      (= same 1))))
 
 (defun pkg-find (name)
   "the package named NAME, by its name or a nickname: NIL when none is"

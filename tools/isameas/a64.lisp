@@ -120,8 +120,10 @@
                    (a64-meas-runs-p insn))
           (flet ((op (f)
                    (isameas:make-im-op :id f :type (first (find f regs :key #'second))
-                                       :access (if (and (member f written) (member f read)) :rw
-                                                   (if (member f written) :w :r)))))
+                                       :access (cond
+                                                 ((and (member f written) (member f read)) :rw)
+                                                 ((member f written) :w)
+                                                 (t :r)))))
             (let ((dest (and written (op (first written)))))
               (isameas:make-im-form
                :class kind :width :x :name (symbol-name (insn-name insn)) :dest dest

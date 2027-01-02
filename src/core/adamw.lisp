@@ -526,7 +526,10 @@
             (incf ss-tot (* dy dy))))
         (let ((mse (if (> n 0) (/ sum-sq (float n 1.0d0)) 0.0d0))
               (mae (if (> n 0) (/ sum-abs (float n 1.0d0)) 0.0d0))
-              (r2 (if (> ss-tot 1.0d-15) (- 1.0d0 (/ sum-sq ss-tot)) (if (<= sum-sq 1.0d-15) 1.0d0 0.0d0))))
+              (r2 (cond
+                    ((> ss-tot 1.0d-15) (- 1.0d0 (/ sum-sq ss-tot)))
+                    ((<= sum-sq 1.0d-15) 1.0d0)
+                    (t 0.0d0))))
           (list :mse mse :mae mae :max-err max-err :r2 r2)))))
 
   (defun adamw-resolve-context (context &key isa abi os tls cost-model)
@@ -575,11 +578,10 @@
                     (vec (make-array n :element-type 'double-float :initial-element 0.0d0)))
                (loop for k in keys for idx from 0 do
                  (let* ((hit (assoc k num-feats :test #'eq))
-                        (raw (if hit
-                                 (cdr hit)
-                                 (if (fboundp 'solver-context-fact)
-                                     (funcall 'solver-context-fact ctx k nil)
-                                     (getf ctx k nil)))))
+                        (raw (cond
+                               (hit (cdr hit))
+                               ((fboundp 'solver-context-fact) (funcall 'solver-context-fact ctx k nil))
+                               (t (getf ctx k nil)))))
                    (setf (aref vec idx)
                          (cond ((numberp raw) (float raw 1.0d0))
                                ((eq raw t) 1.0d0)

@@ -1215,7 +1215,10 @@
   "Return T when texture dimensions W x H x D, LAYERS, and LEVELS fit host limits MAX-2D / MAX-3D / MAX-LAYERS / MAX-LEVELS."
   (declare (type u32 w h d layers levels max-2d max-3d max-layers max-levels) (type u8 is-3d is-cube))
   (let* ((ed (if (/= is-3d 0) (if (= d 0) 1 d) 1))
-         (el (if (/= is-3d 0) 1 (if (= layers 0) 1 layers)))
+         (el (cond
+               ((/= is-3d 0) 1)
+               ((= layers 0) 1)
+               (t layers)))
          (em (if (= levels 0) 1 levels))
          (cur (max w h ed))
          (lim 1))
@@ -1685,9 +1688,10 @@
 (defun gfx-surface-row-bytes (width pitch linear-p bpp)
   "Byte stride of one surface row given WIDTH, PITCH, LINEAR-P, and BPP."
   (declare (type u32 width pitch bpp))
-  (if linear-p
-      (max pitch (* width bpp))
-      (if (> pitch 0) pitch (* width bpp))))
+  (cond
+    (linear-p (max pitch (* width bpp)))
+    ((> pitch 0) pitch)
+    (t (* width bpp))))
 
 (defun gfx-texture-3d-p (kind)
   "Non-nil when canonical texture-kind KIND is 3D."
@@ -2483,7 +2487,10 @@ Returns the number of packed items."
                                                            (ash (gfx-ref gfx stream-out-slot idx index) 8)
                                                            (ash (gfx-ref gfx stream-out-slot idx comp) 16))))
                                     #x100000001B3)))))))))
-    (if (= any 0) 0 (if (= h 0) 1 h))))
+    (cond
+      ((= any 0) 0)
+      ((= h 0) 1)
+      (t h))))
 
 ;;; ---- bindless texture handle tags (shared by handles.lisp and mxgfx.lisp) -------------------------
 
@@ -2492,9 +2499,9 @@ Returns the number of packed items."
   (declare (type (unsigned-byte 8) mode op bank1 bank2) (type (unsigned-byte 32) off1 off2 imm))
   (logior (ash 1 63) (ash (logand mode 7) 60) (ash (logand op 1) 59)
           (logand bank1 31) (ash (logand off1 #x3FFF) 5)
-          (if (or (= mode 3) (= mode 4) (= mode 5))
-              (ash (logand imm #xFFFFFFFF) 20)
-              (logior (ash (logand bank2 31) 20) (ash (logand off2 #x3FFF) 25)))))
+          (case mode
+            ((3 4 5) (ash (logand imm #xFFFFFFFF) 20))
+            (t (logior (ash (logand bank2 31) 20) (ash (logand off2 #x3FFF) 25))))))
 
 (defun htag-make3 (m1 b1 o1 b2 o2 b3 o3)
   "Encode mode 6 bindless handle tag: (m1 ? w1&#xFFFFF : w1) | (w2 & w3) over three bank words (bits 0..57)."
@@ -2511,7 +2518,10 @@ Returns the number of packed items."
 (defun htag-imm (tag) (declare (type (unsigned-byte 64) tag)) (ldb (byte 32 20) tag))
 (defun htag-of (v) (declare (type (unsigned-byte 64) v)) (htag-make 3 0 0 0 0 0 (logand v #xFFFFFFFF)))
 (defun htag-imm-p (tag) (declare (type (unsigned-byte 64) tag)) (and (/= tag 0) (= (htag-mode tag) 3)))
-(defun htag-mask-bit (m) (declare (type (unsigned-byte 32) m)) (cond ((= m #xFFFFF) 2) ((= m #xFFF00000) 1) (t 0)))
+(defun htag-mask-bit (m) (declare (type (unsigned-byte 32) m)) (case m
+                                                                 (#xFFFFF 2)
+                                                                 (#xFFF00000 1)
+                                                                 (t 0)))
 
 (defun htag-combine (op t1 t2)
   "Combine bindless handle tags T1 and T2 by OP (0 OR, 1 ADD), 0 when unrepresentable."
@@ -2556,8 +2566,10 @@ Returns the number of packed items."
          (if (and (/= t1 0) (htag-imm-p t2) (or (= (htag-mode t1) 1) (= (htag-mode t1) 5)))
              (let ((m (if (= (htag-mode t1) 5) (logand (htag-imm t1) (htag-imm t2)) (htag-imm t2))))
                (declare (type (unsigned-byte 32) m))
-               (cond ((= m 0) (htag-of 0)) ((= m #xFFFFFFFF) (htag-make 1 0 (htag-bank1 t1) (htag-off1 t1) 0 0 0))
-                     (t (htag-make 5 0 (htag-bank1 t1) (htag-off1 t1) 0 0 m))))
+               (case m
+                 (0 (htag-of 0))
+                 (#xFFFFFFFF (htag-make 1 0 (htag-bank1 t1) (htag-off1 t1) 0 0 0))
+                 (t (htag-make 5 0 (htag-bank1 t1) (htag-off1 t1) 0 0 m))))
              0))
         (t 0)))
 
@@ -2612,8 +2624,12 @@ Returns the number of packed items."
 (defun htag-guard-xor (g neg)
   "Invert guard code G (0 unknown, 1 true, 2 false, >=4 pred bit+pol) when NEG is odd -> u8."
   (declare (type (unsigned-byte 8) g) (type (unsigned-byte 64) neg))
-  (if (= (logand neg 1) 0) g
-      (cond ((= g 1) 2) ((= g 2) 1) ((>= g 4) (logxor g 1)) (t 0))))
+  (cond
+    ((= (logand neg 1) 0) g)
+    ((= g 1) 2)
+    ((= g 2) 1)
+    ((>= g 4) (logxor g 1))
+    (t 0)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(+gfx-so-entries+ *gfx-so-va* *gfx-so-size* *gfx-so-write-ptr* *gfx-so-hi* *gfx-so-stride*

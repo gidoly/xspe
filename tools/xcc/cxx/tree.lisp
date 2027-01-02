@@ -155,9 +155,10 @@
               (when (and (>= len 2) (= (xcc::tb pp 0) 48))
                 (let ((c1 (xcc::tb pp 1)))
                   (declare (type (unsigned-byte 32) c1))
-                  (cond ((or (= c1 120) (= c1 88)) (setq base 16 i 2))
-                        ((or (= c1 98) (= c1 66)) (setq base 2 i 2))
-                        (t (setq base 8)))))
+                  (case c1
+                    ((120 88) (setq base 16 i 2))
+                    ((98 66) (setq base 2 i 2))
+                    (t (setq base 8)))))
               (loop while (< i len)
                     do (let* ((c (xcc::tb pp i)) (d (fold-digit c)))
                          (declare (type (unsigned-byte 32) c d))
@@ -197,16 +198,20 @@
 
 (defun fold-bits (ak)
   (declare (type (unsigned-byte 32) ak))
-  (if (or (= ak 10) (= ak 11)) 32 64))
+  (case ak
+    ((10 11) 32)
+    (t 64)))
 
 (defun fold-mask (v ak)
   (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) ak))
-  (cond ((= ak 0) (if (/= v 0) 1 0))
-        ((= ak 10) (let ((m (logand v #xFFFFFFFF)))
-                     (declare (type (unsigned-byte 64) m))
-                     (if (/= (logand m #x80000000) 0) (logior m #xFFFFFFFF00000000) m)))
-        ((= ak 11) (logand v #xFFFFFFFF))
-        (t v)))
+  (case ak
+    (0 (if (/= v 0) 1 0))
+    (10
+      (let ((m (logand v #xFFFFFFFF)))
+        (declare (type (unsigned-byte 64) m))
+        (if (/= (logand m #x80000000) 0) (logior m #xFFFFFFFF00000000) m)))
+    (11 (logand v #xFFFFFFFF))
+    (t v)))
 
 (defun fold-common-ak (a b)
   "usual arithmetic conversion for int/uint/long/ulong/llong/ullong/bool"

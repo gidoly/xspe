@@ -448,21 +448,22 @@
     (let ((bit 31))
       (loop while (>= bit 0)
             do (let ((o (aref owner bit)))
-                 (cond ((= o -2)
-                        (push (with-output-to-string (s)
-                                (loop while (and (>= bit 0) (= (aref owner bit) -2))
-                                      do (write-char (if (logbitp bit (mips-entry-match e)) #\1 #\0) s) (decf bit)))
-                              parts))
-                       ((= o -1)
-                        (push (with-output-to-string (s)
-                                (loop while (and (>= bit 0) (= (aref owner bit) -1)) do (write-char #\. s) (decf bit)))
-                              parts))
-                       (t
-                        (let ((w 0) (nm (mips-field-name (aref ops (floor o 2)) (mod o 2))))
-                          (loop while (and (>= bit 0) (= (aref owner bit) o)) do (incf w) (decf bit))
-                          (loop while (member nm names :test #'string=) do (setq nm (format nil "~A2" nm)))
-                          (push nm names)
-                          (push (format nil "~A:~D" nm w) parts)))))))
+                 (case o
+                   (-2
+                     (push (with-output-to-string (s)
+                             (loop while (and (>= bit 0) (= (aref owner bit) -2))
+                                   do (write-char (if (logbitp bit (mips-entry-match e)) #\1 #\0) s) (decf bit)))
+                           parts))
+                   (-1
+                     (push (with-output-to-string (s)
+                             (loop while (and (>= bit 0) (= (aref owner bit) -1)) do (write-char #\. s) (decf bit)))
+                           parts))
+                   (t
+                     (let ((w 0) (nm (mips-field-name (aref ops (floor o 2)) (mod o 2))))
+                       (loop while (and (>= bit 0) (= (aref owner bit) o)) do (incf w) (decf bit))
+                       (loop while (member nm names :test #'string=) do (setq nm (format nil "~A2" nm)))
+                       (push nm names)
+                       (push (format nil "~A:~D" nm w) parts)))))))
     (format nil "~{~A~^ ~}" (nreverse parts))))
 
 (defun mips ()

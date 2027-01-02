@@ -41,9 +41,10 @@
 (defun x80-nan-p (op x)
   "is X, the result of OP, a NaN of its format"
   (declare (type u8 op) (type (unsigned-byte 80) x))
-  (cond ((= op 6) (fnan-p :f64 (wrap 64 x)))
-        ((= op 7) (fnan-p :f32 (wrap 32 x)))
-        (t (fnan-p :ext80 x))))
+  (case op
+    (6 (fnan-p :f64 (wrap 64 x)))
+    (7 (fnan-p :f32 (wrap 32 x)))
+    (t (fnan-p :ext80 x))))
 
 (defun x80-show (c what got want)
   (host-write-string "case ")

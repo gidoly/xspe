@@ -236,7 +236,10 @@
                (= x0 0) (= y0 0) (= x1 (the s32 *cv-w*)) (= y1 (the s32 *cv-h*)))
       (setq *dl-has-clear* 1 *dl-clear-col* (logior #xFF000000 (logand col #xFFFFFF)))
       (return-from dl-emit-solid-rect nil))
-    (let* ((blend (if (/= blend-in 255) blend-in (if (>= a 255) +dl-blend-none+ +dl-blend-alpha+)))
+    (let* ((blend (cond
+                    ((/= blend-in 255) blend-in)
+                    ((>= a 255) +dl-blend-none+)
+                    (t +dl-blend-alpha+)))
            (v (dl-reserve +dl-prog-solid+ blend 0 0 0 0 0 6)))
       (declare (type u8 blend) (type u32 v))
       (unless (= v #xFFFFFFFF)

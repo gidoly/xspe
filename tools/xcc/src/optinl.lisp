@@ -1232,17 +1232,16 @@
             (when (/= (logand eff (ash 1 r)) 0)
               (let ((ak (inl s-ak (+ sb r))) (av (inl s-av (+ sb r))))
                 (declare (type (unsigned-byte 32) ak) (type (signed-byte 64) av))
-                (cond
-                  ((= ak 1)
-                   (imm32 +o-li+ r av))
-                  ((= ak 2)
-                   (let* ((sym (ldb (byte 32 0) av))
-                          (naid (logior #x30000000 sym))
-                          (addr (opt-inl-resolve-addr naid)))
-                     (declare (type (unsigned-byte 32) sym naid) (type (unsigned-byte 64) addr))
-                     (imm32 +o-li+ r (s64 addr))
-                     (opt-mark-last (logior +of-addr+ +of-rel+))
-                     (opt-mark-addr naid))))
+                (case ak
+                  (1 (imm32 +o-li+ r av))
+                  (2
+                    (let* ((sym (ldb (byte 32 0) av))
+                           (naid (logior #x30000000 sym))
+                           (addr (opt-inl-resolve-addr naid)))
+                      (declare (type (unsigned-byte 32) sym naid) (type (unsigned-byte 64) addr))
+                      (imm32 +o-li+ r (s64 addr))
+                      (opt-mark-last (logior +of-addr+ +of-rel+))
+                      (opt-mark-addr naid))))
                 (setq out-k (+ out-k 1))))))
         ;; Place internal label targeting original word index i
         (when (/= (inl llab i) 0) (ir-label (inl llab i)))

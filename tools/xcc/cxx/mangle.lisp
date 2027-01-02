@@ -1534,8 +1534,9 @@
               (mng-byte 78) ; 'N'
               (when (/= (logand cv-qual 2) 0) (mng-byte 86))
               (when (/= (logand cv-qual 1) 0) (mng-byte 75))
-              (cond ((= ref-qual 1) (mng-byte 82))
-                    ((= ref-qual 2) (mng-byte 79)))
+              (case ref-qual
+                (1 (mng-byte 82))
+                (2 (mng-byte 79)))
               (loop for i from 0 below n
                     do (let ((se (aref *s2-entity* (aref *mng-chain* (+ base i)))))
                          (declare (type (unsigned-byte 32) se))
@@ -1916,10 +1917,15 @@
   (let ((s (xcc::tx xcc::nscr)))
     (declare (type (unsigned-byte 32) s))
     (setq *mng-nsub* 0)
-    (cond ((= kind 0) (mng-lit "_Znw") (mng-type (mng-size-type) 0))
-          ((= kind 1) (mng-lit "_Zna") (mng-type (mng-size-type) 0))
-          ((= kind 2) (mng-lit "_ZdlPv"))
-          (t (mng-lit "_ZdaPv")))
+    (case kind
+      (0
+        (mng-lit "_Znw")
+        (mng-type (mng-size-type) 0))
+      (1
+        (mng-lit "_Zna")
+        (mng-type (mng-size-type) 0))
+      (2 (mng-lit "_ZdlPv"))
+      (t (mng-lit "_ZdaPv")))
     (let ((sym (xcc::sym-intern-scr s (- (xcc::tx xcc::nscr) s))))
       (declare (type (unsigned-byte 32) sym))
       (setf (xcc::tx xcc::nscr) s)

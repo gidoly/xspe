@@ -214,12 +214,12 @@
   (declare (type grv-cbfold-variant prior) (type u32 bank word val))
   (let ((slot (grv-cbfold-variant-find prior bank word)))
     (declare (type u32 slot))
-    (if (= slot +grv-cbfold-max+)
-        1
-        (if (and (= (aref (grvcfv-kind prior) slot) +grv-cbfold-k-fold+)
-                 (= (aref (grvcfv-val prior) slot) val))
-            1
-            0))))
+    (cond
+      ((= slot +grv-cbfold-max+) 1)
+      ((and (= (aref (grvcfv-kind prior) slot) +grv-cbfold-k-fold+)
+            (= (aref (grvcfv-val prior) slot) val))
+        1)
+      (t 0))))
 
 (defun grv-cbfold-build-variant (dst mode banks words nvals read-vals read-ok prior-a prior-b)
   "populate variant DST from NVALS static loads under MODE (+GRV-CBFOLD-MODE-*+); returns folded word count.

@@ -24,10 +24,12 @@
 the made names bound here, innermost first: a name must be bound by the same binding on both sides."
   (cond
     ((and (atom a) (atom b))
-     (if (or (java-made-name-p a) (java-made-name-p b))
+     (cond
+       ((or (java-made-name-p a) (java-made-name-p b))
          (let ((x (assoc a env)) (y (rassoc b env)))
-           (if (or (and x (eq x y)) (and (null x) (null y) (eq a b))) nil (list a b)))
-         (if (equal a b) nil (list a b))))
+           (if (or (and x (eq x y)) (and (null x) (null y) (eq a b))) nil (list a b))))
+       ((equal a b) nil)
+       (t (list a b))))
     ((or (atom a) (atom b)) (list a b))
     ((not (and (symbolp (car a)) (eq (car a) (car b)))) (java-rest-difference a b env))
     ((and (member (car a) '(let let* dex-try-with)) (= (length (cadr a)) (length (cadr b))))

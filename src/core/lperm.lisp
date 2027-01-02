@@ -1045,8 +1045,8 @@
       (dotimes (i n out)
         (let ((e (svref v i)))
           (setf (svref out i)
-                (cond
-                  ((or (eq e :zero) (eq e :undef)) e)
+                (case e
+                  ((:zero :undef) e)
                   (t (svref (nth (car e) arg-vecs) (cdr e)))))))))
 
   (defun lperm-sym-intern (interner key)
@@ -1070,67 +1070,67 @@
                (op (getf n :op))
                (vbits (lperm-node-vec-bits nodes n))
                (nbytes (floor vbits 8)))
-          (cond
-            ((eq op :input)
-             (let ((vec (make-array nbytes)))
-               (dotimes (i nbytes)
-                 (setf (svref vec i) (lperm-sym-intern tab (list :in id i))))
-               (setf (gethash id env) vec)))
-            ((eq op :const)
-             (let* ((orig-id (or (getf n :orig-const) id))
-                    (base (make-array nbytes)))
-               (dotimes (i nbytes)
-                 (setf (svref base i) (lperm-sym-intern tab (list :const orig-id i))))
-               (setf (gethash id env)
-                     (if (getf n :perm)
-                         (lperm-sym-apply-perm (getf n :perm) (list base))
-                         base))))
-            ((eq op :perm)
-             (let ((arg-vecs (mapcar (lambda (a) (gethash a env)) (getf n :args))))
-               (setf (gethash id env) (lperm-sym-apply-perm (getf n :perm) arg-vecs))))
-            ((eq op :output)
-             (let ((vec (gethash (first (getf n :args)) env)))
-               (setf (gethash id env) vec)
-               (push (cons id vec) outs)))
+          (case op
+            (:input
+              (let ((vec (make-array nbytes)))
+                (dotimes (i nbytes)
+                  (setf (svref vec i) (lperm-sym-intern tab (list :in id i))))
+                (setf (gethash id env) vec)))
+            (:const
+              (let* ((orig-id (or (getf n :orig-const) id))
+                     (base (make-array nbytes)))
+                (dotimes (i nbytes)
+                  (setf (svref base i) (lperm-sym-intern tab (list :const orig-id i))))
+                (setf (gethash id env)
+                      (if (getf n :perm)
+                          (lperm-sym-apply-perm (getf n :perm) (list base))
+                          base))))
+            (:perm
+              (let ((arg-vecs (mapcar (lambda (a) (gethash a env)) (getf n :args))))
+                (setf (gethash id env) (lperm-sym-apply-perm (getf n :perm) arg-vecs))))
+            (:output
+              (let ((vec (gethash (first (getf n :args)) env)))
+                (setf (gethash id env) vec)
+                (push (cons id vec) outs)))
             (t
-             (let ((arg-vecs (mapcar (lambda (a) (gethash a env)) (getf n :args))))
-               (multiple-value-bind (mode min-w zero-ok)
-                   (lperm-op-commutation-info op (getf n :lane-bits) (getf n :commutes))
-                 (let ((out (make-array nbytes)))
-                   (cond
-                     ((eq mode :none)
-                      (let* ((whole (mapcar (lambda (av) (coerce av 'list)) arg-vecs))
-                             (op-id (lperm-sym-intern tab (list :op op whole))))
-                        (dotimes (i nbytes)
-                          (setf (svref out i) (lperm-sym-intern tab (list :byte op-id i))))))
-                     ((= min-w 8)
-                      (dotimes (i nbytes)
-                        (let ((elems (mapcar (lambda (av) (svref av i)) arg-vecs)))
-                          (setf (svref out i)
-                                (if (and zero-ok (every (lambda (x) (eq x :zero)) elems))
-                                    :zero
-                                    (lperm-sym-intern tab (cons op elems)))))))
-                     (t
-                      (let* ((chunk-bytes (floor min-w 8))
-                             (nchunks (floor nbytes chunk-bytes)))
-                        (dotimes (c nchunks)
-                          (let* ((base (* c chunk-bytes))
-                                 (chunks (mapcar (lambda (av)
-                                                   (loop for k below chunk-bytes
-                                                         collect (svref av (+ base k))))
-                                                 arg-vecs))
-                                 (all-z (and zero-ok
-                                             (every (lambda (ch)
-                                                      (every (lambda (x) (eq x :zero)) ch))
-                                                    chunks)))
-                                 (cid (unless all-z
-                                        (lperm-sym-intern tab (list :chunk op min-w chunks)))))
-                            (dotimes (k chunk-bytes)
-                              (setf (svref out (+ base k))
-                                    (if all-z
-                                        :zero
-                                        (lperm-sym-intern tab (list :cbyte cid k))))))))))
-                   (setf (gethash id env) out))))))))))
+              (let ((arg-vecs (mapcar (lambda (a) (gethash a env)) (getf n :args))))
+                (multiple-value-bind (mode min-w zero-ok)
+                    (lperm-op-commutation-info op (getf n :lane-bits) (getf n :commutes))
+                  (let ((out (make-array nbytes)))
+                    (cond
+                      ((eq mode :none)
+                       (let* ((whole (mapcar (lambda (av) (coerce av 'list)) arg-vecs))
+                              (op-id (lperm-sym-intern tab (list :op op whole))))
+                         (dotimes (i nbytes)
+                           (setf (svref out i) (lperm-sym-intern tab (list :byte op-id i))))))
+                      ((= min-w 8)
+                       (dotimes (i nbytes)
+                         (let ((elems (mapcar (lambda (av) (svref av i)) arg-vecs)))
+                           (setf (svref out i)
+                                 (if (and zero-ok (every (lambda (x) (eq x :zero)) elems))
+                                     :zero
+                                     (lperm-sym-intern tab (cons op elems)))))))
+                      (t
+                       (let* ((chunk-bytes (floor min-w 8))
+                              (nchunks (floor nbytes chunk-bytes)))
+                         (dotimes (c nchunks)
+                           (let* ((base (* c chunk-bytes))
+                                  (chunks (mapcar (lambda (av)
+                                                    (loop for k below chunk-bytes
+                                                          collect (svref av (+ base k))))
+                                                  arg-vecs))
+                                  (all-z (and zero-ok
+                                              (every (lambda (ch)
+                                                       (every (lambda (x) (eq x :zero)) ch))
+                                                     chunks)))
+                                  (cid (unless all-z
+                                         (lperm-sym-intern tab (list :chunk op min-w chunks)))))
+                             (dotimes (k chunk-bytes)
+                               (setf (svref out (+ base k))
+                                     (if all-z
+                                         :zero
+                                         (lperm-sym-intern tab (list :cbyte cid k))))))))))
+                    (setf (gethash id env) out))))))))))
 
   (defun lperm-pipeline-verify (orig-nodes opt-nodes)
     "Verify that OPT-NODES computes the exact same symbolic byte expressions at every :output as ORIG-NODES."

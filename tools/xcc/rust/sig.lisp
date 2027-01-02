@@ -467,9 +467,10 @@
     (when (and (> len 1) (= (aref *src* at) 48))
       (let ((c (aref *src* (+ at 1))))
         (declare (type (unsigned-byte 32) c))
-        (cond ((= c 98) (setq base 2 i 2))
-              ((= c 111) (setq base 8 i 2))
-              ((= c 120) (setq base 16 i 2)))))
+        (case c
+          (98 (setq base 2 i 2))
+          (111 (setq base 8 i 2))
+          (120 (setq base 16 i 2)))))
     (loop while (< i len)
           do (let ((c (aref *src* (+ at i))))
                (declare (type (unsigned-byte 32) c))

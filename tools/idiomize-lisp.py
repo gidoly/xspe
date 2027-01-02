@@ -588,7 +588,22 @@ class IdiomRewriter:
             return self.src[node.start:node.end]
 
         head = node.children[0].sym()
-        if head in ("quote", "declare", "defpackage", "in-package"):
+        if head in (
+            "quote",
+            "declare",
+            "defpackage",
+            "in-package",
+            # Declarative data-body def* forms whose bodies are stored/analyzed symbolically
+            "deflane",
+            "defvec",
+            "definsn",
+            "defsemantics",
+            "deffp",
+            "defop",
+            "defrule",
+            "deftile",
+            "defpat",
+        ):
             if head == "quote":
                 for ch in node.children[1:]:
                     self._count_skipped_in_quote(ch, "skipped_quote")

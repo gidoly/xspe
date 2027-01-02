@@ -278,9 +278,10 @@
                (let ((lhs (parse-unary)))
                  (loop while (or (eql (peek) #\*) (eql (peek) #\/) (eql (peek) #\%))
                        do (let ((op (next)) (rhs (parse-unary)))
-                            (setq lhs (cond ((eql op #\*) (* lhs rhs))
-                                            ((eql op #\/) (truncate lhs rhs))
-                                            (t (rem lhs rhs))))))
+                            (setq lhs (case op
+                                        (#\* (* lhs rhs))
+                                        (#\/ (truncate lhs rhs))
+                                        (t (rem lhs rhs))))))
                  lhs))
              (parse-unary ()
                (cond ((eql (peek) #\-) (next) (- (parse-unary)))
@@ -351,13 +352,16 @@
   (let ((out nil) (depth 1))
     (loop while p
           do (let ((tk (pop p)))
-               (cond ((eql tk #\{) (incf depth) (push tk out))
-                     ((eql tk #\})
-                      (decf depth)
-                      (if (= depth 0)
-                          (return (values (nreverse out) p))
-                          (push tk out)))
-                     (t (push tk out))))
+               (case tk
+                 (#\{
+                   (incf depth)
+                   (push tk out))
+                 (#\}
+                   (decf depth)
+                   (if (= depth 0)
+                       (return (values (nreverse out) p))
+                       (push tk out)))
+                 (t (push tk out))))
           finally (die "h8300: unclosed '{'"))))
 
 (defun h8-split-top-commas (tokens)

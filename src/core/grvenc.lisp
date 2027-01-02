@@ -151,9 +151,10 @@
 
   (defun grv-enc-slice-expr (x wide to bits from)
     "Build a u32 expression placing BITS bits of X starting at FROM into bit position TO (0..31)."
-    (let ((extracted (if wide
-                         `(wrap 32 (ldb (byte ,bits ,from) ,x))
-                         (if (and (= from 0) (= bits 32)) x `(ldb (byte ,bits ,from) ,x)))))
+    (let ((extracted (cond
+                       (wide `(wrap 32 (ldb (byte ,bits ,from) ,x)))
+                       ((and (= from 0) (= bits 32)) x)
+                       (t `(ldb (byte ,bits ,from) ,x)))))
       (if (= to 0) extracted `(wrap 32 (ash ,extracted ,to))))))
 
 ;;; ---- static-subset multi-word (u32 array) field writers & reader -----------
@@ -239,11 +240,10 @@
            (terms (loop for (i to bits from) in parts
                         for raw = `(ldb (byte ,bits ,to) (aref ,words ,i))
                         for slice = (if wide `(wrap 64 ,raw) raw)
-                        collect (if (= from 0)
-                                    slice
-                                    (if wide
-                                        `(wrap 64 (ash ,slice ,from))
-                                        `(wrap 32 (ash ,slice ,from)))))))
+                        collect (cond
+                                  ((= from 0) slice)
+                                  (wide `(wrap 64 (ash ,slice ,from)))
+                                  (t `(wrap 32 (ash ,slice ,from)))))))
       `(the ,(if wide 'u64 'u32) ,(if (= (length terms) 1) (first terms) `(logior ,@terms))))))
 
 ;;; ---- static-subset single-word (u64) builder & reader ----------------------

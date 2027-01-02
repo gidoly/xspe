@@ -168,9 +168,10 @@
 
 (defun ez80-idx-reg8 (idx-name r)
   "Register R under DD/FD prefix IDX-NAME (ix or iy): h->ixh/iyh, l->ixl/iyl."
-  (cond ((= r 4) (format nil "(~Ah)" idx-name))
-        ((= r 5) (format nil "(~Al)" idx-name))
-        (t (ez80-r-operand r))))
+  (case r
+    (4 (format nil "(~Ah)" idx-name))
+    (5 (format nil "(~Al)" idx-name))
+    (t (ez80-r-operand r))))
 
 (defun ez80-parse-simple-operand (s)
   "Convert a literal z80-dis.c operand string S into an ez80 operand form."

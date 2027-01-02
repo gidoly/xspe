@@ -550,13 +550,14 @@
 
 (defun esg-pt-shift (x mode clamp)
   (declare (type u32 x mode clamp))
-  (if (or (= mode 1) (= mode 2))
+  (case mode
+    ((1 2)
       (let* ((i (grv "f2u" x))
              (num (if (= mode 2) (grv "add" i (esg-u 1)) i))
              (bit (grv "and" (grv "shr" num (esg-u 1)) (esg-u 1))))
         (declare (type u32 i num bit))
-        (grv "fmul" (esg-u (if (= clamp 3) #x3F800000 #x3F000000)) (grv "u2f" bit)))
-      (esg-f0)))
+        (grv "fmul" (esg-u (if (= clamp 3) #x3F800000 #x3F000000)) (grv "u2f" bit))))
+    (t (esg-f0))))
 
 (defun esg-pt-clamp (x mode)
   (declare (type u32 x mode))
@@ -806,12 +807,15 @@
              (ac (esg-alpha-operand (gfx-ref g env-stage s alpha-source2) (gfx-ref g env-stage s alpha-operand2)))
              (cop (gfx-ref g env-stage s color-op)) (aop (gfx-ref g env-stage s alpha-op))
              (cs (gfx-ref g env-stage s color-scale)) (as (gfx-ref g env-stage s alpha-scale))
-             (d (if (or (= cop 6) (= cop 7)) (esg-dot3-op *esg-ca* *esg-cb*) zero)))
+             (d (case cop
+                  ((6 7) (esg-dot3-op *esg-ca* *esg-cb*))
+                  (t zero))))
         (declare (type u32 aa ab ac cop aop cs as d))
         (dotimes (i 3)
           (setf (aref *esg-res* i)
-                (esg-scale1 (if (or (= cop 6) (= cop 7)) d
-                                (esg-combine1 cop (aref *esg-ca* i) (aref *esg-cb* i) (aref *esg-cc* i)))
+                (esg-scale1 (case cop
+                              ((6 7) d)
+                              (t (esg-combine1 cop (aref *esg-ca* i) (aref *esg-cb* i) (aref *esg-cc* i))))
                             cs)))
         (setf (aref *esg-res* 3) (esg-scale1 (if (= cop 7) d (esg-combine1 aop aa ab ac)) as))
         (dotimes (i 4) (setf (aref *esg-buffer* i) (aref *esg-next* i)))

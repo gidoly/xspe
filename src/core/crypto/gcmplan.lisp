@@ -18,7 +18,10 @@
     (let* ((aes-ops (* rounds bpv))
            (clmul-ops (if karatsuba-p 3 4))
            (per-lane-uops (+ (* (if (>= bpv 4) 2 1) (+ rounds clmul-ops 5)) 2))
-           (fixed-uops (+ (if (>= bpv 4) 26 (if (= bpv 2) 18 12)) 4)))
+           (fixed-uops (+ (cond
+                            ((>= bpv 4) 26)
+                            ((= bpv 2) 18)
+                            (t 12)) 4)))
       (declare (ignore aes-ops))
       (list :uops (+ (* k per-lane-uops) fixed-uops)
             :int-defs 4

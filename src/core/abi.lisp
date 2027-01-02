@@ -517,7 +517,10 @@
            (ptr (or (getf cm :ptr) (if wb (max 1 (ceiling wb cb)) 0))))
       (when (and wb (> ptr 0))
         (list :short (or (getf cm :short) (if (<= cb 8) 2 1))
-              :int (or (getf cm :int) (if (and (<= wb 16) (<= cb 8)) 2 (if (<= cb 8) 4 1)))
+              :int (or (getf cm :int) (cond
+                                        ((and (<= wb 16) (<= cb 8)) 2)
+                                        ((<= cb 8) 4)
+                                        (t 1)))
               :long (or (getf cm :long) (max ptr (if (<= cb 8) 4 1)))
               :llong (or (getf cm :llong) (if (<= cb 8) 8 (max 1 (ceiling 64 cb))))
               :ptr ptr

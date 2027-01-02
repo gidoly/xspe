@@ -134,12 +134,14 @@
   "V against PAT, all of it, each #\\% of PAT a decimal number: the numbers, or NIL"
   (let ((p 0) (out nil))
     (loop for c across pat
-          do (if (char= c #\%)
+          do (cond
+               ((char= c #\%)
                  (multiple-value-bind (x e) (mx-strtoul v p 10)
                    (when (= e p) (return-from mx-match nil))
                    (push x out)
-                   (setq p e))
-                 (if (eql (mx-ch v p) c) (incf p) (return-from mx-match nil))))
+                   (setq p e)))
+               ((eql (mx-ch v p) c) (incf p))
+               (t (return-from mx-match nil))))
     (and (= p (length v)) (nreverse out))))
 
 (defun mx-parse-mw (v)

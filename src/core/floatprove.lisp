@@ -98,11 +98,13 @@
   (defun fp-bva-sub (a b need) (fp-bva-add a (fp-bv-not b) 1 need))
 
   (defun fp-bv-mux (sel a b need)
-    (cond ((eql sel 1) a)
-          ((eql sel 0) b)
-          (t (let* ((len (max (length a) (length b)))
-                    (n (if need (max 1 (min need len)) len)))
-               (fp-bv-make n (lambda (i) (fp-mux sel (fp-bv-bit a i) (fp-bv-bit b i))))))))
+    (case sel
+      (1 a)
+      (0 b)
+      (t
+        (let* ((len (max (length a) (length b)))
+               (n (if need (max 1 (min need len)) len)))
+          (fp-bv-make n (lambda (i) (fp-mux sel (fp-bv-bit a i) (fp-bv-bit b i))))))))
 
   (defun fp-bv-zerop (v)
     (let ((r 1))
@@ -989,9 +991,15 @@
                             (b-hi (if (>= hi-idx (1+ p)) (svref rad (- hi-idx (1+ p))) 0))
                             (b-lo (if (>= lo-idx (1+ p)) (svref rad (- lo-idx (1+ p))) 0))
                             (rw (+ (length rem) 2))
-                            (r4 (fp-bv-make rw (lambda (i) (cond ((= i 0) b-lo) ((= i 1) b-hi) (t (fp-bv-bit rem (- i 2)))))))
+                            (r4 (fp-bv-make rw (lambda (i) (case i
+                                                             (0 b-lo)
+                                                             (1 b-hi)
+                                                             (t (fp-bv-bit rem (- i 2)))))))
                             (tw (+ (length root) 2))
-                            (trial (fp-bv-make tw (lambda (i) (cond ((= i 0) 1) ((= i 1) 0) (t (fp-bv-bit root (- i 2)))))))
+                            (trial (fp-bv-make tw (lambda (i) (case i
+                                                                (0 1)
+                                                                (1 0)
+                                                                (t (fp-bv-bit root (- i 2)))))))
                             (ge (fp-not (fp-bv-lt r4 trial)))
                             (sub (fp-bva-sub r4 trial nil)))
                        (setq rem (fp-bv-trim (fp-bv-mux ge sub r4 nil))

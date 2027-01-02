@@ -21,14 +21,25 @@
   ;;; ---- prototypes, from the declarations ---------------------------------------------------------------------
 
   (defun ph-type (type)
-    (cond ((eq type :double) "double") ((eq type :float) "float") ((eq type :ldouble) "long double")
-          ((eq type :int) "int") ((eq type :uint) "unsigned int") ((eq type :long) "long")
-          ((eq type :llong) "long long") ((eq type :dplace) "double *") ((eq type :splace) "float *")
-          ((eq type :ldplace) "long double *")
-          ((eq type :iplace) "int *") ((eq type :str) "const char *") ((eq type :obj) "void *")
-          ((eq type :uchar) "unsigned char") ((eq type :ushort) "unsigned short")
-          ((eq type :ulong) "unsigned long") ((eq type :ullong) "unsigned long long")
-          (t (error "ppmath: no C type of ~S" type))))
+    (case type
+      (:double "double")
+      (:float "float")
+      (:ldouble "long double")
+      (:int "int")
+      (:uint "unsigned int")
+      (:long "long")
+      (:llong "long long")
+      (:dplace "double *")
+      (:splace "float *")
+      (:ldplace "long double *")
+      (:iplace "int *")
+      (:str "const char *")
+      (:obj "void *")
+      (:uchar "unsigned char")
+      (:ushort "unsigned short")
+      (:ulong "unsigned long")
+      (:ullong "unsigned long long")
+      (t (error "ppmath: no C type of ~S" type))))
 
   (defun ph-const-p (name)
     "true for a function that only reads through its pointers, but for the first of canonicalize"

@@ -43,9 +43,10 @@
 (defun mme2-lit (s p lit)
   "the index after the literal LIT at P (each space of LIT any run of white space, as sscanf's), or NIL"
   (loop for c across lit
-        do (if (char= c #\Space)
-               (loop while (mme2-ws-p (and (< p (length s)) (char s p))) do (incf p))
-               (if (and (< p (length s)) (char= (char s p) c)) (incf p) (return-from mme2-lit nil))))
+        do (cond
+             ((char= c #\Space) (loop while (mme2-ws-p (and (< p (length s)) (char s p))) do (incf p)))
+             ((and (< p (length s)) (char= (char s p) c)) (incf p))
+             (t (return-from mme2-lit nil))))
   p)
 
 (defun mme2-field-name (expr)

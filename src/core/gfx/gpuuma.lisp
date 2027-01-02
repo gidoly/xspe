@@ -197,11 +197,10 @@
 (defun gpuuma-mul-sat (a b)
   "Saturating unsigned 64-bit multiplication."
   (declare (type u64 a b))
-  (if (or (= a 0) (= b 0))
-      0
-      (if (> a (truncate #xFFFFFFFFFFFFFFFF b))
-          #xFFFFFFFFFFFFFFFF
-          (* a b))))
+  (cond
+    ((or (= a 0) (= b 0)) 0)
+    ((> a (truncate #xFFFFFFFFFFFFFFFF b)) #xFFFFFFFFFFFFFFFF)
+    (t (* a b))))
 
 (defun gpuuma-spans-overlap-p (a-lo a-sz b-lo b-sz)
   (declare (type u64 a-lo a-sz b-lo b-sz))

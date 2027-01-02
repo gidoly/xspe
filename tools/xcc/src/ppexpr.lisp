@@ -159,9 +159,9 @@
           (let ((q (cx-charval tok)) (c (tb tok 0)))
             (declare (type (unsigned-byte 64) q) (type (unsigned-byte 32) c))
             ;; a plain char constant has type int, and char is signed here: '\xff' is -1
-            (if (or (= c 76) (= c 117) (= c 85))
-                (cvs (u64 (s64 (ldb (byte 64 0) (if (>= q #x80000000) (- q #x100000000) q)))))
-                (cvs (u64 (let ((b (logand q 255))) (if (>= b 128) (- b 256) b)))))))
+            (case c
+              ((76 117 85) (cvs (u64 (s64 (ldb (byte 64 0) (if (>= q #x80000000) (- q #x100000000) q))))))
+              (t (cvs (u64 (let ((b (logand q 255))) (if (>= b 128) (- b 256) b))))))))
          ((= (tk kind tok) +ck-id+) (cvs (if (tok-is tok "true") 1 0)))
          (t (when (= (cx skip) 0) (setf (cx err) 1)) (cvs 0)))))))
 
@@ -218,7 +218,10 @@
                         (declare (type (signed-byte 64) sa sb))
                         (case op (6 (= sa sb)) (7 (= sa sb)) (8 (<= sa sb)) (9 (>= sa sb)) (10 (< sa sb))
                               (t (> sa sb)))))))
-         (cvs (if (= op +op-ne+) (if cmp 0 1) (if cmp 1 0)))))
+         (cvs (cond
+                ((= op +op-ne+) (if cmp 0 1))
+                (cmp 1)
+                (t 0)))))
       ((= op +op-shl+)
        (setf (cx u) au)
        (ldb (byte 64 0) (ash a (logand b 63))))

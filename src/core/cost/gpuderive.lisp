@@ -217,12 +217,16 @@
                           (t
                            (let ((tag (gpu-op-tag nm prof)))
                              (when tag
-                               (cond
-                                 ((eq tag :fmul) (incf fmul-count) (note :fmul))
-                                 ((eq tag :fminmax) (incf fminmax-count) (note :fminmax))
-                                 ((eq tag :iadd)
-                                  (unless (every #'gpu-const-expr-p (cdr x))
-                                    (note :iadd)))
+                               (case tag
+                                 (:fmul
+                                   (incf fmul-count)
+                                   (note :fmul))
+                                 (:fminmax
+                                   (incf fminmax-count)
+                                   (note :fminmax))
+                                 (:iadd
+                                   (unless (every #'gpu-const-expr-p (cdr x))
+                                     (note :iadd)))
                                  (t (note tag))))
                              (dolist (a (cdr x)) (walk a)))))))))))
         (walk form))

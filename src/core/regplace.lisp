@@ -2279,10 +2279,11 @@
   "Static execution weight multiplier for loop nesting DEPTH and self/backward-branch BACK-EDGE (0 or 1):
    1 for straight-line, 8 for a single back-edge self-loop, 10^DEPTH (capped at +RP-WT-MAX-SCALE+)."
   (declare (type u8 depth back-edge))
-  (cond ((= depth 0) (if (/= back-edge 0) 8 1))
-        ((= depth 1) 10)
-        ((= depth 2) 100)
-        (t +rp-wt-max-scale+)))
+  (case depth
+    (0 (if (/= back-edge 0) 8 1))
+    (1 10)
+    (2 100)
+    (t +rp-wt-max-scale+)))
 
 (defun rp-wt-add-sat (cur delta)
   "Saturating u16 addition capped at +RP-WT-MAX-COUNT+ so weighted cost sums never overflow u32."

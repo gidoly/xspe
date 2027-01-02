@@ -291,11 +291,13 @@
 
 (defun frv-lisp-sym (name)
   (let ((s (string-downcase (substitute #\- #\_ name))))
-    (if (string= s "not") "frv-not"
-        (if (string= s "and") "frv-and"
-            (if (string= s "or") "frv-or"
-                (if (string= s "call") "frv-call"
-                    (if (string= s "break") "frv-break" s)))))))
+    (cond
+      ((string= s "not") "frv-not")
+      ((string= s "and") "frv-and")
+      ((string= s "or") "frv-or")
+      ((string= s "call") "frv-call")
+      ((string= s "break") "frv-break")
+      (t s))))
 
 (defun frv-generate ()
   (let* ((dir (need-setting "dir"))

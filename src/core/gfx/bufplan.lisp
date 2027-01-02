@@ -773,9 +773,10 @@
                   (when (and (< nq k) (< (- nq nx) depth))
                     (push (cons (list (1+ nq) nx nw page
                                       (append pending
-                                              (list (if (eq mode :read)
-                                                        nw
-                                                        (if older (and (eq page :gpu) (list :a)) (list :a :b))))))
+                                              (list (cond
+                                                      ((eq mode :read) nw)
+                                                      (older (and (eq page :gpu) (list :a)))
+                                                      (t (list :a :b))))))
                                 (cons :q path))
                           succ))
                   ;; X
@@ -837,7 +838,10 @@
      and the destination (an imported end: the import's)"
     (let ((ends (bufplan-copy-ends host copy facts option)))
       (mapcar (lambda (tm)
-                (cons (mapcar (lambda (k) (cond ((eq k :src) (first ends)) ((eq k :dst) (second ends)) (t k)))
+                (cons (mapcar (lambda (k) (case k
+                                            (:src (first ends))
+                                            (:dst (second ends))
+                                            (t k)))
                               (first tm))
                       (cdr tm)))
               (getf (cdr option) :terms))))

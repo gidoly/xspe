@@ -966,9 +966,10 @@
             (setq components (append components (list (parse-component)))))
           (expect ")")))
       (when (accept "extends")
-        (cond ((eq kind :interface) (setq implements (parse-type-list)))
-              ((eq kind :class) (setq extends (parse-type)))
-              (t (die line "`extends` here"))))
+        (case kind
+          (:interface (setq implements (parse-type-list)))
+          (:class (setq extends (parse-type)))
+          (t (die line "`extends` here"))))
       (when (accept "implements")
         (setq implements (parse-type-list)))
       (when (word-at-p *pos* "permits")

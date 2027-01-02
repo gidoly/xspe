@@ -29,7 +29,10 @@
 
 (defun add-mode-name (mode)
   (declare (type u32 mode))
-  (cond ((= mode 0) (line-more "hle")) ((= mode 1) (line-more "mle")) (t (line-more "lle")))
+  (case mode
+    (0 (line-more "hle"))
+    (1 (line-more "mle"))
+    (t (line-more "lle")))
   nil)
 
 (defconstant any-mode 3)

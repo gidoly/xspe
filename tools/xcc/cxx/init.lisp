@@ -139,11 +139,10 @@
   (cond
     ((/= *bad* 0) 0)
     ((/= (nk item) +n-expand+)
-     (if (/= elt-ty 0)
-         (tmp-push (init-element elt-ty item))
-         (if (= (nk item) +n-braced+)
-             (tmp-push (x0 +x-initlist+ +t-dep+ +prvalue+ item))
-             (tmp-push (check-expr item))))
+     (cond
+       ((/= elt-ty 0) (tmp-push (init-element elt-ty item)))
+       ((= (nk item) +n-braced+) (tmp-push (x0 +x-initlist+ +t-dep+ +prvalue+ item)))
+       (t (tmp-push (check-expr item))))
      1)
     ((= *in-template* 1)
      (tmp-push (if (/= elt-ty 0) (dep-typed-x elt-ty) (dep-x)))

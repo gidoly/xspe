@@ -69,10 +69,11 @@
   (guest-prof-step toy pc
     (let ((w (toy-fetch pc)))
       (declare (type u32 w) (ignorable w))
-      (cond ((= kind 1) (setq *toy-r0* (toy-bus-read32 arg)))
-            ((= kind 2) (toy-bus-write32 arg *toy-r0*))
-            ((= kind 3) (setq *toy-r1* (toy-bus-read32 arg)))
-            ((= kind 4) (toy-bus-write32 arg *toy-r1*)))))
+      (case kind
+        (1 (setq *toy-r0* (toy-bus-read32 arg)))
+        (2 (toy-bus-write32 arg *toy-r0*))
+        (3 (setq *toy-r1* (toy-bus-read32 arg)))
+        (4 (toy-bus-write32 arg *toy-r1*)))))
   nil)
 
 (defun test-1-delay-and-fetch ()

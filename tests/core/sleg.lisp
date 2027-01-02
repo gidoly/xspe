@@ -320,7 +320,10 @@
           (sleg-extract eg expr
                         :cost-fn (lambda (op args ccs)
                                    (declare (ignore args))
-                                   (+ (cond ((eq op 'mul) 10) ((eq op 'add) 1) (t 1))
+                                   (+ (case op
+                                        (mul 10)
+                                        (add 1)
+                                        (t 1))
                                       (reduce #'+ ccs :initial-value 0))))
         (check "cost-prefers-add" (and (equal e-add '(add x x)) (= c-add 3)) (list e-add c-add)))
       ;; Cost model B: add costs 10, mul costs 1 -> prefers (mul x 2)
@@ -328,7 +331,10 @@
           (sleg-extract eg expr
                         :cost-fn (lambda (op args ccs)
                                    (declare (ignore args))
-                                   (+ (cond ((eq op 'add) 10) ((eq op 'mul) 1) (t 1))
+                                   (+ (case op
+                                        (add 10)
+                                        (mul 1)
+                                        (t 1))
                                       (reduce #'+ ccs :initial-value 0))))
         (check "cost-prefers-mul" (and (equal e-mul '(mul x 2)) (= c-mul 3)) (list e-mul c-mul))))
     (format t "extract-cost: ok~%")

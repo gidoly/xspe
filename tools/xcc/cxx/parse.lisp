@@ -320,9 +320,10 @@
       (progn
         (lex-unit-stream)
         (xcc::pp-stream-finish)
-        (if (or (/= (xcc::pp xcc::err) 0) (/= (xcc::tx xcc::full) 0))
-            0
-            (if (> *ntk* 0) *ntk* 1)))))
+        (cond
+          ((or (/= (xcc::pp xcc::err) 0) (/= (xcc::tx xcc::full) 0)) 0)
+          ((> *ntk* 0) *ntk*)
+          (t 1)))))
 
 ;;; ---- what the programs share -----------------------------------------------------------------------
 

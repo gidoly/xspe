@@ -935,22 +935,22 @@
            (ke (if width (dioph-sext width k) k))
            (fallback-ir (ucas-mul-wrap-if `(* ,k ,var) width)))
       ;; Trivial cases: 0, 1, -1, +/- 2^s
-      (cond
-        ((= ke 0)
-         (return-from ucas-synth-const-mul
-           (list :reduced-p t :ir 0 :ops 0 :cost 0.0d0 :mul-cost mul-cost
-                 :saved mul-cost :method :const-zero :verified t)))
-        ((= ke 1)
-         (return-from ucas-synth-const-mul
-           (list :reduced-p t :ir (ucas-mul-wrap-if var width) :ops 0 :cost 0.0d0 :mul-cost mul-cost
-                 :saved mul-cost :method :identity :verified t)))
-        ((= ke -1)
-         (let ((c (getf prof :sub-cost)))
-           (return-from ucas-synth-const-mul
-             (list :reduced-p (< (+ c +ucas-eps+) mul-cost)
-                   :ir (if (< (+ c +ucas-eps+) mul-cost) (ucas-mul-wrap-if `(- ,var) width) fallback-ir)
-                   :ops 1 :cost (min c mul-cost) :mul-cost mul-cost
-                   :saved (max 0.0d0 (- mul-cost c)) :method :negate :verified t)))))
+      (case ke
+        (0
+          (return-from ucas-synth-const-mul
+            (list :reduced-p t :ir 0 :ops 0 :cost 0.0d0 :mul-cost mul-cost
+                  :saved mul-cost :method :const-zero :verified t)))
+        (1
+          (return-from ucas-synth-const-mul
+            (list :reduced-p t :ir (ucas-mul-wrap-if var width) :ops 0 :cost 0.0d0 :mul-cost mul-cost
+                  :saved mul-cost :method :identity :verified t)))
+        (-1
+          (let ((c (getf prof :sub-cost)))
+            (return-from ucas-synth-const-mul
+              (list :reduced-p (< (+ c +ucas-eps+) mul-cost)
+                    :ir (if (< (+ c +ucas-eps+) mul-cost) (ucas-mul-wrap-if `(- ,var) width) fallback-ir)
+                    :ops 1 :cost (min c mul-cost) :mul-cost mul-cost
+                    :saved (max 0.0d0 (- mul-cost c)) :method :negate :verified t)))))
       (let* ((neg-p (< ke 0))
              (ak (abs ke))
              (tz 0))

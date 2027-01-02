@@ -57,13 +57,14 @@
     (intern (format nil fmt (symbol-name name)) (symbol-package name)))
 
   (defun gp-class-id-form (cls)
-    (cond ((eq cls :work) '+gp-work+)
-          ((eq cls :ram-loop) '+gp-ram-loop+)
-          ((eq cls :dev-poll) '+gp-dev-poll+)
-          ((eq cls :timer-dev) '+gp-timer-dev+)
-          ((eq cls :timer-poll) '+gp-timer-poll+)
-          ((eq cls :halted) '+gp-halted+)
-          (t cls)))
+    (case cls
+      (:work '+gp-work+)
+      (:ram-loop '+gp-ram-loop+)
+      (:dev-poll '+gp-dev-poll+)
+      (:timer-dev '+gp-timer-dev+)
+      (:timer-poll '+gp-timer-poll+)
+      (:halted '+gp-halted+)
+      (t cls)))
 
   (defun gp-body-form (body)
     (cond ((null body) '(progn))

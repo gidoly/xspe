@@ -242,9 +242,10 @@
            t
            (let ((through (place-through (kid n 0) (logand (aref *na* (kid n 0)) 255))))
              (declare (type (unsigned-byte 32) through))
-             (cond ((= through 0) nil)
-                   ((= through 1) (not (behind-shared (kid n 0))))
-                   (t (place-mut (kid n 0)))))))
+             (case through
+               (0 nil)
+               (1 (not (behind-shared (kid n 0))))
+               (t (place-mut (kid n 0)))))))
       (t t))))
 
 (defun late-local (node)
@@ -859,7 +860,10 @@
           +ty-error+
           (let ((m *pm-def*) (derefs *pm-deref*) (autoref *pm-ref*) (self *pm-self*) (owners *pm-owner-list*))
             (declare (type (unsigned-byte 32) m derefs autoref self owners))
-            (adjust recv (logior derefs (cond ((= autoref 1) +ad-ref+) ((= autoref 2) +ad-refmut+) (t 0))))
+            (adjust recv (logior derefs (case autoref
+                                          (1 +ad-ref+)
+                                          (2 +ad-refmut+)
+                                          (t 0))))
             ;; a &mut receiver reached through & is not borrowed as &mut again
             (when (and (= autoref 0) (> derefs 0) (= (place-through recv derefs) 0))
               (let ((first (targ (aref *df-type* m) 0)))
@@ -869,9 +873,10 @@
             (when (= autoref 2)
               (let ((through (place-through recv derefs)))
                 (declare (type (unsigned-byte 32) through))
-                (unless (cond ((= through 0) nil)
-                              ((= through 1) (not (behind-shared recv)))
-                              (t (place-mut recv)))
+                (unless (case through
+                          (0 nil)
+                          (1 (not (behind-shared recv)))
+                          (t (place-mut recv)))
                   (check-fail +r-borrow-mut+ recv))))
             (setf (aref *nr* n) m (aref *ns* n) self)
             (let ((own (explicit-list m n n)))
@@ -1248,9 +1253,10 @@ else <E's type as IntoIterator>::Item [RUSTREF iterator loops]"
   (let ((incl (flag-p n +fl-incl+)) (count (nn n)) (start 0) (end 0) (d 0) (w (if (= want 0) 0 (shallow want)))
         (idx 0))
     (declare (type (unsigned-byte 32) count start end d w idx))
-    (cond ((= count 2) (setq start (kid n 0) end (kid n 1)))
-          ((= count 1) (if (flag-p n +fl-noleft+) (setq end (kid n 0)) (setq start (kid n 0))))
-          (t nil))
+    (case count
+      (2 (setq start (kid n 0) end (kid n 1)))
+      (1 (if (flag-p n +fl-noleft+) (setq end (kid n 0)) (setq start (kid n 0))))
+      (t nil))
     (setq d (cond ((and (/= start 0) (/= end 0)) (if incl *l-range-incl* *l-range*))
                   ((/= start 0) *l-range-from*)
                   ((/= end 0) (if incl *l-range-to-incl* *l-range-to*))

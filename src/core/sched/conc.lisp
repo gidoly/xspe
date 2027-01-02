@@ -494,40 +494,40 @@
   (loop
     (let ((cmd *sched-probe-cmd*))
       (declare (type (unsigned-byte 8) cmd))
-      (cond
-        ((= cmd 1)
-         (when (/= *sched-probe-ready* 1)
-           (setq *sched-probe-ready* 1)
-           (host-sched-signal thread-max))
-         (loop while (and (= *sched-probe-cmd* 1) (= *sched-probe-turn* 0)) do
-           (host-sched-wait 0 0))
-         (when (and (= *sched-probe-cmd* 1) (= *sched-probe-turn* 1))
-           (setq *sched-probe-turn* 0)
-           (host-sched-signal thread-max)))
-        ((= cmd 2)
-         (if (build-has :sync-ntsync)
-             (progn
-               (when (/= *sched-probe-ready* 2)
-                 (setq *sched-probe-ready* 2)
-                 (host-sched-signal thread-max))
-               (let ((ev-w *sched-probe-ev-w*)
-                     (ev-m *sched-probe-ev-m*))
-                 (declare (type (signed-byte 32) ev-w ev-m))
-                 (loop while (and (= *sched-probe-cmd* 2) (= *sched-probe-turn* 0)) do
-                   (host-sched-unlock)
-                   (host-ntsync-wait 0 ev-w -1 -1 -1 1 #xFFFFFFFFFFFFFFFF)
-                   (host-sched-lock))
-                 (when (and (= *sched-probe-cmd* 2) (= *sched-probe-turn* 1))
-                   (setq *sched-probe-turn* 0)
-                   (host-ntsync-event-set ev-m))))
-             (progn
-               (setq *sched-probe-done* 1)
-               (host-sched-signal thread-max)
-               (return))))
+      (case cmd
+        (1
+          (when (/= *sched-probe-ready* 1)
+            (setq *sched-probe-ready* 1)
+            (host-sched-signal thread-max))
+          (loop while (and (= *sched-probe-cmd* 1) (= *sched-probe-turn* 0)) do
+            (host-sched-wait 0 0))
+          (when (and (= *sched-probe-cmd* 1) (= *sched-probe-turn* 1))
+            (setq *sched-probe-turn* 0)
+            (host-sched-signal thread-max)))
+        (2
+          (if (build-has :sync-ntsync)
+              (progn
+                (when (/= *sched-probe-ready* 2)
+                  (setq *sched-probe-ready* 2)
+                  (host-sched-signal thread-max))
+                (let ((ev-w *sched-probe-ev-w*)
+                      (ev-m *sched-probe-ev-m*))
+                  (declare (type (signed-byte 32) ev-w ev-m))
+                  (loop while (and (= *sched-probe-cmd* 2) (= *sched-probe-turn* 0)) do
+                    (host-sched-unlock)
+                    (host-ntsync-wait 0 ev-w -1 -1 -1 1 #xFFFFFFFFFFFFFFFF)
+                    (host-sched-lock))
+                  (when (and (= *sched-probe-cmd* 2) (= *sched-probe-turn* 1))
+                    (setq *sched-probe-turn* 0)
+                    (host-ntsync-event-set ev-m))))
+              (progn
+                (setq *sched-probe-done* 1)
+                (host-sched-signal thread-max)
+                (return))))
         (t
-         (setq *sched-probe-done* 1)
-         (host-sched-signal thread-max)
-         (return)))))
+          (setq *sched-probe-done* 1)
+          (host-sched-signal thread-max)
+          (return)))))
   (host-sched-unlock)
   nil)
 
@@ -975,26 +975,27 @@
    *sched-conc-ntsync-wait-ns* / *sched-conc-ntsync-p99-ns*, each weighted by KIND's latency
    weight and tail p99). Single-object waits (NOBJ <= 1) and fd-mux kinds always return 0."
   (declare (type (unsigned-byte 8) kind) (type (unsigned-byte 32) nobj) (ignorable kind nobj))
-  (if (not (build-has :sync-ntsync))
-      0
-      (if (or (<= nobj 1)
-              (= *sched-conc-ntsync-wait-ns* 0)
-              (>= (ccrt-handoff-ns *sched-conc-table*) 100000000)
-              (= (host-ntsync-avail) 0))
-          0
-          (let* ((lw (if (and (> kind 0) (< kind +sched-conc-kinds-max+)) (aref *sched-conc-kind-lw* kind) 1))
-                 (mux (if (and (> kind 0) (< kind +sched-conc-kinds-max+)) (aref *sched-conc-kind-mux* kind) 0)))
-            (declare (type (unsigned-byte 32) lw mux))
-            (if (/= mux 0)
-                0
-                (let* ((nt-w *sched-conc-ntsync-wait-ns*)
-                       (nt-p *sched-conc-ntsync-p99-ns*)
-                       (fx-w (ccrt-handoff-ns *sched-conc-table*))
-                       (fx-p (ccrt-handoff-p99-ns *sched-conc-table*))
-                       (c-nt (cc-rt-sat-add nt-w (cc-rt-sat-mul lw (cc-rt-sat-add (floor nt-w 2) (floor nt-p 8)))))
-                       (c-fx (cc-rt-sat-add fx-w (cc-rt-sat-mul lw (cc-rt-sat-add (floor fx-w 2) (floor fx-p 8))))))
-                  (declare (type (unsigned-byte 64) nt-w nt-p fx-w fx-p c-nt c-fx))
-                  (if (< c-nt c-fx) 1 0)))))))
+  (cond
+    ((not (build-has :sync-ntsync)) 0)
+    ((or (<= nobj 1)
+         (= *sched-conc-ntsync-wait-ns* 0)
+         (>= (ccrt-handoff-ns *sched-conc-table*) 100000000)
+         (= (host-ntsync-avail) 0))
+      0)
+    (t
+      (let* ((lw (if (and (> kind 0) (< kind +sched-conc-kinds-max+)) (aref *sched-conc-kind-lw* kind) 1))
+             (mux (if (and (> kind 0) (< kind +sched-conc-kinds-max+)) (aref *sched-conc-kind-mux* kind) 0)))
+        (declare (type (unsigned-byte 32) lw mux))
+        (if (/= mux 0)
+            0
+            (let* ((nt-w *sched-conc-ntsync-wait-ns*)
+                   (nt-p *sched-conc-ntsync-p99-ns*)
+                   (fx-w (ccrt-handoff-ns *sched-conc-table*))
+                   (fx-p (ccrt-handoff-p99-ns *sched-conc-table*))
+                   (c-nt (cc-rt-sat-add nt-w (cc-rt-sat-mul lw (cc-rt-sat-add (floor nt-w 2) (floor nt-p 8)))))
+                   (c-fx (cc-rt-sat-add fx-w (cc-rt-sat-mul lw (cc-rt-sat-add (floor fx-w 2) (floor fx-p 8))))))
+              (declare (type (unsigned-byte 64) nt-w nt-p fx-w fx-p c-nt c-fx))
+              (if (< c-nt c-fx) 1 0)))))))
 
 ;;; ---- Adaptive weak-CAS vs strong-futex lock-strategy control (machine lock held) ------------------------
 

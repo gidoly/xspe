@@ -275,7 +275,10 @@
 (defun opt-at (h ns i)
   "byte I of the argument H in the space NS: 0, or the byte that the space's spellings start with"
   (declare (type (unsigned-byte 32) h ns i))
-  (if (= ns 0) (st-at h i) (if (= i 0) ns (st-at h (- i 1)))))
+  (cond
+    ((= ns 0) (st-at h i))
+    ((= i 0) ns)
+    (t (st-at h (- i 1)))))
 
 (defun opt-order (k h ns len)
   "the order of record K's spelling and the first LEN bytes of H -> 0 before, 1 equal, 2 after"
@@ -305,14 +308,15 @@
                (loop while (and (< lo +nopts+) (= (opt-order lo h ns len) 1))
                      do (let ((f (aref *o-form* lo)) (arg #xFFFFFFFE))
                           (declare (type (unsigned-byte 32) f arg))
-                          (if (= len n)
+                          (cond
+                            ((= len n)
                               (cond ((or (= f +of-none+) (= f +of-maybe+)) (setq arg 0))
                                     ((= f +of-joined+) (when (= (op miss) 0) (setf (op miss) (+ lo 1))))
-                                    (t (setq arg #xFFFFFFFF)))
-                              (cond ((or (= f +of-both+) (= f +of-joined+) (= f +of-maybe+))
-                                     (setq arg (+ len (if (= ns 0) 1 0))))
-                                    ((and (= f +of-long+) (= (opt-at h ns len) 61))
-                                     (setq arg (+ len (if (= ns 0) 2 1))))))
+                                    (t (setq arg #xFFFFFFFF))))
+                            ((or (= f +of-both+) (= f +of-joined+) (= f +of-maybe+))
+                              (setq arg (+ len (if (= ns 0) 1 0))))
+                            ((and (= f +of-long+) (= (opt-at h ns len) 61))
+                              (setq arg (+ len (if (= ns 0) 2 1)))))
                           (when (/= arg #xFFFFFFFE)
                             (setf (op rec) lo (op arg) arg)
                             (return-from opt-find 1)))

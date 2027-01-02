@@ -103,7 +103,10 @@
     (let* ((add (< (ranges-dice 5) 3))
            (base (* 4096 (+ 16 (ranges-dice 440))))
            (size (* 4096 (+ 1 (ranges-dice (if (= (ranges-dice 10) 0) 100 9)))))
-           (told (cond ((= fault 1) (+ base 4096)) ((= fault 2) (+ base 65536)) (t base)))
+           (told (case fault
+                   (1 (+ base 4096))
+                   (2 (+ base 65536))
+                   (t base)))
            (end (- (+ told size) (if (= fault 3) 4096 0))))
       (declare (type boolean add) (type (unsigned-byte 64) base size told end))
       (cond (add (old-add base size)

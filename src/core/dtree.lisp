@@ -655,11 +655,10 @@
               (dy (if s2 (third e) (second e)))
               (want (if (eq (car e) 'logand) 1 0))
               (sub (dtree-pred-bound-form dy dst-flag fields (1+ depth))))
-         (if (equal sub '(dtree-pack-pwrite))
-             sub
-             (if (integerp st)
-                 (if (= (logand st 1) want) sub '(dtree-pack-pwrite))
-                 (dtree-if-node `(= (logand ,st 1) ,want) sub '(dtree-pack-pwrite))))))
+         (cond
+           ((equal sub '(dtree-pack-pwrite)) sub)
+           ((integerp st) (if (= (logand st 1) want) sub '(dtree-pack-pwrite)))
+           (t (dtree-if-node `(= (logand ,st 1) ,want) sub '(dtree-pack-pwrite))))))
       (t
        (let ((sc (and (dtree-nodes-within-p e 8192) (dtree-find-static-if e fields))))
          (if sc

@@ -206,7 +206,11 @@
                             (layers-fold `(logand ,a ,(1- n)))
                             ;; what can be below 0 goes round from as many times N
                             (let ((lo (first (layers-range a)))) (layers-fold `(mod ,(if (and (< lo 0) (integerp n)) (layers-fold `(+ ,a ,(* n (ceiling (- lo) n)))) a) ,n))))))
-                 (floor (let ((a (f (second x))) (n (f (third x)))) (if (integerp a) (values (floor a n)) (if (and (integerp n) (= (logcount n) 1)) `(ash ,a ,(- (1- (integer-length n)))) `(floor ,a ,n)))))
+                 (floor (let ((a (f (second x))) (n (f (third x)))) (cond
+                                                                      ((integerp a) (values (floor a n)))
+                                                                      ((and (integerp n) (= (logcount n) 1))
+                                                                        `(ash ,a ,(- (1- (integer-length n)))))
+                                                                      (t `(floor ,a ,n)))))
                  (logbitp (f `(= (logand (ash ,(third x) (- ,(second x))) 1) 1)))
                  (bit-field (f `(logand (ash ,(second x) ,(- (third x))) ,(1- (ash 1 (fourth x))))))
                  (sext (let ((top (ash 1 (1- (second x))))) (f `(- (logxor (logand ,(third x) ,(1- (* 2 top))) ,top) ,top))))
@@ -369,7 +373,10 @@
 
   (defun layers-inside (form size)
     "FORM in a cell of SIZE"
-    (if (< (second (layers-range form)) size) form (if (= (logcount size) 1) `(logand ,form ,(1- size)) `(mod ,form ,size))))
+    (cond
+      ((< (second (layers-range form)) size) form)
+      ((= (logcount size) 1) `(logand ,form ,(1- size)))
+      (t `(mod ,form ,size))))
 
   ;; ---- a layer, or a table of sprites
 
@@ -541,7 +548,10 @@
                 :outs (loop for ((own) nil bit w) in outs collect (list own bit w))
                 :words words :room (ash 1 (integer-length (1- (* high most words)))) :first (layers-sym "FIRST-SPAN")
                 :line (loop for ((form reg range) word bit w) in packed
-                            collect (list reg word bit w (if reg (layers-kept form range) (if (< w 32) `(logand ,form ,(1- (ash 1 w))) form)))))))))
+                            collect (list reg word bit w (cond
+                                                           (reg (layers-kept form range))
+                                                           ((< w 32) `(logand ,form ,(1- (ash 1 w))))
+                                                           (t form)))))))))
 
   (defun layers-beam-body (beam x y)
     "the :BEAM's instruction: the registers of the dot's span"

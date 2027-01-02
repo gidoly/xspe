@@ -234,13 +234,13 @@
         (let ((size (if (= radix 10) (+ exp10or2 count) (+ exp10or2 (* 4 count)))))
           (when (> size 1200) (die line "a floating-point literal is too large"))
           (when (< size -1200) (die line "a floating-point literal rounds to zero"))
-          (if (= radix 10)
+          (cond
+            ((= radix 10)
               (if (>= exp10or2 0)
                   (dotimes (i exp10or2) (setq num (bn-muladd num 10 0)))
-                  (dotimes (i (- exp10or2)) (setq den (bn-muladd den 10 0))))
-              (if (>= exp10or2 0)
-                  (setq num (bn-shl num exp10or2))
-                  (setq den (bn-shl den (- exp10or2)))))
+                  (dotimes (i (- exp10or2)) (setq den (bn-muladd den 10 0)))))
+            ((>= exp10or2 0) (setq num (bn-shl num exp10or2)))
+            (t (setq den (bn-shl den (- exp10or2)))))
           (if float-p
               (round-bits num den 24 -149 255 line)
               (round-bits num den 53 -1074 2047 line))))))

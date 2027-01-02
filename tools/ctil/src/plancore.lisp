@@ -504,16 +504,19 @@
          ;; a loop inside a worker runs there: no workers; nor on one thread
          (wrk-p (if (and (= +plnk-measured+ 1) (= (plnkg nest) 0) (> +plnk-threads+ 1)) 1 0))
          ;; the pool not measured: the fixed rule (btil's) where one thread's plan is the CPU's
-         (one-plan (if (= +plnk-measured+ 1)
-                       small-plan
-                       (cond ((= (plnkg leaf) 1) +plnk-lanes+) ((= (plnkg nest) 0) +plnk-workers+) (t +plnk-serial+))))
+         (one-plan (cond
+                     ((= +plnk-measured+ 1) small-plan)
+                     ((= (plnkg leaf) 1) +plnk-lanes+)
+                     ((= (plnkg nest) 0) +plnk-workers+)
+                     (t +plnk-serial+)))
          (ops (max 1 (plnk-total-ops)))
          (in-b (plnk-item-in))
          (out-b (plnk-item-out))
          (ctx-b (pp-rt-sat-add (min (the (unsigned-byte 64) (plnkg ctx)) #xFFFFFFFF) (plnkg gpu-fixed-bytes)))
-         (max-n (if (= (plnkg has-const) 1)
-                    (plnkg count)
-                    (if (>= (plnkg cbits) 32) #xFFFFFFFF (- (ash 1 (the (unsigned-byte 5) (plnkg cbits))) 1))))
+         (max-n (cond
+                  ((= (plnkg has-const) 1) (plnkg count))
+                  ((>= (plnkg cbits) 32) #xFFFFFFFF)
+                  (t (- (ash 1 (the (unsigned-byte 5) (plnkg cbits))) 1))))
          (gpu-slot #xFFFFFFFF))
     (declare (type (unsigned-byte 64) c small share start wper ops in-b out-b ctx-b max-n)
              (type u32 small-plan gpu-p wrk-p one-plan gpu-slot))
