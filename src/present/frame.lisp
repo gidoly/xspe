@@ -1126,11 +1126,12 @@
     (when (= vkfmt 0)
       (present-no-format p width height format)
       (return-from present-target-layers-swap (values 0 0)))
-    ;; a new image's layout moves in the frame's commands: not inside a rendering; materialize deferred clears first
-    (present-end-pass p)
-    ;; Reuse an existing non-attached slot at the same guest ADDRESS when dims/format changed
-    ;; (matching DX12 rtcache-pick-slot so transient RT pool reuse never leaks duplicate slots),
-    ;; unless KEEP-IMG protects that slot from being overwritten.
+    ;; Reuse an existing non-attached slot at the same guest ADDRESS
+    ;; when dims/format changed (matching DX12 rtcache-pick-slot so
+    ;; transient RT pool reuse never leaks duplicate slots), unless
+    ;; KEEP-IMG protects that slot or it is actively bound / pending
+    ;; clear in the current pass. Check before present-end-pass clears
+    ;; pr-pass-open, pr-pass-depth, and pr-pclear-valid.
     (when (< slot 0)
       (let ((at (present-target-at p address)))
         (declare (type u32 at))
@@ -1150,6 +1151,9 @@
               (setq busy 1))
             (when (= busy 0)
               (setq slot cand))))))
+    ;; A new image's layout moves in the frame's commands: not inside a
+    ;; rendering; materialize deferred clears first.
+    (present-end-pass p)
     ;; Refuse allocation if the table is full and storing would evict KEEP-IMG.
     (when (and (< slot 0) (/= keep-img 0)
                (>= (pr-target-count p) (present-targets))

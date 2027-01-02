@@ -1034,11 +1034,17 @@
                      (unless (and (/= img 0) (= copy-calls 1) (= last-off 1024) (= last-pitch 256))
                        (error "dx12_compute_win: (18a) exact hit failed (img=~D calls=~D off=~D pitch=~D)"
                               img copy-calls last-off last-pitch)))
-                   ;; 18b. Unaligned offset (not 512B) rejected
+                   ;; 18b. Non-512B offset bounces via 512B scratch
                    (gfx-win-wb-reset)
                    (gfx-win-wb-record #x710000 65536 256)
-                   (unless (= (present-dx12-tex-cwb-copy p #x710000 1 28 4 64 32 0 0 256 0 8192 2) 0)
-                     (error "dx12_compute_win: (18b) non-512B offset accepted"))
+                   (let ((img (present-dx12-tex-cwb-copy
+                               p #x710000 1 28 4 64 32 0 0 256
+                               0 8192 2)))
+                     (unless (and (/= img 0)
+                                  (= (logand last-off 511) 0)
+                                  (/= last-off 256))
+                       (error "dx12_compute_win (18b): ~D ~D"
+                              img last-off)))
                    ;; 18c. Unaligned row pitch (not 256B) rejected
                    (gfx-win-wb-reset)
                    (gfx-win-wb-record #x720000 65536 1024)

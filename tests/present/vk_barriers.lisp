@@ -193,11 +193,17 @@
            ;; 5c. A format with depth and stencil rejected (D24S8: the copy takes one plane, so D16 and D32F are taken)
            (unless (= (present-vk-tex-cwb-copy p #x400000 1 129 4 32 32 0 0 128 0 4096 3) 0)
              (error "present_vk_barriers: (5c) depth and stencil format accepted"))
-           ;; 5d. Unaligned SSBO offset rejected (VUID-VkBufferImageCopy-bufferOffset-00193)
+           ;; 5d. Unaligned SSBO offset bounces via aligned upload block
+           ;; (VUID-VkBufferImageCopy-bufferOffset-00193)
            (gfx-win-wb-reset)
            (gfx-win-wb-record #x500000 16384 (logior #x80000000 1026))
-           (unless (= (present-vk-tex-cwb-copy p #x500000 1 37 4 32 32 0 0 128 0 4096 4) 0)
-             (error "present_vk_barriers: (5d) unaligned offset accepted"))
+           (let ((img (present-vk-tex-cwb-copy
+                       p #x500000 1 37 4 32 32 0 0 128 0 4096 4)))
+             (unless (and (/= img 0)
+                          (= (logand last-off #x80000000) 0)
+                          (= (logand last-off 3) 0))
+               (error "present_vk_barriers: (5d) bad bounce (~D ~X)"
+                      img last-off)))
            ;; 5e. Overlapping dirty RT rejected
            (gfx-win-wb-reset)
            (gfx-win-wb-record #x600000 16384 (logior #x80000000 2048))

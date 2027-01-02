@@ -423,13 +423,18 @@
   (dx12-trace-log "host_dx12_create_root_signature_blob" device blob blob-bytes)
   1)
 
-(define-dx12-host host-dx12-create-graphics-pipeline-state "host_dx12_create_graphics_pipeline_state"
+(defvar *dx12-next-gfx-pso* #x400000)
+
+(define-dx12-host host-dx12-create-graphics-pipeline-state
+    "host_dx12_create_graphics_pipeline_state"
     ((device (unsigned-byte 64)) (p-desc (unsigned-byte 64)))
     (unsigned-byte 64)
-  (dx12-trace-log "host_dx12_create_graphics_pipeline_state" device p-desc)
+  (dx12-trace-log "host_dx12_create_graphics_pipeline_state"
+                  device p-desc)
   (or (dx12-reference-call "host_dx12_create_graphics_pipeline_state"
-                           #'dx12/create-graphics-pipeline-state p-desc 0 0)
-      1))
+                           #'dx12/create-graphics-pipeline-state
+                           p-desc 0 0)
+      (incf *dx12-next-gfx-pso*)))
 
 (defvar *dx12-next-cs-pso* #x500000)
 
