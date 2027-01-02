@@ -20,7 +20,7 @@
   (export '(+grvspu-q-exec+ +grvspu-q-cover+ +grvspu-q-kill+ +grvspu-q-ids+
             +grvspu-q-param+ +grvspu-q-bind+ +grvspu-q-in+ +grvspu-q-out+
             +grvspu-frame-quads+ +grvspu-frame-bytes+
-            grvspu-native-kind-p grvspu-compile grvspu-run-interp
+            grvspu-native-kind-p grvspu-kind-cost grvspu-compile grvspu-run-interp
             grvspu-dma-strip-plan grvspu-dma-trampoline grvspu-dma-job-words
             grvspu-verify-words grvspu-verify-roundtrip-op)
           :rec)
@@ -40,34 +40,45 @@
 
   ;;; ---- Derived native-kind capability probe (zero hardcoded opcode lists) ----------------
 
-  (defvar *grvspu-native-cache* (make-hash-table :test 'equal)
-    "kind-name -> t/nil: whether SPU-PLAN covers DEFGRV-KIND NAME directly on :spu-vec.")
+  (defvar *grvspu-cost-cache* (make-hash-table :test 'equal)
+    "kind-name -> instruction count or nil: SPU-PLAN cost of DEFGRV-KIND NAME on :spu-vec.")
+
+  (defun grvspu-plan-cost (plan)
+    "Number of SPU instructions in a proved SPU-PLAN tree."
+    (if (and (consp plan) (eq (first plan) :op))
+        (+ 1 (loop for child in (nthcdr 4 plan) sum (grvspu-plan-cost child)))
+        0))
+
+  (defun grvspu-kind-cost (name)
+    "Cached SPU instruction count for DEFGRV-KIND NAME, or NIL when non-native."
+    (multiple-value-bind (val hit) (gethash name *grvspu-cost-cache*)
+      (when hit (return-from grvspu-kind-cost val)))
+    (let ((cost (cond
+                  ((or (grv-kind-prop name :float) (null (grv-kind-prop name :fold))
+                       (null (grv-kind-prop name :params))
+                       (eq (grv-kind-prop name :type) :u64)
+                       (member :u64 (grv-kind-prop name :okinds)))
+                   nil)
+                  ;; 32x32->32 mul: lo16*lo16 + ((hi16_a*lo16_b + hi16_b*lo16_a) << 16), each
+                  ;; half-product covered & SAT-proved by SPU-LET
+                  ((string= name "mul")
+                   (and (null (spu-refused
+                                (spu-plan '(vmap 32 (lambda (a b) (* (wrap 16 a) (wrap 16 b))) (:reg r0) (:reg r1)))
+                                (spu-plan '(vmap 32 (lambda (a b) (wrap 32 (ash (* (bit-field a 16 16) (wrap 16 b)) 16))) (:reg r0) (:reg r1)))))
+                        5))
+                  (t
+                   (let* ((nargs (length (grv-kind-prop name :params)))
+                          (regs (loop for i below nargs collect `(:reg ,(intern (format nil "P~D" i) :rec))))
+                          (expr (grv-derive-lane-expr name regs :lane-bits 32 :bool-mode :mask))
+                          (plan nil))
+                     (unless (spu-refused (setq plan (spu-plan expr)))
+                       (grvspu-plan-cost plan)))))))
+      (setf (gethash name *grvspu-cost-cache*) cost)))
 
   (defun grvspu-native-kind-p (name)
     "T when DEFGRV-KIND NAME lowers directly onto :spu-vec via SPU-LET (derived by probing
-     SPU-PLAN on NAME's declared DEFGRV-KIND body; cached). 32-bit mul decomposes into three
-     SAT-proved 16-bit half-products via SPU-LET."
-    (multiple-value-bind (val hit) (gethash name *grvspu-native-cache*)
-      (when hit (return-from grvspu-native-kind-p val)))
-    (let ((ok (cond
-                ((or (grv-kind-prop name :float) (null (grv-kind-prop name :fold))
-                     (null (grv-kind-prop name :params))
-                     (eq (grv-kind-prop name :type) :u64)
-                     (member :u64 (grv-kind-prop name :okinds)))
-                 nil)
-                ;; 32x32->32 mul: lo16*lo16 + ((hi16_a*lo16_b + hi16_b*lo16_a) << 16), each
-                ;; half-product covered & SAT-proved by SPU-LET
-                ((string= name "mul")
-                 (and (null (spu-refused
-                              (spu-plan '(vmap 32 (lambda (a b) (* (wrap 16 a) (wrap 16 b))) (:reg r0) (:reg r1)))
-                              (spu-plan '(vmap 32 (lambda (a b) (wrap 32 (ash (* (bit-field a 16 16) (wrap 16 b)) 16))) (:reg r0) (:reg r1)))))
-                      t))
-                (t
-                 (let* ((nargs (length (grv-kind-prop name :params)))
-                        (regs (loop for i below nargs collect `(:reg ,(intern (format nil "P~D" i) :rec))))
-                        (expr (grv-derive-lane-expr name regs :lane-bits 32 :bool-mode :mask)))
-                   (and (null (spu-refused (spu-plan expr))) t))))))
-      (setf (gethash name *grvspu-native-cache*) ok)))
+     SPU-PLAN on NAME's declared DEFGRV-KIND body; cached)."
+    (and (grvspu-kind-cost name) t))
 
   ;;; ---- Derived SPU lane-shuffle & memory helpers (SPU-LET / SPU-DO / SPU-GATHER) --------
 
@@ -213,7 +224,8 @@
        r3 (frame):  LS address of first 4-lane SIMT frame (+GRVSPU-FRAME-BYTES+ each)
        r4 (banks):  LS address of constant banks (bank b at banks + b * 8192)
        r5 (strips): number of 4-lane strips to process (>= 0)"
-    (let* ((ir (grv-derive-prepare #'grvspu-native-kind-p :cache-key :spu))
+    (let* ((ir (grv-derive-prepare #'grvspu-native-kind-p :cache-key :spu
+                                   :kind-cost #'grvspu-kind-cost))
            (arg-regs (spu-abi-arg-regs))
            (*spu-code* nil)
            (*spu-cold* nil)

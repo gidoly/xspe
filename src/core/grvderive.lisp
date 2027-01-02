@@ -38,7 +38,7 @@
             grv-ir-node-uniform
             grv-ir-region grv-ir-region-id grv-ir-region-nodes
             grv-ir-region-args grv-ir-region-results
-            grv-derive-snapshot grv-derive-prepare grv-derive-lower
+            grv-derive-snapshot grv-derive-again grv-derive-prepare grv-derive-lower
             grv-derive-get-template grv-derive-strip-plan *grv-derive-refuse-hook*)
           :core)
 
@@ -842,12 +842,188 @@
         (setf (grv-ir-max-vreg ir) next-vreg)
         ir)))
 
-  (defun grv-derive-prepare (native-p &key (cache-key :default))
-    "Snapshot the active core:grv graph, recursively expand non-native kinds, and run
-     linear-scan virtual-register allocation -> prepared GRV-IR."
+  ;; ---- Reverse pass for found rules when an inner node is already live ------------------
+
+  (defun grv-derive-again-pairs (kind-cost)
+    "For each single-operand rule in *GRV-FOUND* ((outer ((inner ...)) (:node made ...))),
+     return (made inner at outer c-made c-inner c-outer) where KIND-COST supplies integer costs."
+    (loop for (outer pattern result) in *grv-found*
+          for inner = (first pattern)
+          when (and (= (length pattern) 1) (consp inner) (consp result) (eq (first result) :node))
+            append (let* ((made (second result))
+                          (at (mapcar (lambda (l) (position l (cddr result))) (rest inner)))
+                          (cm (funcall kind-cost made))
+                          (ci (funcall kind-cost (first inner)))
+                          (co (funcall kind-cost outer)))
+                     (when (and (not (member nil at)) (integerp cm) (integerp ci) (integerp co))
+                       (list (list made (first inner) at outer cm ci co))))))
+
+  (defun grv-derive-again-in-place (outers)
+    "Extract in-place rules from GRV-ACTIVE-RULE-LIST where a node of kind K takes an OUTER
+     unary op at operand AT and rewrites to the same kind K with permuted operands ->
+     list of (kind outer at arg-map) where each arg-map entry is :inner or an operand index."
+    (let ((out nil))
+      (dolist (r (grv-active-rule-list) (nreverse out))
+        (destructuring-bind (kind pattern result &rest model) r
+          (declare (ignore model))
+          (let ((at (position-if (lambda (p)
+                                   (and (consp p) (= (length p) 2)
+                                        (symbolp (second p))
+                                        (member (first p) outers :test #'string=)))
+                                 pattern)))
+            (when (and at (consp result) (eq (first result) :node)
+                       (equal (second result) kind)
+                       (every #'symbolp (cddr result))
+                       (loop for p in pattern for i from 0
+                             always (or (= i at) (symbolp p))))
+              (let* ((inner-sym (second (nth at pattern)))
+                     (outer-kind (first (nth at pattern)))
+                     (amap (mapcar (lambda (s)
+                                     (if (eq s inner-sym) :inner (position s pattern)))
+                                   (cddr result))))
+                (unless (member nil amap)
+                  (push (list kind outer-kind at amap) out)))))))))
+
+  (defun grv-derive-again (ir kind-cost)
+    "Read *GRV-FOUND* rules back on GRV-IR when KIND-COST says the outer or inner kind is
+     cheaper than the made kind:
+       - If the inner node is already live in a dominating region and cost(outer) < cost(made)
+         (or cost(outer) <= cost(made) and every reader takes outer in place), rewrite the
+         made node to (outer inner) and apply in-place reader rules.
+       - If every reader takes outer in place and cost(inner) < cost(made), rewrite the made
+         node to inner directly and flip every reader in place.
+     Sweeps any newly dead pure nodes from region node lists -> IR."
+    (let ((pairs (grv-derive-again-pairs kind-cost)))
+      (unless pairs (return-from grv-derive-again ir))
+      (let* ((nodes (grv-ir-nodes ir))
+             (regions (grv-ir-regions ir))
+             (n (length nodes))
+             (outers (remove-duplicates (mapcar #'fourth pairs) :test #'string=))
+             (inner-kinds (remove-duplicates (mapcar #'second pairs) :test #'string=))
+             (in-place (grv-derive-again-in-place outers))
+             (reg-res (make-array n :element-type 'bit :initial-element 0))
+             (readers (make-array n :initial-element nil))
+             (dom-ht (make-hash-table :test 'equal))
+             (case-a nil)
+             (changed nil))
+        (dotimes (r (length regions))
+          (let ((rg (aref regions r)))
+            (dolist (rv (grv-ir-region-results rg))
+              (when (and rv (< rv n)) (setf (aref reg-res rv) 1)))
+            (dolist (x (grv-ir-region-nodes rg))
+              (let ((nd (aref nodes x)))
+                (when nd
+                  (dolist (a (grv-ir-node-args nd))
+                    (when (and a (< a n)) (push x (aref readers a)))))))))
+        (labels ((match-in-place (z x outer)
+                   (let* ((znd (aref nodes z))
+                          (zk (and znd (grv-ir-node-kind znd)))
+                          (zargs (and znd (grv-ir-node-args znd))))
+                     (when (and zk (= (count x zargs) 1))
+                       (find-if (lambda (rule)
+                                  (and (string= (first rule) zk)
+                                       (string= (second rule) outer)
+                                       (eql (nth (third rule) zargs) x)))
+                                in-place))))
+                 (apply-in-place (z rule inner-id)
+                   (let* ((znd (aref nodes z))
+                          (old-args (grv-ir-node-args znd)))
+                     (setf (grv-ir-node-args znd)
+                           (mapcar (lambda (m) (if (eq m :inner) inner-id (nth m old-args)))
+                                   (fourth rule)))))
+                 (all-in-place-p (x outer)
+                   (and (= (aref reg-res x) 0)
+                        (aref readers x)
+                        (every (lambda (z) (match-in-place z x outer)) (aref readers x))))
+                 (walk-region (r)
+                   (let ((rg (aref regions r))
+                         (added nil))
+                     (dolist (x (grv-ir-region-nodes rg))
+                       (let* ((nd (aref nodes x))
+                              (k (and nd (grv-ir-node-kind nd))))
+                         (cond
+                           ((null nd) nil)
+                           ((string= k "gamma")
+                            (let ((imm (grv-ir-node-imm nd)))
+                              (walk-region (logand imm #xFFFF))
+                              (walk-region (logand (ash imm -16) #xFFFF))))
+                           ((string= k "theta")
+                            (walk-region (grv-ir-node-imm nd)))
+                           (t
+                            (let ((pair (assoc k pairs :test #'string=))
+                                  (rewritten nil))
+                              (when pair
+                                (destructuring-bind (made inner at outer cm ci co) pair
+                                  (declare (ignore made))
+                                  (let* ((xargs (grv-ir-node-args nd))
+                                         (iargs (mapcar (lambda (i) (nth i xargs)) at))
+                                         (y (gethash (cons inner iargs) dom-ht)))
+                                    (cond
+                                      ((and y (or (< co cm) (and (<= co cm) (all-in-place-p x outer))))
+                                       (setf (grv-ir-node-kind nd) outer
+                                             (grv-ir-node-args nd) (list y)
+                                             (grv-ir-node-imm nd) 0)
+                                       (push (list x outer y) case-a)
+                                       (setq changed t rewritten t))
+                                      ((and (null y) (< ci cm) (all-in-place-p x outer))
+                                       (setf (grv-ir-node-kind nd) inner
+                                             (grv-ir-node-args nd) iargs
+                                             (grv-ir-node-imm nd) 0)
+                                       (dolist (z (aref readers x))
+                                         (apply-in-place z (match-in-place z x outer) x))
+                                       (let ((key (cons inner iargs)))
+                                         (unless (gethash key dom-ht)
+                                           (setf (gethash key dom-ht) x)
+                                           (push key added)))
+                                       (setq changed t rewritten t))))))
+                              (when (and (not rewritten) (member k inner-kinds :test #'string=))
+                                (let ((key (cons k (grv-ir-node-args nd))))
+                                  (unless (gethash key dom-ht)
+                                    (setf (gethash key dom-ht) x)
+                                    (push key added)))))))))
+                     (dolist (key added) (remhash key dom-ht)))))
+          (walk-region 0)
+          (dolist (entry case-a)
+            (destructuring-bind (x outer y) entry
+              (dolist (z (aref readers x))
+                (let ((rule (match-in-place z x outer)))
+                  (when rule (apply-in-place z rule y))))))
+          (when changed
+            ;; Sweep newly dead pure nodes (e.g. a bnot absorbed by every select reader)
+            (let ((live (make-array n :element-type 'bit :initial-element 0))
+                  (wl nil))
+              (flet ((mark (id)
+                       (when (and id (< id n) (aref nodes id) (= (aref live id) 0))
+                         (setf (aref live id) 1)
+                         (push id wl))))
+                (dotimes (r (length regions))
+                  (let ((rg (aref regions r)))
+                    (dolist (rv (grv-ir-region-results rg)) (mark rv))
+                    (dolist (x (grv-ir-region-nodes rg))
+                      (let ((nd (aref nodes x)))
+                        (when (and nd (member (grv-ir-node-kind nd)
+                                              '("output" "store" "kill" "barrier" "gamma" "theta"
+                                                "state0" "join" "out" "arg" "sample")
+                                              :test #'string=))
+                          (mark x))))))
+                (loop while wl do
+                  (let ((nd (aref nodes (pop wl))))
+                    (dolist (a (grv-ir-node-args nd)) (mark a)))))
+              (dotimes (r (length regions))
+                (let ((rg (aref regions r)))
+                  (setf (grv-ir-region-nodes rg)
+                        (remove-if (lambda (x) (= (aref live x) 0))
+                                   (grv-ir-region-nodes rg)))))))
+          ir))))
+
+  (defun grv-derive-prepare (native-p &key (cache-key :default) kind-cost)
+    "Snapshot the active core:grv graph, recursively expand non-native kinds, optionally
+     read *GRV-FOUND* rules back using KIND-COST, and run linear-scan virtual-register
+     allocation -> prepared GRV-IR."
     (let* ((raw (grv-derive-snapshot))
-           (expanded (grv-derive-expand-ir raw native-p :cache-key cache-key)))
-      (grv-derive-alloc-vregs expanded)))
+           (expanded (grv-derive-expand-ir raw native-p :cache-key cache-key))
+           (again (if kind-cost (grv-derive-again expanded kind-cost) expanded)))
+      (grv-derive-alloc-vregs again)))
 
   ;;; ---- 4. Host-neutral structured SIMT RVSDG lowering driver ----------------------------
 

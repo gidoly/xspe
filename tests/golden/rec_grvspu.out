@@ -1,13 +1,14 @@
 native kinds (22): add sub mul and or xor not shl shr asr eq ne ult ule slt sle clz select band bor bxor bnot
 round-trip SAT proofs (machine words -> DEFINSN -> DEFGRV-KIND): 21/21 proved
 all 32-bit grv kinds vs GRV-FOLD: 61 kinds, 128 lanes each, 0 mismatches
-graph0 (mixed gfx + ddx/ddy + cbank + kill + theta): ok (8 outs x 8 lanes, 1172 words, top-reg 89)
-graph1 (branching gamma + nested theta): ok (3 outs x 8 lanes, 660 words, top-reg 64)
-graph2 (pixel unorm8 blend + RGBA8 pack): ok (2 outs x 8 lanes, 17516 words, top-reg 56)
+graph0 (mixed gfx + ddx/ddy + cbank + kill + theta): ok (8 outs x 8 lanes, 1156 words, top-reg 89)
+graph1 (branching gamma + nested theta): ok (3 outs x 8 lanes, 644 words, top-reg 64)
+graph2 (pixel unorm8 blend + RGBA8 pack): ok (2 outs x 8 lanes, 17408 words, top-reg 56)
 graph3 (divergent theta + carried bools + nested gamma): ok (4 outs x 8 lanes, 92 words, top-reg 44)
 graph4 (compute local-id/group-id/param/load/masked-store): ok (128 words, top-reg 36)
 helper-lane kill (exec=1, cover=0): ok (1 outs x 8 lanes, 32 words, top-reg 19)
 unsupported ops (barrier, sample): refused on grvspu, dispatched when provided
 dma strip plan: 4 strips -> 1 tile(s), 256 strips -> 6 tiles (112608 B/tile <= 229376 B usable LS)
 mfc dma strip job (4 strips = 16 lanes, main->LS->kernel->main): ok
+negated compare read twice (grv-derive-again): ok
 [exit 0]
