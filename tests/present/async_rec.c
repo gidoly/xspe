@@ -392,6 +392,247 @@ int main(void)
 		return 1;
 	}
 
+	/* 7. Producer-local staging batch, partial-batch flush, & 120k burst */
+	memset(&st, 0, sizeof st);
+	st.q = &q;
+	st.main_tid = async_rec_self_tid();
+	st.expected_seq = 1u;
+	if (async_rec_start_ex(&q, test_exec, &st, (64u << 10),
+			       async_rec_mode_allows(0u, NULL)) != 0) {
+		fprintf(stderr, "async_rec_start_ex (batch) failed\n");
+		return 1;
+	}
+	{
+		uint64_t seq = 1u;
+		uint64_t expected_milestones = 0u;
+		uint64_t mseq = 0u;
+		uint64_t empty_runs = 0u;
+		uint32_t pkt_slot = (uint32_t)sizeof(struct async_rec_hdr) +
+				    async_rec_align16((uint32_t)sizeof(struct pkt_mixed));
+		uint32_t init_batch = q.batch_bytes;
+		uint32_t batch_cmds;
+		uint32_t max_observed_batch = init_batch;
+		struct pkt_mixed pkt;
+
+		/* 7.0. Refuse NULL payload with non-zero length before reserving */
+		if (async_rec_push(&q, OP_MIXED, NULL, (uint32_t)sizeof pkt) == 0 ||
+		    q.cur_ptr != NULL || q.pending != 0u || q.publishes != 0u) {
+			fprintf(stderr, "null-payload refusal failed\n");
+			async_rec_stop(&q);
+			return 1;
+		}
+		/* Allow NULL payload when payload_bytes == 0 */
+		if (async_rec_push(&q, OP_MILESTONE, NULL, 0u) != 0) {
+			fprintf(stderr, "zero-byte null payload push failed\n");
+			async_rec_stop(&q);
+			return 1;
+		}
+		empty_runs++;
+		if (async_rec_drain(&q) != 0) {
+			fprintf(stderr, "post-empty drain failed\n");
+			async_rec_stop(&q);
+			return 1;
+		}
+		{
+			uint64_t pub_base = q.publishes;
+			uint64_t pend_base = q.pending;
+			init_batch = q.batch_bytes;
+			batch_cmds = init_batch > pkt_slot
+				     ? (init_batch + pkt_slot - 1u) / pkt_slot
+				     : 1u;
+
+			/* 7a. Stage commands below adaptive batch_bytes threshold */
+			for (i = 0u; i < (uint64_t)(batch_cmds - 1u); i++) {
+				pkt.seq = seq;
+				pkt.expected_bytes = (uint32_t)sizeof pkt;
+				pkt.seed = (uint32_t)(seq * 2654435761u);
+				if (async_rec_push(&q, OP_MIXED, &pkt, (uint32_t)sizeof pkt) != 0) {
+					fprintf(stderr, "async_rec_push failed at %llu\n",
+						(unsigned long long)seq);
+					async_rec_stop(&q);
+					return 1;
+				}
+				seq++;
+			}
+#ifndef CTIL_ONE_THREAD
+			if (q.publishes != pub_base ||
+			    q.pending_cmds != (batch_cmds - 1u) ||
+			    (q.pending - pend_base) >= (uint64_t)init_batch) {
+				fprintf(stderr, "batch threshold premature publish: pub=%llu pend=%u\n",
+					(unsigned long long)q.publishes, q.pending_cmds);
+				async_rec_stop(&q);
+				return 1;
+			}
+#else
+			(void)pub_base;
+			(void)pend_base;
+#endif
+			/* Next command crosses batch_bytes -> single publish */
+			pkt.seq = seq;
+			pkt.expected_bytes = (uint32_t)sizeof pkt;
+			pkt.seed = (uint32_t)(seq * 2654435761u);
+			if (async_rec_push(&q, OP_MIXED, &pkt, (uint32_t)sizeof pkt) != 0) {
+				async_rec_stop(&q);
+				return 1;
+			}
+			seq++;
+#ifndef CTIL_ONE_THREAD
+			if (q.publishes != (pub_base + 1u) || q.pending_cmds != 0u) {
+				fprintf(stderr, "batch threshold did not publish: pub=%llu pend=%u\n",
+					(unsigned long long)q.publishes, q.pending_cmds);
+				async_rec_stop(&q);
+				return 1;
+			}
+#endif
+
+			/* 7b. Partial batch flushed by async_rec_flush */
+			{
+				uint32_t cur_cmds = q.batch_bytes > pkt_slot
+						    ? (q.batch_bytes + pkt_slot - 1u) / pkt_slot
+						    : 2u;
+				uint32_t partial_cmds = cur_cmds > 2u ? (cur_cmds / 2u) : 1u;
+				for (i = 0u; i < (uint64_t)partial_cmds; i++) {
+					pkt.seq = seq;
+					pkt.expected_bytes = (uint32_t)sizeof pkt;
+					pkt.seed = (uint32_t)(seq * 2654435761u);
+					if (async_rec_push(&q, OP_MIXED, &pkt, (uint32_t)sizeof pkt) != 0) {
+						async_rec_stop(&q);
+						return 1;
+					}
+					seq++;
+				}
+#ifndef CTIL_ONE_THREAD
+				if (q.publishes != (pub_base + 1u) ||
+				    q.pending_cmds != partial_cmds) {
+					fprintf(stderr, "partial batch state mismatch: pub=%llu pend=%u\n",
+						(unsigned long long)q.publishes, q.pending_cmds);
+					async_rec_stop(&q);
+					return 1;
+				}
+#endif
+			}
+			async_rec_flush(&q);
+#ifndef CTIL_ONE_THREAD
+			if (q.publishes != (pub_base + 2u) || q.pending_cmds != 0u) {
+				fprintf(stderr, "async_rec_flush mismatch: pub=%llu pend=%u\n",
+					(unsigned long long)q.publishes, q.pending_cmds);
+				async_rec_stop(&q);
+				return 1;
+			}
+#endif
+		}
+
+		/* 7c. Partial batch flushed by milestone + wait_milestone */
+		for (i = 0u; i < 13u; i++) {
+			if (push_mixed(&q, seq++, 0u, 0, NULL) != 0) {
+				async_rec_stop(&q);
+				return 1;
+			}
+		}
+		if (push_mixed(&q, seq++, 0u, 1, &mseq) != 0 || mseq != ++expected_milestones) {
+			fprintf(stderr, "partial-batch milestone commit failed\n");
+			async_rec_stop(&q);
+			return 1;
+		}
+		if (async_rec_wait_milestone(&q, mseq) != 0 || st.expected_seq != seq) {
+			fprintf(stderr, "partial-batch wait_milestone mismatch: exp=%llu want=%llu\n",
+				(unsigned long long)st.expected_seq,
+				(unsigned long long)seq);
+			async_rec_stop(&q);
+			return 1;
+		}
+
+		/* 7d. Partial batch flushed by async_rec_drain */
+		for (i = 0u; i < 11u; i++) {
+			if (push_mixed(&q, seq++, 0u, 0, NULL) != 0) {
+				async_rec_stop(&q);
+				return 1;
+			}
+		}
+		if (async_rec_drain(&q) != 0 || st.expected_seq != seq) {
+			fprintf(stderr, "partial-batch drain mismatch\n");
+			async_rec_stop(&q);
+			return 1;
+		}
+
+		/* 7e. 120k high-volume burst with interleaved milestones */
+		for (i = 1u; i <= 120000u; i++) {
+			if ((i % 10000u) == 0u) {
+				if (push_mixed(&q, seq++, 0u, 1, &mseq) != 0 ||
+				    mseq != ++expected_milestones) {
+					fprintf(stderr, "burst milestone failed at %llu\n",
+						(unsigned long long)i);
+					async_rec_stop(&q);
+					return 1;
+				}
+			} else {
+				pkt.seq = seq++;
+				pkt.expected_bytes = (uint32_t)sizeof pkt;
+				pkt.seed = (uint32_t)(pkt.seq * 2654435761u);
+				if (async_rec_push(&q, OP_MIXED, &pkt, (uint32_t)sizeof pkt) != 0) {
+					fprintf(stderr, "burst push failed at %llu\n",
+						(unsigned long long)i);
+					async_rec_stop(&q);
+					return 1;
+				}
+				if (q.batch_bytes > max_observed_batch)
+					max_observed_batch = q.batch_bytes;
+			}
+		}
+		if (async_rec_wait_milestone(&q, expected_milestones) != 0) {
+			fprintf(stderr, "burst final wait_milestone failed\n");
+			async_rec_stop(&q);
+			return 1;
+		}
+
+		/* 7f. Final partial batch flushed strictly by async_rec_stop (no drain/flush) */
+		for (i = 0u; i < 7u; i++) {
+			pkt.seq = seq++;
+			pkt.expected_bytes = (uint32_t)sizeof pkt;
+			pkt.seed = (uint32_t)(pkt.seq * 2654435761u);
+			if (async_rec_push(&q, OP_MIXED, &pkt, (uint32_t)sizeof pkt) != 0) {
+				async_rec_stop(&q);
+				return 1;
+			}
+		}
+		async_rec_stop(&q);
+		if (st.order_errors != 0u || st.payload_errors != 0u ||
+		    st.expected_seq != seq || st.total_runs != (seq - 1u + empty_runs) ||
+		    st.milestones_seen != expected_milestones) {
+			fprintf(stderr, "batch stress mismatch: ord=%llu pay=%llu exp=%llu want=%llu ms=%llu\n",
+				(unsigned long long)st.order_errors,
+				(unsigned long long)st.payload_errors,
+				(unsigned long long)st.expected_seq,
+				(unsigned long long)seq,
+				(unsigned long long)st.milestones_seen);
+			return 1;
+		}
+#ifndef CTIL_ONE_THREAD
+		if (q.publishes == 0u || q.publishes >= (120000u / 32u) ||
+		    max_observed_batch <= init_batch ||
+		    q.batch_bytes < q.min_batch_bytes ||
+		    q.batch_bytes > q.max_batch_bytes ||
+		    q.idle_spin_ns > (ASYNC_REC_SPIN_NS / 4u)) {
+			fprintf(stderr,
+				"adaptive batch/spin unexpected: pub=%llu batch=%u..%u max_obs=%u spin_ns=%llu\n",
+				(unsigned long long)q.publishes,
+				q.min_batch_bytes, q.max_batch_bytes,
+				max_observed_batch,
+				(unsigned long long)q.idle_spin_ns);
+			return 1;
+		}
+#if !ASYNC_REC_HAS_CPU_RELAX
+		if (q.idle_spin_ns != 0u || q.idle_spin_hits != 0u ||
+		    q.idle_spin_misses != 0u) {
+			fprintf(stderr, "yield fallback must skip idle spin\n");
+			return 1;
+		}
+#endif
+#else
+		(void)max_observed_batch;
+#endif
+	}
+
 	printf("async_rec ok\n");
 	return 0;
 }

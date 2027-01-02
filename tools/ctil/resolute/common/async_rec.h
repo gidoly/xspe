@@ -3,8 +3,10 @@
  *
  * Shared host-neutral off-thread command recording ring buffer. Producer
  * threads reserve 16-byte aligned variable-size packets in a power-of-two byte
- * ring, batch-publish every 32 KiB (or immediately on milestone/publish/drain),
- * and use spin-then-park backpressure when the ring fills.
+ * ring, stage commands in an adaptive producer-local byte batch derived from
+ * ring capacity and publish with a single atomic head release (or immediately
+ * on milestone/publish/flush/drain/low-space), and use spin-then-park
+ * backpressure when the ring fills.
  *
  * Design: cache-line-separated SPSC byte ring using GCC/Clang __atomic_*
  * built-ins (strict C99, no <stdatomic.h>), 16-byte packet headers with
@@ -96,13 +98,16 @@ struct async_rec {
 	int stop;
 	uint64_t worker_tid;
 
-	/* Producer-owned cache line */
+	/* Producer-private hot cache line (never touched by consumer) */
 	uint8_t pad_prod[64];
-	uint64_t head;
 	uint64_t pending;
+	uint64_t published_head;
 	uint64_t cached_tail;
 	uint64_t milestone_enq;
-	uint32_t putter_sleeps;
+	uint32_t pending_cmds;
+	uint32_t batch_bytes;
+	uint32_t min_batch_bytes;
+	uint32_t max_batch_bytes;
 	uint32_t cur_op;
 	uint32_t cur_size;
 	uint32_t cur_payload;
@@ -116,14 +121,25 @@ struct async_rec {
 	uint64_t inline_runs;
 	uint64_t publishes;
 
-	/* Consumer-owned cache line */
+	/* Producer-published shared line (written on publish/park, read by consumer) */
+	uint8_t pad_prod_pub[64];
+	uint64_t head;
+	uint32_t putter_sleeps;
+
+	/* Consumer-private hot cache line (never touched by producer) */
 	uint8_t pad_cons[64];
-	uint64_t tail;
 	uint64_t cached_head;
-	uint64_t milestone_done;
-	uint32_t taker_sleeps;
 	uint64_t worker_runs;
 	uint64_t worker_batches;
+	uint64_t idle_spin_ns;
+	uint64_t idle_spin_hits;
+	uint64_t idle_spin_misses;
+
+	/* Consumer-published shared line (written on tail-batch/milestone/sleep) */
+	uint8_t pad_cons_pub[64];
+	uint64_t tail;
+	uint64_t milestone_done;
+	uint32_t taker_sleeps;
 	int last_err;
 };
 
@@ -259,11 +275,39 @@ static inline void async_rec_yield(void)
 #endif
 }
 
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__xspe_cc__) && \
+    (defined(__x86_64__) || defined(__i386__) || defined(__aarch64__) || defined(__arm__))
+#define ASYNC_REC_HAS_CPU_RELAX 1
+#else
+#define ASYNC_REC_HAS_CPU_RELAX 0
+#endif
+
+static inline void async_rec_cpu_relax(void)
+{
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__xspe_cc__) && \
+    (defined(__x86_64__) || defined(__i386__))
+	__asm__ __volatile__("pause" ::: "memory");
+#elif (defined(__GNUC__) || defined(__clang__)) && !defined(__xspe_cc__) && \
+      (defined(__aarch64__) || defined(__arm__))
+	__asm__ __volatile__("yield" ::: "memory");
+#else
+	async_rec_yield();
+#endif
+}
+
 static void async_rec_loop(struct async_rec *q)
 {
+	uint32_t tail_flush_bytes = q->cap / 4u;
+	uint64_t tail = q->tail;
+	uint64_t pub_tail = tail;
+
+	if (tail_flush_bytes > ASYNC_REC_PUBLISH_BYTES)
+		tail_flush_bytes = ASYNC_REC_PUBLISH_BYTES;
+	if (tail_flush_bytes == 0u)
+		tail_flush_bytes = 1u;
+
 	__atomic_store_n(&q->worker_tid, async_rec_self_tid(), __ATOMIC_RELEASE);
 	for (;;) {
-		uint64_t tail = q->tail;
 		uint64_t head = q->cached_head;
 		if (tail == head) {
 			head = __atomic_load_n(&q->head, __ATOMIC_ACQUIRE);
@@ -297,14 +341,16 @@ static void async_rec_loop(struct async_rec *q)
 				tail += sz;
 				if ((flags & ASYNC_REC_F_MILESTONE) != 0u) {
 					__atomic_store_n(&q->tail, tail, __ATOMIC_RELEASE);
+					pub_tail = tail;
 					__atomic_store_n(&q->milestone_done, mseq, __ATOMIC_SEQ_CST);
 					if (__atomic_load_n(&q->putter_sleeps, __ATOMIC_SEQ_CST) != 0u) {
 						async_rec_lock(q);
 						async_rec_wake_room(q);
 						async_rec_unlock(q);
 					}
-				} else {
+				} else if ((tail - pub_tail) >= tail_flush_bytes) {
 					__atomic_store_n(&q->tail, tail, __ATOMIC_RELEASE);
+					pub_tail = tail;
 					if (__atomic_load_n(&q->putter_sleeps, __ATOMIC_RELAXED) != 0u) {
 						async_rec_lock(q);
 						async_rec_wake_room(q);
@@ -316,6 +362,10 @@ static void async_rec_loop(struct async_rec *q)
 					q->cached_head = head;
 				}
 			} while (tail < head);
+			if (tail != pub_tail) {
+				__atomic_store_n(&q->tail, tail, __ATOMIC_RELEASE);
+				pub_tail = tail;
+			}
 			/* SEQ_CST fence at batch end so a waiting producer never misses final tail */
 			__atomic_thread_fence(__ATOMIC_SEQ_CST);
 			if (__atomic_load_n(&q->putter_sleeps, __ATOMIC_SEQ_CST) != 0u) {
@@ -323,8 +373,56 @@ static void async_rec_loop(struct async_rec *q)
 				async_rec_wake_room(q);
 				async_rec_unlock(q);
 			}
+#if ASYNC_REC_HAS_CPU_RELAX
+			if (q->idle_spin_ns == 0u)
+				q->idle_spin_ns = ASYNC_REC_SPIN_NS / 32u;
+#endif
 			continue;
 		}
+#if ASYNC_REC_HAS_CPU_RELAX
+		if (q->idle_spin_ns != 0u) {
+			uint64_t t0 = async_rec_now_ns(q);
+			uint64_t max_spin = ASYNC_REC_SPIN_NS / 4u;
+			uint64_t min_spin = ASYNC_REC_SPIN_NS / 64u;
+			uint32_t polls = 0u;
+			if (t0 != 0u) {
+				for (;;) {
+					head = __atomic_load_n(&q->head, __ATOMIC_ACQUIRE);
+					if (tail < head) {
+						uint64_t elapsed = async_rec_now_ns(q) - t0;
+						uint64_t target = elapsed * 2u;
+						if (target < min_spin)
+							target = min_spin;
+						if (target > max_spin)
+							target = max_spin;
+						q->idle_spin_ns = (q->idle_spin_ns + target) / 2u;
+						if (q->idle_spin_ns < min_spin)
+							q->idle_spin_ns = min_spin;
+						if (q->idle_spin_ns > max_spin)
+							q->idle_spin_ns = max_spin;
+						q->idle_spin_hits++;
+						q->cached_head = head;
+						break;
+					}
+					if (__atomic_load_n(&q->stop, __ATOMIC_ACQUIRE) != 0)
+						break;
+					async_rec_cpu_relax();
+					if ((++polls & 15u) == 0u) {
+						uint64_t now = async_rec_now_ns(q);
+						if (now == 0u || (now - t0) >= q->idle_spin_ns) {
+							q->idle_spin_misses++;
+							q->idle_spin_ns >>= 1;
+							if (q->idle_spin_ns < min_spin)
+								q->idle_spin_ns = 0u;
+							break;
+						}
+					}
+				}
+				if (tail < head)
+					continue;
+			}
+		}
+#endif
 		if (__atomic_load_n(&q->stop, __ATOMIC_ACQUIRE) != 0) {
 			head = __atomic_load_n(&q->head, __ATOMIC_ACQUIRE);
 			q->cached_head = head;
@@ -374,6 +472,22 @@ ASYNC_REC_FN int async_rec_start_ex(struct async_rec *q, async_rec_exec_fn fn,
 		return 0;
 	q->cap = async_rec_pow2_cap(cap_bytes);
 	q->mask = q->cap - 1u;
+	q->max_batch_bytes = q->cap / 8u;
+	if (q->max_batch_bytes > ASYNC_REC_PUBLISH_BYTES)
+		q->max_batch_bytes = ASYNC_REC_PUBLISH_BYTES;
+	if (q->max_batch_bytes < (uint32_t)sizeof(struct async_rec_hdr))
+		q->max_batch_bytes = (uint32_t)sizeof(struct async_rec_hdr);
+	q->min_batch_bytes = q->max_batch_bytes / 16u;
+	if (q->min_batch_bytes < (uint32_t)sizeof(struct async_rec_hdr) * 4u)
+		q->min_batch_bytes = (uint32_t)sizeof(struct async_rec_hdr) * 4u;
+	if (q->min_batch_bytes > q->max_batch_bytes)
+		q->min_batch_bytes = q->max_batch_bytes;
+	q->batch_bytes = q->min_batch_bytes;
+#if ASYNC_REC_HAS_CPU_RELAX
+	q->idle_spin_ns = ASYNC_REC_SPIN_NS / 16u;
+#else
+	q->idle_spin_ns = 0u;
+#endif
 	q->buf = (uint8_t *)malloc(q->cap);
 	if (!q->buf) {
 		q->cap = 0u;
@@ -435,18 +549,39 @@ ASYNC_REC_FN void async_rec_publish(struct async_rec *q)
 	(void)q;
 	return;
 #else
-	if (!q->running || q->pending == q->head)
+	uint64_t batch_sz;
+	if (!q->running || q->pending == q->published_head)
 		return;
-	__atomic_store_n(&q->head, q->pending, __ATOMIC_SEQ_CST);
+	batch_sz = q->pending - q->published_head;
+	q->published_head = q->pending;
+	q->pending_cmds = 0u;
+	__atomic_store_n(&q->head, q->published_head, __ATOMIC_SEQ_CST);
 	q->publishes++;
 	if (__atomic_load_n(&q->taker_sleeps, __ATOMIC_SEQ_CST) != 0u) {
 		async_rec_lock(q);
 		async_rec_wake_work(q);
 		async_rec_unlock(q);
+		if (q->batch_bytes > q->min_batch_bytes) {
+			uint32_t next = q->batch_bytes >> 1;
+			q->batch_bytes = next > q->min_batch_bytes
+					 ? next : q->min_batch_bytes;
+		}
 	} else {
 		q->wake_skips++;
+		if (batch_sz >= (uint64_t)q->batch_bytes &&
+		    q->batch_bytes < q->max_batch_bytes) {
+			uint32_t next = q->batch_bytes << 1;
+			q->batch_bytes = (next > q->max_batch_bytes ||
+					  next < q->batch_bytes)
+					 ? q->max_batch_bytes : next;
+		}
 	}
 #endif
+}
+
+ASYNC_REC_FN void async_rec_flush(struct async_rec *q)
+{
+	async_rec_publish(q);
 }
 
 #ifndef CTIL_ONE_THREAD
@@ -571,12 +706,28 @@ ASYNC_REC_FN void async_rec_commit(struct async_rec *q)
 		return;
 	}
 	q->pending += q->cur_size;
+	q->pending_cmds++;
 	q->cur_ptr = NULL;
 	q->cur_op = 0u;
 	q->cur_size = 0u;
 	q->cur_payload = 0u;
-	if ((q->pending - q->head) >= ASYNC_REC_PUBLISH_BYTES)
+	if ((q->pending - q->published_head) >= (uint64_t)q->batch_bytes)
 		async_rec_publish(q);
+}
+
+ASYNC_REC_FN int async_rec_push(struct async_rec *q, uint32_t op,
+				const void *payload, uint32_t payload_bytes)
+{
+	void *dst;
+	if (payload_bytes != 0u && payload == NULL)
+		return -1;
+	dst = async_rec_reserve(q, op, payload_bytes);
+	if (!dst)
+		return -1;
+	if (payload_bytes != 0u)
+		memcpy(dst, payload, payload_bytes);
+	async_rec_commit(q);
+	return 0;
 }
 
 ASYNC_REC_FN uint64_t async_rec_commit_milestone(struct async_rec *q)
@@ -602,6 +753,7 @@ ASYNC_REC_FN uint64_t async_rec_commit_milestone(struct async_rec *q)
 	}
 	((struct async_rec_hdr *)q->cur_ptr)->flags |= ASYNC_REC_F_MILESTONE;
 	q->pending += q->cur_size;
+	q->pending_cmds++;
 	q->cur_ptr = NULL;
 	q->cur_op = 0u;
 	q->cur_size = 0u;
@@ -645,7 +797,7 @@ ASYNC_REC_FN int async_rec_wait_milestone(struct async_rec *q, uint64_t seq)
 		return async_rec_err(q);
 	if (__atomic_load_n(&q->worker_tid, __ATOMIC_ACQUIRE) == async_rec_self_tid())
 		return async_rec_err(q);
-	if (q->pending != q->head)
+	if (q->pending != q->published_head)
 		async_rec_publish(q);
 	if (__atomic_load_n(&q->milestone_done, __ATOMIC_ACQUIRE) >= seq)
 		return __atomic_load_n(&q->last_err, __ATOMIC_ACQUIRE);
@@ -672,7 +824,7 @@ ASYNC_REC_FN int async_rec_drain(struct async_rec *q)
 	if (__atomic_load_n(&q->worker_tid, __ATOMIC_ACQUIRE) == async_rec_self_tid())
 		return async_rec_err(q);
 	async_rec_publish(q);
-	target = __atomic_load_n(&q->head, __ATOMIC_ACQUIRE);
+	target = q->published_head;
 	if (__atomic_load_n(&q->tail, __ATOMIC_ACQUIRE) < target) {
 		while (__atomic_load_n(&q->tail, __ATOMIC_ACQUIRE) < target) {
 			async_rec_lock(q);
