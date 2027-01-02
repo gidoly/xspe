@@ -60,12 +60,20 @@
   (isa.nvmme:mme-run *mx-mme*)
   nil)
 
+(defun mx-macro-code-invalidate (ch pc)
+  "drop any cached decode for channel CH's macro word PC after an upload"
+  (declare (type (unsigned-byte 32) ch pc) (ignorable ch))
+  (isa.nvmme:mme-dc-invalidate-slot *mx-mme* pc)
+  nil)
+
 (defun mx-macro-channel-reset (ch)
-  "channel CH's macro state past regs.lisp's: the GM20B's unit keeps none"
+  "drop cached macro decodes when channel CH resets"
   (declare (type (unsigned-byte 32) ch) (ignorable ch))
+  (isa.nvmme:mme-dc-invalidate *mx-mme*)
   nil)
 
 (defun mx-macro-counts-reset ()
   "the unit's counts as at power on"
   (setq isa.nvmme:*mme-illegal* 0 isa.nvmme:*mme-alu-zero* 0 isa.nvmme:*mme-cut* 0)
+  (setf (isa.nvmme:mme-dc-misses *mx-mme*) 0)
   nil)

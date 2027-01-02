@@ -87,13 +87,20 @@
   (setf (aref *mx-mme-upload* ch) (mx-model-case (:ga10f (wrap 32 (* v 3))) (t v)))
   nil)
 
+(declaim (notinline mx-macro-code-invalidate))
+(defun mx-macro-code-invalidate (ch pc)
+  "drop any cached decode for channel CH's macro word PC (defined by macro-mme.lisp)"
+  (declare (type (unsigned-byte 32) ch pc) (ignorable ch pc))
+  nil)
+
 (defun mx-mme-load-code (ch v)
   "write code word V at channel CH's upload pointer and advance it"
   (declare (type (unsigned-byte 32) ch v))
   (let ((ptr (aref *mx-mme-upload* ch)))
     (declare (type (unsigned-byte 32) ptr))
     (setf (mx-mme-code ch ptr) v
-          (aref *mx-mme-upload* ch) (wrap 32 (1+ ptr))))
+          (aref *mx-mme-upload* ch) (wrap 32 (1+ ptr)))
+    (mx-macro-code-invalidate ch ptr))
   nil)
 
 (defun mx-mme-set-start-ptr (ch v)

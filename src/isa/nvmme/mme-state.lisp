@@ -32,6 +32,10 @@
 (defisa nvmme :width 32 :endian :little :state mme
   :doc "the Maxwell 3D engine's macro unit (src/isa/nvmme/README.md)")
 
+;; the decode cache (mme-exec.lisp's mme-decode-cached): direct-mapped by the low PC bits, tagged by the word
+(defconstant +mme-dc-size+ 1024)
+(defconstant +mme-dc-mask+ (- +mme-dc-size+ 1))
+
 (defstruct (mme (:conc-name mme-))
   (r (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (8)))
@@ -45,7 +49,14 @@
   (exiting 0 :type (unsigned-byte 8))   ; 1: the next instruction is the delay slot of an exit
   (running 0 :type (unsigned-byte 8))   ; 1: a macro runs
   (paused 0 :type (unsigned-byte 8))    ; UNVERIFIED: 1: paused between steps (ScarletNX ch->park)
-  (exc 0 :type (unsigned-byte 8)))      ; a pending exception, polled by the step
+  (exc 0 :type (unsigned-byte 8))       ; a pending exception, polled by the step
+  ;; the decode cache: dc-word is the word each slot was decoded from, dc-ent the decoder's index + 1 with bit 16
+  ;; set when filled; a slot whose word changed or was invalidated is decoded again
+  (dc-word (make-array +mme-dc-size+ :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (1024)))
+  (dc-ent (make-array +mme-dc-size+ :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (1024)))
+  (dc-misses 0 :type (unsigned-byte 64))) ; entries filled or decoded again after a write
 
 (defconstant +mme-exc-none+ 0)
 (defconstant +mme-exc-illegal+ 1)       ; no instruction has this encoding

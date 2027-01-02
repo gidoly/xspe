@@ -31,6 +31,8 @@
 
 (define-executor mme-execute nvmme :illegal mme-illegal)
 (define-decoder mme-decode nvmme)
+;; the same semantics by the decoder's index, which the decode cache keeps (mme-decode-cached)
+(define-index-executor mme-exec-index nvmme :illegal mme-illegal)
 
 (declaim (type (unsigned-byte 64) *mme-illegal* *mme-cut*) (type (unsigned-byte 32) *mme-steps*))
 (defparameter *mme-illegal* 0)          ; words that are no instruction
@@ -47,15 +49,49 @@
   (setq *mme-steps* 0)
   nil)
 
+(defun mme-dc-invalidate-slot (cpu pc)
+  "drop the cached decode entry for code word PC"
+  (declare (type mme cpu) (type (unsigned-byte 32) pc))
+  (setf (aref (mme-dc-ent cpu) (logand pc +mme-dc-mask+)) 0)
+  nil)
+
+(defun mme-dc-invalidate (cpu)
+  "drop every cached decode entry in CPU"
+  (declare (type mme cpu))
+  (dotimes (i +mme-dc-size+)
+    (setf (aref (mme-dc-ent cpu) i) 0))
+  nil)
+
+(defun mme-decode-cached (cpu pc word)
+  "the decoder's index for WORD at PC, kept by the word at the cache slot: a changed or dropped slot decodes again"
+  (declare (type mme cpu) (type (unsigned-byte 32) pc word))
+  (let ((k (logand pc +mme-dc-mask+)))
+    (declare (type (unsigned-byte 32) k))
+    (let ((ent (aref (mme-dc-ent cpu) k)))
+      (declare (type (unsigned-byte 32) ent))
+      (if (and (logbitp 16 ent) (= (aref (mme-dc-word cpu) k) word))
+          (- (logand ent #xFFFF) 1)
+          (let ((i (mme-decode word)))
+            (declare (type (signed-byte 32) i))
+            (setf (aref (mme-dc-word cpu) k) word
+                  (aref (mme-dc-ent cpu) k) (wrap 32 (logior #x10000 (+ i 1)))
+                  (mme-dc-misses cpu) (wrap 64 (+ (mme-dc-misses cpu) 1)))
+            i)))))
+
 (defun mme-step (cpu)
   "one instruction, with the exit's rules (the header)"
   (declare (type mme cpu))
-  (let ((insn (mme-fetch (mme-pc cpu))) (in-slot (mme-slot cpu)) (ends (mme-exiting cpu)))
-    (declare (type (unsigned-byte 32) insn) (type (unsigned-byte 8) in-slot ends))
+  (let* ((pc0 (mme-pc cpu))
+         (insn (mme-fetch pc0))
+         (idx (mme-decode-cached cpu pc0 insn))
+         (in-slot (mme-slot cpu))
+         (ends (mme-exiting cpu)))
+    (declare (type (unsigned-byte 32) pc0 insn) (type (signed-byte 32) idx)
+             (type (unsigned-byte 8) in-slot ends))
     (setf (mme-exiting cpu) 0 (mme-took cpu) 0)
     (with-isa (nvmme)
       (step-begin)
-      (mme-execute cpu insn)
+      (mme-exec-index cpu idx insn)
       (when (/= (mme-exc cpu) 0)
         (setf (mme-exc cpu) 0)
         (setq *mme-illegal* (+ *mme-illegal* 1))

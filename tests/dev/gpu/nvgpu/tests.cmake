@@ -12,6 +12,8 @@ xspe_eval_test(maxwell_puller ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/puller.lisp
 # the same in an hle build (hlebuild.lisp, right after core): the GPU's page tables in the sparse form
 xspe_eval_test(maxwell_puller_hle ${XSPE_CORE} ${nvgpu_t}/hlebuild.lisp ${nvgpu_gm20b} ${nvgpu_t}/puller.lisp)
 xspe_eval_test(maxwell_engines ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/engines.lisp)
+add_test(NAME maxwell_mme_cache
+    COMMAND $<TARGET_FILE:ctil> --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/mme_cache.lisp)
 # the report semaphore of the 3D engine and compute (report.lisp): releases, reports, an acquire that waits, what is
 # not done; SET_ZPASS_PIXEL_COUNT only stores
 xspe_eval_test(maxwell_report ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/report.lisp)

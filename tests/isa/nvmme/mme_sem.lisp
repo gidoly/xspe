@@ -162,6 +162,53 @@
            (setf (symbol-function 'mme-send) saved)))
        '((1 1 11 0 2) 0 0 12 ((#x400 11) (#x401 12)) 3))
 
+;;; the decode cache (mme-exec.lisp): a call decodes each executed word once; a second call reuses the indices,
+;;; a word changed or invalidated between calls is decoded again, and a taken branch with its delay slot keeps order
+(setq *cpu* (make-mme))
+(check "decode cache: a 3-word macro decodes once"
+       (progn (run 0 nil (addi 2 0 0 #x100 0) (addi 4 2 0 11 1) (addi 1 0 0 0 0))
+              (list *sent* (mme-dc-misses *cpu*)))
+       '(((256 11)) 3))
+(check "decode cache: the same call reuses every index"
+       (progn (run 0 nil (addi 2 0 0 #x100 0) (addi 4 2 0 11 1) (addi 1 0 0 0 0))
+              (list *sent* (mme-dc-misses *cpu*)))
+       '(((256 11)) 3))
+(check "decode cache: a changed word decodes again and runs its new value"
+       (progn (run 0 nil (addi 2 0 0 #x100 0) (addi 4 2 0 22 1) (addi 1 0 0 0 0))
+              (list *sent* (mme-dc-misses *cpu*)))
+       '(((256 22)) 4))
+(check "decode cache: slot invalidation drops one entry"
+       (progn (mme-dc-invalidate-slot *cpu* 1)
+              (run 0 nil (addi 2 0 0 #x100 0) (addi 4 2 0 22 1) (addi 1 0 0 0 0))
+              (list *sent* (mme-dc-misses *cpu*)))
+       '(((256 22)) 5))
+(check "decode cache: full invalidation drops all entries"
+       (progn (mme-dc-invalidate *cpu*)
+              (run 0 nil (addi 2 0 0 #x100 0) (addi 4 2 0 22 1) (addi 1 0 0 0 0))
+              (list *sent* (mme-dc-misses *cpu*)))
+       '(((256 22)) 8))
+(setq *cpu* (make-mme))
+(check "decode cache: a taken branch and its delay slot, decoded once"
+       (progn (run 0 nil
+                   (addi 2 0 0 #x200 0)
+                   (br 0 0 0 3 0)
+                   (addi 4 3 0 10 0)
+                   (addi 4 0 0 99 1)
+                   (addi 4 0 0 20 1)
+                   (addi 1 0 0 0 0))
+              (list *sent* (mme-dc-misses *cpu*)))
+       '(((512 10) (512 20)) 5))
+(check "decode cache: the branch call reuses its indices"
+       (progn (run 0 nil
+                   (addi 2 0 0 #x200 0)
+                   (br 0 0 0 3 0)
+                   (addi 4 3 0 10 0)
+                   (addi 4 0 0 99 1)
+                   (addi 4 0 0 20 1)
+                   (addi 1 0 0 0 0))
+              (list *sent* (mme-dc-misses *cpu*)))
+       '(((512 10) (512 20)) 5))
+
 ;; Unified nvmme model helpers & entry points on model mme
 (check "nvmme model metadata (mme)"
        (list (nvmme-model) (nvmme-model-case (:mme :mme) (:mme2 :mme2))

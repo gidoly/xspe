@@ -16,7 +16,8 @@
    #:mme #:make-mme #:mme-r #:mme-flags #:mme-maddr #:mme-pc #:mme-npc #:mme-nnpc #:mme-slot #:mme-took
    #:mme-exiting #:mme-running #:mme-exc #:mme-paused #:+mme-exc-none+ #:+mme-exc-illegal+ #:+mme-steps+
    #:*mme-steps* #:*mme-illegal* #:*mme-cut* #:*mme-alu-zero* #:mme-fetch #:mme-param #:mme-send #:mme-read
-   #:mme-execute #:mme-decode #:mme-start #:mme-step #:mme-pause #:mme-run #:mme-resume
+   #:mme-execute #:mme-exec-index #:mme-decode #:mme-dc-misses #:mme-dc-invalidate #:mme-dc-invalidate-slot
+   #:mme-start #:mme-step #:mme-pause #:mme-run #:mme-resume
    ;; Turing+ 96-bit MME2 symbols (model mme2)
    #:mme2 #:make-mme2 #:mme2-r #:mme2-carry #:mme2-load0 #:mme2-load1 #:mme2-res0 #:mme2-res1 #:mme2-method
    #:mme2-incr #:mme2-base #:mme2-ip #:mme2-next #:mme2-ended #:mme2-ending #:mme2-took #:mme2-running #:mme2-paused
