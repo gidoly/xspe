@@ -3,5 +3,10 @@ no SPU: blocked 0, report 1, label 7
 an SPU, no step since: blocked 1, report 0, label 0
 one instruction short: blocked 1, report 0, label 0
 the lead: blocked 0, report 1, label 7
-stands still: the bound was kept 1, gave up 1
+rsx-spu: sync wait gave up after 50050 us (count 1, spu mask 0x0001)
+stands still: the bound was kept 1, gave up 1, slots 1, observed 1
+rsx-spu: sync wait gave up after 1000 us (count 2, spu mask 0x0001)
+rsx-spu: sync wait gave up after 1000 us (count 4, spu mask 0x0001)
+override: waits 6, gave up 4, limit 1000
+run: rsx-spu sync gave up 4 of 6 waits (limit 1000 us, max wait 123 us, max give-up 50050 us, spu mask 0x0001)
 deterministic: blocked 0, report 1, label 7

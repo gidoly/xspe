@@ -213,8 +213,12 @@
           (aref *spu-wait-sleeping* i) 0 (aref *spu-wait-want-sleep* i) 0 (aref *spu-ls-gen* i) 0
           (aref *spu-lr-spin-budget* i) 0 (aref *spu-lr-spin-hit-ns* i) 0
           (aref *spu-lr-spin-way* i) 0 (aref *spu-lr-spin-mhz* i) 0
-          (aref *spu-lr-spin-hits-turn* i) 0))
-  (setq *spu-line-watching* 0 *spu-line-wakes* 0 *spu-wait-wakes* 0 *spu-line-late* 0 *spu-line-late-most* 0 *spu-lr-spin-hits* 0)
+          (aref *spu-lr-spin-hits-turn* i) 0
+          (aref *rsx-spu-count* i) 0))
+  (setq *spu-line-watching* 0 *spu-line-wakes* 0 *spu-wait-wakes* 0 *spu-line-late* 0 *spu-line-late-most* 0 *spu-lr-spin-hits* 0
+        *rsx-spu-owed* 0 *rsx-spu-since* 0 *rsx-spu-waits* 0 *rsx-spu-gaveup* 0
+        *rsx-spu-wait-most* 0 *rsx-spu-gaveup-most* 0 *rsx-spu-gaveup-slots* 0
+        *rsx-spu-gaveup-last-mask* 0 *rsx-spu-wait-limit-us* 0)
   (spu-wait-reset))
 
 (defun spu-alloc (owner tag)
@@ -834,20 +838,50 @@
 ;;;; stands still for longer (it waits for the machine lock, or has no CPU). So after an acquire the RSX signals once
 ;;;; each SPU with code to run has run RSX-SPU-LEAD instructions more. An SPU that slept then and was woken counts too.
 (defconstant rsx-spu-lead 20000)
-(defconstant rsx-spu-wait-max 50000) ; microseconds: an SPU that stands still for longer holds the RSX no more
-(declaim (type (simple-array (unsigned-byte 64) (16)) *rsx-spu-count*) (type (unsigned-byte 64) *rsx-spu-since* *rsx-spu-gaveup*)
+(defconstant rsx-spu-wait-max 50000) ; microseconds: default floor for the SPU-RSX sync wait bound
+(defconstant rsx-spu-wait-frames 3)  ; display frames allowed before giving up when no explicit override is set
+(declaim (type (simple-array (unsigned-byte 64) (16)) *rsx-spu-count*)
+         (type (unsigned-byte 64) *rsx-spu-since* *rsx-spu-waits* *rsx-spu-gaveup*
+               *rsx-spu-wait-most* *rsx-spu-gaveup-most* *rsx-spu-wait-limit-us*)
+         (type (unsigned-byte 32) *rsx-spu-gaveup-slots* *rsx-spu-gaveup-last-mask*)
          (type (unsigned-byte 1) *rsx-spu-owed*))
 (defparameter *rsx-spu-count* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
   "each SPU's instruction count at the last acquire")
 (defparameter *rsx-spu-since* 0 "when that was")
 (defparameter *rsx-spu-owed* 0 "1 from an acquire until the RSX may signal again")
-(defparameter *rsx-spu-gaveup* 0 "how many times RSX-SPU-WAIT-MAX ended the wait")
+(defparameter *rsx-spu-waits* 0 "how many RSX-SPU sync waits were started")
+(defparameter *rsx-spu-gaveup* 0 "how many times the wait bound ended an RSX-SPU sync wait")
+(defparameter *rsx-spu-wait-most* 0 "longest satisfied RSX-SPU sync wait in microseconds")
+(defparameter *rsx-spu-gaveup-most* 0 "longest elapsed time (us) when an RSX-SPU sync wait gave up")
+(defparameter *rsx-spu-gaveup-slots* 0 "bitmask of SPU slots that lagged past the wait bound")
+(defparameter *rsx-spu-gaveup-last-mask* 0 "lagging SPU slot mask of the most recent give-up")
+(defparameter *rsx-spu-wait-limit-us* 0
+  "explicit RSX-SPU sync wait bound in microseconds, or 0 to derive from RSX-SPU-WAIT-FRAMES vblanks")
 ;; the run's, not the machine's: a load finds them as they are, and the wait they stand for ends by itself
-(define-run-variables *rsx-spu-count* *rsx-spu-since* *rsx-spu-owed* *rsx-spu-gaveup*)
+(define-run-variables *rsx-spu-count* *rsx-spu-since* *rsx-spu-owed* *rsx-spu-waits*
+                      *rsx-spu-gaveup* *rsx-spu-wait-most* *rsx-spu-gaveup-most*
+                      *rsx-spu-gaveup-slots* *rsx-spu-gaveup-last-mask* *rsx-spu-wait-limit-us*)
+
+(defun rsx-spu-wait-limit ()
+  "Current RSX-SPU sync wait bound in microseconds: *RSX-SPU-WAIT-LIMIT-US* when non-zero,
+   else RSX-SPU-WAIT-FRAMES display frame periods (at least RSX-SPU-WAIT-MAX)."
+  (if (/= *rsx-spu-wait-limit-us* 0)
+      *rsx-spu-wait-limit-us*
+      (let* ((rate (video-refresh-rate))
+             (per (vblank-per rate))
+             (sec (vblank-seconds rate))
+             (derived (if (/= per 0)
+                          (floor (* rsx-spu-wait-frames 1000000 sec) per)
+                          rsx-spu-wait-max)))
+        (declare (type (unsigned-byte 32) rate)
+                 (type (unsigned-byte 64) per sec derived))
+        (if (> derived rsx-spu-wait-max) derived rsx-spu-wait-max))))
 
 (defun rsx-acquired-record ()
   "Record SPU instruction counts at an RSX acquire; returns 0 for ctil type inference under sched-unit-locked."
-  (setq *rsx-spu-owed* 1 *rsx-spu-since* (clock-now))
+  (setq *rsx-spu-owed* 1
+        *rsx-spu-since* (clock-now)
+        *rsx-spu-waits* (wrap 64 (+ *rsx-spu-waits* 1)))
   (dotimes (i spu-max) (setf (aref *rsx-spu-count* i) (isa.spu:spu-insn-count (spu-cpu i))))
   0)
 
@@ -860,23 +894,59 @@
   nil)
 
 (defun rsx-signal-due-check ()
-  "Check SPU lead and wait bound for pending RSX signal; returns 0 for ctil type inference under sched-unit-locked."
-  (when (dotimes (i spu-max t)
-          (when (and (spu-runnable-p i)
-                     (< (wrap 64 (- (isa.spu:spu-insn-count (spu-cpu i)) (aref *rsx-spu-count* i))) rsx-spu-lead))
-            (return nil)))
-    (setq *rsx-spu-owed* 0))
-  (when (and (= *rsx-spu-owed* 1) (>= (- (clock-now) *rsx-spu-since*) rsx-spu-wait-max))
-    (setq *rsx-spu-owed* 0 *rsx-spu-gaveup* (+ *rsx-spu-gaveup* 1)))
-  0)
+  "Check SPU lead and wait bound for pending RSX signal; returns 1 when the wait bound just gave up, else 0."
+  (let ((lagging 0)
+        (gaveup 0))
+    (declare (type (unsigned-byte 32) lagging)
+             (type (unsigned-byte 8) gaveup))
+    (dotimes (i spu-max)
+      (when (and (spu-runnable-p i)
+                 (< (wrap 64 (- (isa.spu:spu-insn-count (spu-cpu i)) (aref *rsx-spu-count* i))) rsx-spu-lead))
+        (setq lagging (logior lagging (ash 1 i)))))
+    (let ((elapsed (wrap 64 (- (clock-now) *rsx-spu-since*))))
+      (declare (type (unsigned-byte 64) elapsed))
+      (cond ((= lagging 0)
+             (when (> elapsed *rsx-spu-wait-most*) (setq *rsx-spu-wait-most* elapsed))
+             (setq *rsx-spu-owed* 0))
+            ((>= elapsed (rsx-spu-wait-limit))
+             (setq *rsx-spu-owed* 0
+                   *rsx-spu-gaveup* (wrap 64 (+ *rsx-spu-gaveup* 1))
+                   *rsx-spu-gaveup-slots* (logior *rsx-spu-gaveup-slots* lagging)
+                   *rsx-spu-gaveup-last-mask* lagging
+                   gaveup 1)
+             (when (> elapsed *rsx-spu-gaveup-most*) (setq *rsx-spu-gaveup-most* elapsed)))))
+    gaveup))
 
 (defun isa.rsx::rsx-signal-due-p (rsx)
   (declare (type rsx rsx) (ignore rsx))
   (when (= *rsx-spu-owed* 1)
-    (if (and (sched-host-mode-p) (= (host-sched-held) 0))
-        (sched-unit-locked (rsx-signal-due-check))
-        (rsx-signal-due-check)))
+    (let ((gaveup (if (and (sched-host-mode-p) (= (host-sched-held) 0))
+                      (sched-unit-locked (rsx-signal-due-check))
+                      (rsx-signal-due-check))))
+      (declare (type (unsigned-byte 8) gaveup))
+      (when (/= gaveup 0)
+        (let ((n *rsx-spu-gaveup*))
+          (declare (type (unsigned-byte 64) n))
+          ;; Log on first give-up and power-of-2 milestones so timeouts are never silent without flooding stdout.
+          (when (= (logand n (wrap 64 (- n 1))) 0)
+            (lib:say 0 "rsx-spu: sync wait gave up after " (udec (rsx-spu-wait-limit))
+                     " us (count " (udec n) ", spu mask 0x" (hex *rsx-spu-gaveup-last-mask* 4) ")"))))))
   (= *rsx-spu-owed* 0))
+
+(defun rsx-spu-wait-summary ()
+  "Log RSX-SPU sync wait statistics and any timeout give-ups for the run summary."
+  (cond ((/= *rsx-spu-gaveup* 0)
+         (lib:say 0 "run: rsx-spu sync gave up " (udec *rsx-spu-gaveup*)
+                  " of " (udec *rsx-spu-waits*)
+                  " waits (limit " (udec (rsx-spu-wait-limit))
+                  " us, max wait " (udec *rsx-spu-wait-most*)
+                  " us, max give-up " (udec *rsx-spu-gaveup-most*)
+                  " us, spu mask 0x" (hex *rsx-spu-gaveup-slots* 4) ")"))
+        ((/= *rsx-spu-waits* 0)
+         (lib:say 1 "run: rsx-spu sync waits " (udec *rsx-spu-waits*)
+                  ", max wait " (udec *rsx-spu-wait-most*)
+                  " us (limit " (udec (rsx-spu-wait-limit)) " us)")))
+  nil)
 
 (defconstant spu-lr-recheck-usec 1000) ; fallback look for a PPU plain store to a watched line (a reservation's or a proved wait's)
 

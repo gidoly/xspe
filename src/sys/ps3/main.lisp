@@ -525,6 +525,7 @@
     (say-run-times virtual real-us n *run-total*)
     (ps3-rec-summary)
     (sys.ps3.lv2::spu-wait-summary)
+    (sys.ps3.lv2::rsx-spu-wait-summary)
     (unless (= sys.ps3.lv2::*spu-line-wakes* 0)
       (say 1 "run: spu sleeps for a lost reservation that a store ended " (udec sys.ps3.lv2::*spu-line-wakes*)))
     (unless (= sys.ps3.lv2::*spu-line-late* 0)
