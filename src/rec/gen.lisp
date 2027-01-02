@@ -1945,14 +1945,18 @@
     (and (symbolp file) (member (symbol-name file) *rec-gen-vec-files* :key #'symbol-name :test #'string=)))
 
   (defun plan-vec-file-elems (plan &optional (kind :i64) (v128-p t))
-    "the elements (:rf file index) of *REC-GEN-VEC-FILES* a plan (a value of KIND) reads at :v128 (V128-P true)
-     or otherwise (V128-P nil), as PLAN-SLOTS the slots"
-    (let ((memo (make-hash-table :test 'eq)))
-      (labels ((walk (p k)
+    "the elements (:rf file index) of *REC-GEN-VEC-FILES* a plan (a value of KIND) reads at :v128
+     (or :f32/:f64 on little-endian vector hosts, when V128-P is true) or otherwise (V128-P nil),
+     as PLAN-SLOTS the slots"
+    (let ((memo (make-hash-table :test 'eq))
+          (le-fp-p (and (> +rec-nvscratch+ 0) (not (host-layer (rec-host-key) :big-endian)))))
+      (labels ((vec-kind-p (k)
+                 (or (eq k :v128) (and le-fp-p (member k '(:f32 :f64)))))
+               (walk (p k)
                  (cond ((or (null p) (eq (car p) :call)) nil)
                        ((eq (car p) :leaf)
                         (let ((x (second p)))
-                          (when (and (if v128-p (eq k :v128) (not (eq k :v128)))
+                          (when (and (if v128-p (vec-kind-p k) (not (vec-kind-p k)))
                                      (consp x) (eq (car x) :rf) (cddr x) (gen-vec-file-p (second x)))
                             (list x))))
                        (t (let ((hit (assoc k (gethash p memo))))
@@ -3190,6 +3194,10 @@
                             ((and (consp x) (eq (car x) :slot))
                              (push `(setq ,v (rec-fstate-in (+ (rec-state-off ,(second x))
                                                                (rec-low-part-bits (rec-state-width ,(second x)) ,fw)) ,fw)) forms))
+                            ((and (consp x) (eq (car x) :rf) (cddr x)
+                                  (> +rec-nvscratch+ 0) (not (host-layer (rec-host-key) :big-endian))
+                                  (gen-vec-file-p (second x)) (fboundp 'rec-fslot-in))
+                             (push `(setq ,v (rec-fslot-in (rec-file-off ,(second x) ,(third x)) ,fw)) forms))
                             ((and (consp x) (eq (car x) :rf) (cddr x))
                              (push `(setq ,v (rec-fstate-in (+ (rec-file-off ,(second x) ,(third x))
                                                                (rec-low-part-bits (rec-file-width ,(second x)) ,fw)) ,fw)) forms))
@@ -4546,6 +4554,15 @@
                                                             (writes-slot-reads (remove w order :test #'eq))
                                                             :test #'eq)))
                                           `(rec-vslot-want (rec-state-off ,(second target))))
+                                         ((and (not trap) (not calls) (not no-commit) (not same)
+                                               (eq kind :v128) (eq (car target) :rf) (gen-vec-file-p (second target))
+                                               (not (member target
+                                                            (mapcan (lambda (ow)
+                                                                      (plan-vec-file-elems (cdr ow)
+                                                                                           (plan-kind (car ow) (cdr ow)) t))
+                                                                    (remove w order :test #'eq))
+                                                            :test #'equal)))
+                                          `(rec-vslot-want (rec-file-off ,(second target) ,(third target))))
                                          (t 255))
                                    share
                                    ;; a write left out under a static test: what it computes is not there for the others
@@ -4817,7 +4834,12 @@
                                     (loop for w in writes
                                           when (and (eq (caar w) :rf) (gen-vec-file-p (second (car w)))
                                                     (not (eq (plan-kind (car w) (cdr w)) :v128)))
-                                            collect (car w)))))
+                                            collect (car w))))
+                           ;; 128-bit GPR guests (e.g. SPU): scalar :gpr/:reg accesses must flush/invalidate *rec-vc-*
+                           (when (and isel::*prove-isa*
+                                      (let ((st (core:isa-state (core:find-isa isel::*prove-isa*))))
+                                        (eql (regmap-guest-gpr-bits st isel::*prove-isa*) 128)))
+                             (mapcar (lambda (g) `(rec-gpr-off ,g)) gprs)))
                           :test #'equal)))
         ;; a variant with no store: the test after its last plan
         (when (and trap (not trap-tested))
@@ -4828,7 +4850,19 @@
                              (and tests-root (list (cons tests-root 'u8)))
                              (and slow2 (list (cons slow2 'u32))))))
         (let ((live-emit
-                (append (and trap
+                (append (cond ((or trap calls)
+                               '((rec-vc-barrier)))
+                              ((or (> stores 0)
+                                   (some (lambda (w)
+                                           (or (member (caar w) '(:store :sstore :goal))
+                                               (and (eq (caar w) :slot)
+                                                    (or (pc-slot-name-p (second (car w)))
+                                                        (string= (symbol-name (second (car w))) "NPC")))
+                                               (plan-has-load-p (cdr w))))
+                                         writes))
+                               '((rec-vc-flush-dirty))))
+                        (mapcar (lambda (o) `(rec-vslot-flush-range ,o 16)) vslot-bans)
+                        (and trap
                              `((setq ,use-cold (if (and (= *rec-tcold-on* 1) (= *rec-aot* 0)
                                                         (<= (+ *rec-tcold-n* +rec-insn-tcolds+) +rec-tcold-max+))
                                                    1 0))
@@ -4839,6 +4873,7 @@
                         (if share (share-settle share (nreverse emit)) (nreverse emit))
                         (let ((commit (fits-store-last (nreverse commit) writes)))
                           (if share (share-settle share commit) commit))
+                        (mapcar (lambda (o) `(rec-vslot-flush-range ,o 16)) vslot-bans)
                         ;; whether its tests held or a case behind it ran, what it read and wrote is known now
                         (and *rec-gen-vknown* *rec-gen-raises*
                              (mapcar (lambda (r) `(rec-vknown-set ,(second r))) (core:lanes-known-behind writes isel::*prove-isa*)))
@@ -4847,7 +4882,8 @@
                         (and (> stores 0) '((rec-space-store-check)))
                         ;; cold trap stub (deferred past exit, before pool) or inline fallback when full/AOT
                         (and trap
-                             `((if (= ,use-cold 1)
+                             `((rec-vc-barrier)
+                               (if (= ,use-cold 1)
                                    (rec-trap-queue ,slow insn ,(gen-step) ,pre-dirty ,pre-vdirty ,pre-fp ,cold-kind)
                                    (rec-trap-join ,slow insn ,(gen-step)))
                                ,@(and slow2
@@ -6923,12 +6959,13 @@
                                 (rec-seed-clear)
                                 (rec-flush-dirty)
                                 (rec-fp-restore-chain))
-                              (rec-vslot-flush-range ,off-v 4))
+                              (progn (rec-vslot-flush-range ,off-v 4) (rec-vc-barrier)))
                           (setq ,pd *rec-dirty* ,pvd *rec-vdirty* ,pfp *rec-fp-cur-word*
                                 ,slow (rec-seed-check ,off-v ,mask ,expect)))
                         ,@mode-pre
                         ,@emit
                         (when (/= ,need-chk 0)
+                          (rec-vc-barrier)
                           (if (= ,tcold 1)
                               (progn
                                 (rec-trap-queue ,slow insn ,(gen-step) ,pd ,pvd ,pfp 0)
@@ -6958,7 +6995,7 @@
                                   (rec-seed-clear)
                                   (rec-flush-dirty)
                                   (rec-fp-restore-chain))
-                                (rec-vslot-flush-range ,off-v 4))
+                                (progn (rec-vslot-flush-range ,off-v 4) (rec-vc-barrier)))
                             (setq ,pd *rec-dirty* ,pvd *rec-vdirty* ,pfp *rec-fp-cur-word*
                                   ,slow (rec-seed-check ,off-v ,eff-mask ,eff-expect)))
                           (if (/= ,dyn-on 0)
@@ -6966,6 +7003,7 @@
                               ,(if mode-pre `(progn ,@mode-pre) nil))
                           ,@emit
                           (when (/= ,need-chk 0)
+                            (rec-vc-barrier)
                             (if (= ,tcold 1)
                                 (rec-trap-queue ,slow insn ,(gen-step) ,pd ,pvd ,pfp 0)
                                 (rec-seed-join ,slow insn ,(gen-step)))))))))))
@@ -6993,13 +7031,15 @@
                         (rec-seed-clear)
                         (rec-flush-dirty)
                         (rec-fp-restore-chain))
-                      (progn ,@(loop for need in needs for off in offs collect `(when (/= ,need 0) (rec-vslot-flush-range ,off 4)))))
+                      (progn ,@(loop for need in needs for off in offs collect `(when (/= ,need 0) (rec-vslot-flush-range ,off 4)))
+                             (rec-vc-barrier)))
                   (setq ,pd *rec-dirty* ,pvd *rec-vdirty* ,pfp *rec-fp-cur-word*)
                   ,@(loop for s in slows for need in needs for off in offs for (nil mask expect) in groups
                           collect `(when (/= ,need 0) (setq ,s (rec-seed-check ,off ,mask ,expect)))))
                 ,@mode-pre
                 ,@emit
                 (when (/= ,any 0)
+                  (rec-vc-barrier)
                   (if (= ,tcold 1)
                       (progn
                         ,@(loop for s in slows for need in needs for off in offs for (nil mask expect) in groups
@@ -7442,8 +7482,10 @@
                                      (rec-begin-insn)
                                      ,@(first ordered)
                                      ,@(and (variant-vec-p v) '((rec-vec-begin)))
+                                     (rec-vc-barrier)
                                      ,@(and behind '((setq *rec-tcold-on* 1)))
                                      ,@body
+                                     (rec-vc-barrier)
                                      ,@(and behind '((setq *rec-tcold-on* 0)))
                                      ,@(second ordered))
                                    t)))))
@@ -7473,11 +7515,13 @@
        ,@(mapcar (lambda (v) `(defparameter ,(third v) 0)) vs)
        (defun rec-undo-save ()
          (setq *rec-undo* 1 *rec-overrun* 0 ,@(loop for v in vs append (list (third v) (first v))))
+         (rec-vc-undo-save)
          nil)
        (defun rec-undo-load ()
          (setq *rec-undo* 0 ,@(loop for v in vs append (list (first v) (third v))))
          ;; an aborted emitter may have overwritten *rec-const-val* entries before overrun
          (rec-clear-const-gpr)
+         (rec-vc-undo-load)
          ;; and noted a seed whose test went with its code; the instruction is interpreted, which forgets them all
          (setq *rec-seed-ok-n* 0)
          ;; its temporaries are free, as before the instruction

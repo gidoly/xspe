@@ -1052,6 +1052,15 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
     set_tests_properties(rec_fastmem_fault PROPERTIES LABELS golden ${xspe_rec_props})
     set_property(GLOBAL PROPERTY xspe_input_rec_fastmem_fault "${rec_fastmem_lisp};${CMAKE_CURRENT_LIST_DIR}/fastmem.lisp")
     xspe_ctil_opts(TESTS rec_fastmem_fault OPTS --workers ${xspe_rec_workers})
+    # Host-neutral block-level 128-bit/64-bit vector & FP register cache parity & spill-reduction test
+    add_test(NAME rec_simd_cache
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_simd_cache.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_fastmem_lisp};${CMAKE_CURRENT_LIST_DIR}/simdcache.lisp" -DNAME=rec_simd_cache
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_simd_cache.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_simd_cache PROPERTIES LABELS golden ${xspe_rec_props})
+    set_property(GLOBAL PROPERTY xspe_input_rec_simd_cache "${rec_fastmem_lisp};${CMAKE_CURRENT_LIST_DIR}/simdcache.lisp")
+    xspe_ctil_opts(TESTS rec_simd_cache OPTS --workers ${xspe_rec_workers})
     # JIT loop-idiom pre-loop plain-memory check, 2nd-group fault context, and vector group counter (#5514)
     add_test(NAME rec_idiom_fault
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_idiom_fault.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}

@@ -109,6 +109,7 @@
 
 (defun rec-vec-begin ()
   "the start of an instruction that uses vector registers, scalar FPRs or the space"
+  (when (= *rec-pred-uncond* 0) (rec-vc-barrier))
   (setq *rec-vfree* (logand (- (ash 1 +rec-nvscratch+) 1) (lognot *rec-valias-slots*))
         *rec-kfree* #xFE
         *rec-kpinned* 0
@@ -231,6 +232,7 @@
                      (let ((n *rec-scold-n*) (helper *rec-pos*))
                        (declare (type u32 n helper) (ignorable helper))
                        (setq *rec-scold-n* 0)
+                       (rec-vc-invalidate-all)
                        ,@(rec-space-cold-prelude-forms)
                        (dotimes (k n)
                          (rec-patch-rel32 (aref *rec-scold-jmp* k))
@@ -248,6 +250,7 @@
            "the write hook's call for the instruction's store (the file's header)"
            (when (= *rec-store-pending* 1)
              (rec-space-entries)
+             (rec-vc-barrier)
              (setq *rec-store-pending* 0)
              (let ((skip 0) (saved-dirty *rec-dirty*) (saved-vdirty *rec-vdirty*) (saved-fp *rec-fp-cur-word*))
                (declare (type u32 skip saved-vdirty saved-fp) (type u64 saved-dirty)

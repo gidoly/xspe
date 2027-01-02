@@ -1,0 +1,9 @@
+simdcache: v128-chain-parity PASS
+simdcache: v128-spill-reduction PASS
+simdcache: fp64-fp32-fma-parity PASS
+simdcache: subwidth-lane-coherence PASS
+simdcache: lru-eviction-parity PASS
+simdcache: fastmem-dirty-vcache-fault PASS
+simdcache: diamond-both-arms PASS
+simdcache: self-loop-simd-accum PASS
+simdcache: dynamic-want-adopt-parity PASS

@@ -1771,6 +1771,7 @@
                   `((when (and (= reg-on 1) (= i reg-br) (= *rec-npc-set* 1) (= *rec-exit-ntargets* 2)
                                (or (= *rec-exit-target0* reg-taken) (= *rec-exit-target1* reg-taken))
                                (rec-room-p) (< *rec-pos* (ash *rec-code-limit* -1)))
+                      (rec-vc-barrier)
                       (setq *rec-npc-set* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
                             taken-jmp (if (or (= *rec-fused-mode* 1) (= *rec-fused-mode* 4))
                                           (let ((p (rec-emit-fused-jcc (if (= reg-taken *rec-fused-taken*) 0 1))))
@@ -1885,6 +1886,7 @@
                                     (rec-patch-rel32 taken-jmp)
                                     (rec-seed-clear)
                                     (rec-clear-const-gpr)
+                                    (rec-vc-invalidate-all)
                                     (setq *rec-dirty* d0 *rec-vdirty* vd0 *rec-fp-cur-word* fp0
                                           *rec-npc-set* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
                                           *rec-link-known* 0 *rec-blk-known* 0 *rec-cell-imm* 0

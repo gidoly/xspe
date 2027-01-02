@@ -95,18 +95,21 @@
                        (:guard '(rec-guard-patch-misses))
                        (:ram `(dotimes (,k *rec-nouts*) (rec-patch-rel32 (aref *rec-outs* ,k)))))))
     (let ((slow-path
-            `(let ((,df *rec-dirty*)
-                   (,done (rec-emit-skip)))
-               (declare (type u64 ,df) (type u32 ,done))
-               ,patch-form
-               ,@(when begin-insn '((rec-begin-insn)))
-               (setq *rec-dirty* ,d0 ,@(when vdirty `(*rec-vdirty* ,vd0)))
-               ,fallback
-               (setq *rec-dirty* ,df ,@(when vdirty `(*rec-vdirty* ,vd0)))
-               (rec-patch-rel32 ,done)
-               ,@(loop for d in extra-done collect `(unless (= ,d 0) (rec-patch-rel32 ,d))))))
+            `(progn
+               (rec-vc-barrier)
+               (let ((,df *rec-dirty*)
+                     (,done (rec-emit-skip)))
+                 (declare (type u64 ,df) (type u32 ,done))
+                 ,patch-form
+                 ,@(when begin-insn '((rec-begin-insn)))
+                 (setq *rec-dirty* ,d0 ,@(when vdirty `(*rec-vdirty* ,vd0)))
+                 ,fallback
+                 (setq *rec-dirty* ,df ,@(when vdirty `(*rec-vdirty* ,vd0)))
+                 (rec-patch-rel32 ,done)
+                 ,@(loop for d in extra-done collect `(unless (= ,d 0) (rec-patch-rel32 ,d)))))))
       `(progn
          ,@(when inline-flush '((setq *rec-blk-inline-flush* 1)))
+         (rec-vc-barrier)
          (let ((,d0 *rec-dirty*) ,@(when vdirty `((,vd0 *rec-vdirty*))))
            (declare (type u64 ,d0) ,@(when vdirty `((type u32 ,vd0))))
            ,reset-form
