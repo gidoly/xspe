@@ -95,7 +95,8 @@
 (defun evf-wait (uid bits mode out timeout)
   (declare (type u32 uid bits mode out timeout))
   (let ((k (ko-slot uid +tmid-eventflag+)))
-    (cond ((/= (logand mode (wrap 32 (lognot (logior +evf-or+ +evf-clear+ +evf-clearall+)))) 0) +sce-error-illegal-mode+)
+    (cond ((> *ge-cb-depth* 0) +sce-error-illegal-context+)
+          ((/= (logand mode (wrap 32 (lognot (logior +evf-or+ +evf-clear+ +evf-clearall+)))) 0) +sce-error-illegal-mode+)
           ((= bits 0) +sce-error-evf-ilpat+)
           ((< k 0) +sce-error-unknown-evfid+)
           ;; 500 cycles when it matches or waits [PPSSPP] sceKernelWaitEventFlag

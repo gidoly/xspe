@@ -171,19 +171,20 @@
                  (progn (when (vpl-valid-p out) (vw-set out a)) 0))))))
 (defun vpl-allocate (uid size out timeout)
   (declare (type u32 uid size out timeout))
-  (let ((k (ko-slot uid +tmid-vpl+)))
-    (if (< k 0)
-        +sce-error-unknown-vplid+
-        (let ((r (vpl-try k uid size out 0)))
-          (cond ((= r 1)
-                 (setf (aref *th-wait-out* *th-cur*) out)
-                 ;; a short timeout ends this wait at once more often than the others' [PPSSPP]
-                 (kcore-wait-n +wt-vpl+ uid size timeout 117 17))
-                ;; served while others wait: the result comes 50 us later [PPSSPP] sceKernelAllocateVpl
-                ((and (= r 0) (> (kcore-waiters +wt-vpl+ uid) 0))
-                 (kcore-wait-until +wt-delay+ (aref *th-uid* *th-cur*) (+ (now-usec) 50))
-                 0)
-                (t r))))))
+  (if (> *ge-cb-depth* 0)
+      +sce-error-illegal-context+
+      (let ((k (ko-slot uid +tmid-vpl+)))
+        (if (< k 0)
+            +sce-error-unknown-vplid+
+            (let ((r (vpl-try k uid size out 0)))
+              (cond ((= r 1)
+                     (setf (aref *th-wait-out* *th-cur*) out)
+                     ;; a short timeout ends this wait at once more often than the others' [PPSSPP]
+                     (kcore-wait-n +wt-vpl+ uid size timeout 117 17))
+                    ;; served while others wait: the result comes 50 us later [PPSSPP] sceKernelAllocateVpl
+                    ((and (= r 0) (> (kcore-waiters +wt-vpl+ uid) 0))
+                     (kcore-wait-until +wt-delay+ (aref *th-uid* *th-cur*) (+ (now-usec) 50)))
+                    (t r)))))))
 (defphle #xBED27435 "sceKernelAllocateVpl" (uid size out timeout) (vpl-allocate uid size out timeout))
 (defphle #xEC0A693F "sceKernelAllocateVplCB" (uid size out timeout) (vpl-allocate uid size out timeout))
 (defphle #xAF36D708 "sceKernelTryAllocateVpl" (uid size out)

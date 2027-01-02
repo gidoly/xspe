@@ -112,5 +112,49 @@ ok 100 lists using only ListSync(id, 0) succeed
 ok 100 blocking DrawSync(0) lists completed
 ok 100 blocking DrawSync(0) had zero enqueue error
 ok blocking DrawSync(0) reclaimed all 64 slots
+ge: callback 12340000 (list 00010000) is unmapped or misaligned; skipping
+ok unmapped cb logged flag set
+ge: callback 08840200 (list 00010000) exceeded max nesting depth 4; skipping
+ok nesting overflow logged flag set
+ok WaitSema in GE cb -> ILLEGAL_CONTEXT
+ok DelayThread in GE cb -> ILLEGAL_CONTEXT
+ok SleepThread in GE cb -> ILLEGAL_CONTEXT
+ok WaitEventFlag in GE cb -> ILLEGAL_CONTEXT
+ok LockMutex in GE cb -> ILLEGAL_CONTEXT
+ok WaitVblankStart in GE cb -> ILLEGAL_CONTEXT
+ok Break(0) on stalled A returns qa
+ok A state after Break(0) = PAUSED (4)
+ok EnQueueHead B starts PAUSED (4)
+ok A behind EnQueueHead B transitions to QUEUED (1)
+ok DeQueue started A behind B returns BUSY
+ok Continue runs B then resumes A
+ok B completed after Continue
+ok B command ran (material-emissive)
+ok A resumed to STALL (3) after B finished
+ok Unstall A succeeds
+ok A completed after unstall
+ok A 2nd cmd ran (ambient-alpha)
+ok DeQueue unstarted B succeeds
+ok A restored to PAUSED (4) after B dequeued
+ok Continue resumes A to STALL
+ok A is STALL (3)
+ok A completed
+ok intrsuspend: pre-FINISH cmd ran
+ok intrsuspend: list stays DRAWING (2) while intr off
+ok intrsuspend: callback deferred while intr off
+ok intrsuspend: list DONE (0) after ResumeIntr
+ok intrsuspend: callback ran after ResumeIntr
+ok CONTINUE cb saw post-SIGNAL GE cmd (ambient-color)
+ok CONTINUE + FINISH delivered 2 callbacks
+ok CONTINUE cb ran first (0x1111)
+ok FINISH cb ran second (0x2222)
+ok PAUSE+stall: list state PAUSED (4)
+ok PAUSE+stall: DrawSync(1) = STALL (3)
+ok PAUSE+stall: Continue returns BUSY before FINISH
+ok PAUSE+stall: UpdateStallAddr(0) succeeds
+ok PAUSE+stall: PAUSE cb delivered with 0x3333
+ok PAUSE+stall: list still PAUSED (4) after PAUSE cb
+ok PAUSE+stall: Continue finishes list
+ok PAUSE+stall: list DONE (0)
 all psp_ge_hle checks passed
 [exit 0]

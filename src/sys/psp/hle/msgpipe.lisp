@@ -206,7 +206,8 @@
 (defun mpp-transfer (uid p size mode xfer timeout poll side)
   (declare (type u32 uid p size mode xfer timeout poll side))
   (let ((e (mpp-check p size mode)) (k (ko-slot uid +tmid-mpipe+)))
-    (cond ((/= e 0) e)
+    (cond ((and (= poll 0) (> *ge-cb-depth* 0)) +sce-error-illegal-context+)
+          ((/= e 0) e)
           ((< k 0) +sce-error-unknown-mppid+)
           ((= side 0) (hle-eat 2400) (mpp-send k uid p size mode xfer timeout poll))   ; [PPSSPP] the send's cost
           (t (mpp-receive k uid p size mode xfer timeout poll)))))

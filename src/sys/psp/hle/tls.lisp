@@ -174,7 +174,8 @@
 ;; the system call behind sceKernelGetTlsAddr: the address written at P [PPSSPP]
 (defphle #x65F54FFB "_sceKernelAllocateTlspl" (uid p timeout)
   (let ((k (ko-slot uid +tmid-tlspl+)))
-    (cond ((or (= p 0) (/= (logand (logior p (+ p 4)) #x80000000) 0) (not (guest-range-p p 4))
+    (cond ((> *ge-cb-depth* 0) +sce-error-illegal-context+)
+          ((or (= p 0) (/= (logand (logior p (+ p 4)) #x80000000) 0) (not (guest-range-p p 4))
                (/= (logand (logior timeout (+ timeout 4)) #x80000000) 0)
                (and (/= timeout 0) (not (guest-range-p timeout 4))))
            +sce-error-illegal-addr+)

@@ -67,7 +67,11 @@
 ;; the interrupt enable is the CPU's (MFIC/MTIC, mips-ic): suspend gives the old state and clears it
 ;; 15 cycles each [PPSSPP] sceKernelInterrupt.cpp
 (defphle #x092968F4 "sceKernelCpuSuspendIntr" () (hle-eat 15) (let ((f (mips-ic *cpu*))) (setf (mips-ic *cpu*) 0) f))
-(defphle #x5F10D406 "sceKernelCpuResumeIntr" (f) (hle-eat 15) (setf (mips-ic *cpu*) (logand f 1)) 0)
+(defphle #x5F10D406 "sceKernelCpuResumeIntr" (f)
+  (hle-eat 15)
+  (setf (mips-ic *cpu*) (logand f 1))
+  (ge-check-pending-intr)
+  0)
 ;; libc's time: the seconds since the epoch of a clock that starts at 0
 (defphle #x27CC57F0 "sceKernelLibcTime" (p)
   (let ((s (wrap 32 (floor (now-usec) 1000000))))
@@ -99,9 +103,9 @@
 (defphle #x9C6EAAD7 "sceDisplayGetVcount" () (wrap 32 (floor (now-usec) +vblank-usec+)))
 ;; the wait ends at the next vblank
 (defphle #x984C27E7 "sceDisplayWaitVblankStart" ()
-  (progn (kcore-wait-until +wt-vblank+ 0 (* (+ (floor (now-usec) +vblank-usec+) 1) +vblank-usec+)) 0))
+  (kcore-wait-until +wt-vblank+ 0 (* (+ (floor (now-usec) +vblank-usec+) 1) +vblank-usec+)))
 (defphle #x46F186C3 "sceDisplayWaitVblankStartCB" ()
-  (progn (kcore-wait-until +wt-vblank+ 0 (* (+ (floor (now-usec) +vblank-usec+) 1) +vblank-usec+)) 0))
+  (kcore-wait-until +wt-vblank+ 0 (* (+ (floor (now-usec) +vblank-usec+) 1) +vblank-usec+)))
 
 ;;; ---- system parameters --------------------------------------------------------------------
 

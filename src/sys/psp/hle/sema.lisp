@@ -62,7 +62,8 @@
   (let ((k (ko-slot uid +tmid-sema+)) (n (sext 32 count)))
     ;; 900 cycles, 500 more past the count's check [PPSSPP] __KernelWaitSema
     (hle-eat (if (<= n 0) 900 1400))
-    (cond ((<= n 0) +sce-error-illegal-count+)
+    (cond ((> *ge-cb-depth* 0) +sce-error-illegal-context+)
+          ((<= n 0) +sce-error-illegal-count+)
           ((< k 0) +sce-error-unknown-semid+)
           ((> n (ko-v k 2)) +sce-error-illegal-count+)
           ((and (>= (ko-v k 1) n) (= (kcore-waiters +wt-sema+ uid) 0))

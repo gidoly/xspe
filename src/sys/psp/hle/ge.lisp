@@ -40,6 +40,7 @@
 
 (defconstant +ge-max-lists+ 64)
 (defconstant +ge-max-cbs+ 16)
+(defconstant +ge-max-pend-cbs+ 32)
 (defconstant +ge-max-sig-stack+ 256)
 (defconstant +ge-default-sig-stack+ 32)
 (defconstant +ge-cb-nest-max+ 4)
@@ -68,21 +69,27 @@
 ;;; ---- Architectural GE instance & HLE state (Data-Oriented flat arrays) ------------------
 
 (declaim (type ge *ge*)
-         (type u8 *ge-inited* *ge-running* *ge-in-suspend-cb* *ge-in-continue-cb* *ge-cb-depth*)
+         (type u8 *ge-inited* *ge-running* *ge-in-suspend-cb* *ge-in-continue-cb*
+               *ge-cb-bad-addr-logged* *ge-cb-nest-logged*)
          (type u32 *ge-edram-size* *ge-edram-trans* *dl-qcount* *dl-free-head* *dl-free-count*
-               *ge-cb-insn-limit* *dl-done-seq-next* *ge-break-gen*))
+               *ge-cb-insn-limit* *dl-done-seq-next* *ge-break-gen*
+               *ge-pend-cb-head* *ge-pend-cb-tail* *ge-pend-cb-count*))
 
 (defparameter *ge* (make-ge))
 (defparameter *ge-inited* 0)
 (defparameter *ge-running* 0)
 (defparameter *ge-in-suspend-cb* 0)
 (defparameter *ge-in-continue-cb* 0)
-(defparameter *ge-cb-depth* 0)
+(defparameter *ge-cb-bad-addr-logged* 0)
+(defparameter *ge-cb-nest-logged* 0)
 (defparameter *ge-edram-size* (- +vram-end+ +vram-base+))
 (defparameter *ge-edram-trans* 1024)
 (defparameter *ge-cb-insn-limit* +ge-cb-insn-limit+)
 (defparameter *dl-done-seq-next* 0)
 (defparameter *ge-break-gen* 0)
+(defparameter *ge-pend-cb-head* 0)
+(defparameter *ge-pend-cb-tail* 0)
+(defparameter *ge-pend-cb-count* 0)
 
 ;; 64-slot display-list table + FIFO free ring + active execution queue.
 (def-th-array *dl-state* (unsigned-byte 8) 64)
@@ -125,6 +132,13 @@
 (def-th-array *ge-cb-sig-arg* (unsigned-byte 32) 16)
 (def-th-array *ge-cb-fin-fn* (unsigned-byte 32) 16)
 (def-th-array *ge-cb-fin-arg* (unsigned-byte 32) 16)
+
+;; Deferred async SIGNAL_HANDLER_CONTINUE callback FIFO (32 slots).
+(def-th-array *ge-pend-cb-qid* (unsigned-byte 32) 32)
+(def-th-array *ge-pend-cb-fn* (unsigned-byte 32) 32)
+(def-th-array *ge-pend-cb-id* (unsigned-byte 32) 32)
+(def-th-array *ge-pend-cb-arg* (unsigned-byte 32) 32)
+(def-th-array *ge-pend-cb-pc* (unsigned-byte 32) 32)
 
 ;; Saved CPU contexts for nested guest callback invocations (up to +ge-cb-nest-max+).
 (def-th-array *ge-cb-gpr* (unsigned-byte 64) 128)     ; 32 * 4
@@ -189,7 +203,9 @@
           (aref *ge-cb-fin-fn* i) 0 (aref *ge-cb-fin-arg* i) 0))
   (ge-free-ring-reset)
   (setq *dl-qcount* 0 *ge-running* 0 *ge-in-suspend-cb* 0 *ge-in-continue-cb* 0
-        *ge-cb-depth* 0 *dl-done-seq-next* 0 *ge-break-gen* 0
+        *ge-cb-depth* 0 *ge-intr-pending* 0 *ge-cb-bad-addr-logged* 0 *ge-cb-nest-logged* 0
+        *ge-pend-cb-head* 0 *ge-pend-cb-tail* 0 *ge-pend-cb-count* 0
+        *dl-done-seq-next* 0 *ge-break-gen* 0
         *ge-edram-size* (- +vram-end+ +vram-base+) *ge-edram-trans* 1024
         *ge-inited* 1)
   nil)
@@ -419,44 +435,85 @@
 (defun ge-invoke-cb (qid func id arg pc-after-end)
   "Invoke a guest GE signal/finish callback FUNC(ID, ARG, A2) synchronously on *CPU*."
   (declare (type u32 qid func id arg pc-after-end))
-  (when (and (/= func 0) (= (logand func 3) 0) (/= (ge-map-range func 4) #xFFFFFFFF)
-             (< *ge-cb-depth* +ge-cb-nest-max+))
-    (let ((d *ge-cb-depth*)
-          (old-ret *ge-cb-ret*)
-          (old-sw *hle-switched*)
-          (old-rs *hle-resched*)
-          (old-hi *hle-hi*)
-          (a2 (if (>= *compiled-sdk-version* #x06060000) pc-after-end 0))
-          (cur-sp (wrap 32 (aref (mips-gpr *cpu*) (psp-sp-reg)))))
-      (ge-cb-save-cpu d)
-      (setq *ge-cb-depth* (1+ d) *ge-cb-ret* 0)
-      (let ((c *cpu*)
-            (cb-sp (if (= cur-sp 0)
-                       (wrap 32 (- (aref *th-stack* *th-cur*) 320))
-                       (logand (wrap 32 (- cur-sp 64)) #xFFFFFFF0))))
-        (setf (aref (mips-gpr c) (psp-arg-reg 0)) id
-              (aref (mips-gpr c) (psp-arg-reg 1)) arg
-              (aref (mips-gpr c) (psp-arg-reg 2)) a2
-              (aref (mips-gpr c) (psp-sp-reg)) cb-sp
-              (aref (mips-gpr c) (psp-gp-reg)) (if (/= (aref *th-gp* *th-cur*) 0)
-                                                   (aref *th-gp* *th-cur*)
-                                                   *mod-gp*)
-              (aref (mips-gpr c) (psp-link-reg)) (+ +stub-base+ 16)
-              (mips-pc c) func
-              (mips-npc c) (wrap 32 (+ func 4))
-              (mips-nnpc c) (wrap 32 (+ func 8))
-              (mips-bd c) 0 (mips-jmp c) 0 (mips-exc c) 0 (mips-slotk c) 0))
-      (cpu-run *ge-cb-insn-limit*)
-      (when (and (= *ge-cb-ret* 0) (= *cpu-stopped* 0))
-        (say 0 "ge: callback " (hex func 8) " (list " (hex qid 8)
-             ") exceeded " (udec *ge-cb-insn-limit*) " instructions without returning; aborting")
-        (setq *cpu-stopped* 1 *cpu-faulted* 1))
-      (let ((cb-rs *hle-resched*))
-        (ge-cb-load-cpu d)
-        (setq *ge-cb-depth* d *ge-cb-ret* old-ret
-              *hle-switched* old-sw
-              *hle-resched* (if (or (= old-rs 1) (= cb-rs 1)) 1 0)
-              *hle-hi* old-hi))))
+  (when (/= func 0)
+    (cond
+      ((or (/= (logand func 3) 0) (= (ge-map-range func 4) #xFFFFFFFF))
+       (when (= *ge-cb-bad-addr-logged* 0)
+         (setq *ge-cb-bad-addr-logged* 1)
+         (say 0 "ge: callback " (hex func 8) " (list " (hex qid 8)
+              ") is unmapped or misaligned; skipping")))
+      ((>= *ge-cb-depth* +ge-cb-nest-max+)
+       (when (= *ge-cb-nest-logged* 0)
+         (setq *ge-cb-nest-logged* 1)
+         (say 0 "ge: callback " (hex func 8) " (list " (hex qid 8)
+              ") exceeded max nesting depth " (udec +ge-cb-nest-max+) "; skipping")))
+      (t
+       (let ((d *ge-cb-depth*)
+             (old-ret *ge-cb-ret*)
+             (old-sw *hle-switched*)
+             (old-rs *hle-resched*)
+             (old-hi *hle-hi*)
+             (a2 (if (>= *compiled-sdk-version* #x06060000) pc-after-end 0))
+             (cur-sp (wrap 32 (aref (mips-gpr *cpu*) (psp-sp-reg)))))
+         (ge-cb-save-cpu d)
+         (setq *ge-cb-depth* (1+ d) *ge-cb-ret* 0)
+         (let ((c *cpu*)
+               (cb-sp (if (= cur-sp 0)
+                          (wrap 32 (- (aref *th-stack* *th-cur*) 320))
+                          (logand (wrap 32 (- cur-sp 64)) #xFFFFFFF0))))
+           (setf (aref (mips-gpr c) (psp-arg-reg 0)) id
+                 (aref (mips-gpr c) (psp-arg-reg 1)) arg
+                 (aref (mips-gpr c) (psp-arg-reg 2)) a2
+                 (aref (mips-gpr c) (psp-sp-reg)) cb-sp
+                 (aref (mips-gpr c) (psp-gp-reg)) (if (/= (aref *th-gp* *th-cur*) 0)
+                                                      (aref *th-gp* *th-cur*)
+                                                      *mod-gp*)
+                 (aref (mips-gpr c) (psp-link-reg)) (+ +stub-base+ 16)
+                 (mips-pc c) func
+                 (mips-npc c) (wrap 32 (+ func 4))
+                 (mips-nnpc c) (wrap 32 (+ func 8))
+                 (mips-bd c) 0 (mips-jmp c) 0 (mips-exc c) 0 (mips-slotk c) 0))
+         (cpu-run *ge-cb-insn-limit*)
+         (when (and (= *ge-cb-ret* 0) (= *cpu-stopped* 0))
+           (say 0 "ge: callback " (hex func 8) " (list " (hex qid 8)
+                ") exceeded " (udec *ge-cb-insn-limit*) " instructions without returning; aborting")
+           (setq *cpu-stopped* 1 *cpu-faulted* 1))
+         (let ((cb-rs *hle-resched*))
+           (ge-cb-load-cpu d)
+           (setq *ge-cb-depth* d *ge-cb-ret* old-ret
+                 *hle-switched* old-sw
+                 *hle-resched* (if (or (= old-rs 1) (= cb-rs 1)) 1 0)
+                 *hle-hi* old-hi))))))
+  nil)
+
+(defun ge-pend-cb-push (qid func id arg pc-after-end)
+  "Queue a deferred async SIGNAL_HANDLER_CONTINUE callback in FIFO order."
+  (declare (type u32 qid func id arg pc-after-end))
+  (when (and (/= func 0) (< *ge-pend-cb-count* +ge-max-pend-cbs+))
+    (let ((tail *ge-pend-cb-tail*))
+      (setf (aref *ge-pend-cb-qid* tail) qid
+            (aref *ge-pend-cb-fn* tail) func
+            (aref *ge-pend-cb-id* tail) id
+            (aref *ge-pend-cb-arg* tail) arg
+            (aref *ge-pend-cb-pc* tail) pc-after-end)
+      (setq *ge-pend-cb-tail* (mod (+ tail 1) +ge-max-pend-cbs+)
+            *ge-pend-cb-count* (1+ *ge-pend-cb-count*))))
+  nil)
+
+(defun ge-flush-pend-cbs ()
+  "Deliver queued async SIGNAL_HANDLER_CONTINUE callbacks while CPU interrupts are enabled."
+  (loop while (and (> *ge-pend-cb-count* 0) (= *cpu-stopped* 0) (/= (mips-ic *cpu*) 0)) do
+    (let* ((h *ge-pend-cb-head*)
+           (qid (aref *ge-pend-cb-qid* h))
+           (fn (aref *ge-pend-cb-fn* h))
+           (id (aref *ge-pend-cb-id* h))
+           (arg (aref *ge-pend-cb-arg* h))
+           (pc (aref *ge-pend-cb-pc* h)))
+      (setq *ge-pend-cb-head* (mod (+ h 1) +ge-max-pend-cbs+)
+            *ge-pend-cb-count* (1- *ge-pend-cb-count*))
+      (setq *ge-in-continue-cb* 1)
+      (ge-invoke-cb qid fn id arg pc)
+      (setq *ge-in-continue-cb* 0)))
   nil)
 
 ;;; ---- Software SIGNAL call stack & SIGNAL/FINISH handling --------------------------------
@@ -544,9 +601,12 @@
           (aref *dl-done-seq* s) *dl-done-seq-next*
           (aref *dl-pause-pending* s) 0
           (aref *dl-sync-pending* s) 0)
+    ;; Deliver any earlier async SIGNAL_HANDLER_CONTINUE callbacks before FINISH.
+    (ge-flush-pend-cbs)
     ;; FINISH callback observes list's final GE state BEFORE saved context is restored
     ;; and while slot S is still linked on the queue ([PSPAUTOTESTS] callbackstate, queue2).
-    (when (and (= with-finish 1) (>= cbid 0) (< cbid +ge-max-cbs+) (= (aref *ge-cb-used* cbid) 1))
+    (when (and (= *ge-break-gen* bgen) (= *cpu-stopped* 0)
+               (= with-finish 1) (>= cbid 0) (< cbid +ge-max-cbs+) (= (aref *ge-cb-used* cbid) 1))
       (let ((fn (aref *ge-cb-fin-fn* cbid))
             (arg (aref *ge-cb-fin-arg* cbid)))
         (when (/= fn 0)
@@ -587,28 +647,35 @@
              (aref *dl-pause-arg* s) sig-arg
              (aref *dl-state* s) +dl-paused+)
        1)
-      ((or (= beh #x01) (= beh #x02))
+      ((= beh #x02)
+       ;; SIGNAL_HANDLER_CONTINUE queues the callback asynchronously and lets the GE
+       ;; keep executing commands without pausing ([PSPAUTOTESTS] signals/continue).
+       (when (and (>= cbid 0) (< cbid +ge-max-cbs+) (= (aref *ge-cb-used* cbid) 1))
+         (let ((fn (aref *ge-cb-sig-fn* cbid))
+               (arg (aref *ge-cb-sig-arg* cbid)))
+           (when (/= fn 0)
+             (ge-pend-cb-push qid fn sig-arg arg pc-after-end))))
+       1)
+      ((= beh #x01)
        ;; Under SDK < 2.00, HANDLER_SUSPEND reports list state PAUSED (4) during callback;
        ;; under SDK >= 2.00 it stays DRAWING (2) ([PSPAUTOTESTS] signals/suspend, callbackstate).
-       (let ((old-sdk-susp (if (and (= beh #x01) (< *compiled-sdk-version* #x02000000)) 1 0))
+       (let ((old-sdk-susp (if (< *compiled-sdk-version* #x02000000) 1 0))
              (bgen *ge-break-gen*))
-         (when (= old-sdk-susp 1)
-           (setf (aref *dl-state* s) +dl-paused+))
-         (when (and (>= cbid 0) (< cbid +ge-max-cbs+) (= (aref *ge-cb-used* cbid) 1))
-           (let ((fn (aref *ge-cb-sig-fn* cbid))
-                 (arg (aref *ge-cb-sig-arg* cbid)))
-             (when (/= fn 0)
-               (if (= beh #x02)
-                   (progn (setq *ge-in-continue-cb* 1)
-                          (ge-invoke-cb qid fn sig-arg arg pc-after-end)
-                          (setq *ge-in-continue-cb* 0))
-                   (progn (setq *ge-in-suspend-cb* 1)
-                          (ge-invoke-cb qid fn sig-arg arg pc-after-end)
-                          (setq *ge-in-suspend-cb* 0))))))
-         (when (and (= *ge-break-gen* bgen) (= old-sdk-susp 1)
-                    (> *dl-qcount* 0) (= (aref *dl-queue* 0) s)
-                    (= (aref *dl-state* s) +dl-paused+))
-           (setf (aref *dl-state* s) +dl-drawing+))
+         (ge-flush-pend-cbs)
+         (when (and (= *ge-break-gen* bgen) (= *cpu-stopped* 0))
+           (when (= old-sdk-susp 1)
+             (setf (aref *dl-state* s) +dl-paused+))
+           (when (and (>= cbid 0) (< cbid +ge-max-cbs+) (= (aref *ge-cb-used* cbid) 1))
+             (let ((fn (aref *ge-cb-sig-fn* cbid))
+                   (arg (aref *ge-cb-sig-arg* cbid)))
+               (when (/= fn 0)
+                 (setq *ge-in-suspend-cb* 1)
+                 (ge-invoke-cb qid fn sig-arg arg pc-after-end)
+                 (setq *ge-in-suspend-cb* 0))))
+           (when (and (= *ge-break-gen* bgen) (= old-sdk-susp 1)
+                      (> *dl-qcount* 0) (= (aref *dl-queue* 0) s)
+                      (= (aref *dl-state* s) +dl-paused+))
+             (setf (aref *dl-state* s) +dl-drawing+)))
          ;; Callback may have called sceGeBreak / sceGeListUpdateStallAddr.
          (if (and (= *ge-break-gen* bgen) (= *cpu-stopped* 0)
                   (> *dl-qcount* 0) (= (aref *dl-queue* 0) s)
@@ -665,7 +732,8 @@
       (declare (type u32 steps keep-going))
       (loop while (and (= keep-going 1) (= *cpu-stopped* 0) (> *dl-qcount* 0) (< steps +ge-kick-cmd-limit+)) do
         (let ((s (aref *dl-queue* 0)))
-          (if (= (aref *dl-state* s) +dl-paused+)
+          (if (and (= (aref *dl-state* s) +dl-paused+)
+                   (= (aref *dl-pause-pending* s) 0))
               (setq keep-going 0)
               (progn
                 ;; First time slot S starts executing: snapshot optional context and reset
@@ -678,8 +746,9 @@
                         (ge-call-sp g) 0
                         (aref *dl-stack-depth* s) 0))
                 (setf (ge-pc g) (aref *dl-pc* s)
-                      (ge-stall g) (aref *dl-stall* s)
-                      (aref *dl-state* s) +dl-drawing+)
+                      (ge-stall g) (aref *dl-stall* s))
+                (when (= (aref *dl-pause-pending* s) 0)
+                  (setf (aref *dl-state* s) +dl-drawing+))
                 ;; Inner command loop for head slot S.
                 (let ((slot-active 1))
                   (declare (type u8 slot-active))
@@ -695,6 +764,7 @@
                          ;; Keep state PAUSED (4) if a PAUSE signal is pending ([PSPAUTOTESTS] queue2).
                          (when (= (aref *dl-pause-pending* s) 0)
                            (setf (aref *dl-state* s) +dl-stall+))
+                         (ge-flush-pend-cbs)
                          (setq slot-active 0 keep-going 0))
                         ;; Guard against invalid guest fetch addresses.
                         ((= p #xFFFFFFFF)
@@ -702,76 +772,88 @@
                          (ge-complete-head s 0 0 pc)
                          (setq slot-active 0))
                         (t
-                         (let ((word (mem-read 32 p :le)))
-                           (setf (ge-pc g) pc
-                                 (ge-signal-pending g) 0
-                                 (ge-finish-pending g) 0
-                                 (ge-halted g) 0)
-                           (ge-execute g word)
-                           (hle-eat +ge-cmd-est-cycles+)
-                           (setq steps (1+ steps))
-                           (when (= (ge-jump-pending g) 0)
-                             (setf (ge-pc g) (wrap 32 (+ pc 4))))
-                           (cond
-                             ;; SIGNAL is always paired with the immediately following END word.
-                             ((= (ge-signal-pending g) 1)
-                              (let* ((end-pc (logand (ge-pc g) #xFFFFFFFC))
-                                     (ep (ge-map-range end-pc 4))
-                                     (end-word (if (/= ep #xFFFFFFFF)
-                                                   (mem-read 32 ep :le)
-                                                   (ash +ge-cmd-end+ 24)))
-                                     (pc-after-end (wrap 32 (+ end-pc 4))))
-                                (ge-execute g end-word)
-                                (hle-eat +ge-cmd-est-cycles+)
-                                (setq steps (1+ steps))
-                                (setf (ge-halted g) 0)
-                                (when (= (ge-handle-signal s pc end-word pc-after-end) 0)
-                                  (setq slot-active 0 keep-going 0))))
-                             ;; FINISH is paired with the immediately following END word.
-                             ((= (ge-finish-pending g) 1)
-                              (let* ((fin-arg (ge-finish-arg g))
-                                     (end-pc (logand (ge-pc g) #xFFFFFFFC))
-                                     (ep (ge-map-range end-pc 4))
-                                     (end-word (if (/= ep #xFFFFFFFF)
-                                                   (mem-read 32 ep :le)
-                                                   (ash +ge-cmd-end+ 24)))
-                                     (pc-after-end (wrap 32 (+ end-pc 4))))
-                                (ge-execute g end-word)
-                                (hle-eat +ge-cmd-est-cycles+)
-                                (setq steps (1+ steps))
-                                (setf (ge-halted g) 0 (ge-pc g) pc-after-end (aref *dl-pc* s) pc-after-end)
-                                (cond
-                                  ;; Pending SIGNAL_SYNC swallows this FINISH + END and keeps running.
-                                  ((= (aref *dl-sync-pending* s) 1)
-                                   (setf (aref *dl-sync-pending* s) 0))
-                                  ;; Pending SIGNAL_HANDLER_PAUSE delivers signal cb here and pauses.
-                                  ((= (aref *dl-pause-pending* s) 1)
-                                   (let ((parg (aref *dl-pause-arg* s))
-                                         (cbid (aref *dl-cbid* s))
-                                         (bgen *ge-break-gen*))
-                                     (setf (aref *dl-pause-pending* s) 0
-                                           (aref *dl-state* s) +dl-paused+)
-                                     (when (and (>= cbid 0) (< cbid +ge-max-cbs+)
-                                                (= (aref *ge-cb-used* cbid) 1))
-                                       (let ((fn (aref *ge-cb-sig-fn* cbid))
-                                             (arg (aref *ge-cb-sig-arg* cbid)))
-                                         (when (/= fn 0)
-                                           (setq *ge-in-suspend-cb* 1)
-                                           (ge-invoke-cb (ge-slot->qid s) fn parg arg pc-after-end)
-                                           (setq *ge-in-suspend-cb* 0))))
-                                     (unless (and (= *ge-break-gen* bgen) (= *cpu-stopped* 0)
-                                                  (> *dl-qcount* 0) (= (aref *dl-queue* 0) s)
-                                                  (= (aref *dl-state* s) +dl-drawing+))
-                                       (setq slot-active 0 keep-going 0))))
-                                  (t
-                                   (ge-complete-head s 1 fin-arg pc-after-end)
-                                   (setq slot-active 0)))))
-                             ;; Bare END without preceding SIGNAL/FINISH completes the list.
-                             ((= (ge-halted g) 1)
-                              (let ((pc-after-end (ge-pc g)))
-                                (setf (ge-halted g) 0)
-                                (ge-complete-head s 0 0 pc-after-end)
-                                (setq slot-active 0)))))))))
+                         (let* ((word (mem-read 32 p :le))
+                                (op (ldb (byte 8 24) word)))
+                           ;; When CPU interrupts are suspended (mips-ic = 0), defer GE SIGNAL/FINISH/END
+                           ;; interrupt delivery until sceKernelCpuResumeIntr re-enables interrupts
+                           ;; ([PSPAUTOTESTS] tests/gpu/ge/intrsuspend).
+                           (if (and (= (mips-ic *cpu*) 0)
+                                    (or (= op +ge-cmd-finish+) (= op +ge-cmd-signal+) (= op +ge-cmd-end+)))
+                               (progn
+                                 (setf (aref *dl-pc* s) pc)
+                                 (setq *ge-intr-pending* 1 slot-active 0 keep-going 0))
+                               (progn
+                                 (setf (ge-pc g) pc
+                                       (ge-signal-pending g) 0
+                                       (ge-finish-pending g) 0
+                                       (ge-halted g) 0)
+                                 (ge-execute g word)
+                                 (hle-eat +ge-cmd-est-cycles+)
+                                 (setq steps (1+ steps))
+                                 (when (= (ge-jump-pending g) 0)
+                                   (setf (ge-pc g) (wrap 32 (+ pc 4))))
+                                 (cond
+                                   ;; SIGNAL is always paired with the immediately following END word.
+                                   ((= (ge-signal-pending g) 1)
+                                    (let* ((end-pc (logand (ge-pc g) #xFFFFFFFC))
+                                           (ep (ge-map-range end-pc 4))
+                                           (end-word (if (/= ep #xFFFFFFFF)
+                                                         (mem-read 32 ep :le)
+                                                         (ash +ge-cmd-end+ 24)))
+                                           (pc-after-end (wrap 32 (+ end-pc 4))))
+                                      (ge-execute g end-word)
+                                      (hle-eat +ge-cmd-est-cycles+)
+                                      (setq steps (1+ steps))
+                                      (setf (ge-halted g) 0)
+                                      (when (= (ge-handle-signal s pc end-word pc-after-end) 0)
+                                        (setq slot-active 0 keep-going 0))))
+                                   ;; FINISH is paired with the immediately following END word.
+                                   ((= (ge-finish-pending g) 1)
+                                    (let* ((fin-arg (ge-finish-arg g))
+                                           (end-pc (logand (ge-pc g) #xFFFFFFFC))
+                                           (ep (ge-map-range end-pc 4))
+                                           (end-word (if (/= ep #xFFFFFFFF)
+                                                         (mem-read 32 ep :le)
+                                                         (ash +ge-cmd-end+ 24)))
+                                           (pc-after-end (wrap 32 (+ end-pc 4))))
+                                      (ge-execute g end-word)
+                                      (hle-eat +ge-cmd-est-cycles+)
+                                      (setq steps (1+ steps))
+                                      (setf (ge-halted g) 0 (ge-pc g) pc-after-end (aref *dl-pc* s) pc-after-end)
+                                      (cond
+                                        ;; Pending SIGNAL_SYNC swallows this FINISH + END and keeps running.
+                                        ((= (aref *dl-sync-pending* s) 1)
+                                         (setf (aref *dl-sync-pending* s) 0))
+                                        ;; Pending SIGNAL_HANDLER_PAUSE delivers signal cb here and pauses.
+                                        ((= (aref *dl-pause-pending* s) 1)
+                                         (let ((parg (aref *dl-pause-arg* s))
+                                               (cbid (aref *dl-cbid* s))
+                                               (bgen *ge-break-gen*))
+                                           (setf (aref *dl-pause-pending* s) 0
+                                                 (aref *dl-state* s) +dl-paused+)
+                                           (ge-flush-pend-cbs)
+                                           (when (and (= *ge-break-gen* bgen) (= *cpu-stopped* 0)
+                                                      (>= cbid 0) (< cbid +ge-max-cbs+)
+                                                      (= (aref *ge-cb-used* cbid) 1))
+                                             (let ((fn (aref *ge-cb-sig-fn* cbid))
+                                                   (arg (aref *ge-cb-sig-arg* cbid)))
+                                               (when (/= fn 0)
+                                                 (setq *ge-in-suspend-cb* 1)
+                                                 (ge-invoke-cb (ge-slot->qid s) fn parg arg pc-after-end)
+                                                 (setq *ge-in-suspend-cb* 0))))
+                                           (unless (and (= *ge-break-gen* bgen) (= *cpu-stopped* 0)
+                                                        (> *dl-qcount* 0) (= (aref *dl-queue* 0) s)
+                                                        (= (aref *dl-state* s) +dl-drawing+))
+                                             (setq slot-active 0 keep-going 0))))
+                                        (t
+                                         (ge-complete-head s 1 fin-arg pc-after-end)
+                                         (setq slot-active 0)))))
+                                   ;; Bare END without preceding SIGNAL/FINISH completes the list.
+                                   ((= (ge-halted g) 1)
+                                    (let ((pc-after-end (ge-pc g)))
+                                      (setf (ge-halted g) 0)
+                                      (ge-complete-head s 0 0 pc-after-end)
+                                      (setq slot-active 0)))))))))))
                   ;; Save PC on kick-cap exit so subsequent Sync calls resume instead of restarting.
                   (when (and (= slot-active 1) (= *cpu-stopped* 0) (>= steps +ge-kick-cmd-limit+))
                     (let ((cur-pc (logand (ge-pc g) #xFFFFFFFC)))
@@ -779,27 +861,40 @@
                       (when (= (aref *dl-cap-logged* s) 0)
                         (setf (aref *dl-cap-logged* s) 1)
                         (say 0 "ge: list " (hex (ge-slot->qid s) 8)
-                             " hit " (udec +ge-kick-cmd-limit+) " command cap at pc " (hex cur-pc 8)))))))))))
+                             " hit " (udec +ge-kick-cmd-limit+) " command cap at pc " (hex cur-pc 8))))))))))
+      (ge-flush-pend-cbs))
     (setq *ge-running* 0))
+  nil)
+
+(defun ge-check-pending-intr ()
+  "Deliver deferred GE interrupts and async callbacks once CPU interrupts (mips-ic) are enabled."
+  (when (and (/= (mips-ic *cpu*) 0) (= *ge-running* 0))
+    (if (= *ge-intr-pending* 1)
+        (progn
+          (setq *ge-intr-pending* 0)
+          (ge-run-queue))
+        (when (> *ge-pend-cb-count* 0)
+          (ge-flush-pend-cbs))))
   nil)
 
 (defun ge-drain-drawing-head ()
   "Kick the display-list queue while the head list is still actively DRAWING (paused only by
    +ge-kick-cmd-limit+), up to +ge-sync-max-kicks+ kicks, halting runaway infinite loops."
-  (let ((kicks 0))
-    (declare (type u32 kicks))
-    (loop
-      (ge-run-queue)
-      (setq kicks (1+ kicks))
-      (when (or (= *cpu-stopped* 1) (= *dl-qcount* 0)
-                (/= (aref *dl-state* (aref *dl-queue* 0)) +dl-drawing+))
-        (return))
-      (when (>= kicks +ge-sync-max-kicks+)
-        (let ((s (aref *dl-queue* 0)))
-          (say 0 "ge: list " (hex (ge-slot->qid s) 8) " exceeded " (udec +ge-sync-max-kicks+)
-               " sync kicks at pc " (hex (aref *dl-pc* s) 8) "; halting runaway list")
-          (ge-complete-head s 0 0 (aref *dl-pc* s)))
-        (return))))
+  (when (/= (mips-ic *cpu*) 0)
+    (let ((kicks 0))
+      (declare (type u32 kicks))
+      (loop
+        (ge-run-queue)
+        (setq kicks (1+ kicks))
+        (when (or (= *cpu-stopped* 1) (= (mips-ic *cpu*) 0) (= *dl-qcount* 0)
+                  (/= (aref *dl-state* (aref *dl-queue* 0)) +dl-drawing+))
+          (return))
+        (when (>= kicks +ge-sync-max-kicks+)
+          (let ((s (aref *dl-queue* 0)))
+            (say 0 "ge: list " (hex (ge-slot->qid s) 8) " exceeded " (udec +ge-sync-max-kicks+)
+                 " sync kicks at pc " (hex (aref *dl-pc* s) 8) "; halting runaway list")
+            (ge-complete-head s 0 0 (aref *dl-pc* s)))
+          (return)))))
   nil)
 
 ;;; ---- Enqueue helper shared by sceGeListEnQueue / sceGeListEnQueueHead -------------------
@@ -879,9 +974,15 @@
                       (aref *dl-cap-logged* s) 0
                       (aref *dl-done-seq* s) 0)
                 (if (= head 1)
-                    ;; sceGeListEnQueueHead inserts at head in PAUSED state until sceGeContinue
-                    ;; ([PSPAUTOTESTS] callbackstate.cpp, displaylist/alignment.cpp).
+                    ;; sceGeListEnQueueHead inserts at head in PAUSED state until sceGeContinue;
+                    ;; a previously paused head (e.g. from sceGeBreak(0)) transitions to QUEUED
+                    ;; so it resumes automatically once the new head finishes
+                    ;; ([PSPAUTOTESTS] displaylist/state, callbackstate, displaylist/alignment).
                     (progn
+                      (when (> *dl-qcount* 0)
+                        (let ((prev (aref *dl-queue* 0)))
+                          (when (= (aref *dl-state* prev) +dl-paused+)
+                            (setf (aref *dl-state* prev) +dl-queued+))))
                       (setf (aref *dl-state* s) +dl-paused+)
                       (ge-queue-push-front s))
                     (progn
@@ -1009,12 +1110,17 @@
             ;; Active, stalled, or completed lists cannot be dequeued ([PSPAUTOTESTS] queue.expected).
             ((or (= st +dl-drawing+) (= st +dl-stall+) (= st +dl-completed+))
              +ge-err-busy+)
-            ;; A paused list that already started cannot be dequeued; an unstarted EnQueueHead can.
-            ((and (= st +dl-paused+) (= (aref *dl-started* s) 1))
+            ;; A list that already started cannot be dequeued (even if broken and pushed behind a head).
+            ((= (aref *dl-started* s) 1)
              +ge-err-busy+)
             (t
              (let ((pos (ge-queue-pos s)))
-               (when (>= pos 0) (ge-queue-remove-at pos)))
+               (when (>= pos 0)
+                 (ge-queue-remove-at pos)
+                 (when (and (= pos 0) (> *dl-qcount* 0))
+                   (let ((next (aref *dl-queue* 0)))
+                     (when (= (aref *dl-state* next) +dl-queued+)
+                       (setf (aref *dl-state* next) +dl-paused+))))))
              (ge-release-slot s)
              0))))))
 
@@ -1030,8 +1136,11 @@
       (t
        (setf (aref *dl-stall* s) stall)
        (when (and (> *dl-qcount* 0) (= (aref *dl-queue* 0) s)
-                  (= (aref *dl-state* s) +dl-stall+))
-         (setf (aref *dl-state* s) +dl-drawing+)
+                  (or (= (aref *dl-state* s) +dl-stall+)
+                      (and (= (aref *dl-state* s) +dl-paused+)
+                           (= (aref *dl-pause-pending* s) 1))))
+         (when (= (aref *dl-state* s) +dl-stall+)
+           (setf (aref *dl-state* s) +dl-drawing+))
          (ge-run-queue))
        0))))
 
@@ -1094,16 +1203,19 @@
     ((= *dl-qcount* 0) +ge-err-already+)
     ((= mode 0)
      (let ((s (aref *dl-queue* 0)))
-       (if (= (aref *dl-state* s) +dl-paused+)
-           +ge-err-busy+
-           (progn
-             ;; Hardware updates the broken list's start address to where it stopped
-             ;; ([PSPAUTOTESTS] tests/gpu/ge/queue2.expected).
-             (setf (aref *dl-state* s) +dl-paused+
-                   (aref *dl-start* s) (aref *dl-pc* s))
-             (ge-slot->qid s)))))
+       (cond
+         ((= (aref *dl-state* s) +dl-paused+) +ge-err-busy+)
+         ((and (= (aref *dl-state* s) +dl-completed+) (= *dl-qcount* 1)) +ge-err-already+)
+         (t
+          ;; Hardware updates the broken list's start address to where it stopped
+          ;; ([PSPAUTOTESTS] tests/gpu/ge/queue2.expected).
+          (setf (aref *dl-state* s) +dl-paused+
+                (aref *dl-start* s) (aref *dl-pc* s))
+          (ge-slot->qid s)))))
     (t ; mode 1: cancel all active/queued lists without waking sync waiters ([PSPAUTOTESTS] breakwait)
-     (setq *ge-break-gen* (wrap 32 (+ *ge-break-gen* 1)))
+     (setq *ge-break-gen* (wrap 32 (+ *ge-break-gen* 1))
+           *ge-intr-pending* 0
+           *ge-pend-cb-head* 0 *ge-pend-cb-tail* 0 *ge-pend-cb-count* 0)
      (dotimes (i +ge-max-lists+)
        (ge-clear-slot i))
      (setq *dl-qcount* 0)

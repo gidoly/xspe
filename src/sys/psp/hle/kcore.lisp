@@ -59,8 +59,12 @@
   nil)
 
 ;; a thread made ready by another's call: the call reschedules before it returns
-(declaim (type u8 *hle-resched*))
+;; *ge-cb-depth*: nested guest GE callback depth (> 0 means interrupt context)
+;; *ge-intr-pending*: 1 when GE hit SIGNAL/FINISH/END while CPU interrupts (mips-ic) were off
+(declaim (type u8 *hle-resched* *ge-cb-depth* *ge-intr-pending*))
 (defparameter *hle-resched* 0)
+(defparameter *ge-cb-depth* 0)
+(defparameter *ge-intr-pending* 0)
 
 ;; an event of PERCENT out of 100: never below 50, always from 100, else when the accumulator passes 100
 (declaim (type u32 *kcore-acc*))
@@ -86,15 +90,16 @@
 ;; may give SCE_KERNEL_ERROR_WAIT_TIMEOUT at once, no wait (BASE and STEP, KCORE-TIMEOUT-US).
 (defun kcore-wait-n (wt id val tptr base step)
   (declare (type u8 wt) (type u32 id tptr base step) (type (signed-byte 64) val))
-  (let ((us (kcore-timeout-us tptr base step)))
-    (if (= us 1)
-        +sce-error-wait-timeout+
-        (progn
-          (setq *wait-seq* (+ *wait-seq* 1))
-          (setf (aref *th-wait-val* *th-cur*) val (aref *th-wait-tptr* *th-cur*) tptr
-                (aref *th-wait-seq* *th-cur*) *wait-seq*)
-          (kcore-wait-until wt id (if (= us 0) 0 (+ (now-usec) us)))
-          0))))
+  (if (> *ge-cb-depth* 0)
+      +sce-error-illegal-context+
+      (let ((us (kcore-timeout-us tptr base step)))
+        (if (= us 1)
+            +sce-error-wait-timeout+
+            (progn
+              (setq *wait-seq* (+ *wait-seq* 1))
+              (setf (aref *th-wait-val* *th-cur*) val (aref *th-wait-tptr* *th-cur*) tptr
+                    (aref *th-wait-seq* *th-cur*) *wait-seq*)
+              (kcore-wait-until wt id (if (= us 0) 0 (+ (now-usec) us))))))))
 (defun kcore-wait (wt id val tptr)
   (declare (type u8 wt) (type u32 id tptr) (type (signed-byte 64) val))
   (kcore-wait-n wt id val tptr 85 35))
@@ -102,13 +107,16 @@
 ;; the current thread waits for WT and ID until the absolute time WAKE (0 none)
 (defun kcore-wait-until (wt id wake)
   (declare (type u8 wt) (type u32 id) (type u64 wake))
-  (setf (aref (mips-gpr *cpu*) (psp-res-reg)) 0)
-  (th-save-current)
-  (setf (aref *th-state* *th-cur*) +th-waiting+ (aref *th-wait* *th-cur*) wt (aref *th-wait-id* *th-cur*) id
-        (aref *th-wake* *th-cur*) wake)
-  (setq *hle-switched* 1)
-  (th-schedule)
-  nil)
+  (if (> *ge-cb-depth* 0)
+      +sce-error-illegal-context+
+      (progn
+        (setf (aref (mips-gpr *cpu*) (psp-res-reg)) 0)
+        (th-save-current)
+        (setf (aref *th-state* *th-cur*) +th-waiting+ (aref *th-wait* *th-cur*) wt (aref *th-wait-id* *th-cur*) id
+              (aref *th-wake* *th-cur*) wake)
+        (setq *hle-switched* 1)
+        (th-schedule)
+        0)))
 
 ;; let thread I go with RESULT (its v0): the time its wait had left written back, ready, the call
 ;; rescheduling. The time left counts to the deadline, not the 18 us a timeout takes past it [PPSSPP]

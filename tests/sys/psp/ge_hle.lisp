@@ -47,6 +47,7 @@
       (aref *th-stack-size* 0) #x10000
       (aref *th-gp* 0) #x08900000
       (aref (mips-gpr *cpu*) (psp-sp-reg)) #x09FEF000
+      (mips-ic *cpu*) 1
       *th-cur* 0)
 (ge-hle-reset)
 
@@ -300,6 +301,7 @@
         *time-skipped* 0 *cpu-insns* 0 *cpu-eaten* 0 *th-cur* 0)
   (write-special-stubs)
   (mb-init #x08F00000 +ram-end+)
+  (setf (mips-ic *cpu*) 1)
   (ge-hle-reset)
   nil)
 
@@ -612,6 +614,263 @@
       (check "100 blocking DrawSync(0) lists completed" (r32 (+ data 0)) 100)
       (check "100 blocking DrawSync(0) had zero enqueue error" (r32 (+ data 4)) 0)
       (check "blocking DrawSync(0) reclaimed all 64 slots" *dl-free-count* 64))))
+
+;;; ---- 10. ge-invoke-cb logs once on unmapped callback and nesting overflow (#6467) --------
+
+(let* ((data #x08840000)
+       (cb-data (+ data 0))
+       (dl (+ data 64)))
+  (reset-test-env)
+  (setf (aref *th-stack* 0) #x09FF0000
+        (aref *th-stack-size* 0) #x10000
+        (aref *th-gp* 0) #x08900000
+        (aref (mips-gpr *cpu*) (psp-sp-reg)) #x09FEF000)
+  ;; Unmapped callback address: invoke twice, should log only once.
+  (w32 (+ cb-data 0) 0) (w32 (+ cb-data 4) 0)
+  (w32 (+ cb-data 8) #x12340000) (w32 (+ cb-data 12) 0)
+  (let ((cbid (phle-scegesetcallback cb-data)))
+    (emit-words dl (list (gword :finish :arg 1) (gword :end :arg 0)))
+    (phle-scegelistenqueue dl 0 cbid 0)
+    (phle-scegelistenqueue dl 0 cbid 0)
+    (check "unmapped cb logged flag set" *ge-cb-bad-addr-logged* 1)
+    (phle-scegeunsetcallback cbid))
+  ;; Nesting depth > 4: simulate depth 4 and invoke valid callback twice, should log once.
+  (let ((cb-fn #x08840200))
+    (emit-words cb-fn (list (m-jr 31) 0))
+    (w32 (+ cb-data 8) cb-fn)
+    (let ((cbid (phle-scegesetcallback cb-data)))
+      (setq *ge-cb-depth* +ge-cb-nest-max+)
+      (ge-invoke-cb #x00010000 cb-fn 1 0 (+ dl 8))
+      (ge-invoke-cb #x00010000 cb-fn 2 0 (+ dl 8))
+      (setq *ge-cb-depth* 0)
+      (check "nesting overflow logged flag set" *ge-cb-nest-logged* 1)
+      (phle-scegeunsetcallback cbid))))
+
+;;; ---- 11. Blocking kernel waits return ILLEGAL_CONTEXT inside GE callbacks (#6467) --------
+
+(let* ((base   #x08841000)
+       (data   #x08842000)
+       (cb-fn  #x08841200)
+       (cb-dat (+ data 0))
+       (dl     (+ data 64)))
+  (reset-test-env)
+  (let* ((stub-wsema  (bind-test-stub (+ base 0)  #x4E3A1105)) ; sceKernelWaitSema
+         (stub-delay  (bind-test-stub (+ base 8)  #xCEADEB47)) ; sceKernelDelayThread
+         (stub-sleep  (bind-test-stub (+ base 16) #x9ACE131E)) ; sceKernelSleepThread
+         (stub-wevf   (bind-test-stub (+ base 24) #x402FCF22)) ; sceKernelWaitEventFlag
+         (stub-lmtx   (bind-test-stub (+ base 32) #xB011B11F)) ; sceKernelLockMutex
+         (stub-vblank (bind-test-stub (+ base 40) #x984C27E7)) ; sceDisplayWaitVblankStart
+         (sem-name    (write-cstr (+ data 256) "cbsem"))
+         (evf-name    (write-cstr (+ data 272) "cbevf"))
+         (mtx-name    (write-cstr (+ data 288) "cbmtx"))
+         (sem-uid     (phle-scekernelcreatesema sem-name 0 1 1 0))
+         (evf-uid     (phle-scekernelcreateeventflag evf-name 0 1 0))
+         (mtx-uid     (phle-scekernelcreatemutex mtx-name 0 0 0)))
+    ;; Dummy current thread 0 with stack + wakeup pending.
+    (setf (aref *th-state* 0) +th-ready+ (aref *th-uid* 0) #x100101
+          (aref *th-stack* 0) #x09FF0000 (aref *th-stack-size* 0) #x10000
+          (aref *th-gp* 0) #x08900000 (aref *th-wakeups* 0) 1
+          (aref (mips-gpr *cpu*) (psp-sp-reg)) #x09FEF000)
+    ;; Callback invokes all 6 blocking waits and stores their $v0 results at data+128..+148.
+    (emit-words cb-fn
+                (list (m-addiu 29 29 -32) (m-sw 31 29 0) (m-sw 16 29 4)
+                      (m-lui 16 #x0884) (m-ori 16 16 #x2000)
+                      ;; WaitSema(sem-uid, 1, 0)
+                      (m-lw 4 16 160) (m-addiu 5 0 1) (m-addiu 6 0 0)
+                      (m-jal stub-wsema) 0
+                      (m-sw 2 16 128)
+                      ;; DelayThread(1000)
+                      (m-addiu 4 0 1000)
+                      (m-jal stub-delay) 0
+                      (m-sw 2 16 132)
+                      ;; SleepThread()
+                      (m-jal stub-sleep) 0
+                      (m-sw 2 16 136)
+                      ;; WaitEventFlag(evf-uid, 1, 0, 0, 0)
+                      (m-lw 4 16 164) (m-addiu 5 0 1) (m-addiu 6 0 0) (m-addiu 7 0 0)
+                      (m-addiu 8 0 0)
+                      (m-jal stub-wevf) 0
+                      (m-sw 2 16 140)
+                      ;; LockMutex(mtx-uid, 1, 0)
+                      (m-lw 4 16 168) (m-addiu 5 0 1) (m-addiu 6 0 0)
+                      (m-jal stub-lmtx) 0
+                      (m-sw 2 16 144)
+                      ;; WaitVblankStart()
+                      (m-jal stub-vblank) 0
+                      (m-sw 2 16 148)
+                      (m-lw 16 29 4) (m-lw 31 29 0) (m-addiu 29 29 32)
+                      (m-jr 31) 0))
+    (w32 (+ data 160) sem-uid)
+    (w32 (+ data 164) evf-uid)
+    (w32 (+ data 168) mtx-uid)
+    (w32 (+ cb-dat 0) 0) (w32 (+ cb-dat 4) 0)
+    (w32 (+ cb-dat 8) cb-fn) (w32 (+ cb-dat 12) 0)
+    (let ((cbid (phle-scegesetcallback cb-dat)))
+      (emit-words dl (list (gword :finish :arg 1) (gword :end :arg 0)))
+      (phle-scegelistenqueue dl 0 cbid 0)
+      (check "WaitSema in GE cb -> ILLEGAL_CONTEXT" (r32 (+ data 128)) +sce-error-illegal-context+)
+      (check "DelayThread in GE cb -> ILLEGAL_CONTEXT" (r32 (+ data 132)) +sce-error-illegal-context+)
+      (check "SleepThread in GE cb -> ILLEGAL_CONTEXT" (r32 (+ data 136)) +sce-error-illegal-context+)
+      (check "WaitEventFlag in GE cb -> ILLEGAL_CONTEXT" (r32 (+ data 140)) +sce-error-illegal-context+)
+      (check "LockMutex in GE cb -> ILLEGAL_CONTEXT" (r32 (+ data 144)) +sce-error-illegal-context+)
+      (check "WaitVblankStart in GE cb -> ILLEGAL_CONTEXT" (r32 (+ data 148)) +sce-error-illegal-context+)
+      (phle-scegeunsetcallback cbid))))
+
+;;; ---- 12. sceGeBreak(0) + sceGeListEnQueueHead state transitions (#6467) ------------------
+
+(let* ((dl-a #x08843000)
+       (dl-b #x08843100))
+  (reset-test-env)
+  (emit-words dl-a (list (gword 'ambient-color :r #x11 :g #x22 :b #x33)
+                         (gword 'ambient-alpha :alpha #x44)
+                         (gword 'finish :arg 0)
+                         (gword 'end :arg 0)))
+  (emit-words dl-b (list (gword 'material-emissive :r #x55)
+                         (gword 'finish :arg 0)
+                         (gword 'end :arg 0)))
+  ;; Enqueue A stalled after 1st command, then Break(0) -> A is PAUSED (4).
+  (let ((qa (phle-scegelistenqueue dl-a (+ dl-a 4) #xFFFFFFFF 0)))
+    (check "Break(0) on stalled A returns qa" (phle-scegebreak 0 0) qa)
+    (check "A state after Break(0) = PAUSED (4)" (phle-scegelistsync qa 1) 4)
+    ;; EnQueueHead(B): B is PAUSED (4), A transitions to QUEUED (1), DeQueue(A) -> BUSY.
+    (let ((qb (phle-scegelistenqueuehead dl-b 0 #xFFFFFFFF 0)))
+      (check "EnQueueHead B starts PAUSED (4)" (phle-scegelistsync qb 1) 4)
+      (check "A behind EnQueueHead B transitions to QUEUED (1)" (phle-scegelistsync qa 1) 1)
+      (check "DeQueue started A behind B returns BUSY" (phle-scegelistdequeue qa) +ge-err-busy+)
+      ;; Continue: B completes (material-emissive), then A automatically resumes to STALL (3).
+      (check "Continue runs B then resumes A" (phle-scegecontinue) 0)
+      (check "B completed after Continue" (phle-scegelistsync qb 1) 0)
+      (check "B command ran (material-emissive)" (phle-scegegetcmd #x54)
+             (gword 'material-emissive :r #x55))
+      (check "A resumed to STALL (3) after B finished" (phle-scegelistsync qa 1) 3)
+      ;; Unstall A -> A completes (ambient-alpha).
+      (check "Unstall A succeeds" (phle-scegelistupdatestalladdr qa 0) 0)
+      (check "A completed after unstall" (phle-scegelistsync qa 1) 0)
+      (check "A 2nd cmd ran (ambient-alpha)" (phle-scegegetcmd #x58)
+             (gword 'ambient-alpha :alpha #x44)))))
+
+;; Also verify Break(0) + EnQueueHead(B) + DeQueue(B) restores A to PAUSED (4).
+(let* ((dl-a #x08843200)
+       (dl-b #x08843300))
+  (reset-test-env)
+  (emit-words dl-a (list (gword 'ambient-color :r #x11 :g #x22 :b #x33)
+                         (gword 'finish :arg 0) (gword 'end :arg 0)))
+  (emit-words dl-b (list (gword 'material-emissive :r #x55)
+                         (gword 'finish :arg 0) (gword 'end :arg 0)))
+  (let ((qa (phle-scegelistenqueue dl-a (+ dl-a 4) #xFFFFFFFF 0)))
+    (phle-scegebreak 0 0)
+    (let ((qb (phle-scegelistenqueuehead dl-b 0 #xFFFFFFFF 0)))
+      (check "DeQueue unstarted B succeeds" (phle-scegelistdequeue qb) 0)
+      (check "A restored to PAUSED (4) after B dequeued" (phle-scegelistsync qa 1) 4)
+      (check "Continue resumes A to STALL" (phle-scegecontinue) 0)
+      (check "A is STALL (3)" (phle-scegelistsync qa 1) 3)
+      (phle-scegelistupdatestalladdr qa 0)
+      (check "A completed" (phle-scegelistsync qa 1) 0))))
+
+;;; ---- 13. Async GE interrupt/callback delivery timing (#6467) -----------------------------
+
+;; 13a. ge/intrsuspend: SuspendIntr defers FINISH/callback until ResumeIntr.
+(let* ((data   #x08844000)
+       (cb-fn  #x08844100)
+       (cb-dat (+ data 0))
+       (dl     (+ data 64)))
+  (reset-test-env)
+  (setf (aref *th-stack* 0) #x09FF0000 (aref *th-stack-size* 0) #x10000
+        (aref *th-gp* 0) #x08900000 (aref (mips-gpr *cpu*) (psp-sp-reg)) #x09FEF000)
+  ;; Finish callback writes $a0 to data+128.
+  (emit-words cb-fn (list (m-lui 8 #x0884) (m-ori 8 8 #x4000)
+                          (m-sw 4 8 128) (m-jr 31) 0))
+  (w32 (+ data 128) 0)
+  (w32 (+ cb-dat 0) 0) (w32 (+ cb-dat 4) 0)
+  (w32 (+ cb-dat 8) cb-fn) (w32 (+ cb-dat 12) 0)
+  (let* ((cbid (phle-scegesetcallback cb-dat))
+         (intr (phle-scekernelcpususpendintr)))
+    (emit-words dl (list (gword 'ambient-color :r #xAA :g #xBB :b #xCC)
+                         (gword 'finish :arg #x4242)
+                         (gword 'end :arg 0)))
+    (let ((q (phle-scegelistenqueue dl 0 cbid 0)))
+      (check "intrsuspend: pre-FINISH cmd ran" (phle-scegegetcmd #x55)
+             (gword 'ambient-color :r #xAA :g #xBB :b #xCC))
+      (check "intrsuspend: list stays DRAWING (2) while intr off" (phle-scegelistsync q 1) 2)
+      (check "intrsuspend: callback deferred while intr off" (r32 (+ data 128)) 0)
+      (phle-scekernelcpuresumeintr intr)
+      (check "intrsuspend: list DONE (0) after ResumeIntr" (phle-scegelistsync q 1) 0)
+      (check "intrsuspend: callback ran after ResumeIntr" (r32 (+ data 128)) #x4242))
+    (phle-scegeunsetcallback cbid)))
+
+;; 13b. SIGNAL_HANDLER_CONTINUE: GE continues past SIGNAL before callback runs, FIFO before FINISH.
+(let* ((base   #x08845000)
+       (data   #x08846000)
+       (sig-fn #x08845100)
+       (fin-fn #x08845200)
+       (cb-dat (+ data 0))
+       (dl     (+ data 64)))
+  (reset-test-env)
+  (setf (aref *th-stack* 0) #x09FF0000 (aref *th-stack-size* 0) #x10000
+        (aref *th-gp* 0) #x08900000 (aref (mips-gpr *cpu*) (psp-sp-reg)) #x09FEF000)
+  (let ((stub-getcmd (bind-test-stub (+ base 0) #xDC93CFEF))) ; sceGeGetCmd
+    ;; sig-fn: reads GE cmd #x55 (ambient-color), stores at data+128, appends $a0 to log at data+132.
+    (emit-words sig-fn (list (m-addiu 29 29 -16) (m-sw 31 29 0) (m-sw 16 29 4) (m-sw 17 29 8)
+                             (m-addu 17 4 0)
+                             (m-lui 16 #x0884) (m-ori 16 16 #x6000)
+                             (m-addiu 4 0 #x55) (m-jal stub-getcmd) 0
+                             (m-sw 2 16 128)
+                             (m-lw 8 16 132) (m-sll 9 8 2) (m-addu 10 16 9)
+                             (m-sw 17 10 136) (m-addiu 8 8 1) (m-sw 8 16 132)
+                             (m-lw 17 29 8) (m-lw 16 29 4) (m-lw 31 29 0) (m-addiu 29 29 16)
+                             (m-jr 31) 0))
+    ;; fin-fn: appends $a0 to log at data+132.
+    (emit-words fin-fn (list (m-lui 16 #x0884) (m-ori 16 16 #x6000)
+                             (m-lw 8 16 132) (m-sll 9 8 2) (m-addu 10 16 9)
+                             (m-sw 4 10 136) (m-addiu 8 8 1) (m-sw 8 16 132)
+                             (m-jr 31) 0))
+    (w32 (+ data 128) 0) (w32 (+ data 132) 0)
+    (w32 (+ cb-dat 0) sig-fn) (w32 (+ cb-dat 4) 0)
+    (w32 (+ cb-dat 8) fin-fn) (w32 (+ cb-dat 12) 0)
+    (let ((cbid (phle-scegesetcallback cb-dat)))
+      (emit-words dl (list (gword 'signal :behavior #x02 :arg #x1111)
+                           (gword 'end :arg 0)
+                           (gword 'ambient-color :r #x12 :g #x34 :b #x56)
+                           (gword 'finish :arg #x2222)
+                           (gword 'end :arg 0)))
+      (phle-scegelistenqueue dl 0 cbid 0)
+      (check "CONTINUE cb saw post-SIGNAL GE cmd (ambient-color)"
+             (r32 (+ data 128)) (gword 'ambient-color :r #x12 :g #x34 :b #x56))
+      (check "CONTINUE + FINISH delivered 2 callbacks" (r32 (+ data 132)) 2)
+      (check "CONTINUE cb ran first (0x1111)" (r32 (+ data 136)) #x1111)
+      (check "FINISH cb ran second (0x2222)" (r32 (+ data 140)) #x2222)
+      (phle-scegeunsetcallback cbid))))
+
+;; 13c. SIGNAL_HANDLER_PAUSE + stall + UpdateStallAddr resumes to FINISH and delivers PAUSE cb.
+(let* ((data   #x08847000)
+       (sig-fn #x08847100)
+       (cb-dat (+ data 0))
+       (dl     (+ data 64)))
+  (reset-test-env)
+  (setf (aref *th-stack* 0) #x09FF0000 (aref *th-stack-size* 0) #x10000
+        (aref *th-gp* 0) #x08900000 (aref (mips-gpr *cpu*) (psp-sp-reg)) #x09FEF000)
+  (emit-words sig-fn (list (m-lui 8 #x0884) (m-ori 8 8 #x7000)
+                           (m-sw 4 8 128) (m-jr 31) 0))
+  (w32 (+ data 128) 0)
+  (w32 (+ cb-dat 0) sig-fn) (w32 (+ cb-dat 4) 0)
+  (w32 (+ cb-dat 8) 0) (w32 (+ cb-dat 12) 0)
+  (let ((cbid (phle-scegesetcallback cb-dat)))
+    (emit-words dl (list (gword 'signal :behavior #x03 :arg #x3333)
+                         (gword 'end :arg 0)
+                         (gword 'finish :arg 0)
+                         (gword 'end :arg 0)
+                         (gword 'finish :arg 0)
+                         (gword 'end :arg 0)))
+    (let ((q (phle-scegelistenqueue dl (+ dl 8) cbid 0)))
+      (check "PAUSE+stall: list state PAUSED (4)" (phle-scegelistsync q 1) 4)
+      (check "PAUSE+stall: DrawSync(1) = STALL (3)" (phle-scegedrawsync 1) 3)
+      (check "PAUSE+stall: Continue returns BUSY before FINISH" (phle-scegecontinue) +ge-err-busy+)
+      (check "PAUSE+stall: UpdateStallAddr(0) succeeds" (phle-scegelistupdatestalladdr q 0) 0)
+      (check "PAUSE+stall: PAUSE cb delivered with 0x3333" (r32 (+ data 128)) #x3333)
+      (check "PAUSE+stall: list still PAUSED (4) after PAUSE cb" (phle-scegelistsync q 1) 4)
+      (check "PAUSE+stall: Continue finishes list" (phle-scegecontinue) 0)
+      (check "PAUSE+stall: list DONE (0)" (phle-scegelistsync q 1) 0))
+    (phle-scegeunsetcallback cbid)))
 
 (if (= *fails* 0)
     (format t "all psp_ge_hle checks passed~%")
