@@ -1,0 +1,16 @@
+raw-0xDEBE0010B1070811-vs: spv=ok dxil=ok
+raw-0xDEBE0010B1070811-fs: spv=ok dxil=ok
+raw-0xDEBE0010B1070811-pair-fs: spv=ok dxil=ok
+texb-2d-dc: spv=ok dxil=ok
+texb-2d-array: spv=ok dxil=ok
+texb-2d-aoffi: spv=ok dxil=ok
+texb-2d-dc-array: spv=ok dxil=ok
+texb-2d-dc-aoffi: spv=ok dxil=ok
+texb-2d-aoffi-array: spv=ok dxil=ok
+texb-2d-dc-aoffi-arr-l0: spv=ok dxil=ok
+texb-2d-dc-aoffi-arr-l1: spv=ok dxil=ok
+texb-2d-dc-aoffi-arr-l2: spv=ok dxil=ok
+texb-2d-dc-aoffi-arr-l3: spv=ok dxil=ok
+texb-1d-dc-aoffi-arr-l0: spv=ok dxil=ok
+isel_sm53texb: all 14 cases passed
+[exit 0]

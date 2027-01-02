@@ -2631,7 +2631,9 @@
   (if (or (and (/= full-p 1) (/= int-p 0) (logtest flags +shade-sample-shadow+))
           (and (= dim (gfx-code shade-dim dim-cube)) (logtest flags +shade-sample-array+) (logtest flags +shade-sample-shadow+))
           (and (/= full-p 1) (/= what 3) (logtest flags +shade-sample-array+)
-               (not (or (= dim (gfx-code shade-dim dim-2d)) (and (= what 0) (= dim (gfx-code shade-dim dim-cube))))))
+               (not (or (= dim (gfx-code shade-dim dim-2d))
+                        (and (= full-p 2) (or (= what 0) (= what 1)) (= dim (gfx-code shade-dim dim-1d)))
+                        (and (= what 0) (= dim (gfx-code shade-dim dim-cube))))))
           (case what
             (0 (or (and (/= full-p 1) (/= int-p 0) (= dim (gfx-code shade-dim dim-cube)))
                    (= mode (gfx-code shade-lod gradient))))

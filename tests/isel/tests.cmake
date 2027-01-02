@@ -1813,6 +1813,13 @@ list(REMOVE_DUPLICATES sm53_attrdef_in)
 xspe_eval_test(isel_attr_default ${sm53_attrdef_in})
 xspe_ctil_opts(TESTS isel_attr_default OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_attr_default PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+set(sm53_texb_in ${sm53spv_lisp} ${XSPE_DXIL} ${XSPE_ISEL_DXIL} ${grvspv_xl_lisp}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${grvdxil_plans_exact}
+    ${CMAKE_CURRENT_LIST_DIR}/sm53texb.lisp)
+list(REMOVE_DUPLICATES sm53_texb_in)
+xspe_eval_test(isel_sm53texb ${sm53_texb_in})
+xspe_ctil_opts(TESTS isel_sm53texb OPTS --workers ${XSPE_CTIL_WORKERS})
+set_tests_properties(isel_sm53texb PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS} LABELS "golden;build:grvdxil_plans")
 # the ROCm host's generated translator (src/isel/grvxl.lisp -> core:grv -> src/isel/grvrdna.lisp)
 # lowered to C: its kernels' sizes and hashes and what it refuses (sm53rx.lisp, sm53rxlow.lisp)
 set(sm53rx_lisp ${sm53rdna_lisp} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp

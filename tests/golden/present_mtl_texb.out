@@ -1,0 +1,12 @@
+fs-2d-dc: ok (why=0, flags=2)
+fs-2d-array: ok (why=0, flags=4)
+fs-2d-aoffi: ok (why=0, flags=0)
+fs-2d-dc-array: ok (why=0, flags=6)
+fs-2d-dc-aoffi: ok (why=0, flags=2)
+fs-2d-aoffi-array: ok (why=0, flags=4)
+fs-2d-dc-aoffi-arr: ok (why=0, flags=6)
+fs-2d-dc-aoffi-arr-b: ok (why=0, flags=6)
+fs-2d-dc-aoffi-arr-e: ok (why=0, flags=6)
+vs-2d-dc-aoffi-arr: ok (why=0, flags=6)
+present_mtl_texb: all checks passed (40 checks)
+[exit 0]

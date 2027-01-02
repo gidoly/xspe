@@ -2410,7 +2410,8 @@
                 tt (dxil-emit-binop m +binop-sdiv+ +ty-f32+ tt q)
                 r (dxil-emit-binop m +binop-sdiv+ +ty-f32+ r q)))
         (case dim
-          (0 (setq c0 s c1 (if (= use-iface 1) (dxil-const-f32 m #x3F000000) uf)))
+          (0 (setq c0 s c1 (if (= use-iface 1) (dxil-const-f32 m #x3F000000) uf)
+                   c2 (if (and (= use-iface 1) (logtest flags 4)) r uf)))
           (1 (setq c0 s c1 tt c2 (if (logtest flags 4) r uf)))
           (t
             (setq c0 s c1 tt c2 r c3 (if (and (= dim 3) (logtest flags 4)) (if (= what 4) (dxil-const-f32 m 0) q) uf))))

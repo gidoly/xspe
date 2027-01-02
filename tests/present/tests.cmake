@@ -1763,6 +1763,9 @@ if(XSPE_GX)
         set_tests_properties(present_gxtev_nv PROPERTIES LABELS "golden;build:grvnv_plans")
     endif()
 endif()
+# AIR 2.9 MTLB lowering for TEX.B dc+aoffi+array combinations (mtlgrv.lisp)
+xspe_eval_test(present_mtl_texb ${XSPE_CORE} ${XSPE_AIR} ${present_mtl_pinned} ${XSPE_PRESENT_MTL}
+    ${XSPE_PRESENT_MTL_GRV} ${present_t}/mtl_texb.lisp)
 # the work of the compressed texture codecs' decoders, counted from their rows (src/core/gfx/texdeck.lisp) as the graphs
 # run on sample blocks, each texel against core's codec (no GPU needed)
 xspe_eval_test(present_texdecw ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}

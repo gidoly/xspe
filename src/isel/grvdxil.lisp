@@ -1001,7 +1001,7 @@
                                     (if (/= (aref *gd-tex-shape* unit) 0)
                                         (aref *gd-tex-shape* unit)
                                         isa.dxil:+dxil-shape-tex2d+))
-                                  ((and (= *gd-use-iface* 1) (= dim 0)) isa.dxil:+dxil-shape-tex2d+)
+                                  ((and (= *gd-use-iface* 1) (= dim 0)) (if (logtest flags +shade-sample-array+) isa.dxil:+dxil-shape-tex2darray+ isa.dxil:+dxil-shape-tex2d+))
                                   (t (isa.dxil:dxil-sample-shape dim flags what)))))
                        (declare (type u32 imm unit dim flags what sh) (type u8 tcty))
                        (if (or (>= unit +gd-textures+) (= sh 0))

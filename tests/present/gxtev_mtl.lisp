@@ -93,7 +93,7 @@
       (core:gx-tev-fp-iface f)
       (dotimes (k 4) (core:grv-stage k (core:grv "input" :imm k)))
       (core:grv-root (core:grv-sample 0 (if (= variant 0) (gfx-code shade-dim dim-3d) (gfx-code shade-dim dim-2d))
-                                     (if (= variant 1) (gfx-code shade-lod explicit) (gfx-code shade-lod implicit))
+                                     (if (= variant 1) (gfx-code shade-lod gradient) (gfx-code shade-lod implicit))
                                      (if (= variant 2) 1 0) 4))
       (check (and (= (present-mtl-compile-grv-stage (gfx-code shade-stage fragment) f) 0)
                   (= (present-mtl-grv-why) 3)) "unsupported sample refused"))
