@@ -713,7 +713,7 @@
     (declare (type u8 flags) (type u32 rc))
     ;; Invalidate unconditionally because step 1 of a self-blit / sub-rect scratch copy may have
     ;; ended the active render pass or mutated state even if step 2 returned 0.
-    (setf (pr-pipeline p) 0)
+    (present-dx12-reset-helper-dispatch p)
     (present-invalidate-dyn-state p)
     (present-cbuf-reset-bound)
     (present-pass-targets-invalidate)
@@ -1074,15 +1074,17 @@
                                                 (present-put32 (+ hdr-off 52) 0)
                                                 (present-put32 (+ hdr-off 56) dst-pitch)
                                                 (present-put32 (+ hdr-off 60) 0)
-                                                (if (/= (host-dx12p-detile-ssbo-to-tex detile-pso hdr-off src-goff sub-sz32
-                                                                                       cbv-off dst-byte-off gx gy
-                                                                                       img lv lay mw mh md) 0)
-                                                    (progn
-                                                      (setf (pr-pipeline p) 0
-                                                            (pr-dyn-rt-valid p) 0)
-                                                      (present-invalidate-dyn-state p)
-                                                      (present-cbuf-reset-bound))
-                                                    (progn (setq ok 0) (return))))
+                                                (let ((detile-ok (host-dx12p-detile-ssbo-to-tex detile-pso hdr-off src-goff sub-sz32
+                                                                                                cbv-off dst-byte-off gx gy
+                                                                                                img lv lay mw mh md)))
+                                                  (declare (type u32 detile-ok))
+                                                  (present-dx12-reset-helper-dispatch p)
+                                                  (if (/= detile-ok 0)
+                                                      (progn
+                                                        (setf (pr-dyn-rt-valid p) 0)
+                                                        (present-invalidate-dyn-state p)
+                                                        (present-cbuf-reset-bound))
+                                                      (progn (setq ok 0) (return)))))
                                               (progn (setq ok 0) (return)))))))))
                           (setq mip-off64 (+ mip-off64 mip-bytes64))))))))
             (when (= ok 0)

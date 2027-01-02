@@ -418,6 +418,7 @@
     (setf (pr-slot p) (mod (+ (pr-slot p) 1) inf)))
   (setf (pr-cb p) 0 (pr-enc p) 0 (pr-pipeline p) 0 (pr-depth-stencil p) 0 (pr-depth-clip p) 0
         (pr-frames p) (+ (pr-frames p) 1))
+  (present-gsm-reset p)
   (frame-shown)
   (present-pipe-frame-roll p)
   (maybe-prof-cache-report p)
@@ -434,6 +435,7 @@
     (let ((inf (max 1 (pr-in-flight p))))
       (setf (pr-slot p) (mod (+ (pr-slot p) 1) inf))))
   (setf (pr-cb p) 0 (pr-enc p) 0 (pr-pipeline p) 0 (pr-depth-stencil p) 0 (pr-depth-clip p) 0)
+  (present-gsm-reset p)
   nil)
 
 (defun present-end-pass (p)
@@ -442,7 +444,8 @@
     (unless (= (pr-enc p) 0)
       (mtl-emit-end-rendering *present-arena* (pr-enc p)))
     (host-mtlp-pass-barrier)
-    (setf (pr-pass-open p) 0 (pr-enc p) 0 (pr-pipeline p) 0 (pr-depth-stencil p) 0 (pr-depth-clip p) 0))
+    (setf (pr-pass-open p) 0 (pr-enc p) 0 (pr-pipeline p) 0 (pr-depth-stencil p) 0 (pr-depth-clip p) 0)
+    (gsm-reset-pass (pr-draw-memo p) 0 0 1))
   nil)
 
 (defun present-image-attach (image read)

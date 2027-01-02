@@ -173,4 +173,7 @@
      (refusal (make-texrefusal) :type texrefusal)
      (skip-why (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
       :type (simple-array (unsigned-byte 32) (8)))
+     ;; per-presenter draw & compute dispatch state/descriptor memoization (statememo.lisp)
+     (draw-memo (make-gfx-state-memo :bind-point +gsm-bp-graphics+) :type gfx-state-memo)
+     (dispatch-memo (make-gfx-state-memo :bind-point +gsm-bp-compute+) :type gfx-state-memo)
      ,@extra-slots)))

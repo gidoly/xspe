@@ -27,6 +27,7 @@ Loaded in exact order by [src/present/files.cmake](../../present/files.cmake) af
 | File | Package | Role |
 |---|---|---|
 | [gfxcache.lisp](gfxcache.lisp) | `:present` | Unified growable Data-Oriented cache and retire-queue table interface (`host-gfxcache-*`, backed by `tools/ctil/resolute/common/gfx_cache.h` with pure-Lisp reference fallback) |
+| [statememo.lisp](statememo.lisp) | `:present` | Host-neutral per-presenter draw/dispatch state & descriptor-binding memoization (`gfx-state-memo`, `pr-draw-memo`, `pr-dispatch-memo`) for program, UBO/SSBO/texture/sampler, dynamic-state dirty tracking, and surgical resource/range/pass/frame invalidation |
 | [state.lisp](state.lisp) | `:present` | Shared presenter state struct definition across GPU hosts (Vulkan, Metal) and the `texrefusal` accounting record |
 | [common.lisp](common.lisp) | `:present` | Backend-neutral presenter logic shared by Vulkan, Metal, and future backends, including render-target and texture refusal accounting |
 | [texcache.lisp](texcache.lisp) | `:present` | Generic guest texture cache keyed by address/format/extent with write invalidation |

@@ -138,4 +138,44 @@
     #:host-mtlp-host-mem-import-align #:present-host-mem-import-align #:present-cap-host-mem-import
     #:host-vkp-title #:host-vkp-title-fact
     #:*present-mtl-trace* #:present-mtl-trace-reset #:*ref-title* #:*ref-surface-size*
-    #:present-mtl-rt-3d-comp-plan #:present-storage-fmtless-ok))
+    #:present-mtl-rt-3d-comp-plan #:present-storage-fmtless-ok
+    ;; per-presenter draw/dispatch state & descriptor memoization (core/gfx/statememo.lisp)
+    #:+gsm-max-ubos+ #:+gsm-max-ssbos+ #:+gsm-max-tex+ #:+gsm-max-samplers+
+    #:+gsm-bp-graphics+ #:+gsm-bp-compute+
+    #:+gsm-dirty-program+ #:+gsm-dirty-ubo+ #:+gsm-dirty-ssbo+
+    #:+gsm-dirty-tex+ #:+gsm-dirty-sampler+
+    #:+gsm-dirty-dyn-vp+ #:+gsm-dirty-dyn-sc+ #:+gsm-dirty-dyn-depth+
+    #:+gsm-dirty-dyn-raster+ #:+gsm-dirty-dyn-stencil+ #:+gsm-dirty-dyn-blend+
+    #:+gsm-dirty-target+ #:+gsm-dirty-desc-all+ #:+gsm-dirty-dyn-all+ #:+gsm-dirty-all+
+    #:gfx-state-memo #:make-gfx-state-memo #:pr-draw-memo #:pr-dispatch-memo #:present-gsm-reset
+    #:gsm-bind-point #:gsm-valid #:gsm-cmd-id #:gsm-pass-serial #:gsm-rt-key #:gsm-dirty-flags
+    #:gsm-program-valid #:gsm-pipeline #:gsm-layout
+    #:gsm-vs #:gsm-fs #:gsm-gs #:gsm-tcs #:gsm-tes #:gsm-cs
+    #:gsm-ubo-active-mask #:gsm-ubo-dirty-mask #:gsm-ubo-valid
+    #:gsm-ubo-buf #:gsm-ubo-va #:gsm-ubo-off #:gsm-ubo-size #:gsm-ubo-gen
+    #:gsm-ssbo-active-mask #:gsm-ssbo-dirty-mask #:gsm-ssbo-valid
+    #:gsm-ssbo-buf #:gsm-ssbo-va #:gsm-ssbo-off #:gsm-ssbo-size #:gsm-ssbo-write #:gsm-ssbo-gen
+    #:gsm-tex-active-mask #:gsm-tex-dirty-mask #:gsm-tex-valid
+    #:gsm-tex-view #:gsm-tex-res #:gsm-tex-layout #:gsm-tex-gen
+    #:gsm-smp-active-mask #:gsm-smp-dirty-mask #:gsm-smp-valid #:gsm-smp-key
+    #:gsm-dyn-valid-mask
+    #:gsm-vp-x #:gsm-vp-y #:gsm-vp-w #:gsm-vp-h #:gsm-vp-min #:gsm-vp-max
+    #:gsm-sc-x #:gsm-sc-y #:gsm-sc-w #:gsm-sc-h
+    #:gsm-d-test #:gsm-d-write #:gsm-d-cmp #:gsm-d-bounds-en #:gsm-d-bounds-min #:gsm-d-bounds-max
+    #:gsm-d-bias-en #:gsm-d-bias-const #:gsm-d-bias-slope #:gsm-d-bias-clamp
+    #:gsm-r-cull #:gsm-r-front #:gsm-r-fill #:gsm-r-depth-clip #:gsm-r-topo
+    #:gsm-st-ref0 #:gsm-st-ref1 #:gsm-bc-r #:gsm-bc-g #:gsm-bc-b #:gsm-bc-a
+    #:gsm-commits #:gsm-fast-hits #:gsm-dirty-commits
+    #:gsm-program-hits #:gsm-program-misses #:gsm-ubo-hits #:gsm-ubo-misses
+    #:gsm-ssbo-hits #:gsm-ssbo-misses #:gsm-tex-hits #:gsm-tex-misses
+    #:gsm-smp-hits #:gsm-smp-misses #:gsm-dyn-hits #:gsm-dyn-misses
+    #:gsm-res-invalidations #:gsm-range-invalidations #:gsm-frame-resets #:gsm-pass-resets
+    #:gsm-reset #:gsm-reset-stats #:gsm-reset-pass #:gsm-begin-cmd
+    #:gsm-invalidate-program #:gsm-invalidate-descriptors #:gsm-invalidate-dynamic
+    #:gsm-invalidate-resource #:gsm-u64-sat-add #:gsm-ranges-overlap-p #:gsm-invalidate-range
+    #:gsm-bind-program #:gsm-bind-compute-program
+    #:gsm-bind-ubo #:gsm-bind-ubo-mask #:gsm-bind-ssbo #:gsm-bind-ssbo-mask
+    #:gsm-bind-tex #:gsm-bind-tex-mask #:gsm-bind-sampler #:gsm-bind-sampler-mask
+    #:gsm-set-viewport #:gsm-set-scissor #:gsm-set-depth
+    #:gsm-set-raster #:gsm-set-stencil-ref #:gsm-set-blend-const
+    #:gsm-peek-dirty #:gsm-desc-dirty-p #:gsm-commit))

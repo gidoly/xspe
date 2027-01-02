@@ -118,6 +118,7 @@
   (setf (pr-kept-valid p) 0 (pr-dyn-valid p) 0 (pr-vb-valid p) 0 (pr-ib-cb p) 0)
   (present-dyn-hint-reset)
   (present-vkcache-invalidate-binds)
+  (present-gsm-reset p)
   nil)
 
 (defun present-emit-dynamic-state (p a cb vpx vpy vpw vph vpmin vpmax scx scy scw sch

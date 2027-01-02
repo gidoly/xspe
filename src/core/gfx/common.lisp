@@ -209,6 +209,13 @@
           (aref (pr-target-layers p) i) 1 (aref (pr-target-use p) i) 0))
   nil)
 
+(defun present-gsm-reset (p)
+  "Reset both per-presenter draw and compute dispatch state memos on P."
+  (declare (type present p))
+  (gsm-reset (pr-draw-memo p))
+  (gsm-reset (pr-dispatch-memo p))
+  nil)
+
 (defun present-reset-common (p)
   "Reset backend-neutral fields of PRESENT P"
   (declare (type present p))
@@ -234,6 +241,7 @@
   (dotimes (i (present-max-images)) (setf (aref (pr-sampled p) i) 0))
   (present-tmemo-invalidate)
   (present-dyn-hint-reset)
+  (present-gsm-reset p)
   (gfx-win-reset)
   (gfx-win-wb-reset)
   (gfx-so-reset)

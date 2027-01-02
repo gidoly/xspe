@@ -821,6 +821,7 @@ math(EXPR _xspe_gfx_len "${_xspe_gfx_idx} + 1")
 list(SUBLIST XSPE_CORE 0 ${_xspe_gfx_len} _xspe_core_up_to_gfx)
 xspe_eval_test(core_gfx_shade_slot_order ${_xspe_core_up_to_gfx} ${xspe_tests}/core/gfx_shade_slot_order.lisp)
 xspe_eval_test(core_gfx_gpuown ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp ${xspe_tests}/core/gfx_gpuown.lisp)
+xspe_eval_test(core_gfx_statememo ${XSPE_CORE} ${xspe_tests}/core/gfx_statememo_env.lisp ${PROJECT_SOURCE_DIR}/src/core/gfx/statememo.lisp ${xspe_tests}/core/gfx_statememo.lisp)
 xspe_eval_test(core_perf_gpuown_guard ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp ${xspe_tests}/core/perf_gpuown_guard.lisp)
 set_tests_properties(core_perf_gpuown_guard PROPERTIES LABELS perf)
 xspe_eval_test(core_gfx_gpuuma ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuuma.lisp ${xspe_tests}/core/gfx_gpuuma.lisp)
@@ -2181,6 +2182,7 @@ xspe_lower_run(lower_mem_written_load mem_written_load NO_ECL STDERR_DROP "guest
     ${PROJECT_SOURCE_DIR}/src/core/gfx/memwritten.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/mem_written_load.lisp
     ARGS --load-state ${CMAKE_CURRENT_BINARY_DIR}/lower/mem_written_load.state)
 xspe_lower_run(lower_core_gfx_gpuown core_gfx_gpuown ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp ${xspe_tests}/core/gfx_gpuown.lisp)
+xspe_lower_run(lower_core_gfx_statememo core_gfx_statememo ${XSPE_CORE} ${xspe_tests}/core/gfx_statememo_env.lisp ${PROJECT_SOURCE_DIR}/src/core/gfx/statememo.lisp ${xspe_tests}/core/gfx_statememo.lisp)
 xspe_lower_run(lower_core_gfx_gpuuma core_gfx_gpuuma ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuuma.lisp ${xspe_tests}/core/gfx_gpuuma.lisp)
 # the copy and the key of a whole graphics state over each of its elements; natively, for it makes some 13,000 keys of 6,442 elements
 xspe_lower_run(lower_core_gfx_state core_gfx_state NO_ECL ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/statekey.lisp ${xspe_tests}/core/gfx_state.lisp)
