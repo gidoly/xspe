@@ -6583,6 +6583,7 @@
         (setf (pr-pic-image p) img
               (pr-pic-width p) width
               (pr-pic-height p) height)))
+    (present-frame p)
     (setf (pr-picture-put-idx p) (present-upload (* width height 4) 256))
     1))
 
