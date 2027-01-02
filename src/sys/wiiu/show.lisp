@@ -6,7 +6,7 @@
 (define-picture-show wiiu-show-cpu (wiiu-dual-size) (x y) (logior (ash (wiiu-dual-pixel x y) 8) #xFF))
 
 (defun wiiu-show ()
-  "Present the Vulkan-rendered GX2 target when active, else scan out the CPU TV/DRC framebuffers."
+  "Present the GPU-rendered GX2 target when active, else scan out the CPU TV/DRC framebuffers."
   (when (= (wiiu-gpu-show) 0)
     (wiiu-show-cpu))
   nil)

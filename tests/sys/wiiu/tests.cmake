@@ -29,8 +29,26 @@ if(XSPE_MACHINE STREQUAL "wiiu")
             ${XSPE_ISEL_SPV} ${PROJECT_SOURCE_DIR}/src/isel/grvop.lisp
             ${PROJECT_SOURCE_DIR}/src/sys/wiiu/r700grv.lisp
             ${PROJECT_SOURCE_DIR}/src/sys/wiiu/gpu.lisp
+            ${PROJECT_SOURCE_DIR}/src/sys/wiiu/gpupresent.lisp
             ${wiiu_t}/gpu.lisp)
         set_tests_properties(wiiu_gpu PROPERTIES FIXTURES_REQUIRED "grvspv_plans_fix;texdec_spv_fix")
+    endif()
+    if(TARGET grvdxil_plans)
+        add_test(NAME wiiu_grvdxil_plans_build
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target grvdxil_plans)
+        set_tests_properties(wiiu_grvdxil_plans_build PROPERTIES FIXTURES_SETUP wiiu_grvdxil_plans_fix)
+        xspe_eval_test(wiiu_gpu_dx12
+            ${wiiu_lisp} ${XSPE_R700} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_CORE_GRV}
+            ${XSPE_PRESENT_DX12} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL}
+            ${PROJECT_SOURCE_DIR}/src/isel/grvop.lisp
+            ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp
+            ${CMAKE_BINARY_DIR}/tests/grvdxilpl_exact.lisp
+            ${XSPE_PRESENT_DX12_GRV}
+            ${PROJECT_SOURCE_DIR}/src/sys/wiiu/r700grv.lisp
+            ${PROJECT_SOURCE_DIR}/src/sys/wiiu/gpu.lisp
+            ${PROJECT_SOURCE_DIR}/src/sys/wiiu/gpugen.lisp
+            ${wiiu_t}/gpu_parity.lisp)
+        set_tests_properties(wiiu_gpu_dx12 PROPERTIES FIXTURES_REQUIRED "wiiu_grvdxil_plans_fix")
     endif()
 endif()
 if(XSPE_MACHINE STREQUAL "wiiu" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)

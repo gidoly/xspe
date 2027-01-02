@@ -18,7 +18,7 @@ set(XSPE_MACHINE_START ${CMAKE_CURRENT_LIST_DIR}/start.lisp)
 set(XSPE_MACHINE_REC ppc)
 set(XSPE_PPC_BUS ON)
 set(XSPE_MACHINE_OS cafe)
-set(XSPE_MACHINE_GPUS vk sw)
+set(XSPE_MACHINE_GPUS vk dx12 mtl sw)
 # its two screens, the TV (1280x720) and the GamePad DRC (854x480, touch screen): a window each with
 # XSPE_WINDOW_MUX (cmake/switch.cmake)
 set(XSPE_MACHINE_SCREENS 2)

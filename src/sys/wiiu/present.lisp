@@ -73,15 +73,15 @@
 
 (declaim (notinline wiiu-show wiiu-gpu-reset wiiu-gpu-show wiiu-gpu-summary))
 (defun wiiu-gpu-reset ()
-  "Reset GPU presenter state: no-op without Vulkan GPU presenter."
+  "Reset GPU presenter state: no-op without a GPU presenter."
   nil)
 
 (defun wiiu-gpu-show ()
-  "Show Vulkan GPU target when active -> 1, else 0 to fall back to CPU scan-out."
+  "Show GPU-rendered target when active -> 1, else 0 to fall back to CPU scan-out."
   0)
 
 (defun wiiu-gpu-summary ()
-  "Print GPU presenter statistics: no-op without Vulkan GPU presenter."
+  "Print GPU presenter statistics: no-op without a GPU presenter."
   nil)
 
 (defun wiiu-show ()

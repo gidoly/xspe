@@ -28,7 +28,7 @@
     #:r7p-vbuf-mask #:r7p-ubo-mask #:r7p-tex-mask #:r7p-uses-ureg #:*r7g-vbuf-nonvtx* #:*r7g-vbuf-pad*
     #:r7p-so-enable #:r7p-so-mask #:r7p-so-stride #:r7p-so-dwords #:r7p-so-slot-idx #:r7p-so-slot-comp
     #:r7p-why #:r7p-failed-op #:r7p-fail-pc
-    #:*r700grv-iface* #:r700grv-reset-prog #:r700grv-translate
+    #:*r700grv-iface* #:*r7g-ssbo-binding* #:r700grv-reset-prog #:r700grv-translate
     #:r700grv-scan-tex-mask #:r700grv-scan-ureg-p #:r700grv-scan-resources #:r700grv-say-why))
 
 (in-package :r700grv)
@@ -429,10 +429,13 @@
     (declare (type u32 hi lo))
     (grv "or" hi lo)))
 
+(declaim (type u32 *r7g-ssbo-binding*))
+(defparameter *r7g-ssbo-binding* 0) ; SSBO UAV/storage binding index (0 on Vulkan/Metal, 1 on DX12 u1)
+
 (defun r7g-ssbo-load (byte-addr)
-  "Load one 32-bit dword from SSBO binding 0 at BYTE-ADDR."
+  "Load one 32-bit dword from SSBO binding *R7G-SSBO-BINDING* at BYTE-ADDR."
   (declare (type u32 byte-addr))
-  (grv "load" *r7g-st* byte-addr :imm 0))
+  (grv "load" *r7g-st* byte-addr :imm *r7g-ssbo-binding*))
 
 (defun r7g-tbl-load (dword-idx)
   "Load static dword DWORD-IDX from the active stage's SSBO table."

@@ -1,0 +1,678 @@
+;;;; gpugen.lisp - host-neutral Wii U Latte GPU (GX2) presenter bridge over core:gfx + core:grv.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Loaded when XSPE_GPU_HAS_DX12 or XSPE_PRESENT_CLEARS_ONLY (Metal) is ON, after
+;;;; src/sys/wiiu/gpu.lisp (which owns all host-neutral core:gfx state derivation and
+;;;; r700grv shader preparation). Dispatches compiled core:grv shaders, r700grv staged
+;;;; data buffers (2048 dwords/stage for vertex fetches, KCache UBOs, and DX9 uniforms),
+;;;; clears, surface copies, draws, and TV scan-out through the active shared presenter
+;;;; (DX12 grvdxil/dx12gfx or Metal mtlgrv/mtlframe; Metal runtime is UNVERIFIED on Windows).
+
+(in-package :sys.wiiu)
+
+(defconstant +r7-gen-prog-cap+ 512)
+(defconstant +r7-gen-dx12-vs-depth-neg-one+ 1)
+(defconstant +r7-gen-dx12-ssbo-binding+ 1)
+(defconstant +r7-gen-mtl-cbank-words+ r700grv:+r7g-table-dwords+)
+(defconstant +r7-gen-data-cap+ (* 4 1024 1024))
+(defconstant +r7-gen-dx12-idx-va+ #xFFFF000000000000)
+
+(declaim (type (simple-array (unsigned-byte 64) (512)) *wiiu-gen-prog-key* *wiiu-gen-prog-handle*)
+         (type (simple-array (unsigned-byte 8) (512)) *wiiu-gen-prog-stage* *wiiu-gen-prog-used*)
+         (type u32 *wiiu-gen-draw-count* *wiiu-gen-data-bytes* *wiiu-gen-data-at*)
+         (type boolean *wiiu-gen-draw-indexed*))
+(defparameter *wiiu-gen-prog-key* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *wiiu-gen-prog-handle* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *wiiu-gen-prog-stage* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *wiiu-gen-prog-used* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *wiiu-gen-draw-count* 0)
+(defparameter *wiiu-gen-draw-indexed* nil)
+(defparameter *wiiu-gen-data-bytes* 0)
+(defparameter *wiiu-gen-data-at* 0)
+
+(defun wiiu-gen-dx12-depth-neg-one (stage)
+  "Return DX12 depth-neg-one compile flag for R700 STAGE (1 for VS matching Wii U [-1,1] Z, 0 for PS)."
+  (declare (type u8 stage) (values u32))
+  (if (= stage 0) +r7-gen-dx12-vs-depth-neg-one+ 0))
+
+(defun wiiu-gen-dx12-ssbo-binding ()
+  "Return DX12 UAV binding index for r700grv SSBO loads (u1 = P.ssbo_buf)."
+  (declare (values u32))
+  +r7-gen-dx12-ssbo-binding+)
+
+(defun wiiu-gen-mtl-cbank-words ()
+  "Return Metal cbank-words sizing for r700grv stage tables (>= 2048 dwords/stage)."
+  (declare (values u32))
+  +r7-gen-mtl-cbank-words+)
+
+(defun wiiu-gen-mtl-index-bytes (count)
+  "Return LE u32 index byte length for COUNT, or 0 when COUNT is 0 or would wrap u32 (+256 headroom)."
+  (declare (type u32 count) (values u32))
+  (if (or (= count 0) (>= count #x3FFFFF00))
+      0
+      (wrap 32 (* count 4))))
+
+(defun wiiu-gen-mtl-draw-indexed-p (indexed-p rect ibuf ilen)
+  "Return 1 iff Metal may emit mtl-emit-draw-indexed (indexed non-rect draw with non-null IBUF and ILEN > 0)."
+  (declare (type boolean indexed-p) (type u32 rect) (type u64 ibuf ilen) (values u8))
+  (if (and indexed-p (= rect 0) (/= ibuf 0) (> ilen 0)) 1 0))
+
+(defun wiiu-gen-read-ram-le32 (ba)
+  "Read 4 raw bytes from Wii U backing RAM at BA as a little-endian u32 matching memcpy/put-guest."
+  (declare (type u32 ba) (values u32))
+  (logior (mem-read 8 ba)
+          (ash (mem-read 8 (wrap 32 (+ ba 1))) 8)
+          (ash (mem-read 8 (wrap 32 (+ ba 2))) 16)
+          (ash (mem-read 8 (wrap 32 (+ ba 3))) 24)))
+
+(defun wiiu-gen-plan-data (count indexed-p rect limit)
+  "Populate *WIIU-VS-ST*/*WIIU-PS-ST* and assign r700grv data-buffer offsets -> total bytes or 0 on overflow."
+  (declare (type u32 count rect limit) (type boolean indexed-p) (values u32))
+  (setq *wiiu-vb-have-bounds* 0 *wiiu-vb-min* 0 *wiiu-vb-max* 0)
+  (when (and (not indexed-p) (> count 0)
+             (< (+ (the u64 *wiiu-gpu-draw-base*) (the u64 count)) #x100000000))
+    (setq *wiiu-vb-have-bounds* 1
+          *wiiu-vb-min* *wiiu-gpu-draw-base*
+          *wiiu-vb-max* (wrap 32 (+ *wiiu-gpu-draw-base* (1- count)))))
+  (wiiu-fill-stages *wiiu-gpu-draw-base* *wiiu-gpu-draw-inst*)
+  (let ((next (* 4 r700grv:+r7g-data-buffers+)))
+    (declare (type u32 next))
+    (when (> next limit) (return-from wiiu-gen-plan-data 0))
+    (dotimes (s 2)
+      (let ((w (if (= s 0) *wiiu-vs-st* *wiiu-ps-st*)))
+        (dotimes (b (r7s-nbuf w))
+          (let ((bytes (logand (+ (aref (r7s-buf-bytes w) b) 3) (lognot 3))))
+            (declare (type u32 bytes))
+            (when (or (> (+ (the u64 next) (the u64 bytes)) limit)
+                      (> (+ (the u64 next) (the u64 bytes)) +r7-gen-data-cap+))
+              (return-from wiiu-gen-plan-data 0))
+            (setf (aref (r7s-table w) (aref (r7s-buf-slot w) b)) next)
+            (setq next (logand (+ next bytes 15) (lognot 15)))))))
+    (dotimes (b 16)
+      (let ((lo (aref *wiiu-vb-lo* b)))
+        (declare (type u32 lo))
+        (unless (= lo 0)
+          (setf (aref (r7s-table *wiiu-vs-st*) b)
+                (wrap 32 (- (aref (r7s-table *wiiu-vs-st*) b) lo))))))
+    (setf (aref (r7s-table *wiiu-vs-st*) r700grv:+r7g-rect-slot+) 0)
+    (when (and (= rect 1) indexed-p (> count 0))
+      (let ((ib (* 4 count)))
+        (declare (type u32 ib))
+        (when (or (> (+ (the u64 next) (the u64 ib)) limit)
+                  (> (+ (the u64 next) (the u64 ib)) +r7-gen-data-cap+))
+          (return-from wiiu-gen-plan-data 0))
+        (setf (aref (r7s-table *wiiu-vs-st*) r700grv:+r7g-rect-slot+) (floor next 4))
+        (setq next (logand (+ next ib 15) (lognot 15)))))
+    next))
+
+(defun wiiu-gen-derive-textures (g)
+  "Derive core:gfx texture & sampler state for active PS (0..15) and VS (16..31) units -> unit bitmask."
+  (declare (type gfx g) (values u32))
+  (let ((mask 0))
+    (declare (type u32 mask))
+    (dotimes (k 16)
+      (when (/= (logand *wiiu-gpu-ps-tex* (ash 1 k)) 0)
+        (when (/= (wiiu-derive-texture g k 0 k) 0)
+          (setq mask (logior mask (ash 1 k))))))
+    (dotimes (k 16)
+      (when (/= (logand *wiiu-gpu-vs-tex* (ash 1 k)) 0)
+        (let ((u (+ 16 k)))
+          (declare (type u8 u))
+          (when (/= (wiiu-derive-texture g u 1 k) 0)
+            (setq mask (logior mask (ash 1 u)))))))
+    mask))
+
+(defun wiiu-gen-prog-find (key stage)
+  "Look up compiled host shader handle for (KEY, STAGE) -> (values found-p handle)."
+  (declare (type u64 key) (type u8 stage) (values u8 u64))
+  (let* ((k (if (= key 0) 1 key))
+         (mask (- +r7-gen-prog-cap+ 1))
+         (h (logand (logxor (wrap 32 k) (ash stage 7)) mask)))
+    (declare (type u64 k) (type u32 mask h))
+    (dotimes (step 16 (values 0 0))
+      (let ((slot (logand (+ h step) mask)))
+        (declare (type u32 slot))
+        (when (= (aref *wiiu-gen-prog-used* slot) 0)
+          (return-from wiiu-gen-prog-find (values 0 0)))
+        (when (and (= (aref *wiiu-gen-prog-key* slot) k)
+                   (= (aref *wiiu-gen-prog-stage* slot) stage))
+          (return-from wiiu-gen-prog-find (values 1 (aref *wiiu-gen-prog-handle* slot))))))))
+
+(defun wiiu-gen-prog-store (key stage handle)
+  "Store compiled host shader HANDLE (or 0 for cached refusal) for (KEY, STAGE)."
+  (declare (type u64 key handle) (type u8 stage))
+  (let* ((k (if (= key 0) 1 key))
+         (mask (- +r7-gen-prog-cap+ 1))
+         (h (logand (logxor (wrap 32 k) (ash stage 7)) mask)))
+    (declare (type u64 k) (type u32 mask h))
+    (dotimes (step 16)
+      (let ((slot (logand (+ h step) mask)))
+        (declare (type u32 slot))
+        (when (or (= (aref *wiiu-gen-prog-used* slot) 0)
+                  (and (= (aref *wiiu-gen-prog-key* slot) k)
+                       (= (aref *wiiu-gen-prog-stage* slot) stage)))
+          (setf (aref *wiiu-gen-prog-used* slot) 1
+                (aref *wiiu-gen-prog-key* slot) k
+                (aref *wiiu-gen-prog-stage* slot) stage
+                (aref *wiiu-gen-prog-handle* slot) handle)
+          (return-from wiiu-gen-prog-store nil))))
+    (setf (aref *wiiu-gen-prog-used* h) 1
+          (aref *wiiu-gen-prog-key* h) k
+          (aref *wiiu-gen-prog-stage* h) stage
+          (aref *wiiu-gen-prog-handle* h) handle))
+  nil)
+
+(defmacro define-wiiu-gen-presenter ()
+  (let* ((pp (find-package :present))
+         (dp (find-package :isa.dxil))
+         (dx-compile (and pp (find-symbol "PRESENT-DX12-COMPILE-GRV-IFACE" pp)))
+         (dx-show (and pp (find-symbol "PRESENT-DX12GFX-SHOW" pp)))
+         (dx-reset (and pp (find-symbol "PRESENT-DX12GFX-RESET" pp)))
+         (dx-gfx (and pp (find-symbol "*DX12GFX*" pp)))
+         (dx-last (and pp (find-symbol "DGX-LAST-IMAGE" pp)))
+         (dx-rtat (and pp (find-symbol "RTCACHE-AT" pp)))
+         (dx-why (and pp (find-symbol "PRESENT-DX12-GRV-WHY" pp)))
+         (dx-res-up (and pp (find-symbol "PRESENT-RESERVE-UPLOAD" pp)))
+         (dx-put8 (and pp (find-symbol "PRESENT-PUT8" pp)))
+         (dx-put32 (and pp (find-symbol "PRESENT-PUT32" pp)))
+         (dx-zero (and pp (find-symbol "PRESENT-ZERO" pp)))
+         (dx-bind-cbv (and pp (find-symbol "PRESENT-BIND-CBV" pp)))
+         (dx-copy-ssbo (and pp (find-symbol "HOST-DX12P-COPY-UP-TO-SSBO" pp)))
+         (dx-ssbo-sz (and pp (find-symbol "HOST-DX12P-SSBO-SIZE" pp)))
+         (dx-pass-views (and pp (find-symbol "PRESENT-PASS-VIEWS" pp)))
+         (dx-rt-valid (and pp (find-symbol "PR-DYN-RT-VALID" pp)))
+         (dx-draw-bind (and pp (find-symbol "PRESENT-DRAW-BIND" pp)))
+         (dx-draw-units (and pp (find-symbol "PRESENT-DRAW-UNITS" pp)))
+         (dx-guest-put (and pp (find-symbol "PRESENT-GUEST-PUT" pp)))
+         (dx-guest-get (and pp (find-symbol "PRESENT-GUEST-GET" pp)))
+         (dx-scratch (and pp (find-symbol "*PRESENT-GUEST-SCRATCH*" pp)))
+         (dx-vs (and dp (find-symbol "+DXIL-STAGE-VS+" dp)))
+         (dx-ps (and dp (find-symbol "+DXIL-STAGE-PS+" dp)))
+         (mtl-load (and pp (find-symbol "PRESENT-MTL-LOAD-GRV-STAGE" pp)))
+         (mtl-why (and pp (find-symbol "PRESENT-MTL-GRV-WHY" pp)))
+         (mtl-arena (and pp (find-symbol "*PRESENT-ARENA*" pp)))
+         (mtl-dev (and pp (find-symbol "PR-DEVICE" pp)))
+         (mtl-show (and pp (find-symbol "PRESENT-SHOW-TARGET" pp)))
+         (mtl-tcnt (and pp (find-symbol "PR-TARGET-COUNT" pp)))
+         (mtl-taddr (and pp (find-symbol "PR-TARGET-ADDRESS" pp)))
+         (mtl-timg (and pp (find-symbol "PR-TARGET-IMAGE" pp)))
+         (mtl-uproom (and pp (find-symbol "PRESENT-UPLOAD-ROOM" pp)))
+         (mtl-upbuf (and pp (find-symbol "PRESENT-UPLOAD-BUFFER-OF" pp)))
+         (mtl-uploc (and pp (find-symbol "PRESENT-UPLOAD-LOCAL" pp)))
+         (mtl-up (and pp (find-symbol "PR-UPLOAD" pp)))
+         (mtl-upsz (and pp (find-symbol "PR-UPLOAD-SIZE" pp)))
+         (mtl-databuf (and pp (find-symbol "PR-DATA-BUFFER" pp)))
+         (mtl-put32 (and pp (find-symbol "HOST-MTLP-PUT32" pp)))
+         (mtl-put-guest (and pp (find-symbol "HOST-MTLP-PUT-GUEST" pp)))
+         (s-present (and pp (find-symbol "*PRESENT*" pp)))
+         (s-pr-open (and pp (find-symbol "PR-OPEN" pp)))
+         (s-clear (and pp (find-symbol "PRESENT-CLEAR" pp)))
+         (s-frame (and pp (find-symbol "PRESENT-FRAME" pp)))
+         (s-pass (and pp (find-symbol "PRESENT-PASS" pp)))
+         (s-copy (and pp (find-symbol "PRESENT-COPY-IMAGE-RECT" pp)))
+         (s-draw (and pp (find-symbol "PRESENT-DRAW" pp)))
+         (s-skip (and pp (find-symbol "PRESENT-SKIP" pp)))
+         (s-vmode (and pp (find-symbol "PRESENT-VIDEO-MODE" pp)))
+         (dx12-p (and dx-compile dx-show dx-gfx dx-rtat dx-vs dx-ps
+                      dx-res-up dx-put8 dx-put32 dx-zero dx-bind-cbv dx-copy-ssbo dx-ssbo-sz
+                      dx-pass-views dx-rt-valid))
+         (mtl-p (and (not dx12-p) mtl-load mtl-show mtl-arena mtl-dev mtl-tcnt mtl-taddr mtl-timg
+                     mtl-uproom mtl-upbuf mtl-uploc mtl-up mtl-upsz mtl-databuf mtl-put32 mtl-put-guest)))
+    `(progn
+       ,@(when dx12-p
+           `((defun ,dx-guest-put (at address bytes)
+               "Stage BYTES from Wii U guest memory (or LE u32 indices at +R7-GEN-DX12-IDX-VA+) into DX12 upload AT."
+               (declare (type u32 at bytes) (type u64 address))
+               (if (and (>= address +r7-gen-dx12-idx-va+)
+                        (< address (+ +r7-gen-dx12-idx-va+ (* 4 #x10000000))))
+                   (let ((first (the u32 (ash (- address +r7-gen-dx12-idx-va+) -2)))
+                         (cnt (ash bytes -2)))
+                     (declare (type u32 first cnt))
+                     (dotimes (k cnt)
+                       (,dx-put32 (wrap 32 (+ at (* k 4))) (wiiu-read-index (wrap 32 (+ first k)))))
+                     1)
+                   (let ((ba (ram-backing-addr (wrap 32 address))))
+                     (declare (type u32 ba))
+                     (when (= ba #xFFFFFFFF) (return-from ,dx-guest-put 0))
+                     (let ((wcnt (ash bytes -2))
+                           (rem (logand bytes 3)))
+                       (declare (type u32 wcnt rem))
+                       (dotimes (i wcnt)
+                         (let ((off (wrap 32 (* i 4))))
+                           (declare (type u32 off))
+                           (,dx-put32 (wrap 32 (+ at off)) (wiiu-gen-read-ram-le32 (wrap 32 (+ ba off))))))
+                       (dotimes (r rem)
+                         (let ((off (wrap 32 (+ (* wcnt 4) r))))
+                           (declare (type u32 off))
+                           (,dx-put8 (wrap 32 (+ at off)) (mem-read 8 (wrap 32 (+ ba off)))))))
+                     1)))
+
+             (defun ,dx-guest-get (address bytes)
+               "Copy BYTES from Wii U guest memory (or LE u32 indices) into *PRESENT-GUEST-SCRATCH* -> 1 or 0."
+               (declare (type u64 address) (type u32 bytes))
+               (when (> bytes 262144) (return-from ,dx-guest-get 0))
+               (if (and (>= address +r7-gen-dx12-idx-va+)
+                        (< address (+ +r7-gen-dx12-idx-va+ (* 4 #x10000000))))
+                   (let ((first (the u32 (ash (- address +r7-gen-dx12-idx-va+) -2)))
+                         (cnt (ash bytes -2)))
+                     (declare (type u32 first cnt))
+                     (dotimes (k cnt)
+                       (let ((v (wiiu-read-index (wrap 32 (+ first k))))
+                             (off (* k 4)))
+                         (declare (type u32 v off))
+                         (setf (aref ,dx-scratch off) (ldb (byte 8 0) v)
+                               (aref ,dx-scratch (+ off 1)) (ldb (byte 8 8) v)
+                               (aref ,dx-scratch (+ off 2)) (ldb (byte 8 16) v)
+                               (aref ,dx-scratch (+ off 3)) (ldb (byte 8 24) v))))
+                     1)
+                   (let ((ba (ram-backing-addr (wrap 32 address))))
+                     (declare (type u32 ba))
+                     (when (= ba #xFFFFFFFF) (return-from ,dx-guest-get 0))
+                     (dotimes (i bytes)
+                       (setf (aref ,dx-scratch i) (mem-read 8 (wrap 32 (+ ba i)))))
+                     1)))
+
+             (defun wiiu-dx12-stage-r700-data (p count indexed-p rect)
+               "Stage r700grv 2048-dword/stage tables, VBs, UBOs, and rect indices into DX12 upload + SSBO -> 1 or 0."
+               (declare (type present:present p) (type u32 count rect) (type boolean indexed-p) (values u32))
+               (let* ((ssbo-lim (,dx-ssbo-sz))
+                      (cap (if (> ssbo-lim 0) (min +r7-gen-data-cap+ ssbo-lim) +r7-gen-data-cap+))
+                      (total (wiiu-gen-plan-data count indexed-p rect cap)))
+                 (declare (type u32 ssbo-lim cap total))
+                 (when (= total 0) (return-from wiiu-dx12-stage-r700-data 0))
+                 (let ((at (,dx-res-up p total 256 0)))
+                   (declare (type u32 at))
+                   (when (= at #xFFFFFFFF) (return-from wiiu-dx12-stage-r700-data 0))
+                   (,dx-zero at (* 4 r700grv:+r7g-data-buffers+))
+                   (dotimes (s 2)
+                     (let ((w (if (= s 0) *wiiu-vs-st* *wiiu-ps-st*)))
+                       (dotimes (b (r7s-nbuf w))
+                         (let* ((ba (wrap 32 (aref (r7s-buf-addr w) b)))
+                                (bytes (logand (+ (aref (r7s-buf-bytes w) b) 3) (lognot 3)))
+                                (slot (aref (r7s-buf-slot w) b))
+                                (off (wrap 32 (+ (aref (r7s-table w) slot)
+                                                 (if (and (= s 0) (< slot 16)) (aref *wiiu-vb-lo* slot) 0))))
+                                (wcnt (ash bytes -2)))
+                           (declare (type u32 ba bytes slot off wcnt))
+                           (dotimes (i wcnt)
+                             (let ((bo (wrap 32 (* i 4))))
+                               (declare (type u32 bo))
+                               (,dx-put32 (wrap 32 (+ at off bo))
+                                          (wiiu-gen-read-ram-le32 (wrap 32 (+ ba bo))))))))))
+                   (when (and (= rect 1) indexed-p (> count 0))
+                     (let ((roff (* 4 (aref (r7s-table *wiiu-vs-st*) r700grv:+r7g-rect-slot+))))
+                       (declare (type u32 roff))
+                       (dotimes (k count)
+                         (,dx-put32 (wrap 32 (+ at roff (* k 4))) (wiiu-read-index k)))))
+                   (dotimes (s 2)
+                     (let* ((w (if (= s 0) *wiiu-vs-st* *wiiu-ps-st*))
+                            (tn (r7s-tn w))
+                            (base (* s r700grv:+r7g-table-dwords+)))
+                       (declare (type u32 tn base))
+                       (dotimes (i tn)
+                         (,dx-put32 (wrap 32 (+ at (* 4 (+ base i)))) (aref (r7s-table w) i)))))
+                   (when (= *wiiu-gpu-vs-ureg* 0)
+                     (,dx-put32 (wrap 32 (+ at (* 4 1088))) (aref (r7s-table *wiiu-vs-st*) 1088))
+                     (,dx-put32 (wrap 32 (+ at (* 4 1089))) (aref (r7s-table *wiiu-vs-st*) 1089))
+                     (,dx-put32 (wrap 32 (+ at (* 4 1090))) (aref (r7s-table *wiiu-vs-st*) 1090)))
+                   (setq *wiiu-gen-data-bytes* total
+                         *wiiu-gen-data-at* at)
+                   (when (/= (,s-pr-open p) 0)
+                     (when (= (,dx-copy-ssbo 0 at total) 0)
+                       (return-from wiiu-dx12-stage-r700-data 0)))
+                   (setf (,dx-rt-valid p) 0)
+                   (,dx-bind-cbv 0 at)
+                   1)))
+
+             (defun ,dx-draw-units (p g)
+               "Derive active Wii U PS/VS texture and sampler state for DX12 draw."
+               (declare (type present:present p) (type gfx g) (ignorable p))
+               (when (= (gfx-ref g raster discard) 0)
+                 (wiiu-gen-derive-textures g))
+               0)
+
+             (defun ,dx-draw-bind (p g)
+               "Stage r700grv data buffer for DX12 draw and reopen pass views after copy_up_to_ssbo -> 1 or 0."
+               (declare (type present:present p) (type gfx g))
+               (let ((ok (wiiu-dx12-stage-r700-data p *wiiu-gen-draw-count* *wiiu-gen-draw-indexed* *wiiu-gpu-draw-rect*)))
+                 (declare (type u32 ok))
+                 (when (and (= ok 1) (/= (,s-pr-open p) 0))
+                   (,dx-pass-views g))
+                 ok))))
+
+       ,@(when mtl-p
+           `((defun wiiu-mtl-stage-r700-data (p count indexed-p rect extra-bytes)
+               "Stage r700grv 2048-dword/stage tables, VBs, UBOs, and rect indices into Metal upload + PR-DATA-BUFFER -> 1 or 0."
+               (declare (type present:present p) (type u32 count rect extra-bytes) (type boolean indexed-p) (values u32))
+               (let ((total (wiiu-gen-plan-data count indexed-p rect +r7-gen-data-cap+)))
+                 (declare (type u32 total))
+                 (when (= total 0) (return-from wiiu-mtl-stage-r700-data 0))
+                 (let ((need (+ 256 (the u64 total) (the u64 extra-bytes))))
+                   (declare (type u64 need))
+                   (when (> need (the u64 (,mtl-upsz p)))
+                     (return-from wiiu-mtl-stage-r700-data 0))
+                   (,mtl-uproom p (the u32 need)))
+                 (let ((at (logand (+ (,mtl-up p) 255) (lognot 255))))
+                   (declare (type u32 at))
+                   (when (or (> (+ (the u64 at) (the u64 total) (the u64 extra-bytes))
+                                (the u64 (,mtl-upsz p)))
+                             (= (,mtl-upbuf p at) 0))
+                     (return-from wiiu-mtl-stage-r700-data 0))
+                   (dotimes (i r700grv:+r7g-data-buffers+)
+                     (,mtl-put32 (wrap 32 (+ at (* i 4))) 0))
+                   (dotimes (s 2)
+                     (let ((w (if (= s 0) *wiiu-vs-st* *wiiu-ps-st*)))
+                       (dotimes (b (r7s-nbuf w))
+                         (let* ((ba (wrap 32 (aref (r7s-buf-addr w) b)))
+                                (bytes (logand (+ (aref (r7s-buf-bytes w) b) 3) (lognot 3)))
+                                (slot (aref (r7s-buf-slot w) b))
+                                (off (wrap 32 (+ (aref (r7s-table w) slot)
+                                                 (if (and (= s 0) (< slot 16)) (aref *wiiu-vb-lo* slot) 0)))))
+                           (declare (type u32 ba bytes slot off))
+                           (,mtl-put-guest (wrap 32 (+ at off)) ba bytes 0)))))
+                   (when (and (= rect 1) indexed-p (> count 0))
+                     (let ((roff (* 4 (aref (r7s-table *wiiu-vs-st*) r700grv:+r7g-rect-slot+))))
+                       (declare (type u32 roff))
+                       (dotimes (k count)
+                         (,mtl-put32 (wrap 32 (+ at roff (* k 4))) (wiiu-read-index k)))))
+                   (dotimes (s 2)
+                     (let* ((w (if (= s 0) *wiiu-vs-st* *wiiu-ps-st*))
+                            (tn (r7s-tn w))
+                            (base (* s r700grv:+r7g-table-dwords+)))
+                       (declare (type u32 tn base))
+                       (dotimes (i tn)
+                         (,mtl-put32 (wrap 32 (+ at (* 4 (+ base i)))) (aref (r7s-table w) i)))))
+                   (when (= *wiiu-gpu-vs-ureg* 0)
+                     (,mtl-put32 (wrap 32 (+ at (* 4 1088))) (aref (r7s-table *wiiu-vs-st*) 1088))
+                     (,mtl-put32 (wrap 32 (+ at (* 4 1089))) (aref (r7s-table *wiiu-vs-st*) 1089))
+                     (,mtl-put32 (wrap 32 (+ at (* 4 1090))) (aref (r7s-table *wiiu-vs-st*) 1090)))
+                   (setf (,mtl-up p) (+ at total)
+                         (,mtl-databuf p) (+ (,mtl-upbuf p at) (,mtl-uploc p at)))
+                   (setq *wiiu-gen-data-bytes* total
+                         *wiiu-gen-data-at* at)
+                   1)))
+
+             (defun wiiu-mtl-stage-indices (p count reserve-p)
+               "Stage COUNT LE u32 indices into Metal upload ring -> (values gpu-addr byte-len), or (values 0 0)."
+               (declare (type present:present p) (type u32 count) (type u8 reserve-p) (values u64 u64))
+               (let ((ib-bytes (wiiu-gen-mtl-index-bytes count)))
+                 (declare (type u32 ib-bytes))
+                 (when (= ib-bytes 0) (return-from wiiu-mtl-stage-indices (values 0 0)))
+                 (when (/= reserve-p 0)
+                   (,mtl-uproom p (+ 256 ib-bytes)))
+                 (let ((at (logand (+ (,mtl-up p) 15) (lognot 15))))
+                   (declare (type u32 at))
+                   (when (or (> (+ (the u64 at) (the u64 ib-bytes)) (the u64 (,mtl-upsz p)))
+                             (= (,mtl-upbuf p at) 0))
+                     (return-from wiiu-mtl-stage-indices (values 0 0)))
+                   (dotimes (k count)
+                     (,mtl-put32 (wrap 32 (+ at (* k 4))) (wiiu-read-index k)))
+                   (setf (,mtl-up p) (+ at ib-bytes))
+                   (values (+ (,mtl-upbuf p at) (,mtl-uploc p at)) (the u64 ib-bytes)))))))
+
+       (defun wiiu-gpu-reset ()
+         "Reset Wii U Latte GPU presenter state for a fresh boot."
+         (wiiu-gpu-reset-common)
+         (setq *wiiu-gen-draw-count* 0
+               *wiiu-gen-draw-indexed* nil
+               *wiiu-gen-data-bytes* 0
+               *wiiu-gen-data-at* 0)
+         (dotimes (i +r7-gen-prog-cap+)
+           (setf (aref *wiiu-gen-prog-used* i) 0
+                 (aref *wiiu-gen-prog-key* i) 0
+                 (aref *wiiu-gen-prog-handle* i) 0
+                 (aref *wiiu-gen-prog-stage* i) 0))
+         ,@(when (and dx12-p dx-reset)
+             `((,dx-reset ,dx-gfx)))
+         nil)
+
+       (defun wiiu-gen-target-image (p ba)
+         "Look up cached host render target image for guest backing address BA -> image or 0."
+         (declare (type present:present p) (type u32 ba) (ignorable p ba))
+         ,(cond
+            (dx12-p `(,dx-rtat (the u64 ba)))
+            (mtl-p
+             `(let ((n (,mtl-tcnt p))
+                    (addrs (,mtl-taddr p))
+                    (imgs (,mtl-timg p))
+                    (a64 (the u64 ba)))
+                (declare (type u32 n) (type u64 a64))
+                (dotimes (i n 0)
+                  (when (and (= (aref addrs i) a64) (/= (aref imgs i) 0))
+                    (return-from wiiu-gen-target-image (aref imgs i))))))
+            (t 0)))
+
+       (defun wiiu-compile-stage (p prog key)
+         "Look up or compile R700-PROG via r700grv -> core:grv -> active presenter shader -> handle or 0."
+         (declare (type present:present p) (type r700grv:r700-prog prog) (type u64 key) (ignorable p))
+         (let ((stage (r700grv:r7p-stage prog)))
+           (declare (type u8 stage))
+           (multiple-value-bind (found cached) (wiiu-gen-prog-find key stage)
+             (declare (type u8 found) (type u64 cached))
+             (when (= found 1)
+               (unless (= cached 0)
+                 (wiiu-apply-stage-meta stage prog key))
+               (return-from wiiu-compile-stage cached)))
+           (when (= (wiiu-ensure-stage-loaded stage) 0)
+             (return-from wiiu-compile-stage 0))
+           ,@(if dx12-p
+                 `((setq r700grv:*r7g-ssbo-binding* (wiiu-gen-dx12-ssbo-binding)))
+                 `((setq r700grv:*r7g-ssbo-binding* 0)))
+           (let ((ok (r700grv:r700grv-translate prog))
+                 (h 0))
+             (declare (type u32 ok) (type u64 h))
+             (when (= ok 1)
+               (wiiu-meta-store key (r700grv:r7p-vbuf-mask prog)
+                                (r700grv:r7p-ubo-mask prog)
+                                (r700grv:r7p-tex-mask prog)
+                                (r700grv:r7p-uses-ureg prog)
+                                r700grv:*r7g-vbuf-nonvtx*
+                                r700grv:*r7g-vbuf-pad*)
+               (setq h ,(cond
+                          (dx12-p
+                           `(,dx-compile (if (= stage 0) ,dx-vs ,dx-ps) r700grv:*r700grv-iface*
+                                         0 0 0 0 65536 0 0 (wiiu-gen-dx12-depth-neg-one stage)))
+                          (mtl-p
+                           `(,mtl-load ,mtl-arena (,mtl-dev p) stage r700grv:*r700grv-iface*
+                                       (wiiu-gen-mtl-cbank-words)))
+                          (t 0))))
+             (wiiu-gen-prog-store key stage h)
+             (if (/= h 0)
+                 (progn
+                   (setq *wiiu-gpu-shaders* (+ *wiiu-gpu-shaders* 1))
+                   (wiiu-apply-stage-meta stage prog key))
+                 (setq *wiiu-gpu-refusals* (+ *wiiu-gpu-refusals* 1)
+                       *wiiu-gpu-last-why*
+                       (if (/= (r700grv:r7p-why prog) 0)
+                           (r700grv:r7p-why prog)
+                           ,(cond
+                              ((and dx12-p dx-why) `(,dx-why))
+                              ((and mtl-p mtl-why) `(,mtl-why))
+                              (t 0)))))
+             h)))
+
+       (defun cafe-hw-gx2-clear-color (cb r g b a)
+         "Clear GX2ColorBuffer CB through the shared core:gfx present-clear path."
+         (declare (type u32 cb r g b a))
+         (let ((p ,s-present) (gx *wiiu-gfx*))
+           (when (or (= (,s-pr-open p) 0) (= cb 0)) (return-from cafe-hw-gx2-clear-color nil))
+           (when (= (wiiu-derive-clear-color gx cb r g b a) 0) (return-from cafe-hw-gx2-clear-color nil))
+           (setq *wiiu-gpu-active* 1 *wiiu-gpu-clears* (+ *wiiu-gpu-clears* 1))
+           ,(if dx12-p
+                `(let ((cimg (,s-clear p gx)))
+                   (declare (type u32 cimg))
+                   (unless (= cimg 0)
+                     (setf (,dx-last ,dx-gfx) cimg)))
+                `(,s-clear p gx)))
+         nil)
+
+       (defun cafe-hw-gx2-clear-depth (db depth stencil flags)
+         "Clear GX2DepthBuffer DB through the shared core:gfx present-clear path."
+         (declare (type u32 db depth stencil flags))
+         (let ((p ,s-present) (gx *wiiu-gfx*))
+           (when (or (= (,s-pr-open p) 0) (= db 0)) (return-from cafe-hw-gx2-clear-depth nil))
+           (when (= (wiiu-derive-clear-depth gx db depth stencil flags) 0) (return-from cafe-hw-gx2-clear-depth nil))
+           (setq *wiiu-gpu-active* 1 *wiiu-gpu-clears* (+ *wiiu-gpu-clears* 1))
+           (,s-clear p gx))
+         nil)
+
+       (defun wiiu-gpu-draw-common (mode count indexed-p idx-type indices offset instances)
+         "Execute one GX2 draw (direct or indexed) through the shared core:gfx + core:grv presenter."
+         (declare (type u32 mode count idx-type indices offset instances) (type boolean indexed-p))
+         (let ((p ,s-present) (g *wiiu-gfx*) (rect (if (= mode 17) 1 0)) (hw-inst (max 1 instances)))
+           (declare (type u32 rect hw-inst))
+           (when (or (= (,s-pr-open p) 0) (= count 0)) (return-from wiiu-gpu-draw-common nil))
+           (setq *wiiu-gpu-active* 1
+                 *wiiu-gpu-idx-type* idx-type
+                 *wiiu-gpu-idx-va* indices
+                 *wiiu-gpu-draw-base* offset
+                 *wiiu-gpu-draw-inst* 0
+                 *wiiu-gpu-draw-rect* rect
+                 *wiiu-gen-draw-count* count
+                 *wiiu-gen-draw-indexed* indexed-p)
+           (when (= (wiiu-derive-draw-state g mode) 0) (return-from wiiu-gpu-draw-common nil))
+           (when (or (= (wiiu-prepare-vs rect) 0)
+                     (and (= (gfx-ref g raster discard) 0) (= (wiiu-prepare-ps) 0)))
+             (,s-skip p 0)
+             (setq *wiiu-gpu-skips* (+ *wiiu-gpu-skips* 1))
+             (return-from wiiu-gpu-draw-common nil))
+           (let ((vs (wiiu-compile-stage p *wiiu-vs-prog* *wiiu-gpu-vs-key*))
+                 (fs (if (= (gfx-ref g raster discard) 1)
+                         0
+                         (wiiu-compile-stage p *wiiu-ps-prog* *wiiu-gpu-ps-key*)))
+                 (use-idx (and indexed-p (= rect 0)))
+                 (dcount (if (= rect 1) (* (floor count 3) 6) count)))
+             (declare (type u64 vs fs) (type boolean use-idx) (type u32 dcount))
+             (when (or (= vs 0) (and (= (gfx-ref g raster discard) 0) (= fs 0)) (= dcount 0))
+               (,s-skip p 0)
+               (setq *wiiu-gpu-skips* (+ *wiiu-gpu-skips* 1))
+               (return-from wiiu-gpu-draw-common nil))
+             (setf (gfx-ref g program (gfx-code shade-stage vertex) identity) vs
+                   (gfx-ref g program (gfx-code shade-stage fragment) identity) fs
+                   (gfx-ref g draw kind) (if use-idx (gfx-code draw-kind indexed) (gfx-code draw-kind direct))
+                   (gfx-ref g draw count) dcount
+                   (gfx-ref g draw instances) hw-inst
+                   (gfx-ref g draw first) (if (or use-idx (= rect 1)) 0 offset)
+                   (gfx-ref g draw first-instance) 0
+                   (gfx-ref g draw vertex-offset) (if use-idx (sext 32 offset) 0)
+                   (gfx-ref g index type) (gfx-code index-type uint32)
+                   (gfx-ref g index address) (if use-idx +r7-gen-dx12-idx-va+ 0)
+                   (gfx-ref g index size) (if use-idx (* (the u64 count) 4) 0))
+             ,(cond
+                (dx12-p
+                 `(multiple-value-bind (why img) (,s-draw p g vs fs)
+                    (declare (type u32 why img))
+                    (unless (= img 0)
+                      (setf (,dx-last ,dx-gfx) img))
+                    (if (= why 1)
+                        (setq *wiiu-gpu-draws* (+ *wiiu-gpu-draws* 1))
+                        (setq *wiiu-gpu-skips* (+ *wiiu-gpu-skips* 1)
+                              *wiiu-gpu-last-why* why))))
+                (mtl-p
+                 `(let ((ib-bytes (if use-idx (wiiu-gen-mtl-index-bytes count) 0)))
+                    (declare (type u32 ib-bytes))
+                    (if (or (and use-idx (= ib-bytes 0))
+                            (= (wiiu-mtl-stage-r700-data p count indexed-p rect (if use-idx (+ 16 ib-bytes) 0)) 0))
+                        (progn
+                          (,s-skip p 0)
+                          (setq *wiiu-gpu-skips* (+ *wiiu-gpu-skips* 1)))
+                        (progn
+                          (when (= (gfx-ref g raster discard) 0)
+                            (wiiu-gen-derive-textures g))
+                          (if use-idx
+                              (multiple-value-bind (ibuf ilen) (wiiu-mtl-stage-indices p count 0)
+                                (declare (type u64 ibuf ilen))
+                                (if (= (wiiu-gen-mtl-draw-indexed-p indexed-p rect ibuf ilen) 0)
+                                    (progn
+                                      (,s-skip p 0)
+                                      (setq *wiiu-gpu-skips* (+ *wiiu-gpu-skips* 1)))
+                                    (if (/= (,s-draw p g count hw-inst 0 0 1 count ibuf ilen
+                                                     (gfx-code index-type uint32) (sext 32 offset)) 0)
+                                        (setq *wiiu-gpu-draws* (+ *wiiu-gpu-draws* 1))
+                                        (setq *wiiu-gpu-skips* (+ *wiiu-gpu-skips* 1)))))
+                              (if (/= (,s-draw p g dcount hw-inst (if (= rect 1) 0 offset) 0 0 0 0 0 0 0) 0)
+                                  (setq *wiiu-gpu-draws* (+ *wiiu-gpu-draws* 1))
+                                  (setq *wiiu-gpu-skips* (+ *wiiu-gpu-skips* 1))))))))
+                (t
+                 `(progn
+                    (,s-skip p 0)
+                    (setq *wiiu-gpu-skips* (+ *wiiu-gpu-skips* 1)))))))
+         nil)
+
+       (defun cafe-hw-gx2-draw (mode count offset instances)
+         (declare (type u32 mode count offset instances))
+         (wiiu-gpu-draw-common mode count nil 0 0 offset instances)
+         nil)
+
+       (defun cafe-hw-gx2-draw-indexed (mode count idx-type indices offset instances)
+         (declare (type u32 mode count idx-type indices offset instances))
+         (wiiu-gpu-draw-common mode count t idx-type indices offset instances)
+         nil)
+
+       (defun cafe-hw-gx2-copy-surface (src src-lvl src-slice dst dst-lvl dst-slice)
+         "Execute GX2CopySurface on GPU for mip 0 when SRC is an active render target -> 1 if handled, else 0."
+         (declare (type u32 src src-lvl src-slice dst dst-lvl dst-slice))
+         (let ((p ,s-present) (g *wiiu-gfx*))
+           (when (or (= (,s-pr-open p) 0) (= src 0) (= dst 0) (/= src-lvl 0) (/= dst-lvl 0))
+             (return-from cafe-hw-gx2-copy-surface 0))
+           (let* ((sw (wiiu-gx2-mem32 (wrap 32 (+ src #x04))))
+                  (sh (wiiu-gx2-mem32 (wrap 32 (+ src #x08))))
+                  (simg (wiiu-gx2-mem32 (wrap 32 (+ src #x24))))
+                  (sba (if (/= simg 0) (ram-backing-addr simg) #xFFFFFFFF))
+                  (shdl (if (/= sba #xFFFFFFFF) (wiiu-gen-target-image p sba) 0)))
+             (declare (type u32 sw sh simg sba shdl))
+             (when (= shdl 0) (return-from cafe-hw-gx2-copy-surface 0))
+             (let* ((dw (wiiu-gx2-mem32 (wrap 32 (+ dst #x04))))
+                    (dh (wiiu-gx2-mem32 (wrap 32 (+ dst #x08))))
+                    (dimg (wiiu-gx2-mem32 (wrap 32 (+ dst #x24))))
+                    (dba (if (/= dimg 0) (ram-backing-addr dimg) #xFFFFFFFF)))
+               (declare (type u32 dw dh dimg dba))
+               (when (or (= dba #xFFFFFFFF) (= dw 0) (= dh 0)) (return-from cafe-hw-gx2-copy-surface 0))
+               (let ((dhdl (wiiu-gen-target-image p dba)))
+                 (declare (type u32 dhdl))
+                 (when (= dhdl 0)
+                   (cafe-gx2-latch-clr-surf dst 0 0)
+                   (when (/= (wiiu-derive-targets g dst 0) 0)
+                     (,s-frame p)
+                     (,s-pass p g)
+                     (setq dhdl (wiiu-gen-target-image p dba))))
+                 (when (= dhdl 0) (return-from cafe-hw-gx2-copy-surface 0))
+                 (setf (gfx-ref g copy-image src-image) shdl
+                       (gfx-ref g copy-image dst-image) dhdl
+                       (gfx-ref g copy-image src-x) 0 (gfx-ref g copy-image src-y) 0
+                       (gfx-ref g copy-image src-w) sw (gfx-ref g copy-image src-h) sh
+                       (gfx-ref g copy-image dst-x) 0 (gfx-ref g copy-image dst-y) 0
+                       (gfx-ref g copy-image dst-w) dw (gfx-ref g copy-image dst-h) dh
+                       (gfx-ref g copy-image src-layer) src-slice (gfx-ref g copy-image dst-layer) dst-slice
+                       (gfx-ref g copy-image filter) (gfx-code filter linear)
+                       (gfx-ref g copy-image flip-h) 0 (gfx-ref g copy-image flip-v) 0)
+                 (when (/= (,s-copy p g) 0)
+                   (setq *wiiu-gpu-copies* (+ *wiiu-gpu-copies* 1))
+                   (return-from cafe-hw-gx2-copy-surface 1))))))
+         0)
+
+       (defun wiiu-gpu-show ()
+         "Show the GPU-rendered Wii U TV target when GX2 has drawn, else 0 to fall back to CPU scan-out."
+         (let ((p ,s-present))
+           (when (or (= *wiiu-gpu-active* 0) (= (,s-pr-open p) 0))
+             (return-from wiiu-gpu-show 0))
+           (,s-vmode *wiiu-gpu-tv-w* *wiiu-gpu-tv-h* *wiiu-gpu-tv-w* *wiiu-gpu-tv-h*)
+           ,(cond
+              (dx12-p `(,dx-show (the u64 *wiiu-gpu-tv-addr*) ,dx-gfx 0))
+              (mtl-p `(,mtl-show p (the u64 *wiiu-gpu-tv-addr*) *wiiu-gpu-tv-w* *wiiu-gpu-tv-h* 0))
+              (t 0))
+           1))
+
+       (defun wiiu-gpu-summary ()
+         "Print Latte GPU draw/clear/skip/shader statistics at run end."
+         (when (/= *wiiu-gpu-active* 0)
+           (say 0 "gpu: draws " (udec *wiiu-gpu-draws*)
+                ", skips " (udec *wiiu-gpu-skips*)
+                ", clears " (udec *wiiu-gpu-clears*)
+                ", copies " (udec *wiiu-gpu-copies*)
+                ", shaders " (udec *wiiu-gpu-shaders*)
+                ", refusals " (udec *wiiu-gpu-refusals*)
+                " (last-why " (udec *wiiu-gpu-last-why*) ")"))
+         nil))))
+
+(define-wiiu-gen-presenter)
