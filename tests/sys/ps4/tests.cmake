@@ -5,8 +5,8 @@
 set(ps4_t ${CMAKE_CURRENT_LIST_DIR})
 find_library(XSPE_VULKAN_LIB vulkan)
 # the PS4's GPU on the presenter: GCN -> core:grv -> SPIR-V through guest-agnostic vkgfx (src/present/vkgfx.lisp)
-set(ps4_inputs "${XSPE_CORE};${XSPE_LIB};${XSPE_GCN};${XSPE_PM4};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_ISEL_CORE};${XSPE_ISEL_SPV};${XSPE_ISEL_GCNGRV};${ps4_t}/stub.lisp;${PROJECT_SOURCE_DIR}/src/os/orbis/display.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps4/display.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps4/gpu.lisp;${ps4_t}/asm.lisp")
-set(ps4_spec_inputs "${XSPE_CORE};${XSPE_LIB};${XSPE_GCN};${XSPE_PM4};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT};${XSPE_ISEL_CORE};${XSPE_ISEL_SPV};${XSPE_ISEL_GCNGRV};${ps4_t}/stub.lisp;${PROJECT_SOURCE_DIR}/src/os/orbis/display.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps4/display.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps4/gpu.lisp;${ps4_t}/asm.lisp")
+set(ps4_inputs "${XSPE_CORE};${XSPE_LIB};${XSPE_GCN};${XSPE_PM4};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_ISEL_CORE};${XSPE_ISEL_SPV};${XSPE_ISEL_GCNGRV};${ps4_t}/stub.lisp;${PROJECT_SOURCE_DIR}/src/os/orbis/display.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps4/display.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps4/gpucore.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps4/gpu.lisp;${ps4_t}/asm.lisp")
+set(ps4_spec_inputs "${XSPE_CORE};${XSPE_LIB};${XSPE_GCN};${XSPE_PM4};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT};${XSPE_ISEL_CORE};${XSPE_ISEL_SPV};${XSPE_ISEL_GCNGRV};${ps4_t}/stub.lisp;${PROJECT_SOURCE_DIR}/src/os/orbis/display.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps4/display.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps4/gpucore.lisp;${PROJECT_SOURCE_DIR}/src/sys/ps4/gpu.lisp;${ps4_t}/asm.lisp")
 if(XSPE_PRESENT)
     add_test(NAME ps4_spec_lower
         COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/ps4_spec_lower.rsp --emit ${CMAKE_CURRENT_BINARY_DIR}/ps4_spec.c ${xspe_ctil_cache_args} -R unix,vulkan
@@ -74,6 +74,32 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND XSPE_PRESENT)
         set_property(GLOBAL PROPERTY xspe_input_ps4_${_t} "${ps4_inputs};${ps4_t}/${_t}.lisp")
     endforeach()
 endif()
+
+# PS4 display and GCN -> core:grv -> DX12 (DXIL) / Metal (AIR 2.9, live macOS HW UNVERIFIED) parity tests
+set(ps4_dx12_parity_inputs
+    ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GCN} ${XSPE_PM4} ${XSPE_DX12} ${XSPE_DXIL}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${XSPE_ISEL_FMODEL_EXACT} ${XSPE_GRV_FOUND}
+    ${PROJECT_SOURCE_DIR}/src/core/grv.lisp ${PROJECT_SOURCE_DIR}/src/core/gfx/gxtev.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/grvcbfold.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp
+    ${CMAKE_CURRENT_BINARY_DIR}/grvdxilpl_exact.lisp ${XSPE_PRESENT_DX12} ${XSPE_PRESENT_DX12_GRV}
+    ${XSPE_ISEL_GCNGRV}
+    ${ps4_t}/stub.lisp ${PROJECT_SOURCE_DIR}/src/os/orbis/display.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/ps4/display.lisp ${PROJECT_SOURCE_DIR}/src/sys/ps4/gpucore.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/ps4/presentgen.lisp
+    ${ps4_t}/asm.lisp ${ps4_t}/present_parity.lisp)
+list(REMOVE_DUPLICATES ps4_dx12_parity_inputs)
+xspe_eval_test(ps4_dx12_parity ${ps4_dx12_parity_inputs})
+
+set(ps4_mtl_parity_inputs
+    ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GCN} ${XSPE_PM4} ${XSPE_AIR} ${XSPE_MTL}
+    ${XSPE_ISEL_CORE} ${XSPE_PRESENT_MTL} ${XSPE_PRESENT_MTL_GRV} ${XSPE_ISEL_GCNGRV}
+    ${ps4_t}/stub.lisp ${PROJECT_SOURCE_DIR}/src/os/orbis/display.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/ps4/display.lisp ${PROJECT_SOURCE_DIR}/src/sys/ps4/gpucore.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/ps4/presentgen.lisp
+    ${ps4_t}/asm.lisp ${ps4_t}/present_parity.lisp)
+list(REMOVE_DUPLICATES ps4_mtl_parity_inputs)
+xspe_eval_test(ps4_mtl_parity ${ps4_mtl_parity_inputs})
 
 # the Orbis HLE's writable files lowered with the unix resolute, in a build of the PS4 with its HLE: "/data" below
 # the fs root (orbisfs.lisp)

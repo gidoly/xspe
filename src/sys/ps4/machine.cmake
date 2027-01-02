@@ -9,6 +9,8 @@ set(XSPE_MACHINE_NAME "PlayStation 4")
 set(XSPE_MACHINE_MAKER "Sony")
 set(XSPE_MACHINE_KIND home)
 set(XSPE_GUESTS x86 gcn pm4)
+# GPU hosts: Vulkan, Direct3D 12, Metal, and software rasterizer over shared core:gfx + core:grv
+set(XSPE_MACHINE_GPUS vk dx12 mtl sw)
 # the Orbis family's shared area, before the machine's own files; its
 # build-time parameters for this machine (SELF version, address layout)
 set(XSPE_MACHINE_OS orbis)

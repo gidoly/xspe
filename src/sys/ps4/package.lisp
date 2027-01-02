@@ -10,4 +10,5 @@
 (defpackage :sys.ps4
   (:use :cl :core :lib :os.orbis :isa.pm4)
   (:export
-    #:gpu-submit #:gpu-take-irq #:*gpu-submits*))
+    #:gpu-submit #:gpu-take-irq #:*gpu-submits*
+    #:gpu-drawn-count #:gpu-skip-count #:gpu-dispatch-count #:gpu-dispatch-skip-count))

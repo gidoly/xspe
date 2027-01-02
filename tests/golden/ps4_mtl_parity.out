@@ -1,0 +1,6 @@
+MTLDevice.newArgumentTableWithDescriptor:error: null null
+MTLDevice.newArgumentTableWithDescriptor:error: null null
+MTLDevice.newLibraryWithData:error: @2240={@16 2221} null
+MTLDevice.newLibraryWithData:error: @2208={@16 2189} null
+ps4-present-parity: ok vs-ok=1 ps-ok=1 shown=2 draws=1
+[exit 0]
