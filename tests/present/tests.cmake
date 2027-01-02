@@ -1620,24 +1620,29 @@ set(present_mx_dx12_mle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${PROJECT_SOURCE_DI
 xspe_eval_test(present_mxdx12_hosts_mle ${present_mx_dx12_mle_lisp} ${present_t}/mxdx12_hosts.lisp)
 xspe_ctil_opts(TESTS present_mxdx12_hosts_mle OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(present_mxdx12_hosts_mle PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+set(present_mxdx12_gpu_in ${present_mx_dx12_lisp} ${present_t}/mxdx12.lisp ${present_t}/mxdx12gpu.lisp)
+set(present_mxdx12_gpu_rsp ${CMAKE_CURRENT_BINARY_DIR}/rsp/present_mxdx12_gpu.rsp)
+xspe_write_rsp("${present_mxdx12_gpu_rsp}" ${present_mxdx12_gpu_in})
 # the same program's C, written on every host: present_mxdx12_gpu itself runs on Windows alone
 add_test(NAME present_mxdx12_emit
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_mxdx12_emit.rsp -DPREFIX=${XSPE_PREFIX}
-        "-DINPUT=${present_mx_dx12_lisp};${present_t}/mxdx12.lisp;${present_t}/mxdx12gpu.lisp"
+        -DINPUT_RSP=${present_mxdx12_gpu_rsp}
         -DEMIT_ONLY=ON -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_mxdx12_emit
         ${xspe_lowcmp_cache} -P ${present_t}/dx12gpu.cmake)
 xspe_ctil_opts(TESTS present_mxdx12_emit OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(present_mxdx12_emit PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+set_property(GLOBAL PROPERTY xspe_input_present_mxdx12_emit "${present_mxdx12_gpu_in}")
 if(WIN32)
     add_test(NAME present_mxdx12_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_mxdx12_gpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} ${present_cc_launcher_arg}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
-            "-DINPUT=${present_mx_dx12_lisp};${present_t}/mxdx12.lisp;${present_t}/mxdx12gpu.lisp"
+            -DINPUT_RSP=${present_mxdx12_gpu_rsp}
             -DEXPECTED=${XSPE_GOLDEN_DIR}/present_mxdx12_gpu.out
             -DACCEPT=${XSPE_ACCEPT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_mxdx12_gpu
             ${xspe_lowcmp_cache} -P ${present_t}/dx12gpu.cmake)
     xspe_ctil_opts(TESTS present_mxdx12_gpu OPTS --workers ${XSPE_CTIL_WORKERS})
     set_tests_properties(present_mxdx12_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE PROCESSORS ${XSPE_CTIL_WORKERS})
+    set_property(GLOBAL PROPERTY xspe_input_present_mxdx12_gpu "${present_mxdx12_gpu_in}")
 endif()
 endif()  # XSPE_DEV_GPU_NVGPU_GM20B AND XSPE_ISEL_MXGFX
 
