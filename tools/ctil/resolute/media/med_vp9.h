@@ -254,7 +254,7 @@ static inline int med_vp9_alloc_slot(const struct med_vp9_ctx *ctx)
 }
 
 static inline int med_vp9_parse_and_pack(struct med_vp9_ctx *ctx, const uint8_t *pkt, uint32_t pkt_len,
-					 int snxv, uint32_t last_inv, struct med_vp9_work *w)
+					 int snxv, uint32_t last_inv, int nvdec_order, struct med_vp9_work *w)
 {
 	struct mfmt_bits b;
 	struct mfmt_vp9_frame_header *h = &w->hdr;
@@ -389,7 +389,7 @@ static inline int med_vp9_parse_and_pack(struct med_vp9_ctx *ctx, const uint8_t 
 	w->cur_slot = cur;
 	w->needs_submit = 1;
 	w->show_frame = h->show_frame ? 1 : 0;
-	w->out_slot = h->show_frame ? cur : -1;
+	w->out_slot = (h->show_frame || nvdec_order) ? cur : -1;
 	w->bs_data = pkt;
 	w->bs_len = pkt_len;
 

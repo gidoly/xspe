@@ -4165,7 +4165,8 @@ static int32_t medvk_vp9_decode(uint32_t h, struct medvk_stream *s, uint32_t n)
 		return CTIL_MEDIA_INVALID;
 	for (fi = 0; fi < nf; fi++) {
 		struct med_vp9_work w;
-		int r = med_vp9_parse_and_pack(&s->vp9, bs + sf_off[fi], sf_len[fi], is_snxv, last_inv, &w);
+		int r = med_vp9_parse_and_pack(&s->vp9, bs + sf_off[fi], sf_len[fi], is_snxv, last_inv,
+					       (int)s->nvdec_order, &w);
 		if (r == MED_VP9_UNSUPPORTED)
 			return CTIL_MEDIA_UNBUILT;
 		if (r < 0)
@@ -4222,6 +4223,11 @@ int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, ui
 	(void)channels;
 	(void)rate;
 	memset(s, 0, sizeof *s);
+	/* align == 1 selects decode-order NVDEC VP9 streams ("SNXV") carrying an external
+	 * 0xEA0-byte probability table unsupported by VK_KHR_video_decode_vp9; decline so
+	 * :media-hw falls back to the software VP9 decoder. */
+	if (codec == CTIL_MEDIA_VP9 && align == 1u)
+		return CTIL_MEDIA_UNBUILT;
 	medvk_init_device();
 
 	if (!medvk_dev.ready)

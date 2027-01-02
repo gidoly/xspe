@@ -434,10 +434,14 @@ int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, ui
 {
 	CMVideoCodecType cm_codec = vt_codec_type(codec);
 	struct vt_stream *v = &vt_streams[h];
-	(void)align;
 	(void)channels;
 	(void)rate;
 
+	/* align == 1 selects decode-order NVDEC VP9 streams ("SNXV") carrying an external
+	 * 0xEA0-byte probability table unsupported by VideoToolbox; decline so :media-hw
+	 * falls back to the software VP9 decoder. */
+	if (codec == CTIL_MEDIA_VP9 && align == 1u)
+		return CTIL_MEDIA_UNBUILT;
 	if (!cm_codec || !VTIsHardwareDecodeSupported(cm_codec))
 		return CTIL_MEDIA_UNBUILT;
 

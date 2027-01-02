@@ -1775,6 +1775,8 @@ static void meddx12_publish_vp9_slot(uint32_t h, struct meddx12_stream *s, int s
 static int meddx12_vp9_open(struct meddx12_stream *s)
 {
 	HRESULT hr;
+	if (s->nvdec_order)
+		return CTIL_MEDIA_UNBUILT;
 	if (meddx12_check_profile(&meddx12_PROFILE_VP9, 1280, 720, &s->cfg_flags) < 0)
 		return CTIL_MEDIA_UNBUILT;
 	med_vp9_init(&s->vp9, MED_VP9_MAX_SLOTS);
@@ -1962,7 +1964,8 @@ static int32_t meddx12_vp9_decode(uint32_t h, struct meddx12_stream *s, uint32_t
 		return CTIL_MEDIA_INVALID;
 	for (fi = 0; fi < nf; fi++) {
 		struct med_vp9_work w;
-		int r = med_vp9_parse_and_pack(&s->vp9, bs + sf_off[fi], sf_len[fi], is_snxv, last_inv, &w);
+		int r = med_vp9_parse_and_pack(&s->vp9, bs + sf_off[fi], sf_len[fi], is_snxv, last_inv,
+					       (int)s->nvdec_order, &w);
 		if (r == MED_VP9_UNSUPPORTED)
 			return CTIL_MEDIA_UNBUILT;
 		if (r < 0)
@@ -2029,6 +2032,11 @@ int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, ui
 	(void)n;
 	(void)channels;
 	(void)rate;
+	/* align == 1 selects decode-order NVDEC VP9 streams ("SNXV") carrying an external
+	 * 0xEA0-byte probability table unsupported by DXVA_PicParams_VP9; decline so
+	 * :media-hw falls back to the software VP9 decoder. */
+	if (codec == CTIL_MEDIA_VP9 && align == 1u)
+		return CTIL_MEDIA_UNBUILT;
 	if (!ce || !ce->open)
 		return CTIL_MEDIA_UNBUILT;
 	if (meddx12_device_init() < 0)

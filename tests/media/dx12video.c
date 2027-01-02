@@ -851,7 +851,13 @@ int main(int argc, char **argv)
 			0x86, 0x00, 0x40, 0x92, 0x9c, 0x00, 0x49, 0x40, 0x00, 0x03, 0x20, 0x00, 0x00, 0x5a, 0x04, 0x80
 		};
 		static const uint8_t vp9_se[1] = {0x88u};
-		int32_t vh = CTIL_N(host_media_open)(CTIL_MEDIA_VP9);
+		int32_t vh;
+		/* align == 1 (NVDEC decode-order SNXV) must decline HW VP9 so :media-hw falls back */
+		if (CTIL_N(host_media_open_config)(CTIL_MEDIA_VP9, 0, 0, 1, 0, 0) != CTIL_MEDIA_UNBUILT) {
+			fprintf(stderr, "dx12video: VP9 align=1 did not return CTIL_MEDIA_UNBUILT\n");
+			return 1;
+		}
+		vh = CTIL_N(host_media_open)(CTIL_MEDIA_VP9);
 		if (vh == CTIL_MEDIA_UNBUILT) {
 			printf("  vp9: SKIP (adapter lacks D3D12_VIDEO_DECODE_PROFILE_VP9)\n");
 		} else if (vh < 0) {

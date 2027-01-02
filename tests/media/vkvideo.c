@@ -544,6 +544,11 @@ int main(int argc, char **argv)
 			fprintf(stderr, "FAIL vp9_128x128: pure-Lisp VP9 oracle failed (nwant=%d)\n", g_nwant);
 			fail++;
 		} else {
+			/* align == 1 (NVDEC decode-order SNXV) must decline HW VP9 so :media-hw falls back */
+			if (CTIL_N(host_media_open_config)(CTIL_MEDIA_VP9, 0, 0, 1, 0, 0) != CTIL_MEDIA_UNBUILT) {
+				fprintf(stderr, "FAIL vp9_128x128: align=1 did not return CTIL_MEDIA_UNBUILT\n");
+				fail++;
+			}
 			vh = CTIL_N(host_media_open_config)(CTIL_MEDIA_VP9, 0, 0, 0, 0, 0);
 			if (vh < 0) {
 				fprintf(stderr, "FAIL vp9_128x128: open failed (%d)\n", vh);
