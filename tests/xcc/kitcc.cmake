@@ -31,9 +31,12 @@ foreach(o KIT TOOLS)
     add_test(NAME ${n}_taken_rv64
         COMMAND ${kitcc_run} "-DARGS=-DXSPE_${o}_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=riscv64|-DXSPE_PLATFORM=unix|-DCOMPILER=/usr/bin/cc" ${kitcc_check})
     add_test(NAME ${n}_taken_win64
-        COMMAND ${kitcc_run} "-DARGS=-DXSPE_${o}_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=AMD64|-DXSPE_PLATFORM=win32|-DWIN32=1|-DCOMPILER=clang" ${kitcc_check})
+        COMMAND ${kitcc_run} "-DARGS=-DXSPE_${o}_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=AMD64|-DXSPE_PLATFORM=win32|-DFOR_WIN32=1|-DCOMPILER=clang" ${kitcc_check})
     add_test(NAME ${n}_taken_win_arm64
-        COMMAND ${kitcc_run} "-DARGS=-DXSPE_${o}_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=ARM64|-DXSPE_PLATFORM=win32|-DWIN32=1|-DCOMPILER=clang" ${kitcc_check})
+        COMMAND ${kitcc_run} "-DARGS=-DXSPE_${o}_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=ARM64|-DXSPE_PLATFORM=win32|-DFOR_WIN32=1|-DCOMPILER=clang" ${kitcc_check})
+    add_test(NAME ${n}_no_win98_cross
+        COMMAND ${kitcc_run} "-DARGS=-DXSPE_${o}_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=x86_64|-DXSPE_PLATFORM=win32|-DFOR_WIN32=0|-DCOMPILER=/usr/bin/cc"
+            "-DEXPECT=this build is x86_64, XSPE_PLATFORM=win32|-DXSPE_${o}_CC=cc takes" ${kitcc_check})
 endforeach()
 add_test(NAME tools_cc_macos
     COMMAND ${kitcc_run} "-DARGS=-DXSPE_TOOLS_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=arm64|-DXSPE_PLATFORM=unix|-DFOR_MACOS=1|-DCOMPILER=/usr/bin/cc"

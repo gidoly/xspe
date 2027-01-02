@@ -18,7 +18,10 @@
 cmake_minimum_required(VERSION 3.28)
 set(xspe_kitcc_dir ${CMAKE_CURRENT_LIST_DIR})
 function(xspe_kit_cc_aot out processor platform win32)
-    if((processor MATCHES "^(x86_64|AMD64|amd64|aarch64|arm64|ARM64|riscv64)$" AND platform STREQUAL "unix" AND NOT win32) OR (processor MATCHES "^(x86_64|AMD64|amd64|aarch64|arm64|ARM64)$" AND (win32 OR platform STREQUAL "win32")))
+    if((processor MATCHES "^(x86_64|AMD64|amd64|aarch64|arm64|ARM64|riscv64)$"
+            AND platform STREQUAL "unix" AND NOT win32)
+            OR (processor MATCHES "^(x86_64|AMD64|amd64|aarch64|arm64|ARM64)$"
+                AND win32 AND (platform STREQUAL "unix" OR platform STREQUAL "win32")))
         set(${out} ON PARENT_SCOPE)
     else()
         set(${out} OFF PARENT_SCOPE)
@@ -154,8 +157,21 @@ function(xspe_kit_cc_hosts_check kit_cc compiler_id gpu audio window input media
     endif()
 endfunction()
 
+# xspe_kit_twin_link_libs(OUT TWIN_BY LIBS [AOT_LIBS...]): filter LINK_LIBRARIES copied from the
+# kit target to its twin. When the twin is compiled by cc, strip cbcaot_lib and any AOT-only libs
+# so the cc twin never links the xcc AOT runtime library.
+function(xspe_kit_twin_link_libs out twin_by libs)
+    set(_libs ${libs})
+    if(_libs AND twin_by STREQUAL "cc")
+        list(REMOVE_ITEM _libs cbcaot_lib ${ARGN})
+    endif()
+    set(${out} "${_libs}" PARENT_SCOPE)
+endfunction()
+
 if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
-    if(XSPE_PLATFORM STREQUAL "unix")
+    if(DEFINED FOR_WIN32)
+        set(_script_win32 "${FOR_WIN32}")
+    elseif(XSPE_PLATFORM STREQUAL "unix")
         set(_script_win32 0)
     else()
         set(_script_win32 "${WIN32}")
@@ -190,6 +206,9 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
             message(STATUS "${option}=${${option}}: taken")
         endif()
     endforeach()
+    return()
+endif()
+if(CMAKE_SCRIPT_MODE_FILE)
     return()
 endif()
 

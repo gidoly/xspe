@@ -1222,6 +1222,9 @@ set_tests_properties(core_cputopo_probe PROPERTIES TIMEOUT 60)
 # solver-driven build part granularity and concurrent job pools (cmake/buildplan.cmake, src/core/buildplan.lisp)
 add_test(NAME cmake_buildplan COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -P ${xspe_tests}/core/buildplan.cmake)
+# Linux Win98 cross-build xcc refusal and cc kit_twin cbcaot_lib stripping (cmake/kitcc.cmake, cmake/kit.cmake)
+add_test(NAME cmake_kitcc_win98_twin COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+    -P ${xspe_tests}/core/kitcc_win98_twin.cmake)
 xspe_eval_test(core_buildplan ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
     ${PROJECT_SOURCE_DIR}/src/core/buildplan.lisp ${xspe_tests}/core/buildplan.lisp)
 # C99 runtime unit test for Unix CPU wait/spin and monitored word waits (tools/ctil/resolute/unix/waitspin.h)
