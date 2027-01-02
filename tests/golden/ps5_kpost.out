@@ -70,3 +70,9 @@ htonl 78563412
 inet_ntop 100200
   127.0.0.1
 inet_ntop 0
+sem_reltimedwait_np uninit -1 errno 22
+sceKernelMapNamedSystemFlexibleMemory null 80020016
+sceKernelMemoryPoolBatch neg 80020016
+sceKernelAvailableToolMemorySize 0 phys 0 size 0
+sceKernelGetModuleList2 null 80020016
+sceKernelGetModuleInfo2 null 80020016

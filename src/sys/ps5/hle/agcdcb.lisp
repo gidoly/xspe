@@ -584,14 +584,16 @@
 ;; AgcDriverSubmitAcb (queue, struct {u32 *addr; u32 dwords; u8 flags} *): an asynchronous compute
 ;; buffer, run at once as a submission is
 (defhle "libSceAgcDriver" "sceAgcDriverSubmitAcb" :ret :i32 :args ((queue :u32) (packet :addr))
-  (unless (= packet 0)
-    (gpu-submit (mem-read 64 packet :le) (mem-read 32 (+ packet 8) :le))
-    (agc-take-irqs))
-  0)
+  (if (= packet 0)
+      #x80020016
+      (progn (gpu-submit (mem-read 64 packet :le) (mem-read 32 (+ packet 8) :le))
+             (agc-take-irqs)
+             0)))
 
 ;; AgcDriverGetEqContextId (const struct kevent *): the event's data (at 16) >> 16, the interrupt's
 ;; context
-(defhle "libSceAgcDriver" "sceAgcDriverGetEqContextId" :ret :u32 :args ((ev :addr)) (ldb (byte 32 16) (mem-read 64 (+ ev 16) :le)))
+(defhle "libSceAgcDriver" "sceAgcDriverGetEqContextId" :ret :u32 :args ((ev :addr))
+  (if (= ev 0) #x80020016 (ldb (byte 32 16) (mem-read 64 (+ ev 16) :le))))
 
 ;; (queue, id, udata): the graphics event ID (filter -14), its data the id
 (defhle "libSceAgcDriver" "sceAgcDriverAddEqEvent" :ret :i32 :args ((eq :i64) (id :i32) (udata :addr))

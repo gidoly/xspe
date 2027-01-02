@@ -204,7 +204,9 @@
   "sceAgcDriverGetTraceInitiator" "sceAgcDriverRegisterGpuResetCallbacks"
   "sceAgcDriverUnregisterGpuResetCallbacks" "sceAgcDriverSysSubmitFlipHandleProxy"
   "sceAgcDriverIsCoredumpValid" "sceAgcDriverGetCoredumpAddress" "sceAgdGetApplicationGpuDebug"
-  "sceAgdGetSystemGpuDebug")
+  "sceAgdGetSystemGpuDebug" "sceAgcDriverHp3dLockStart" "sceAgcDriverHp3dLockEnd"
+  "sceAgcDriverIsEsvmProcess" "sceAgcDriverSysGetGfxAppGpuResetStatus" "sceAgcDriverSysIsGameClosed"
+  "sceAgcDriverNotifyDefaultStates" "sceAgcDriverSuspendPointSubmit")
 (define-agcd-answer 1 "sceAgcDriverGetShaderDebuggingStatus")
 (define-agcd-answer +agcd-debug-unavailable+
   "sceAgcDriverRequestCaptureStart" "sceAgcDriverRequestCaptureStop" "sceAgcDriverTriggerCapture"
@@ -242,30 +244,29 @@
 ;; the name AnyPS5 gives it, which the NID table holds as a name of its own
 (defhle "libSceAgcDriver" "sceAgcDriverUnknown_yuO_plus_lNrj_plus_Do" :ret :u64 :args ((kind :u64) (arg :u64)) (agcd-raise kind arg))
 
+;; register shadowing is not exposed on a retail sync GPU
+(defhle "libSceAgcDriver" "sceAgcDriverGetRegShadowInfo" :ret :i32 :args ((info :addr))
+  (if (= info 0) +agcd-einval+ +agcd-feature-unavailable+))
+(defhle "libSceAgcDriver" "sceAgcDriverGetRegShadowInfoAgr" :ret :i32 :args ((info :addr))
+  (if (= info 0) +agcd-einval+ +agcd-feature-unavailable+))
+
 ;;; ---- no known behaviour ----------------------------------------------------------------------------
 
 ;; These have no known behaviour (AnyPS5 only says NotImplemented, or the name is unknown)
 (defhle-todo "libSceAgcDriver"
   "sceAgcDriverAcquireHDRScopesACQ" :ret :i32 :args ()
-  "sceAgcDriverHp3dLockStart" :ret :i32 :args ()
-  "sceAgcDriverHp3dLockEnd" :ret :i32 :args ()
-  "sceAgcDriverIsEsvmProcess" :ret :i32 :args ()
   "sceAgcDriverSetWorkloadStreamInactive" :ret :i32 :args ()
   "sceAgcDriverSetWorkloadsActive" :ret :i32 :args ()
   "sceAgcDriverSetWorkloadComplete" :ret :i32 :args ()
   "sceAgcDriverSubmitReprojectionAcb" :ret :i32 :args ()
-  "sceAgcDriverSysGetGfxAppGpuResetStatus" :ret :i32 :args ()
   "sceAgcDriverCwsrResumeAcq" :ret :i32 :args ()
   "sceAgcDriverCwsrSuspendAcq" :ret :i32 :args ()
   "sceAgcDriverCreateQueue" :ret :i32 :args ()
   "sceAgcDriverDestroyQueue" :ret :i32 :args ()
   "sceAgcDriverDebugHardwareStatus" :ret :i32 :args ()
-  "sceAgcDriverGetRegShadowInfo" :ret :i32 :args ((info :addr))
-  "sceAgcDriverGetRegShadowInfoAgr" :ret :i32 :args ((info :addr))
   "sceAgcDriverGetReservedDmemForAgc" :ret :i32 :args ()
   "sceAgcDriverGetWorkloadStreamInfo" :ret :i32 :args ()
   "sceAgcDriverIDHSSubmit" :ret :i32 :args ()
-  "sceAgcDriverNotifyDefaultStates" :ret :i32 :args ()
   "sceAgcDriverPassInfoDownward" :ret :i32 :args ()
   "sceAgcDriverPatchClearState" :ret :i32 :args ()
   "sceAgcDriverSetFlip" :ret :i32 :args ()
@@ -273,11 +274,9 @@
   "sceAgcDriverSetupRegisterShadow" :ret :i32 :args ()
   "sceAgcDriverSubmitToHDRScopesACQ" :ret :i32 :args ()
   "sceAgcDriverReleaseHDRScopesACQ" :ret :i32 :args ()
-  "sceAgcDriverSuspendPointSubmit" :ret :i32 :args ()
   "sceAgcDriverSuspendPointSubmitCdbg" :ret :i32 :args ()
   "sceAgcDriverSysEnableSubmitDone45Exception" :ret :i32 :args ()
   "sceAgcDriverSysGetClientNumber" :ret :i32 :args ()
-  "sceAgcDriverSysIsGameClosed" :ret :i32 :args ()
   "sceAgcDriverTmpInitIdhs" :ret :i32 :args ()
   "sceAgcDriverSetValueToSharedGds" :ret :i32 :args ()
   "sceAgcSdmaOpen" :ret :i32 :args ()

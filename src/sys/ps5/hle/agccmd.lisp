@@ -402,7 +402,9 @@
 
 ;;; ---- no known behaviour ----------------------------------------------------------------------------
 
-;; These have no known behaviour in either source (AnyPS5 names them, NotImplemented; KytyPS5 lacks them)
+;; the suspend point check: no suspend pending (as agc.lisp's sceAgcSuspendPoint)
+(defhle "libSceAgc" "sceAgcSuspendPointAndCheckStatus" :ret :i32 :args () 0)
+
+;; No known behaviour in either source (AnyPS5 names it NotImplemented; KytyPS5 lacks it)
 (defhle-todo "libSceAgc"
-  "sceAgcAcbInitializeDefaultHardwareState" :ret :i32 :args ()
-  "sceAgcSuspendPointAndCheckStatus" :ret :i32 :args ())
+  "sceAgcAcbInitializeDefaultHardwareState" :ret :i32 :args ())

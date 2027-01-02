@@ -54,10 +54,12 @@
 (defhle "libkernel" "sceKernelReleaseFlexibleMemory" :ret :i32 :args ((addr :addr) (len :usize)) (kmem-unmap addr len))
 ;; (*addr len prot flags name)
 (defhle "libkernel" "sceKernelMapNamedSystemFlexibleMemory" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32) (name :addr))
-  (let ((p (kmem-alloc len #x4000)))
-    (if (= p 0)
-        #x8002000C
-        (progn (mem-write 64 addr p :le) (vrange-add p len 0 prot +vr-flexible+ name) 0))))
+  (if (or (= addr 0) (= len 0))
+      #x80020016
+      (let ((p (kmem-alloc len #x4000)))
+        (if (= p 0)
+            #x8002000C
+            (progn (mem-write 64 addr p :le) (vrange-add p len 0 prot +vr-flexible+ name) 0)))))
 (defhle "libkernel" "sceKernelClearVirtualRangeName" :ret :i32 :args ((addr :addr) (len :u64)) 0)
 ;; (*size): not known here (AnyPS5's answer: -2)
 (defhle "libkernel" "sceKernelInternalMemoryGetAvailableSize" :ret :i32 :args ((out :addr)) (if (= out 0) #xFFFFFFFF #xFFFFFFFE))
@@ -104,13 +106,16 @@
 (defhle "libkernel" "sceKernelMemoryPoolDecommit" :ret :i32 :args ((addr :addr) (len :usize) (flags :i32)) (if (or (= addr 0) (= len 0)) #x80020016 0))
 ;; (entries n *processed flags): each commit, decommit, protect or move done (nothing to do)
 (defhle "libkernel" "sceKernelMemoryPoolBatch" :ret :i32 :args ((entries :addr) (n :i32) (processed :addr) (flags :i32))
-  (cond ((= entries 0) #x80020016) (t (when (/= processed 0) (mem-write 32 processed (wrap 32 n) :le)) 0)))
+  (cond ((or (= entries 0) (logbitp 31 n)) #x80020016) (t (when (/= processed 0) (mem-write 32 processed (wrap 32 n) :le)) 0)))
 (defhle "libkernel" "sceKernelMemoryPoolGetBlockStats" :ret :i32 :args ((out :addr) (size :usize))
   (cond ((= out 0) #x80020016) ((< size 16) #x80020016) (t (guest-zero (wrap 32 out) 16) 0)))
 
 ;;; ---- tool memory: none (JIT shared memory lives in shared src/os/orbis/hle/kobj.lisp) ---------------
 
-(defhle "libkernel" "sceKernelAvailableToolMemorySize" :ret :i32 :args ((out :i64) (search-end :i64) (alignment :usize) (phys-addr-out :addr) (size-out :addr)) (when (/= out 0) (mem-write 64 out 0 :le)) 0)
+(defhle "libkernel" "sceKernelAvailableToolMemorySize" :ret :i32 :args ((search-start :i64) (search-end :i64) (alignment :usize) (phys-addr-out :addr) (size-out :addr))
+  (when (/= phys-addr-out 0) (mem-write 64 phys-addr-out 0 :le))
+  (when (/= size-out 0) (mem-write 64 size-out 0 :le))
+  0)
 (defhle "libkernel" "sceKernelAllocateToolMemory" :ret :i32 :args ((len :i32) (type :i64) (out :i64) (len-2 :usize) (alignment :usize) (memory-type :i32) (phys-addr-out :addr)) #x8002000C)
 (defhle "libkernel" "sceKernelMapToolMemory" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32) (start :i64) (alignment :usize)) #x8002000C)
 (defhle "libkernel" "sceKernelReleaseToolMemory" :ret :i32 :args ((addr :i64) (len :usize)) #x80020016)
@@ -123,12 +128,16 @@
   (if (= out 0) #x80020016 (progn (mem-write 32 out (procparam-sdk) :le) 0)))
 ;; (*list n *count) and (handle *info): as sceKernelGetModuleList and sceKernelGetModuleInfo
 (defhle "libkernel" "sceKernelGetModuleList2" :ret :i32 :args ((out :addr) (n :usize) (count :addr))
-  (let ((k (min n *mod-count*)))
-    (dotimes (i k) (mem-write 32 (+ out (* 4 i)) (1+ i) :le))
-    (mem-write 64 count k :le)
-    0))
+  (if (or (= count 0) (and (> n 0) (= out 0)))
+      #x80020016
+      (let ((k (min n *mod-count*)))
+        (dotimes (i k) (mem-write 32 (+ out (* 4 i)) (1+ i) :le))
+        (mem-write 64 count k :le)
+        0)))
 (defhle "libkernel" "sceKernelGetModuleInfo2" :ret :i32 :args ((handle :i32) (info :addr))
-  (if (or (= handle 0) (> handle *mod-count*)) #x80020003 (put-module-info (wrap 32 (1- handle)) info)))
+  (cond ((= info 0) #x80020016)
+        ((or (= handle 0) (> handle *mod-count*)) #x80020003)
+        (t (put-module-info (wrap 32 (1- handle)) info))))
 (defhle "libkernel" "sceKernelPrintBacktraceWithModuleInfo" :ret :i32 :args () 0)
 
 ;;; ---- GPU command writers: no packet here ------------------------------------------------------------

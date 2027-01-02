@@ -978,6 +978,16 @@ yuO+lNrj+Do 1 5 8A6D0005
 yuO+lNrj+Do 2 0 8A6D0003
 sceAgcDriverGetCoredumpMode none 8A6D0003
 sceAgcDriverQueryResourceRegistrationUserMemoryRequirements 8A6C9018
+sceAgcSuspendPointAndCheckStatus 0
+sceAgcDriverSubmitAcb null 80020016
+sceAgcDriverGetEqContextId null 80020016
+sceAgcDriverSysGetGfxAppGpuResetStatus 0
+sceAgcDriverSysIsGameClosed 0
+sceAgcDriverIsEsvmProcess 0
+sceAgcDriverSuspendPointSubmit 0
+sceAgcDriverNotifyDefaultStates 0
+sceAgcDriverGetRegShadowInfo null 80020016
+sceAgcDriverGetRegShadowInfo 8A6D0001
 sceSdmaQueryWorkingBufferSize 8000
 sceSdmaOpen engine 11 80990005
 sceSdmaOpen 16K 80990005

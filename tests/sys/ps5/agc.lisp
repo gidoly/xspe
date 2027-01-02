@@ -651,7 +651,17 @@
     (t-call "yuO+lNrj+Do 1 5" hle/nid-cae3be94dae3f83a 1 5 0)
     (t-call "yuO+lNrj+Do 2 0" hle/nid-cae3be94dae3f83a 2 0 0)
     (t-call "sceAgcDriverGetCoredumpMode none" hle/sceagcdrivergetcoredumpmode 0 0 0)
-    (t-call "sceAgcDriverQueryResourceRegistrationUserMemoryRequirements" hle/sceagcdriverqueryresourceregistrationusermemoryrequirements out 0 0))
+    (t-call "sceAgcDriverQueryResourceRegistrationUserMemoryRequirements" hle/sceagcdriverqueryresourceregistrationusermemoryrequirements out 0 0)
+    (t-call "sceAgcSuspendPointAndCheckStatus" hle/sceagcsuspendpointandcheckstatus 0 0 0)
+    (t-call "sceAgcDriverSubmitAcb null" hle/sceagcdriversubmitacb 0 0 0)
+    (t-call "sceAgcDriverGetEqContextId null" hle/sceagcdrivergeteqcontextid 0 0 0)
+    (t-call "sceAgcDriverSysGetGfxAppGpuResetStatus" hle/sceagcdriversysgetgfxappgpuresetstatus 0 0 0)
+    (t-call "sceAgcDriverSysIsGameClosed" hle/sceagcdriversysisgameclosed 0 0 0)
+    (t-call "sceAgcDriverIsEsvmProcess" hle/sceagcdriverisesvmprocess 0 0 0)
+    (t-call "sceAgcDriverSuspendPointSubmit" hle/sceagcdriversuspendpointsubmit 0 0 0)
+    (t-call "sceAgcDriverNotifyDefaultStates" hle/sceagcdrivernotifydefaultstates 0 0 0)
+    (t-call "sceAgcDriverGetRegShadowInfo null" hle/sceagcdrivergetregshadowinfo 0 0 0)
+    (t-call "sceAgcDriverGetRegShadowInfo" hle/sceagcdrivergetregshadowinfo out 0 0))
   nil)
 
 ;; sdma.lisp: an engine opened over its working buffer, a blocking copy and the write-back offset,

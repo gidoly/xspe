@@ -59,7 +59,7 @@
   (let ((o (ksem-of id)))
     (cond ((= o 0) (kerr -22))
           ((= ts 0) (ksem-ret (sema-wait o 1 0 0)))
-          ((>= (mem-read 64 (+ ts 8) :le) 1000000000) (kerr -22))
+          ((or (logbitp 63 (mem-read 64 ts :le)) (>= (mem-read 64 (+ ts 8) :le) 1000000000)) (kerr -22))
           (t (let ((now (guest-usec)) (at (timespec-usec ts)))
                (ksem-ret (sema-wait o 1 (if (> at now) (- at now) 1) 0)))))))
 
@@ -105,7 +105,9 @@
 (defposix ("sem_setname") (s name) (if (= s 0) (kerr -22) 0))
 ;; (sem usec)
 (defposix ("sem_reltimedwait_np") (s usec)
-  (if (= s 0) (kerr -22) (ksem-ret (sema-wait (mem-read 64 s :le) 1 (max 1 (wrap 32 usec)) 0))))
+  (if (or (= s 0) (= (mem-read 64 s :le) 0))
+      (kerr -22)
+      (ksem-ret (sema-wait (mem-read 64 s :le) 1 (max 1 (wrap 32 usec)) 0))))
 
 ;;; ---- POSIX timers ---------------------------------------------------------------------------------
 
