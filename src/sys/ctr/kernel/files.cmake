@@ -38,5 +38,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/../service/cro.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../service/ldr.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../service/uds.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/../service/nfc.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/last.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/../service/nfc.lisp)
+if(XSPE_MODE STREQUAL "mle")
+    list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/../audio/dsp_mle.lisp)
+endif()
+list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/last.lisp)

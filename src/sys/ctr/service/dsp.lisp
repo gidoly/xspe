@@ -48,34 +48,42 @@
   (dotimes (k 10) (setf (aref *dsp-irq* k) 0))
   (setq *dsp-sem* 0 *dsp-state* 0 *dsp-next* 0 *dsp-frames* 0 *dsp-backup* 0 *dsp-queue-full* 0)
   (dsp-reset)
+  (dsp-hw-reset)
   nil)
 
 (defun dsp-frames-due (now)
   "the audio frames due by tick NOW, each to the host"
   (declare (type u64 now))
   (loop while (and (/= *dsp-next* 0) (>= now *dsp-next*))
-        do (when (= (dsp-tick) 1) (audio-frame *dsp-frame*))
-           (setq *dsp-next* (if (= *dsp-state* 1) (+ *dsp-next* +dsp-frame-ticks+) 0)))
+        do (if (= (dsp-hw-active-p) 1)
+               (dsp-hw-step 4096)
+               (when (= (dsp-tick) 1) (audio-frame *dsp-frame*)))
+           (setq *dsp-next* (if (or (= *dsp-state* 1) (= (dsp-hw-active-p) 1))
+                                (+ *dsp-next* +dsp-frame-ticks+)
+                                0)))
   nil)
 
 ;; LoadComponent(size, program mask, data mask, the component mapped for reading) -> loaded
 (defctr-raw-command "xspe::ctr::dsp" #x11 (2 2)
-  (let ((desc (in 4)) (ea (in 5))) (out 2 1) (out 3 desc) (out 4 ea))
+  (let* ((size (in 1)) (prog-mask (in 2)) (data-mask (in 3)) (desc (in 4)) (ea (in 5))
+         (loaded (dsp-hw-load-component ea size prog-mask data-mask)))
+    (declare (type u32 size prog-mask data-mask desc ea loaded))
+    (out 2 loaded) (out 3 desc) (out 4 ea))
   +ok+)
 ;; SendData, UnloadComponent, SetSemaphore, SetSemaphoreMask, FlushDataCache, InvalidateDataCache, ForceHeadphoneOut
-(defctr-raw-command "xspe::ctr::dsp" #x3 (1 0) +ok+)
-(defctr-raw-command "xspe::ctr::dsp" #x12 (1 0) +ok+)
-(defctr-raw-command "xspe::ctr::dsp" #x7 (1 0) +ok+)
-(defctr-raw-command "xspe::ctr::dsp" #x17 (1 0) +ok+)
+(defctr-raw-command "xspe::ctr::dsp" #x3 (1 0) (dsp-hw-send-data (in 1) (in 2)) +ok+)
+(defctr-raw-command "xspe::ctr::dsp" #x12 (1 0) (dsp-hw-unload-component) +ok+)
+(defctr-raw-command "xspe::ctr::dsp" #x7 (1 0) (dsp-hw-set-semaphore (in 1)) +ok+)
+(defctr-raw-command "xspe::ctr::dsp" #x17 (1 0) (dsp-hw-set-semaphore-mask (in 1)) +ok+)
 (defctr-raw-command "xspe::ctr::dsp" #x13 (1 0) +ok+)
 (defctr-raw-command "xspe::ctr::dsp" #x14 (1 0) +ok+)
 (defctr-raw-command "xspe::ctr::dsp" #x20 (1 0) +ok+)
-;; RecvData(register 0) -> whether the DSP is stopped; RecvDataIsReady -> 1; SendDataIsEmpty -> 1;
-;; GetSemaphore -> 0; GetHeadphoneStatus -> none
-(defctr-raw-command "xspe::ctr::dsp" #x1 (2 0) (out 2 (if (= *dsp-state* 1) 0 1)) +ok+)
-(defctr-raw-command "xspe::ctr::dsp" #x2 (2 0) (out 2 1) +ok+)
-(defctr-raw-command "xspe::ctr::dsp" #x4 (2 0) (out 2 1) +ok+)
-(defctr-raw-command "xspe::ctr::dsp" #x8 (2 0) (out 2 0) +ok+)
+;; RecvData(register) -> reply word (or HLE stopped flag); RecvDataIsReady -> ready bit;
+;; SendDataIsEmpty -> empty bit; GetSemaphore -> semaphore word; GetHeadphoneStatus -> none
+(defctr-raw-command "xspe::ctr::dsp" #x1 (2 0) (out 2 (dsp-hw-recv-data (in 1))) +ok+)
+(defctr-raw-command "xspe::ctr::dsp" #x2 (2 0) (out 2 (dsp-hw-recv-data-ready-p (in 1))) +ok+)
+(defctr-raw-command "xspe::ctr::dsp" #x4 (2 0) (out 2 (dsp-hw-send-data-empty-p (in 1))) +ok+)
+(defctr-raw-command "xspe::ctr::dsp" #x8 (2 0) (out 2 (dsp-hw-get-semaphore)) +ok+)
 (defctr-raw-command "xspe::ctr::dsp" #x1F (2 0) (out 2 0) +ok+)
 ;; ConvertProcessAddressFromDspDram(address) -> the DSP's words in DSP RAM's second half
 (defctr-raw-command "xspe::ctr::dsp" #xC (2 0) (out 2 (+ #x1FF40000 (* 2 (in 1)))) +ok+)

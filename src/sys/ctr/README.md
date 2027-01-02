@@ -42,7 +42,7 @@ Mii data archive (0004009B00010202), whose CFL_Res.dat a game builds its Miis' h
 | Area | Mode | What |
 |---|---|---|
 | `src/sys/ctr` | always | memory map (`params.lisp`); page states, FCRAM's pages and their aliases, `ctr-paddr->vaddr` (`mem.lisp`); loader (`loader/`: BLZ, bundles, the decryption, NCCH and ExeFS, CIA, NCSD, 3DSX, SMDH, the RomFS's place, an update, a DLC, the process's start); CPU run loop and the SVC (`cpu.lisp`); the GPU's registers, GX commands and LCDs (`gpu.lisp`, `gpulcd.lisp`), its triangles through the presenter (`gpuvk.lisp`); entry (`main.lisp`) |
-| `src/sys/ctr/kernel` | hle | Horizon's kernel: SVCs, threads, synchronization objects, handles, memory, and the CTR IPC with the services (`ipc/`, `service/`) |
+| `src/sys/ctr/kernel` | hle, mle | Horizon's kernel: SVCs, threads, synchronization objects, handles, memory, and the CTR IPC with the services (`ipc/`, `service/`); in `mle`, `audio/dsp_mle.lisp` runs guest `DSP1` firmware on `isa.ceva` (CEVA XpertTeak DSP, DMEM mirrored at `#x1FF40000..#x1FF5FFFF`, 128 KiB) alongside the HLE ARM11 kernel/services |
 | `src/sys/ctr/lle` | lle | Dual-CPU + DSP low-level hardware (`arm11` + `arm946e` via `XSPE_A32_MODELS`, `isa.ceva` XpertTeak DSP, `dev.irq.gic`, `dev.bus.i2c` + `dev.timer.rtc`, `dev.storage.sdhci`, CFG9/11, PXI, AES/SHA/RSA, NDMA, PDC/GPU bridge, `FIRM` loader and `--boot9`/`--boot11`) |
 
 `XSPE_MODE=lle` runs raw ARM11, ARM946E-S, and CEVA XpertTeak hardware via `src/sys/ctr/lle` (`FIRM` binary or `--boot9`/`--boot11` ROMs), sharing the existing PICA200 LCD/GPU presenter (`gpu.lisp`, `gpulcd.lisp`).
@@ -138,7 +138,7 @@ command line refuses and what a run says first are in
 the machine's own.
 
 <!-- modes -->
-Modes: `hle`, `lle` (the first is the default; `-DXSPE_MODE`).
+Modes: `hle`, `mle`, `lle` (the first is the default; `-DXSPE_MODE`).
 
 <!-- options -->
 | Option | Default | |

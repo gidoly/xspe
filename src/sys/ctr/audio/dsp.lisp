@@ -351,3 +351,29 @@
         (setq *dsp-frames* (+ *dsp-frames* 1))
         (dsp-interrupt 2)
         1)))
+
+;;; ---- hardware DSP hooks (HLE defaults; audio/dsp_mle.lisp overrides in XSPE_MODE=mle) ----------------
+
+(declaim (notinline dsp-hw-active-p dsp-hw-reset dsp-hw-load-component dsp-hw-unload-component
+                    dsp-hw-set-semaphore dsp-hw-set-semaphore-mask dsp-hw-recv-data
+                    dsp-hw-recv-data-ready-p dsp-hw-send-data dsp-hw-send-data-empty-p
+                    dsp-hw-get-semaphore dsp-hw-step))
+
+(defun dsp-hw-active-p () 0)
+(defun dsp-hw-reset () nil)
+(defun dsp-hw-load-component (ea size prog-mask data-mask)
+  (declare (type u32 ea size prog-mask data-mask) (ignore ea size prog-mask data-mask))
+  1)
+(defun dsp-hw-unload-component () nil)
+(defun dsp-hw-set-semaphore (val) (declare (type u32 val) (ignore val)) nil)
+(defun dsp-hw-set-semaphore-mask (mask) (declare (type u32 mask) (ignore mask)) nil)
+(defun dsp-hw-recv-data (reg)
+  (declare (type u32 reg) (ignore reg))
+  (if (= *dsp-state* 1) 0 1))
+(defun dsp-hw-recv-data-ready-p (reg) (declare (type u32 reg) (ignore reg)) 1)
+(defun dsp-hw-send-data (reg val)
+  (declare (type u32 reg val) (ignore reg val))
+  nil)
+(defun dsp-hw-send-data-empty-p (reg) (declare (type u32 reg) (ignore reg)) 1)
+(defun dsp-hw-get-semaphore () 0)
+(defun dsp-hw-step (steps) (declare (type u32 steps) (ignore steps)) nil)
